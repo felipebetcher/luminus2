@@ -1,930 +1,1743 @@
-//! The engine: built once from plain functions, it answers questions.
+//! The engine: what every law shares.
 //!
-//! A question is a value of a type: its fields are what it is about. A
-//! rule is a function from a question to its answer, and the types of
-//! the fields it takes say when it applies. A piece is an opaque
-//! handle: the number the engine gives its type, and a place in the
-//! store of that type. `ask` picks the rule by the kinds of the pieces
-//! asked about, keeps the answer, cuts a cycle, waits where a piece is
-//! an unknown not solved yet, and takes back what a tried question
-//! solved where it does not hold.
+//! A piece of a program is kept once for each shape, behind a handle. A
+//! kind of piece is a plain struct, and says its parts in one function
+//! (`Shaped::map`): from that the engine evaluates a term, reads a value
+//! back, compares two values part by part and finds what a term mentions.
+//! Variables and cells are the engine's own, because binding is.
 //!
-//! The rules are of two sets. The law says what a valid program is: its
-//! questions take no rule from an extension, its rules ask no extension
-//! and solve nothing. An extension asks the law and whatever else, and
-//! what it wrote is accepted only where the law says so.
+//! The questions are a closed list. `Step` says what a use of a thing
+//! comes to once the thing was made; it has no context, so computing
+//! depends on nothing but the pieces. `Type` and `Equal` are answered in
+//! the context of a law, a type the law defines. `Find` is `Type` with
+//! the subject missing. A rule is a plain function from a question and
+//! the context to the answer, and is given when the engine is built.
 //!
-//! A rule changes nothing but through `make` (a store grows) and
-//! `solve` (an unknown is solved, which the engine notes to take back).
+//! An answer is kept where nothing but its question decides it: the value
+//! of a term in an environment, two values found equal, and the type of a
+//! term that mentions no variable against a type that mentions none,
+//! which is typed with no variable open. What a law keeps must only grow,
+//! so that what was once equal stays equal; `attempt` is the one way
+//! back: it drops the answers kept since, and only it makes the `Taken`
+//! that a state asks for to go back.
+//!
+//! Time: a piece is made or read in O(1) expected. A value is O(its
+//! term) the first time and O(1) after. Two values are compared in O(the
+//! parts they differ in or share).
 
 use std::any::{Any, TypeId};
-use std::cell::{Cell, RefCell, UnsafeCell};
+use std::cell::{Cell as Flag, RefCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
-use std::mem::MaybeUninit;
+use std::marker::PhantomData;
 
 // ---------------------------------------------------------------- hashing
+
+/// A hash for small keys of handles: one multiplication a word.
 #[derive(Default)]
 pub struct Mix(u64);
-impl Mix {
-    #[inline]
-    fn add(&mut self, word: u64) {
-        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-}
+
 impl Hasher for Mix {
     fn finish(&self) -> u64 {
-        self.0
+        self.0.rotate_left(26)
     }
     fn write(&mut self, bytes: &[u8]) {
         for chunk in bytes.chunks(8) {
-            let mut word = [0u8; 8];
+            let mut word = [0; 8];
             word[..chunk.len()].copy_from_slice(chunk);
-            self.add(u64::from_le_bytes(word));
+            self.write_u64(u64::from_le_bytes(word));
         }
     }
-    fn write_u64(&mut self, word: u64) {
-        self.add(word);
-    }
-    fn write_u32(&mut self, word: u32) {
-        self.add(word as u64);
+    fn write_u8(&mut self, word: u8) {
+        self.write_u64(word as u64);
     }
     fn write_u16(&mut self, word: u16) {
-        self.add(word as u64);
+        self.write_u64(word as u64);
+    }
+    fn write_u32(&mut self, word: u32) {
+        self.write_u64(word as u64);
     }
     fn write_usize(&mut self, word: usize) {
-        self.add(word as u64);
+        self.write_u64(word as u64);
+    }
+    fn write_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
     }
 }
+
 pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
-// ---------------------------------------------------------------- pieces
-/// A piece: its kind and its place in the store of the kind.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+// ---------------------------------------------------------------- handles
+
+const VARIABLE: u16 = 0;
+const FREE: u16 = 1;
+const REFERENCE: u16 = 2;
+const WAITING: u16 = 3;
+const ANY: u16 = u16::MAX;
+
+/// As many variables may be open at once. One more is refused.
+pub const DEEPEST: u32 = 0x7ffe;
+
+/// As many questions may be open at once. One more is refused.
+const LONGEST: u32 = 200_000;
+
+/// A kept piece: its kind, its place among the pieces of the kind, how
+/// far it reaches (a term: how many variables around it it mentions; a
+/// value: one more than the highest variable it mentions) and whether it
+/// waits for a cell.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Piece(u64);
 
-const UNKNOWN: u16 = 0;
-const KNOWN: u16 = u16::MAX - 2;
-const WILD: u16 = u16::MAX - 1;
-const NONE: u16 = u16::MAX;
-
 impl Piece {
-    pub const NONE: Piece = Piece(u64::MAX);
-    #[inline]
-    fn new(kind: u16, at: u32) -> Self {
-        Piece((kind as u64) << 32 | at as u64)
+    fn new(kind: u16, index: u32, reach: u32, waits: bool) -> Piece {
+        Piece((waits as u64) << 63 | (reach.min(0x7fff) as u64) << 48 | (kind as u64) << 32 | index as u64)
     }
-    #[inline]
     fn kind(self) -> u16 {
         (self.0 >> 32) as u16
     }
-    #[inline]
-    fn at(self) -> u32 {
+    fn index(self) -> u32 {
         self.0 as u32
     }
-}
-
-/// What a kind of piece is of, for what a question must cover.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Class {
-    /// What a person writes.
-    Source,
-    /// A term of the finished program.
-    Term,
-    /// What a term computes to.
-    Value,
-    Other,
-}
-
-/// A type of piece.
-pub trait Kind: 'static {
-    const NAME: &'static str;
-    const CLASS: Class;
-}
-
-/// An unknown: the one kind the engine knows, since a question about
-/// one that is not solved waits.
-pub struct Unknown(pub u32);
-impl Kind for Unknown {
-    const NAME: &'static str = "Unknown";
-    const CLASS: Class = Class::Value;
-}
-
-/// A piece of a kind with its handle: what a rule that hands the piece
-/// on takes in place of the piece alone.
-pub struct Entry<K> {
-    pub piece: Piece,
-    value: K,
-}
-impl<K> std::ops::Deref for Entry<K> {
-    type Target = K;
-    fn deref(&self) -> &K {
-        &self.value
+    fn reach(self) -> u32 {
+        (self.0 >> 48) as u32 & 0x7fff
+    }
+    fn waits(self) -> bool {
+        self.0 >> 63 == 1
     }
 }
 
-/// Any piece that is no unknown: what a rule takes that decides by the
-/// piece being of no kind another rule names. A rule that only hands a
-/// piece on takes a `Piece`, which an unknown is too.
-#[derive(Clone, Copy)]
-pub struct Known(pub Piece);
+/// A finished term: what the kernel is shown.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Term(Piece);
 
-const CHUNK: usize = 1 << 12;
+/// What a term comes to. A value is always computed as far as it goes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Value(Piece);
 
-/// The pieces of one kind. A piece never moves, so a rule keeps reading
-/// one while others are made.
-struct Pieces<K> {
-    chunks: Vec<Box<[MaybeUninit<Entry<K>>]>>,
-    count: usize,
+/// What was written, before an elaborator made a term of it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Written(Piece);
+
+/// A term under one more variable.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Body(Term);
+
+/// A body with the values of the variables around it: a value under one
+/// more variable.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Closure {
+    environment: Environment,
+    body: Body,
 }
 
-impl<K> Pieces<K> {
-    fn push(&mut self, kind: u16, value: K) -> Piece {
-        if self.count == self.chunks.len() * CHUNK {
-            let mut chunk = Vec::with_capacity(CHUNK);
-            chunk.resize_with(CHUNK, MaybeUninit::uninit);
-            self.chunks.push(chunk.into_boxed_slice());
-        }
-        let piece = Piece::new(kind, self.count as u32);
-        self.chunks[self.count / CHUNK][self.count % CHUNK].write(Entry { piece, value });
-        self.count += 1;
-        piece
+/// The value of each open variable, the innermost first.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Environment(u64);
+
+/// A place that is filled once with a value: a definition, or what an
+/// elaborator does not know yet.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Cell(u32);
+
+/// A part left out: a piece at this phase is its own data and no more.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Outline;
+
+/// A variable in a term, counted from the innermost binder.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Variable {
+    pub index: u32,
+}
+
+/// A variable left open in a value, counted from the outermost binder.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Free {
+    pub level: u32,
+}
+
+/// A cell read in a term.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Reference {
+    pub cell: Cell,
+}
+
+/// A cell read in a value, while the cell is empty.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Waiting {
+    pub cell: Cell,
+}
+
+/// A handle of a piece.
+pub trait Handle: Copy + Eq + Hash + 'static {
+    #[doc(hidden)]
+    fn piece(self) -> Piece;
+    /// Whether nothing around the piece decides what it is.
+    #[doc(hidden)]
+    fn closed(self) -> bool;
+}
+
+impl Handle for Term {
+    fn piece(self) -> Piece {
+        self.0
     }
-    #[inline]
-    unsafe fn get(&self, at: u32) -> &Entry<K> {
-        unsafe { self.chunks[at as usize / CHUNK][at as usize % CHUNK].assume_init_ref() }
-    }
-}
-
-impl<K> Drop for Pieces<K> {
-    fn drop(&mut self) {
-        for at in 0..self.count {
-            unsafe { self.chunks[at / CHUNK][at % CHUNK].assume_init_drop() }
-        }
-    }
-}
-
-struct Store {
-    #[allow(dead_code)]
-    pieces: Box<dyn Any>,
-    typed: *mut (),
-    name: &'static str,
-    class: Class,
-}
-
-// ---------------------------------------------------------------- questions
-/// Why a question has no answer.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Stop {
-    /// The program is wrong.
-    Wrong(&'static str),
-    /// It waits on an unknown.
-    Waits(u32),
-    /// The question was asked inside its own answer.
-    Cycle,
-    /// No rule answers it for pieces of these kinds.
-    NoRule(&'static str, Vec<&'static str>),
-    /// Two rules answer it and neither is the more specific.
-    Ambiguous(&'static str),
-    /// A limit was reached: the engine says it stopped.
-    TooDeep,
-}
-pub type Got<T> = Result<T, Stop>;
-
-/// What a question must have a rule for, checked where the engine is
-/// built.
-#[derive(Clone, Copy, Debug)]
-pub enum Cover {
-    /// Every kind of a class, as the first piece.
-    Each(Class),
-    /// Every kind of a class against itself, as the first two pieces,
-    /// by a rule that names the kind.
-    Pair(Class),
-}
-
-/// A question, whatever its fields are seen as: its answer, and what
-/// the engine holds of every such question.
-pub trait Family: 'static {
-    type Answer: Clone + 'static;
-    const NAME: &'static str;
-    /// Whether what its rule solved is taken back where the answer does
-    /// not hold.
-    const TRIED: bool = false;
-    const COVERS: &'static [Cover] = &[];
-    fn holds(_: &Self::Answer) -> bool {
-        true
+    fn closed(self) -> bool {
+        self.0.reach() == 0
     }
 }
 
-/// A question as a rule takes it: each field seen as the rule says.
-pub trait Question<'a>: Sized {
-    type Family: Family;
-    fn kinds(engine: &Engine) -> [u16; 3];
-    /// # Safety
-    ///
-    /// The pieces are of the kinds `kinds` says.
-    unsafe fn seen(engine: &'a Engine, about: [Piece; 3]) -> Self;
-}
-
-/// A question as whoever asks gives it: each field a piece.
-pub trait Asks {
-    type Family: Family;
-    fn about(&self) -> [Piece; 3];
-}
-
-/// A field of a question as a rule takes it: a piece of a kind, with
-/// its handle or not, any known piece, or any piece.
-pub trait Field<'a>: Sized {
-    fn kind(engine: &Engine) -> u16;
-    /// # Safety
-    ///
-    /// The piece is of the kind `kind` says.
-    unsafe fn of(engine: &'a Engine, piece: Piece) -> Self;
-}
-impl<'a> Field<'a> for Piece {
-    fn kind(_: &Engine) -> u16 {
-        WILD
+impl Handle for Value {
+    fn piece(self) -> Piece {
+        self.0
     }
-    unsafe fn of(_: &'a Engine, piece: Piece) -> Self {
-        piece
-    }
-}
-impl<'a> Field<'a> for Known {
-    fn kind(_: &Engine) -> u16 {
-        KNOWN
-    }
-    unsafe fn of(_: &'a Engine, piece: Piece) -> Self {
-        Known(piece)
-    }
-}
-impl<'a, K: Kind> Field<'a> for &'a K {
-    fn kind(engine: &Engine) -> u16 {
-        engine.kind::<K>()
-    }
-    unsafe fn of(engine: &'a Engine, piece: Piece) -> Self {
-        unsafe { &engine.pieces::<K>(piece.kind()).get(piece.at()).value }
-    }
-}
-impl<'a, K: Kind> Field<'a> for &'a Entry<K> {
-    fn kind(engine: &Engine) -> u16 {
-        engine.kind::<K>()
-    }
-    unsafe fn of(engine: &'a Engine, piece: Piece) -> Self {
-        unsafe { engine.pieces::<K>(piece.kind()).get(piece.at()) }
+    fn closed(self) -> bool {
+        self.0.reach() == 0
     }
 }
 
-/// A field as whoever asks gives it.
-pub trait Handle {
-    fn piece(&self) -> Piece;
-}
-impl Handle for Piece {
-    fn piece(&self) -> Piece {
-        *self
+impl Handle for Written {
+    fn piece(self) -> Piece {
+        self.0
+    }
+    fn closed(self) -> bool {
+        false
     }
 }
-impl Handle for Known {
-    fn piece(&self) -> Piece {
+
+impl Term {
+    pub fn variable(index: u32) -> Term {
+        Term(Piece::new(VARIABLE, index, index + 1, false))
+    }
+    pub fn reference(cell: Cell) -> Term {
+        Term(Piece::new(REFERENCE, cell.0, 0, false))
+    }
+    /// The term as a piece of a kind, where it is one.
+    pub fn is<C: Pattern<Term>>(self) -> Option<C> {
+        let core = core();
+        (C::kind(core) == Some(self.0.kind())).then(|| C::read(core, self))
+    }
+}
+
+impl Value {
+    fn free(level: u32) -> Value {
+        Value(Piece::new(FREE, level, level + 1, false))
+    }
+    fn waiting(core: &Core, cell: Cell) -> Value {
+        Value(Piece::new(WAITING, cell.0, core.cells.borrow().depth[cell.0 as usize], true))
+    }
+    /// The value as a piece of a kind, where it is one. A cell filled
+    /// since the value was made is read through first.
+    pub fn is<C: Pattern<Value>>(self) -> Option<C> {
+        let core = core();
+        let value = force(core, self);
+        (C::kind(core) == Some(value.0.kind())).then(|| C::read(core, value))
+    }
+    /// The empty cell the value waits for, where it waits for one.
+    pub fn blocked(self) -> Option<Cell> {
+        blocker(core(), self)
+    }
+    /// One more than the highest variable the value mentions.
+    pub fn reach(self) -> u32 {
+        self.0.reach()
+    }
+}
+
+impl Body {
+    /// `term`, which mentions one more variable than what is around it.
+    pub fn under(term: Term) -> Body {
+        Body(term)
+    }
+    /// The term, to be read with its variable open (`bind`).
+    pub fn term(self) -> Term {
         self.0
     }
 }
-impl<K> Handle for &Entry<K> {
-    fn piece(&self) -> Piece {
-        self.piece
+
+impl Closure {
+    /// The value under the variable, with `value` for the variable.
+    pub fn given(self, value: Value) -> Value {
+        let core = core();
+        evaluate_in(core, self.body.0, push(core, self.environment, value))
     }
 }
 
-/// A question: its fields, its answer, and what it says of itself.
-///
-/// `question!(/// what it asks
-///     Name<A, B> { first: A, second: B } -> Answer, covers = &[..])`
-#[macro_export]
-macro_rules! question {
-    (@family $name:ident [$($default:ty),*] $answer:ty { $($item:tt)* }) => {
-        impl $crate::engine::Family for $name<$($default),*> {
-            type Answer = $answer;
-            const NAME: &'static str = stringify!($name);
-            $($item)*
-        }
-    };
-    (@slots $about:ident $engine:ident [$($field:ident : $generic:ident => $at:tt),*]) => {};
-    ($(#[$doc:meta])* $name:ident < $a:ident > { $fa:ident : $ta:ident } -> $answer:ty $(, $($item:tt)*)?) => {
-        $(#[$doc])* pub struct $name<$a = $crate::engine::Piece> { pub $fa: $a }
-        $crate::question!(@family $name [$crate::engine::Piece] $answer { $($($item)*)? });
-        impl<'a, $a: $crate::engine::Field<'a>> $crate::engine::Question<'a> for $name<$a> {
-            type Family = $name;
-            fn kinds(engine: &$crate::engine::Engine) -> [u16; 3] { [$a::kind(engine), u16::MAX, u16::MAX] }
-            unsafe fn seen(engine: &'a $crate::engine::Engine, about: [$crate::engine::Piece; 3]) -> Self {
-                unsafe { $name { $fa: $a::of(engine, about[0]) } }
-            }
-        }
-        impl<$a: $crate::engine::Handle> $crate::engine::Asks for $name<$a> {
-            type Family = $name;
-            fn about(&self) -> [$crate::engine::Piece; 3] { [self.$fa.piece(), $crate::engine::Piece::NONE, $crate::engine::Piece::NONE] }
-        }
-    };
-    ($(#[$doc:meta])* $name:ident < $a:ident, $b:ident > { $fa:ident : $ta:ident, $fb:ident : $tb:ident } -> $answer:ty $(, $($item:tt)*)?) => {
-        $(#[$doc])* pub struct $name<$a = $crate::engine::Piece, $b = $crate::engine::Piece> { pub $fa: $a, pub $fb: $b }
-        $crate::question!(@family $name [$crate::engine::Piece, $crate::engine::Piece] $answer { $($($item)*)? });
-        impl<'a, $a: $crate::engine::Field<'a>, $b: $crate::engine::Field<'a>> $crate::engine::Question<'a> for $name<$a, $b> {
-            type Family = $name;
-            fn kinds(engine: &$crate::engine::Engine) -> [u16; 3] { [$a::kind(engine), $b::kind(engine), u16::MAX] }
-            unsafe fn seen(engine: &'a $crate::engine::Engine, about: [$crate::engine::Piece; 3]) -> Self {
-                unsafe { $name { $fa: $a::of(engine, about[0]), $fb: $b::of(engine, about[1]) } }
-            }
-        }
-        impl<$a: $crate::engine::Handle, $b: $crate::engine::Handle> $crate::engine::Asks for $name<$a, $b> {
-            type Family = $name;
-            fn about(&self) -> [$crate::engine::Piece; 3] { [self.$fa.piece(), self.$fb.piece(), $crate::engine::Piece::NONE] }
-        }
-    };
-    ($(#[$doc:meta])* $name:ident < $a:ident, $b:ident, $c:ident > { $fa:ident : $ta:ident, $fb:ident : $tb:ident, $fc:ident : $tc:ident } -> $answer:ty $(, $($item:tt)*)?) => {
-        $(#[$doc])* pub struct $name<$a = $crate::engine::Piece, $b = $crate::engine::Piece, $c = $crate::engine::Piece> { pub $fa: $a, pub $fb: $b, pub $fc: $c }
-        $crate::question!(@family $name [$crate::engine::Piece, $crate::engine::Piece, $crate::engine::Piece] $answer { $($($item)*)? });
-        impl<'a, $a: $crate::engine::Field<'a>, $b: $crate::engine::Field<'a>, $c: $crate::engine::Field<'a>> $crate::engine::Question<'a> for $name<$a, $b, $c> {
-            type Family = $name;
-            fn kinds(engine: &$crate::engine::Engine) -> [u16; 3] { [$a::kind(engine), $b::kind(engine), $c::kind(engine)] }
-            unsafe fn seen(engine: &'a $crate::engine::Engine, about: [$crate::engine::Piece; 3]) -> Self {
-                unsafe { $name { $fa: $a::of(engine, about[0]), $fb: $b::of(engine, about[1]), $fc: $c::of(engine, about[2]) } }
-            }
-        }
-        impl<$a: $crate::engine::Handle, $b: $crate::engine::Handle, $c: $crate::engine::Handle> $crate::engine::Asks for $name<$a, $b, $c> {
-            type Family = $name;
-            fn about(&self) -> [$crate::engine::Piece; 3] { [self.$fa.piece(), self.$fb.piece(), self.$fc.piece()] }
-        }
-    };
-}
-
-/// What a rule may return: the answer, or the answer or why there is none.
-pub trait IntoGot<T> {
-    fn into_got(self) -> Got<T>;
-}
-impl<T> IntoGot<T> for T {
-    fn into_got(self) -> Got<T> {
-        Ok(self)
+impl Environment {
+    pub const EMPTY: Environment = Environment(0);
+    fn index(self) -> usize {
+        self.0 as u32 as usize
+    }
+    fn reach(self) -> u32 {
+        (self.0 >> 32) as u32
     }
 }
-impl<T> IntoGot<T> for Got<T> {
-    fn into_got(self) -> Got<T> {
+
+impl Cell {
+    /// What the cell was filled with.
+    pub fn content(self) -> Option<Value> {
+        core().cells.borrow().content[self.0 as usize]
+    }
+    /// How many variables were open where the cell was made: what fills
+    /// it may mention those and no other.
+    pub fn depth(self) -> u32 {
+        core().cells.borrow().depth[self.0 as usize]
+    }
+}
+
+impl Waiting {
+    pub fn value(self) -> Value {
+        Value::waiting(core(), self.cell)
+    }
+}
+
+// ------------------------------------------------------------ constructs
+
+/// Where a piece lives: a term, a value, or with its parts left out.
+pub trait Phase: Copy + Eq + Hash + 'static {
+    /// A part under one more variable.
+    type Under: Copy + Eq + Hash + 'static;
+}
+
+impl Phase for Term {
+    type Under = Body;
+}
+
+impl Phase for Value {
+    type Under = Closure;
+}
+
+impl Phase for Outline {
+    type Under = Outline;
+}
+
+/// A kind of term and of value: one struct for the two, whose parts are
+/// handles of the phase. Every piece it holds is one of its parts.
+pub trait Shaped<P: Phase>: Copy + Eq + Hash + 'static {
+    const NAME: &'static str;
+    /// The same struct at another phase.
+    type In<Q: Phase>: Shaped<Q>;
+    /// The struct with each part taken to another phase. `used` is the
+    /// part a use is of: a use whose used part was made is computed.
+    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Self::In<Q>;
+    /// The piece without its parts, to show it.
+    fn says(&self) -> String {
+        Self::NAME.to_string()
+    }
+}
+
+/// What takes each part of a piece from one phase to another.
+pub trait Parts<P: Phase, Q: Phase> {
+    fn piece(&mut self, piece: P) -> Q;
+    fn used(&mut self, piece: P) -> Q {
+        self.piece(piece)
+    }
+    fn under(&mut self, under: P::Under) -> Q::Under;
+}
+
+/// A kind of what is written.
+pub trait Wrote: Copy + Eq + Hash + 'static {
+    const NAME: &'static str;
+}
+
+/// What a rule may ask to be given in place of a handle: a piece of one
+/// kind, or the handle itself for a piece of any kind.
+pub trait Pattern<H: Handle>: Copy + 'static {
+    #[doc(hidden)]
+    fn kind(core: &Core) -> Option<u16>;
+    #[doc(hidden)]
+    fn read(core: &Core, piece: H) -> Self;
+}
+
+impl Pattern<Term> for Term {
+    fn kind(_: &Core) -> Option<u16> {
+        None
+    }
+    fn read(_: &Core, piece: Term) -> Term {
+        piece
+    }
+}
+
+impl Pattern<Value> for Value {
+    fn kind(_: &Core) -> Option<u16> {
+        None
+    }
+    fn read(_: &Core, piece: Value) -> Value {
+        piece
+    }
+}
+
+impl Pattern<Written> for Written {
+    fn kind(_: &Core) -> Option<u16> {
+        None
+    }
+    fn read(_: &Core, piece: Written) -> Written {
+        piece
+    }
+}
+
+impl Pattern<Term> for Variable {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(VARIABLE)
+    }
+    fn read(_: &Core, piece: Term) -> Variable {
+        Variable { index: piece.0.index() }
+    }
+}
+
+impl Pattern<Value> for Free {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(FREE)
+    }
+    fn read(_: &Core, piece: Value) -> Free {
+        Free { level: piece.0.index() }
+    }
+}
+
+impl Pattern<Term> for Reference {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(REFERENCE)
+    }
+    fn read(_: &Core, piece: Term) -> Reference {
+        Reference { cell: Cell(piece.0.index()) }
+    }
+}
+
+impl Pattern<Value> for Waiting {
+    fn kind(_: &Core) -> Option<u16> {
+        Some(WAITING)
+    }
+    fn read(_: &Core, piece: Value) -> Waiting {
+        Waiting { cell: Cell(piece.0.index()) }
+    }
+}
+
+impl<C: Shaped<Term>> Pattern<Term> for C {
+    fn kind(core: &Core) -> Option<u16> {
+        Some(core.kinds.borrow_mut().kind::<C>(C::NAME))
+    }
+    fn read(core: &Core, piece: Term) -> C {
+        core.read(piece.0)
+    }
+}
+
+impl<C: Shaped<Value>> Pattern<Value> for C {
+    fn kind(core: &Core) -> Option<u16> {
+        Some(core.kinds.borrow_mut().kind::<C>(C::NAME))
+    }
+    fn read(core: &Core, piece: Value) -> C {
+        core.read(piece.0)
+    }
+}
+
+impl<C: Wrote> Pattern<Written> for C {
+    fn kind(core: &Core) -> Option<u16> {
+        Some(core.kinds.borrow_mut().kind::<C>(C::NAME))
+    }
+    fn read(core: &Core, piece: Written) -> C {
+        core.read(piece.0)
+    }
+}
+
+// ------------------------------------------------------------ the pieces
+
+struct Store<C> {
+    items: Vec<C>,
+    found: Map<C, Piece>,
+}
+
+/// What the engine does with the terms of a kind.
+#[derive(Clone, Copy)]
+struct TermKind {
+    evaluate: fn(&Core, Piece, Environment) -> Value,
+    resolve: fn(&Core, Piece, u32, &dyn Fn(Cell) -> bool) -> Term,
+    show: fn(&Core, Piece) -> String,
+}
+
+/// What the engine does with the values of a kind.
+#[derive(Clone, Copy)]
+struct ValueKind {
+    force: fn(&Core, Value) -> Value,
+    quote: fn(&Core, Piece, u32) -> Term,
+    parts: fn(&Core, Piece, Value, &mut Vec<Value>),
+    alike: fn(&Core, Piece, Piece) -> bool,
+    used: fn(&Core, Piece) -> Option<Value>,
+}
+
+struct Kind {
+    name: &'static str,
+    store: Box<dyn Any>,
+    term: Option<TermKind>,
+    value: Option<ValueKind>,
+}
+
+#[derive(Default)]
+struct Kinds {
+    of: Map<TypeId, u16>,
+    list: Vec<Kind>,
+}
+
+impl Kinds {
+    /// The kind of a type of piece, which is given one the first time.
+    fn kind<C: 'static>(&mut self, name: &'static str) -> u16 {
+        if let Some(&kind) = self.of.get(&TypeId::of::<C>()) {
+            return kind;
+        }
+        let kind = self.list.len() as u16;
+        let store: Store<C> = Store { items: Vec::new(), found: Map::default() };
+        self.list.push(Kind { name, store: Box::new(store), term: None, value: None });
+        self.of.insert(TypeId::of::<C>(), kind);
+        kind
+    }
+    fn store<C: 'static>(&mut self, kind: u16) -> &mut Store<C> {
+        self.list[kind as usize].store.downcast_mut().expect("a kind keeps the pieces of one type")
+    }
+}
+
+struct Environments {
+    entries: Vec<(Environment, Value)>,
+    found: Map<(Environment, Value), Environment>,
+}
+
+#[derive(Default)]
+struct Cells {
+    content: Vec<Option<Value>>,
+    depth: Vec<u32>,
+    /// The cells filled, in order: what `attempt` empties again.
+    filled: Vec<Cell>,
+    /// The greatest depth a cell was made at.
+    deepest: u32,
+}
+
+struct Keeps<T> {
+    items: Vec<T>,
+    found: Map<T, u32>,
+}
+
+type StepRun = Box<dyn Fn(&Core, &dyn Any, Value) -> Value>;
+
+/// What a run shares: the pieces, the cells, the values kept and the
+/// rules.
+pub struct Core {
+    kinds: RefCell<Kinds>,
+    environments: RefCell<Environments>,
+    cells: RefCell<Cells>,
+    values: RefCell<Map<(Term, Environment), Value>>,
+    values_since: RefCell<Vec<(Term, Environment)>>,
+    kept: RefCell<Map<TypeId, Box<dyn Any>>>,
+    spare: RefCell<Vec<Vec<Value>>>,
+    steps: Map<(u16, u16), StepRun>,
+    laws: Vec<(TypeId, Box<dyn Installed>)>,
+    attempts: Flag<u32>,
+    open: Flag<u32>,
+    asked: Flag<u64>,
+}
+
+impl Core {
+    fn new() -> Core {
+        let mut kinds = Kinds::default();
+        kinds.kind::<Variable>("variable");
+        kinds.kind::<Free>("free variable");
+        kinds.kind::<Reference>("reference");
+        kinds.kind::<Waiting>("empty cell");
+        let nothing = Value(Piece::new(FREE, 0, 0, false));
+        Core {
+            kinds: RefCell::new(kinds),
+            environments: RefCell::new(Environments { entries: vec![(Environment::EMPTY, nothing)], found: Map::default() }),
+            cells: RefCell::default(),
+            values: RefCell::default(),
+            values_since: RefCell::default(),
+            kept: RefCell::default(),
+            spare: RefCell::default(),
+            steps: Map::default(),
+            laws: Vec::new(),
+            attempts: Flag::new(0),
+            open: Flag::new(0),
+            asked: Flag::new(0),
+        }
+    }
+
+    fn read<C: Copy + 'static>(&self, piece: Piece) -> C {
+        let kinds = self.kinds.borrow();
+        let store: &Store<C> = kinds.list[piece.kind() as usize].store.downcast_ref().expect("a piece of another kind");
+        store.items[piece.index() as usize]
+    }
+
+    fn name(&self, kind: u16) -> &'static str {
+        if kind == ANY { "anything" } else { self.kinds.borrow().list[kind as usize].name }
+    }
+
+    fn term_kind(&self, kind: u16) -> TermKind {
+        self.kinds.borrow().list[kind as usize].term.expect("a term of the kind was made")
+    }
+
+    fn value_kind(&self, kind: u16) -> ValueKind {
+        self.kinds.borrow().list[kind as usize].value.expect("a value of the kind was made")
+    }
+
+    fn law<L: Law>(&self) -> &Rules<L> {
+        let wanted = TypeId::of::<L>();
+        let (_, law) = self.laws.iter().find(|(of, _)| *of == wanted).expect("the engine was built with the rules of the law");
+        law.as_any().downcast_ref().expect("the rules of the law")
+    }
+
+    fn deeper(&self) -> Got<Deeper<'_>> {
+        let open = self.open.get();
+        if open >= LONGEST {
+            return Err(Stop::TooDeep);
+        }
+        self.open.set(open + 1);
+        self.asked.set(self.asked.get() + 1);
+        Ok(Deeper(self))
+    }
+
+    fn borrowed(&self) -> Vec<Value> {
+        self.spare.borrow_mut().pop().unwrap_or_default()
+    }
+
+    fn returned(&self, mut list: Vec<Value>) {
+        list.clear();
+        self.spare.borrow_mut().push(list);
+    }
+}
+
+struct Deeper<'c>(&'c Core);
+
+impl Drop for Deeper<'_> {
+    fn drop(&mut self) {
+        self.0.open.set(self.0.open.get() - 1);
+    }
+}
+
+thread_local! {
+    static RUNNING: Flag<*const Core> = const { Flag::new(std::ptr::null()) };
+}
+
+/// The engine that runs on this thread.
+fn core() -> &'static Core {
+    let running = RUNNING.with(Flag::get);
+    assert!(!running.is_null(), "a piece is made and a question asked inside `Engine::run`");
+    // The engine outlives the run: `Engine::run` holds it until the run
+    // ends, and no reference to it leaves the engine's own functions.
+    unsafe { &*running }
+}
+
+/// What is made of a kind of piece at a phase.
+pub trait Makes: Phase + Handle {
+    #[doc(hidden)]
+    fn made<C: Shaped<Self>>(core: &Core, construct: C) -> Self;
+}
+
+/// The piece of this shape. A value that is a use of what was made is
+/// computed: no value is left with a step to take.
+pub fn make<P: Makes, C: Shaped<P>>(construct: C) -> P {
+    P::made(core(), construct)
+}
+
+/// The piece that was written so.
+pub fn write<W: Wrote>(construct: W) -> Written {
+    let mut kinds = core().kinds.borrow_mut();
+    let kind = kinds.kind::<W>(W::NAME);
+    let store = kinds.store::<W>(kind);
+    if let Some(&piece) = store.found.get(&construct) {
+        return Written(piece);
+    }
+    let piece = Piece::new(kind, store.items.len() as u32, 0, false);
+    store.items.push(construct);
+    store.found.insert(construct, piece);
+    Written(piece)
+}
+
+struct TermReach(u32);
+
+impl Parts<Term, Outline> for TermReach {
+    fn piece(&mut self, piece: Term) -> Outline {
+        self.0 = self.0.max(piece.0.reach());
+        Outline
+    }
+    fn under(&mut self, body: Body) -> Outline {
+        let reach = body.0.0.reach();
+        self.0 = self.0.max(if reach == 0x7fff { reach } else { reach.saturating_sub(1) });
+        Outline
+    }
+}
+
+impl Makes for Term {
+    fn made<C: Shaped<Term>>(core: &Core, construct: C) -> Term {
+        let mut kinds = core.kinds.borrow_mut();
+        let kind = kinds.kind::<C>(C::NAME);
+        kinds.list[kind as usize].term.get_or_insert(TermKind {
+            evaluate: evaluate_shaped::<C>,
+            resolve: resolve_shaped::<C>,
+            show: show_shaped::<C>,
+        });
+        if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
+            return Term(piece);
+        }
+        let mut reach = TermReach(0);
+        construct.map::<Outline>(&mut reach);
+        let store = kinds.store::<C>(kind);
+        let piece = Piece::new(kind, store.items.len() as u32, reach.0, false);
+        store.items.push(construct);
+        store.found.insert(construct, piece);
+        Term(piece)
+    }
+}
+
+struct ValueReach {
+    reach: u32,
+    used: Option<Value>,
+}
+
+impl Parts<Value, Outline> for ValueReach {
+    fn piece(&mut self, piece: Value) -> Outline {
+        self.reach = self.reach.max(piece.0.reach());
+        Outline
+    }
+    fn used(&mut self, piece: Value) -> Outline {
+        self.used = Some(piece);
+        self.piece(piece)
+    }
+    fn under(&mut self, closure: Closure) -> Outline {
+        self.reach = self.reach.max(closure.environment.reach());
+        Outline
+    }
+}
+
+impl Makes for Value {
+    fn made<C: Shaped<Value>>(core: &Core, construct: C) -> Value {
+        let kind = {
+            let mut kinds = core.kinds.borrow_mut();
+            let kind = kinds.kind::<C>(C::NAME);
+            kinds.list[kind as usize].value.get_or_insert(ValueKind {
+                force: force_shaped::<C>,
+                quote: quote_shaped::<C>,
+                parts: parts_shaped::<C>,
+                alike: alike_shaped::<C>,
+                used: used_shaped::<C>,
+            });
+            if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
+                return Value(piece);
+            }
+            kind
+        };
+        let mut measure = ValueReach { reach: 0, used: None };
+        construct.map::<Outline>(&mut measure);
+        let mut waits = false;
+        if let Some(used) = measure.used {
+            if let Some(step) = core.steps.get(&(kind, used.0.kind())) {
+                return step(core, &construct, used);
+            }
+            waits = used.0.waits();
+        }
+        let mut kinds = core.kinds.borrow_mut();
+        let store = kinds.store::<C>(kind);
+        let piece = Piece::new(kind, store.items.len() as u32, measure.reach, waits);
+        store.items.push(construct);
+        store.found.insert(construct, piece);
+        Value(piece)
+    }
+}
+
+/// A piece of any data, kept once for each shape.
+pub struct Kept<T> {
+    index: u32,
+    of: PhantomData<fn() -> T>,
+}
+
+impl<T> Clone for Kept<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Kept<T> {}
+
+impl<T> PartialEq for Kept<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.index == other.index
+    }
+}
+
+impl<T> Eq for Kept<T> {}
+
+impl<T> Hash for Kept<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.index.hash(state);
+    }
+}
+
+/// Keeps data of a law's own, so that a piece may hold it.
+pub fn keep<T: Clone + Eq + Hash + 'static>(data: T) -> Kept<T> {
+    let mut kept = core().kept.borrow_mut();
+    let keeps = kept.entry(TypeId::of::<T>()).or_insert_with(|| Box::new(Keeps::<T> { items: Vec::new(), found: Map::default() }));
+    let keeps: &mut Keeps<T> = keeps.downcast_mut().expect("the data of one type");
+    if let Some(&index) = keeps.found.get(&data) {
+        return Kept { index, of: PhantomData };
+    }
+    let index = keeps.items.len() as u32;
+    keeps.items.push(data.clone());
+    keeps.found.insert(data, index);
+    Kept { index, of: PhantomData }
+}
+
+impl<T: Clone + 'static> Kept<T> {
+    pub fn get(self) -> T {
+        let kept = core().kept.borrow();
+        let keeps: &Keeps<T> = kept[&TypeId::of::<T>()].downcast_ref().expect("the data of one type");
+        keeps.items[self.index as usize].clone()
+    }
+}
+
+// ----------------------------------------------------------- environments
+
+fn push(core: &Core, environment: Environment, value: Value) -> Environment {
+    let mut all = core.environments.borrow_mut();
+    if let Some(&found) = all.found.get(&(environment, value)) {
+        return found;
+    }
+    let reach = environment.reach().max(value.0.reach());
+    let made = Environment((reach as u64) << 32 | all.entries.len() as u64);
+    all.entries.push((environment, value));
+    all.found.insert((environment, value), made);
+    made
+}
+
+fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
+    let all = core.environments.borrow();
+    let mut at = environment;
+    for _ in 0..index {
+        at = all.entries[at.index()].0;
+    }
+    assert!(at.index() != 0, "a term is evaluated with its variables open");
+    all.entries[at.index()].1
+}
+
+// ------------------------------------------------------------- the cells
+
+/// An empty cell, made where `depth` variables are open.
+pub fn cell(depth: u32) -> Cell {
+    let mut cells = core().cells.borrow_mut();
+    cells.content.push(None);
+    cells.depth.push(depth);
+    cells.deepest = cells.deepest.max(depth);
+    Cell(cells.content.len() as u32 - 1)
+}
+
+/// Fills a cell. A cell is filled once.
+pub fn fill(cell: Cell, value: Value) -> Got<()> {
+    let mut cells = core().cells.borrow_mut();
+    if cells.content[cell.0 as usize].is_some() {
+        return Err(Stop::Wrong("the cell is filled already"));
+    }
+    cells.content[cell.0 as usize] = Some(value);
+    cells.filled.push(cell);
+    Ok(())
+}
+
+// ------------------------------------------------------------ evaluation
+
+/// What a term comes to, with these values for its variables.
+pub fn evaluate(term: Term, environment: Environment) -> Value {
+    evaluate_in(core(), term, environment)
+}
+
+fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
+    let piece = term.0;
+    match piece.kind() {
+        VARIABLE => lookup(core, environment, piece.index()),
+        REFERENCE => {
+            let content = core.cells.borrow().content[piece.index() as usize];
+            content.unwrap_or_else(|| Value::waiting(core, Cell(piece.index())))
+        }
+        kind => {
+            let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
+            if let Some(&value) = core.values.borrow().get(&(term, environment)) {
+                return value;
+            }
+            let value = (core.term_kind(kind).evaluate)(core, piece, environment);
+            core.values.borrow_mut().insert((term, environment), value);
+            if core.attempts.get() > 0 {
+                core.values_since.borrow_mut().push((term, environment));
+            }
+            value
+        }
+    }
+}
+
+struct Evaluating<'c> {
+    core: &'c Core,
+    environment: Environment,
+}
+
+impl Parts<Term, Value> for Evaluating<'_> {
+    fn piece(&mut self, piece: Term) -> Value {
+        evaluate_in(self.core, piece, self.environment)
+    }
+    fn under(&mut self, body: Body) -> Closure {
+        let environment = if body.0.0.reach() <= 1 { Environment::EMPTY } else { self.environment };
+        Closure { environment, body }
+    }
+}
+
+fn evaluate_shaped<C: Shaped<Term>>(core: &Core, piece: Piece, environment: Environment) -> Value {
+    let construct: C = core.read(piece);
+    Value::made(core, construct.map::<Value>(&mut Evaluating { core, environment }))
+}
+
+/// The value with every cell filled since it was made read through, as
+/// far as its head goes.
+fn force(core: &Core, value: Value) -> Value {
+    if !value.0.waits() {
+        return value;
+    }
+    if value.0.kind() == WAITING {
+        let content = core.cells.borrow().content[value.0.index() as usize];
+        return match content {
+            Some(content) => force(core, content),
+            None => value,
+        };
+    }
+    (core.value_kind(value.0.kind()).force)(core, value)
+}
+
+struct Forcing<'c> {
+    core: &'c Core,
+    moved: bool,
+}
+
+impl Parts<Value, Value> for Forcing<'_> {
+    fn piece(&mut self, piece: Value) -> Value {
+        piece
+    }
+    fn used(&mut self, piece: Value) -> Value {
+        let forced = force(self.core, piece);
+        self.moved |= forced != piece;
+        forced
+    }
+    fn under(&mut self, closure: Closure) -> Closure {
+        closure
+    }
+}
+
+fn force_shaped<C: Shaped<Value>>(core: &Core, value: Value) -> Value {
+    let construct: C = core.read(value.0);
+    let mut forcing = Forcing { core, moved: false };
+    let forced = construct.map::<Value>(&mut forcing);
+    if forcing.moved { Value::made(core, forced) } else { value }
+}
+
+fn used_shaped<C: Shaped<Value>>(core: &Core, piece: Piece) -> Option<Value> {
+    let construct: C = core.read(piece);
+    let mut measure = ValueReach { reach: 0, used: None };
+    construct.map::<Outline>(&mut measure);
+    measure.used
+}
+
+fn blocker(core: &Core, value: Value) -> Option<Cell> {
+    let value = force(core, value);
+    if !value.0.waits() {
+        return None;
+    }
+    if value.0.kind() == WAITING {
+        return Some(Cell(value.0.index()));
+    }
+    (core.value_kind(value.0.kind()).used)(core, value.0).and_then(|used| blocker(core, used))
+}
+
+/// The term that comes to a value, where `depth` variables are open.
+pub fn quote(value: Value, depth: u32) -> Term {
+    quote_in(core(), value, depth)
+}
+
+fn quote_in(core: &Core, value: Value, depth: u32) -> Term {
+    let value = force(core, value);
+    match value.0.kind() {
+        FREE => {
+            let level = value.0.index();
+            assert!(level < depth, "a value is read back where its variables are open");
+            Term::variable(depth - level - 1)
+        }
+        WAITING => Term::reference(Cell(value.0.index())),
+        kind => (core.value_kind(kind).quote)(core, value.0, depth),
+    }
+}
+
+struct Quoting<'c> {
+    core: &'c Core,
+    depth: u32,
+}
+
+impl Parts<Value, Term> for Quoting<'_> {
+    fn piece(&mut self, piece: Value) -> Term {
+        quote_in(self.core, piece, self.depth)
+    }
+    fn under(&mut self, closure: Closure) -> Body {
+        Body(quote_in(self.core, closure.given(Value::free(self.depth)), self.depth + 1))
+    }
+}
+
+fn quote_shaped<C: Shaped<Value>>(core: &Core, piece: Piece, depth: u32) -> Term {
+    let construct: C = core.read(piece);
+    Term::made(core, construct.map::<Term>(&mut Quoting { core, depth }))
+}
+
+struct Listing<'l> {
+    variable: Value,
+    parts: &'l mut Vec<Value>,
+}
+
+impl Parts<Value, Outline> for Listing<'_> {
+    fn piece(&mut self, piece: Value) -> Outline {
+        self.parts.push(piece);
+        Outline
+    }
+    fn under(&mut self, closure: Closure) -> Outline {
+        self.parts.push(closure.given(self.variable));
+        Outline
+    }
+}
+
+fn parts_shaped<C: Shaped<Value>>(core: &Core, piece: Piece, variable: Value, parts: &mut Vec<Value>) {
+    let construct: C = core.read(piece);
+    construct.map::<Outline>(&mut Listing { variable, parts });
+}
+
+struct Blanking;
+
+impl Parts<Value, Outline> for Blanking {
+    fn piece(&mut self, _: Value) -> Outline {
+        Outline
+    }
+    fn under(&mut self, _: Closure) -> Outline {
+        Outline
+    }
+}
+
+fn alike_shaped<C: Shaped<Value>>(core: &Core, left: Piece, right: Piece) -> bool {
+    let (left, right): (C, C) = (core.read(left), core.read(right));
+    left.map::<Outline>(&mut Blanking) == right.map::<Outline>(&mut Blanking)
+}
+
+/// What can say how far it reaches among the open variables.
+pub trait Reaches {
+    fn reach(&self) -> u32;
+}
+
+impl Reaches for Value {
+    fn reach(&self) -> u32 {
+        self.0.reach()
+    }
+}
+
+impl Reaches for Closure {
+    fn reach(&self) -> u32 {
+        self.environment.reach()
+    }
+}
+
+/// A variable that neither side mentions, to open what the two bind.
+pub fn fresh(left: impl Reaches, right: impl Reaches) -> Got<Value> {
+    let level = left.reach().max(right.reach()).max(core().cells.borrow().deepest);
+    if level >= DEEPEST { Err(Stop::TooDeep) } else { Ok(Value::free(level)) }
+}
+
+/// Whether a value mentions a cell.
+pub fn mentions(value: Value, cell: Cell) -> bool {
+    mentions_in(core(), value, cell)
+}
+
+fn mentions_in(core: &Core, value: Value, cell: Cell) -> bool {
+    let value = force(core, value);
+    match value.0.kind() {
+        FREE => false,
+        WAITING => value.0.index() == cell.0,
+        kind => {
+            let Ok(variable) = fresh(value, value) else { return true };
+            let mut parts = core.borrowed();
+            (core.value_kind(kind).parts)(core, value.0, variable, &mut parts);
+            let found = parts.iter().any(|&part| mentions_in(core, part, cell));
+            core.returned(parts);
+            found
+        }
+    }
+}
+
+/// A term with each cell that `solved` names read through: what an
+/// elaborator hands on once it knows what it did not.
+pub fn resolve(term: Term, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
+    resolve_in(core(), term, depth, solved)
+}
+
+fn resolve_in(core: &Core, term: Term, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
+    match term.0.kind() {
+        VARIABLE => term,
+        REFERENCE => {
+            let cell = Cell(term.0.index());
+            let content = if solved(cell) { core.cells.borrow().content[cell.0 as usize] } else { None };
+            content.map_or(term, |content| quote_in(core, content, depth))
+        }
+        kind => (core.term_kind(kind).resolve)(core, term.0, depth, solved),
+    }
+}
+
+struct Resolving<'c> {
+    core: &'c Core,
+    depth: u32,
+    solved: &'c dyn Fn(Cell) -> bool,
+}
+
+impl Parts<Term, Term> for Resolving<'_> {
+    fn piece(&mut self, piece: Term) -> Term {
+        resolve_in(self.core, piece, self.depth, self.solved)
+    }
+    fn under(&mut self, body: Body) -> Body {
+        Body(resolve_in(self.core, body.0, self.depth + 1, self.solved))
+    }
+}
+
+fn resolve_shaped<C: Shaped<Term>>(core: &Core, piece: Piece, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
+    let construct: C = core.read(piece);
+    Term::made(core, construct.map::<Term>(&mut Resolving { core, depth, solved }))
+}
+
+/// A term, as text.
+pub fn show(term: Term) -> String {
+    show_in(core(), term)
+}
+
+/// A value, as the text of the term that comes to it.
+pub fn show_value(value: Value) -> String {
+    show(quote(value, value.reach().max(core().cells.borrow().deepest)))
+}
+
+fn show_in(core: &Core, term: Term) -> String {
+    match term.0.kind() {
+        VARIABLE => format!("#{}", term.0.index()),
+        REFERENCE => format!("@{}", term.0.index()),
+        kind => (core.term_kind(kind).show)(core, term.0),
+    }
+}
+
+struct Showing<'c> {
+    core: &'c Core,
+    parts: Vec<String>,
+}
+
+impl Parts<Term, Outline> for Showing<'_> {
+    fn piece(&mut self, piece: Term) -> Outline {
+        self.parts.push(show_in(self.core, piece));
+        Outline
+    }
+    fn under(&mut self, body: Body) -> Outline {
+        self.parts.push(show_in(self.core, body.0));
+        Outline
+    }
+}
+
+fn show_shaped<C: Shaped<Term>>(core: &Core, piece: Piece) -> String {
+    let construct: C = core.read(piece);
+    let mut showing = Showing { core, parts: Vec::new() };
+    construct.map::<Outline>(&mut showing);
+    if showing.parts.is_empty() { construct.says() } else { format!("{}({})", construct.says(), showing.parts.join(", ")) }
+}
+
+// ---------------------------------------------------------------- answers
+
+/// Why a question has no answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stop {
+    /// The law refuses.
+    Wrong(&'static str),
+    /// The answer waits for a cell to be filled.
+    Waits(Cell),
+    /// No rule answers the question for this kind of piece.
+    NoRule { question: &'static str, about: &'static str },
+    /// A limit of the engine was reached.
+    TooDeep,
+}
+
+pub type Got<T> = Result<T, Stop>;
+
+/// A type no value has: the answer of a question a law never answers.
+pub enum Never {}
+
+// ---------------------------------------------------------------- the law
+
+/// The open variables as a law knows them: the engine keeps the value of
+/// each, and the law what it wants known of each.
+pub struct Scope<E> {
+    environment: Environment,
+    entries: Vec<E>,
+}
+
+impl<E> Default for Scope<E> {
+    fn default() -> Self {
+        Scope { environment: Environment::EMPTY, entries: Vec::new() }
+    }
+}
+
+impl<E> AsMut<Scope<E>> for Scope<E> {
+    fn as_mut(&mut self) -> &mut Scope<E> {
         self
     }
 }
 
-enum Kept<T> {
-    InWork,
-    Is(T),
-}
-
-struct Rule<T> {
-    name: &'static str,
-    pattern: [u16; 3],
-    run: Box<dyn Fn(&Engine, [Piece; 3]) -> Got<T>>,
-}
-
-struct Table<F: Family> {
-    index: u16,
-    law: bool,
-    rules: Vec<Rule<F::Answer>>,
-    resolved: RefCell<Map<[u16; 3], Result<u32, bool>>>,
-    kept: RefCell<Map<[Piece; 3], Kept<F::Answer>>>,
-}
-
-trait Tabled {
-    fn forget(&self, about: &[Piece; 3]);
-    fn typed(&self) -> *const ();
-    fn faults(&self, engine: &Engine) -> Vec<String>;
-}
-
-/// Whether a place of a pattern takes a piece of a kind.
-fn covers(wanted: u16, kind: u16) -> bool {
-    wanted == kind || (wanted == WILD && kind != NONE) || (wanted == KNOWN && kind != NONE && kind != UNKNOWN)
-}
-
-/// How much a pattern names: a kind more than any known piece, and
-/// that more than any piece.
-fn specific(pattern: &[u16; 3]) -> usize {
-    pattern.iter().map(|kind| match *kind { WILD | NONE => 0, KNOWN => 1, _ => 2 }).sum()
-}
-
-fn matches(pattern: &[u16; 3], kinds: &[u16; 3]) -> bool {
-    pattern.iter().zip(kinds).all(|(wanted, kind)| covers(*wanted, *kind))
-}
-
-/// Whether the first place takes strictly more than the second.
-fn wider(first: u16, second: u16) -> bool {
-    (first == WILD && second != WILD) || (first == KNOWN && second != WILD && second != KNOWN)
-}
-
-impl<F: Family> Table<F> {
-    /// The rule of some kinds: the one that names the most of them.
-    fn resolve(&self, kinds: [u16; 3]) -> Result<u32, bool> {
-        if let Some(found) = self.resolved.borrow().get(&kinds) {
-            return *found;
-        }
-        let mut best: Option<(usize, u32)> = None;
-        let mut tied = false;
-        for (at, rule) in self.rules.iter().enumerate() {
-            if !matches(&rule.pattern, &kinds) {
-                continue;
-            }
-            let named = specific(&rule.pattern);
-            match best {
-                Some((most, _)) if most > named => {}
-                Some((most, _)) if most == named => tied = true,
-                _ => {
-                    best = Some((named, at as u32));
-                    tied = false;
-                }
-            }
-        }
-        let found = match best {
-            Some((_, rule)) if !tied => Ok(rule),
-            Some(_) => Err(true),
-            None => Err(false),
-        };
-        self.resolved.borrow_mut().insert(kinds, found);
-        found
+impl<E> Scope<E> {
+    /// How many variables are open.
+    pub fn depth(&self) -> u32 {
+        self.entries.len() as u32
+    }
+    /// The value of each open variable.
+    pub fn environment(&self) -> Environment {
+        self.environment
+    }
+    /// What is known of a variable, counted from the innermost.
+    pub fn entry(&mut self, index: u32) -> Option<&mut E> {
+        let at = self.entries.len().checked_sub(1 + index as usize)?;
+        self.entries.get_mut(at)
+    }
+    /// What is known of each open variable, the outermost first.
+    pub fn entries(&self) -> &[E] {
+        &self.entries
     }
 }
 
-impl<F: Family> Tabled for Table<F> {
-    fn forget(&self, about: &[Piece; 3]) {
-        self.kept.borrow_mut().remove(about);
-    }
-    fn typed(&self) -> *const () {
-        self as *const Self as *const ()
-    }
-    fn faults(&self, engine: &Engine) -> Vec<String> {
-        let mut faults = Vec::new();
-        let name = |kind: u16| match kind {
-            WILD => "any",
-            KNOWN => "known",
-            NONE => "-",
-            kind => engine.stores()[kind as usize].name,
-        };
-        let shown = |pattern: &[u16; 3]| {
-            let names: Vec<&str> = pattern.iter().filter(|kind| **kind != NONE).map(|kind| name(*kind)).collect();
-            format!("{}({})", F::NAME, names.join(", "))
-        };
-        for (at, rule) in self.rules.iter().enumerate() {
-            for other in &self.rules[at + 1..] {
-                if rule.pattern == other.pattern {
-                    faults.push(format!("`{}` and `{}` both answer {}", rule.name, other.name, shown(&rule.pattern)));
-                    continue;
-                }
-                // two rules that both apply to some pieces, neither the
-                // more specific: a rule of exactly those pieces decides
-                let pairs = || rule.pattern.iter().zip(&other.pattern);
-                let overlap = pairs().all(|(a, b)| a == b || wider(*a, *b) && covers(*a, *b) || wider(*b, *a) && covers(*b, *a));
-                let first_wider = pairs().any(|(a, b)| wider(*a, *b));
-                let second_wider = pairs().any(|(a, b)| wider(*b, *a));
-                if overlap && first_wider && second_wider {
-                    let mut meet = rule.pattern;
-                    for (kind, other) in meet.iter_mut().zip(&other.pattern) {
-                        if wider(*kind, *other) {
-                            *kind = *other;
-                        }
-                    }
-                    if !self.rules.iter().any(|rule| rule.pattern == meet) {
-                        faults.push(format!("`{}` and `{}` both answer {}, and no rule decides it", rule.name, other.name, shown(&meet)));
-                    }
-                }
-            }
-        }
-        for cover in F::COVERS {
-            for (kind, store) in engine.stores().iter().enumerate() {
-                let kind = kind as u16;
-                // a question about an unknown waits: no rule is owed for it
-                if kind == UNKNOWN {
-                    continue;
-                }
-                match *cover {
-                    Cover::Each(class) if store.class == class => {
-                        if !self.rules.iter().any(|rule| covers(rule.pattern[0], kind)) {
-                            faults.push(format!("no rule answers {} of a {}", F::NAME, store.name));
-                        }
-                    }
-                    Cover::Pair(class) if store.class == class => {
-                        if !self.rules.iter().any(|rule| rule.pattern[0] == kind && covers(rule.pattern[1], kind)) {
-                            faults.push(format!("no rule answers {} of two {}", F::NAME, store.name));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        faults
-    }
+/// A law: the context its rules answer in. Whoever writes the rules
+/// defines it; the engine knows of it what this trait says.
+pub trait Law: Sized + 'static {
+    /// What `Type` is asked of: a term, or what was written.
+    type Subject: Handle;
+    /// What the law knows of an open variable.
+    type Bound: 'static;
+    /// All the law knows that is relative to the open variables. A term
+    /// that mentions no variable is typed with a new one of these.
+    type Around: Default + AsMut<Scope<Self::Bound>>;
+    /// The part of the context that comparing may read and change.
+    type Comparing: Comparing;
+    /// What `Type` answers.
+    type Typed: Copy + 'static;
+    /// What `Find` answers.
+    type Found: 'static;
+    fn around(&mut self) -> &mut Self::Around;
+    fn comparing(&mut self) -> &mut Self::Comparing;
+    /// The type in an answer of `Type`.
+    fn type_of(typed: Self::Typed) -> Value;
 }
 
-// ---------------------------------------------------------------- engine
-/// A place to go back to: what was kept and what was solved since.
+/// The context of `Equal` in a law.
+pub trait Comparing: Sized + 'static {
+    type Law: Law<Comparing = Self>;
+}
+
+/// A context that can go back to where it was: what `attempt` needs.
+pub trait Undoes {
+    type Mark;
+    fn mark(&self) -> Self::Mark;
+    fn undo(&mut self, mark: Self::Mark, taken: &Taken);
+}
+
+/// That an attempt is being taken back. Only `attempt` makes one, so a
+/// state that asks for it to go back cannot go back anywhere else, where
+/// the answers kept under it would stay.
+pub struct Taken(());
+
+/// Opens a variable around `inside`, with what the law knows of it, and
+/// closes it after. Gives back what was known of the variable at the end.
+pub fn bind<L: Law, T>(context: &mut L, bound: L::Bound, inside: impl FnOnce(&mut L, Value) -> Got<T>) -> Got<(T, L::Bound)> {
+    let scope: &mut Scope<L::Bound> = context.around().as_mut();
+    let level = scope.depth();
+    if level >= DEEPEST {
+        return Err(Stop::TooDeep);
+    }
+    let variable = Value::free(level);
+    let outer = scope.environment;
+    scope.environment = push(core(), outer, variable);
+    scope.entries.push(bound);
+    let answer = inside(context, variable);
+    let scope: &mut Scope<L::Bound> = context.around().as_mut();
+    assert!(scope.depth() == level + 1, "a variable is closed where it was opened");
+    let bound = scope.entries.pop().expect("the variable that was opened");
+    scope.environment = outer;
+    Ok((answer?, bound))
+}
+
+/// A value that mentions the innermost variable just closed, as a value
+/// under that variable.
+pub fn close<E>(value: Value, scope: &Scope<E>) -> Closure {
+    Closure { environment: scope.environment, body: Body(quote(value, scope.depth() + 1)) }
+}
+
+/// Runs `inside`, and where it has no answer takes back all it did: the
+/// cells it filled, the answers kept since, and what the context did.
+pub fn attempt<C: Undoes, T>(context: &mut C, inside: impl FnOnce(&mut C) -> Got<T>) -> Got<T> {
+    let core = core();
+    let filled = core.cells.borrow().filled.len();
+    let values = core.values_since.borrow().len();
+    let laws: Vec<(usize, usize)> = core.laws.iter().map(|(_, law)| law.mark()).collect();
+    let mark = context.mark();
+    core.attempts.set(core.attempts.get() + 1);
+    let answer = inside(context);
+    core.attempts.set(core.attempts.get() - 1);
+    if answer.is_err() {
+        let mut cells = core.cells.borrow_mut();
+        while cells.filled.len() > filled {
+            let cell = cells.filled.pop().expect("a cell filled since");
+            cells.content[cell.0 as usize] = None;
+        }
+        let mut since = core.values_since.borrow_mut();
+        let mut kept = core.values.borrow_mut();
+        for key in since.drain(values..) {
+            kept.remove(&key);
+        }
+        for ((_, law), mark) in core.laws.iter().zip(laws) {
+            law.undo(mark);
+        }
+        context.undo(mark, &Taken(()));
+    }
+    if core.attempts.get() == 0 {
+        core.values_since.borrow_mut().clear();
+        for (_, law) in &core.laws {
+            law.settle();
+        }
+    }
+    answer
+}
+
+// ---------------------------------------------------------- the questions
+
+/// The type of a subject, which fits the type expected where one is.
 #[derive(Clone, Copy)]
-struct Place {
-    kept: usize,
-    solved: usize,
+pub struct Type<S> {
+    pub of: S,
+    pub expected: Option<Value>,
 }
 
-pub struct Engine {
-    kinds: RefCell<Map<TypeId, u16>>,
-    stores: UnsafeCell<Vec<Store>>,
-    questions: Vec<(TypeId, usize)>,
-    tables: Vec<Box<dyn Tabled>>,
-    typed: Vec<*const ()>,
-    interned: RefCell<Map<TypeId, Box<dyn Any>>>,
-    log: RefCell<Vec<(u16, [Piece; 3])>>,
-    solutions: RefCell<Vec<Option<Piece>>>,
-    trail: RefCell<Vec<u32>>,
-    depth: Cell<u32>,
-    solves: Cell<u64>,
-    in_law: Cell<bool>,
-    faults: Vec<String>,
-    pub asked: Cell<u64>,
-    pub ran: Cell<u64>,
+/// What holds between two values that are compared.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Relation {
+    /// The two are the same.
+    Same,
+    /// The left is a type whose values are values of the right.
+    Fits,
 }
 
-thread_local! {
-    /// The engine whose rule runs on this thread.
-    static RUNNING: Cell<*const Engine> = const { Cell::new(std::ptr::null()) };
+/// Whether two values are the same, or the left fits the right.
+#[derive(Clone, Copy)]
+pub struct Equal<A = Value, B = Value> {
+    pub left: A,
+    pub right: B,
+    pub relation: Relation,
 }
 
-fn running() -> &'static Engine {
-    let engine = RUNNING.with(Cell::get);
-    assert!(!engine.is_null(), "asked outside a rule: ask the engine");
-    unsafe { &*engine }
+/// What a use comes to, once what it uses was made.
+#[derive(Clone, Copy)]
+pub struct Step<U, M> {
+    pub use_of: U,
+    pub made: M,
 }
 
-/// Asks a question, from a rule.
-pub fn ask<Q: Asks>(question: Q) -> Got<<Q::Family as Family>::Answer> {
-    running().about::<Q::Family>(question.about())
+/// A term of a type, when nothing but the type is given.
+#[derive(Clone, Copy)]
+pub struct Find<T = Value> {
+    pub type_: T,
 }
 
-/// A piece of some content, from a rule: the same piece for the same
-/// content.
-pub fn make<K: Kind + Hash + Eq + Clone>(piece: K) -> Piece {
-    running().intern(piece)
+/// A question that has an answer in a context.
+pub trait Question<C> {
+    type Answer;
+    #[doc(hidden)]
+    fn answer(self, context: &mut C) -> Got<Self::Answer>;
 }
 
-/// The piece as a kind, from a rule, where it is of that kind.
-pub fn seen<K: Kind>(piece: Piece) -> Option<&'static Entry<K>> {
-    running().entry(piece)
+/// Asks the engine a question in a context. The engine finds the rule by
+/// the kinds of the pieces asked about.
+pub fn ask<C, Q: Question<C>>(question: Q, context: &mut C) -> Got<Q::Answer> {
+    question.answer(context)
 }
 
-/// Solves an unknown, from a rule of an extension.
-///
-/// # Errors
-///
-/// From a rule of the law, which solves nothing.
-pub fn solve(unknown: &Unknown, to: Piece) -> Got<()> {
-    running().solve(unknown, to)
+type TypeRun<L> = Box<dyn Fn(&Core, <L as Law>::Subject, Option<Value>, &mut L) -> Got<<L as Law>::Typed>>;
+type EqualRun<L> = Box<dyn Fn(&Core, Value, Value, Relation, &mut <L as Law>::Comparing) -> Got<()>>;
+type FindRun<L> = Box<dyn Fn(&Core, Value, &mut L) -> Got<<L as Law>::Found>>;
+
+/// A rule of a law: a plain function that answers one question for the
+/// kinds of piece its parameter names.
+pub struct Rule<L: Law>(Asked<L>);
+
+enum Asked<L: Law> {
+    Type { kind: fn(&Core) -> Option<u16>, run: TypeRun<L> },
+    Equal { kinds: fn(&Core) -> (Option<u16>, Option<u16>), run: EqualRun<L> },
+    Find { kind: fn(&Core) -> Option<u16>, run: FindRun<L> },
 }
 
-const DEEPEST: u32 = 20_000;
+/// A rule of computing: the same for every law.
+pub struct StepRule {
+    kinds: fn(&Core) -> (u16, Option<u16>),
+    run: StepRun,
+}
 
-impl Engine {
-    /// The engine of the rules of the law and of the extensions.
-    ///
-    /// # Panics
-    ///
-    /// Where two rules answer one question of the same pieces and none
-    /// decides between them, a question does not cover what it says it
-    /// covers, or an extension answers a question of the law: with
-    /// every such fault.
-    pub fn new<L, X>(law: impl Rules<L>, extensions: impl Rules<X>) -> Self {
-        let mut engine = Engine {
-            kinds: RefCell::default(),
-            stores: UnsafeCell::new(Vec::new()),
-            questions: Vec::new(),
-            tables: Vec::new(),
-            typed: Vec::new(),
-            interned: RefCell::default(),
-            log: RefCell::default(),
-            solutions: RefCell::default(),
-            trail: RefCell::default(),
-            depth: Cell::new(0),
-            solves: Cell::new(0),
-            in_law: Cell::new(false),
-            faults: Vec::new(),
-            asked: Cell::new(0),
-            ran: Cell::new(0),
-        };
-        assert_eq!(engine.kind::<Unknown>(), UNKNOWN);
-        law.install(&mut Build { engine: &mut engine, law: true });
-        extensions.install(&mut Build { engine: &mut engine, law: false });
-        let mut faults = std::mem::take(&mut engine.faults);
-        faults.extend(engine.tables.iter().flat_map(|table| table.faults(&engine)));
-        assert!(faults.is_empty(), "the rules do not make an engine:\n  {}", faults.join("\n  "));
-        engine
+impl<S> Type<S> {
+    pub fn rule<L: Law>(function: fn(Type<S>, &mut L) -> Got<L::Typed>) -> Rule<L>
+    where
+        S: Pattern<L::Subject>,
+    {
+        Rule(Asked::Type {
+            kind: S::kind,
+            run: Box::new(move |core, of, expected, context| function(Type { of: S::read(core, of), expected }, context)),
+        })
     }
+}
 
-    fn stores(&self) -> &Vec<Store> {
-        unsafe { &*self.stores.get() }
+impl<A: Pattern<Value>, B: Pattern<Value>> Equal<A, B> {
+    pub fn rule<L: Law>(function: fn(Equal<A, B>, &mut L::Comparing) -> Got<()>) -> Rule<L> {
+        Rule(Asked::Equal {
+            kinds: |core| (A::kind(core), B::kind(core)),
+            run: Box::new(move |core, left, right, relation, context| {
+                function(Equal { left: A::read(core, left), right: B::read(core, right), relation }, context)
+            }),
+        })
     }
+}
 
-    /// The number of a kind, given where it is first met.
-    fn kind<K: Kind>(&self) -> u16 {
-        let key = TypeId::of::<K>();
-        if let Some(kind) = self.kinds.borrow().get(&key) {
-            return *kind;
+impl<U: Shaped<Value>, M: Pattern<Value>> Step<U, M> {
+    pub fn rule(function: fn(Step<U, M>) -> Value) -> StepRule {
+        StepRule {
+            kinds: |core| {
+                let use_of = core.kinds.borrow_mut().kind::<U>(U::NAME);
+                (use_of, M::kind(core))
+            },
+            run: Box::new(move |core, use_of, made| {
+                let use_of = *use_of.downcast_ref::<U>().expect("the use the rule is of");
+                function(Step { use_of, made: M::read(core, made) })
+            }),
         }
-        let stores = unsafe { &mut *self.stores.get() };
-        let mut pieces: Box<Pieces<K>> = Box::new(Pieces { chunks: Vec::new(), count: 0 });
-        let typed = &mut *pieces as *mut Pieces<K> as *mut ();
-        stores.push(Store { pieces, typed, name: K::NAME, class: K::CLASS });
-        let kind = (stores.len() - 1) as u16;
-        self.kinds.borrow_mut().insert(key, kind);
-        kind
     }
+}
 
-    #[inline]
-    #[allow(clippy::mut_from_ref)]
-    unsafe fn pieces<K: Kind>(&self, kind: u16) -> &mut Pieces<K> {
-        unsafe { &mut *(self.stores()[kind as usize].typed as *mut Pieces<K>) }
+impl<T: Pattern<Value>> Find<T> {
+    pub fn rule<L: Law>(function: fn(Find<T>, &mut L) -> Got<L::Found>) -> Rule<L> {
+        Rule(Asked::Find {
+            kind: T::kind,
+            run: Box::new(move |core, type_, context| function(Find { type_: T::read(core, type_) }, context)),
+        })
     }
+}
 
-    /// A piece made, apart from every other.
-    pub fn make<K: Kind>(&self, piece: K) -> Piece {
-        let kind = self.kind::<K>();
-        unsafe { self.pieces::<K>(kind) }.push(kind, piece)
+/// The rules of one law, and the answers kept for it.
+struct Rules<L: Law> {
+    types: Vec<Option<TypeRun<L>>>,
+    any_type: Option<TypeRun<L>>,
+    equals: Map<(u16, u16), EqualRun<L>>,
+    on_left: Vec<bool>,
+    on_right: Vec<bool>,
+    finds: Vec<Option<FindRun<L>>>,
+    any_find: Option<FindRun<L>>,
+    typed: RefCell<Map<(L::Subject, Option<Value>), L::Typed>>,
+    typed_since: RefCell<Vec<(L::Subject, Option<Value>)>>,
+    equal: RefCell<Map<(Value, Value, Relation), ()>>,
+    equal_since: RefCell<Vec<(Value, Value, Relation)>>,
+}
+
+trait Installed {
+    fn as_any(&self) -> &dyn Any;
+    fn mark(&self) -> (usize, usize);
+    fn undo(&self, mark: (usize, usize));
+    fn settle(&self);
+}
+
+impl<L: Law> Installed for Rules<L> {
+    fn as_any(&self) -> &dyn Any {
+        self
     }
-
-    /// A piece made once: the same piece for the same content.
-    pub fn intern<K: Kind + Hash + Eq + Clone>(&self, piece: K) -> Piece {
-        let mut interned = self.interned.borrow_mut();
-        let known = interned.entry(TypeId::of::<K>()).or_insert_with(|| Box::new(Map::<K, Piece>::default()));
-        let known = known.downcast_mut::<Map<K, Piece>>().expect("the map of the kind");
-        if let Some(found) = known.get(&piece) {
-            return *found;
+    fn mark(&self) -> (usize, usize) {
+        (self.typed_since.borrow().len(), self.equal_since.borrow().len())
+    }
+    fn undo(&self, (typed, equal): (usize, usize)) {
+        let mut kept = self.typed.borrow_mut();
+        for key in self.typed_since.borrow_mut().drain(typed..) {
+            kept.remove(&key);
         }
-        let made = self.make(piece.clone());
-        known.insert(piece, made);
-        made
+        let mut kept = self.equal.borrow_mut();
+        for key in self.equal_since.borrow_mut().drain(equal..) {
+            kept.remove(&key);
+        }
     }
-
-    /// The piece as a kind, where it is of that kind.
-    pub fn entry<K: Kind>(&self, piece: Piece) -> Option<&Entry<K>> {
-        let piece = self.forced(piece);
-        (piece.kind() != NONE && self.kinds.borrow().get(&TypeId::of::<K>()) == Some(&piece.kind()))
-            .then(|| unsafe { self.pieces::<K>(piece.kind()).get(piece.at()) })
+    fn settle(&self) {
+        self.typed_since.borrow_mut().clear();
+        self.equal_since.borrow_mut().clear();
     }
+}
 
-    /// A new unknown.
-    pub fn fresh(&self) -> Piece {
-        let mut solutions = self.solutions.borrow_mut();
-        solutions.push(None);
-        self.make(Unknown((solutions.len() - 1) as u32))
-    }
-
-    /// The piece, or what it was solved to where it is an unknown.
-    #[inline]
-    pub fn forced(&self, mut piece: Piece) -> Piece {
-        while piece.kind() == UNKNOWN {
-            let unknown = unsafe { self.pieces::<Unknown>(UNKNOWN).get(piece.at()) }.value.0;
-            match self.solutions.borrow()[unknown as usize] {
-                Some(solution) => piece = solution,
-                None => break,
+impl<L: Law> Rules<L> {
+    fn equal_rule(&self, left: u16, right: u16) -> Option<&EqualRun<L>> {
+        let on_left = self.on_left.get(left as usize) == Some(&true);
+        let on_right = self.on_right.get(right as usize) == Some(&true);
+        if on_left && on_right {
+            if let Some(rule) = self.equals.get(&(left, right)) {
+                return Some(rule);
             }
         }
-        piece
-    }
-
-    fn solve(&self, unknown: &Unknown, to: Piece) -> Got<()> {
-        if self.in_law.get() {
-            return Err(Stop::Wrong("a rule of the law solved an unknown"));
+        if on_left {
+            if let Some(rule) = self.equals.get(&(left, ANY)) {
+                return Some(rule);
+            }
         }
-        let mut solutions = self.solutions.borrow_mut();
-        assert!(solutions[unknown.0 as usize].is_none(), "an unknown is solved once");
-        solutions[unknown.0 as usize] = Some(to);
-        self.solves.set(self.solves.get() + 1);
-        self.trail.borrow_mut().push(unknown.0);
+        if on_right { self.equals.get(&(ANY, right)) } else { None }
+    }
+}
+
+impl<L: Law> Question<L> for Type<L::Subject> {
+    type Answer = L::Typed;
+
+    fn answer(self, context: &mut L) -> Got<L::Typed> {
+        let core = core();
+        let rules = core.law::<L>();
+        let _open = core.deeper()?;
+        let closed = self.of.closed() && self.expected.is_none_or(Handle::closed);
+        if closed {
+            if let Some(&typed) = rules.typed.borrow().get(&(self.of, self.expected)) {
+                return Ok(typed);
+            }
+        }
+        let kind = self.of.piece().kind();
+        let rule = rules.types.get(kind as usize).and_then(Option::as_ref).or(rules.any_type.as_ref());
+        let rule = rule.ok_or(Stop::NoRule { question: "type", about: core.name(kind) })?;
+        let (typed, open) = if closed {
+            let around = std::mem::take(context.around());
+            let typed = rule(core, self.of, self.expected, context);
+            *context.around() = around;
+            (typed?, 0)
+        } else {
+            (rule(core, self.of, self.expected, context)?, context.around().as_mut().depth())
+        };
+        let found = L::type_of(typed);
+        if found.reach() > open {
+            return Err(Stop::Wrong("a rule answered with a type that mentions a variable that is not open"));
+        }
+        if let Some(expected) = self.expected {
+            if found != expected {
+                Equal { left: found, right: expected, relation: Relation::Fits }.answer(context.comparing())?;
+            }
+        }
+        if closed {
+            rules.typed.borrow_mut().insert((self.of, self.expected), typed);
+            if core.attempts.get() > 0 {
+                rules.typed_since.borrow_mut().push((self.of, self.expected));
+            }
+        }
+        Ok(typed)
+    }
+}
+
+impl<C: Comparing> Question<C> for Equal<Value, Value> {
+    type Answer = ();
+
+    fn answer(self, context: &mut C) -> Got<()> {
+        let core = core();
+        let (left, right) = (force(core, self.left), force(core, self.right));
+        if left == right {
+            return Ok(());
+        }
+        let rules = core.law::<C::Law>();
+        let _open = core.deeper()?;
+        let key = (left, right, self.relation);
+        if rules.equal.borrow().contains_key(&key) {
+            return Ok(());
+        }
+        match rules.equal_rule(left.0.kind(), right.0.kind()) {
+            Some(rule) => rule(core, left, right, self.relation, context)?,
+            None => part_by_part(core, left, right, context)?,
+        }
+        rules.equal.borrow_mut().insert(key, ());
+        if core.attempts.get() > 0 {
+            rules.equal_since.borrow_mut().push(key);
+        }
         Ok(())
     }
-
-    /// Says what an unknown is, from outside every rule: what whoever
-    /// loads a program does for a piece that mentions itself.
-    ///
-    /// # Panics
-    ///
-    /// Where the piece is no unknown, or is solved already.
-    pub fn assign(&self, unknown: Piece, to: Piece) {
-        let unknown = self.entry::<Unknown>(unknown).expect("an unknown");
-        self.solve(unknown, to).expect("no rule runs");
-    }
-
-    fn mark(&self) -> Place {
-        Place { kept: self.log.borrow().len(), solved: self.trail.borrow().len() }
-    }
-
-    /// Takes back what was kept and what was solved since a mark.
-    fn back(&self, mark: Place) {
-        let undone: Vec<(u16, [Piece; 3])> = self.log.borrow_mut().drain(mark.kept..).collect();
-        for (question, about) in undone {
-            self.tables[question as usize].forget(&about);
-        }
-        let unsolved: Vec<u32> = self.trail.borrow_mut().drain(mark.solved..).collect();
-        for unknown in unsolved {
-            self.solutions.borrow_mut()[unknown as usize] = None;
-        }
-    }
-
-    pub fn solved(&self) -> usize {
-        self.trail.borrow().len()
-    }
-
-    /// The answer of a question.
-    pub fn ask<Q: Asks>(&self, question: Q) -> Got<<Q::Family as Family>::Answer> {
-        self.about::<Q::Family>(question.about())
-    }
-
-    fn about<F: Family>(&self, mut about: [Piece; 3]) -> Got<F::Answer> {
-        self.asked.set(self.asked.get() + 1);
-        let asked = TypeId::of::<F>();
-        let Some((_, table)) = self.questions.iter().find(|(of, _)| *of == asked) else {
-            return Err(Stop::NoRule(F::NAME, Vec::new()));
-        };
-        let table = unsafe { &*(self.typed[*table] as *const Table<F>) };
-        if self.in_law.get() && !table.law {
-            return Err(Stop::Wrong("a rule of the law asked what an extension answers"));
-        }
-        for piece in &mut about {
-            *piece = self.forced(*piece);
-        }
-        if let Some(kept) = table.kept.borrow().get(&about) {
-            return match kept {
-                Kept::Is(answer) => Ok(answer.clone()),
-                Kept::InWork => Err(Stop::Cycle),
-            };
-        }
-        let kinds = [about[0].kind(), about[1].kind(), about[2].kind()];
-        let rule = match table.resolve(kinds) {
-            Ok(rule) => &table.rules[rule as usize],
-            Err(true) => return Err(Stop::Ambiguous(F::NAME)),
-            Err(false) => {
-                // no rule takes an unknown here: the question waits
-                if let Some(unknown) = about.iter().find(|piece| piece.kind() == UNKNOWN) {
-                    return Err(Stop::Waits(unsafe { self.pieces::<Unknown>(UNKNOWN).get(unknown.at()) }.value.0));
-                }
-                let names = kinds.iter().filter(|kind| **kind != NONE).map(|kind| self.stores()[*kind as usize].name);
-                return Err(Stop::NoRule(F::NAME, names.collect()));
-            }
-        };
-        if self.depth.get() == DEEPEST {
-            return Err(Stop::TooDeep);
-        }
-        self.depth.set(self.depth.get() + 1);
-        table.kept.borrow_mut().insert(about, Kept::InWork);
-        let mark = self.mark();
-        let solves = self.solves.get();
-        self.ran.set(self.ran.get() + 1);
-        let outside = (RUNNING.with(|running| running.replace(self)), self.in_law.replace(table.law));
-        let got = (rule.run)(self, about);
-        RUNNING.with(|running| running.set(outside.0));
-        self.in_law.set(outside.1);
-        self.depth.set(self.depth.get() - 1);
-        let holds = matches!(&got, Ok(answer) if F::holds(answer));
-        if F::TRIED && !holds {
-            self.back(mark);
-        }
-        // An answer that holds is kept: what it rests on was solved for
-        // good, or is taken back with it. One that does not hold is kept
-        // only where nothing was solved on the way to it, even if taken
-        // back since: it may not hold under another solution.
-        let kept = match &got {
-            Ok(_) if holds => true,
-            Ok(_) => self.solves.get() == solves,
-            Err(_) => false,
-        };
-        if let (true, Ok(answer)) = (kept, &got) {
-            table.kept.borrow_mut().insert(about, Kept::Is(answer.clone()));
-            self.log.borrow_mut().push((table.index, about));
-        } else {
-            table.kept.borrow_mut().remove(&about);
-        }
-        got
-    }
-
-    /// Asks each goal, and again each that waited once something was
-    /// solved, until none goes on: the goals that still wait, with what
-    /// each waits on, and those that are wrong.
-    pub fn settle(&self, goals: Vec<(&'static str, Box<dyn Fn(&Engine) -> Got<()> + '_>)>) -> Vec<(&'static str, Stop)> {
-        let mut waiting: Vec<_> = goals.into_iter().collect();
-        let mut stopped = Vec::new();
-        loop {
-            let before = self.solved();
-            let mut still = Vec::new();
-            let mut left = Vec::new();
-            for (name, goal) in waiting {
-                match goal(self) {
-                    Ok(()) => {}
-                    Err(Stop::Waits(unknown)) => {
-                        left.push((name, Stop::Waits(unknown)));
-                        still.push((name, goal));
-                    }
-                    Err(stop) => stopped.push((name, stop)),
-                }
-            }
-            if still.is_empty() || self.solved() == before {
-                stopped.extend(left);
-                return stopped;
-            }
-            waiting = still;
-        }
-    }
 }
 
-// ---------------------------------------------------------------- rules
-pub struct Build<'b> {
-    engine: &'b mut Engine,
-    law: bool,
-}
-
-impl Build<'_> {
-    fn add<F: Family>(&mut self, name: &'static str, pattern: [u16; 3], run: Box<dyn Fn(&Engine, [Piece; 3]) -> Got<F::Answer>>) {
-        let key = TypeId::of::<F>();
-        if !self.engine.questions.iter().any(|(of, _)| *of == key) {
-            let index = self.engine.tables.len();
-            self.engine.questions.push((key, index));
-            self.engine.tables.push(Box::new(Table::<F> {
-                index: index as u16,
-                law: self.law,
-                rules: Vec::new(),
-                resolved: RefCell::default(),
-                kept: RefCell::default(),
-            }));
-            let typed = self.engine.tables[index].typed();
-            self.engine.typed.push(typed);
-        }
-        let table = self.engine.questions.iter().find(|(of, _)| *of == key).expect("the question").1;
-        let table = unsafe { &mut *(self.engine.tables[table].typed() as *mut Table<F>) };
-        if table.law && !self.law {
-            self.engine.faults.push(format!("the extension `{name}` answers {}, which is of the law", F::NAME));
-            return;
-        }
-        table.rules.push(Rule { name, pattern, run });
-    }
-}
-
-/// What an engine is built from: a function, or several.
-pub trait Rules<M> {
-    fn install(self, build: &mut Build);
-}
-pub struct One<M>(M);
-pub struct All<M>(M);
-pub struct Whole;
-
-impl<F, Q, R> Rules<One<(Q, R)>> for F
-where
-    F: Fn(Q) -> R + 'static,
-    Q: Question<'static>,
-    R: IntoGot<<Q::Family as Family>::Answer>,
-{
-    fn install(self, build: &mut Build) {
-        let pattern = Q::kinds(build.engine);
-        build.add::<Q::Family>(
-            std::any::type_name::<F>(),
-            pattern,
-            Box::new(move |engine, about| {
-                // a rule reads the pieces for as long as it runs, and the
-                // engine outlives every rule it runs
-                let engine: &'static Engine = unsafe { &*(engine as *const Engine) };
-                self(unsafe { Q::seen(engine, about) }).into_got()
-            }),
-        );
-    }
-}
-
-macro_rules! several {
-    ($($r:ident $m:ident),*) => {
-        impl<$($r: Rules<$m>, $m),*> Rules<All<($($m,)*)>> for ($($r,)*) {
-            #[allow(non_snake_case)]
-            fn install(self, build: &mut Build) {
-                let ($($r,)*) = self;
-                $($r.install(build);)*
-            }
-        }
+/// Two values no rule compares: the same kind of piece with the same
+/// data, whose parts are the same.
+fn part_by_part<C: Comparing>(core: &Core, left: Value, right: Value, context: &mut C) -> Got<()> {
+    let kind = left.0.kind();
+    let differ = |core: &Core| match blocker(core, left).or_else(|| blocker(core, right)) {
+        Some(cell) => Stop::Waits(cell),
+        None => Stop::Wrong("the two are different"),
     };
-}
-several!();
-several!(R1 M1);
-several!(R1 M1, R2 M2);
-several!(R1 M1, R2 M2, R3 M3);
-several!(R1 M1, R2 M2, R3 M3, R4 M4);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6, R7 M7);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6, R7 M7, R8 M8);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6, R7 M7, R8 M8, R9 M9);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6, R7 M7, R8 M8, R9 M9, R10 M10);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6, R7 M7, R8 M8, R9 M9, R10 M10, R11 M11);
-several!(R1 M1, R2 M2, R3 M3, R4 M4, R5 M5, R6 M6, R7 M7, R8 M8, R9 M9, R10 M10, R11 M11, R12 M12);
-
-/// The functions of one construct, as it hands them over.
-pub struct Set(Box<dyn FnOnce(&mut Build)>);
-pub fn set<M>(rules: impl Rules<M> + 'static) -> Set {
-    Set(Box::new(move |build| rules.install(build)))
-}
-impl Rules<Whole> for Set {
-    fn install(self, build: &mut Build) {
-        (self.0)(build)
+    if kind != right.0.kind() || kind == FREE || kind == WAITING {
+        return Err(differ(core));
     }
+    let of_kind = core.value_kind(kind);
+    if !(of_kind.alike)(core, left.0, right.0) {
+        return Err(differ(core));
+    }
+    let variable = fresh(left, right)?;
+    let (mut lefts, mut rights) = (core.borrowed(), core.borrowed());
+    (of_kind.parts)(core, left.0, variable, &mut lefts);
+    (of_kind.parts)(core, right.0, variable, &mut rights);
+    let mut answer = Ok(());
+    for (&left, &right) in lefts.iter().zip(&rights) {
+        answer = Equal { left, right, relation: Relation::Same }.answer(context);
+        if answer.is_err() {
+            break;
+        }
+    }
+    core.returned(lefts);
+    core.returned(rights);
+    answer
+}
+
+impl<L: Law> Question<L> for Find<Value> {
+    type Answer = L::Found;
+
+    fn answer(self, context: &mut L) -> Got<L::Found> {
+        let core = core();
+        let rules = core.law::<L>();
+        let _open = core.deeper()?;
+        let type_ = force(core, self.type_);
+        let kind = type_.0.kind();
+        let rule = rules.finds.get(kind as usize).and_then(Option::as_ref).or(rules.any_find.as_ref());
+        let rule = rule.ok_or(Stop::NoRule { question: "find", about: core.name(kind) })?;
+        rule(core, type_, context)
+    }
+}
+
+// -------------------------------------------------------------- the engine
+
+/// What was wrong with the rules an engine was to be built with.
+#[derive(Debug)]
+pub struct Faults(pub Vec<String>);
+
+/// The pieces and the rules of a run. The rules are given when it is
+/// built, and none is added after.
+pub struct Engine {
+    core: Box<Core>,
+}
+
+impl Engine {
+    /// An engine that computes by these rules.
+    pub fn new(steps: Vec<StepRule>) -> Result<Engine, Faults> {
+        let mut core = Box::new(Core::new());
+        let mut faults = Vec::new();
+        let mut table: Map<(u16, u16), StepRun> = Map::default();
+        for rule in steps {
+            match (rule.kinds)(&core) {
+                (use_of, Some(made)) => {
+                    if table.insert((use_of, made), rule.run).is_some() {
+                        faults.push(format!("two rules step a `{}` of a `{}`", core.name(use_of), core.name(made)));
+                    }
+                }
+                (use_of, None) => faults.push(format!("a rule steps a `{}` of anything: a step names what was made", core.name(use_of))),
+            }
+        }
+        core.steps = table;
+        if faults.is_empty() { Ok(Engine { core }) } else { Err(Faults(faults)) }
+    }
+
+    /// The engine with the rules of a law. Two rules for the same kinds
+    /// are refused, and so are two that could both answer for a pair.
+    pub fn law<L: Law>(mut self, rules: Vec<Rule<L>>) -> Result<Engine, Faults> {
+        let core = &self.core;
+        let mut faults = Vec::new();
+        let mut built: Rules<L> = Rules {
+            types: Vec::new(),
+            any_type: None,
+            equals: Map::default(),
+            on_left: Vec::new(),
+            on_right: Vec::new(),
+            finds: Vec::new(),
+            any_find: None,
+            typed: RefCell::default(),
+            typed_since: RefCell::default(),
+            equal: RefCell::default(),
+            equal_since: RefCell::default(),
+        };
+        fn place<R>(list: &mut Vec<Option<R>>, any: &mut Option<R>, kind: Option<u16>, run: R) -> bool {
+            let slot = match kind {
+                Some(kind) => {
+                    if list.len() <= kind as usize {
+                        list.resize_with(kind as usize + 1, || None);
+                    }
+                    &mut list[kind as usize]
+                }
+                None => any,
+            };
+            slot.replace(run).is_none()
+        }
+        fn mark(list: &mut Vec<bool>, kind: u16) {
+            if list.len() <= kind as usize {
+                list.resize(kind as usize + 1, false);
+            }
+            list[kind as usize] = true;
+        }
+        for Rule(rule) in rules {
+            match rule {
+                Asked::Type { kind, run } => {
+                    let kind = kind(core);
+                    if !place(&mut built.types, &mut built.any_type, kind, run) {
+                        faults.push(format!("two rules type a `{}`", core.name(kind.unwrap_or(ANY))));
+                    }
+                }
+                Asked::Find { kind, run } => {
+                    let kind = kind(core);
+                    if !place(&mut built.finds, &mut built.any_find, kind, run) {
+                        faults.push(format!("two rules find a `{}`", core.name(kind.unwrap_or(ANY))));
+                    }
+                }
+                Asked::Equal { kinds, run } => {
+                    let (left, right) = kinds(core);
+                    if left.is_none() && right.is_none() {
+                        faults.push("a rule compares anything with anything: a comparison names a kind".to_string());
+                        continue;
+                    }
+                    let (left, right) = (left.unwrap_or(ANY), right.unwrap_or(ANY));
+                    if left != ANY {
+                        mark(&mut built.on_left, left);
+                    }
+                    if right != ANY {
+                        mark(&mut built.on_right, right);
+                    }
+                    if built.equals.insert((left, right), run).is_some() {
+                        faults.push(format!("two rules compare a `{}` with a `{}`", core.name(left), core.name(right)));
+                    }
+                }
+            }
+        }
+        for &(left, any) in built.equals.keys() {
+            if any != ANY {
+                continue;
+            }
+            for &(other, right) in built.equals.keys() {
+                if other == ANY && !built.equals.contains_key(&(left, right)) {
+                    faults.push(format!(
+                        "two rules could compare a `{}` with a `{}`, and none names both",
+                        core.name(left),
+                        core.name(right)
+                    ));
+                }
+            }
+        }
+        if self.core.laws.iter().any(|(of, _)| *of == TypeId::of::<L>()) {
+            faults.push("the rules of a law are given once".to_string());
+        }
+        if !faults.is_empty() {
+            return Err(Faults(faults));
+        }
+        self.core.laws.push((TypeId::of::<L>(), Box::new(built)));
+        Ok(self)
+    }
+
+    /// Runs with this engine: inside, pieces are made and questions asked.
+    pub fn run<T>(&self, inside: impl FnOnce() -> T) -> T {
+        struct Restore(*const Core);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RUNNING.with(|running| running.set(self.0));
+            }
+        }
+        let _restore = Restore(RUNNING.with(|running| running.replace(&*self.core)));
+        inside()
+    }
+}
+
+/// How many questions were asked in this run.
+pub fn asked() -> u64 {
+    core().asked.get()
 }
