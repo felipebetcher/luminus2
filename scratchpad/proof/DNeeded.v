@@ -141,7 +141,7 @@ Variable final : nat -> nat -> bool.
 Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 
-Definition no_tell (st : step) := st <> STell.
+Definition no_tell (st : step) := match st with STell _ => False | _ => True end.
 Definition no_new_cell (st : step) := st <> SAsk NewCell.
 
 (* Without a tell no fact changes; without making a cell no cell is made. *)
@@ -157,7 +157,7 @@ Proof.
     (fun s q a o s1 _ => facts s1 = facts s)
     (fun s f o s1 _ => facts s1 = facts s)); intros;
     try match goal with O : only _ _ |- _ => inversion O; subst end;
-    try match goal with N : no_tell STell |- _ => exfalso; apply N; auto end;
+    try match goal with N : no_tell (STell _) |- _ => destruct N end;
     unfold restore, closed, opened, keep, rescope, with_cells, undo in *; simpl in *.
   all: try congruence.
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end; congruence).

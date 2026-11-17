@@ -20,7 +20,7 @@ Variable declare : nat -> declared.
 Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g' q.
 
 Definition no_at_least_no_tell (st : step) :=
-  match st with SAsk (AtLeast _ _) | STell => False | _ => True end.
+  match st with SAsk (AtLeast _ _) | STell _ => False | _ => True end.
 
 (* The two stores: in one a fact is not told, in the other it holds an
    answer that is not final; all else alike. *)

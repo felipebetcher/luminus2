@@ -6,12 +6,12 @@ From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design DCore.
 Import ListNotations.
 
-Inductive step := SAsk (q : question) | STell | SCheck (q : nat) | SPut (p : put) | SAttempt.
+Inductive step := SAsk (q : question) | STell (f : nat) | SCheck (q : nat) | SPut (p : put) | SAttempt.
 
 Inductive only (allowed : step -> Prop) : prog -> Prop :=
   | only_ret r : only allowed (Ret r)
   | only_ask q k : allowed (SAsk q) -> (forall r, only allowed (k r)) -> only allowed (Ask q k)
-  | only_tell f v k : allowed STell -> (forall r, only allowed (k r)) -> only allowed (Tell f v k)
+  | only_tell f v k : allowed (STell f) -> (forall r, only allowed (k r)) -> only allowed (Tell f v k)
   | only_check q a k : allowed (SCheck q) -> (forall r, only allowed (k r)) -> only allowed (Check q a k)
   | only_put p b k : allowed (SPut p) -> only allowed b -> (forall r, only allowed (k r)) -> only allowed (Put p b k)
   | only_attempt b k : allowed SAttempt -> only allowed b -> (forall r, only allowed (k r)) -> only allowed (Attempt b k).
@@ -37,7 +37,7 @@ Variable R : state -> state -> Prop.
 Hypothesis R_reading : forall s t q o s1,
   R s t -> allowed (SAsk q) -> reading improve final s q = Some (o, s1) -> exists t1, reading improve final t q = Some (o, t1) /\ R s1 t1.
 Hypothesis R_tell : forall s t f v,
-  R s t -> allowed STell ->
+  R s t -> allowed (STell f) ->
   match tell_fact improve s f v, tell_fact improve t f v with
   | Some s1, Some t1 => R s1 t1 | None, None => True | _, _ => False end.
 Hypothesis R_enter : forall s t p,
