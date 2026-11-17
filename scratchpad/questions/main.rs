@@ -10,6 +10,8 @@
 //! two languages; `direct.rs` is a checker with no rules, to measure
 //! against.
 
+#![recursion_limit = "1024"]
+
 mod classes;
 mod direct;
 mod elaborator;
