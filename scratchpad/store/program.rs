@@ -2,7 +2,7 @@
 //! it hands on through the kernel. What each feature found of an
 //! admitted block is shown beside it.
 
-use crate::elaborator::{Apply, Arrow, Backwards, Blank, Found, Lambda, Name, Number, Universe, block, define, name};
+use crate::elaborator::{Apply, Arrow, Backwards, Blank, Cases, Found, Lambda, Name, Number, Universe, block, define, name};
 use crate::engine::{Cell, Cx, Language, Refusal, Stop, Term, cell, make, quote};
 use crate::typing::{Admit, BaseSort, Declared, Defined, Flag, Natural};
 
@@ -149,6 +149,16 @@ pub fn cases<E: Language, K: Language>() {
     let same = || lambda(&["y"], named("y"));
     program.block("used : Natural = both _ (fn y. y) step", "used", natural(), Some(apply(named("both"), &[blank(), same(), named("step")])));
     program.block("undecided : Natural = both _ (fn y. y) (fn z. z)", "undecided", natural(), Some(apply(named("both"), &[blank(), same(), same()])));
+    println!("-- a branch knows what it took apart, for its extent: what read it is not given again outside");
+    program.declare("only", function(&[("T", sort()), ("x", named("T"))], natural()));
+    let cases = |on, zero, successor| make(Cases { on, zero, name: "m", successor });
+    let kind = lambda(&["n"], cases(named("n"), natural(), named("Flag")));
+    program.block("kind : function (n: Natural) -> Type = fn n. cases n { zero => Natural; successor m => Flag }", "kind", function(&[("n", natural())], sort()), Some(kind));
+    let only_three = || apply(named("only"), &[apply(named("kind"), &[named("n")]), digits(3)]);
+    let counted = || function(&[("n", natural())], natural());
+    program.block("refined : function (n: Natural) -> Natural = fn n. cases n { zero => only (kind n) 3; successor m => 0 }", "refined", counted(), Some(lambda(&["n"], cases(named("n"), only_three(), digits(0)))));
+    program.block("wrong branch : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => only (kind n) 3 }", "wrong_branch", counted(), Some(lambda(&["n"], cases(named("n"), digits(0), only_three()))));
+    program.block("outside : function (n: Natural) -> Natural = fn n. only (kind n) 3", "outside", counted(), Some(lambda(&["n"], only_three())));
     println!("-- Find: a term from its type alone");
     program.block(
         "constant : function (n: Natural) -> Natural = found",

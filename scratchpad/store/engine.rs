@@ -1182,12 +1182,29 @@ pub fn alike(left: Value, right: Value, mut compare: impl FnMut(Value, Value) ->
 // -------------------------------------------------------------- the scopes
 
 /// The open variables, each with what is known of it: kept once for each
-/// list of entries, so equal scopes are one handle. A scope is never
-/// changed: binding a variable is a new scope one longer.
+/// list of entries opened in turn, so equal scopes are one handle. A scope
+/// is never changed: opening a variable is a new scope one longer, and
+/// giving a variable a definition is a new scope beside. The entries of
+/// scopes opened in turn share one array, so opening a variable is O(1):
+/// a loop that opens many nests nothing and copies nothing.
 pub struct Scope<E: 'static>(*const ScopeNode<E>);
 
-struct ScopeNode<E> {
-    entries: Box<[E]>,
+struct ScopeNode<E: 'static> {
+    scopes: *const Scopes<E>,
+    arena: u32,
+    length: u32,
+    /// Whether an entry says what its variable is: then the values of the
+    /// variables are a list, built once.
+    defined: bool,
+    environment: Flag<Option<Environment>>,
+}
+
+/// What is known of an open variable: its type, and what it is where a
+/// definition or a branch says.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Binding {
+    pub type_: Value,
+    pub value: Option<Value>,
 }
 
 impl<E> Clone for Scope<E> {
@@ -1208,9 +1225,10 @@ impl<E> Hash for Scope<E> {
     }
 }
 
-/// The scopes of one kind of entry, each kept once.
-struct Scopes<E> {
+/// The scopes of one kind of entry: their arrays, each scope once.
+struct Scopes<E: 'static> {
     nodes: Vec<Box<ScopeNode<E>>>,
+    arenas: Vec<Vec<E>>,
     found: Map<(usize, E), *const ScopeNode<E>>,
 }
 
@@ -1228,37 +1246,96 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
 
     /// How many variables are open.
     pub fn depth(self) -> u32 {
-        self.node().map_or(0, |node| node.entries.len() as u32)
+        self.node().map_or(0, |node| node.length)
     }
 
-    /// What is known of each open variable, the outermost first.
+    /// What is known of each open variable, the outermost first. The slice
+    /// is read at once: opening a variable may move it.
     pub fn entries(&self) -> &[E] {
-        self.node().map_or(&[], |node| &node.entries)
+        match self.node() {
+            None => &[],
+            Some(node) => {
+                // The scopes outlive the run, as the node does.
+                let scopes = unsafe { &*node.scopes };
+                &scopes.arenas[node.arena as usize][..node.length as usize]
+            }
+        }
+    }
+
+    fn scopes() -> &'static mut Scopes<E> {
+        let all = core().scopes.borrow_mut();
+        let scopes: &mut Scopes<E> = all
+            .entry(TypeId::of::<E>())
+            .or_insert_with(|| Box::new(Scopes::<E> { nodes: Vec::new(), arenas: Vec::new(), found: Map::default() }))
+            .downcast_mut()
+            .expect("the scopes of one kind of entry");
+        // Kept in the core, which outlives the run.
+        unsafe { &mut *(scopes as *mut Scopes<E>) }
+    }
+
+    fn made(scopes: &mut Scopes<E>, arena: u32, length: u32, defined: bool) -> Scope<E> {
+        let node = Box::new(ScopeNode { scopes, arena, length, defined, environment: Flag::new(None) });
+        let pointer: *const ScopeNode<E> = &*node;
+        scopes.nodes.push(node);
+        Scope(pointer)
     }
 
     /// The scope with one more variable, known so, and the variable.
     pub fn bind(self, entry: E) -> Got<(Scope<E>, Value)> {
-        let core = core();
         let depth = self.depth();
         if depth >= DEEPEST {
             return Err(Stop::Bound(Limit::Variables));
         }
         let variable = Value::free(depth);
-        let all = core.scopes.borrow_mut();
-        let scopes: &mut Scopes<E> = all
-            .entry(TypeId::of::<E>())
-            .or_insert_with(|| Box::new(Scopes::<E> { nodes: Vec::new(), found: Map::default() }))
-            .downcast_mut()
-            .expect("the scopes of one kind of entry");
+        let scopes = Self::scopes();
         if let Some(&node) = scopes.found.get(&(self.0 as usize, entry)) {
             return Ok((Scope(node), variable));
         }
-        let entries: Box<[E]> = self.entries().iter().copied().chain([entry]).collect();
-        let node = Box::new(ScopeNode { entries });
-        let pointer: *const ScopeNode<E> = &*node;
-        scopes.nodes.push(node);
-        scopes.found.insert((self.0 as usize, entry), pointer);
-        Ok((Scope(pointer), variable))
+        let arena = match self.node() {
+            Some(node) if scopes.arenas[node.arena as usize].len() == node.length as usize => {
+                scopes.arenas[node.arena as usize].push(entry);
+                node.arena
+            }
+            _ => {
+                scopes.arenas.push(self.entries().iter().copied().chain([entry]).collect());
+                scopes.arenas.len() as u32 - 1
+            }
+        };
+        let defined = self.node().is_some_and(|node| node.defined);
+        let scope = Self::made(scopes, arena, depth + 1, defined);
+        scopes.found.insert((self.0 as usize, entry), scope.0);
+        Ok((scope, variable))
+    }
+
+    /// The same scope with the entry at a level, counted from the
+    /// outermost, known otherwise.
+    fn with(self, level: u32, entry: E, defined: bool) -> Scope<E> {
+        let scopes = Self::scopes();
+        let mut entries: Vec<E> = self.entries().to_vec();
+        entries[level as usize] = entry;
+        scopes.arenas.push(entries);
+        Self::made(scopes, scopes.arenas.len() as u32 - 1, self.depth(), defined || self.node().is_some_and(|node| node.defined))
+    }
+}
+
+impl Scope<Binding> {
+    /// The value of each open variable: each its own free variable, or
+    /// what an entry says it is.
+    fn environment(self) -> Environment {
+        let Some(node) = self.node() else { return Environment::EMPTY };
+        if !node.defined {
+            return Environment::identity(node.length);
+        }
+        if let Some(environment) = node.environment.get() {
+            return environment;
+        }
+        let core = core();
+        let mut environment = Environment::EMPTY;
+        for (level, entry) in self.entries().to_vec().into_iter().enumerate() {
+            environment = push(core, environment, entry.value.unwrap_or(Value::free(level as u32)));
+        }
+        node.environment.set(Some(environment));
+        environment
     }
 }
 
@@ -1612,13 +1689,15 @@ pub struct Asked<Q: Question> {
     part: Term,
     asked: Option<(Q, Q::Answer)>,
     entry: u32,
+    /// The scope it was asked in.
+    scope: Scope<Binding>,
 }
 
 impl<Q: Question> Asked<Q> {
     /// A part the rule asks nothing of: one it evaluates, or a cell it
     /// reads.
     pub fn unasked(part: Term) -> Asked<Q> {
-        Asked { part, asked: None, entry: NONE }
+        Asked { part, asked: None, entry: NONE, scope: Scope::empty() }
     }
     /// What was asked of the part.
     pub fn question(&self) -> Got<Q> {
@@ -1657,6 +1736,11 @@ where
     type Under = Asked<Q>;
 }
 
+/// What a rule handed back of a part: the entry asked of it, or `NONE`,
+/// and the scope it was asked in.
+#[doc(hidden)]
+pub type Handing = (u32, Scope<Binding>);
+
 /// What a rule that answers part by part names: its piece, which it hands
 /// back with each part asked (`Handed`).
 pub trait Pieced<Q: Question>: Node<Term> {
@@ -1664,11 +1748,11 @@ pub trait Pieced<Q: Question>: Node<Term> {
     /// Whether each part handed back stands where the piece has it; the
     /// entries of what was asked of each, in order, are pushed.
     #[doc(hidden)]
-    fn stands(self, handed: &Self::Handed, entries: &mut Vec<u32>) -> bool;
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>) -> bool;
     /// The piece with each part as the record says it was asked: none
     /// where the record has another number of parts.
     #[doc(hidden)]
-    fn rebuild(self, entries: &[u32], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed>;
+    fn rebuild(self, entries: &[Handing], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed>;
 }
 
 /// The terms of the parts of a piece, in the order its kind names them.
@@ -1688,7 +1772,7 @@ impl Parts<Term, Outline> for PartsOf<'_> {
 /// Each part handed back, against the terms of the piece.
 struct Standing<'s, Q: Question> {
     terms: std::slice::Iter<'s, Term>,
-    entries: &'s mut Vec<u32>,
+    entries: &'s mut Vec<Handing>,
     stands: bool,
     of: PhantomData<Q>,
 }
@@ -1699,7 +1783,7 @@ where
 {
     fn piece(&mut self, asked: Asked<Q>) -> Outline {
         self.stands &= self.terms.next() == Some(&asked.part);
-        self.entries.push(asked.entry);
+        self.entries.push((asked.entry, asked.scope));
         Outline
     }
     fn under(&mut self, asked: Asked<Q>) -> Outline {
@@ -1709,7 +1793,7 @@ where
 
 /// Each part of a piece, as the record says it was asked.
 struct Rebuilding<'r, Q: Question> {
-    entries: std::slice::Iter<'r, u32>,
+    entries: std::slice::Iter<'r, Handing>,
     asked: &'r dyn Fn(u32) -> (Q, Q::Answer),
     whole: bool,
 }
@@ -1720,8 +1804,8 @@ where
 {
     fn piece(&mut self, part: Term) -> Asked<Q> {
         match self.entries.next() {
-            Some(&NONE) => Asked::unasked(part),
-            Some(&entry) => Asked { part, asked: Some((self.asked)(entry)), entry },
+            Some(&(NONE, _)) => Asked::unasked(part),
+            Some(&(entry, scope)) => Asked { part, asked: Some((self.asked)(entry)), entry, scope },
             None => {
                 self.whole = false;
                 Asked::unasked(part)
@@ -1738,14 +1822,14 @@ where
     Q::Answer: Copy,
 {
     type Handed = C::In<Asked<Q>>;
-    fn stands(self, handed: &Self::Handed, entries: &mut Vec<u32>) -> bool {
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>) -> bool {
         let mut terms = Vec::new();
         self.map::<Outline>(&mut PartsOf(&mut terms));
         let mut standing = Standing { terms: terms.iter(), entries, stands: true, of: PhantomData };
         handed.map::<Outline>(&mut standing);
         standing.stands && standing.terms.next().is_none()
     }
-    fn rebuild(self, entries: &[u32], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
+    fn rebuild(self, entries: &[Handing], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
         let mut rebuilding = Rebuilding { entries: entries.iter(), asked, whole: true };
         let handed = self.map::<Asked<Q>>(&mut rebuilding);
         (rebuilding.whole && rebuilding.entries.next().is_none()).then_some(handed)
@@ -1757,20 +1841,20 @@ where
     Q::Answer: Copy,
 {
     type Handed = C::In<Asked<Q>>;
-    fn stands(self, handed: &Self::Handed, entries: &mut Vec<u32>) -> bool {
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>) -> bool {
         self.0.stands(handed, entries)
     }
-    fn rebuild(self, entries: &[u32], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
+    fn rebuild(self, entries: &[Handing], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
         self.0.rebuild(entries, asked)
     }
 }
 
 impl<Q: Question> Pieced<Q> for Variable {
     type Handed = Variable;
-    fn stands(self, _: &Variable, _: &mut Vec<u32>) -> bool {
+    fn stands(self, _: &Variable, _: &mut Vec<Handing>) -> bool {
         true
     }
-    fn rebuild(self, entries: &[u32], _: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Variable> {
+    fn rebuild(self, entries: &[Handing], _: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Variable> {
         entries.is_empty().then_some(self)
     }
 }
@@ -2171,7 +2255,7 @@ pub fn steps<L: Language>() -> Vec<StepRule> {
 /// scope, what it found empty, what it asked and what it told.
 #[derive(Clone)]
 struct Record {
-    scope: Scope<Value>,
+    scope: Scope<Binding>,
     /// Whether it read how many variables are open.
     depth: bool,
     /// The variables whose types it read, by level, below 64.
@@ -2345,7 +2429,7 @@ enum Done<L: Language> {
 /// An answer told of a question a rule answers, whose check waits.
 struct Pending<L: Language> {
     on: On,
-    scope: Scope<Value>,
+    scope: Scope<Binding>,
     /// The value of each context in force where it was told.
     contexts: Rc<[u32]>,
     check: Rc<dyn Fn(&mut Cx<L>) -> Got<()>>,
@@ -2415,14 +2499,14 @@ pub struct Cx<L: Language> {
     /// What the answers used by the frames open told.
     parts: Vec<Rc<Told>>,
     /// What the rules of the frames open handed back of each part.
-    handed: Vec<u32>,
+    handed: Vec<Handing>,
     /// What the records handed back of each part, and found empty.
-    record_parts: Vec<u32>,
+    record_parts: Vec<Handing>,
     record_empties: Vec<On>,
     done: Vec<Done<L>>,
     pending: Vec<Option<Pending<L>>>,
     /// The open variables, each with its type.
-    scope: Scope<Value>,
+    scope: Scope<Binding>,
     /// Each type of context that flows down.
     contexts: Vec<(TypeId, Box<dyn InForce>)>,
     /// The contexts the frames open read, by type and value.
@@ -2483,7 +2567,7 @@ impl<L: Language> Cx<L> {
         let part = question.subject();
         let (table, id) = self.entry_of(question.clone())?;
         let answer = self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found");
-        Ok(Asked { part, asked: Some((question, answer)), entry: id })
+        Ok(Asked { part, asked: Some((question, answer)), entry: id, scope: self.scope })
     }
 
     /// What the rule that answered a question asked of each part of its
@@ -2598,9 +2682,42 @@ impl<L: Language> Cx<L> {
     /// it the variable.
     pub fn bind<T>(&mut self, type_: Value, inside: impl FnOnce(&mut Cx<L>, Value) -> Got<T>) -> Got<T> {
         self.reads_depth();
-        let (scope, variable) = self.scope.bind(type_)?;
+        let (scope, variable) = self.scope.bind(Binding { type_, value: None })?;
+        self.inside(scope, |cx| inside(cx, variable))
+    }
+
+    /// Runs `inside` with one more variable open, of this type, that is
+    /// this value: every question beneath reads it as the value.
+    pub fn define<T>(&mut self, type_: Value, value: Value, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
+        self.reads_depth();
+        let (scope, _) = self.scope.bind(Binding { type_, value: Some(value) })?;
+        self.inside(scope, inside)
+    }
+
+    /// Runs `inside` with an open variable, at a level counted from the
+    /// outermost, known to be this value for its extent: what a branch
+    /// knows of what it took apart. What reads it beneath is not given
+    /// again outside.
+    pub fn refine<T>(&mut self, level: u32, value: Value, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
+        let Some(&entry) = self.scope.entries().get(level as usize) else {
+            return Err(refuse("a variable that is not open is refined"));
+        };
+        self.mark(level);
+        let scope = self.scope.with(level, Binding { value: Some(value), ..entry }, true);
+        self.inside(scope, inside)
+    }
+
+    /// Runs `inside` in the scope a part was asked in, beneath this one: a
+    /// rule that rides on another reads each part where the other read it.
+    pub fn under<Q: Question, T>(&mut self, part: &Asked<Q>, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
+        self.reads_depth();
+        let scope = part.scope;
+        self.inside(scope, inside)
+    }
+
+    fn inside<T>(&mut self, scope: Scope<Binding>, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
         let outer = std::mem::replace(&mut self.scope, scope);
-        let answer = inside(self, variable);
+        let answer = inside(self);
         self.scope = outer;
         answer
     }
@@ -2676,22 +2793,32 @@ impl<L: Language> Cx<L> {
 
     /// The type of the variable at a level, counted from the outermost.
     pub fn entry(&mut self, level: u32) -> Option<Value> {
+        self.mark(level);
+        self.scope.entries().get(level as usize).map(|entry| entry.type_)
+    }
+
+    /// What a term comes to with the open variables as they are: what
+    /// their entries say they are, or themselves.
+    pub fn value(&mut self, term: Term) -> Value {
+        let reach = term.0.reach();
+        if reach == 0 {
+            return evaluate_in(core(), term, Environment::EMPTY);
+        }
+        let depth = self.depth();
+        for level in depth.saturating_sub(reach)..depth {
+            self.mark(level);
+        }
+        evaluate_in(core(), term, self.scope.environment())
+    }
+
+    /// That the frame open read the entry at a level.
+    fn mark(&mut self, level: u32) {
         if let Some(frame) = self.frames.last_mut() {
             match level {
                 0..64 => frame.mask |= 1 << level,
                 _ => frame.wide = true,
             }
         }
-        self.scope.entries().get(level as usize).copied()
-    }
-
-    /// What a term comes to with the open variables as they are.
-    pub fn value(&mut self, term: Term) -> Value {
-        if term.0.reach() == 0 {
-            return evaluate_in(core(), term, Environment::EMPTY);
-        }
-        let depth = self.depth();
-        evaluate_in(core(), term, Environment::identity(depth))
     }
 
     // ------------------------------------------------------------ the store
@@ -3134,7 +3261,7 @@ impl<L: Language> Cx<L> {
             entries += count;
             bytes += size;
         }
-        bytes += self.record_parts.len() * std::mem::size_of::<u32>() + self.record_empties.len() * std::mem::size_of::<On>();
+        bytes += self.record_parts.len() * std::mem::size_of::<Handing>() + self.record_empties.len() * std::mem::size_of::<On>();
         (entries, bytes)
     }
 }

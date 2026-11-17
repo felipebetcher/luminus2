@@ -26,7 +26,7 @@ use crate::engine::{
 };
 use crate::typing::{
     Block, BlockOf, Call, Choose, Declared, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, Lowest, Match, Natural, Raised,
-    Read, Sort, Successor, Within, Zero, abstracted, comparisons, in_work, joined, sort_of_value,
+    Off, On, Read, Sort, Successor, Within, Zero, abstracted, branch, comparisons, in_work, joined, sort_of_value, taken,
 };
 
 // --------------------------------------------------------- what is written
@@ -539,9 +539,12 @@ fn write_cases<L: Language>(question: Elaborate, cases: Cases<Term>, cx: &mut Cx
     };
     let natural = make(Natural);
     let on = cx.ask(question.of(cases.on, Some(natural)))?;
-    let zero = cx.ask(question.of(cases.zero, Some(expected)))?;
+    let taken = taken(cx, on.term);
+    let zero = branch(cx, taken, make(Zero), |cx| cx.ask(question.of(cases.zero, Some(expected))))?;
     let inner = question.named(cases.name)?;
-    let successor = cx.bind(natural, |cx, _| cx.ask(inner.of(cases.successor, Some(expected))))?;
+    let successor = cx.bind(natural, |cx, variable| {
+        branch(cx, taken, make(Successor { of: variable }), |cx| cx.ask(inner.of(cases.successor, Some(expected))))
+    })?;
     let result = quote(expected, cx.depth());
     let term = make(Match { on: on.term, result, zero: zero.term, successor: Body::under(successor.term) });
     Ok(Elaborated { term, type_: expected })
@@ -552,8 +555,9 @@ fn write_pick<L: Language>(question: Elaborate, pick: Pick<Term>, cx: &mut Cx<L>
         return Err(refuse("a pick needs the type expected of it"));
     };
     let flag = cx.ask(question.of(pick.flag, Some(make(Flag))))?;
-    let off = cx.ask(question.of(pick.off, Some(expected)))?;
-    let on = cx.ask(question.of(pick.on, Some(expected)))?;
+    let taken = taken(cx, flag.term);
+    let off = branch(cx, taken, make(Off), |cx| cx.ask(question.of(pick.off, Some(expected))))?;
+    let on = branch(cx, taken, make(On), |cx| cx.ask(question.of(pick.on, Some(expected))))?;
     let result = quote(expected, cx.depth());
     Ok(Elaborated { term: make(Choose { flag: flag.term, result, off: off.term, on: on.term }), type_: expected })
 }

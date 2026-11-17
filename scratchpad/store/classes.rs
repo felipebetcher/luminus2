@@ -727,7 +727,7 @@ fn equal_both_classed<L: Language>(question: Equal, pair: (Classed<Value>, Class
 
 /// The count of a part, as typing asked of it.
 fn count_part<L: Language>(cx: &mut Cx<L>, part: Asked<Type>) -> Got<Counted> {
-    cx.ask(Count { typed: part.question()? })
+    cx.under(&part, |cx| cx.ask(Count { typed: part.question()? }))
 }
 
 /// A variable is the value of where it stands, held as its binder holds
@@ -783,9 +783,10 @@ fn count_function<L: Language>(question: Count, function: Function<Term>, cx: &m
     }
     let typed = cx.parts(question.typed, function)?;
     let held = holding(cx, expected.parameter)?;
-    let (class, body) = cx.bind(expected.parameter, |cx, variable| {
+    let (class, body) = cx.under(&typed.body, |cx| {
+        let variable = cx.value(Term::variable(0));
         let class = class_of(cx, expected.result.given(variable))?;
-        Ok((class, count_part(cx, typed.body)?))
+        Ok((class, cx.ask(Count { typed: typed.body.question()? })?))
     })?;
     let at = match Holding::of(None, class) {
         Holding::Ghost => At::Unheld,
@@ -826,7 +827,7 @@ fn count_match<L: Language>(question: Count, matched: Match<Term>, cx: &mut Cx<L
     let typed = cx.parts(question.typed, matched)?;
     let on = count_part(cx, typed.on)?;
     let zero = count_part(cx, typed.zero)?;
-    let successor = cx.bind(make(Natural), |cx, _| count_part(cx, typed.successor))?;
+    let successor = count_part(cx, typed.successor)?;
     count_branches(make(Natural), on, [zero, successor.outside()], cx)
 }
 

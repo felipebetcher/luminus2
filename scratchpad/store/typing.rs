@@ -734,6 +734,22 @@ fn admit<L: Language>(cx: &mut Cx<L>, node: Term, cell: Cell, root: Cell, type_:
     })
 }
 
+/// The level of the variable a term is, where it is one: what a branch
+/// that takes the term apart knows the value of.
+pub fn taken<L: Language>(cx: &mut Cx<L>, term: Term) -> Option<u32> {
+    let variable = term.is::<Variable>()?;
+    Some(cx.depth() - 1 - variable.index)
+}
+
+/// Runs `inside` in a branch: what was taken apart, where it is a
+/// variable, is known as what the branch says for the branch's extent.
+pub fn branch<L: Language, T>(cx: &mut Cx<L>, taken: Option<u32>, value: Value, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
+    match taken {
+        Some(level) => cx.refine(level, value, inside),
+        None => inside(cx),
+    }
+}
+
 /// The type of a part that stands for a type: that it is one.
 pub fn sort_of<L: Language>(cx: &mut Cx<L>, question: Type) -> Got<Asked<Type>> {
     let found = cx.part(question)?;
@@ -832,8 +848,11 @@ fn type_of_match<L: Language>(question: Type, matched: Match<Term>, cx: &mut Cx<
     let result_value = cx.value(matched.result);
     let natural = make(Natural);
     let on = cx.part(question.of(matched.on, Some(natural)))?;
-    let zero = cx.part(question.of(matched.zero, Some(result_value)))?;
-    let successor = cx.bind(natural, |cx, _| cx.part(question.of(matched.successor.term(), Some(result_value))))?;
+    let taken = taken(cx, matched.on);
+    let zero = branch(cx, taken, make(Zero), |cx| cx.part(question.of(matched.zero, Some(result_value))))?;
+    let successor = cx.bind(natural, |cx, variable| {
+        branch(cx, taken, make(Successor { of: variable }), |cx| cx.part(question.of(matched.successor.term(), Some(result_value))))
+    })?;
     Ok((Match { on, result, zero, successor }, result_value))
 }
 
@@ -853,8 +872,9 @@ fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, cx: &mut Cx
     let result = sort_of(cx, question.of(chosen.result, None))?;
     let result_value = cx.value(chosen.result);
     let flag = cx.part(question.of(chosen.flag, Some(make(Flag))))?;
-    let off = cx.part(question.of(chosen.off, Some(result_value)))?;
-    let on = cx.part(question.of(chosen.on, Some(result_value)))?;
+    let taken = taken(cx, chosen.flag);
+    let off = branch(cx, taken, make(Off), |cx| cx.part(question.of(chosen.off, Some(result_value))))?;
+    let on = branch(cx, taken, make(On), |cx| cx.part(question.of(chosen.on, Some(result_value))))?;
     Ok((Choose { flag, result, off, on }, result_value))
 }
 
