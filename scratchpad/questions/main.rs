@@ -9,6 +9,7 @@
 //! `program.rs` runs a program through the two; `direct.rs` is a checker
 //! with no rules, to measure against.
 
+mod classes;
 mod direct;
 mod elaborator;
 mod engine;
@@ -26,14 +27,15 @@ use typing::{Call, Defined, Equal, Flag, Function, FunctionType, Instance, Natur
 /// checks run.
 fn engine() -> Engine {
     let built = Engine::new(vec![
-        ("kernel", vec![typing::kernel(), universe::kernel()]),
-        ("elaborator", vec![elaborator::elaborator(), universe::elaborator()]),
+        ("kernel", vec![typing::kernel(), universe::kernel(), classes::kernel()]),
+        ("elaborator", vec![elaborator::elaborator(), universe::elaborator(), classes::elaborator()]),
     ]);
     built.unwrap_or_else(|faults| panic!("the rules are refused: {:?}", faults.0))
 }
 
 /// The cases of each feature.
 fn cases() {
+    engine().run(classes::cases);
     engine().run(program::cases);
 }
 
