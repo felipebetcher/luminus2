@@ -42,7 +42,7 @@
 //! are compared in O(the parts read until they differ).
 
 use std::any::{Any, TypeId};
-use std::cell::{Cell as Flag, RefCell};
+use std::cell::{Cell as Flag, RefCell, UnsafeCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::marker::PhantomData;
@@ -101,7 +101,7 @@ const LONGEST: u32 = 200_000;
 /// A kept piece: its kind, its place among the pieces of the kind, how
 /// far it reaches (a term: how many variables around it it mentions; a
 /// value: one more than the highest variable it mentions) and whether it
-/// waits for a cell.
+/// waits for a cell (a value) or reads one (a term).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Piece(u64);
 
@@ -216,7 +216,7 @@ impl Term {
         Term(Piece::new(VARIABLE, index, index + 1, false))
     }
     pub fn reference(cell: Cell) -> Term {
-        Term(Piece::new(REFERENCE, cell.0, 0, false))
+        Term(Piece::new(REFERENCE, cell.0, 0, true))
     }
     /// The term as a piece of a kind, where it is one.
     pub fn is<C: Pattern<Term>>(self) -> Option<C> {
@@ -489,7 +489,12 @@ struct ValueKind {
 
 struct Kind {
     name: &'static str,
+    /// The type of the pieces its store keeps.
+    of: TypeId,
     store: Box<dyn Any>,
+    /// For each term of the kind, its value where it was evaluated closed
+    /// or under the identity of a scope, and that environment.
+    values: Vec<Option<(Environment, Value)>>,
     term: Option<TermKind>,
     value: Option<ValueKind>,
 }
@@ -502,19 +507,29 @@ struct Kinds {
 impl Kinds {
     /// The kind of a type of piece, by its number: its store is made the
     /// first time.
+    #[inline]
     fn kind<C: 'static>(&mut self, kind: u16, name: &'static str) -> u16 {
+        if let Some(slot) = self.list.get(kind as usize)
+            && slot.of == TypeId::of::<C>()
+        {
+            return kind;
+        }
         while self.list.len() <= kind as usize {
-            self.list.push(Kind { name: "", store: Box::new(()), term: None, value: None });
+            self.list.push(Kind { name: "", of: TypeId::of::<()>(), store: Box::new(()), values: Vec::new(), term: None, value: None });
         }
         let slot = &mut self.list[kind as usize];
-        if slot.store.downcast_ref::<Store<C>>().is_none() {
-            assert!(slot.store.downcast_ref::<()>().is_some(), "two kinds of piece share the number {kind}: `{}` and `{name}`", slot.name);
-            *slot = Kind { name, store: Box::new(Store::<C> { items: Vec::new(), found: Map::default() }), term: None, value: None };
-        }
+        assert!(slot.of == TypeId::of::<()>(), "two kinds of piece share the number {kind}: `{}` and `{name}`", slot.name);
+        let store = Box::new(Store::<C> { items: Vec::new(), found: Map::default() });
+        *slot = Kind { name, of: TypeId::of::<C>(), store, values: Vec::new(), term: None, value: None };
         kind
     }
+    #[inline]
     fn store<C: 'static>(&mut self, kind: u16) -> &mut Store<C> {
-        self.list[kind as usize].store.downcast_mut().expect("a kind keeps the pieces of one type")
+        let slot = &mut self.list[kind as usize];
+        debug_assert!(slot.of == TypeId::of::<C>(), "a kind keeps the pieces of one type");
+        // The kind's number was given its type when its store was made
+        // (`kind`), and two types are refused one number.
+        unsafe { &mut *(slot.store.as_mut() as *mut dyn Any as *mut Store<C>) }
     }
 }
 
@@ -534,20 +549,41 @@ struct Cells {
 
 type StepRun = Box<dyn Fn(&Core, &dyn Any, Value) -> Value>;
 
+/// A part of what a run shares, read and written by the engine's own
+/// functions on one thread. None of them holds what it read across a
+/// call that writes the same part: each copies out what it reads.
+#[derive(Default)]
+struct Shared<T>(UnsafeCell<T>);
+
+impl<T> Shared<T> {
+    fn new(value: T) -> Shared<T> {
+        Shared(UnsafeCell::new(value))
+    }
+    #[inline(always)]
+    fn borrow(&self) -> &T {
+        // One thread, and no reference held across a write (above).
+        unsafe { &*self.0.get() }
+    }
+    #[inline(always)]
+    #[allow(clippy::mut_from_ref, reason = "the engine's own discipline, above")]
+    fn borrow_mut(&self) -> &mut T {
+        unsafe { &mut *self.0.get() }
+    }
+}
+
 /// What a run shares: the pieces, the cells, the values kept and the
 /// rules.
 pub struct Core {
-    kinds: RefCell<Kinds>,
-    environments: RefCell<Environments>,
-    cells: RefCell<Cells>,
-    /// The value of each term evaluated closed, or under the identity of
-    /// a scope.
-    values: RefCell<Map<(Term, Environment), Value>>,
-    values_since: RefCell<Vec<(Term, Environment)>>,
-    spare: RefCell<Vec<Vec<Value>>>,
+    kinds: Shared<Kinds>,
+    environments: Shared<Environments>,
+    cells: Shared<Cells>,
+    /// The terms whose values were kept since the first try began, each
+    /// with what it kept before.
+    values_since: Shared<Vec<(Term, Option<(Environment, Value)>)>>,
+    spare: Shared<Vec<Vec<Value>>>,
     /// How a use of a kind steps, by the kind of what it uses.
     steps: Vec<Vec<Option<StepRun>>>,
-    scopes: RefCell<Map<TypeId, Box<dyn Any>>>,
+    scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     attempts: Flag<u32>,
     open: Flag<u32>,
     asked: Flag<u64>,
@@ -562,14 +598,13 @@ impl Core {
         kinds.kind::<Waiting>(WAITING, "empty cell");
         let nothing = Value(Piece::new(FREE, 0, 0, false));
         Core {
-            kinds: RefCell::new(kinds),
-            environments: RefCell::new(Environments { entries: vec![(Environment::EMPTY, nothing)] }),
-            cells: RefCell::default(),
-            values: RefCell::default(),
-            values_since: RefCell::default(),
-            spare: RefCell::default(),
+            kinds: Shared::new(kinds),
+            environments: Shared::new(Environments { entries: vec![(Environment::EMPTY, nothing)] }),
+            cells: Shared::default(),
+            values_since: Shared::default(),
+            spare: Shared::default(),
             steps: Vec::new(),
-            scopes: RefCell::default(),
+            scopes: Shared::default(),
             attempts: Flag::new(0),
             open: Flag::new(0),
             asked: Flag::new(0),
@@ -578,7 +613,10 @@ impl Core {
 
     fn read<C: Copy + 'static>(&self, piece: Piece) -> C {
         let kinds = self.kinds.borrow();
-        let store: &Store<C> = kinds.list[piece.kind() as usize].store.downcast_ref().expect("a piece of another kind");
+        let slot = &kinds.list[piece.kind() as usize];
+        debug_assert!(slot.of == TypeId::of::<C>(), "a piece of another kind");
+        // As in `Kinds::store`: the number of a piece's kind is of one type.
+        let store = unsafe { &*(slot.store.as_ref() as *const dyn Any as *const Store<C>) };
         store.items[piece.index() as usize]
     }
 
@@ -649,7 +687,7 @@ pub fn make<P: Makes, C: Shaped<P> + Numbered>(construct: C) -> P {
 
 /// The piece that was written so.
 pub fn write<W: Wrote + Numbered>(construct: W) -> Written {
-    let mut kinds = core().kinds.borrow_mut();
+    let kinds = core().kinds.borrow_mut();
     let kind = kinds.kind::<W>(W::KIND, W::NAME);
     let store = kinds.store::<W>(kind);
     if let Some(&piece) = store.found.get(&construct) {
@@ -661,23 +699,26 @@ pub fn write<W: Wrote + Numbered>(construct: W) -> Written {
     Written(piece)
 }
 
-struct TermReach(u32);
+/// How far a term reaches, and whether it reads a cell.
+struct TermReach(u32, bool);
 
 impl Parts<Term, Outline> for TermReach {
     fn piece(&mut self, piece: Term) -> Outline {
         self.0 = self.0.max(piece.0.reach());
+        self.1 |= piece.0.waits();
         Outline
     }
     fn under(&mut self, body: Body) -> Outline {
         let reach = body.0.0.reach();
         self.0 = self.0.max(if reach == 0x7fff { reach } else { reach.saturating_sub(1) });
+        self.1 |= body.0.0.waits();
         Outline
     }
 }
 
 impl Makes for Term {
     fn made<C: Shaped<Term> + Numbered>(core: &Core, construct: C) -> Term {
-        let mut kinds = core.kinds.borrow_mut();
+        let kinds = core.kinds.borrow_mut();
         let kind = kinds.kind::<C>(C::KIND, C::NAME);
         kinds.list[kind as usize].term.get_or_insert(TermKind {
             evaluate: evaluate_shaped::<C>,
@@ -687,10 +728,10 @@ impl Makes for Term {
         if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
             return Term(piece);
         }
-        let mut reach = TermReach(0);
+        let mut reach = TermReach(0, false);
         construct.map::<Outline>(&mut reach);
         let store = kinds.store::<C>(kind);
-        let piece = Piece::new(kind, store.items.len() as u32, reach.0, false);
+        let piece = Piece::new(kind, store.items.len() as u32, reach.0, reach.1);
         store.items.push(construct);
         store.found.insert(construct, piece);
         Term(piece)
@@ -720,7 +761,7 @@ impl Parts<Value, Outline> for ValueReach {
 impl Makes for Value {
     fn made<C: Shaped<Value> + Numbered>(core: &Core, construct: C) -> Value {
         let kind = {
-            let mut kinds = core.kinds.borrow_mut();
+            let kinds = core.kinds.borrow_mut();
             let kind = kinds.kind::<C>(C::KIND, C::NAME);
             kinds.list[kind as usize].value.get_or_insert(ValueKind {
                 force: force_shaped::<C>,
@@ -740,7 +781,7 @@ impl Makes for Value {
             }
             waits = used.0.waits();
         }
-        let mut kinds = core.kinds.borrow_mut();
+        let kinds = core.kinds.borrow_mut();
         let store = kinds.store::<C>(kind);
         let piece = Piece::new(kind, store.items.len() as u32, measure.reach, waits);
         store.items.push(construct);
@@ -751,7 +792,7 @@ impl Makes for Value {
 // ----------------------------------------------------------- environments
 
 fn push(core: &Core, environment: Environment, value: Value) -> Environment {
-    let mut all = core.environments.borrow_mut();
+    let all = core.environments.borrow_mut();
     let reach = environment.reach().max(value.0.reach());
     let made = Environment((reach as u64) << 32 | all.entries.len() as u64);
     all.entries.push((environment, value));
@@ -780,7 +821,7 @@ fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
 
 /// An empty cell, made where `depth` variables are open.
 pub fn cell(depth: u32) -> Cell {
-    let mut cells = core().cells.borrow_mut();
+    let cells = core().cells.borrow_mut();
     cells.content.push(None);
     cells.depth.push(depth);
     cells.deepest = cells.deepest.max(depth);
@@ -789,7 +830,7 @@ pub fn cell(depth: u32) -> Cell {
 
 /// Fills a cell. A cell is filled once.
 pub fn fill(cell: Cell, value: Value) -> Got<()> {
-    let mut cells = core().cells.borrow_mut();
+    let cells = core().cells.borrow_mut();
     if cells.content[cell.0 as usize].is_some() {
         return Err(Stop::Wrong("the cell is filled already"));
     }
@@ -815,13 +856,21 @@ fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
         }
         kind if piece.reach() == 0 || environment.is_identity() => {
             let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
-            if let Some(&value) = core.values.borrow().get(&(term, environment)) {
+            let index = piece.index() as usize;
+            let kept = core.kinds.borrow().list[kind as usize].values.get(index).copied().flatten();
+            if let Some((at, value)) = kept
+                && at == environment
+            {
                 return value;
             }
             let value = (core.term_kind(kind).evaluate)(core, piece, environment);
-            core.values.borrow_mut().insert((term, environment), value);
+            let values = &mut core.kinds.borrow_mut().list[kind as usize].values;
+            if values.len() <= index {
+                values.resize(index + 1, None);
+            }
+            values[index] = Some((environment, value));
             if core.attempts.get() > 0 {
-                core.values_since.borrow_mut().push((term, environment));
+                core.values_since.borrow_mut().push((term, kept));
             }
             value
         }
@@ -1029,7 +1078,8 @@ fn mentions_in(core: &Core, value: Value, cell: Cell) -> bool {
 
 /// A term written again with each cell it reads as `to` says, where it
 /// says; `to` is told how many variables are open at the reference. A
-/// part drawn once is written again once for each depth it stands at.
+/// part that reads no cell is not visited; a part drawn once is written
+/// again once for each depth it stands at.
 pub fn rewrite(term: Term, depth: u32, to: &dyn Fn(Cell, u32) -> Option<Term>) -> Term {
     Rewriting { core: core(), to, written: RefCell::default() }.term(term, depth)
 }
@@ -1045,6 +1095,9 @@ struct Rewriting<'c> {
 
 impl Rewriting<'_> {
     fn term(&self, term: Term, depth: u32) -> Term {
+        if !term.0.waits() {
+            return term;
+        }
         match term.0.kind() {
             VARIABLE => term,
             REFERENCE => (self.to)(Cell(term.0.index()), depth).unwrap_or(term),
@@ -1195,7 +1248,7 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
             return Err(Stop::TooDeep);
         }
         let variable = Value::free(depth);
-        let mut all = core.scopes.borrow_mut();
+        let all = core.scopes.borrow_mut();
         let scopes: &mut Scopes<E> = all
             .entry(TypeId::of::<E>())
             .or_insert_with(|| Box::new(Scopes::<E> { nodes: Vec::new(), found: Map::default() }))
@@ -2441,15 +2494,15 @@ impl Core {
     fn end(&self, tried: Tried, failed: bool) {
         self.attempts.set(self.attempts.get() - 1);
         if failed {
-            let mut cells = self.cells.borrow_mut();
+            let cells = self.cells.borrow_mut();
             while cells.filled.len() > tried.filled {
                 let cell = cells.filled.pop().expect("a cell filled since");
                 cells.content[cell.0 as usize] = None;
             }
-            let mut since = self.values_since.borrow_mut();
-            let mut kept = self.values.borrow_mut();
-            for key in since.drain(tried.values..) {
-                kept.remove(&key);
+            let since = self.values_since.borrow_mut();
+            let kinds = self.kinds.borrow_mut();
+            for (term, before) in since.drain(tried.values..).rev() {
+                kinds.list[term.0.kind() as usize].values[term.0.index() as usize] = before;
             }
         }
         if self.attempts.get() == 0 {
