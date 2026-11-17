@@ -1,0 +1,245 @@
+(* Each reading is needed, over the design: a program that never makes a
+   given reading cannot tell apart two stores that differ only in what
+   that reading sees (Exact.v's `needed_look`, over Design.v). A
+   refinement reads whether a variable is known (it refuses where it is),
+   so where the reading of what is known is taken away, both stores know
+   something or both nothing. *)
+From Stdlib Require Import List Arith Lia.
+From Proof Require Import Design DCore DSimulate.
+Import ListNotations.
+
+Inductive look := LType | LValue | LKnown | LForce | LCell.
+
+Definition alike_binding (x : look) (b b' : binding) : Prop :=
+  (x = LType \/ type_ b = type_ b') /\ (x = LValue \/ value b = value b') /\
+  (x = LKnown \/ known b = known b') /\ (known b = None <-> known b' = None).
+
+Definition pending_alike (x : look) (c c' : pending) : Prop :=
+  of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
+  Forall2 (alike_binding x) (at_scope c) (at_scope c') /\ (x = LForce \/ at_forces c = at_forces c').
+
+Definition hidden (x : look) (s t : state) : Prop :=
+  facts s = facts t /\ open s = open t /\ (x = LCell \/ cells s = cells t) /\
+  (x = LForce \/ forces s = forces t) /\ Forall2 (alike_binding x) (scope s) (scope t) /\
+  Forall2 (pending_alike x) (waiting s) (waiting t).
+
+Definition looks_not (x : look) (st : step) : Prop :=
+  match x, st with
+  | LType, SAsk (TypeAt _) | LValue, SAsk (ValueAt _) | LKnown, SAsk (KnownAt _)
+  | LForce, SAsk (InForce _) | LCell, SAsk NewCell => False
+  | _, _ => True
+  end.
+
+Lemma Forall2_nth {A B} (F : A -> B -> Prop) l m i :
+  Forall2 F l m ->
+  match nth_error l i, nth_error m i with Some a, Some b => F a b | None, None => True | _, _ => False end.
+Proof. intros H. revert i. induction H; intros [|i]; simpl; auto. apply IHForall2. Qed.
+
+Lemma Forall2_set {A B} (F : A -> B -> Prop) l m i a b :
+  Forall2 F l m -> F a b -> Forall2 F (set_nth l i a) (set_nth m i b).
+Proof. intros H. revert i. induction H; intros [|i] f; simpl; constructor; auto. Qed.
+
+Lemma alike_binding_refl x b : alike_binding x b b.
+Proof. unfold alike_binding. tauto. Qed.
+
+Lemma Forall2_filter x f l m :
+  Forall2 (pending_alike x) l m ->
+  Forall2 (pending_alike x) (filter (fun c => Nat.eqb (on c) f) l) (filter (fun c => Nat.eqb (on c) f) m).
+Proof.
+  induction 1 as [|c c' l m P _ IH]; simpl; auto.
+  pose proof P as [_ [_ [O _]]]. rewrite O. destruct (Nat.eqb (on c') f); auto.
+Qed.
+
+Lemma Forall2_remove x c c' l m :
+  pending_alike x c c' -> Forall2 (pending_alike x) l m ->
+  Forall2 (pending_alike x) (remove_one c l) (remove_one c' m).
+Proof.
+  intros [Q [T [O _]]]. induction 1 as [|a a' l m P F IH]; simpl; auto.
+  pose proof P as [Q' [T' [O' _]]]. rewrite Q, T, O, Q', T', O'.
+  destruct (andb _ _); auto.
+Qed.
+
+Lemma Forall2_in x c l m :
+  Forall2 (pending_alike x) l m -> In c l -> exists c', In c' m /\ pending_alike x c c'.
+Proof.
+  induction 1 as [|a a' l m P _ IH]; simpl; [tauto |]. intros [e|i]; [subst; eauto |].
+  destruct (IH i) as [c' [I' P']]. eauto.
+Qed.
+
+Section Needed.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable rule : (nat -> option nat) -> nat -> prog.
+Variable declare : nat -> declared.
+Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g' q.
+
+Ltac hs := split; [|split; [|split; [|split; [|split]]]].
+
+Theorem needed_look x s t p o s1 :
+  (forall g q, only (looks_not x) (rule g q)) -> only (looks_not x) p ->
+  hidden x s t -> run improve final rule declare s p o s1 -> exists t1, run improve final rule declare t p o t1.
+Proof.
+  intros Ru O D H.
+  destruct (simulate improve final rule declare (looks_not x) Ru rule_ext (hidden x)) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
+    as [t1 [H1 _]]; eauto.
+  - intros a b q o0 a1 [Ef [Eo [Ec [Ex [Es Ew]]]]] P e.
+    destruct q; simpl in e; try discriminate; inversion e; subst; clear e.
+    + exists b. simpl. rewrite Ef. hs; auto.
+    + exists b. simpl. rewrite Ef. hs; auto.
+    + exists b. simpl. rewrite (Forall2_length Es). hs; auto.
+    + exists b. simpl. unfold entry. pose proof (Forall2_nth _ _ _ level Es) as N.
+      destruct (nth_error (scope a1) level) as [b0|], (nth_error (scope b) level) as [b'|]; try contradiction; [| hs; auto].
+      destruct x; simpl in P; try contradiction; destruct N as [[Hx|Hx] _]; try discriminate; rewrite Hx; hs; auto.
+    + exists b. simpl. unfold entry. pose proof (Forall2_nth _ _ _ level Es) as N.
+      destruct (nth_error (scope a1) level) as [b0|], (nth_error (scope b) level) as [b'|]; try contradiction; [| hs; auto].
+      destruct x; simpl in P; try contradiction; destruct N as [_ [[Hx|Hx] _]]; try discriminate; rewrite Hx; hs; auto.
+    + exists b. simpl. unfold entry. pose proof (Forall2_nth _ _ _ level Es) as N.
+      destruct (nth_error (scope a1) level) as [b0|], (nth_error (scope b) level) as [b'|]; try contradiction; [| hs; auto].
+      destruct x; simpl in P; try contradiction; destruct N as [_ [_ [[Hx|Hx] _]]]; try discriminate; rewrite Hx; hs; auto.
+    + exists b. destruct x; simpl in P; try contradiction; destruct Ex as [?|Ex]; try discriminate; simpl; rewrite Ex; hs; auto.
+    + exists (with_cells b (S (cells b))). destruct x; simpl in P; try contradiction;
+        destruct Ec as [?|Ec]; try discriminate; simpl; rewrite Ec; unfold with_cells; hs; simpl; auto.
+  - intros a b f v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold tell_fact. rewrite Ef.
+    destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
+      simpl; auto; hs; simpl; auto.
+  - intros a b p0 [Ef [Eo [Ec [Ex [Es Ew]]]]] _. destruct p0; simpl.
+    + unfold with_scope; hs; simpl; auto. apply Forall2_app; auto. constructor; [apply alike_binding_refl | auto].
+    + unfold with_scope; hs; simpl; auto. apply Forall2_app; auto. constructor; [apply alike_binding_refl | auto].
+    + pose proof (Forall2_nth _ _ _ level Es) as N.
+      destruct (nth_error (scope a) level) as [[t' d k]|], (nth_error (scope b) level) as [[t'' d' k']|];
+        try contradiction; auto.
+      destruct N as [N1 [N2 [N3 N4]]]. simpl in *.
+      destruct k, k'; auto; try (destruct N4 as [_ N4]; specialize (N4 eq_refl); discriminate);
+        try (destruct N4 as [N4 _]; specialize (N4 eq_refl); discriminate).
+      unfold with_scope; hs; simpl; auto. apply Forall2_set; auto.
+      unfold alike_binding; simpl. repeat split; auto; destruct N1, N2; auto.
+    + hs; simpl; auto. destruct Ex as [?|Ex]; auto. right. congruence.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold restore. hs; simpl; auto.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold with_cells. hs; simpl; auto.
+  - intros a b q [Ef [Eo _]] _. rewrite Eo. auto.
+  - intros a b q a0 [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold opened. hs; simpl; auto. congruence.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold closed. hs; simpl; auto.
+  - intros a b f [Ef _]. unfold sealed_facts. rewrite Ef. auto.
+  - intros a b q a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold keep. hs; simpl; auto.
+    constructor; auto. unfold pending_alike; simpl. repeat split; auto.
+  - intros a b f [_ [_ [_ [_ [_ Ew]]]]] E. unfold woken in *. pose proof (Forall2_filter x f _ _ Ew) as F.
+    rewrite E in F. inversion F. auto.
+  - intros a b f c [Ef [Eo [Ec [Ex [Es Ew]]]]] I. unfold woken in *.
+    destruct (Forall2_in x c _ _ (Forall2_filter x f _ _ Ew) I) as [c' [I' P']].
+    exists c'. pose proof P' as [Q [T [On [Sc Fo]]]]. split; [auto | split; [auto | split; [auto |]]].
+    unfold rescope. hs; simpl; auto. apply Forall2_remove; auto.
+  - intros q. destruct x; simpl; auto.
+Qed.
+
+End Needed.
+
+(* --------------------------------------------- each writer is needed *)
+
+Section Writers.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable rule : (nat -> option nat) -> nat -> prog.
+Variable declare : nat -> declared.
+
+Definition no_tell (st : step) := st <> STell.
+Definition no_new_cell (st : step) := st <> SAsk NewCell.
+
+(* Without a tell no fact changes; without making a cell no cell is made. *)
+Theorem needed_tell :
+  (forall g q, only no_tell (rule g q)) -> forall s p o s1,
+  run improve final rule declare s p o s1 -> only no_tell p -> facts s1 = facts s.
+Proof.
+  intros Ru.
+  apply (run_ind5 improve final rule declare
+    (fun s p o s1 _ => only no_tell p -> facts s1 = facts s)
+    (fun s q o s1 _ => facts s1 = facts s)
+    (fun s q a o s1 _ => facts s1 = facts s)
+    (fun s q a o s1 _ => facts s1 = facts s)
+    (fun s f o s1 _ => facts s1 = facts s)); intros;
+    try match goal with O : only _ _ |- _ => inversion O; subst end;
+    try match goal with N : no_tell STell |- _ => exfalso; apply N; auto end;
+    unfold restore, closed, opened, keep, rescope, with_cells, undo in *; simpl in *.
+  all: try congruence.
+  all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end; congruence).
+  all: try (match goal with e : reading _ _ _ _ = Some _ |- _ => destruct q; simpl in e; inversion e; subst; auto end).
+  all: try (match goal with |- context [refused ?r] => destruct (refused r); simpl end).
+  all: try (match goal with H : _ = ?F |- context [skipn (length ?F - _) ?F] => rewrite H, Nat.sub_diag; auto end).
+  all: try (apply H; apply Ru).
+  all: try (rewrite H; [auto | apply Ru]).
+  all: try congruence.
+  all: repeat match goal with H : only no_tell ?p -> _ |- _ =>
+         let X := fresh in assert (X : only no_tell p) by (auto; apply Ru); specialize (H X) end.
+  all: try congruence.
+  all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end; congruence).
+  all: try (match goal with H : facts ?a = facts ?b |- context [skipn _ (facts ?a)] => rewrite H, Nat.sub_diag; simpl; auto end).
+  all: try congruence.
+  all: rewrite H0, H, Nat.sub_diag; auto.
+Qed.
+
+Lemma tell_cells s f v s1 : tell_fact improve s f v = Some s1 -> cells s1 = cells s.
+Proof.
+  unfold tell_fact. destruct (find (facts s) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
+    intros e; inversion e; subst; auto.
+Qed.
+
+Theorem needed_new_cell :
+  (forall g q, only no_new_cell (rule g q)) -> forall s p o s1,
+  run improve final rule declare s p o s1 -> only no_new_cell p -> cells s1 = cells s.
+Proof.
+  intros Ru.
+  apply (run_ind5 improve final rule declare
+    (fun s p o s1 _ => only no_new_cell p -> cells s1 = cells s)
+    (fun s q o s1 _ => no_new_cell (SAsk q) -> cells s1 = cells s)
+    (fun s q a o s1 _ => cells s1 = cells s)
+    (fun s q a o s1 _ => cells s1 = cells s)
+    (fun s f o s1 _ => cells s1 = cells s)); intros;
+    try match goal with O : only _ _ |- _ => inversion O; subst end;
+    try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => pose proof (tell_cells _ _ _ _ e) end);
+    try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [_ [? _]]] end);
+    unfold restore, closed, opened, keep, rescope, with_cells, undo in *; simpl in *.
+  all: repeat match goal with H : only no_new_cell ?p -> _ |- _ =>
+         let X := fresh in assert (X : only no_new_cell p) by (auto; apply Ru); specialize (H X) end.
+  all: repeat match goal with H : no_new_cell ?st -> _ |- _ =>
+         let X := fresh in assert (X : no_new_cell st) by (auto; discriminate); specialize (H X) end.
+  all: try (match goal with |- context [refused ?r] => destruct (refused r); simpl end).
+  all: try congruence.
+  all: try (match goal with e : reading _ _ _ _ = Some _ |- _ => destruct q; simpl in e; inversion e; subst; simpl; auto end).
+  all: exfalso; match goal with N : no_new_cell (SAsk NewCell) |- _ => apply N; auto end.
+Qed.
+
+End Writers.
+
+(* Each put is the only one that makes its edit (a put acts on the state
+   only through `enter`, so these hold of every run):
+   - only Bind and Define lengthen the scope;
+   - of the two, only Define opens a variable with a value;
+   - only Refine changes what is known of a variable already open;
+   - only Context changes what is in force. *)
+Lemma length_set_nth {A} (l : list A) i a : length (set_nth l i a) = length l.
+Proof. revert i. induction l; intros [|i]; simpl; auto. Qed.
+
+Lemma nth_set_other {A} (l : list A) i j a : i <> j -> nth_error (set_nth l i a) j = nth_error l j.
+Proof. revert i j. induction l; intros [|i] [|j] N; simpl; auto; try lia. Qed.
+
+Theorem each_put_is_the_one p s s0 :
+  enter p s = Some s0 ->
+  match p with
+  | Bind t => scope s0 = scope s ++ [Binding t None None] /\ forces s0 = forces s
+  | Define t v => scope s0 = scope s ++ [Binding t (Some v) None] /\ forces s0 = forces s
+  | Refine l v => length (scope s0) = length (scope s) /\ forces s0 = forces s /\
+                  (forall j, j <> l -> nth_error (scope s0) j = nth_error (scope s) j) /\
+                  exists t d, nth_error (scope s) l = Some (Binding t d None) /\
+                              nth_error (scope s0) l = Some (Binding t d (Some v))
+  | Context c v => scope s0 = scope s /\ forces s0 = (c, v) :: forces s
+  end.
+Proof.
+  destruct p; simpl; intros e.
+  - inversion e; subst. simpl. auto.
+  - inversion e; subst. simpl. auto.
+  - destruct (nth_error (scope s) level) as [[t d [k|]]|] eqn:n; inversion e; subst. simpl.
+    rewrite length_set_nth. repeat split; auto.
+    + intros j N. apply nth_set_other. auto.
+    + exists t, d. split; auto. clear e. revert level n. induction (scope s) as [|x l IH]; intros [|i] n; simpl in *;
+        try discriminate; [inversion n; auto | apply IH; auto].
+  - inversion e; subst. simpl. auto.
+Qed.
