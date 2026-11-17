@@ -46,7 +46,7 @@ use std::sync::Arc;
 use crate::elaborator::{Elaborate, Elaborated, LevelOf, Universe, site};
 use crate::engine::{App, Cell, Cx, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, cell, make};
 use crate::program::{Program, apply, function, lambda, named as name, sort};
-use crate::typing::{AtMost, Declared, Defined, Highest, Instance, Lowest, Mentioned, Raised, Read, Sort, Type, Valid, in_work, sites};
+use crate::typing::{AtMost, Declared, Defined, Highest, Instance, Lowest, Mentioned, Raised, Read, Sort, Type, Typing, Valid, in_work, sites};
 
 // ---------------------------------------------------------------- pieces
 

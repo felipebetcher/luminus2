@@ -7,7 +7,9 @@
 //! is expected (`Type::answered`), whichever rule gave it. A rule of
 //! typing hands back its piece with what asking about each part gave, so a
 //! part it forgot does not compile, and what rides on typing reads what it
-//! asked of each part by place (`Cx::parts`). `Equal`
+//! asked of each part by place (`Cx::parts`). A rule of typing is written
+//! once, over `Typing`: the kernel runs it to confirm the piece that is
+//! there, the elaborator to write it. `Equal`
 //! compares two values, `Fits` says whether a subject whose type was found
 //! fits the type expected. Typing never names a sort: it asks `BaseSort`,
 //! `Joined` and `IsSort`, and its own universe answers them.
@@ -359,17 +361,65 @@ pub struct Type {
     pub expected: Option<Value>,
 }
 
-impl Type {
-    /// The same question about another term, against a type expected or
-    /// none.
-    pub fn of(self, of: Term, expected: Option<Value>) -> Type {
-        Type { of, expected, ..self }
-    }
-}
-
 /// What a rule of typing hands back: its piece, each part asked, and the
 /// type.
 pub type Typed<N> = Got<(N, Value)>;
+
+/// A question that types a term: the kernel's `Type`, which confirms the
+/// piece that is there, and the elaborator's `Elaborate`, which writes it.
+/// A rule of typing is written once, over this, and each runs it. It
+/// hands back its piece with what each part gave (`Part`) and the type:
+/// the kernel's answer is the type, and the elaborator's the piece made of
+/// the terms written of its parts, with the type.
+pub trait Typing: Question<Subject = Term> + Copy {
+    /// What a rule hands back of a part: in the kernel the part asked, in
+    /// the elaborator the term written of it.
+    type Part: Phase;
+    /// The same question about another term, against a type expected or
+    /// none.
+    fn of(self, of: Term, expected: Option<Value>) -> Self;
+    fn expected(self) -> Option<Value>;
+    /// The term a part stands for, given what was handed back of it.
+    fn term(part: Term, handed: Self::Part) -> Term;
+    /// Asks of a part: what is handed back of it, and its type.
+    fn part<L: Language>(self, cx: &mut Cx<L>) -> Got<(Self::Part, Value)>;
+    /// Asks of a part given to a function, against its parameter.
+    fn argument<L: Language>(self, cx: &mut Cx<L>) -> Got<Self::Part>;
+    /// Asks of a part under one more variable, which the caller opened.
+    fn under<L: Language>(self, cx: &mut Cx<L>, part: Term, expected: Option<Value>) -> Got<(<Self::Part as Phase>::Under, Value)>;
+    /// The type a piece that takes a value apart gives each branch, from
+    /// the part that says it: what is handed back of the part, and the
+    /// type.
+    fn result<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Self::Part, Value)>;
+}
+
+impl Typing for Type {
+    type Part = Asked<Type>;
+    fn of(self, of: Term, expected: Option<Value>) -> Type {
+        Type { of, expected }
+    }
+    fn expected(self) -> Option<Value> {
+        self.expected
+    }
+    fn term(part: Term, _: Asked<Type>) -> Term {
+        part
+    }
+    fn part<L: Language>(self, cx: &mut Cx<L>) -> Got<(Asked<Type>, Value)> {
+        let asked = cx.part(self)?;
+        Ok((asked, asked.answer()?))
+    }
+    fn argument<L: Language>(self, cx: &mut Cx<L>) -> Got<Asked<Type>> {
+        cx.part(self)
+    }
+    fn under<L: Language>(self, cx: &mut Cx<L>, part: Term, expected: Option<Value>) -> Got<(Asked<Type>, Value)> {
+        self.of(part, expected).part(cx)
+    }
+    /// The part is a type, and the type is its value.
+    fn result<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Asked<Type>, Value)> {
+        let asked = sort_of(cx, self.of(part, None))?;
+        Ok((asked, cx.value(part)))
+    }
+}
 
 impl Question for Type {
     type Answer = Value;
@@ -917,28 +967,35 @@ fn type_of_function_type<L: Language>(
     Ok((FunctionType { first: function_type.first, parameter, result }, sort))
 }
 
-/// A function has the type expected of it.
-fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &mut Cx<L>) -> Typed<Function<Asked<Type>>> {
-    let Some(whole) = question.expected else {
+/// A function has the type expected of it. Where that is a cell not
+/// filled yet, it waits for it. Like the match, it is kept out of line:
+/// inlined into the dispatch, it slows the rules that run most.
+#[inline(never)]
+pub fn type_of_function<L: Language, Q: Typing>(question: Q, function: Function<Term>, cx: &mut Cx<L>) -> Typed<Function<Q::Part>> {
+    let Some(whole) = question.expected() else {
         return Err(refuse("a function is typed against the type expected of it"));
     };
-    let Some(expected) = cx.head(whole)?.is::<FunctionType<Value>>() else {
+    let head = cx.head(whole)?;
+    if let Some(waiting) = head.is::<Waiting>() {
+        cx.ask(Filled { cell: waiting.cell })?;
+    }
+    let Some(expected) = head.is::<FunctionType<Value>>() else {
         return Err(refuse("a function stands where no function is expected"));
     };
-    let body = cx.scope(|cx| {
+    let (body, _) = cx.scope(|cx| {
         let variable = cx.bind(expected.parameter)?;
-        cx.part(question.of(function.body.term(), Some(expected.result.given(variable))))
+        question.under(cx, function.body.term(), Some(expected.result.given(variable)))
     })?;
     Ok((Function { body }, whole))
 }
 
-fn type_of_call<L: Language>(question: Type, call: Call<Term>, cx: &mut Cx<L>) -> Typed<Call<Asked<Type>>> {
-    let function = cx.part(question.of(call.function, None))?;
-    let Some(function_type) = cx.head(function.answer()?)?.is::<FunctionType<Value>>() else {
+pub fn type_of_call<L: Language, Q: Typing>(question: Q, call: Call<Term>, cx: &mut Cx<L>) -> Typed<Call<Q::Part>> {
+    let (function, function_type) = question.of(call.function, None).part(cx)?;
+    let Some(function_type) = cx.head(function_type)?.is::<FunctionType<Value>>() else {
         return Err(refuse("what is called is not a function"));
     };
-    let argument = cx.part(question.of(call.argument, Some(function_type.parameter)))?;
-    let argument_value = cx.value(call.argument);
+    let argument = question.of(call.argument, Some(function_type.parameter)).argument(cx)?;
+    let argument_value = cx.value(Q::term(call.argument, argument));
     Ok((Call { function, argument }, function_type.result.given(argument_value)))
 }
 
@@ -956,16 +1013,16 @@ fn type_of_successor<L: Language>(question: Type, successor: Successor<Term>, cx
     Ok((Successor { of }, natural))
 }
 
-fn type_of_match<L: Language>(question: Type, matched: Match<Term>, cx: &mut Cx<L>) -> Typed<Match<Asked<Type>>> {
-    let result = sort_of(cx, question.of(matched.result, None))?;
-    let result_value = cx.value(matched.result);
+#[inline(never)]
+pub fn type_of_match<L: Language, Q: Typing>(question: Q, matched: Match<Term>, cx: &mut Cx<L>) -> Typed<Match<Q::Part>> {
+    let (result, result_value) = question.result(cx, matched.result)?;
     let natural = make(Natural);
-    let on = cx.part(question.of(matched.on, Some(natural)))?;
-    let taken = taken(cx, matched.on);
-    let zero = branch(cx, taken, make(Zero), |cx| cx.part(question.of(matched.zero, Some(result_value))))?;
-    let successor = cx.scope(|cx| {
+    let (on, _) = question.of(matched.on, Some(natural)).part(cx)?;
+    let taken = taken(cx, Q::term(matched.on, on));
+    let (zero, _) = branch(cx, taken, make(Zero), |cx| question.of(matched.zero, Some(result_value)).part(cx))?;
+    let (successor, _) = cx.scope(|cx| {
         let variable = cx.bind(natural)?;
-        branch(cx, taken, make(Successor { of: variable }), |cx| cx.part(question.of(matched.successor.term(), Some(result_value))))
+        branch(cx, taken, make(Successor { of: variable }), |cx| question.under(cx, matched.successor.term(), Some(result_value)))
     })?;
     Ok((Match { on, result, zero, successor }, result_value))
 }
@@ -1150,12 +1207,12 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
         .by_parts(type_of_variable)
         .by_parts(type_of_read)
         .by_parts(type_of_function_type)
-        .by_parts(type_of_function)
-        .by_parts(type_of_call)
+        .by_parts(type_of_function::<L, Type>)
+        .by_parts(type_of_call::<L, Type>)
         .by_parts(type_of_natural)
         .by_parts(type_of_zero)
         .by_parts(type_of_successor)
-        .by_parts(type_of_match)
+        .by_parts(type_of_match::<L, Type>)
         .by_parts(type_of_flag)
         .by_parts(type_of_off)
         .by_parts(type_of_on)

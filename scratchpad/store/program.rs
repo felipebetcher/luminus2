@@ -2,9 +2,9 @@
 //! it hands on through the kernel. What each feature found of an
 //! admitted block is shown beside it.
 
-use crate::elaborator::{Apply, Arrow, Backwards, Blank, Cases, Found, Lambda, Name, Number, Universe, block, define, name};
+use crate::elaborator::{Arrow, Backwards, Blank, Found, Name, Named, Number, Universe, block, define, name};
 use crate::engine::{Body, Cell, Cx, Language, Refusal, Stop, Term, Terms, cell, make, quote};
-use crate::typing::{Admit, BaseSort, Call, Declared, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Statements, Successor, Zero};
+use crate::typing::{Admit, BaseSort, Call, Declared, Defined, Flag, Function, FunctionType, Instance, Match, Natural, Off, Read, Statements, Successor, Zero};
 
 pub fn said(stop: Stop) -> String {
     match stop {
@@ -18,11 +18,20 @@ pub fn said(stop: Stop) -> String {
 pub fn named(text: &'static str) -> Term {
     make(Name { text })
 }
+/// A part under a binder whose variable is written `name`.
+pub fn under(name: &'static str, body: Term) -> Body {
+    Body::under(make(Named { name, body }))
+}
 pub fn lambda(names: &[&'static str], body: Term) -> Term {
-    names.iter().rev().fold(body, |body, &name| make(Lambda { name, body }))
+    names.iter().rev().fold(body, |body, &name| make(Function { body: under(name, body) }))
 }
 pub fn apply(function: Term, arguments: &[Term]) -> Term {
-    arguments.iter().fold(function, |function, &argument| make(Apply { function, argument }))
+    arguments.iter().fold(function, |function, &argument| make(Call { function, argument }))
+}
+/// `cases on { zero => zero; successor name => successor }`: the result
+/// left out.
+pub fn match_natural(on: Term, zero: Term, name: &'static str, successor: Term) -> Term {
+    make(Match { on, result: make(Blank), zero, successor: under(name, successor) })
 }
 pub fn digits(value: u32) -> Term {
     make(Number { value })
@@ -174,9 +183,11 @@ pub fn cases<E: Language, K: Language>() {
     program.block("undecided : Natural = both _ (fn y. y) (fn z. z)", "undecided", natural(), Some(apply(named("both"), &[blank(), same(), same()])));
     println!("-- a branch knows what it took apart, for its extent: what read it is not given again outside");
     program.declare("only", function(&[("T", sort()), ("x", named("T"))], natural()));
-    let cases = |on, zero, successor| make(Cases { on, zero, name: "m", successor });
+    let cases = |on, zero, successor| match_natural(on, zero, "m", successor);
     let kind = lambda(&["n"], cases(named("n"), natural(), named("Flag")));
     program.block("kind : function (n: Natural) -> Type = fn n. cases n { zero => Natural; successor m => Flag }", "kind", function(&[("n", natural())], sort()), Some(kind));
+    let written = lambda(&["n"], make(Match { on: named("n"), result: sort(), zero: natural(), successor: under("m", named("Flag")) }));
+    program.block("kind written : function (n: Natural) -> Type = fn n. cases n : Type { zero => Natural; successor m => Flag }", "kind_written", function(&[("n", natural())], sort()), Some(written));
     let only_three = || apply(named("only"), &[apply(named("kind"), &[named("n")]), digits(3)]);
     let counted = || function(&[("n", natural())], natural());
     program.block("refined : function (n: Natural) -> Natural = fn n. cases n { zero => only (kind n) 3; successor m => 0 }", "refined", counted(), Some(lambda(&["n"], cases(named("n"), only_three(), digits(0)))));

@@ -19,7 +19,7 @@ use crate::classes::{Class, ClassOf, Count, Counted, MarkedSort, TypeClass, clas
 use crate::elaborator::{Elaborate, Elaborated, type_written};
 use crate::engine::{App, Asked, Asks, Cell, Cx, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Terms, Value, Waiting, cell, make, refuse};
 use crate::program::{Program, function, lambda, named, sort};
-use crate::typing::{BaseSort, Instance, Read, Type, Typed, joined, sort_of};
+use crate::typing::{BaseSort, Instance, Read, Type, Typed, Typing, joined, sort_of};
 
 /// A record type: the type of each field, each under the fields before
 /// it.

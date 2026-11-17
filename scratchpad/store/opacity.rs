@@ -40,7 +40,7 @@ pub fn cases<E: Language, K: Language>() {
     let natural = || named("Natural");
     println!();
     println!("== OPACITY: a block stated opaque does not unfold; every feature must permit a mention to unfold");
-    let cases = |on, zero, successor| crate::engine::make(crate::elaborator::Cases { on, zero, name: "m", successor });
+    let cases = |on, zero, successor| crate::program::match_natural(on, zero, "m", successor);
     let kind = lambda(&["n"], cases(named("n"), natural(), named("Flag")));
     program.block("kind : function (n: Natural) -> Type = fn n. cases n { zero => Natural; successor m => Flag }", "kind", function(&[("n", natural())], sort()), Some(kind));
     program.declare("only", function(&[("T", sort()), ("x", named("T"))], natural()));

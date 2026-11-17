@@ -30,14 +30,14 @@
 
 use std::sync::Arc;
 
-use crate::elaborator::{Cases, Elaborate, Elaborated, Pick, type_written};
+use crate::elaborator::{Elaborate, Elaborated, Pick, type_written};
 use crate::engine::{
     App, Asked, Cx, Free, Got, Kind, Language, Node, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
 use crate::program::{Program, apply, digits, lambda, named, sort};
 use crate::typing::{
     Admit, Bare, BlockOf, Call, Choose, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, IsSort, Lowest, Match, Natural,
-    Read, Sort, Statements, Successor, Type, Typed, Valid, bare, compare, sort_of,
+    Read, Sort, Statements, Successor, Type, Typed, Typing, Valid, bare, compare, sort_of,
 };
 
 /// A mark on a binder or on `Type`, and the class a declared type states.
@@ -1136,7 +1136,7 @@ pub fn cases<E: Language, K: Language>() {
 
     println!("-- what a function is at runtime comes from its binders and its result (tests/usage/erased.lus, erased_errors.lus `d`)");
     let natural = || named("Natural");
-    let cases = |on, zero, successor| make(Cases { on, zero, name: "m", successor });
+    let cases = |on, zero, successor| crate::program::match_natural(on, zero, "m", successor);
     let twice = apply(named("double_of"), &[named("m")]);
     let doubles = lambda(&["n"], cases(named("n"), digits(0), twice));
     program.block("double_of : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => double_of m }   (erased: a match on what is not in the program)", "double_of", function(&[("n", None, natural())], natural()), Some(doubles));
