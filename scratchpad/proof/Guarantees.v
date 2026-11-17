@@ -18,7 +18,7 @@
    Memory (an answer kept is what running its rule again gives) is in
    Reuse.v. *)
 From Stdlib Require Import List Arith Lia Permutation.
-From Proof Require Import Model.
+From Proof Require Import Model Coverage.
 Import ListNotations.
 
 Section Told.
@@ -104,13 +104,6 @@ Hypothesis j_idem : forall a, j a a = a.
 
 Definition join := fun a b => Some (j a b).
 
-Fixpoint told_all (s : state) (ws : list (nat * nat)) : state :=
-  match ws with
-  | [] => s
-  | (f, v) :: rest =>
-      match tell_fact join s f v with Some s1 => told_all s1 rest | None => s end
-  end.
-
 Definition add (o : option nat) (v : nat) : option nat :=
   match o with None => Some v | Some w => Some (j w v) end.
 
@@ -130,14 +123,19 @@ Proof.
   - eexists. split; [reflexivity|]. simpl. destruct (Nat.eqb f' f) eqn:y; auto.
 Qed.
 
-Lemma told_all_find ws : forall s f, find (facts (told_all s ws)) f = joined (find (facts s) f) f ws.
+Lemma told_all_find ws : forall s,
+  exists s1, told_all join s ws = Some s1 /\ forall f, find (facts s1) f = joined (find (facts s) f) f ws.
 Proof.
-  induction ws as [|[f v] ws IH]; simpl; intros s f'; auto.
-  destruct (tell_find s f v f') as [s1 [e1 e2]]. rewrite e1, IH, e2.
-  unfold joined. simpl.
-  destruct (Nat.eqb f' f) eqn:y.
-  - apply Nat.eqb_eq in y. subst. rewrite Nat.eqb_refl. auto.
-  - rewrite Nat.eqb_sym, y. auto.
+  induction ws as [|[f v] ws IH]; simpl; intros s.
+  - exists s. auto.
+  - destruct (tell_fact join s f v) as [s1|] eqn:e.
+    2:{ exfalso. destruct (tell_find s f v 0) as [? [e' _]]. congruence. }
+    destruct (IH s1) as [s2 [e2 F2]]. exists s2. split; auto. intros f'.
+    rewrite F2. destruct (tell_find s f v f') as [s1' [e1 E1]]. rewrite e in e1. inversion e1; subst.
+    rewrite E1. unfold joined. simpl.
+    destruct (Nat.eqb f' f) eqn:y.
+    + apply Nat.eqb_eq in y. subst. rewrite Nat.eqb_refl. auto.
+    + rewrite Nat.eqb_sym, y. auto.
 Qed.
 
 Lemma add_comm o a b : add (add o a) b = add (add o b) a.
@@ -154,7 +152,12 @@ Qed.
 
 (* Facts told in any order leave the same store. *)
 Theorem order_of_telling s ws ws' :
-  Permutation ws ws' -> forall f, find (facts (told_all s ws)) f = find (facts (told_all s ws')) f.
-Proof. intros P f. rewrite !told_all_find. apply joined_perm. auto. Qed.
+  Permutation ws ws' ->
+  exists s1 s1', told_all join s ws = Some s1 /\ told_all join s ws' = Some s1' /\
+  forall f, find (facts s1) f = find (facts s1') f.
+Proof.
+  intros P. destruct (told_all_find ws s) as [s1 [e1 F1]], (told_all_find ws' s) as [s1' [e1' F1']].
+  exists s1, s1'. repeat split; auto. intros f. rewrite F1, F1'. apply joined_perm. auto.
+Qed.
 
 End Order.
