@@ -557,6 +557,55 @@ fn the_depth() {
     println!("successor (successor (... 0)), nested 1,000,000 deep, evaluated on a thread of 1 MiB with no stack to take\n      -> a value {deepest} deep");
 }
 
+/// That a value is zero: a check that waits for a cell to be filled.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct IsZero {
+    of: engine::Value,
+}
+
+impl engine::Question for IsZero {
+    type Answer = ();
+    type Subject = engine::Value;
+    const NAME: &'static str = "is zero";
+    fn subject(&self) -> engine::Value {
+        self.of
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<()> {
+        let value = cx.head(self.of)?;
+        if value.is::<Zero>().is_some() {
+            return Ok(());
+        }
+        match value.is::<engine::Waiting>() {
+            Some(waiting) => cx.ask(engine::Filled { cell: waiting.cell }).map(|_| ()),
+            None => Err(engine::refuse("not zero")),
+        }
+    }
+}
+
+/// An attempt answers for its own work: a check told around it that it
+/// wakes is taken up around it.
+fn the_attempts() {
+    println!();
+    println!("== ATTEMPTS: an attempt answers for its own work, and what it wakes around it is taken up there");
+    let (inner, outer) = engine().run(|| {
+        let mut cx = Cx::<Base>::new();
+        let unknown = cell(0);
+        let mut inner = String::new();
+        let outer = cx.attempt(|cx| {
+            let waiting = cx.value(Term::reference(unknown));
+            cx.tell(IsZero { of: waiting }, ())?;
+            let one = make(typing::Successor { of: make(Zero) });
+            inner = match cx.attempt(|cx| cx.tell(engine::Filled { cell: unknown }, one)) {
+                Ok(()) => "kept".to_string(),
+                Err(stop) => format!("refused: {}", program::said(stop)),
+            };
+            Ok(())
+        });
+        (inner, outer.map_or_else(|stop| format!("refused: {}", program::said(stop)), |()| "kept".to_string()))
+    });
+    println!("a check waits for ?a to be zero; an attempt inside the one around it fills ?a with one\n      -> the attempt inside: {inner}; the one around it: {outer}");
+}
+
 fn main() {
     RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
     let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
@@ -567,6 +616,7 @@ fn main() {
         cases();
         the_faults();
         the_sharing();
+        the_attempts();
         the_depth();
         the_speed();
     };

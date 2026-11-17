@@ -3069,6 +3069,9 @@ const NONE: u32 = u32::MAX;
 /// context: the table, and the entry read.
 const IMPROVING: u16 = 1 << 15;
 
+/// The table of a frame that answers no question: an attempt's.
+const ATTEMPT: u16 = u16::MAX;
+
 struct Entry<Q: Question> {
     question: Q,
     answer: Option<Q::Answer>,
@@ -3417,6 +3420,9 @@ pub struct Cx<L: Language> {
     record_contexts: Vec<(u16, u32)>,
     /// How many frames were open when the check woken last began.
     waking: u32,
+    /// The checks told around the innermost attempt that its work woke, by
+    /// their place among the checks told.
+    deferred: Vec<usize>,
     /// The answers of this language in the frozen store under this one.
     base: *const Answered,
 }
@@ -3440,6 +3446,7 @@ impl<L: Language> Default for Cx<L> {
             read: Vec::new(),
             record_contexts: Vec::new(),
             waking: 0,
+            deferred: Vec::new(),
             base: base_answers(TypeId::of::<L>()),
         }
     }
@@ -3688,13 +3695,22 @@ impl<L: Language> Cx<L> {
     /// What it told that still waits to be checked when it ends refuses it.
     pub fn attempt<T, E: From<Stop>>(&mut self, inside: impl FnOnce(&mut Cx<L>) -> Result<T, E>) -> Result<T, E> {
         self.open();
-        let answer = inside(self).and_then(|answer| self.settled().map(|()| answer).map_err(E::from));
+        let (mark, floor) = (self.deferred.len(), self.pending.len());
+        // Its own checks that the attempts inside it woke are its work.
+        let answer = inside(self).and_then(|answer| self.taken_up(mark, floor).and_then(|()| self.settled()).map(|()| answer).map_err(E::from));
         match answer {
             Ok(answer) => {
                 self.close_into_parent();
+                // Checks told outside every attempt that it woke are taken up
+                // outside it, now that it is kept.
+                if !self.frames.iter().any(|frame| frame.answers.0 == ATTEMPT) {
+                    self.taken_up(mark, 0).map_err(E::from)?;
+                }
                 Ok(answer)
             }
             Err(stop) => {
+                // What it filled is taken back, and what that woke with it.
+                self.deferred.truncate(mark);
                 self.fail();
                 Err(stop)
             }
@@ -4093,7 +4109,7 @@ impl<L: Language> Cx<L> {
             pending: self.pending.len() as u32,
             contexts: self.read.len() as u32,
             records: (self.record_parts.len() as u32, self.record_empties.len() as u32, self.record_contexts.len() as u32),
-            answers: (u16::MAX, NONE),
+            answers: (ATTEMPT, NONE),
         });
     }
 
@@ -4257,37 +4273,67 @@ impl<L: Language> Cx<L> {
             self.done.push(Done::Parked);
         }
     }
-
     /// Checks again every answer told that waited for what was just told.
+    /// One told before the innermost attempt open began waits for it to
+    /// end: an attempt answers for its own work, and what it wakes of the
+    /// work around it is taken up around it (`taken_up`).
     fn wake(&mut self, on: On) -> Got<()> {
         let mut woken: Vec<usize> = (0..self.pending.len()).filter(|&at| self.pending[at].as_ref().is_some_and(|pending| pending.on == on)).collect();
         if core().tuning.get().latest_first {
             woken.reverse();
         }
+        let floor = self.frames.iter().rev().find(|frame| frame.answers.0 == ATTEMPT).map_or(0, |frame| frame.pending as usize);
         for at in woken {
-            if self.pending[at].is_some() {
-                let pending = self.pending[at].take().expect("a check waiting");
-                if let Some(frame) = self.frames.last_mut() {
-                    frame.woke = true;
-                    self.done.push(Done::Woke(at, pending.clone()));
+            if at < floor {
+                if !self.deferred.contains(&at) {
+                    self.deferred.push(at);
                 }
-                let outer = std::mem::replace(&mut self.scope, pending.scope);
-                let around: Vec<u32> = self.contexts.iter().map(|(_, contexts)| contexts.current()).collect();
-                for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
-                    contexts.set(pending.contexts.get(slot).copied().unwrap_or(NONE));
-                }
-                let waking = std::mem::replace(&mut self.waking, self.frames.len() as u32);
-                let checked = (pending.check)(self);
-                self.waking = waking;
-                for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
-                    contexts.set(around.get(slot).copied().unwrap_or(NONE));
-                }
-                self.scope = outer;
-                checked?;
+            } else {
+                self.check(at)?;
             }
         }
         Ok(())
     }
+
+    /// Runs again the check told at `at`, in the scope and the contexts it
+    /// was told in, where it still waits.
+    fn check(&mut self, at: usize) -> Got<()> {
+        let Some(pending) = self.pending[at].take() else { return Ok(()) };
+        if let Some(frame) = self.frames.last_mut() {
+            frame.woke = true;
+            self.done.push(Done::Woke(at, pending.clone()));
+        }
+        let outer = std::mem::replace(&mut self.scope, pending.scope);
+        let around: Vec<u32> = self.contexts.iter().map(|(_, contexts)| contexts.current()).collect();
+        for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
+            contexts.set(pending.contexts.get(slot).copied().unwrap_or(NONE));
+        }
+        let waking = std::mem::replace(&mut self.waking, self.frames.len() as u32);
+        let checked = (pending.check)(self);
+        self.waking = waking;
+        for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
+            contexts.set(around.get(slot).copied().unwrap_or(NONE));
+        }
+        self.scope = outer;
+        checked
+    }
+
+    /// The checks deferred since `mark` that were told at or past `floor`:
+    /// run now, as the work of the attempt they were told in.
+    fn taken_up(&mut self, mark: usize, floor: usize) -> Got<()> {
+        let mut at = mark;
+        while at < self.deferred.len() {
+            let woken = self.deferred[at];
+            if woken >= floor {
+                self.deferred.remove(at);
+                self.check(woken)?;
+            } else {
+                at += 1;
+            }
+        }
+        Ok(())
+    }
+
 
     /// That nothing told since the frame open began still waits.
     fn settled(&self) -> Got<()> {
