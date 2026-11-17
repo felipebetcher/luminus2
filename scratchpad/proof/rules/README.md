@@ -24,7 +24,7 @@ the global context, with no axiom and nothing admitted.
 | A handed part stands at its part | `by_term_suffices_for_distinct_parts`, `by_term_misplaces_repeated_parts`, `by_slot_is_exact` (Handing.v) | checked by term, exactly where the parts are distinct terms; checked by the part each ask was made for, always | `cx.part` records the part an ask was made for; `stands` compares parts |
 | Trying in the kernel | `greedy_depends_on_order`, `shortcut_order_free`, `followed_order_free` (Trying.v) | a comparison tried one way and then another, in the order met, gives a verdict free of order where the first way tells nothing the other would not, or where the way is given | for levels, the way each comparison takes is the answer to the comparison question, written by whoever searched |
 | The form of a rule | `fields_are_forced`, `pattern_reaches_the_kind` (Form.v) | a field carried in the context makes a nested question a false cycle; a feature's kind at one position is confined only by a pattern that names that position | — |
-| A restriction only refuses | `restriction_only_refuses` (Restriction.v) | the language's rules never go another way after a question they asked is refused; the restriction adds vetoes of `Every` that answer the join's unit or refuse | — |
+| A restriction only refuses | `restriction_only_refuses` (Restriction.v) | the base's rules never go another way after a question they asked is refused or waits, and neither read nor tell the restriction's facts; the restriction adds vetoes of `Every`, each answering the join's unit, refusing or waiting, and leaving the store as it found it but for facts it owns. The two stores then differ only in those facts | — |
 
 ## How far each holds
 
@@ -41,8 +41,10 @@ the global context, with no axiom and nothing admitted.
   computes a used part to its head before any rule sees it) is argued.
 - That no second form of rule is needed rests on
   `every_operation_is_a_program` (Coverage.v).
-- A veto in `Restriction.v` decides by its subject alone and tells
-  nothing; a real one asks questions and tells facts of its own.
+- A veto in `Restriction.v` may ask questions of the base and of its
+  own and tell facts of its own, as long as what it asks of the base
+  tells nothing new of the base: the condition is on its run, not its
+  text.
 - `Trying.v`'s counterexample is in the real compiler: a block admitted
   or refused by where one statement stands.
 
@@ -50,7 +52,8 @@ the global context, with no axiom and nothing admitted.
 
 - A rule guarded by a fact told after it was read absent: the guard
   must read only a fact sealed before it can be read absent.
-- A restriction whose vetoes ask questions of the language.
+- A veto whose questions of the base tell a fact of the base that the
+  base itself would tell only later.
 - Patterns deeper than the part a subject uses.
 
 ## The model and the Rust code
