@@ -919,6 +919,73 @@ fn the_records() {
     println!("a failed attempt that read a variable's type; a head found stuck, then refined; a rider on typing's parts of `fn x. x`, under `[A: Natural]` then `[A: Flag]`; telling one where two holds, then three; the type at level 1 under one variable, then two; a cycle's head under `[x: Natural]`, then its tail under `[x: Flag]`\n      -> kept: {kept}\n         forgotten: {forgotten}: {same}");
 }
 
+/// A fact that grows: the highest told.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Grows;
+
+impl engine::Question for Grows {
+    type Answer = u32;
+    type Subject = ();
+    const NAME: &'static str = "grows";
+    fn subject(&self) {}
+    fn join(first: u32, second: u32) -> engine::Got<u32> {
+        Ok(first.max(second))
+    }
+}
+
+/// A fact that grows with what a check read of `Grows`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Follows;
+
+impl engine::Question for Follows {
+    type Answer = u32;
+    type Subject = ();
+    const NAME: &'static str = "follows";
+    fn subject(&self) {}
+    fn join(first: u32, second: u32) -> engine::Got<u32> {
+        Ok(first.max(second))
+    }
+}
+
+/// A check that reads `Grows` and tells `Follows` what it read.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Copies {
+    key: engine::Value,
+}
+
+impl engine::Question for Copies {
+    type Answer = ();
+    type Subject = engine::Value;
+    const NAME: &'static str = "copies";
+    fn subject(&self) -> engine::Value {
+        self.key
+    }
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> engine::Got<()> {
+        let read = cx.ask(Grows)?;
+        cx.tell(Follows, read)
+    }
+}
+
+/// A check that waits on a fact that grows is run again as it grows: the
+/// order the fact is told in changes no answer.
+fn the_waiting() {
+    println!();
+    println!("== WAITING: a check that read a fact that grows is run again as it grows");
+    let told = |order: [u32; 2]| {
+        engine().run(|| {
+            let mut cx = Cx::<Base>::new();
+            let key = make(Zero);
+            cx.tell(Copies { key }, ())?;
+            for value in order {
+                cx.tell(Grows, value)?;
+            }
+            cx.ask(Follows)
+        })
+        .ok()
+    };
+    println!("a check waits on `Grows` and tells `Follows` what it read\n      -> told 1 then 2: {:?}; told 2 then 1: {:?}", told([1, 2]), told([2, 1]));
+}
+
 fn main() {
     RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
     let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
@@ -932,6 +999,7 @@ fn main() {
         the_attempts();
         the_choices();
         the_records();
+        the_waiting();
         the_depth();
         the_speed();
     };

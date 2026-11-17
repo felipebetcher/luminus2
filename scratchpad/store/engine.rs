@@ -3148,6 +3148,8 @@ trait Table {
     fn holds(&self, hash: u64) -> bool;
     /// Whether an entry is still the latest of its question.
     fn current(&self, id: u32) -> bool;
+    /// The hash of an entry's question.
+    fn hash_of(&self, id: u32) -> u64;
     fn any(&mut self) -> &mut dyn Any;
     fn seen(&self) -> &dyn Any;
     /// How many entries, and the bytes they and their index take.
@@ -3172,6 +3174,9 @@ impl<Q: Question> Table for Answers<Q> {
     }
     fn current(&self, id: u32) -> bool {
         self.latest(&self.entries[id as usize].question) == Some(id)
+    }
+    fn hash_of(&self, id: u32) -> u64 {
+        hashed(&self.entries[id as usize].question)
     }
     fn any(&mut self) -> &mut dyn Any {
         self
@@ -4266,7 +4271,6 @@ impl<L: Language> Cx<L> {
             self.parts.clear();
             self.handed.clear();
             self.read.clear();
-            self.pending.retain(Option::is_some);
             if core.open.get() == 0 {
                 core.log.borrow_mut().clear();
                 core.empties.borrow_mut().clear();
@@ -4344,7 +4348,7 @@ impl<L: Language> Cx<L> {
             woken.reverse();
         }
         let floor = self.frames.iter().rev().find(|frame| frame.answers.0 == ATTEMPT).map_or(0, |frame| frame.pending as usize);
-        for at in woken {
+        for at in woken.iter().copied() {
             if at < floor {
                 if !self.deferred.contains(&at) {
                     self.deferred.push(at);
@@ -4352,6 +4356,10 @@ impl<L: Language> Cx<L> {
             } else {
                 self.check(at)?;
             }
+        }
+        // With nothing open, the checks run are dropped from the list.
+        if self.frames.is_empty() {
+            self.pending.retain(Option::is_some);
         }
         Ok(())
     }
@@ -4370,7 +4378,34 @@ impl<L: Language> Cx<L> {
             contexts.set(pending.contexts.get(slot).copied().unwrap_or(NONE));
         }
         let waking = std::mem::replace(&mut self.waking, self.frames.len() as u32);
+        // In a frame of its own, so that what it read is known: a fact a
+        // join may improve that it read, it waits on again, and is run
+        // again as the fact grows.
+        self.open();
+        let read = self.read.len();
         let checked = (pending.check)(self);
+        let mut improving: Vec<On> = Vec::new();
+        for &(slot, id) in &self.read[read..] {
+            if slot & IMPROVING != 0 {
+                let table = slot & !IMPROVING;
+                let on = On::Fact(table, self.tables[table as usize].1.hash_of(id));
+                if !improving.contains(&on) {
+                    improving.push(on);
+                }
+            }
+        }
+        match checked {
+            Ok(()) => self.close_into_parent(),
+            Err(_) => self.fail(),
+        }
+        if checked.is_ok() {
+            for on in improving {
+                self.pending.push(Some(Pending { on, ..pending.clone() }));
+                if !self.frames.is_empty() {
+                    self.done.push(Done::Parked);
+                }
+            }
+        }
         self.waking = waking;
         for (slot, (_, contexts)) in self.contexts.iter_mut().enumerate() {
             contexts.set(around.get(slot).copied().unwrap_or(NONE));
