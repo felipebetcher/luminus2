@@ -83,3 +83,53 @@ Fixpoint each {A} (l : list A) (step : A -> prog -> prog) (k : prog) : prog :=
 
 (* A failure passed through, kept apart from an answer. *)
 Definition failed (r : result) : bool := negb (ok r).
+
+(* Tries each choice in order, each in an attempt; the first that answers. *)
+Fixpoint first_of (choices : list nat) (try : nat -> prog) : prog :=
+  match choices with
+  | [] => refuse
+  | c :: rest => Attempt (try c) (fun r => if ok r then Ret r else first_of rest try)
+  end.
+
+(* ------------------------------------------------------------- waiting
+
+   Waiting written as data and a program, with no part of the state of
+   its own. What waits on a fact is a set of checks, itself a fact
+   (`waiters`). A check is a question: its id names its body and the
+   scope it was made in, as any finite data can be a question's id. A
+   check whose body waits keeps itself on the fact and answers that it
+   waits (0); one whose body answers, that it passed (1). Waking a fact
+   asks again every check kept on it; a check refused when woken is
+   reported at its own place (`refused`). *)
+
+Definition floor := 9.
+Definition waiters_at (fl f : nat) := 1000 + f + 5000 * fl.
+Definition waiters (f : nat) := waiters_at 0 f.
+Definition refused (c : nat) := 2000 + c.
+
+(* A check is kept with the floor in force where it waits: an attempt
+   puts its own floor, so what waits inside it is kept apart from what
+   waits around it. *)
+Definition park (f c : nat) (k : prog) :=
+  in_force floor (fun fl => tell (waiters_at fl f) (union (2 ^ c)) k).
+
+Definition check (c : nat) (body : prog) : prog :=
+  Attempt body (fun r => match r with Waits f => park f c (give 0) | Ok _ => give 1 | Wrong => refuse end).
+
+Definition wake_all (checks : list nat) (k : prog) : prog :=
+  each checks (fun c next =>
+    Ask (Ruled c) (fun r => match r with Wrong => tell (refused c) (told_once 1) next | _ => next end)) k.
+
+(* Waking a fact asks again the checks kept on it at the floor in force:
+   inside an attempt, those made inside it. *)
+Definition wake (f : nat) (k : prog) : prog :=
+  in_force floor (fun fl => fact (waiters_at fl f) (fun w => wake_all (members (w / 3)) k) k).
+
+(* Telling an unknown, then waking what waits on it. *)
+Definition solve (f v : nat) (k : prog) := tell f v (wake f k).
+
+(* The body of a check, in the scope it was made in: woken at the depth
+   of an ancestor, the puts it was made under are put again; asked where
+   it stands, as is. *)
+Definition kept_in (base : nat) (puts : list Model.put) (body : prog) : prog :=
+  ask Depth (fun d => if Nat.eqb d base then fold_right (fun p b => Put p b Ret) body puts else body).

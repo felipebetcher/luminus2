@@ -59,6 +59,11 @@ says how far it is forced:
 | scope and contexts given back at the end of an extent | what is put holds for an extent | relative | `extent`, `puts_exact` |
 | each waiting check, its fact, that it has not run | wait in place of doing again | over every design | `waiting_is_in_place`, `keeps_the_check`, `keeps_what_it_waits_on`, `keeps_that_it_waits` |
 | a check runs again as the fact it read improves; checks on such facts are monotone | order of telling changes nothing | relative | `woken_once_depends_on_order`, `monotone_check_order_free`, `check_not_monotone_depends_on_order` |
+| waking in any order, checks waking checks: the store at the end is the least that every check leaves unchanged | the order of waking changes nothing | relative (checks monotone) | `every_order_ends_alike`, `the_end_is_least` |
+| that waking ends | a run ends | assumption on each feature's join: each fact improves finitely often, and finitely many facts are told | `every_order_ends` |
+| a wait that no rule sees: a check that needs an absent fact waits, and postponing is the engine's (telling a computed question) | the order of waking changes nothing, by construction | over every design (facts told once) | `need_is_monotone`, `seeing_absence_breaks_it`, `waiting_is_in_place` |
+| a fact that improves is read as "at least v" (waiting until it is), or sealed and then read as a fact told once; never its value now | the same, for facts that improve | relative | `at_least_is_monotone`, `now_breaks_it` |
+| for cutoff, an inner question's output: its answer, what it told and the cells it made | early cutoff where questions tell | over every design | `answer_and_change_suffice`, `answer_alone_is_not_enough` |
 | a join with one law (a then b = b then a) | facts improve; order changes nothing | over every design | `order_free_iff`, `told_twice_iff` |
 | `assumed`, and finding again until nothing changes | a question that asks itself has an answer | relative | `cycle_answer_is_least` |
 | law `Every`: every rule that names the subject, joined | a feature is an extension (several features add to one question) | relative | `every_is_order_free`, `one_refuses_contributions` |
@@ -159,13 +164,16 @@ says how far it is forced:
   - `cutoff_is_forced` is stated over any kinds of look, so it covers
     entries of the scope, facts found or found empty, facts that improve
     (a read of the fact's value), and contexts.
-  - Two things are argued, not proved:
-    - A question that tells facts: for cutoff, its output is its answer
-      together with what it told and the cells it made. A proof needs
-      `Reuse.v`'s lockstep with each inner question answered from the
-      record.
-    - Answers inside a cycle: they are new each time (gap 7's fix), so
-      the cycle's head carries the record.
+  - A question that tells facts: for cutoff, its output is its answer
+    with what it told and the cells it made (`answer_and_change_suffice`).
+    The answer alone is not enough (`answer_alone_is_not_enough`).
+  - Inside a cycle, a question that reads the head's assumption saw, in
+    the last round, the head's final answer. The last round starts from
+    the answer and changes nothing (`cycle_answer_is_least`). So its
+    record is its own reads with the head and that answer: the record
+    with cutoff, the head being the inner question. Argued from that
+    theorem; the engine today makes such answers new each time (gap 7),
+    which is coarser and sound.
 - **Nothing proven before changes statement.**
   - `reuse_is_sound` (`Reuse.v`) is, as stated, the soundness of the
     absorbing record. That record is sound and not maximal.
@@ -191,6 +199,18 @@ says how far it is forced:
 7. A question's key is its kind (a name), its canonical form, and the
    types of the variables it uses, numbered in order of use; the answer
    is translated back.
+8. A wait is seen by no rule, as a bound is not. A rule that needs an
+   absent fact stops and is run again when it is told. Postponing is the
+   engine's: the rule tells a computed question, which is kept until
+   what it waits on is told. The places that match on a wait today
+   (`argument`, an `attempt` followed by a fallback after a wait) become
+   such tells.
+9. A fact that improves is read only as "at least v", waiting until it
+   is. A fact whose final answer is needed is sealed, and is then read
+   as a fact told once. Its value now is not a reading.
+10. A woken check that read a fact that improves runs again when it
+    improves (done, `55052c1a`). With 8 and 9, every check is monotone
+    by construction, and the order of waking changes nothing.
 
 ## How far "least" holds
 
@@ -219,17 +239,6 @@ What is assumed:
 
 ## Not proved
 
-- **Waiting with cascades.** Conjecture: where every check is monotone
-  and runs again as what it read improves, the store at the end is the
-  least store that holds every fact told and every check's answers. That
-  store depends on no order. A proof needs:
-  - a model of the pending checks as a set run again in any fair order;
-  - that the runs end: the facts a check may tell form chains of finite
-    height, so each fact improves finitely often;
-  - the Knaster–Tarski least fixed point of "told, joined with what
-    every check tells of the store", and that every fair order reaches
-    it.
-  The single-check case is proved (`monotone_check_order_free`).
 - **The canonical key as a function of terms.** `key_is_forced` is about
   any key and any notion of "same shape". It does not build the
   canonical form of Luminus terms (variables numbered in order of

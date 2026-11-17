@@ -238,30 +238,29 @@ Proof.
     |intros s q i A [k G]];
     try (apply peel; auto; intros p2 C; destruct p2; simpl in C; try contradiction).
   - subst. constructor.
-  - destruct C as [<- R]. eapply run_ask; [apply IHa; eauto |].
+  - destruct C as [-> R]. eapply run_ask; [apply IHa; eauto |].
     apply IHk; [| | apply R].
-    + eapply absent_after_asked; eauto. intros f O. apply (G (Told f)). auto.
+    + apply (absent_after_asked first s q r s1 k Ha A). intros f O. exact (G (Told f) O).
     + intros e O. apply G. eapply occurs_after_ask; eauto.
-  - destruct C as [<- [<- R]]. eapply run_tell; eauto. apply IHk; [| | apply R].
-    + eapply absent_tell; eauto. apply (G (Told f)). constructor.
+  - destruct C as [-> [-> R]]. eapply run_tell; eauto. apply IHk; [| | apply R].
+    + apply (absent_tell s f v s1 e); auto. exact (G (Told f) (occurs_told _ _ _ _ _)).
     + intros e' O. apply G. eapply occurs_after_tell; eauto.
-  - destruct C as [<- [<- R]]. eapply run_tell_refused; eauto. apply IHk; [auto | | apply R].
+  - destruct C as [-> [-> R]]. eapply run_tell_refused; eauto. apply IHk; [auto | | apply R].
     intros e' O. apply G. eapply occurs_after_refused; eauto.
-  - destruct C as [<- [<- R]]. eapply run_put; eauto.
-    + apply IHb; [rewrite <- (enter_facts _ _ _ e) in A; exact A | | apply rel_same].
-      * intros e' O. apply G. eapply occurs_body; eauto.
-      * auto.
+  - destruct C as [-> [-> R]]. eapply run_put; eauto.
+    + apply IHb; [intros g G'; rewrite (enter_facts _ _ _ e); apply A; auto | | apply rel_same].
+      intros e' O. apply G. eapply occurs_body; eauto.
     + apply IHk; [| | apply R].
-      * eapply absent_after; eauto; [intros g G'; rewrite (enter_facts _ _ _ e); apply A; auto |].
+      * apply (absent_after first s0 body r s1 Hb); [intros g G'; rewrite (enter_facts _ _ _ e); apply A; auto |].
         intros f O. apply (G (Told f)). eapply occurs_body; eauto.
       * intros e' O. apply G. eapply occurs_after_put; eauto.
-  - destruct C as [<- [<- R]]. eapply run_put_refused; eauto. apply IHk; [auto | | apply R].
+  - destruct C as [-> [-> R]]. eapply run_put_refused; eauto. apply IHk; [auto | | apply R].
     intros e' O. apply G. eapply occurs_put_refused; eauto.
-  - destruct C as [<- R]. eapply run_attempt; [apply IHb; auto; [| apply rel_same] |].
+  - destruct C as [-> R]. eapply run_attempt; [apply IHb; auto; [| apply rel_same] |].
     + intros e' O. apply G. constructor. auto.
     + apply IHk; [| | apply R].
       * apply (absent_within s1); [apply settle_facts |].
-        eapply absent_after; eauto. intros f O. apply (G (Told f)). constructor. auto.
+        apply (absent_after first s body r s1 Hb A). intros f O. apply (G (Told f)). constructor. auto.
       * intros e' O. apply G. eapply occurs_after_attempt; eauto.
   - apply asked_here. auto.
   - apply asked_ruled; auto. apply IHb.
@@ -270,3 +269,93 @@ Proof.
     + apply (G (Asked q s)). constructor. auto.
   - apply asked_cycle. auto.
 Qed.
+
+Lemma rel_ret_inv r p1 : rel (Ret r) p1 -> p1 = Ret r.
+Proof. intros R. inversion R. auto. Qed.
+
+Lemma rel_ask_inv q k p1 : rel (Ask q k) p1 ->
+  (exists k1, p1 = Ask q k1 /\ forall x, rel (k x) (k1 x)) \/
+  (exists g, q = Fact g /\ skip g /\ rel (k (Waits g)) p1).
+Proof.
+  intros R. inversion R; subst.
+  - left. exists k. split; auto. intros. apply rel_same.
+  - right. eauto.
+  - left. eauto.
+Qed.
+
+Lemma rel_tell_inv f v k p1 : rel (Tell f v k) p1 -> exists k1, p1 = Tell f v k1 /\ forall x, rel (k x) (k1 x).
+Proof. intros R. inversion R; subst; [exists k; split; auto; intros; apply rel_same | eauto]. Qed.
+
+Lemma rel_put_inv p b k p1 : rel (Put p b k) p1 -> exists k1, p1 = Put p b k1 /\ forall x, rel (k x) (k1 x).
+Proof. intros R. inversion R; subst; [exists k; split; auto; intros; apply rel_same | eauto]. Qed.
+
+Lemma rel_attempt_inv b k p1 : rel (Attempt b k) p1 -> exists k1, p1 = Attempt b k1 /\ forall x, rel (k x) (k1 x).
+Proof. intros R. inversion R; subst; [exists k; split; auto; intros; apply rel_same | eauto]. Qed.
+
+Theorem backward :
+  forall s p2 r s1, run join second s p2 r s1 ->
+  absent s -> forall p1, rel p2 p1 -> goods s p1 -> run join first s p1 r s1.
+Proof.
+  apply (run_mut join second
+    (fun s p2 r s1 _ => absent s -> forall p1, rel p2 p1 -> goods s p1 -> run join first s p1 r s1)
+    (fun s q r s1 _ => absent s -> (exists k, goods s (Ask q k)) -> asked join first s q r s1));
+    [intros s r A p1 R G
+    |intros s q k r s1 r2 s2 Ha IHa Hk IHk A p1 R G
+    |intros s f v k s1 r2 s2 e Hk IHk A p1 R G
+    |intros s f v k r2 s2 e Hk IHk A p1 R G
+    |intros s p body k s0 r s1 r2 s2 e Hb IHb Hk IHk A p1 R G
+    |intros s p body k r2 s2 e Hk IHk A p1 R G
+    |intros s body k r s1 r2 s2 Hb IHb Hk IHk A p1 R G
+    |intros s q r s1 e A [k G]
+    |intros s q r s1 n Hb IHb A [k G]
+    |intros s q i A [k G]].
+  - rewrite (rel_ret_inv _ _ R). constructor.
+  - destruct (rel_ask_inv _ _ _ R) as [[k1 [-> R1]] | [g [-> [S R1]]]].
+    + assert (Ha1 : asked join first s q r s1) by (apply IHa; eauto).
+      eapply run_ask; [exact Ha1 |]. apply IHk; [| apply R1 |].
+      * apply (absent_after_asked first s q r s1 k1 Ha1 A). intros f O. exact (G (Told f) O).
+      * intros e O. apply G. eapply occurs_after_ask; eauto.
+    + inversion Ha as [? ? ? ? E | |]; subst. simpl in E. rewrite (A g S) in E. inversion E; subst.
+      apply IHk; auto.
+  - destruct (rel_tell_inv _ _ _ _ R) as [k1 [-> R1]]. eapply run_tell; eauto. apply IHk; [| apply R1 |].
+    + apply (absent_tell s f v s1 e); auto. exact (G (Told f) (occurs_told _ _ _ _ _)).
+    + intros e' O. apply G. eapply occurs_after_tell; eauto.
+  - destruct (rel_tell_inv _ _ _ _ R) as [k1 [-> R1]]. eapply run_tell_refused; eauto. apply IHk; [auto | apply R1 |].
+    intros e' O. apply G. eapply occurs_after_refused; eauto.
+  - destruct (rel_put_inv _ _ _ _ R) as [k1 [-> R1]].
+    assert (A0 : absent s0) by (intros g G'; rewrite (enter_facts _ _ _ e); apply A; auto).
+    assert (Hb1 : run join first s0 body r s1).
+    { apply IHb; [exact A0 | apply rel_same |]. intros e' O. apply G. eapply occurs_body; eauto. }
+    eapply run_put; eauto. apply IHk; [| apply R1 |].
+    + apply (absent_after first s0 body r s1 Hb1 A0). intros f O. apply (G (Told f)). eapply occurs_body; eauto.
+    + intros e' O. apply G. eapply occurs_after_put; eauto.
+  - destruct (rel_put_inv _ _ _ _ R) as [k1 [-> R1]]. eapply run_put_refused; eauto. apply IHk; [auto | apply R1 |].
+    intros e' O. apply G. eapply occurs_put_refused; eauto.
+  - destruct (rel_attempt_inv _ _ _ R) as [k1 [-> R1]].
+    assert (Hb1 : run join first s body r s1).
+    { apply IHb; [exact A | apply rel_same |]. intros e' O. apply G. constructor. auto. }
+    eapply run_attempt; [exact Hb1 |]. apply IHk; [| apply R1 |].
+    + apply (absent_within s1); [apply settle_facts |].
+      apply (absent_after first s body r s1 Hb1 A). intros f O. apply (G (Told f)). constructor. auto.
+    + intros e' O. apply G. eapply occurs_after_attempt; eauto.
+  - apply asked_here. auto.
+  - apply asked_ruled; auto. apply IHb.
+    + intros g G'. apply A. auto.
+    + apply (G (Asked q s)). constructor. auto.
+    + intros e O. apply G. eapply occurs_inside; eauto.
+  - apply asked_cycle. auto.
+Qed.
+
+(* Where every question the run under the first language asks has, in
+   the second, its rule up to `rel`, and the run tells no fact that may
+   be skipped, the two languages run the program alike. *)
+Theorem runs_agree s p r s1 :
+  absent s -> goods s p -> (run join first s p r s1 <-> run join second s p r s1).
+Proof.
+  intros A G. split; intros H.
+  - eapply forward; eauto. apply rel_same.
+  - eapply backward; eauto. apply rel_same.
+Qed.
+
+End Two.
+End Runs.
