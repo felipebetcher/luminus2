@@ -704,6 +704,39 @@ impl engine::Question for Stuck {
     }
 }
 
+/// What the type of the variable at level 0 is, read in the scope of the
+/// body of a function as typing asked it: a rule that rides on typing.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct FirstUnderBody {
+    typed: typing::Type,
+}
+
+impl engine::Question for FirstUnderBody {
+    type Answer = Option<engine::Value>;
+    type Subject = Term;
+    const NAME: &'static str = "first under body";
+    fn subject(&self) -> Term {
+        self.typed.of
+    }
+}
+
+fn first_under_body<L: Language>(question: FirstUnderBody, function: Function<Term>, cx: &mut Cx<L>) -> engine::Got<Option<engine::Value>> {
+    let typed = cx.parts(question.typed, function)?;
+    cx.scope(|cx| {
+        cx.under(&typed.body);
+        Ok(cx.entry(0))
+    })
+}
+
+/// The base and a rule that rides on typing.
+struct Riding;
+
+impl Language for Riding {
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel).answer(first_under_body)
+    }
+}
+
 /// An answer is given again only where what it read gives the same: each
 /// case answers the same with answers kept and with none.
 fn the_records() {
@@ -728,12 +761,24 @@ fn the_records() {
                 cx.refine(0, make(Zero))?;
                 Ok((outside, cx.ask(Stuck { of: n })?))
             });
-            format!("{:?}, {:?}; {:?}", flag_first.ok(), natural_then.ok(), refined.ok())
+            let mut rider = Cx::<Riding>::new();
+            let identity = make(Function { body: Body::under(Term::variable(0)) });
+            let first = |rider: &mut Cx<Riding>, sort: engine::Value| {
+                rider.scope(|cx| {
+                    cx.bind(sort)?;
+                    let expected = cx.value(make(FunctionType { first: true, parameter: Term::variable(0), result: Body::under(Term::variable(1)) }));
+                    let typed = typing::Type { of: identity, expected: Some(expected) };
+                    let read = cx.ask(FirstUnderBody { typed })?;
+                    Ok(read.map(|type_| type_.name()))
+                })
+            };
+            let (natural, flag) = (first(&mut rider, make(Natural)).ok(), first(&mut rider, make(Flag)).ok());
+            format!("{:?}, {:?}; {:?}; {:?}, {:?}", flag_first.ok(), natural_then.ok(), refined.ok(), natural, flag)
         })
     };
     let (kept, forgotten) = (run(true), run(false));
     let same = if kept == forgotten { "the same" } else { "NOT THE SAME" };
-    println!("a failed attempt that read a variable's type; a head found stuck, then refined\n      -> kept: {kept}; forgotten: {forgotten}: {same}");
+    println!("a failed attempt that read a variable's type; a head found stuck, then refined; a rider on typing's parts of `fn x. x`, under `[A: Natural]` then `[A: Flag]`\n      -> kept: {kept}\n         forgotten: {forgotten}: {same}");
 }
 
 fn main() {

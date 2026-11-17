@@ -766,7 +766,7 @@ impl Cells {
 
     /// Fills a cell of its own, or empties it again.
     fn set(&mut self, cell: Cell, value: Option<Value>) -> Got<()> {
-        let own = cell.0.checked_sub(self.start).ok_or(refuse("a cell of the frozen store is filled"))?;
+        let own = cell.0.checked_sub(self.start).ok_or_else(|| refuse("a cell of the frozen store is filled"))?;
         self.content[own as usize] = value;
         Ok(())
     }
@@ -2423,22 +2423,24 @@ pub struct Asked<Q: Question> {
     part: Term,
     asked: Option<(Q, Q::Answer)>,
     entry: u32,
-    /// The scope it was asked in.
+    /// The scope it was asked in, and the scope of the rule that asked it:
+    /// what lies between is what the rule put.
     scope: Scope<Binding>,
+    from: Scope<Binding>,
 }
 
 impl<Q: Question> Asked<Q> {
     /// A part the rule asks nothing of: one it evaluates, or a cell it
     /// reads.
     pub fn unasked(part: Term) -> Asked<Q> {
-        Asked { part, asked: None, entry: NONE, scope: Scope::empty() }
+        Asked { part, asked: None, entry: NONE, scope: Scope::empty(), from: Scope::empty() }
     }
     /// What was asked of the part.
     pub fn question(&self) -> Got<Q> {
-        self.asked.as_ref().map(|(question, _)| question.clone()).ok_or(refuse("nothing was asked of the part"))
+        self.asked.as_ref().map(|(question, _)| question.clone()).ok_or_else(|| refuse("nothing was asked of the part"))
     }
     pub fn answer(&self) -> Got<Q::Answer> {
-        self.asked.as_ref().map(|(_, answer)| answer.clone()).ok_or(refuse("nothing was asked of the part"))
+        self.asked.as_ref().map(|(_, answer)| answer.clone()).ok_or_else(|| refuse("nothing was asked of the part"))
     }
 }
 
@@ -2525,7 +2527,7 @@ where
 /// What a rule handed back of a part: the entry asked of it, or `NONE`,
 /// and the scope it was asked in.
 #[doc(hidden)]
-pub type Handing = (u32, Scope<Binding>);
+pub type Handing = (u32, Scope<Binding>, Scope<Binding>);
 
 /// What a rule that answers part by part names: its piece, which it hands
 /// back with each part asked (`Handed`).
@@ -2573,7 +2575,7 @@ where
 {
     fn piece(&mut self, asked: Asked<Q>) -> Outline {
         self.stands &= self.terms.next() == Some(&asked.part);
-        self.entries.push((asked.entry, asked.scope));
+        self.entries.push((asked.entry, asked.scope, asked.from));
         Outline
     }
     fn under(&mut self, asked: Asked<Q>) -> Outline {
@@ -2600,8 +2602,8 @@ where
 {
     fn piece(&mut self, part: Term) -> Asked<Q> {
         match self.entries.next() {
-            Some(&(NONE, _)) => Asked::unasked(part),
-            Some(&(entry, scope)) => Asked { part, asked: Some((self.asked)(entry)), entry, scope },
+            Some(&(NONE, _, _)) => Asked::unasked(part),
+            Some(&(entry, scope, from)) => Asked { part, asked: Some((self.asked)(entry)), entry, scope, from },
             None => {
                 self.whole = false;
                 Asked::unasked(part)
@@ -3213,6 +3215,8 @@ impl<L: Language> Clone for Pending<L> {
 struct Frame {
     /// The entry it answers, by table and number, or none.
     answers: (u16, u32),
+    /// The scope it was opened in.
+    scope: Scope<Binding>,
     depth: u32,
     reads_depth: bool,
     mask: u64,
@@ -3310,8 +3314,13 @@ impl Put for Refine {
     }
 }
 
-/// The scope a part was asked in, beneath this one: a rule that rides on
-/// another reads each part where the other read it.
+/// What the rule that asked a part put before it asked, put again here: a
+/// rule that rides on another reads each part where the other read it.
+/// Where the answer the part comes from was found in this scope, that is
+/// the part's scope; where it was found in another that agrees on what it
+/// read, what the rule put is put again on this one: the variables a
+/// branch refined, then those it opened. Time: nothing, or the variables
+/// open, as a refinement takes.
 pub struct Under<'a, Q: Question>(pub &'a Asked<Q>);
 
 impl<Q: Question> Put for Under<'_, Q> {
@@ -3319,7 +3328,23 @@ impl<Q: Question> Put for Under<'_, Q> {
     fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<()> {
         let cx = &mut *scoped.cx;
         cx.reads_depth();
-        cx.scope = self.0.scope;
+        let (from, to) = (self.0.from, self.0.scope);
+        if cx.scope == from {
+            cx.scope = to;
+            return Ok(());
+        }
+        debug_assert_eq!(cx.scope.depth(), from.depth(), "a part read where its rule read the depth");
+        let mut scope = cx.scope;
+        for (level, (then, now)) in from.entries().iter().zip(to.entries()).enumerate() {
+            if then.known != now.known {
+                let here = scope.entries()[level];
+                scope = scope.with(level as u32, Binding { known: now.known, ..here }, false);
+            }
+        }
+        for &entry in &to.entries()[from.depth() as usize..] {
+            scope = scope.bind(entry)?.0;
+        }
+        cx.scope = scope;
         Ok(())
     }
 }
@@ -3505,7 +3530,8 @@ impl<L: Language> Cx<L> {
         let part = question.subject();
         let (table, id) = self.entry_of(question.clone())?;
         let answer = self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found");
-        Ok(Asked { part, asked: Some((question, answer)), entry: id, scope: self.scope })
+        let from = self.frames.iter().rev().find(|frame| frame.answers.0 != ATTEMPT).map_or(Scope::empty(), |frame| frame.scope);
+        Ok(Asked { part, asked: Some((question, answer)), entry: id, scope: self.scope, from })
     }
 
     /// What the rule that answered a question asked of each part of its
@@ -3523,7 +3549,7 @@ impl<L: Language> Cx<L> {
             let entry = &answers.entries[entry as usize];
             (entry.question, entry.answer.expect("an answer asked"))
         };
-        piece.rebuild(entries, &asked).ok_or(refuse("the answer to a question was not handed back part by part"))
+        piece.rebuild(entries, &asked).ok_or_else(|| refuse("the answer to a question was not handed back part by part"))
     }
 
     /// The entry of the answer to a question.
@@ -4111,6 +4137,7 @@ impl<L: Language> Cx<L> {
             contexts: self.read.len() as u32,
             records: (self.record_parts.len() as u32, self.record_empties.len() as u32, self.record_contexts.len() as u32),
             answers: (ATTEMPT, NONE),
+            scope: self.scope,
         });
     }
 
