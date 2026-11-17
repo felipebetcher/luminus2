@@ -12,6 +12,7 @@
 
 #![recursion_limit = "256"]
 
+mod classes;
 mod direct;
 mod elaborator;
 mod engine;
@@ -23,17 +24,17 @@ use std::time::Instant;
 
 use elaborator::{Elaborate, Elaborates};
 use engine::{App, Body, Cell, Context, Engine, Got, Language, Rules, Step, Term, Value, asked, cell, make};
-use typing::{Call, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Type, Zero};
+use typing::{Call, Defined, Flag, Function, FunctionType, Instance, Lowest, Natural, Off, Read, Sort, Type, Zero};
 
 /// What is valid: the kernel's language.
 pub struct Kernel;
 
 impl Language for Kernel {
     type Host = Type;
-    type Found = ();
-    type Down = ();
+    type Found = classes::Counted;
+    type Down = classes::At;
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel)
+        App::new().add_plugin(typing::kernel).add_plugin(classes::kernel)
     }
 }
 
@@ -45,7 +46,7 @@ impl Language for Elaborator {
     type Found = ();
     type Down = ();
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(elaborator::elaborator)
+        App::new().add_plugin(elaborator::elaborator).add_plugin(classes::elaborator)
     }
 }
 
@@ -53,6 +54,7 @@ impl Elaborates for Elaborator {}
 
 /// The cases of each feature.
 fn cases() {
+    engine().run(classes::cases::<Elaborator, Kernel>);
     engine().run(program::cases::<Elaborator, Kernel>);
 }
 
@@ -87,6 +89,29 @@ impl Language for Twice {
     }
 }
 
+/// The base alone.
+struct Base;
+
+impl Language for Base {
+    type Host = Type;
+    type Found = ();
+    type Down = ();
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel)
+    }
+}
+
+/// A block of the base whose body is a piece of classes: `Held Natural`.
+fn shown_a_piece_of_classes() -> String {
+    let (cell, root) = (engine::cell(0), engine::cell(0));
+    let type_ = make(Sort { level: make(Lowest) });
+    let body = make(classes::Held { mark: classes::Class::Free, type_: make(Natural) });
+    match Context::<Base>::new().check(make(Defined { cell, root, type_, body })) {
+        Ok(_) => "admitted".to_string(),
+        Err(stop) => format!("refused by the kernel: {}", program::said(stop)),
+    }
+}
+
 fn the_faults() {
     fn call_of_anything(step: Step<Call<Value>, Value>) -> Value {
         step.made
@@ -95,6 +120,8 @@ fn the_faults() {
     println!("== RULES THAT CANNOT STAND are refused when the engine is built");
     println!("{}", engine().run(|| engine::faults::<Twice>().join("; ")));
     println!("{}", Engine::new(vec![Step::rule(call_of_anything)]).err().map_or("built".to_string(), |faults| faults.0.join("; ")));
+    println!("-- a piece of a kind no rule of the language names is refused where it is met");
+    println!("the base alone, shown `Held Natural : Type`\n      -> {}", engine().run(shown_a_piece_of_classes));
 }
 
 // ---------------------------------------------------------------- how fast
