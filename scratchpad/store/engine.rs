@@ -1863,10 +1863,11 @@ impl<P: Pattern<Term>> Node<Term> for P {
 }
 
 /// A term of a kind, and the part it uses of a kind: chosen before a rule
-/// that names the term's kind alone.
+/// that names the term's kind alone. Where the part is anything, it is
+/// that rule.
 impl<C: Kind<Term>, M: Pattern<Term>> Node<Term> for (C, M) {
-    const PRECISION: u8 = 3;
-    const NAMES: (&'static str, &'static str) = (C::NAME, M::NAME);
+    const PRECISION: u8 = if M::ANY { 2 } else { 3 };
+    const NAMES: (&'static str, &'static str) = (C::NAME, if M::ANY { "" } else { M::NAME });
     #[inline(always)]
     fn names(core: &Core, subject: Term, kind: TypeId) -> bool {
         kind == TypeId::of::<C>() && used(core, subject).is_some_and(|used| of_kind::<Term, M>(used.kind(core)))
@@ -1898,10 +1899,11 @@ impl<P: Pattern<Value>> Node<Value> for P {
 }
 
 /// A value of a kind, and the part it uses of a kind: chosen before a
-/// rule that names the value's kind alone.
+/// rule that names the value's kind alone. Where the part is anything, it
+/// is that rule.
 impl<C: Kind<Value>, M: Pattern<Value>> Node<Value> for (C, M) {
-    const PRECISION: u8 = 3;
-    const NAMES: (&'static str, &'static str) = (C::NAME, M::NAME);
+    const PRECISION: u8 = if M::ANY { 2 } else { 3 };
+    const NAMES: (&'static str, &'static str) = (C::NAME, if M::ANY { "" } else { M::NAME });
     #[inline(always)]
     fn names(core: &Core, subject: Value, kind: TypeId) -> bool {
         kind == TypeId::of::<C>() && used_value(core, subject).is_some_and(|used| of_kind::<Value, M>(used.kind(core)))
@@ -1950,8 +1952,8 @@ fn used(core: &Core, term: Term) -> Option<Term> {
 /// Before any rule, a variable a branch refined steps to what the branch
 /// knows of it, and a use whose used part is not a weak head steps that
 /// part; the rules see a use whose used part is a head. A rule may read
-/// what it needs, be refused, wait, or decline. Every rule that answers
-/// must agree.
+/// what it needs, be refused, wait, or decline. One rule says the step
+/// for one pattern.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Unfold {
     pub of: Value,
@@ -1961,19 +1963,11 @@ impl Question for Unfold {
     type Answer = Option<Value>;
     type Subject = Value;
     const NAME: &'static str = "unfold";
-    const LAW: Law = Law::Every;
     fn subject(&self) -> Value {
         self.of
     }
     fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Option<Value>> {
         Ok(None)
-    }
-    fn join(first: Option<Value>, second: Option<Value>) -> Got<Option<Value>> {
-        match (first, second) {
-            (None, answer) | (answer, None) => Ok(answer),
-            (Some(first), Some(second)) if first == second => Ok(Some(first)),
-            _ => Err(refuse("two rules step one value to two values")),
-        }
     }
 }
 

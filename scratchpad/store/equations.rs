@@ -5,7 +5,7 @@
 //!
 //! The statement is a fact (`Stated`): what the function is on the
 //! successor of a number, as a body under the number. The step is a rule
-//! of `Unfold` for a call, which every rule that answers must agree on.
+//! of `Unfold` for a call of a read.
 //!
 //! Time: a lookup for each call opened, and the heads of its function and
 //! its argument.
@@ -29,8 +29,7 @@ impl Question for Stated {
 
 /// A call of a declared function on a successor steps as stated, where
 /// a rule is stated.
-fn stated_call<L: Language>(_: Unfold, call: Call<Value>, cx: &mut Cx<L>) -> Got<Option<Value>> {
-    let Some(read) = call.function.is::<Read<Value>>() else { return Ok(None) };
+fn stated_call<L: Language>(_: Unfold, (call, read): (Call<Value>, Read<Value>), cx: &mut Cx<L>) -> Got<Option<Value>> {
     let Some(declared) = read.definition.is::<Waiting>() else { return Ok(None) };
     let rule = match cx.ask(Stated { function: declared.cell }) {
         Ok(rule) => rule,

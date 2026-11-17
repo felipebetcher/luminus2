@@ -121,12 +121,32 @@ impl Language for Twice {
     }
 }
 
+/// A language given the base and one rule more that says what a call of
+/// a function steps to: it does not compile either.
+#[cfg(twice)]
+struct TwiceStepped;
+
+#[cfg(twice)]
+fn calls_again<L: Language>(_: engine::Unfold, (call, _): (typing::Call<engine::Value>, typing::Function<engine::Value>), _: &mut Cx<L>) -> engine::Got<Option<engine::Value>> {
+    Ok(Some(call.argument))
+}
+
+#[cfg(twice)]
+impl Language for TwiceStepped {
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel).answer(calls_again)
+    }
+}
+
 fn the_faults() {
     println!();
     println!("== RULES THAT CANNOT STAND are refused when the engine is built");
     #[cfg(twice)]
     engine().run(|| Cx::<Twice>::new().ask(typing::Admit { block: make(Zero) }).ok());
+    #[cfg(twice)]
+    engine().run(|| Cx::<TwiceStepped>::new().ask(typing::Admit { block: make(Zero) }).ok());
     println!("two rules that type a `zero` do not compile (rustc --cfg twice)");
+    println!("two rules that step a call of a function do not compile (rustc --cfg twice)");
     engine().run(classes::shown_to_the_base::<Base>);
 }
 
