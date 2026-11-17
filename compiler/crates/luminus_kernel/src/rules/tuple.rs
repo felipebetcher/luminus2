@@ -3,15 +3,16 @@
 //! finds (`extension.rs`) and the rules a driver hands parts to
 //! (`Check::tuple_type`, `tuple`, `projection`).
 
-use luminus_terms::{Binder, Class, Form, Read, Tag, Term};
+use luminus_terms::{Binder, Class, Form, Tag, Term};
 
 use crate::rules::check::Check;
 use crate::rules::convert::Next;
 use crate::rules::count::{Given, Subject, SubjectKind};
+use crate::rules::door::Door;
 use crate::rules::evaluate::Control;
 use crate::rules::extension::{Extension, Rule, Table};
 use crate::rules::run::{Refusal, Run, Wrong};
-use crate::rules::typed::{Expected, Over, Typed, Writing};
+use crate::rules::typed::{Expected, Over, Typed};
 use crate::rules::typing::{
     Argument, BinderPart, Builds, DefaultPart, Parameter, Record, refusal, written_binders,
 };
@@ -62,17 +63,23 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 Ok(Control::Return(state.field(run, value, field)?))
             },
         )
-        .types(Tag::TupleType, "a tuple type", Check::infer_tuple_type)
+        .types(
+            Tag::TupleType,
+            "a tuple type",
+            |check, term, environment| check.door().infer_tuple_type(term, environment),
+        )
         .types(
             Tag::Projection,
             "the field of a tuple",
-            Check::infer_projection,
+            |check, term, environment| check.door().infer_projection(term, environment),
         )
         .checks(
             Tag::Tuple,
             "a tuple",
             Wrong::TupleUnexpected,
-            Check::check_tuple,
+            |check, term, environment, expected| {
+                check.door().check_tuple(term, environment, expected)
+            },
         )
         .spine(
             EliminationKind::Project,
@@ -88,7 +95,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                     return Err(Wrong::Malformed);
                 };
                 Ok(Some(crate::rules::typing::Record {
-                    telescope: Some(check.telescope_of(closure)?),
+                    telescope: Some(check.door().telescope_of(closure)?),
                     parameters: 0,
                     constructor: None,
                 }))
@@ -102,7 +109,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 let (Value::TupleType(from), Value::TupleType(to)) = (from, to) else {
                     return Err(Wrong::Malformed);
                 };
-                check.cast_fields(from, to, value)
+                check.door().cast_fields(from, to, value)
             },
         )
         .same(
@@ -113,6 +120,7 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                     return Err(Wrong::Malformed);
                 };
                 check
+                    .door()
                     .compare_binders(left, right, mode, false)
                     .map(Next::Answer)
             },
@@ -124,16 +132,14 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {
                     return Err(Wrong::Malformed);
                 };
-                let (left, right) = (
-                    check.state.region.tuples[left.0].fields,
-                    check.state.region.tuples[right.0].fields,
-                );
-                check.compare_calls(left, right, mode, None)
+                let mut door = check.door();
+                let (left, right) = (door.tuple_fields(left), door.tuple_fields(right));
+                door.compare_calls(left, right, mode, None)
             },
         );
 }
 
-impl<'s, R: Run<'s>> Check<'s, R> {
+impl<'s, R: Run<'s>> Door<'_, 's, R> {
     /// The rule of a tuple type: each field's type is a type, under
     /// variables for the fields before it. `binder`, `default` and `bound`
     /// are those of `function_type`.
@@ -145,17 +151,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         node: Over<'s, R>,
         count: usize,
-        mut binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E>
+        mut binder: impl FnMut(
+            &mut Check<'s, R>,
+            usize,
+            Environment,
+        ) -> Result<BinderPart<R::Unknown>, E>
         + Send,
         mut default: impl FnMut(
-            &mut Self,
+            &mut Check<'s, R>,
             usize,
             Environment,
             Expected<R::Unknown>,
         ) -> Result<DefaultPart<R::Unknown>, E>,
-        mut bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
+        mut bound: impl FnMut(&mut Check<'s, R>, usize, Value<R::Unknown>),
     ) -> Result<Typed<R::Unknown>, E> {
-        let environment = self.run.writing().environment(node);
+        let environment = self.environment_of(node);
         let mut levels = Vec::with_capacity(count);
         let mut written = Vec::with_capacity(count);
         self.enter_type();
@@ -173,11 +183,11 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             &mut written,
         );
         self.leave();
-        self.run.writing().stand_in(node, environment);
+        self.stands_in(node, environment);
         typed?;
         // A tuple type stands at the `max` of the levels of its fields,
         // the lowest level for none.
-        let level = self.state.region.highest(&levels);
+        let level = self.highest(&levels);
         Ok(self.typed(node, Value::Sort(None, level), None, |builder| {
             builder.tuple_type(&written_binders(&written))
         }))
@@ -198,7 +208,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: Over<'s, R>,
         expected: Expected<R::Unknown>,
         count: usize,
-        mut field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
+        mut field: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
     ) -> Result<Typed<R::Unknown>, E> {
         let mut telescope = match self.weak_head(expected.type_()).map_err(refusal)? {
             Value::TupleType(closure) => self.telescope_of(closure).map_err(refusal)?,
@@ -301,7 +311,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::FieldCount.into());
         };
         for before in 0..field {
-            let projected = self.state.project(&self.run, whole, before)?;
+            let projected = self.project(whole, before)?;
             self.give(&mut telescope, projected)?;
         }
         let mark = self.next_binder(&telescope)?.mark;
@@ -319,7 +329,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::TupleType { binders } = self.run.root().form(term) else {
+        let Form::TupleType { binders } = self.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let binders: Vec<Binder> = (0..binders.len()).map(|at| binders.get(at)).collect();
@@ -339,7 +349,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         term: Term,
         environment: Environment,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Projection { value, field } = self.run.root().form(term) else {
+        let Form::Projection { value, field } = self.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let subject = self.subject();
@@ -355,7 +365,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         environment: Environment,
         expected: Value<R::Unknown>,
     ) -> Rule<'s, Typed<R::Unknown>, R> {
-        let Form::Tuple { fields } = self.run.root().form(term) else {
+        let Form::Tuple { fields } = self.form(term) else {
             return Err(Wrong::Malformed.into());
         };
         let fields: Vec<Term> = fields.iter().collect();
@@ -372,5 +382,75 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 )
             },
         )
+    }
+}
+
+/// What whoever drives the rules calls: each hands the rule of the
+/// construct its door, and does nothing else.
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The rule of a tuple type (`Door::tuple_type`).
+    ///
+    /// # Errors
+    ///
+    /// `NotAType`, the unknown a type waits on, and what `binder` refuses.
+    pub fn tuple_type<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        count: usize,
+        binder: impl FnMut(&mut Self, usize, Environment) -> Result<BinderPart<R::Unknown>, E> + Send,
+        default: impl FnMut(
+            &mut Self,
+            usize,
+            Environment,
+            Expected<R::Unknown>,
+        ) -> Result<DefaultPart<R::Unknown>, E>,
+        bound: impl FnMut(&mut Self, usize, Value<R::Unknown>),
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door().tuple_type(node, count, binder, default, bound)
+    }
+
+    /// The rule of a tuple (`Door::tuple`).
+    ///
+    /// # Errors
+    ///
+    /// `TupleUnexpected`, `FieldCount`, the unknown the type waits on, and
+    /// what `field` refuses.
+    pub fn tuple<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
+        &mut self,
+        node: Over<'s, R>,
+        expected: Expected<R::Unknown>,
+        count: usize,
+        field: impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send,
+    ) -> Result<Typed<R::Unknown>, E> {
+        self.door().tuple(node, expected, count, field)
+    }
+
+    /// The rule of a projection (`Door::projection`).
+    ///
+    /// # Errors
+    ///
+    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
+    pub fn projection(
+        &mut self,
+        node: Over<'s, R>,
+        value: Typed<R::Unknown>,
+        subject: &Subject,
+        field: u32,
+    ) -> Rule<'s, Typed<R::Unknown>, R> {
+        self.door().projection(node, value, subject, field)
+    }
+
+    /// The mark and the type of a field of a value (`Door::field_type`).
+    ///
+    /// # Errors
+    ///
+    /// `NotARecord`, `FieldCount`, and the unknown the type waits on.
+    pub fn field_type(
+        &mut self,
+        value_type: Value<R::Unknown>,
+        whole: Value<R::Unknown>,
+        field: u32,
+    ) -> Rule<'s, (Option<Class>, Value<R::Unknown>), R> {
+        self.door().field_type(value_type, whole, field)
     }
 }

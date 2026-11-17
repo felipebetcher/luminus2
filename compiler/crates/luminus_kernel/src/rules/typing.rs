@@ -383,7 +383,7 @@ type Begun<U> = (Parameter<U>, Raised, Option<Entry>);
 
 /// The mark and the type of a binder that writes a default, and whether
 /// it gives one.
-type Defaulted<U> = (usize, Option<Class>, Value<U>, bool);
+pub(crate) type Defaulted<U> = (usize, Option<Class>, Value<U>, bool);
 
 /// A function type typed, its kind, and the level of the sort of each of
 /// its binders.
@@ -3548,7 +3548,7 @@ pub(crate) type Called<U> = (
 
 /// The parts `fill` gives the binders of a telescope, and beside them
 /// what each field of a value built holds that may not end.
-type Filled<U> = (
+pub(crate) type Filled<U> = (
     Vec<Typed<U>>,
     Vec<Option<Box<crate::rules::holds::Holding>>>,
 );

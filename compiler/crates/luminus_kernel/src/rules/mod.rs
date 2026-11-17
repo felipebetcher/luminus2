@@ -18,6 +18,7 @@ pub(crate) mod convert;
 pub(crate) mod copies;
 pub(crate) mod count;
 pub(crate) mod decided;
+pub(crate) mod door;
 pub(crate) mod equality;
 pub(crate) mod equation;
 pub(crate) mod evaluate;
