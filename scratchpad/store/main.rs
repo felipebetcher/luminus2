@@ -18,6 +18,7 @@ mod direct;
 mod elaborator;
 mod engine;
 mod equations;
+mod generative;
 mod levels;
 mod opacity;
 mod records;
@@ -45,6 +46,7 @@ impl Language for Kernel {
             .add_plugin(records::kernel)
             .add_plugin(opacity::rules)
             .add_plugin(equations::rules)
+            .add_plugin(generative::kernel)
     }
 }
 
@@ -80,6 +82,7 @@ fn cases() {
     engine().run(opacity::cases::<Elaborator, Kernel>);
     engine().run(equations::cases::<Elaborator, Kernel>);
     engine().run(records::cases::<Elaborator, Kernel>);
+    engine().run(generative::cases::<Elaborator, Kernel>);
 }
 
 /// The engine, tuned as the environment says: `FORGET` gives no answer
