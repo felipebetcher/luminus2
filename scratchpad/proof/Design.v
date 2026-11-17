@@ -1,0 +1,327 @@
+(* The design the proofs settle on: what an implementation follows.
+
+   One store, question -> answer. A rule is a tree of interactions the
+   engine does not look inside. This file is the whole of the design; the
+   theorems over it are in the files that import it.
+
+   What a rule sees of an interaction is a result: an answer, or a
+   refusal with what it carries. Two outcomes no rule sees: a wait (what
+   is needed is not told yet) and a bound (the budget ran out). Each stops
+   the rule where it is; a wait is taken up where the rule is a check
+   (kept until what it waits on is told), a bound stops the run. *)
+From Stdlib Require Import List Arith.
+Import ListNotations.
+
+(* ------------------------------------------------------------ results *)
+
+(* A refusal carries data: the question's own (a summary, a diagnostic,
+   a verdict), or the engine's reason. *)
+Inductive result := Ok (v : nat) | Refused (carried : nat).
+
+Inductive stop := Waits (f : nat) | Bounded.
+
+Inductive outcome := Gives (r : result) | Stops (s : stop).
+
+(* ------------------------------------------------------------- facts *)
+
+(* A fact is told once (a cell is one) or improves by its join. A fact
+   that improves may be sealed: told nothing more, and then read as told
+   once. *)
+Inductive grows := Once | Improves.
+
+(* --------------------------------------------------------- the state *)
+
+Record binding := Binding { type_ : nat; value : option nat; known : option nat }.
+
+(* A check kept: the question, the answer told of it, the fact it waits
+   on. *)
+Record pending := Pending { of_question : nat; told_answer : nat; on : nat; at_scope : list binding; at_forces : list (nat * option nat) }.
+
+Record state := State {
+  facts : list (nat * nat);          (* the latest entry of a fact holds *)
+  sealed : list nat;                 (* facts that improve, told nothing more *)
+  cells : nat;                       (* how many cells were made *)
+  scope : list binding;              (* the open variables, outermost first *)
+  forces : list (nat * option nat);  (* the context in force of each slot *)
+  open : list (nat * option nat);    (* questions being answered, with what each assumes *)
+  waiting : list pending;            (* checks kept *)
+}.
+
+(* ------------------------------------------------- what can be asked *)
+
+Inductive question :=
+  | Fact (f : nat)              (* a fact told once: its answer; wait until told *)
+  | AtLeast (f v : nat)         (* a fact that improves: go on once it says at least v *)
+  | Final (f : nat)             (* a sealed fact: its answer or that it was never told; wait until sealed *)
+  | Ruled (q : nat)             (* a question a rule answers *)
+  | Depth                       (* how many variables are open *)
+  | TypeAt (level : nat)
+  | ValueAt (level : nat)
+  | KnownAt (level : nat)
+  | InForce (slot : nat)
+  | NewCell.
+
+Inductive put :=
+  | Bind (type_ : nat)
+  | Define (type_ value : nat)
+  | Refine (level value : nat)  (* only where nothing is known of it *)
+  | Context (slot : nat) (value : option nat).
+
+Inductive prog :=
+  | Ret (r : result)
+  | Ask (q : question) (k : result -> prog)
+  | Tell (f v : nat) (k : result -> prog)
+  | Seal (f : nat) (k : result -> prog)
+  | Check (q a : nat) (k : result -> prog)   (* the answer q must have: checked now, or kept *)
+  | Put (p : put) (body : prog) (k : result -> prog)
+  | Attempt (body : prog) (k : result -> prog).
+
+(* ---------------------------------------- what a question declares *)
+
+Inductive law := One | Every.
+
+Record declared := Declared {
+  law_of : law;                      (* the most precise rule, or every rule joined *)
+  join_of : nat -> nat -> option nat;(* two answers to one question; None refuses *)
+  passes : nat -> bool;              (* what every answer, whichever rule gave it, passes *)
+  assumed : option nat;              (* what it assumes of itself in a cycle; None refuses *)
+}.
+
+(* ---------------------------------------------------- the operations *)
+
+Fixpoint find {A} (l : list (nat * A)) (k : nat) : option A :=
+  match l with [] => None | (k', v) :: rest => if Nat.eqb k k' then Some v else find rest k end.
+
+Definition code (o : option nat) : nat := match o with None => 0 | Some v => S v end.
+
+Section Design.
+Variable grows_of : nat -> grows.
+Variable improve : nat -> nat -> nat -> nat.  (* each fact's own join, where it improves: a semilattice *)
+(* The rule for a question, chosen by its law, by the kinds of its subject
+   and by facts sealed before they can be read (a guard sees only those;
+   a rule whose guard is absent falls through to the next by precision). *)
+Variable rule : list (nat * nat) -> nat -> prog.
+Variable declare : nat -> declared.
+
+(* What a guard may see: the facts sealed. *)
+Definition sealed_facts (s : state) := filter (fun e => existsb (Nat.eqb (fst e)) (sealed s)) (facts s).
+
+Definition at_least (f v w : nat) := Nat.eqb (improve f v w) w.
+
+Definition entry (s : state) (level : nat) (see : binding -> nat) : result :=
+  match nth_error (scope s) level with Some b => Ok (see b) | None => Refused 0 end.
+
+Definition with_cells s n := State (facts s) (sealed s) n (scope s) (forces s) (open s) (waiting s).
+
+(* What the engine answers itself; None where the question is a rule's. *)
+Definition reading (s : state) (q : question) : option (outcome * state) :=
+  match q with
+  | Fact f => Some (match find (facts s) f with Some v => Gives (Ok v) | None => Stops (Waits f) end, s)
+  | AtLeast f v =>
+      Some (match find (facts s) f with
+            | Some w => if at_least f v w then Gives (Ok w) else Stops (Waits f)
+            | None => Stops (Waits f)
+            end, s)
+  | Final f =>
+      Some (if existsb (Nat.eqb f) (sealed s) then Gives (Ok (code (find (facts s) f))) else Stops (Waits f), s)
+  | Ruled _ => None
+  | Depth => Some (Gives (Ok (length (scope s))), s)
+  | TypeAt l => Some (Gives (entry s l type_), s)
+  | ValueAt l => Some (Gives (entry s l (fun b => code (value b))), s)
+  | KnownAt l => Some (Gives (entry s l (fun b => code (known b))), s)
+  | InForce c => Some (Gives (Ok (match find (forces s) c with Some o => code o | None => 0 end)), s)
+  | NewCell => Some (Gives (Ok (cells s)), with_cells s (S (cells s)))
+  end.
+
+(* Telling a fact: told once, the same again changes nothing and another
+   is refused; one that improves joins, and a sealed one takes nothing
+   more. *)
+Definition tell_fact (s : state) (f v : nat) : option state :=
+  let add u := Some (State ((f, u) :: facts s) (sealed s) (cells s) (scope s) (forces s) (open s) (waiting s)) in
+  match find (facts s) f, grows_of f with
+  | None, _ => add v
+  | Some w, Once => if Nat.eqb v w then Some s else None
+  | Some w, Improves =>
+      if existsb (Nat.eqb f) (sealed s) then (if at_least f v w then Some s else None)
+      else let u := improve f w v in if Nat.eqb u w then Some s else add u
+  end.
+
+Definition seal (s : state) (f : nat) : state :=
+  State (facts s) (f :: sealed s) (cells s) (scope s) (forces s) (open s) (waiting s).
+
+Fixpoint set_nth {A} (l : list A) (n : nat) (a : A) : list A :=
+  match l, n with [] , _ => [] | _ :: rest, 0 => a :: rest | x :: rest, S n => x :: set_nth rest n a end.
+
+Definition with_scope s c := State (facts s) (sealed s) (cells s) c (forces s) (open s) (waiting s).
+
+Definition enter (p : put) (s : state) : option state :=
+  match p with
+  | Bind t => Some (with_scope s (scope s ++ [Binding t None None]))
+  | Define t v => Some (with_scope s (scope s ++ [Binding t (Some v) None]))
+  | Refine l v =>
+      match nth_error (scope s) l with
+      | Some (Binding t d None) => Some (with_scope s (set_nth (scope s) l (Binding t d (Some v))))
+      | _ => None
+      end
+  | Context c v => Some (State (facts s) (sealed s) (cells s) (scope s) ((c, v) :: forces s) (open s) (waiting s))
+  end.
+
+(* At the end of an extent what was in force around comes back. *)
+Definition restore (s s1 : state) :=
+  State (facts s1) (sealed s1) (cells s1) (scope s) (forces s) (open s1) (waiting s1).
+
+(* Taking back a failed body: the log of facts and the checks kept are
+   cut to their marks; seals are taken back; cells made stay made. *)
+Definition undo (s s1 : state) :=
+  State (skipn (length (facts s1) - length (facts s)) (facts s1)) (sealed s) (cells s1)
+        (scope s1) (forces s1) (open s1) (waiting s).
+
+Definition opened (q : nat) (a : option nat) (s : state) :=
+  State (facts s) (sealed s) (cells s) (scope s) (forces s) ((q, a) :: open s) (waiting s).
+Definition closed (s s1 : state) :=
+  State (facts s1) (sealed s1) (cells s1) (scope s1) (forces s1) (open s) (waiting s1).
+
+Fixpoint remove_one (c : pending) (l : list pending) : list pending :=
+  match l with [] => [] | x :: rest => if andb (Nat.eqb (on x) (on c)) (andb (Nat.eqb (of_question x) (of_question c)) (Nat.eqb (told_answer x) (told_answer c))) then rest else x :: remove_one c rest end.
+
+Definition keep (s : state) (c : pending) :=
+  State (facts s) (sealed s) (cells s) (scope s) (forces s) (open s) (c :: waiting s).
+
+(* The checks waiting on a fact, taken out to be run again. *)
+Definition woken (s : state) (f : nat) := filter (fun c => Nat.eqb (on c) f) (waiting s).
+Definition rest (s : state) (f : nat) :=
+  State (facts s) (sealed s) (cells s) (scope s) (forces s) (open s)
+        (filter (fun c => negb (Nat.eqb (on c) f)) (waiting s)).
+
+Definition refused (r : result) := match r with Refused _ => true | Ok _ => false end.
+
+(* ------------------------------------------------------- running *)
+
+(* A program run from a state ends with an outcome and a state. A stop
+   passes through every continuation, attempt and extent; no rule
+   receives it. *)
+Inductive run : state -> prog -> outcome -> state -> Prop :=
+  | run_ret s r : run s (Ret r) (Gives r) s
+  | run_ask s q k r s1 o s2 :
+      asked s q (Gives r) s1 -> run s1 (k r) o s2 -> run s (Ask q k) o s2
+  | run_ask_stops s q k t s1 : asked s q (Stops t) s1 -> run s (Ask q k) (Stops t) s1
+  | run_tell s f v k s1 s2 o s3 :
+      tell_fact s f v = Some s1 -> wake s1 f (Gives (Ok 0)) s2 -> run s2 (k (Ok 0)) o s3 ->
+      run s (Tell f v k) o s3
+  | run_tell_wakes_refused s f v k s1 r s2 o s3 :
+      tell_fact s f v = Some s1 -> wake s1 f (Gives r) s2 -> refused r = true -> run s2 (k r) o s3 ->
+      run s (Tell f v k) o s3
+  | run_tell_refused s f v k o s2 :
+      tell_fact s f v = None -> run s (k (Refused 0)) o s2 -> run s (Tell f v k) o s2
+  | run_seal s f k s1 o s2 :
+      wake (seal s f) f (Gives (Ok 0)) s1 -> run s1 (k (Ok 0)) o s2 -> run s (Seal f k) o s2
+  | run_check s q a k s1 o s2 :
+      checked s q a (Gives (Ok 0)) s1 -> run s1 (k (Ok 0)) o s2 -> run s (Check q a k) o s2
+  | run_check_refused s q a k r s1 o s2 :
+      checked s q a (Gives r) s1 -> refused r = true -> run s1 (k r) o s2 -> run s (Check q a k) o s2
+  | run_check_stops s q a k t s1 : checked s q a (Stops t) s1 -> run s (Check q a k) (Stops t) s1
+  | run_put s p body k s0 r s1 o s2 :
+      enter p s = Some s0 -> run s0 body (Gives r) s1 -> run (restore s s1) (k r) o s2 ->
+      run s (Put p body k) o s2
+  | run_put_stops s p body k s0 t s1 :
+      enter p s = Some s0 -> run s0 body (Stops t) s1 -> run s (Put p body k) (Stops t) (restore s s1)
+  | run_put_refused s p body k o s2 :
+      enter p s = None -> run s (k (Refused 0)) o s2 -> run s (Put p body k) o s2
+  | run_attempt_ok s body k v s1 o s2 :
+      run s body (Gives (Ok v)) s1 -> run s1 (k (Ok v)) o s2 -> run s (Attempt body k) o s2
+  | run_attempt_refused s body k d s1 o s2 :
+      run s body (Gives (Refused d)) s1 -> run (undo s s1) (k (Refused d)) o s2 -> run s (Attempt body k) o s2
+  | run_attempt_stops s body k t s1 :
+      run s body (Stops t) s1 -> run s (Attempt body k) (Stops t) (undo s s1)
+
+(* Asking: the engine's readings; a question a rule answers, found by
+   its rule and passed by what every answer must pass; a question that
+   asks itself gets what it assumes, and is found again from what it
+   found, joined, until that changes nothing. *)
+with asked : state -> question -> outcome -> state -> Prop :=
+  | asked_here s q o s1 : reading s q = Some (o, s1) -> asked s q o s1
+  | asked_ruled s q r s1 :
+      find (open s) q = None ->
+      rounds s q (assumed (declare q)) (Gives r) s1 ->
+      asked s (Ruled q) (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused 0 | _ => r end))
+        (if refused r then undo s s1 else closed s s1)
+  | asked_ruled_stops s q t s1 :
+      find (open s) q = None -> rounds s q (assumed (declare q)) (Stops t) s1 -> asked s (Ruled q) (Stops t) (undo s s1)
+  | asked_cycle s q a : find (open s) q = Some (Some a) -> asked s (Ruled q) (Gives (Ok a)) s
+  | asked_cycle_refused s q : find (open s) q = Some None -> asked s (Ruled q) (Gives (Refused 0)) s
+
+(* Rounds of a question that may ask itself: run its rule assuming `a`;
+   where the answer, joined with `a`, is `a`, it is found; otherwise the
+   round is taken back and run again from the joined answer. *)
+with rounds : state -> nat -> option nat -> outcome -> state -> Prop :=
+  | rounds_found s q a r s1 :
+      run (opened q a s) (rule (sealed_facts s) q) (Gives r) s1 ->
+      (match a, r with Some x, Ok v => join_of (declare q) x v = Some x | _, _ => True end) ->
+      rounds s q a (Gives r) s1
+  | rounds_again s q x v s1 y o s2 :
+      run (opened q (Some x) s) (rule (sealed_facts s) q) (Gives (Ok v)) s1 ->
+      join_of (declare q) x v = Some y -> y <> x ->
+      rounds s q (Some y) o s2 -> rounds s q (Some x) o s2
+  | rounds_stops s q a t s1 : run (opened q a s) (rule (sealed_facts s) q) (Stops t) s1 -> rounds s q a (Stops t) s1
+
+(* A check: the question is asked now; its answer joined with the one
+   told must be the one told. Where the question waits, the check is kept
+   on what it waits on, and the program goes on. *)
+with checked : state -> nat -> nat -> outcome -> state -> Prop :=
+  | checked_now s q a b s1 :
+      asked s (Ruled q) (Gives (Ok b)) s1 ->
+      checked s q a (Gives (if (match join_of (declare q) b a with Some c => Nat.eqb c b | None => false end)
+                            then Ok 0 else Refused 0)) s1
+  | checked_refused s q a d s1 : asked s (Ruled q) (Gives (Refused d)) s1 -> checked s q a (Gives (Refused d)) s1
+  | checked_kept s q a f s1 :
+      asked s (Ruled q) (Stops (Waits f)) s1 -> checked s q a (Gives (Ok 0)) (keep s (Pending q a f (scope s) (forces s)))
+  | checked_bounded s q a s1 : asked s (Ruled q) (Stops Bounded) s1 -> checked s q a (Stops Bounded) s1
+
+(* Waking: every check kept on a fact that changed is run again, in any
+   order (`every_order_ends_alike`); the first refusal is the tell's. *)
+with wake : state -> nat -> outcome -> state -> Prop :=
+  | wake_none s f : woken s f = [] -> wake s f (Gives (Ok 0)) s
+  | wake_some s f c s1 o s2 :
+      In c (woken s f) ->
+      checked (State (facts s) (sealed s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)))
+              (of_question c) (told_answer c) (Gives (Ok 0)) s1 ->
+      wake (restore s s1) f o s2 -> wake s f o s2
+  | wake_refused s f c r s1 :
+      In c (woken s f) ->
+      checked (State (facts s) (sealed s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)))
+              (of_question c) (told_answer c) (Gives r) s1 -> refused r = true -> wake s f (Gives r) (restore s s1).
+
+End Design.
+
+(* ------------------------------------------- what is kept of an answer *)
+
+(* What a read found, by value: never a handle of the run. A variable is
+   named by the order the question uses it, not by its level. *)
+Inductive read :=
+  | ReadFact (f found : nat)
+  | ReadAtLeast (f v : nat)
+  | ReadFinal (f found : nat)          (* found: the answer, or 0 for never told *)
+  | ReadDepth (depth : nat)
+  | ReadEntry (used : nat) (b : binding)
+  | ReadForce (slot : nat) (found : option nat)
+  | ReadCells (count : nat)
+  | ReadOpen (q : nat) (found : option (option nat)).
+
+(* The key of a question: its kind, by the name the question declares; its
+   canonical form, each variable it mentions numbered in the order it
+   first appears; and the types of those variables, in that order. *)
+Record key := Key { kind : nat; form : list nat; uses : list (option nat) }.
+
+(* The record of an answer: what it read itself, and for each question it
+   asked, that question's key and what it gave: its answer, what it told
+   and how many cells it made. It is taken where every read gives what it
+   gave and every question asked, found again, gives the same (early
+   cutoff). Whether to keep a record is a matter of cost alone. *)
+Record kept := Kept {
+  reads : list read;
+  asked_questions : list (key * result * list (nat * nat) * nat);
+}.
+
+(* A bound is the budget running out: a stop, made by the engine's count
+   of steps, which this relation leaves out (a run with no budget); with
+   one, every answer given is the answer without it (Bounds.v). *)
