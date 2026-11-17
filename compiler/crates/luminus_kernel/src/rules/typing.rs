@@ -1320,6 +1320,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     pub(crate) fn fill<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
         &mut self,
         telescope: &mut Telescope,
+        flags: (bool, Option<Builds>),
+        to: Given,
+        argument: &mut (impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send),
+        given: &mut impl FnMut(
+            &mut Self,
+            usize,
+            Option<Class>,
+            Value<R::Unknown>,
+            Value<R::Unknown>,
+        ) -> Rule<'s, (), R>,
+    ) -> Result<Filled<R::Unknown>, E> {
+        // The variables that stand for arguments given last, and the
+        // mark of the argument that takes a frame, are of this filling:
+        // they go where it ends, whatever ends it, a refusal included.
+        let placeholders = self.given_last.len();
+        let frame_taken = self.frame_taken;
+        let filled = self.fill_each(telescope, flags, to, argument, given);
+        self.given_last.truncate(placeholders);
+        self.frame_taken = frame_taken;
+        filled
+    }
+
+    fn fill_each<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
+        &mut self,
+        telescope: &mut Telescope,
         (erased, builds): (bool, Option<Builds>),
         to: Given,
         argument: &mut (impl FnMut(&mut Self, Parameter<R::Unknown>) -> Result<A, E> + Send),
@@ -1346,7 +1371,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // ask the types again under what is given last.
         let mut given_values = Vec::with_capacity(count);
         let began = *telescope;
-        let placeholders = self.given_last.len();
         let frame_binder = self.frame_binder.take();
         for position in 0..count {
             let erased = erased || first + position < parameters;
@@ -1466,7 +1490,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             *telescope = real;
         }
-        self.given_last.truncate(placeholders);
         let parts = parts
             .into_iter()
             .map(|part| part.ok_or(Wrong::Malformed))
