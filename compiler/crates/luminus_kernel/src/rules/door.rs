@@ -13,12 +13,14 @@
 
 use luminus_terms::*;
 
+use crate::rules::action::*;
 use crate::rules::check::Check;
 use crate::rules::convert::*;
 use crate::rules::count::*;
 use crate::rules::equality::*;
 use crate::rules::level::*;
 use crate::rules::run::*;
+use crate::rules::termination::Instances;
 use crate::rules::typed::*;
 use crate::rules::typing::*;
 use crate::rules::value::*;
@@ -69,6 +71,95 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         field: u32,
     ) -> Result<Value<R::Unknown>, Wrong> {
         self.check.state.project(&self.check.run, whole, field)
+    }
+
+    /// Hands the check to whoever drives the rule, for a part the rule
+    /// asks of it: `walk` calls what the driver gave the rule, and no
+    /// rule writes a walk of its own here.
+    pub(crate) fn driven<T>(&mut self, walk: impl FnOnce(&mut Check<'s, R>) -> T) -> T {
+        walk(self.check)
+    }
+
+    /// The type of a call of a declared function by the rule of the
+    /// name the library states of it, where the table has one: a rule
+    /// asks the table, and names no other construct.
+    pub(crate) fn call_type_by_name(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Rule<'s, Option<Value<R::Unknown>>, R> {
+        let rule = match self.check.state.force(&self.check.run, function)? {
+            Value::Rigid(rigid) => self
+                .check
+                .known_name(self.check.state.region.rigids[rigid.0].global())
+                .and_then(|known| crate::rules::extension::law::<R>().call_typing(known.kind())),
+            _ => None,
+        };
+        match rule {
+            Some(rule) => rule(self.check, function, telescope).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Where the walk stands.
+    pub(crate) fn place(&self) -> R::Place {
+        self.check.count.place
+    }
+
+    /// Says which binder of the call filled next takes a frame mark.
+    pub(crate) fn frame_binder_is(&mut self, binder: Option<usize>) {
+        self.check.frame_binder = binder;
+    }
+
+    /// A value at its head, with what is suspended there computed.
+    pub(crate) fn force(&mut self, value: Value<R::Unknown>) -> Result<Value<R::Unknown>, Wrong> {
+        self.check.state.force(&self.check.run, value)
+    }
+
+    /// How a local is held.
+    pub(crate) fn origin_of(&self, local: Local<R::Unknown>) -> Origin<R::Unknown> {
+        self.check.state.region.locals[local.0].origin
+    }
+
+    /// How many binders are open where the run writes.
+    pub(crate) fn depth_written(&mut self) -> u32 {
+        self.check.run.writing().depth()
+    }
+
+    /// The term and the environment of the type a telescope is the
+    /// binders of.
+    pub(crate) fn closure_of(&self, telescope: &Telescope) -> ClosureNode {
+        self.check.state.region.closures[telescope.closure().0]
+    }
+
+    /// A frame of `count` values to give, inside an environment.
+    pub(crate) fn frame(&mut self, parent: Environment, count: usize) -> Frame {
+        self.check.state.region.frame(parent, count)
+    }
+
+    /// Where the values of a frame start.
+    pub(crate) fn frame_start(&self, frame: Frame) -> u32 {
+        self.check.state.region.frames[frame.0].start
+    }
+
+    /// A new variable of a type.
+    pub(crate) fn local(&mut self, type_: Value<R::Unknown>) -> Value<R::Unknown> {
+        self.check.state.region.local(type_)
+    }
+
+    /// Binds a name where the run writes.
+    pub(crate) fn bind_written(&mut self, node: Over<'s, R>) -> Option<Variable> {
+        self.check.run.writing().bind(node)
+    }
+
+    /// Gives the value of a slot of a frame.
+    pub(crate) fn give_slot(&mut self, index: u32, value: Value<R::Unknown>) {
+        self.check.state.region.give(index, value);
+    }
+
+    /// Says a binder is one the type of its function calls through.
+    pub(crate) fn calls_through(&mut self, local: Local<R::Unknown>) {
+        self.check.state.region.called_through(local);
     }
 
     /// The fields of a tuple value.
@@ -321,5 +412,341 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
         value: Value<R::Unknown>,
     ) -> Answer<Option<Value<R::Unknown>>> {
         self.check.cast_fields(from, to, value)
+    }
+
+    /// `Check::at_value_of_definition` (`rules/count.rs`).
+    pub(crate) fn at_value_of_definition(&self) -> bool {
+        self.check.at_value_of_definition()
+    }
+
+    /// `Check::body_awaited_again` (`rules/termination.rs`).
+    pub(crate) fn body_awaited_again(&mut self, held: bool) {
+        self.check.body_awaited_again(held)
+    }
+
+    /// `Check::bound` (`rules/count.rs`).
+    pub(crate) fn bound(
+        &mut self,
+        local: Value<R::Unknown>,
+        mark: Option<Class>,
+        inside: Option<u32>,
+        field: u32,
+    ) {
+        self.check.bound(local, mark, inside, field)
+    }
+
+    /// `Check::bound_constant` (`rules/count.rs`).
+    pub(crate) fn bound_constant(&mut self, local: Value<R::Unknown>) {
+        self.check.bound_constant(local)
+    }
+
+    /// `Check::call_holds` (`rules/holds.rs`).
+    pub(crate) fn call_holds(
+        &mut self,
+        holding: Option<Box<Holding>>,
+    ) -> Result<Option<Box<Holding>>, Wrong> {
+        self.check.call_holds(holding)
+    }
+
+    /// `Check::call_that_builds` (`rules/typing.rs`).
+    pub(crate) fn call_that_builds<E: From<Refusal<R::Unknown>>, A: Into<Argument<R::Unknown>>>(
+        &mut self,
+        telescope: Telescope,
+        builds: Builds,
+        argument: impl FnMut(&mut Check<'s, R>, Parameter<R::Unknown>) -> Result<A, E> + Send,
+    ) -> Result<Called<R::Unknown>, E> {
+        self.check.call_that_builds(telescope, builds, argument)
+    }
+
+    /// `Check::called` (`rules/count.rs`).
+    pub(crate) fn called(
+        &mut self,
+        place: R::Place,
+        kind: Kind,
+        verdict: Verdict,
+        members: &[Leaned<R::Unknown>],
+        (runs_action, runs): (bool, bool),
+        instruction: Option<Instructed<R::Unknown>>,
+    ) {
+        self.check.called(
+            place,
+            kind,
+            verdict,
+            members,
+            (runs_action, runs),
+            instruction,
+        )
+    }
+
+    /// `Check::called_in_cycle` (`rules/termination.rs`).
+    pub(crate) fn called_in_cycle(
+        &mut self,
+        mention: usize,
+        arguments: Arguments,
+        instances: Instances<R::Unknown>,
+    ) -> Result<(), Wrong> {
+        self.check.called_in_cycle(mention, arguments, instances)
+    }
+
+    /// `Check::called_through` (`rules/action.rs`).
+    pub(crate) fn called_through(&mut self, closure: Closure) -> Result<Vec<u32>, Wrong> {
+        self.check.called_through(closure)
+    }
+
+    /// `Check::called_through_may_not_end` (`rules/count.rs`).
+    pub(crate) fn called_through_may_not_end(&mut self) {
+        self.check.called_through_may_not_end()
+    }
+
+    /// `Check::callee` (`rules/typing.rs`).
+    pub(crate) fn callee(
+        &mut self,
+        function: Value<R::Unknown>,
+        function_type: Value<R::Unknown>,
+        subject: &Subject,
+        count: usize,
+    ) -> Rule<'s, (Telescope, Option<usize>, Option<Builds>), R> {
+        self.check.callee(function, function_type, subject, count)
+    }
+
+    /// `Check::callee_verdict` (`rules/action.rs`).
+    pub(crate) fn callee_verdict(
+        &mut self,
+        function: Value<R::Unknown>,
+        function_type: Value<R::Unknown>,
+        kind: Kind,
+        members: &mut Vec<Leaned<R::Unknown>>,
+    ) -> Rule<'s, (Verdict, bool), R> {
+        self.check
+            .callee_verdict(function, function_type, kind, members)
+    }
+
+    /// `Check::chooses_at_compile_time` (`rules/constant.rs`).
+    pub(crate) fn chooses_at_compile_time(
+        &mut self,
+        closure: crate::rules::value::Closure,
+    ) -> Rule<'s, bool, R> {
+        self.check.chooses_at_compile_time(closure)
+    }
+
+    /// `Check::chosen_at_compile_time` (`rules/constant.rs`).
+    pub(crate) fn chosen_at_compile_time(
+        &mut self,
+        type_: Value<R::Unknown>,
+    ) -> Result<bool, Wrong> {
+        self.check.chosen_at_compile_time(type_)
+    }
+
+    /// `Check::compiled_here` (`rules/count.rs`).
+    pub(crate) fn compiled_here(&self) -> bool {
+        self.check.compiled_here()
+    }
+
+    /// `Check::copy_called` (`rules/count.rs`).
+    pub(crate) fn copy_called(
+        &mut self,
+        function: Value<R::Unknown>,
+        arguments: crate::rules::value::Arguments,
+    ) {
+        self.check.copy_called(function, arguments)
+    }
+
+    /// `Check::enter_erased` (`rules/count.rs`).
+    pub(crate) fn enter_erased(&mut self) {
+        self.check.enter_erased()
+    }
+
+    /// `Check::enter_result` (`rules/count.rs`).
+    pub(crate) fn enter_result(&mut self, type_: Value<R::Unknown>) {
+        self.check.enter_result(type_)
+    }
+
+    /// `Check::function_begins` (`rules/count.rs`).
+    pub(crate) fn function_begins(
+        &mut self,
+        kind: Kinded<R::Unknown>,
+        framed: Framed,
+    ) -> FunctionMark {
+        self.check.function_begins(kind, framed)
+    }
+
+    /// `Check::function_ends` (`rules/count.rs`).
+    pub(crate) fn function_ends(&mut self, kind: Kinded<R::Unknown>, begun: FunctionMark) -> Ran {
+        self.check.function_ends(kind, begun)
+    }
+
+    /// `Check::function_of_caller` (`rules/termination.rs`).
+    pub(crate) fn function_of_caller(&mut self) -> Option<bool> {
+        self.check.function_of_caller()
+    }
+
+    /// `Check::function_ran` (`rules/action.rs`).
+    pub(crate) fn function_ran(&mut self, function: Term, ran: Ran) {
+        self.check.function_ran(function, ran)
+    }
+
+    /// `Check::given` (`rules/typing.rs`).
+    pub(crate) fn given(&self, telescope: &Telescope) -> Arguments {
+        self.check.given(telescope)
+    }
+
+    /// `Check::held_in_hand` (`rules/typing.rs`).
+    pub(crate) fn held_in_hand(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Result<(), Wrong> {
+        self.check.held_in_hand(function, telescope)
+    }
+
+    /// `Check::hold_body` (`rules/termination.rs`).
+    pub(crate) fn hold_body(&mut self) -> bool {
+        self.check.hold_body()
+    }
+
+    /// `Check::hold_here` (`rules/count.rs`).
+    pub(crate) fn hold_here(&mut self, mark: u32) {
+        self.check.hold_here(mark)
+    }
+
+    /// `Check::instance_arguments` (`rules/typing.rs`).
+    pub(crate) fn instance_arguments(
+        &mut self,
+        function_type: Value<R::Unknown>,
+        arguments: crate::rules::value::Arguments,
+    ) -> Result<crate::rules::termination::Instances<R::Unknown>, Wrong> {
+        self.check.instance_arguments(function_type, arguments)
+    }
+
+    /// `Check::instruction` (`rules/known.rs`).
+    pub(crate) fn instruction(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &crate::rules::typing::Telescope,
+    ) -> Result<Option<crate::rules::count::Instructed<R::Unknown>>, Wrong> {
+        self.check.instruction(function, telescope)
+    }
+
+    /// `Check::is_sort` (`rules/typing.rs`).
+    pub(crate) fn is_sort(&mut self, type_: Value<R::Unknown>) -> Rule<'s, Found, R> {
+        self.check.is_sort(type_)
+    }
+
+    /// `Check::join_called` (`rules/termination.rs`).
+    pub(crate) fn join_called(
+        &mut self,
+        function: Value<R::Unknown>,
+        arguments: Arguments,
+    ) -> Result<(), Wrong> {
+        self.check.join_called(function, arguments)
+    }
+
+    /// `Check::join_point_called` (`rules/count.rs`).
+    pub(crate) fn join_point_called(&mut self, local: Local<R::Unknown>) {
+        self.check.join_point_called(local)
+    }
+
+    /// `Check::jumps_to` (`rules/termination.rs`).
+    pub(crate) fn jumps_to(&self, function: Value<R::Unknown>) -> bool {
+        self.check.jumps_to(function)
+    }
+
+    /// `Check::keys` (`rules/constant.rs`).
+    pub(crate) fn keys(
+        &self,
+        telescope: &crate::rules::typing::Telescope,
+    ) -> Result<Vec<u32>, Wrong> {
+        self.check.keys(telescope)
+    }
+
+    /// `Check::kind_of` (`rules/count.rs`).
+    pub(crate) fn kind_of(
+        &mut self,
+        binders: Vec<(Option<Class>, Value<R::Unknown>)>,
+        result: Value<R::Unknown>,
+    ) -> Rule<'s, Kinded<R::Unknown>, R> {
+        self.check.kind_of(binders, result)
+    }
+
+    /// `Check::kind_read` (`rules/count.rs`).
+    pub(crate) fn kind_read(&mut self, closure: ClosureNode) -> Rule<'s, Kind, R> {
+        self.check.kind_read(closure)
+    }
+
+    /// `Check::kind_value` (`rules/count.rs`).
+    pub(crate) fn kind_value(&mut self, kind: Kinded<R::Unknown>) -> Rule<'s, Kind, R> {
+        self.check.kind_value(kind)
+    }
+
+    /// `Check::lambda_result` (`rules/count.rs`).
+    pub(crate) fn lambda_result(&mut self, result: Value<R::Unknown>) {
+        self.check.lambda_result(result)
+    }
+
+    /// `Check::mark_binder` (`rules/typing.rs`).
+    pub(crate) fn mark_binder(
+        &mut self,
+        function: Value<R::Unknown>,
+        telescope: &Telescope,
+    ) -> Result<Option<usize>, Wrong> {
+        self.check.mark_binder(function, telescope)
+    }
+
+    /// `Check::oblige` (`rules/count.rs`).
+    pub(crate) fn oblige(&mut self, obligation: Obligation<R::Unknown>) -> Result<(), Wrong> {
+        self.check.oblige(obligation)
+    }
+
+    /// `Check::parameter_of_caller` (`rules/termination.rs`).
+    pub(crate) fn parameter_of_caller(&mut self, local: Value<R::Unknown>) {
+        self.check.parameter_of_caller(local)
+    }
+
+    /// `Check::part_at` (`rules/typing.rs`).
+    pub(crate) fn part_at<E: From<Refusal<R::Unknown>>>(
+        &mut self,
+        part: &Typed<R::Unknown>,
+        expected: Expected<R::Unknown>,
+    ) -> Result<(), E> {
+        self.check.part_at(part, expected)
+    }
+
+    /// `Check::positions_entered` (`rules/count.rs`).
+    pub(crate) fn positions_entered(&self) -> u32 {
+        self.check.positions_entered()
+    }
+
+    /// `Check::result` (`rules/typing.rs`).
+    pub(crate) fn result(&mut self, telescope: &Telescope) -> Result<Value<R::Unknown>, Wrong> {
+        self.check.result(telescope)
+    }
+
+    /// `Check::signature_of_caller` (`rules/termination.rs`).
+    pub(crate) fn signature_of_caller(&mut self) -> bool {
+        self.check.signature_of_caller()
+    }
+
+    /// `Check::telescope_kind` (`rules/count.rs`).
+    pub(crate) fn telescope_kind(&mut self, telescope: &Telescope) -> Rule<'s, Kind, R> {
+        self.check.telescope_kind(telescope)
+    }
+
+    /// `Check::telescope_or` (`rules/typing.rs`).
+    pub(crate) fn telescope_or(
+        &mut self,
+        type_: Value<R::Unknown>,
+        wrong: Wrong,
+    ) -> Rule<'s, Telescope, R> {
+        self.check.telescope_or(type_, wrong)
+    }
+
+    /// `Check::value_ends_path` (`rules/count.rs`).
+    pub(crate) fn value_ends_path(&mut self, type_: Value<R::Unknown>) {
+        self.check.value_ends_path(type_)
+    }
+
+    /// `Check::take` (`rules/typed.rs`).
+    pub(crate) fn take(&mut self, part: &Typed<R::Unknown>) -> Result<(), Wrong> {
+        self.check.take(part)
     }
 }
