@@ -250,6 +250,7 @@ pub(crate) struct Table<'s, R: Run<'s>> {
     sees: Pairs<ValueKind, Sees<'s, R>, { ValueKind::COUNT }>,
     decides: Pairs<Compared, Same<'s, R>, { Compared::COUNT }>,
     fields: Slots<Compared, Fields<'s, R>, { Compared::COUNT }>,
+    fields_known: Slots<KnownKind, Fields<'s, R>, { KnownKind::COUNT }>,
     spines: Slots<EliminationKind, Spine<'s, R>, { EliminationKind::COUNT }>,
 }
 
@@ -270,6 +271,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             sees: [[None; ValueKind::COUNT]; ValueKind::COUNT],
             decides: [[None; Compared::COUNT]; Compared::COUNT],
             fields: [None; Compared::COUNT],
+            fields_known: [None; KnownKind::COUNT],
             spines: [None; EliminationKind::COUNT],
         }
     }
@@ -474,6 +476,22 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         )
     }
 
+    /// With the rule of the fields of a type whose former the library
+    /// states a known name of a kind: found by the name, before the
+    /// rule of any declared type, so no rule asks what name a former
+    /// plays.
+    #[must_use]
+    pub(crate) const fn fields_of_known(
+        mut self,
+        of: KnownKind,
+        name: &'static str,
+        rule: Fields<'s, R>,
+    ) -> Self {
+        let rule = one(self.extension, of, of as usize, name, rule);
+        self.fields_known = joined(self.fields_known, rule);
+        self
+    }
+
     /// With the rules of another extension.
     #[must_use]
     pub(crate) const fn with(mut self, other: Self) -> Self {
@@ -485,6 +503,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.sees = joined_pairs(self.sees, other.sees);
         self.decides = joined_pairs(self.decides, other.decides);
         self.fields = joined(self.fields, other.fields);
+        self.fields_known = joined(self.fields_known, other.fields_known);
         self.spines = joined(self.spines, other.spines);
         self
     }
@@ -570,6 +589,11 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     }
 
     #[inline]
+    pub(crate) fn fields_of_name(&self, of: KnownKind) -> Option<Fields<'s, R>> {
+        self.fields_known[of as usize].map(|slot| slot.rule)
+    }
+
+    #[inline]
     pub(crate) fn fields_of(&self, of: Compared) -> Option<Fields<'s, R>> {
         self.fields[of as usize].map(|slot| slot.rule)
     }
@@ -611,6 +635,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         kind(&mut listed, "call of ", &self.computes, |_| "computes");
         kind(&mut listed, "call of ", &self.call_type, |_| "types a call");
         kind(&mut listed, "type of head ", &self.fields, |_| "fields");
+        kind(&mut listed, "type named ", &self.fields_known, |_| "fields");
         kind(&mut listed, "two ", &self.spines, |_| "compares waiting");
         // A rule that decides is listed once, with the pairs it is of.
         let mut decided: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();

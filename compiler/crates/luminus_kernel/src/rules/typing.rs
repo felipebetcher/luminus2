@@ -582,7 +582,16 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// `type` of one constructor applied to its parameters.
     pub(crate) fn record(&mut self, type_: Value<R::Unknown>) -> Result<Option<Record>, Wrong> {
         let type_ = self.weak_head(type_)?;
-        match crate::rules::extension::law::<R>().fields_of(self.compared(type_, true)) {
+        let law = crate::rules::extension::law::<R>();
+        // The rule of the name the library states of the former, where
+        // it states one that has a rule; otherwise the rule of the head.
+        let named = match type_ {
+            Value::Rigid(rigid) => self
+                .known_name(self.state.region.rigids[rigid.0].global())
+                .and_then(|known| law.fields_of_name(known.kind())),
+            _ => None,
+        };
+        match named.or_else(|| law.fields_of(self.compared(type_, false))) {
             Some(rule) => rule(self, type_),
             None => Ok(None),
         }
@@ -598,13 +607,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             return Err(Wrong::Malformed);
         };
         let former = self.state.region.rigids[rigid.0];
-        // A class of a quotient is no record: only a `match` reads its
-        // value.
-        if self.is_known(former.global(), |known| {
-            matches!(known, luminus_terms::Known::Quotient { .. })
-        }) {
-            return Ok(None);
-        }
         let Some(Declaration::Former { parameters, .. }) =
             self.state
                 .declaration(&self.run, former.global(), Part::Kind)
@@ -640,8 +642,10 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Value::Rigid(rigid) = type_ else {
             return Err(Wrong::Malformed);
         };
+        // An `Equal` that is not at its three arguments is a declared
+        // type as any other.
         let Some(equality) = self.equality_of(self.state.region.rigids[rigid.0]) else {
-            return Err(Wrong::Malformed);
+            return self.record_of_former(type_);
         };
         match self.row(equality)? {
             Some(crate::rules::equality::Row::Fields(telescope, parameters)) => Ok(Some(Record {

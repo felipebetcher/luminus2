@@ -111,6 +111,13 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Matches {
             true,
             Check::same_matched,
         )
+        // A class of a quotient is no record: only a `match` reads its
+        // value.
+        .fields_of_known(
+            luminus_terms::KnownKind::Quotient,
+            "a class of a quotient has no fields",
+            |_, _| Ok(None),
+        )
         .fields(
             crate::rules::convert::Compared::Rigid,
             "the fields of a `type` of one constructor",
