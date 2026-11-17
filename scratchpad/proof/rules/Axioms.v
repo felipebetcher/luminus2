@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on. Each prints "Closed
    under the global context": no axiom, nothing admitted. *)
-From Proof Require Import Runs Features Listing Readers Handing Trying Form.
+From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction.
 
 Print Assumptions runs_agree.
 Print Assumptions extension.
@@ -22,3 +22,4 @@ Print Assumptions shortcut_order_free.
 Print Assumptions followed_order_free.
 Print Assumptions fields_are_forced.
 Print Assumptions pattern_reaches_the_kind.
+Print Assumptions restriction_only_refuses.
