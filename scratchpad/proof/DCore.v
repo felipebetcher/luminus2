@@ -10,7 +10,7 @@ Import ListNotations.
 Section Core.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable rule : list (nat * nat) -> nat -> prog.
+Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 
 Local Abbreviation run := (run improve final rule declare).
@@ -46,6 +46,26 @@ Theorem extent :
   forall s p o s1, run s p o s1 -> frame_same s s1.
 Proof.
   apply (run_ind5 improve final rule declare
+    (fun s p o s1 _ => frame_same s s1)
+    (fun s q o s1 _ => frame_same s s1)
+    (fun s q a o s1 _ => scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (q, a') :: open s)
+    (fun s q a o s1 _ => frame_same s s1)
+    (fun s f o s1 _ => frame_same s s1)); intros; try frame_auto.
+  all: try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => destruct (tell_frame _ _ _ _ e) as [[? [? ?]] _] end; frame_auto).
+  all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [? _] end; frame_auto).
+  all: try (match goal with e : reading _ _ _ _ = Some _ |- _ =>
+              destruct q; simpl in e; inversion e; subst; frame_auto end).
+  all: try (destruct (refused r); frame_auto).
+  all: unfold frame_same, opened in *; simpl in *;
+    repeat match goal with H : _ /\ _ |- _ => destruct H | H : exists _, _ |- _ => destruct H end;
+    (split; [congruence | split; [congruence | eexists; eauto]]).
+Qed.
+
+Theorem extent_rounds :
+  forall s q a o s1, rounds improve final rule declare s q a o s1 ->
+  scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (q, a') :: open s.
+Proof.
+  apply (rounds_ind5 improve final rule declare
     (fun s p o s1 _ => frame_same s s1)
     (fun s q o s1 _ => frame_same s s1)
     (fun s q a o s1 _ => scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (q, a') :: open s)
@@ -111,6 +131,14 @@ Proof.
   apply (rounds_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
     (fun s q a o s1 _ => grew s s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+Qed.
+
+Lemma undo_closed_rounds s q a o s1 :
+  rounds improve final rule declare s q a o s1 -> undo s (closed s s1) = with_cells s (cells s1).
+Proof.
+  intros H. destruct (grows_rounds _ _ _ _ _ H) as [[l e] _]. destruct (extent_rounds _ _ _ _ _ H) as [e1 [e2 _]].
+  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, with_cells; simpl in *; subst.
+  rewrite length_app, Nat.add_sub, skip_front. reflexivity.
 Qed.
 
 (* A failed body is taken back exactly, but for the cells it made, which

@@ -111,11 +111,12 @@ Variable final : nat -> nat -> bool.                (* each fact's final answers
 (* The rule for a question, chosen by its law, by the kinds of its subject
    and by facts sealed before they can be read (a guard sees only those;
    a rule whose guard is absent falls through to the next by precision). *)
-Variable rule : list (nat * nat) -> nat -> prog.
+Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 
-(* What a guard may see: the facts whose answer is final. *)
-Definition sealed_facts (s : state) := filter (fun e => final (fst e) (snd e)) (facts s).
+(* What a guard may see: each fact's answer, where it is final. *)
+Definition sealed_facts (s : state) (f : nat) : option nat :=
+  match find (facts s) f with Some v => if final f v then Some v else None | None => None end.
 
 Definition at_least (f v w : nat) := match improve f v w with Some u => Nat.eqb u w | None => false end.
 
