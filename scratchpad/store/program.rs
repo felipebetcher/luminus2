@@ -61,19 +61,31 @@ impl<E: Language, K: Language> Program<E, K> {
         program
     }
 
+    /// A program over the blocks of a frozen store, whose contexts were
+    /// kept with it: its names are there.
+    #[allow(dead_code, reason = "offered to the cases of sharing")]
+    pub fn over() -> Self {
+        Program { elaborator: Cx::new(), kernel: Cx::new() }
+    }
+
     /// Shows one block and what came of it. Where the kernel refuses it,
     /// the elaborator takes it back too.
     pub fn block(&mut self, text: &str, name: &'static str, type_: Term, body: Option<Term>) {
+        let verdict = self.verdict(name, type_, body);
+        println!("{text}\n      -> {verdict}");
+    }
+
+    /// What came of one block.
+    pub fn verdict(&mut self, name: &'static str, type_: Term, body: Option<Term>) -> String {
         let Program { elaborator, kernel } = self;
         let verdict = elaborator.attempt(|elaborator| {
             let node = define(elaborator, name, type_, body)?;
             kernel.ask(Admit { block: node }).map_err(|stop| Refused(format!("refused by the kernel: {}", said(stop))))
         });
-        let verdict = match verdict {
+        match verdict {
             Ok(found) => admitted(&found),
             Err(Refused(why)) => why,
-        };
-        println!("{text}\n      -> {verdict}");
+        }
     }
 
     /// Shows one block and gives what the kernel refused of it, where it

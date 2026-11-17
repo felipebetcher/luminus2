@@ -27,7 +27,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use engine::{App, Body, Cell, Cx, Engine, Language, Rules, Term, asked, cell, make};
+use engine::{Answered, App, Body, Cell, Cx, Engine, Language, Rules, Term, asked, cell, make};
 #[cfg(twice)]
 use typing::Type;
 use typing::{Admit, Call, Defined, Flag, Function, FunctionType, Instance, Natural, Off, Read, Zero};
@@ -479,12 +479,57 @@ fn the_sharing() {
         assert!(admitted(&mut Cx::<Kernel>::new(), node));
         node
     });
-    let frozen = built.freeze();
+    let frozen = built.freeze(Vec::new());
     let counts: Vec<usize> = std::thread::scope(|threads| {
         let readers: Vec<_> = (0..2).map(|_| threads.spawn(|| frozen.read(|| counted(node)))).collect();
         readers.into_iter().map(|reader| reader.join().expect("a reader")).collect()
     });
     println!("a block of 5,118 calls, admitted, then frozen\n      -> two threads read it at once: {} and {} parts", counts[0], counts[1]);
+
+    // Blocks admitted over a frozen store, each on a thread of its own,
+    // and the same blocks admitted in one run.
+    let identity = || program::function(&[("A", program::sort()), ("x", program::named("A"))], program::named("A"));
+    let natural = || program::named("Natural");
+    let blocks = || {
+        let apply = |arguments: &[Term]| program::apply(program::named("identity"), arguments);
+        [
+            ("two", natural(), apply(&[natural(), program::digits(2)])),
+            ("lifted", program::sort(), apply(&[program::sort(), program::sort()])),
+            ("wrong", natural(), apply(&[program::named("Flag"), program::digits(2)])),
+        ]
+    };
+    let alone: Vec<String> = engine().run(|| {
+        let mut program = program::Program::<Elaborator, Kernel>::new();
+        program.verdict("identity", identity(), Some(program::lambda(&["A", "x"], program::named("x"))));
+        blocks().into_iter().map(|(name, type_, body)| program.verdict(name, type_, Some(body))).collect()
+    });
+    let built = engine();
+    let answered = built.run(|| {
+        let mut program = program::Program::<Elaborator, Kernel>::new();
+        program.verdict("identity", identity(), Some(program::lambda(&["A", "x"], program::named("x"))));
+        vec![Answered::from(program.elaborator), Answered::from(program.kernel)]
+    });
+    let base = built.freeze(answered);
+    let over: Vec<String> = std::thread::scope(|threads| {
+        let admitting: Vec<_> = (0..3)
+            .map(|at| {
+                let base = &base;
+                threads.spawn(move || {
+                    Engine::over(base).run(|| {
+                        let (name, type_, body) = blocks().into_iter().nth(at).expect("a block");
+                        program::Program::<Elaborator, Kernel>::over().verdict(name, type_, Some(body))
+                    })
+                })
+            })
+            .collect();
+        admitting.into_iter().map(|thread| thread.join().expect("a thread that admits")).collect()
+    });
+    println!("identity : function (A: Type, x: A) -> A = fn A x. x, admitted, then frozen with what each context found");
+    let texts = ["two : Natural = identity Natural 2", "lifted : Type = identity Type Type", "wrong : Natural = identity Flag 2"];
+    for (text, (over, alone)) in texts.into_iter().zip(over.iter().zip(&alone)) {
+        let same = if over == alone { "as in one run" } else { "UNLIKE ONE RUN" };
+        println!("{text}, on a thread of its own over it\n      -> {over} ({same})");
+    }
 }
 
 fn main() {

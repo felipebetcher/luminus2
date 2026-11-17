@@ -41,7 +41,7 @@
 //! for each edge, and for each rank the edges that leave its level.
 //! Space: the levels a block names, each once.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::elaborator::{Elaborate, Elaborated, LevelOf, Universe, site};
 use crate::engine::{App, Cell, Cx, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, cell, make};
@@ -242,14 +242,14 @@ pub struct StatementOf {
 }
 
 impl Question for StatementOf {
-    type Answer = Rc<Statement>;
+    type Answer = Arc<Statement>;
     type Subject = ();
     const NAME: &'static str = "statement of";
     fn subject(&self) {}
 }
 
 /// What the blocks admitted state, of those the check reads.
-type Statements = Map<Cell, Rc<Statement>>;
+type Statements = Map<Cell, Arc<Statement>>;
 
 /// The blocks admitted, as the check reads them.
 struct Blocks<'b>(&'b Statements);
@@ -542,7 +542,7 @@ fn check_levels<L: Language>(_: Valid, node: Term, cx: &mut Cx<L>) -> Got<Vec<St
     let admitted = statements(cx, mentions.iter().map(|(_, block)| *block))?;
     let stated = state(root, &facts, &mentions, Box::new(Least::default()), &admitted)?;
     let report = format!("{} facts of levels, {} levels raised", stated.edges(), stated.raised());
-    cx.tell(StatementOf { block: cell }, Rc::new(stated))?;
+    cx.tell(StatementOf { block: cell }, Arc::new(stated))?;
     Ok(vec![report])
 }
 

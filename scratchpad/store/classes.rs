@@ -28,7 +28,7 @@
 //! lookup. The class of a type is O(the calls at its head), once for each
 //! type and scope.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::elaborator::{Cases, Elaborate, Elaborated, Pick, type_written};
 use crate::engine::{
@@ -416,7 +416,7 @@ pub enum Counted {
     #[default]
     Nothing,
     Variable(u32, Holding),
-    Usage(Rc<Usage>),
+    Usage(Arc<Usage>),
 }
 
 #[derive(PartialEq)]
@@ -438,19 +438,19 @@ struct Way {
 
 impl Counted {
     fn faulty(fault: Fault) -> Counted {
-        Counted::Usage(Rc::new(Usage { fault: Some(fault), ways: Vec::new(), looks_at_nothing: false }))
+        Counted::Usage(Arc::new(Usage { fault: Some(fault), ways: Vec::new(), looks_at_nothing: false }))
     }
     fn of_ways(ways: Vec<Way>, looks_at_nothing: bool) -> Counted {
         let nothing = !looks_at_nothing && ways.iter().all(|way| way.used.is_empty() && way.values.is_empty());
-        if nothing { Counted::default() } else { Counted::Usage(Rc::new(Usage { fault: None, ways, looks_at_nothing })) }
+        if nothing { Counted::default() } else { Counted::Usage(Arc::new(Usage { fault: None, ways, looks_at_nothing })) }
     }
     /// What the count found, as ways.
-    fn usage(&self) -> Option<Rc<Usage>> {
+    fn usage(&self) -> Option<Arc<Usage>> {
         match self {
             Counted::Nothing => None,
             &Counted::Variable(index, held) => {
                 let ways = vec![Way { used: Vec::new(), values: vec![(index, held)] }];
-                Some(Rc::new(Usage { fault: None, ways, looks_at_nothing: false }))
+                Some(Arc::new(Usage { fault: None, ways, looks_at_nothing: false }))
             }
             Counted::Usage(usage) => Some(usage.clone()),
         }

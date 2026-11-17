@@ -223,7 +223,7 @@ impl Value {
         Value(Piece::new(FREE, level, level + 1, false))
     }
     fn waiting(core: &Core, cell: Cell) -> Value {
-        Value(Piece::new(WAITING, cell.0, core.cells.borrow().depth[cell.0 as usize], true))
+        Value(Piece::new(WAITING, cell.0, core.cells.borrow().depth(cell), true))
     }
     /// The value as a piece of a kind, where it is one. A cell filled
     /// since the value was made is read through first.
@@ -292,7 +292,7 @@ impl Cell {
     /// How many variables were open where the cell was made: what fills
     /// it may mention those and no other.
     pub fn depth(self) -> u32 {
-        core().cells.borrow().depth[self.0 as usize]
+        core().cells.borrow().depth(self)
     }
 }
 
@@ -529,34 +529,54 @@ impl<C: Kind<Value>> Pattern<Value> for C {
 
 /// What a store keeps, each once, numbered in the order it was made,
 /// with a mark of each: the pieces of a kind, the environments, the lists.
+/// A store over a frozen one (`Engine::over`) numbers on from where the
+/// frozen one ends, and finds there first what it holds.
 struct Kept<T, M> {
     items: Vec<T>,
     marks: Vec<M>,
     found: Map<T, u32>,
+    base: *const Kept<T, M>,
+    start: u32,
 }
 
 impl<T: Clone + Eq + Hash, M: Copy> Kept<T, M> {
     fn new() -> Kept<T, M> {
-        Kept { items: Vec::new(), marks: Vec::new(), found: Map::default() }
+        Kept { items: Vec::new(), marks: Vec::new(), found: Map::default(), base: std::ptr::null(), start: 0 }
+    }
+
+    /// A store over a frozen one, which outlives it (`Core::base`).
+    fn over(base: &Kept<T, M>) -> Kept<T, M> {
+        Kept { base, start: base.next(), ..Kept::new() }
+    }
+
+    fn base(&self) -> Option<&Kept<T, M>> {
+        // Frozen, and held by the core of this store.
+        unsafe { self.base.as_ref() }
     }
 
     fn next(&self) -> u32 {
-        self.items.len() as u32
+        self.start + self.items.len() as u32
     }
 
     fn find<K: Hash + Eq + ?Sized>(&self, item: &K) -> Option<u32>
     where
         T: std::borrow::Borrow<K>,
     {
-        self.found.get(item).copied()
+        self.base().and_then(|base| base.find(item)).or_else(|| self.found.get(item).copied())
     }
 
     fn item(&self, index: u32) -> &T {
-        &self.items[index as usize]
+        match index.checked_sub(self.start) {
+            Some(own) => &self.items[own as usize],
+            None => self.base().expect("a store under this one").item(index),
+        }
     }
 
     fn mark(&self, index: u32) -> M {
-        self.marks[index as usize]
+        match index.checked_sub(self.start) {
+            Some(own) => self.marks[own as usize],
+            None => self.base().expect("a store under this one").mark(index),
+        }
     }
 
     fn add(&mut self, item: T, mark: M) -> u32 {
@@ -597,6 +617,8 @@ struct Known<D> {
     name: &'static str,
     of: TypeId,
     store: Box<dyn Any>,
+    /// A store of the kind over this one.
+    over: fn(&dyn Any) -> Box<dyn Any>,
     does: Option<D>,
     /// For each term of the kind, its value where it was evaluated closed
     /// or under the identity of a scope, and that environment.
@@ -607,13 +629,41 @@ struct Known<D> {
 struct Kinds<D> {
     list: Vec<Known<D>>,
     numbers: Map<TypeId, u16>,
+    base: *const Kinds<D>,
 }
 
 impl<D> Kinds<D> {
     fn new<A: 'static, B: 'static>(first: &'static str, second: &'static str) -> Kinds<D> {
-        let known = |name, of| Known { name, of, store: Box::new(()), does: None, values: Vec::new() };
+        let known = |name, of| Known { name, of, store: Box::new(()), over: |_| Box::new(()), does: None, values: Vec::new() };
         let numbers = [(TypeId::of::<A>(), 0), (TypeId::of::<B>(), 1)].into_iter().collect();
-        Kinds { list: vec![known(first, TypeId::of::<A>()), known(second, TypeId::of::<B>())], numbers }
+        Kinds { list: vec![known(first, TypeId::of::<A>()), known(second, TypeId::of::<B>())], numbers, base: std::ptr::null() }
+    }
+
+    /// The kinds over frozen ones: numbered alike, each store over its own.
+    fn over(base: &Kinds<D>) -> Kinds<D>
+    where
+        D: Copy,
+    {
+        let list = base
+            .list
+            .iter()
+            .map(|known| Known {
+                name: known.name,
+                of: known.of,
+                store: (known.over)(known.store.as_ref()),
+                over: known.over,
+                does: known.does,
+                values: Vec::new(),
+            })
+            .collect();
+        Kinds { list, numbers: base.numbers.clone(), base }
+    }
+
+    /// The value kept of a term, here or in the store under this one.
+    fn kept(&self, kind: u16, index: usize) -> Option<(Environment, Value)> {
+        let own = self.list[kind as usize].values.get(index).copied().flatten();
+        // Frozen, and held by the core of this store.
+        own.or_else(|| unsafe { self.base.as_ref() }.filter(|base| (kind as usize) < base.list.len()).and_then(|base| base.kept(kind, index)))
     }
 
     /// The number of a type of piece: its store is made the first time.
@@ -625,7 +675,8 @@ impl<D> Kinds<D> {
         let number = self.list.len() as u16;
         assert!(self.list.len() < KINDS, "as many kinds of piece in a phase as a handle holds");
         let store = Box::new(Store::<C>::new());
-        self.list.push(Known { name, of: TypeId::of::<C>(), store, does: None, values: Vec::new() });
+        let over: fn(&dyn Any) -> Box<dyn Any> = |base| Box::new(Store::<C>::over(base.downcast_ref().expect("the store of the kind")));
+        self.list.push(Known { name, of: TypeId::of::<C>(), store, over, does: None, values: Vec::new() });
         self.numbers.insert(TypeId::of::<C>(), number);
         number
     }
@@ -654,13 +705,58 @@ impl<D: Copy> Kinds<D> {
     }
 }
 
-/// The cells, numbered in the order made.
-#[derive(Default)]
+/// The cells, numbered in the order made, on from those of the frozen
+/// store under them, which are never filled here.
 struct Cells {
     content: Vec<Option<Value>>,
     depth: Vec<u32>,
     /// The greatest depth a cell was made at.
     deepest: u32,
+    base: *const Cells,
+    start: u32,
+}
+
+impl Cells {
+    fn new() -> Cells {
+        Cells { content: Vec::new(), depth: Vec::new(), deepest: 0, base: std::ptr::null(), start: 0 }
+    }
+
+    fn over(base: &Cells) -> Cells {
+        Cells { deepest: base.deepest, base, start: base.start + base.content.len() as u32, ..Cells::new() }
+    }
+
+    fn base(&self) -> &Cells {
+        // Frozen, and held by the core of these cells.
+        unsafe { self.base.as_ref() }.expect("cells under these")
+    }
+
+    fn content(&self, cell: Cell) -> Option<Value> {
+        match cell.0.checked_sub(self.start) {
+            Some(own) => self.content[own as usize],
+            None => self.base().content(cell),
+        }
+    }
+
+    fn depth(&self, cell: Cell) -> u32 {
+        match cell.0.checked_sub(self.start) {
+            Some(own) => self.depth[own as usize],
+            None => self.base().depth(cell),
+        }
+    }
+
+    fn add(&mut self, depth: u32) -> Cell {
+        self.content.push(None);
+        self.depth.push(depth);
+        self.deepest = self.deepest.max(depth);
+        Cell(self.start + self.content.len() as u32 - 1)
+    }
+
+    /// Fills a cell of its own, or empties it again.
+    fn set(&mut self, cell: Cell, value: Option<Value>) -> Got<()> {
+        let own = cell.0.checked_sub(self.start).ok_or(refuse("a cell of the frozen store is filled"))?;
+        self.content[own as usize] = value;
+        Ok(())
+    }
 }
 
 
@@ -725,6 +821,8 @@ pub struct Core {
     /// each time, and is not given again.
     made: Flag<u64>,
     asked: Flag<u64>,
+    /// The frozen store this one is over, where it is.
+    base: Option<std::sync::Arc<Base>>,
 }
 
 impl Core {
@@ -740,7 +838,7 @@ impl Core {
             }),
             lists: Shared::new(Lists::new()),
             asks: Shared::default(),
-            cells: Shared::default(),
+            cells: Shared::new(Cells::new()),
             log: Shared::default(),
             empties: Shared::default(),
             spare: Shared::default(),
@@ -752,7 +850,23 @@ impl Core {
             stack: Flag::new(0),
             made: Flag::new(0),
             asked: Flag::new(0),
+            base: None,
         }
+    }
+
+    /// A store over a frozen one: what it holds is found there, and what
+    /// this one makes is numbered on from it.
+    fn over(base: &std::sync::Arc<Base>) -> Core {
+        let under = &base.core;
+        let mut core = Core::new();
+        core.terms = Shared::new(Kinds::over(under.terms.borrow()));
+        core.values = Shared::new(Kinds::over(under.values.borrow()));
+        core.environments = Shared::new(Kept::over(under.environments.borrow()));
+        core.lists = Shared::new(Kept::over(under.lists.borrow()));
+        core.cells = Shared::new(Cells::over(under.cells.borrow()));
+        core.tuning.set(under.tuning.get());
+        core.base = Some(base.clone());
+        core
     }
 
     fn borrowed(&self) -> Vec<Value> {
@@ -776,7 +890,7 @@ impl Core {
         let log = self.log.borrow_mut();
         while log.len() > mark {
             match log.pop().expect("an entry since the mark") {
-                Undone::Filled(cell) => self.cells.borrow_mut().content[cell.0 as usize] = None,
+                Undone::Filled(cell) => self.cells.borrow_mut().set(cell, None).expect("a cell of its own was filled"),
                 Undone::Kept(term, before) => {
                     self.terms.borrow_mut().list[term.0.kind() as usize].values[term.0.index() as usize] = before;
                 }
@@ -967,15 +1081,11 @@ pub fn cell(depth: u32) -> Cell {
     let core = core();
     writes(core);
     core.made.set(core.made.get() + 1);
-    let cells = core.cells.borrow_mut();
-    cells.content.push(None);
-    cells.depth.push(depth);
-    cells.deepest = cells.deepest.max(depth);
-    Cell(cells.content.len() as u32 - 1)
+    core.cells.borrow_mut().add(depth)
 }
 
 fn content(core: &Core, cell: Cell) -> Option<Value> {
-    core.cells.borrow().content[cell.0 as usize]
+    core.cells.borrow().content(cell)
 }
 
 // ------------------------------------------------------------ evaluation
@@ -994,7 +1104,7 @@ fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
         kind if piece.reach() == 0 || environment.is_identity() => {
             let environment = if piece.reach() == 0 { Environment::EMPTY } else { environment };
             let index = piece.index() as usize;
-            let kept = core.terms.borrow().list[kind as usize].values.get(index).copied().flatten();
+            let kept = core.terms.borrow().kept(kind, index);
             if let Some((at, value)) = kept
                 && at == environment
             {
@@ -1690,7 +1800,7 @@ pub enum Law {
 /// A question: a plain struct, and its answer. What flows down to the
 /// parts of a piece is a field of it.
 pub trait Question: Clone + Eq + Hash + 'static {
-    type Answer: Clone + PartialEq + 'static;
+    type Answer: Clone + PartialEq + Send + Sync + 'static;
     /// What the question is about; a rule is chosen by its kind. A
     /// question about nothing (`()`) is answered only by being told.
     type Subject: Subject;
@@ -2899,6 +3009,8 @@ pub struct Cx<L: Language> {
     /// The contexts the frames open read, by type and value.
     read: Vec<(u16, u32)>,
     record_contexts: Vec<(u16, u32)>,
+    /// The answers of this language in the frozen store under this one.
+    base: *const Answered,
 }
 
 impl<L: Language> Default for Cx<L> {
@@ -2919,7 +3031,31 @@ impl<L: Language> Default for Cx<L> {
             unfolding: Vec::new(),
             read: Vec::new(),
             record_contexts: Vec::new(),
+            base: base_answers(TypeId::of::<L>()),
         }
+    }
+}
+
+/// The answers of a language in the frozen store under the one running.
+fn base_answers(language: TypeId) -> *const Answered {
+    let running = RUNNING.with(Flag::get);
+    // As in `core`.
+    let base = unsafe { running.as_ref() }.and_then(|core| core.base.as_ref());
+    base.and_then(|base| base.answered.iter().find(|answered| answered.language == language)).map_or(std::ptr::null(), |answered| answered as *const Answered)
+}
+
+/// The answers a context found, kept when its store is frozen
+/// (`Engine::freeze`): a context of the language over the frozen store
+/// takes from them what it reads.
+pub struct Answered {
+    language: TypeId,
+    tables: Vec<(TypeId, Box<dyn Table>)>,
+}
+
+impl<L: Language> From<Cx<L>> for Answered {
+    fn from(cx: Cx<L>) -> Answered {
+        assert!(cx.pending.iter().all(Option::is_none), "a context whose checks still wait is not kept");
+        Answered { language: TypeId::of::<L>(), tables: cx.tables }
     }
 }
 
@@ -3021,8 +3157,11 @@ impl<L: Language> Cx<L> {
             };
         }
         let table = self.table::<Q>();
+        let latest = match self.answers::<Q>(table).latest(&question) {
+            Some(id) => Some(id),
+            None => self.import(table, &question),
+        };
         let answers = self.answers::<Q>(table);
-        let latest = answers.latest(&question);
         let joined = match latest {
             Some(id) => {
                 let before = answers.entries[id as usize].answer.clone().expect("a fact told");
@@ -3276,6 +3415,34 @@ impl<L: Language> Cx<L> {
         self.tables.len() as u16 - 1
     }
 
+    /// The answer the frozen store under this one has of a question, kept
+    /// here as told: a fact, or an answer that read nothing a run may
+    /// change and told nothing. Time: a lookup there.
+    fn import<Q: Question>(&mut self, table: u16, question: &Q) -> Option<u32> {
+        // Frozen, and held by the core of this run.
+        let base = unsafe { self.base.as_ref() }?;
+        let (_, under) = base.tables.iter().find(|(of, _)| *of == TypeId::of::<Q>())?;
+        let under: &Answers<Q> = under.seen().downcast_ref().expect("the table of the question");
+        let entry = &under.entries[under.latest(question)? as usize];
+        let closed = |record: &Record| {
+            !record.depth && record.mask == 0 && !record.wide && !record.fresh && record.empties.1 == 0 && record.contexts.1 == 0 && record.parts.1 == 0 && record.told.is_none()
+        };
+        if !(entry.how == How::Told || entry.how == How::Answered && closed(&entry.record)) {
+            return None;
+        }
+        let answer = entry.answer.clone();
+        let answers = self.answers::<Q>(table);
+        let id = answers.entries.len() as u32;
+        let previous = answers.head(question);
+        answers.set_head(question, id);
+        answers.entries.push(Entry { question: question.clone(), answer, how: How::Told, record: Record::none(), previous });
+        *answers.hashes.entry(hashed(question)).or_insert(0) += 1;
+        if !self.frames.is_empty() {
+            self.done.push(Done::Entry(table));
+        }
+        Some(id)
+    }
+
     #[inline]
     fn answers<Q: Question>(&mut self, table: u16) -> &mut Answers<Q> {
         self.tables[table as usize].1.any().downcast_mut().expect("the table of the question")
@@ -3286,8 +3453,10 @@ impl<L: Language> Cx<L> {
     fn found<Q: Question>(&mut self, table: u16, question: &Q) -> Got<Option<u32>> {
         let answers: &Answers<Q> = self.tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
         let mut id = answers.head(question);
+        let mut none_here = false;
         let usable = loop {
             if id == NONE {
+                none_here = true;
                 break None;
             }
             let entry = &answers.entries[id as usize];
@@ -3311,6 +3480,7 @@ impl<L: Language> Cx<L> {
             }
             id = entry.previous;
         };
+        let usable = if none_here { self.import(table, question) } else { usable };
         if let Some(id) = usable {
             self.used::<Q>(table, id);
         }
@@ -3636,7 +3806,7 @@ impl<L: Language> Cx<L> {
             Some(_) => return Err(refuse("the cell is filled already")),
             None => {}
         }
-        core.cells.borrow_mut().content[cell.0 as usize] = Some(value);
+        core.cells.borrow_mut().set(cell, Some(value))?;
         if core.open.get() > 0 {
             core.log.borrow_mut().push(Undone::Filled(cell));
         }
@@ -3743,20 +3913,38 @@ impl Engine {
     }
 }
 
-/// A store whose run is over: what it made is read by any thread with no
-/// lock, and written by none, since every path that writes refuses.
-pub struct Frozen(std::sync::Arc<Box<Core>>);
+/// A store whose run is over, with the answers its contexts found: what
+/// it made is read by any thread with no lock, and written by none, since
+/// every path that writes refuses. A run over it (`Engine::over`) reads
+/// it in place and writes a store of its own.
+pub struct Frozen(std::sync::Arc<Base>);
+
+#[doc(hidden)]
+pub struct Base {
+    core: Box<Core>,
+    answered: Vec<Answered>,
+}
 
 // Once frozen the core is never written (`writes`), so threads that read
-// it share plain memory that does not change.
-unsafe impl Send for Frozen {}
-unsafe impl Sync for Frozen {}
+// it share plain memory that does not change. Of the answers kept, a
+// thread clones the answer alone, which is `Send` and `Sync`
+// (`Question::Answer`), and never what is shared within a record.
+unsafe impl Send for Base {}
+unsafe impl Sync for Base {}
 
 impl Engine {
-    /// The store of this engine, frozen.
-    pub fn freeze(self) -> Frozen {
+    /// The store of this engine frozen, with the answers of these
+    /// contexts, each of another language.
+    pub fn freeze(self, answered: Vec<Answered>) -> Frozen {
         self.core.frozen.set(true);
-        Frozen(std::sync::Arc::new(self.core))
+        Frozen(std::sync::Arc::new(Base { core: self.core, answered }))
+    }
+
+    /// An engine whose store is over a frozen one: its pieces, its cells
+    /// and its contexts' answers are read there, and what a run here makes
+    /// is its own.
+    pub fn over(base: &Frozen) -> Engine {
+        Engine { core: Box::new(Core::over(&base.0)) }
     }
 }
 
@@ -3769,7 +3957,7 @@ impl Frozen {
                 RUNNING.with(|running| running.set(self.0));
             }
         }
-        let _restore = Restore(RUNNING.with(|running| running.replace(&**self.0)));
+        let _restore = Restore(RUNNING.with(|running| running.replace(&*self.0.core)));
         inside()
     }
 }
