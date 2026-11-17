@@ -953,3 +953,49 @@ pub fn goes_down(caller: &[Measure], callee: &[Measure], passed: &[Passed]) -> b
     }
     false
 }
+
+/// Termination, as an extension: what it does at each moment of a
+/// call.
+pub(crate) struct Terminations;
+
+impl<'s, R: Run<'s>> crate::rules::extension::Extension<'s, R> for Terminations {
+    const RULES: crate::rules::extension::Table<'s, R> =
+        crate::rules::extension::Table::of("termination").listens(
+            crate::rules::told::Told::CallTyped,
+            "a call of a member in work, and of a join point",
+            |door, calling, moment| door.engine().termination_of_call(calling, moment),
+        );
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// A call typed, for termination: a call of a member of the cycle
+    /// in work with what it is given, and a call of a join point.
+    fn termination_of_call(
+        &mut self,
+        calling: &mut crate::rules::told::Calling<R::Unknown, R::Place>,
+        moment: &crate::rules::told::Moment<'_, R::Unknown>,
+    ) -> Result<(), crate::rules::run::Refusal<R::Unknown>> {
+        let crate::rules::told::Moment::CallTyped { telescope } = *moment else {
+            return Ok(());
+        };
+        if let Some(mention) = calling.in_cycle() {
+            let arguments = self.given(telescope);
+            let instances =
+                match calling.kind() == luminus_terms::Kind::Runs && self.compiled_here() {
+                    true => self.instance_arguments(calling.function_type(), arguments)?,
+                    false => Box::default(),
+                };
+            self.called_in_cycle(mention, arguments, instances)?;
+        }
+        let callee = self.state.force(&self.run, calling.function())?;
+        let arguments = self.given(telescope);
+        self.join_called(callee, arguments)?;
+        if let Value::Local(local) = callee
+            && let crate::rules::value::Origin::Join { .. } =
+                self.state.region.locals[local.0].origin
+        {
+            self.join_point_called(local);
+        }
+        Ok(())
+    }
+}

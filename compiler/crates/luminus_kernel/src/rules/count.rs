@@ -2998,3 +2998,47 @@ impl<'s, R: Run<'s>> Check<'s, R> {
 
 /// Values, each with its type, still to read.
 type ValuesTyped<U> = Vec<(Value<U>, Value<U>)>;
+
+/// The count of uses, as an extension: what it does at each moment of
+/// a call.
+pub(crate) struct Counts;
+
+impl<'s, R: Run<'s>> crate::rules::extension::Extension<'s, R> for Counts {
+    const RULES: crate::rules::extension::Table<'s, R> = crate::rules::extension::Table::of("uses")
+        .listens(
+            crate::rules::told::Told::CallMade,
+            "a call in the count of uses",
+            |door, calling, moment| door.engine().count_of_call(calling, moment),
+        );
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// A call made, in the count: with the verdict the analysis of
+    /// actions found of it, whether it runs, and the instruction it is
+    /// where the library states one.
+    fn count_of_call(
+        &mut self,
+        calling: &mut crate::rules::told::Calling<R::Unknown, R::Place>,
+        moment: &crate::rules::told::Moment<'_, R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        let crate::rules::told::Moment::CallMade { telescope, .. } = *moment else {
+            return Ok(());
+        };
+        let kind = calling.kind();
+        let instruction = self.instruction(calling.function(), telescope)?;
+        let callee = self.state.force(&self.run, calling.function())?;
+        let runs = kind == Kind::Runs && !self.jumps_to(callee);
+        let found = calling
+            .fact::<crate::rules::action::ActionOfCall<R::Unknown>>()
+            .ok_or(Wrong::Malformed)?;
+        self.called(
+            calling.place(),
+            kind,
+            found.verdict(),
+            found.members(),
+            (found.runs_action(), runs),
+            instruction,
+        );
+        Ok(())
+    }
+}

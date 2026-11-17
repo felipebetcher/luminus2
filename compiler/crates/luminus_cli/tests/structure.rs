@@ -1082,6 +1082,16 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "how many kinds of a node there are: the size of a table by kind",
     ),
     (
+        "luminus_kernel/src/rules/extension.rs",
+        &["LISTENERS"],
+        "how many analyses may listen to one moment of a call: one more refuses the build",
+    ),
+    (
+        "luminus_kernel/src/rules/told.rs",
+        &["COUNT"],
+        "how many moments of a call there are: the size of a table by moment",
+    ),
+    (
         "luminus_kernel/src/rules/convert.rs",
         &["COUNT"],
         "how many heads a comparison tells apart there are: the size of a table by pair",
@@ -1639,7 +1649,10 @@ const ON_THE_ENGINE: &[&str] = &[
 /// door a rule of the table is handed. A file not listed never takes
 /// it.
 const TAKES_THE_ENGINE: &[(&str, usize)] = &[
+    ("luminus_kernel/src/rules/action.rs", 3),
     ("luminus_kernel/src/rules/atoms.rs", 9),
+    ("luminus_kernel/src/rules/constant.rs", 1),
+    ("luminus_kernel/src/rules/count.rs", 1),
     ("luminus_kernel/src/rules/decided.rs", 1),
     ("luminus_kernel/src/rules/equality.rs", 6),
     ("luminus_kernel/src/rules/extension.rs", 1),
@@ -1647,6 +1660,7 @@ const TAKES_THE_ENGINE: &[(&str, usize)] = &[
     ("luminus_kernel/src/rules/memory.rs", 11),
     ("luminus_kernel/src/rules/numbers.rs", 10),
     ("luminus_kernel/src/rules/sequence.rs", 3),
+    ("luminus_kernel/src/rules/termination.rs", 1),
 ];
 
 /// A rule is handed the door, and the engine is behind it. The one way

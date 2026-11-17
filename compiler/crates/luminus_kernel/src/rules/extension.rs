@@ -22,6 +22,7 @@ use crate::rules::convert::{Compared, Mode, Next};
 use crate::rules::door::Door;
 use crate::rules::evaluate::{Control, State};
 use crate::rules::run::{Refusal, Run, Wrong};
+use crate::rules::told::{Calling, Moment, Told};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Telescope;
 use crate::rules::value::{
@@ -146,6 +147,17 @@ pub(crate) type SameSpine<'s, R> =
         Mode,
     ) -> Result<crate::rules::run::Conversion<<R as Run<'s>>::Unknown>, Wrong>;
 
+/// What an analysis does at a moment of a call (`told.rs`).
+pub(crate) type Listens<'s, R> = fn(
+    &mut Door<'_, 's, R>,
+    &mut Calling<<R as Run<'s>>::Unknown, <R as Run<'s>>::Place>,
+    &Moment<'_, <R as Run<'s>>::Unknown>,
+) -> Rule<'s, (), R>;
+
+/// How many analyses may listen to one moment: one more refuses the
+/// build.
+const LISTENERS: usize = 4;
+
 /// How two eliminations of one kind are compared.
 pub(crate) struct Spine<'s, R: Run<'s>> {
     /// Whether what the two wait on is compared as two values, so that
@@ -253,6 +265,7 @@ pub(crate) struct Table<'s, R: Run<'s>> {
     fields: Slots<Compared, Fields<'s, R>, { Compared::COUNT }>,
     fields_known: Slots<KnownKind, Fields<'s, R>, { KnownKind::COUNT }>,
     spines: Slots<EliminationKind, Spine<'s, R>, { EliminationKind::COUNT }>,
+    listens: [Slots<Told, Listens<'s, R>, LISTENERS>; Told::COUNT],
 }
 
 /// The rules of an extension. A rule about what another rule of the
@@ -274,6 +287,7 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             fields: [None; Compared::COUNT],
             fields_known: [None; KnownKind::COUNT],
             spines: [None; EliminationKind::COUNT],
+            listens: [[None; LISTENERS]; Told::COUNT],
         }
     }
 
@@ -462,6 +476,32 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
+    /// With what an analysis does at a moment of a call. The analyses
+    /// that listen to one moment are told in the order the table was
+    /// joined in, so one may read the fact another said before it.
+    #[must_use]
+    pub(crate) const fn listens(
+        mut self,
+        to: Told,
+        name: &'static str,
+        rule: Listens<'s, R>,
+    ) -> Self {
+        let mut at = 0;
+        while at < LISTENERS {
+            if self.listens[to as usize][at].is_none() {
+                self.listens[to as usize][at] = Some(Slot {
+                    extension: self.extension,
+                    about: to,
+                    name,
+                    rule,
+                });
+                return self;
+            }
+            at += 1;
+        }
+        panic!("{}", name)
+    }
+
     /// With the pairs of heads whose two values are never the same: of
     /// each head of `lefts` and each of `rights`. A pair with no rule
     /// that decides it and none that says it apart refuses the build
@@ -506,6 +546,24 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.fields = joined(self.fields, other.fields);
         self.fields_known = joined(self.fields_known, other.fields_known);
         self.spines = joined(self.spines, other.spines);
+        let mut moment = 0;
+        while moment < Told::COUNT {
+            let mut at = 0;
+            while at < LISTENERS {
+                if let Some(slot) = other.listens[moment][at] {
+                    let mut free = 0;
+                    while free < LISTENERS && self.listens[moment][free].is_some() {
+                        free += 1;
+                    }
+                    if free == LISTENERS {
+                        panic!("{}", slot.name);
+                    }
+                    self.listens[moment][free] = Some(slot);
+                }
+                at += 1;
+            }
+            moment += 1;
+        }
         self
     }
 
@@ -609,6 +667,16 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.sees[from as usize][to as usize].map(|slot| slot.rule)
     }
 
+    /// What each analysis does at a moment of a call, in the order they
+    /// are told in.
+    #[inline]
+    pub(crate) fn listening(&self, to: Told) -> impl Iterator<Item = Listens<'s, R>> + '_ {
+        self.listens[to as usize]
+            .iter()
+            .flatten()
+            .map(|slot| slot.rule)
+    }
+
     /// Every rule of the table, in the order of the kinds and, in a
     /// kind, of what the rules are about.
     pub(crate) fn listed(&self) -> Vec<Listed> {
@@ -638,6 +706,9 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         kind(&mut listed, "type of head ", &self.fields, |_| "fields");
         kind(&mut listed, "type named ", &self.fields_known, |_| "fields");
         kind(&mut listed, "two ", &self.spines, |_| "compares waiting");
+        for moment in &self.listens {
+            kind(&mut listed, "", moment, |_| "listens");
+        }
         // A rule that decides is listed once, with the pairs it is of.
         let mut decided: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
         for slot in self.decides.iter().flatten().flatten() {

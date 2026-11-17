@@ -100,6 +100,13 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   it and which files write a function on the engine. A file in neither
   list, as those of the tuple and of the function, cannot reach the
   engine: it does not compile.
+- The rule of a call names no analysis (`told.rs`): it tells the
+  engine of each moment of the call, and what the analysis of actions,
+  the count of uses, the copies and termination do at a moment is a
+  rule of each, in its file, which the table lists as the others
+  (`extension.rs`, `listens`). An analysis keeps what it found of a call
+  in the call, as a fact of a type only it makes, and one told later
+  reads it.
 - The rules are the methods of `Check<R>`, where `R: Run` is who runs
   them: evaluation (`evaluate.rs`), conversion (`convert.rs`), typing and
   the telescope (`typing.rs`), and the rules of a declaration (`admit.rs`).

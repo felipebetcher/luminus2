@@ -3,7 +3,6 @@
 
 use luminus_terms::*;
 
-use crate::rules::action::*;
 use crate::rules::convert::Next;
 use crate::rules::count::*;
 use crate::rules::door::Door;
@@ -11,11 +10,11 @@ use crate::rules::evaluate::Control;
 use crate::rules::extension::{Extension, Table};
 use crate::rules::level::*;
 use crate::rules::run::*;
+use crate::rules::told::{Calling, Moment};
 use crate::rules::typed::*;
 use crate::rules::typing::*;
 use crate::rules::value::*;
 // One name of two modules, as the rules here mean it.
-use crate::rules::class::Held;
 use crate::rules::typed::Over;
 use crate::rules::typing::Binds;
 
@@ -357,20 +356,13 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
     ) -> Result<Called<R::Unknown>, E> {
         let kind = self.telescope_kind(&telescope)?;
         let erased = kind == Kind::Erased;
-        let mut members = Vec::new();
-        let (mut verdict, runs_action) =
-            self.callee_verdict(function, function_type, kind, &mut members)?;
-        // A key is called through as a binder its type calls through is:
-        // each copy is given a known function (`language/values.md`,
-        // Keys).
-        let called = if erased {
-            Vec::new()
-        } else {
-            let mut called = self.called_through(telescope.closure()).map_err(refusal)?;
-            called.extend(self.keys(&telescope).map_err(refusal)?);
-            called
-        };
-        let mut given = Vec::new();
+        let mut calling = Calling::new(place, (function, function_type), kind, in_cycle);
+        self.tell(
+            &mut calling,
+            &Moment::CallBegins {
+                telescope: &telescope,
+            },
+        )?;
         // `end_cell` takes the mark of its cell at its binder of a
         // `Frame`.
         let marked = self.mark_binder(function, &telescope).map_err(refusal)?;
@@ -386,100 +378,36 @@ impl<'s, R: Run<'s>> Door<'_, 's, R> {
             to,
             &mut argument,
             &mut |door, position, mark, type_, value| {
-                if erased {
-                    return Ok(());
-                }
-                // An argument for a binder in the program that may hold a
-                // code address is closed, and holds no action.
-                match door.held(mark, type_, Held::Linear) {
-                    Ok(Held::Ghost | Held::Tracked) => return Ok(()),
-                    Ok(_) | Err(Refusal::Stuck(_)) => {}
-                    Err(wrong) => return Err(wrong),
-                }
-                if !door.holds_code(type_)? {
-                    return Ok(());
-                }
-                // An argument not known yet, as an instance the end of
-                // its statement fills, is asked where it is known.
-                if called.contains(&(position as u32)) && door.is_unknown(value)? {
-                    door.oblige(Obligation::CalledThrough { value })?;
-                    return Ok(());
-                }
-                let before = given.len();
-                let known = door.known(value, &mut given)?;
-                if called.contains(&(position as u32)) {
-                    // A binder the type calls through is given a function
-                    // that may stand in a type.
-                    match known {
-                        Verdict::Term => {}
-                        Verdict::Undecided => {
-                            for member in given.split_off(before) {
-                                door.lean_here(member);
-                            }
-                        }
-                        Verdict::NoTerm => door.called_through_not_known(),
-                    }
-                    return Ok(());
-                }
-                verdict = verdict.max(known);
-                Ok(())
+                door.tell(
+                    &mut calling,
+                    &Moment::ArgumentGiven {
+                        position,
+                        mark,
+                        type_,
+                        value,
+                    },
+                )
             },
         )?;
-        members.append(&mut given);
-        // What a binder the type calls through is given ends: the type
-        // runs it (`language/theory.md`, rule 6 of Rules).
-        for position in &called {
-            if parts
-                .get(*position as usize)
-                .is_some_and(|part| part.holding().is_some())
-            {
-                self.called_through_may_not_end();
-            }
-        }
-        let instruction = self.instruction(function, &telescope).map_err(refusal)?;
-        let callee = self.force(function).map_err(refusal)?;
-        let runs = kind == Kind::Runs && !self.jumps_to(callee);
-        self.called(
-            place,
-            kind,
-            verdict,
-            &members,
-            (runs_action, runs),
-            instruction,
-        );
+        self.tell(
+            &mut calling,
+            &Moment::CallMade {
+                telescope: &telescope,
+                holds: &|position| {
+                    parts
+                        .get(position as usize)
+                        .is_some_and(|part| part.holding().is_some())
+                },
+            },
+        )?;
         self.held_in_hand(function, &telescope).map_err(refusal)?;
         let result = self.call_result(function, &telescope)?;
-        // A call compiled here of a function with instance binders may
-        // demand a copy, which the replay reads once its arguments are
-        // known.
-        if kind == Kind::Runs
-            && self.compiled_here()
-            && self
-                .chooses_at_compile_time(telescope.closure())
-                .map_err(E::from)?
-        {
-            let arguments = self.given(&telescope);
-            self.copy_called(function, arguments);
-        }
-        if let Some(mention) = in_cycle {
-            let arguments = self.given(&telescope);
-            let instances = match kind == Kind::Runs && self.compiled_here() {
-                true => self
-                    .instance_arguments(function_type, arguments)
-                    .map_err(refusal)?,
-                false => Box::default(),
-            };
-            self.called_in_cycle(mention, arguments, instances)
-                .map_err(refusal)?;
-        }
-        let callee = self.force(function).map_err(refusal)?;
-        let arguments = self.given(&telescope);
-        self.join_called(callee, arguments).map_err(refusal)?;
-        if let Value::Local(local) = callee
-            && let crate::rules::value::Origin::Join { .. } = self.origin_of(local)
-        {
-            self.join_point_called(local);
-        }
+        self.tell(
+            &mut calling,
+            &Moment::CallTyped {
+                telescope: &telescope,
+            },
+        )?;
         Ok((result, parts, held))
     }
 

@@ -46,6 +46,7 @@ pub(crate) mod sequence;
 pub(crate) mod shape;
 pub(crate) mod spine;
 pub(crate) mod termination;
+pub(crate) mod told;
 pub(crate) mod tuple;
 pub(crate) mod typed;
 pub(crate) mod typing;

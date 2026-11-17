@@ -553,3 +553,168 @@ fn calls_through<T: Read>(reader: &T, type_: Term, called: &mut Vec<u32>) {
         form.parts(|branch| reader.branch_form(branch), &mut part);
     }
 }
+
+/// What the analysis of actions found of a call while it is typed: its
+/// verdict so far, the members the verdict leans on, and the binders
+/// the type of the function calls through.
+pub(crate) struct ActionOfCall<U> {
+    verdict: Verdict,
+    runs_action: bool,
+    members: Vec<Leaned<U>>,
+    given: Vec<Leaned<U>>,
+    called: Vec<u32>,
+}
+
+impl<U> ActionOfCall<U> {
+    /// The verdict of the call.
+    pub(crate) fn verdict(&self) -> Verdict {
+        self.verdict
+    }
+
+    /// Whether the callee is an action that runs.
+    pub(crate) fn runs_action(&self) -> bool {
+        self.runs_action
+    }
+
+    /// The members the verdict leans on.
+    pub(crate) fn members(&self) -> &[Leaned<U>] {
+        &self.members
+    }
+}
+
+/// The analysis of actions, as an extension: what it does at each
+/// moment of a call.
+pub(crate) struct Actions;
+
+impl<'s, R: Run<'s>> crate::rules::extension::Extension<'s, R> for Actions {
+    const RULES: crate::rules::extension::Table<'s, R> =
+        crate::rules::extension::Table::of("actions")
+            .listens(
+                crate::rules::told::Told::CallBegins,
+                "the verdict of a call by its callee",
+                |door, calling, moment| door.engine().action_of_call(calling, moment),
+            )
+            .listens(
+                crate::rules::told::Told::ArgumentGiven,
+                "the verdict of a call by an argument that may hold code",
+                |door, calling, moment| door.engine().action_of_call(calling, moment),
+            )
+            .listens(
+                crate::rules::told::Told::CallMade,
+                "what a binder called through is given ends",
+                |door, calling, moment| door.engine().action_of_call(calling, moment),
+            );
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// The verdict of a call (`language/theory.md`, rule 6 of Rules),
+    /// found as the call is typed: by its callee where it begins, by
+    /// each argument for a binder in the program that may hold a code
+    /// address, which is closed and holds no action, and, once every
+    /// argument is given, that what a binder the type calls through is
+    /// given ends, since the type runs it.
+    fn action_of_call(
+        &mut self,
+        calling: &mut crate::rules::told::Calling<R::Unknown, R::Place>,
+        moment: &crate::rules::told::Moment<'_, R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        use crate::rules::told::Moment;
+        let kind = calling.kind();
+        let erased = kind == Kind::Erased;
+        match *moment {
+            Moment::CallBegins { telescope } => {
+                let mut members = Vec::new();
+                let (verdict, runs_action) = self.callee_verdict(
+                    calling.function(),
+                    calling.function_type(),
+                    kind,
+                    &mut members,
+                )?;
+                // A key is called through as a binder its type calls
+                // through is: each copy is given a known function
+                // (`language/values.md`, Keys).
+                let called = if erased {
+                    Vec::new()
+                } else {
+                    let mut called = self.called_through(telescope.closure())?;
+                    called.extend(self.keys(telescope)?);
+                    called
+                };
+                calling.say(ActionOfCall {
+                    verdict,
+                    runs_action,
+                    members,
+                    given: Vec::new(),
+                    called,
+                });
+            }
+            Moment::ArgumentGiven {
+                position,
+                mark,
+                type_,
+                value,
+            } => {
+                if erased {
+                    return Ok(());
+                }
+                let found = calling
+                    .fact_mut::<ActionOfCall<R::Unknown>>()
+                    .ok_or(Wrong::Malformed)?;
+                match self.held(mark, type_, crate::rules::class::Held::Linear) {
+                    Ok(crate::rules::class::Held::Ghost | crate::rules::class::Held::Tracked) => {
+                        return Ok(());
+                    }
+                    Ok(_) | Err(Refusal::Stuck(_)) => {}
+                    Err(wrong) => return Err(wrong),
+                }
+                if !self.holds_code(type_)? {
+                    return Ok(());
+                }
+                let through = found.called.contains(&(position as u32));
+                // An argument not known yet, as an instance the end of
+                // its statement fills, is asked where it is known.
+                if through {
+                    let forced = self.state.force(&self.run, value)?;
+                    if self.state.flexible(forced).is_some() {
+                        self.oblige(crate::rules::count::Obligation::CalledThrough { value })?;
+                        return Ok(());
+                    }
+                }
+                let before = found.given.len();
+                let known = self.known(value, &mut found.given)?;
+                if through {
+                    // A binder the type calls through is given a
+                    // function that may stand in a type.
+                    match known {
+                        Verdict::Term => {}
+                        Verdict::Undecided => {
+                            for member in found.given.split_off(before) {
+                                self.lean_here(member);
+                            }
+                        }
+                        Verdict::NoTerm => self.called_through_not_known(),
+                    }
+                    return Ok(());
+                }
+                found.verdict = found.verdict.max(known);
+            }
+            Moment::CallMade { holds, .. } => {
+                let found = calling
+                    .fact_mut::<ActionOfCall<R::Unknown>>()
+                    .ok_or(Wrong::Malformed)?;
+                let mut given = std::mem::take(&mut found.given);
+                found.members.append(&mut given);
+                // What a binder the type calls through is given ends:
+                // the type runs it (`language/theory.md`, rule 6 of
+                // Rules).
+                for position in &found.called {
+                    if holds(*position) {
+                        self.called_through_may_not_end();
+                    }
+                }
+            }
+            Moment::CallTyped { .. } => {}
+        }
+        Ok(())
+    }
+}

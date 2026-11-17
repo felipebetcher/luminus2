@@ -659,3 +659,39 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         Ok(keys)
     }
 }
+
+/// What is chosen at compile time, as an extension: what it does at
+/// each moment of a call.
+pub(crate) struct Constants;
+
+impl<'s, R: Run<'s>> crate::rules::extension::Extension<'s, R> for Constants {
+    const RULES: crate::rules::extension::Table<'s, R> =
+        crate::rules::extension::Table::of("constants").listens(
+            crate::rules::told::Told::CallTyped,
+            "a call that may demand a copy",
+            |door, calling, moment| door.engine().copy_of_call(calling, moment),
+        );
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// A call compiled here of a function with instance binders may
+    /// demand a copy, which the replay reads once its arguments are
+    /// known.
+    fn copy_of_call(
+        &mut self,
+        calling: &mut crate::rules::told::Calling<R::Unknown, R::Place>,
+        moment: &crate::rules::told::Moment<'_, R::Unknown>,
+    ) -> Rule<'s, (), R> {
+        let crate::rules::told::Moment::CallTyped { telescope } = *moment else {
+            return Ok(());
+        };
+        if calling.kind() == luminus_terms::Kind::Runs
+            && self.compiled_here()
+            && self.chooses_at_compile_time(telescope.closure())?
+        {
+            let arguments = self.given(telescope);
+            self.copy_called(calling.function(), arguments);
+        }
+        Ok(())
+    }
+}
