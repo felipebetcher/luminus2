@@ -30,7 +30,7 @@
 
 use std::sync::Arc;
 
-use crate::elaborator::{Elaborate, Elaborated, Pick, type_written};
+use crate::elaborator::{Elaborate, Elaborated};
 use crate::engine::{
     App, Asked, Cx, Free, Got, Kind, Language, Node, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
@@ -655,20 +655,20 @@ fn runtime_of_stated<L: Language>(_: RuntimeOf, stated: Stated<Value>, _: &mut C
 
 /// A type with a mark is a type of the sort of the type.
 fn type_of_held<L: Language>(question: Type, held: Held<Term>, cx: &mut Cx<L>) -> Typed<Held<Asked<Type>>> {
-    let type_ = sort_of(cx, question.of(held.type_, None))?;
-    Ok((Held { mark: held.mark, type_ }, type_.answer()?))
+    let (type_, sort) = sort_of(cx, question.of(held.type_, None))?;
+    Ok((Held { mark: held.mark, type_ }, sort))
 }
 
 /// A sort marked with a class is of the type of the sort.
 fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, cx: &mut Cx<L>) -> Typed<Classed<Asked<Type>>> {
-    let sort = sort_of(cx, question.of(classed.sort, None))?;
-    Ok((Classed { class: classed.class, sort }, sort.answer()?))
+    let (sort, type_) = sort_of(cx, question.of(classed.sort, None))?;
+    Ok((Classed { class: classed.class, sort }, type_))
 }
 
 /// A function type that states what it is at run time states what its
 /// binders and its result give, or `ghost`.
 fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx<L>) -> Typed<Stated<Asked<Type>>> {
-    let function = sort_of(cx, question.of(stated.function, None))?;
+    let (function, sort) = sort_of(cx, question.of(stated.function, None))?;
     let stated_function = cx.value(stated.function);
     let Some(function_type) = cx.head(stated_function)?.is::<FunctionType<Value>>() else {
         return Err(refuse("what states a runtime is no function type"));
@@ -677,11 +677,11 @@ fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx
     if stated.runtime != Runtime::Ghost && stated.runtime != found {
         return Err(refuse("a function type states a kind its binders and its result do not give"));
     }
-    Ok((Stated { runtime: stated.runtime, function }, function.answer()?))
+    Ok((Stated { runtime: stated.runtime, function }, sort))
 }
 
 fn write_marked<L: Language>(question: Elaborate, marked: Marked<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let (type_, sort) = type_written(cx, question.of(marked.type_, None))?;
+    let (type_, sort) = sort_of(cx, question.of(marked.type_, None))?;
     Ok(Elaborated { term: make(Held { mark: marked.mark, type_ }), type_: sort })
 }
 
@@ -1120,7 +1120,7 @@ pub fn cases<E: Language, K: Language>() {
     println!("-- the branches of a match use the same (tests/usage/counts.lus `choose`, count_errors.lus `uneven`)");
     let chooses = || function(&[("flag", None, named("Flag")), ("t", None, token())], word());
     let taken = || apply(named("take"), &[named("t")]);
-    let picks = |on: Term| lambda(&["flag", "t"], make(Pick { flag: named("flag"), off: taken(), on }));
+    let picks = |on: Term| lambda(&["flag", "t"], crate::program::pick(named("flag"), taken(), on));
     program.block(
         "choose : function (flag: Flag, t: Token) -> Word = fn flag t. pick flag { off => take t; on => take t }",
         "choose",

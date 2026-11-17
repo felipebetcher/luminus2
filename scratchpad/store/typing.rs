@@ -416,7 +416,7 @@ impl Typing for Type {
     }
     /// The part is a type, and the type is its value.
     fn result<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Asked<Type>, Value)> {
-        let asked = sort_of(cx, self.of(part, None))?;
+        let (asked, _) = sort_of(cx, self.of(part, None))?;
         Ok((asked, cx.value(part)))
     }
 }
@@ -907,11 +907,11 @@ pub fn branch<L: Language, T>(cx: &mut Cx<L>, taken: Option<u32>, value: Value, 
     })
 }
 
-/// The type of a part that stands for a type: that it is one.
-pub fn sort_of<L: Language>(cx: &mut Cx<L>, question: Type) -> Got<Asked<Type>> {
-    let found = cx.part(question)?;
-    sort_of_value(cx, found.answer()?)?;
-    Ok(found)
+/// A part that stands for a type, asked: what is handed back of it, and
+/// its type, which is a sort.
+pub fn sort_of<L: Language, Q: Typing>(cx: &mut Cx<L>, question: Q) -> Got<(Q::Part, Value)> {
+    let (part, found) = question.part(cx)?;
+    Ok((part, sort_of_value(cx, found)?))
 }
 
 /// That the type found of what stands for a type is a sort.
@@ -952,24 +952,25 @@ fn type_of_read<L: Language>(_: Type, (read, reference): (Read<Term>, Reference)
     Ok((piece, block.type_.given(instance)))
 }
 
-fn type_of_function_type<L: Language>(
-    question: Type,
+pub fn type_of_function_type<L: Language, Q: Typing>(
+    question: Q,
     function_type: FunctionType<Term>,
     cx: &mut Cx<L>,
-) -> Typed<FunctionType<Asked<Type>>> {
-    let parameter = sort_of(cx, question.of(function_type.parameter, None))?;
-    let parameter_value = cx.value(function_type.parameter);
-    let result = cx.scope(|cx| {
+) -> Typed<FunctionType<Q::Part>> {
+    let (parameter, left) = sort_of(cx, question.of(function_type.parameter, None))?;
+    let parameter_value = cx.value(Q::term(function_type.parameter, parameter));
+    let (result, right) = cx.scope(|cx| {
         cx.bind(parameter_value)?;
-        sort_of(cx, question.of(function_type.result.term(), None))
+        let (result, found) = question.under(cx, function_type.result.term(), None)?;
+        Ok((result, sort_of_value(cx, found)?))
     })?;
-    let sort = joined(cx, parameter.answer()?, result.answer()?)?;
-    Ok((FunctionType { first: function_type.first, parameter, result }, sort))
+    Ok((FunctionType { first: function_type.first, parameter, result }, joined(cx, left, right)?))
 }
 
 /// A function has the type expected of it. Where that is a cell not
-/// filled yet, it waits for it. Like the match, it is kept out of line:
-/// inlined into the dispatch, it slows the rules that run most.
+/// filled yet, it waits for it. Like the match and the choice, it is kept
+/// out of line: inlined into the dispatch, it slows the rules that run
+/// most.
 #[inline(never)]
 pub fn type_of_function<L: Language, Q: Typing>(question: Q, function: Function<Term>, cx: &mut Cx<L>) -> Typed<Function<Q::Part>> {
     let Some(whole) = question.expected() else {
@@ -1039,13 +1040,13 @@ fn type_of_on<L: Language>(_: Type, on: On, _: &mut Cx<L>) -> Typed<On> {
     Ok((on, make(Flag)))
 }
 
-fn type_of_choose<L: Language>(question: Type, chosen: Choose<Term>, cx: &mut Cx<L>) -> Typed<Choose<Asked<Type>>> {
-    let result = sort_of(cx, question.of(chosen.result, None))?;
-    let result_value = cx.value(chosen.result);
-    let flag = cx.part(question.of(chosen.flag, Some(make(Flag))))?;
-    let taken = taken(cx, chosen.flag);
-    let off = branch(cx, taken, make(Off), |cx| cx.part(question.of(chosen.off, Some(result_value))))?;
-    let on = branch(cx, taken, make(On), |cx| cx.part(question.of(chosen.on, Some(result_value))))?;
+#[inline(never)]
+pub fn type_of_choose<L: Language, Q: Typing>(question: Q, chosen: Choose<Term>, cx: &mut Cx<L>) -> Typed<Choose<Q::Part>> {
+    let (result, result_value) = question.result(cx, chosen.result)?;
+    let (flag, _) = question.of(chosen.flag, Some(make(Flag))).part(cx)?;
+    let taken = taken(cx, Q::term(chosen.flag, flag));
+    let (off, _) = branch(cx, taken, make(Off), |cx| question.of(chosen.off, Some(result_value)).part(cx))?;
+    let (on, _) = branch(cx, taken, make(On), |cx| question.of(chosen.on, Some(result_value)).part(cx))?;
     Ok((Choose { flag, result, off, on }, result_value))
 }
 
@@ -1206,7 +1207,7 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
     app.add_plugin(comparisons)
         .by_parts(type_of_variable)
         .by_parts(type_of_read)
-        .by_parts(type_of_function_type)
+        .by_parts(type_of_function_type::<L, Type>)
         .by_parts(type_of_function::<L, Type>)
         .by_parts(type_of_call::<L, Type>)
         .by_parts(type_of_natural)
@@ -1216,7 +1217,7 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
         .by_parts(type_of_flag)
         .by_parts(type_of_off)
         .by_parts(type_of_on)
-        .by_parts(type_of_choose)
+        .by_parts(type_of_choose::<L, Type>)
         .by_parts(type_of_sort)
         .by_parts(type_of_lowest)
         .by_parts(type_of_statements)

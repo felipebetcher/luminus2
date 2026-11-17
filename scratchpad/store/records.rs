@@ -16,7 +16,7 @@
 //! once more for each rise of the class, at most two.
 
 use crate::classes::{Class, ClassOf, Count, Counted, MarkedSort, TypeClass, class_by_head, class_of};
-use crate::elaborator::{Elaborate, Elaborated, type_written};
+use crate::elaborator::{Elaborate, Elaborated};
 use crate::engine::{App, Asked, Asks, Cell, Cx, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Terms, Value, Waiting, cell, make, refuse};
 use crate::program::{Program, function, lambda, named, sort};
 use crate::typing::{BaseSort, Instance, Read, Type, Typed, Typing, joined, sort_of};
@@ -79,8 +79,7 @@ fn type_of_record<L: Language>(question: Type, record: Record<Term>, cx: &mut Cx
     let (asked, sort) = cx.scope(|sequence| {
         let (mut asked, mut sort) = (Vec::with_capacity(fields.len()), None);
         for &field in fields {
-            let typed = sort_of(sequence, question.of(field, None))?;
-            let field_sort = typed.answer()?;
+            let (typed, field_sort) = sort_of(sequence, question.of(field, None))?;
             sort = Some(match sort {
                 None => field_sort,
                 Some(sort) => joined(sequence, sort, field_sort)?,
@@ -106,7 +105,7 @@ fn write_record<L: Language>(question: Elaborate, written: Fields<Term>, cx: &mu
     let (terms, sort) = cx.scope(|sequence| {
         let (mut inner, mut terms, mut sort) = (question, Vec::with_capacity(fields.len()), None);
         for &field in fields {
-            let (term, field_sort) = type_written(sequence, inner.of(field, None))?;
+            let (term, field_sort) = sort_of(sequence, inner.of(field, None))?;
             sort = Some(match sort {
                 None => field_sort,
                 Some(sort) => joined(sequence, sort, field_sort)?,

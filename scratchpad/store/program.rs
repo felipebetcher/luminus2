@@ -2,9 +2,9 @@
 //! it hands on through the kernel. What each feature found of an
 //! admitted block is shown beside it.
 
-use crate::elaborator::{Arrow, Backwards, Blank, Found, Name, Named, Number, Universe, block, define, name};
+use crate::elaborator::{Backwards, Blank, Found, Name, Named, Number, Universe, block, define, name};
 use crate::engine::{Body, Cell, Cx, Language, Refusal, Stop, Term, Terms, cell, make, quote};
-use crate::typing::{Admit, BaseSort, Call, Declared, Defined, Flag, Function, FunctionType, Instance, Match, Natural, Off, Read, Statements, Successor, Zero};
+use crate::typing::{Admit, BaseSort, Call, Choose, Declared, Defined, Flag, Function, FunctionType, Instance, Match, Natural, Off, Read, Statements, Successor, Zero};
 
 pub fn said(stop: Stop) -> String {
     match stop {
@@ -33,6 +33,10 @@ pub fn apply(function: Term, arguments: &[Term]) -> Term {
 pub fn match_natural(on: Term, zero: Term, name: &'static str, successor: Term) -> Term {
     make(Match { on, result: make(Blank), zero, successor: under(name, successor) })
 }
+/// `pick flag { off => off; on => on }`: the result left out.
+pub fn pick(flag: Term, off: Term, on: Term) -> Term {
+    make(Choose { flag, result: make(Blank), off, on })
+}
 pub fn digits(value: u32) -> Term {
     make(Number { value })
 }
@@ -41,7 +45,9 @@ pub fn sort() -> Term {
 }
 /// `function (binders) -> result`: one function, however many binders.
 pub fn function(binders: &[(&'static str, Term)], result: Term) -> Term {
-    let binder = |result, (at, &(name, parameter)): (usize, &(&'static str, Term))| make(Arrow { name, first: at == 0, parameter, result });
+    let binder = |result, (at, &(name, parameter)): (usize, &(&'static str, Term))| {
+        make(FunctionType { first: at == 0, parameter, result: under(name, result) })
+    };
     binders.iter().enumerate().rev().fold(result, binder)
 }
 

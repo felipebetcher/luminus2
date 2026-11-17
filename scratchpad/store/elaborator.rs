@@ -3,9 +3,10 @@
 //! It asks `Elaborate` of what was written and answers the finished term
 //! with its type; every answer fits what is expected, as in the kernel.
 //! What is written is of the kernel's kinds where the shape is the same
-//! (a call, a function, a match), with the name of each binder's variable
-//! beside it (`Named`), and of kinds of its own where the kernel has none:
-//! names, blanks, numbers. Over the kinds they share it runs the kernel's
+//! (a call, a function and its type, a match, a choice), the result of a
+//! match or a choice left out as `_` and the name of each binder's
+//! variable beside it (`Named`); and of kinds of its own where the kernel
+//! has none: names, blanks, numbers. Over the kinds they share it runs the kernel's
 //! rules of typing (`Typing`), and the piece a rule hands back, made, is
 //! the term. It compares by the kernel's own comparisons, and adds the
 //! rules that fill a cell not known yet. `Find` gives a term when only its
@@ -30,9 +31,9 @@ use crate::engine::{
     cell, make, mentions, quote, rewrite,
 };
 use crate::typing::{
-    Block, BlockOf, Call, Choose, Declared, Defined, Equal, Fits, Flag, Function, FunctionType, Instance, Lowest, Natural, Raised,
-    Off, On, Read, Sort, Successor, Typing, Within, Zero, abstracted, branch, comparisons, in_work, joined, sort_of_value, taken, type_of_call,
-    type_of_function, type_of_match,
+    Block, BlockOf, Call, Declared, Defined, Equal, Fits, Function, FunctionType, Instance, Lowest, Natural, Raised, Read, Sort, Successor,
+    Typing, Within, Zero, abstracted, comparisons, in_work, sort_of, type_of_call, type_of_choose, type_of_function, type_of_function_type,
+    type_of_match,
 };
 
 // --------------------------------------------------------- what is written
@@ -51,15 +52,6 @@ pub struct Named<P> {
     pub body: P,
 }
 
-/// A binder of a function type. `first` says the function begins here.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Arrow<P> {
-    pub name: &'static str,
-    pub first: bool,
-    pub parameter: P,
-    pub result: P,
-}
-
 /// `Type`. Its level is never written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Universe;
@@ -72,14 +64,6 @@ pub struct Blank;
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Number {
     pub value: u32,
-}
-
-/// A flag taken apart.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Pick<P> {
-    pub flag: P,
-    pub off: P,
-    pub on: P,
 }
 
 /// A term to be found from its type alone.
@@ -117,14 +101,6 @@ impl<P: Phase> Kind<P> for Named<P> {
     }
 }
 
-impl<P: Phase> Kind<P> for Arrow<P> {
-    const NAME: &'static str = "arrow";
-    type In<Q: Phase> = Arrow<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Arrow<Q> {
-        Arrow { name: self.name, first: self.first, parameter: parts.piece(self.parameter), result: parts.piece(self.result) }
-    }
-}
-
 impl<P: Phase> Kind<P> for Universe {
     const NAME: &'static str = "universe";
     type In<Q: Phase> = Universe;
@@ -146,14 +122,6 @@ impl<P: Phase> Kind<P> for Number {
     type In<Q: Phase> = Number;
     fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> Number {
         self
-    }
-}
-
-impl<P: Phase> Kind<P> for Pick<P> {
-    const NAME: &'static str = "pick";
-    type In<Q: Phase> = Pick<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Pick<Q> {
-        Pick { flag: parts.piece(self.flag), off: parts.piece(self.off), on: parts.piece(self.on) }
     }
 }
 
@@ -268,7 +236,7 @@ impl Typing for Elaborate {
     /// A result left out (`_`) is the type expected; one written is a type.
     fn result<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Term, Value)> {
         if part.is::<Blank>().is_none() {
-            let (term, _) = type_written(cx, self.of(part, None))?;
+            let (term, _) = sort_of(cx, self.of(part, None))?;
             return Ok((term, cx.value(term)));
         }
         let Some(expected) = self.expected else {
@@ -408,7 +376,7 @@ fn defined<L: Language>(cx: &mut Cx<L>, name: &'static str, type_: Term, body: O
 /// The block elaborated, with the block in work in force.
 fn elaborated<L: Language>(cx: &mut Cx<L>, name: &'static str, block: Cell, root: Cell, type_: Term, body: Option<Term>) -> Got<Term> {
     let top = Elaborate { of: type_, names: Scope::empty(), expected: None };
-    let (type_, _) = type_written(cx, top)?;
+    let (type_, _) = sort_of(cx, top)?;
     let expected = cx.value(type_);
     let declared = abstracted(type_, root).alone();
     cx.tell(GlobalOf { name }, Global::Block { cell: block, type_: declared })?;
@@ -459,12 +427,6 @@ pub fn site<L: Language>(cx: &mut Cx<L>) -> Got<(Term, Cell)> {
     Ok((Term::reference(in_work(cx)?.root), cell(0)))
 }
 
-/// The term of a type, and its sort.
-pub fn type_written<L: Language>(cx: &mut Cx<L>, question: Elaborate) -> Got<(Term, Value)> {
-    let elaborated = cx.ask(Elaborate { expected: None, ..question })?;
-    Ok((elaborated.term, sort_of_value(cx, elaborated.type_)?))
-}
-
 // ------------------------------------------------------------------ writing
 
 /// A `Type` is the sort of a level, which is the sort one level above.
@@ -495,18 +457,6 @@ fn write_name<L: Language>(question: Elaborate, name: Name, cx: &mut Cx<L>) -> G
     }
 }
 
-fn write_arrow<L: Language>(question: Elaborate, arrow: Arrow<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let (parameter, left) = type_written(cx, question.of(arrow.parameter, None))?;
-    let parameter_value = cx.value(parameter);
-    let inner = question.named(arrow.name)?;
-    let (result, right) = cx.scope(|cx| {
-        cx.bind(parameter_value)?;
-        type_written(cx, inner.of(arrow.result, None))
-    })?;
-    let term = make(FunctionType { first: arrow.first, parameter, result: Body::under(result) });
-    Ok(Elaborated { term, type_: joined(cx, left, right)? })
-}
-
 fn write_backwards<L: Language>(question: Elaborate, backwards: Backwards<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let call = make(Call { function: backwards.function, argument: backwards.argument });
     let right = cx.ask(question.of(call, None))?;
@@ -526,18 +476,6 @@ fn write_blank<L: Language>(question: Elaborate, _: Blank, cx: &mut Cx<L>) -> Go
 fn write_number<L: Language>(_: Elaborate, number: Number, _: &mut Cx<L>) -> Got<Elaborated> {
     let term = (0..number.value).fold(make(Zero), |of, _| make(Successor { of }));
     Ok(Elaborated { term, type_: make(Natural) })
-}
-
-fn write_pick<L: Language>(question: Elaborate, pick: Pick<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let Some(expected) = question.expected else {
-        return Err(refuse("a pick needs the type expected of it"));
-    };
-    let flag = cx.ask(question.of(pick.flag, Some(make(Flag))))?;
-    let taken = taken(cx, flag.term);
-    let off = branch(cx, taken, make(Off), |cx| cx.ask(question.of(pick.off, Some(expected))))?;
-    let on = branch(cx, taken, make(On), |cx| cx.ask(question.of(pick.on, Some(expected))))?;
-    let result = quote(expected, cx.depth());
-    Ok(Elaborated { term: make(Choose { flag: flag.term, result, off: off.term, on: on.term }), type_: expected })
 }
 
 fn write_found<L: Language>(question: Elaborate, _: Found, cx: &mut Cx<L>) -> Got<Elaborated> {
@@ -624,14 +562,14 @@ pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<
     app.add_plugin(comparisons)
         .answer(write_name)
         .answer(write_universe)
-        .answer(write_arrow)
+        .answer(writing(type_of_function_type))
         .answer(writing(type_of_function))
         .answer(writing(type_of_call))
         .answer(write_backwards)
         .answer(write_blank)
         .answer(write_number)
         .answer(writing(type_of_match))
-        .answer(write_pick)
+        .answer(writing(type_of_choose))
         .answer(write_found)
         .answer(write_either)
         .answer(equal_unknown_and_other)
