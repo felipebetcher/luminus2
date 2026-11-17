@@ -43,7 +43,7 @@
 
 use std::sync::Arc;
 
-use crate::elaborator::{Elaborate, Elaborated, LevelOf, Universe, site};
+use crate::elaborator::{LevelOf, site};
 use crate::engine::{App, Cell, Cx, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, cell, make};
 use crate::program::{Program, apply, function, lambda, named as name, sort};
 use crate::typing::{AtMost, Declared, Defined, Highest, Instance, Lowest, Mentioned, Raised, Read, Sort, Type, Typing, Valid, in_work, sites};
@@ -91,18 +91,6 @@ impl<P: Phase> Kind<P> for Maximum<P> {
     type In<Q: Phase> = Maximum<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Maximum<Q> {
         Maximum { left: parts.piece(self.left), right: parts.piece(self.right) }
-    }
-}
-
-/// `lowest Type`: a sort whose values hold no type.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct LowestUniverse;
-
-impl<P: Phase> Kind<P> for LowestUniverse {
-    const NAME: &'static str = "lowest universe";
-    type In<Q: Phase> = LowestUniverse;
-    fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> LowestUniverse {
-        self
     }
 }
 
@@ -496,14 +484,9 @@ fn order_levels<L: Language>(_: AtMost, levels: (Value, Value), cx: &mut Cx<L>) 
 }
 
 /// A `Type` names a new site of its block: a level nobody writes.
-fn level_of_universe<L: Language>(_: LevelOf, _: Universe, cx: &mut Cx<L>) -> Got<Term> {
+fn level_of_universe<L: Language>(_: LevelOf, _: Sort<Term>, cx: &mut Cx<L>) -> Got<Term> {
     let (instance, site) = site(cx)?;
     Ok(make(Level { instance, site }))
-}
-
-fn write_lowest<L: Language>(_: Elaborate, _: LowestUniverse, _: &mut Cx<L>) -> Got<Elaborated> {
-    let lowest: Term = make(Lowest);
-    Ok(Elaborated { term: make(Sort { level: lowest }), type_: make(Sort { level: make(Above { of: make(Lowest) }) }) })
 }
 
 /// What the blocks these blocks read state, and the blocks they read, each
@@ -559,7 +542,7 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
 
 /// Levels in the elaborator: a `Type` names a site.
 pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
-    app.add_plugin(levels).answer(level_of_universe).answer(write_lowest)
+    app.add_plugin(levels).answer(level_of_universe)
 }
 
 // ---------------------------------------------------------------- the cases
@@ -596,7 +579,7 @@ pub fn cases<E: Language, K: Language>() {
     program.block("inside : S = Same S", "inside", name("S"), Some(apply(name("Same"), &[name("S")])));
 
     println!("-- the lowest level: a value of a sort marked `lowest` holds no type");
-    let lowest: Term = make(LowestUniverse);
+    let lowest: Term = make(Sort { level: make(Lowest) });
     program.declare("Keep", function(&[("T", lowest)], type_()));
     program.block("kept : Type = Keep Natural", "kept", type_(), Some(apply(name("Keep"), &[name("Natural")])));
     program.block("held : Type = Keep Type   (tests/levels/lowest.lus)", "held", type_(), Some(apply(name("Keep"), &[type_()])));

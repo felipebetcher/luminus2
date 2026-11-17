@@ -387,6 +387,14 @@ pub trait Typing: Question<Subject = Term> + Copy {
     fn argument<L: Language>(self, cx: &mut Cx<L>) -> Got<Self::Part>;
     /// Asks of a part under one more variable, which the caller opened.
     fn under<L: Language>(self, cx: &mut Cx<L>, part: Term, expected: Option<Value>) -> Got<(<Self::Part as Phase>::Under, Value)>;
+    /// The same question once the caller opened one more variable, which
+    /// has no name: of the items of a list after the item that opened it.
+    fn opened(self) -> Got<Self>;
+    /// The parts handed back of the items of a list.
+    fn list(parts: Vec<Self::Part>) -> <Self::Part as Phase>::List;
+    /// The level of a sort, from the part that says it: what is handed
+    /// back of the part, and its value. A level is evaluated, not typed.
+    fn level<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Self::Part, Value)>;
     /// The type a piece that takes a value apart gives each branch, from
     /// the part that says it: what is handed back of the part, and the
     /// type.
@@ -413,6 +421,15 @@ impl Typing for Type {
     }
     fn under<L: Language>(self, cx: &mut Cx<L>, part: Term, expected: Option<Value>) -> Got<(Asked<Type>, Value)> {
         self.of(part, expected).part(cx)
+    }
+    fn opened(self) -> Got<Type> {
+        Ok(self)
+    }
+    fn list(parts: Vec<Asked<Type>>) -> Asks<Type> {
+        Asks::of(parts)
+    }
+    fn level<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Asked<Type>, Value)> {
+        Ok((Asked::unasked(part), cx.value(part)))
     }
     /// The part is a type, and the type is its value.
     fn result<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Asked<Type>, Value)> {
@@ -973,9 +990,9 @@ pub fn type_of_function_type<L: Language, Q: Typing>(
 }
 
 /// A function has the type expected of it. Where that is a cell not
-/// filled yet, it waits for it. Like the match and the choice, it is kept
-/// out of line: inlined into the dispatch, it slows the rules that run
-/// most.
+/// filled yet, it waits for it. Like the match, the choice and the sort,
+/// it is kept out of line: inlined into the dispatch, it slows the rules
+/// that run most.
 #[inline(never)]
 pub fn type_of_function<L: Language, Q: Typing>(question: Q, function: Function<Term>, cx: &mut Cx<L>) -> Typed<Function<Q::Part>> {
     let Some(whole) = question.expected() else {
@@ -1055,12 +1072,12 @@ pub fn type_of_choose<L: Language, Q: Typing>(question: Q, chosen: Choose<Term>,
     Ok((Choose { flag, result, off, on }, result_value))
 }
 
-/// The sort of a sort is the sort one level above. The level is
-/// evaluated, not typed.
-fn type_of_sort<L: Language>(_: Type, sort: Sort<Term>, cx: &mut Cx<L>) -> Typed<Sort<Asked<Type>>> {
-    let level = cx.value(sort.level);
-    let level = cx.ask(Raised { level })?;
-    Ok((Sort { level: Asked::unasked(sort.level) }, make(Sort { level })))
+/// The sort of a sort is the sort one level above.
+#[inline(never)]
+pub fn type_of_sort<L: Language, Q: Typing>(question: Q, sort: Sort<Term>, cx: &mut Cx<L>) -> Typed<Sort<Q::Part>> {
+    let (level, level_value) = question.level(cx, sort.level)?;
+    let above = cx.ask(Raised { level: level_value })?;
+    Ok((Sort { level }, make(Sort { level: above })))
 }
 
 /// A sequence is typed statement by statement, each read by those after
@@ -1223,7 +1240,7 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
         .by_parts(type_of_off)
         .by_parts(type_of_on)
         .by_parts(type_of_choose::<L, Type>)
-        .by_parts(type_of_sort)
+        .by_parts(type_of_sort::<L, Type>)
         .by_parts(type_of_lowest)
         .by_parts(type_of_statements)
         .answer(unfold_statements)

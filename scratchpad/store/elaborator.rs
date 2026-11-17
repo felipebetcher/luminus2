@@ -3,12 +3,14 @@
 //! It asks `Elaborate` of what was written and answers the finished term
 //! with its type; every answer fits what is expected, as in the kernel.
 //! What is written is of the kernel's kinds where the shape is the same
-//! (a call, a function and its type, a match, a choice), the result of a
-//! match or a choice left out as `_` and the name of each binder's
-//! variable beside it (`Named`); and of kinds of its own where the kernel
-//! has none: names, blanks, numbers. Over the kinds they share it runs the kernel's
-//! rules of typing (`Typing`), and the piece a rule hands back, made, is
-//! the term. It compares by the kernel's own comparisons, and adds the
+//! (a call, a function and its type, a match, a choice, a sort, and the
+//! kinds of features: a record, a type or a sort with a mark). The result
+//! of a match or a choice and the level of a sort may be left out as `_`;
+//! the name of each binder's variable stands beside it (`Named`). Kinds of
+//! its own are where the kernel has none: names, blanks, numbers. Over
+//! every kind they share it runs the kernel's rules of typing (`Typing`),
+//! so no rule of typing is written twice, and the piece a rule hands back,
+//! made, is the term. It compares by the kernel's own comparisons, and adds the
 //! rules that fill a cell not known yet. `Find` gives a term when only its
 //! type is known. What it hands on is a block as the kernel is shown it;
 //! nothing it does is trusted.
@@ -27,13 +29,13 @@
 //! kernel's.
 
 use crate::engine::{
-    App, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Scope, Stop, Term, Value, Waiting,
-    cell, make, mentions, quote, rewrite,
+    App, Body, Cell, Closure, Cx, Filled, Got, Kind, Language, Map, Parts, Phase, Question, Rules, refuse, Scope, Stop, Term, Terms, Value,
+    Waiting, cell, make, mentions, quote, rewrite,
 };
 use crate::typing::{
-    Block, BlockOf, Call, Declared, Defined, Equal, Fits, Function, FunctionType, Instance, Lowest, Natural, Raised, Read, Sort, Successor,
-    Typing, Within, Zero, abstracted, comparisons, in_work, sort_of, type_of_call, type_of_choose, type_of_function, type_of_function_type,
-    type_of_match,
+    Block, BlockOf, Call, Declared, Defined, Equal, Fits, Function, FunctionType, Instance, Lowest, Natural, Read, Successor, Typing,
+    Within, Zero, abstracted, comparisons, in_work, sort_of, type_of_call, type_of_choose, type_of_function, type_of_function_type,
+    type_of_match, type_of_sort,
 };
 
 // --------------------------------------------------------- what is written
@@ -51,10 +53,6 @@ pub struct Named<P> {
     pub name: &'static str,
     pub body: P,
 }
-
-/// `Type`. Its level is never written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Universe;
 
 /// `_`: what the rest of the program decides.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,14 +96,6 @@ impl<P: Phase> Kind<P> for Named<P> {
     type In<Q: Phase> = Named<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Named<Q> {
         Named { name: self.name, body: parts.piece(self.body) }
-    }
-}
-
-impl<P: Phase> Kind<P> for Universe {
-    const NAME: &'static str = "universe";
-    type In<Q: Phase> = Universe;
-    fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> Universe {
-        self
     }
 }
 
@@ -233,6 +223,18 @@ impl Typing for Elaborate {
         let (term, type_) = self.named(name)?.of(part, expected).part(cx)?;
         Ok((Body::under(term), type_))
     }
+    fn opened(self) -> Got<Elaborate> {
+        self.named("")
+    }
+    fn list(parts: Vec<Term>) -> Terms {
+        Terms::of(&parts)
+    }
+    /// A level left out (`_`), as in `Type`, is the one the language gives
+    /// it (`LevelOf`); one written is taken as it is.
+    fn level<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Term, Value)> {
+        let level = if part.is::<Blank>().is_some() { cx.ask(LevelOf { of: self.of })? } else { part };
+        Ok((level, cx.value(level)))
+    }
     /// A result left out (`_`) is the type expected; one written is a type.
     fn result<L: Language>(self, cx: &mut Cx<L>, part: Term) -> Got<(Term, Value)> {
         if part.is::<Blank>().is_none() {
@@ -248,7 +250,7 @@ impl Typing for Elaborate {
 
 /// A rule of typing, run to write: the piece it hands back, made, is the
 /// term.
-fn writing<L: Language, N, C: Kind<Term>>(
+pub fn writing<L: Language, N, C: Kind<Term>>(
     rule: impl Fn(Elaborate, N, &mut Cx<L>) -> Got<(C, Value)> + Copy + 'static,
 ) -> impl Fn(Elaborate, N, &mut Cx<L>) -> Got<Elaborated> + Copy + 'static {
     move |question, piece, cx| {
@@ -273,8 +275,8 @@ impl Question for Find {
     }
 }
 
-/// The level of a `Type` written in the block in work: with no levels,
-/// the one level.
+/// The level of a `Type` written in the block in work, its level left
+/// out: with no levels, the one level.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct LevelOf {
     pub of: Term,
@@ -429,14 +431,6 @@ pub fn site<L: Language>(cx: &mut Cx<L>) -> Got<(Term, Cell)> {
 
 // ------------------------------------------------------------------ writing
 
-/// A `Type` is the sort of a level, which is the sort one level above.
-fn write_universe<L: Language>(question: Elaborate, _: Universe, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let level = cx.ask(LevelOf { of: question.of })?;
-    let level_value = cx.value(level);
-    let above = cx.ask(Raised { level: level_value })?;
-    Ok(Elaborated { term: make(Sort { level }), type_: make(Sort { level: above }) })
-}
-
 fn write_name<L: Language>(question: Elaborate, name: Name, cx: &mut Cx<L>) -> Got<Elaborated> {
     if let Some(index) = question.names.entries().iter().rev().position(|&entry| entry == name.text) {
         let depth = cx.depth();
@@ -561,7 +555,7 @@ fn find_among_variables<L: Language>(_: Find, wanted: Value, cx: &mut Cx<L>) -> 
 pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
     app.add_plugin(comparisons)
         .answer(write_name)
-        .answer(write_universe)
+        .answer(writing(type_of_sort))
         .answer(writing(type_of_function_type))
         .answer(writing(type_of_function))
         .answer(writing(type_of_call))

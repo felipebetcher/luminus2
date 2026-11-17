@@ -15,9 +15,9 @@
 //! Time: a record is O(its fields) to type and to class; around a cycle,
 //! once more for each rise of the class, at most two.
 
-use crate::classes::{Class, ClassOf, Count, Counted, MarkedSort, TypeClass, class_by_head, class_of};
-use crate::elaborator::{Elaborate, Elaborated};
-use crate::engine::{App, Asked, Asks, Cell, Cx, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Terms, Value, Waiting, cell, make, refuse};
+use crate::classes::{Class, ClassOf, Classed, Count, Counted, TypeClass, class_by_head, class_of};
+use crate::elaborator::writing;
+use crate::engine::{App, Cell, Cx, Got, Kind, Language, Parts, Phase, Question, Rules, Stop, Term, Terms, Value, Waiting, cell, make};
 use crate::program::{Program, function, lambda, named, sort};
 use crate::typing::{BaseSort, Instance, Read, Type, Typed, Typing, joined, sort_of};
 
@@ -28,25 +28,11 @@ pub struct Record<P: Phase> {
     pub fields: P::List,
 }
 
-/// `record [types]`, as it is written.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Fields<P: Phase> {
-    pub fields: P::List,
-}
-
 impl<P: Phase> Kind<P> for Record<P> {
     const NAME: &'static str = "record";
     type In<Q: Phase> = Record<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Record<Q> {
         Record { fields: parts.list(self.fields) }
-    }
-}
-
-impl<P: Phase> Kind<P> for Fields<P> {
-    const NAME: &'static str = "record written";
-    type In<Q: Phase> = Fields<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Fields<Q> {
-        Fields { fields: parts.list(self.fields) }
     }
 }
 
@@ -73,56 +59,33 @@ impl Question for FieldsOf {
 // ------------------------------------------------------------------ rules
 
 /// A record type is of the sort of the highest of its fields' types, each
-/// typed with the fields before it open.
-fn type_of_record<L: Language>(question: Type, record: Record<Term>, cx: &mut Cx<L>) -> Typed<Record<Asked<Type>>> {
+/// typed with the fields before it open. With no field, it is a type the
+/// language gives.
+pub fn type_of_record<L: Language, Q: Typing>(question: Q, record: Record<Term>, cx: &mut Cx<L>) -> Typed<Record<Q::Part>> {
     let fields = record.fields.items();
-    let (asked, sort) = cx.scope(|sequence| {
-        let (mut asked, mut sort) = (Vec::with_capacity(fields.len()), None);
+    let (parts, sort) = cx.scope(|sequence| {
+        let (mut inner, mut parts, mut sort) = (question, Vec::with_capacity(fields.len()), None);
         for &field in fields {
-            let (typed, field_sort) = sort_of(sequence, question.of(field, None))?;
+            let (part, field_sort) = sort_of(sequence, inner.of(field, None))?;
             sort = Some(match sort {
                 None => field_sort,
                 Some(sort) => joined(sequence, sort, field_sort)?,
             });
-            let value = sequence.value(field);
+            let value = sequence.value(Q::term(field, part));
             sequence.bind(value)?;
-            asked.push(typed);
+            inner = inner.opened()?;
+            parts.push(part);
         }
-        Ok((asked, sort))
+        Ok((parts, sort))
     })?;
     let sort = match sort {
         Some(sort) => sort,
         None => {
-            let empty = cx.value(question.of);
+            let empty = cx.value(make(Record { fields: Terms::of(&[]) }));
             cx.ask(BaseSort { of: empty })?
         }
     };
-    Ok((Record { fields: Asks::of(asked) }, sort))
-}
-
-fn write_record<L: Language>(question: Elaborate, written: Fields<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let fields = written.fields.items();
-    let (terms, sort) = cx.scope(|sequence| {
-        let (mut inner, mut terms, mut sort) = (question, Vec::with_capacity(fields.len()), None);
-        for &field in fields {
-            let (term, field_sort) = sort_of(sequence, inner.of(field, None))?;
-            sort = Some(match sort {
-                None => field_sort,
-                Some(sort) => joined(sequence, sort, field_sort)?,
-            });
-            let value = sequence.value(term);
-            sequence.bind(value)?;
-            inner = inner.named("")?;
-            terms.push(term);
-        }
-        Ok((terms, sort))
-    })?;
-    let term = make(Record { fields: Terms::of(&terms) });
-    let type_ = match sort {
-        Some(sort) => sort,
-        None => return Err(refuse("a record written with no field")),
-    };
-    Ok(Elaborated { term, type_ })
+    Ok((Record { fields: Q::list(parts) }, sort))
 }
 
 /// A record type holds no value used once where it stands: it is a type.
@@ -162,12 +125,12 @@ fn class_of_declared<L: Language>(question: ClassOf, read: Read<Value>, cx: &mut
 
 /// Records in the kernel.
 pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
-    app.by_parts(type_of_record).answer(count_record).answer(class_of_record).answer(class_of_declared)
+    app.by_parts(type_of_record::<L, Type>).answer(count_record).answer(class_of_record).answer(class_of_declared)
 }
 
 /// Records in the elaborator.
 pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
-    app.answer(write_record).answer(class_of_record).answer(class_of_declared)
+    app.answer(writing(type_of_record)).answer(class_of_record).answer(class_of_declared)
 }
 
 // ---------------------------------------------------------------- the cases
@@ -175,12 +138,12 @@ pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<
 /// What the cases of records show.
 pub fn cases<E: Language, K: Language>() {
     let mut program = Program::<E, K>::new();
-    let marked = |class| make(MarkedSort { class, sort: sort() });
+    let marked = |class| make(Classed { class, sort: sort() });
     let (word, token) = (|| named("Word"), || named("Token"));
     program.declare("Word", marked(Class::Free));
     program.declare("Token", marked(Class::Tracked));
     program.declare("word", word());
-    let record = |fields: &[Term]| make(Fields { fields: Terms::of(fields) });
+    let record = |fields: &[Term]| make(Record { fields: Terms::of(fields) });
     println!();
     println!("== RECORDS: the class of a record joins its fields', also of a record that holds itself");
     program.block("Pair : Type = record [Word, Word]", "Pair", sort(), Some(record(&[word(), word()])));

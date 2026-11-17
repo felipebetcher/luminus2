@@ -30,7 +30,7 @@
 
 use std::sync::Arc;
 
-use crate::elaborator::{Elaborate, Elaborated};
+use crate::elaborator::writing;
 use crate::engine::{
     App, Asked, Cx, Free, Got, Kind, Language, Node, Parts, Phase, Question, Rules, refuse, Stop, Term, Value, Variable, Waiting, cell, fresh, make,
 };
@@ -250,36 +250,6 @@ impl<P: Phase> Kind<P> for Stated<P> {
     type In<Q: Phase> = Stated<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Stated<Q> {
         Stated { runtime: self.runtime, function: parts.piece(self.function) }
-    }
-}
-
-/// A type written with the mark of its binder: `linear Word`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Marked<P> {
-    pub mark: Class,
-    pub type_: P,
-}
-
-/// `Type` written with a mark: `free Type`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct MarkedSort<P> {
-    pub class: Class,
-    pub sort: P,
-}
-
-impl<P: Phase> Kind<P> for Marked<P> {
-    const NAME: &'static str = "marked";
-    type In<Q: Phase> = Marked<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Marked<Q> {
-        Marked { mark: self.mark, type_: parts.piece(self.type_) }
-    }
-}
-
-impl<P: Phase> Kind<P> for MarkedSort<P> {
-    const NAME: &'static str = "marked sort written";
-    type In<Q: Phase> = MarkedSort<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> MarkedSort<Q> {
-        MarkedSort { class: self.class, sort: parts.piece(self.sort) }
     }
 }
 
@@ -654,13 +624,13 @@ fn runtime_of_stated<L: Language>(_: RuntimeOf, stated: Stated<Value>, _: &mut C
 // ------------------------------------------------------------------ typing
 
 /// A type with a mark is a type of the sort of the type.
-fn type_of_held<L: Language>(question: Type, held: Held<Term>, cx: &mut Cx<L>) -> Typed<Held<Asked<Type>>> {
+pub fn type_of_held<L: Language, Q: Typing>(question: Q, held: Held<Term>, cx: &mut Cx<L>) -> Typed<Held<Q::Part>> {
     let (type_, sort) = sort_of(cx, question.of(held.type_, None))?;
     Ok((Held { mark: held.mark, type_ }, sort))
 }
 
 /// A sort marked with a class is of the type of the sort.
-fn type_of_classed<L: Language>(question: Type, classed: Classed<Term>, cx: &mut Cx<L>) -> Typed<Classed<Asked<Type>>> {
+pub fn type_of_classed<L: Language, Q: Typing>(question: Q, classed: Classed<Term>, cx: &mut Cx<L>) -> Typed<Classed<Q::Part>> {
     let (sort, type_) = sort_of(cx, question.of(classed.sort, None))?;
     Ok((Classed { class: classed.class, sort }, type_))
 }
@@ -678,16 +648,6 @@ fn type_of_stated<L: Language>(question: Type, stated: Stated<Term>, cx: &mut Cx
         return Err(refuse("a function type states a kind its binders and its result do not give"));
     }
     Ok((Stated { runtime: stated.runtime, function }, sort))
-}
-
-fn write_marked<L: Language>(question: Elaborate, marked: Marked<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let (type_, sort) = sort_of(cx, question.of(marked.type_, None))?;
-    Ok(Elaborated { term: make(Held { mark: marked.mark, type_ }), type_: sort })
-}
-
-fn write_marked_sort<L: Language>(question: Elaborate, marked: MarkedSort<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
-    let sort = cx.ask(question.of(marked.sort, None))?;
-    Ok(Elaborated { term: make(Classed { class: marked.class, sort: sort.term }), type_: sort.type_ })
 }
 
 // ---------------------------------------------------- seeing through marks
@@ -967,8 +927,8 @@ fn marks<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
 /// Classes and the count in the kernel: the count is asked of each block.
 pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
     app.add_plugin(marks)
-        .by_parts(type_of_held)
-        .by_parts(type_of_classed)
+        .by_parts(type_of_held::<L, Type>)
+        .by_parts(type_of_classed::<L, Type>)
         .by_parts(type_of_stated)
         .answer(count_variable)
         .answer(count_call)
@@ -993,7 +953,7 @@ pub fn kernel<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> 
 
 /// Classes in the elaborator: the marks written, and the fit by class.
 pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<L>> {
-    app.add_plugin(marks).answer(write_marked).answer(write_marked_sort)
+    app.add_plugin(marks).answer(writing(type_of_held)).answer(writing(type_of_classed))
 }
 
 // ---------------------------------------------------------------- the cases
@@ -1001,7 +961,7 @@ pub fn elaborator<L: Language>(app: App<L, impl Rules<L>>) -> App<L, impl Rules<
 /// `Type`, with a mark or none.
 fn marked_sort(class: Option<Class>) -> Term {
     match class {
-        Some(class) => make(MarkedSort { class, sort: sort() }),
+        Some(class) => make(Classed { class, sort: sort() }),
         None => sort(),
     }
 }
@@ -1009,7 +969,7 @@ fn marked_sort(class: Option<Class>) -> Term {
 /// `function (binders) -> result`, a binder written with a mark or none.
 fn function(binders: &[(&'static str, Option<Class>, Term)], result: Term) -> Term {
     let unmarked: Vec<(&'static str, Term)> =
-        binders.iter().map(|&(name, mark, type_)| (name, mark.map_or(type_, |mark| make(Marked { mark, type_ })))).collect();
+        binders.iter().map(|&(name, mark, type_)| (name, mark.map_or(type_, |mark| make(Held { mark, type_ })))).collect();
     crate::program::function(&unmarked, result)
 }
 

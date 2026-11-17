@@ -2,9 +2,9 @@
 //! it hands on through the kernel. What each feature found of an
 //! admitted block is shown beside it.
 
-use crate::elaborator::{Backwards, Blank, Found, Name, Named, Number, Universe, block, define, name};
+use crate::elaborator::{Backwards, Blank, Found, Name, Named, Number, block, define, name};
 use crate::engine::{Body, Cell, Cx, Language, Refusal, Stop, Term, Terms, cell, make, quote};
-use crate::typing::{Admit, BaseSort, Call, Choose, Declared, Defined, Flag, Function, FunctionType, Instance, Match, Natural, Off, Read, Statements, Successor, Zero};
+use crate::typing::{Admit, BaseSort, Call, Choose, Declared, Defined, Flag, Function, FunctionType, Instance, Match, Natural, Off, Read, Sort, Statements, Successor, Zero};
 
 pub fn said(stop: Stop) -> String {
     match stop {
@@ -40,8 +40,9 @@ pub fn pick(flag: Term, off: Term, on: Term) -> Term {
 pub fn digits(value: u32) -> Term {
     make(Number { value })
 }
+/// `Type`: a sort, its level left out.
 pub fn sort() -> Term {
-    make(Universe)
+    make(Sort { level: make(Blank) })
 }
 /// `function (binders) -> result`: one function, however many binders.
 pub fn function(binders: &[(&'static str, Term)], result: Term) -> Term {
