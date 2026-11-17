@@ -2374,7 +2374,9 @@ impl<L: Language> Context<L> {
             rules.find(host, host_answer, Answered { entries: &entries[marks.2..], down: &key.1 }, self, &mut found);
             self.found = entries;
             self.found.truncate(marks.2);
-            self.found.push((host.clone(), host_answer.clone(), found.clone()));
+            let kept = place.is_some().then(|| found.clone());
+            self.found.push((host.clone(), host_answer.clone(), found));
+            found = kept.unwrap_or_default();
         }
         if let Some(place) = place
             && core.writes.get() == writes
