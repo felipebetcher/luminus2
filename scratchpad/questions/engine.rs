@@ -568,6 +568,8 @@ pub struct Core {
     /// How a use of a kind steps, by the kind of what it uses.
     steps: Vec<Vec<Option<StepRun>>>,
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
+    /// What features kept for the run, by type.
+    region: Shared<Vec<(TypeId, Box<dyn Any>)>>,
     attempts: Flag<u32>,
     /// How many times a state or a cell was written: an answer found
     /// while one was is not remembered.
@@ -592,6 +594,7 @@ impl Core {
             spare: Shared::default(),
             steps: Vec::new(),
             scopes: Shared::default(),
+            region: Shared::default(),
             attempts: Flag::new(0),
             writes: Flag::new(0),
             open: Flag::new(0),
@@ -1145,6 +1148,51 @@ fn term_parts_shaped<C: Shaped<Term>>(core: &Core, piece: Piece, parts: &mut Vec
 fn rewrite_shaped<C: Shaped<Term>>(rewriting: &Rewriting, piece: Piece, depth: u32) -> Term {
     let construct: C = rewriting.core.read(piece);
     Term::made(rewriting.core, construct.map::<Term>(&mut RewritingAt { rewriting, depth }))
+}
+
+// ---------------------------------------------------------------- the region
+
+/// A thing a feature keeps for the run, read by its handle: what a
+/// finding holds where it is too large to copy. A handle is plain data;
+/// what it names is never changed and lives as long as the run.
+pub struct Kept<T: 'static>(&'static T);
+
+impl<T> Clone for Kept<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Kept<T> {}
+impl<T> PartialEq for Kept<T> {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl<T> std::ops::Deref for Kept<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        self.0
+    }
+}
+
+/// Keeps a thing for the run.
+pub fn keep<T: 'static>(thing: T) -> Kept<T> {
+    let region = core().region.borrow_mut();
+    let at = match region.iter().position(|(of, _)| *of == TypeId::of::<T>()) {
+        Some(at) => at,
+        None => {
+            region.push((TypeId::of::<T>(), Box::new(Vec::<Box<T>>::new())));
+            region.len() - 1
+        }
+    };
+    // Each type's things are kept under its own type's id, and only there.
+    let things = unsafe { &mut *(region[at].1.as_mut() as *mut dyn Any as *mut Vec<Box<T>>) };
+    things.push(Box::new(thing));
+    let kept: *const T = &**things.last().expect("the thing just kept");
+    // A thing kept is boxed and never moved or dropped while the run
+    // lasts, and no handle leaves the run (`Engine::run`).
+    Kept(unsafe { &*kept })
 }
 
 // ---------------------------------------------------------------- answers
@@ -2024,8 +2072,10 @@ pub trait Language: Sized + 'static {
     /// The question that walks the pieces, beside whose answers the
     /// findings find.
     type Host: Question;
-    /// What every finding finds of a piece, side by side.
-    type Found: Clone + Default + PartialEq + 'static;
+    /// What every finding finds of a piece, side by side: plain data, so
+    /// that handing it from a part to its piece frees nothing. What is
+    /// too large to copy is kept in the run's region (`keep`).
+    type Found: Copy + Default + PartialEq + 'static;
     /// What every feature sends down to the parts of a piece, side by
     /// side. The root of a question nobody asked inside a piece is sent
     /// the default.
