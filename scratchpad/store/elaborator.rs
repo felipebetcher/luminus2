@@ -10,9 +10,12 @@
 //! What it knows that changes is told in its own store: the names of the
 //! top level (`GlobalOf`), the cells not known yet (`Unknown`) and what
 //! fills them, the blocks begun. The block in work is a field of the
-//! question. Where an argument cannot be compared with its parameter
-//! until a cell not known yet is filled, that it fits is told, and the
-//! engine checks it when the cell is filled.
+//! question. Where an argument cannot be elaborated against its parameter
+//! until something not told yet is, a cell stands for it, and that the
+//! argument elaborated fills the cell is told (`Postponed`): the engine
+//! runs it again, from the start, when what it waits for is told. What a
+//! run that waited did is taken back, so running again does nothing
+//! twice; it costs the work of the argument alone.
 //!
 //! Time: a name is found in O(the open variables). The rest follows the
 //! kernel's.
@@ -313,6 +316,29 @@ impl Question for GlobalOf {
     }
 }
 
+/// That what was written, elaborated against the type expected, fills a
+/// cell that stands for it where it is used.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Postponed {
+    pub elaborate: Elaborate,
+    pub cell: Cell,
+}
+
+impl Question for Postponed {
+    type Answer = ();
+    type Subject = Term;
+    const NAME: &'static str = "postponed";
+    fn subject(&self) -> Term {
+        self.elaborate.of
+    }
+    /// Whatever was written: elaborated, its value fills the cell.
+    fn otherwise<L: Language>(self, cx: &mut Cx<L>) -> Got<()> {
+        let elaborated = cx.ask(self.elaborate)?;
+        let value = cx.value(elaborated.term);
+        cx.tell(Filled { cell: self.cell }, value)
+    }
+}
+
 /// That a cell is not known yet, and may be filled by comparing.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Unknown {
@@ -439,6 +465,9 @@ fn write_lambda<L: Language>(question: Elaborate, lambda: Lambda<Term>, cx: &mut
     let Some(whole) = question.expected else {
         return Err(Stop::Wrong("a function needs the type expected of it"));
     };
+    if let Some(waiting) = whole.is::<Waiting>() {
+        cx.ask(Filled { cell: waiting.cell })?;
+    }
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("a function is written where no function is expected"));
     };
@@ -447,17 +476,18 @@ fn write_lambda<L: Language>(question: Elaborate, lambda: Lambda<Term>, cx: &mut
     Ok(Elaborated { term: make(Function { body: Body::under(body.term) }), type_: whole })
 }
 
-/// The argument of a call against the parameter. Where the two cannot be
-/// compared until something not told yet is, the argument is elaborated
-/// alone and that it fits is told: checked when what it waits for is.
+/// The argument of a call against the parameter. Where it cannot be
+/// elaborated until something not told yet is, a cell not known yet
+/// stands for it, and that the argument fills the cell is told.
 fn argument<L: Language>(question: Elaborate, written: Term, parameter: Value, cx: &mut Cx<L>) -> Got<Term> {
-    match cx.ask(question.of(written, Some(parameter))) {
-        Ok(against) => Ok(against.term),
+    let against = question.of(written, Some(parameter));
+    match cx.ask(against) {
+        Ok(elaborated) => Ok(elaborated.term),
         Err(Stop::Waits(_)) => {
-            let alone = cx.ask(question.of(written, None))?;
-            let subject = cx.value(alone.term);
-            cx.tell(Fits { subject, found: alone.type_, expected: parameter }, ())?;
-            Ok(alone.term)
+            let stands = cell(cx.depth());
+            cx.tell(Unknown { cell: stands }, ())?;
+            cx.tell(Postponed { elaborate: against, cell: stands }, ())?;
+            Ok(Term::reference(stands))
         }
         Err(stop) => Err(stop),
     }

@@ -131,6 +131,13 @@ pub fn cases<E: Language, K: Language>() {
         Some(lambda(&["A"], digits(0))),
     );
     program.block("lost : Natural = ignore _", "lost", natural(), Some(apply(named("ignore"), &[blank()])));
+    println!("-- an argument that cannot be elaborated until a blank is decided waits for it, and is elaborated then");
+    let twice = || function(&[("F", sort()), ("f", named("F")), ("g", named("F"))], natural());
+    program.declare("both", twice());
+    program.declare("step", function(&[("n", natural())], natural()));
+    let same = || lambda(&["y"], named("y"));
+    program.block("used : Natural = both _ (fn y. y) step", "used", natural(), Some(apply(named("both"), &[blank(), same(), named("step")])));
+    program.block("undecided : Natural = both _ (fn y. y) (fn z. z)", "undecided", natural(), Some(apply(named("both"), &[blank(), same(), same()])));
     println!("-- Find: a term from its type alone");
     program.block(
         "constant : function (n: Natural) -> Natural = found",
