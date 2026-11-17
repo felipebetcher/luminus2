@@ -38,7 +38,7 @@
      acts, and the binding asked again gives the other.
    - 6.8 `reserved_slot`: a slot reserved now and filled later is read at
      the end; left empty, the end reports that slot's own diagnostic.
-   - 6.9 `owed`: a token thawed in a statement is owed to its end, which
+   - 6.9 `owed_to_the_end`: a token thawed in a statement is owed to its end, which
      freezes it again; in a statement that failed nothing is owed. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Model.

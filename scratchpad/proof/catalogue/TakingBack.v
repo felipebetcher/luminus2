@@ -136,3 +136,21 @@ Theorem tentative_fact :
   run by_law contradicting empty tentative (Ok 0)
     (State [(blamed, told_once 5); (a_below_b, most 1)] 0 [] [] []).
 Proof. runs. Qed.
+
+(* ------------------------------------------------------------- 4.3 *)
+
+(* In the model as it is, what a failed attempt lets out is its result,
+   and only `Waits` carries a number. A probe can carry its summary there,
+   but a check takes it for a wait, and keeps itself on a fact that is no
+   fact and is never told. The variant that says 4.3 is in Refusals.v. *)
+Definition summary := 77.
+Definition probe_check := 5.
+
+Definition probe_as_wait : prog := tell unknown_u (told_once 1) (Ret (Waits summary)).
+
+Theorem summary_rides_on_waits :
+  run by_law (fun _ => refuse) empty
+    (Attempt probe_as_wait (fun r => match r with Waits h => give h | _ => refuse end)) (Ok summary) empty /\
+  run by_law (fun q => if Nat.eqb q probe_check then check probe_check probe_as_wait else refuse) empty
+    (Ask (Ruled probe_check) Ret) (Ok 0) (State [(waiters summary, union (2 ^ probe_check))] 0 [] [] []).
+Proof. split; runs. Qed.
