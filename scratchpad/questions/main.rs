@@ -234,17 +234,17 @@ fn demos() {
 mod faulty {
     use crate::engine::*;
     use crate::language::{Depth, Same};
-    pub struct VBool(pub bool);
-    impl Kind for VBool { const NAME: &'static str = "VBool"; const CLASS: Class = Class::Value; }
-    pub struct VText;
-    impl Kind for VText { const NAME: &'static str = "VText"; const CLASS: Class = Class::Value; }
-    fn text_any(_: &VText, _: &Known, _: &Depth) -> Same { Same::No }
-    fn any_bool(_: &Known, _: &VBool, _: &Depth) -> Same { Same::No }
-    fn same_text(_: &VText, _: &VText, _: &Depth) -> Same { Same::Yes }
+    pub struct TruthValue(pub bool);
+    impl Kind for TruthValue { const NAME: &'static str = "TruthValue"; const CLASS: Class = Class::Value; }
+    pub struct TextValue;
+    impl Kind for TextValue { const NAME: &'static str = "TextValue"; const CLASS: Class = Class::Value; }
+    fn text_any(_: &TextValue, _: &Known, _: &Depth) -> Same { Same::No }
+    fn any_bool(_: &Known, _: &TruthValue, _: &Depth) -> Same { Same::No }
+    fn same_text(_: &TextValue, _: &TextValue, _: &Depth) -> Same { Same::Yes }
     pub fn rules() -> Set { set((text_any, any_bool, same_text)) }
     #[derive(Clone, Debug)] pub struct Loop;
     impl Answer for Loop { const NAME: &'static str = "Loop"; }
-    fn loops(text: &Entry<VText>, ask: Ask) -> Got<Loop> { ask.the(text.piece) }
+    fn loops(text: &Entry<TextValue>, ask: Ask) -> Got<Loop> { ask.the(text.piece) }
     pub fn looping() -> Set { set((loops, same_text)) }
 }
 
@@ -257,7 +257,7 @@ fn faults() {
     for line in message.lines() { println!("{line}"); }
     println!("-- a question asked inside its own answer");
     let engine = Engine::new((language::variables::rules(), language::holes::rules(), faulty::looping(), language::functions::rules(), language::pairs::rules(), language::numbers::rules(), language::sorts::rules(), language::stated::rules()));
-    let text = engine.make(faulty::VText);
+    let text = engine.make(faulty::TextValue);
     println!("Loop of a text              -> {:?}", engine.ask::<faulty::Loop>(text));
 }
 
