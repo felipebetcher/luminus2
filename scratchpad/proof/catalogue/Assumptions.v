@@ -2,7 +2,7 @@
    should print "Closed under the global context": no axiom, nothing
    admitted. *)
 From Proof Require Model Coverage Guarantees Exact Reuse Bounds Waiting Designs RefusalModel.
-From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Refusals.
+From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Limits Reporting Computing Refusals.
 
 (* The model's theorems the tables cite. *)
 Print Assumptions Proof.Model.deterministic.
@@ -83,6 +83,17 @@ Print Assumptions Catalogue.Evidence.every_part_read.
 Print Assumptions Catalogue.Evidence.same_reading.
 Print Assumptions Catalogue.Evidence.tokens_split.
 Print Assumptions Catalogue.Evidence.deciders_exchange.
+(* Groups 10 and 11 *)
+Print Assumptions Catalogue.Limits.loop_stops.
+Print Assumptions Catalogue.Limits.one_block_per_shape.
+(* Group 12 *)
+Print Assumptions Catalogue.Reporting.reported_once.
+Print Assumptions Catalogue.Reporting.blame_by_phase.
+(* Group 13 *)
+Print Assumptions Catalogue.Computing.shortcut_changes_nothing.
+Print Assumptions Catalogue.Computing.generative_call.
+Print Assumptions Catalogue.Computing.quoted_in_modes.
+Print Assumptions Catalogue.Computing.pattern_unification.
 (* The variant where a refusal carries a reason *)
 Print Assumptions Proof.RefusalModel.deterministic.
 Print Assumptions Proof.RefusalModel.undo_restores.

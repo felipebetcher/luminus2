@@ -125,6 +125,48 @@ nothing a real checker does. An entry has one of three outcomes:
 | 9.4 a searcher's moves, then asked again | 1 | `tokens_split` |
 | 9.5 two deciders exchange until a fixpoint | 1 | `deciders_exchange` |
 
+## Groups 10 and 11: bounds, and sharing (`Limits.v`)
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 10.1 budgets that only refuse | 1 | `loop_stops`, `budget_only_refuses`, `more_budget_same_answer`, `caught_bound_changes_an_answer` |
+| 10.2 a stopped answer is not kept | 1 | `stopped_not_answered` (Walks.v): a stop is no answer |
+| 11.1 frozen blocks shared across threads | 3 | what is finished is immutable, so it is read with no lock |
+| 11.2 equal by shape across modules | 1 | `one_block_per_shape` |
+
+## Group 12: reporting (`Reporting.v`, `Refusals.v`)
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 12.1 a refusal is data | 2 | `refusal_is_data` (in the variant) |
+| 12.2 each diagnostic once | 1 | `reported_once` |
+| 12.3 what is blamed depends on the phase | 1 | `blame_by_phase` |
+
+## Group 13: computing (`Computing.v`)
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 13.1 steps on closed numbers, that may decline | 1 | `shortcut_changes_nothing` (for every a and b) |
+| 13.2 a generative call | 1 | `generative_call` |
+| 13.3 a value written back in modes | 1 | `quoted_in_modes` |
+| 13.4 pattern unification | 1 | `pattern_unification` |
+
+## Group 14: what the test nets ask
+
+| Entry | Outcome | Theorem |
+|---|---|---|
+| 14.1 rerun under tunings, compare reports | 1 | each tuning changes no answer: memory `reuse_is_sound`; order of waking `order_of_waking`, `order_of_telling`; smaller stacks and budgets `more_budget_same_answer`; computing off `shortcut_changes_nothing`. A collection at every turn is 8.13 |
+| 14.2 the oracle: walk a mutant, then return | 2 | `oracle_try` (in the variant) |
+| 14.3 no answer follows the order of a hash | 1 | `deterministic` (Model.v), `order_of_telling` |
+
+## Count
+
+| Outcome | Entries |
+|---|---|
+| 1, written | 67 |
+| 2, not sayable in Model.v: a refusal carries no data | 3 (4.3, 12.1, 14.2) |
+| 3, implementation | 4 (5.3, 8.12, 8.13, 11.1) |
+
 ## What writing the entries shows of the model
 
 - **Waiting adds no part to the state.** What `Waiting.v` shows every
