@@ -18,8 +18,10 @@
 //! record the engine derives, with nothing written in any rule:
 //! - memory: an answer is given again wherever what it read gives the
 //!   same: the depth, where it read the depth, the types of the variables
-//!   it read, and the cells and facts it found empty. The answers of one
-//!   question are a chain, the latest first;
+//!   it read, and the cells and facts it found empty. An answer is found
+//!   by the place of its subject, the number of the piece it is about,
+//!   with no hash: the answers about one piece are a chain, the latest
+//!   first. A fact is found by its question;
 //! - undo: a question with no answer leaves nothing, and neither does a
 //!   closure run by `attempt` that fails;
 //! - waiting: an answer told of a question a rule answers is checked; where
@@ -1328,6 +1330,12 @@ pub trait Subject: Copy + 'static {
     fn forced(self, core: &Core) -> Self;
     #[doc(hidden)]
     fn name(self, core: &Core) -> &'static str;
+    /// Where the answers about the subject are found: the kind and the
+    /// index of its piece.
+    #[doc(hidden)]
+    fn place(self) -> Option<(u16, u32)> {
+        None
+    }
 }
 
 impl Subject for () {
@@ -1353,6 +1361,10 @@ impl Subject for Term {
     fn name(self, core: &Core) -> &'static str {
         core.terms.borrow().list[self.0.kind() as usize].name
     }
+    #[inline(always)]
+    fn place(self) -> Option<(u16, u32)> {
+        Some((self.0.kind(), self.0.index()))
+    }
 }
 
 impl Subject for Value {
@@ -1367,6 +1379,10 @@ impl Subject for Value {
     fn name(self, core: &Core) -> &'static str {
         core.values.borrow().list[self.0.kind() as usize].name
     }
+    #[inline(always)]
+    fn place(self) -> Option<(u16, u32)> {
+        Some((self.0.kind(), self.0.index()))
+    }
 }
 
 impl Subject for (Value, Value) {
@@ -1380,6 +1396,10 @@ impl Subject for (Value, Value) {
     }
     fn name(self, core: &Core) -> &'static str {
         self.0.name(core)
+    }
+    #[inline(always)]
+    fn place(self) -> Option<(u16, u32)> {
+        self.0.place()
     }
 }
 
@@ -1839,16 +1859,65 @@ struct Entry<Q: Question> {
     answer: Option<Q::Answer>,
     how: How,
     record: Record,
-    /// The entry of the same question before this one, or `NONE`.
+    /// The entry before this one at its place, or of its fact, or `NONE`.
     previous: u32,
 }
 
 /// The answers of one question.
 struct Answers<Q: Question> {
-    latest: Map<Q, u32>,
+    /// The latest entry at each place of a subject, by kind and index.
+    places: Vec<Vec<u32>>,
+    /// The latest entry of each fact.
+    facts: Map<Q, u32>,
     entries: Vec<Entry<Q>>,
     /// How many facts are told of each hash of a question.
     hashes: Map<u64, u32>,
+}
+
+impl<Q: Question> Answers<Q> {
+    /// The latest entry at the question's place, or of the fact.
+    #[inline]
+    fn head(&self, question: &Q) -> u32 {
+        match question.subject().place() {
+            Some((kind, index)) => self.places.get(kind as usize).and_then(|places| places.get(index as usize)).copied().unwrap_or(NONE),
+            None => self.facts.get(question).copied().unwrap_or(NONE),
+        }
+    }
+
+    #[inline]
+    fn set_head(&mut self, question: &Q, id: u32) {
+        match question.subject().place() {
+            Some((kind, index)) => {
+                if self.places.len() <= kind as usize {
+                    self.places.resize_with(kind as usize + 1, Vec::new);
+                }
+                let places = &mut self.places[kind as usize];
+                if places.len() <= index as usize {
+                    places.resize(index as usize + 1, NONE);
+                }
+                places[index as usize] = id;
+            }
+            None if id == NONE => {
+                self.facts.remove(question);
+            }
+            None => {
+                self.facts.insert(question.clone(), id);
+            }
+        }
+    }
+
+    /// The latest entry of the question.
+    fn latest(&self, question: &Q) -> Option<u32> {
+        let mut id = self.head(question);
+        while id != NONE {
+            let entry = &self.entries[id as usize];
+            if entry.question == *question {
+                return Some(id);
+            }
+            id = entry.previous;
+        }
+        None
+    }
 }
 
 /// What the engine does with the answers of a question, whatever it is.
@@ -1874,10 +1943,7 @@ impl<Q: Question> Table for Answers<Q> {
                 self.hashes.remove(&hash);
             }
         }
-        match entry.previous {
-            NONE => self.latest.remove(&entry.question),
-            previous => self.latest.insert(entry.question, previous),
-        };
+        self.set_head(&entry.question, entry.previous);
     }
     fn holds(&self, hash: u64) -> bool {
         self.hashes.contains_key(&hash)
@@ -1890,7 +1956,7 @@ impl<Q: Question> Table for Answers<Q> {
     }
     fn measure(&self) -> (usize, usize) {
         let entries = self.entries.len() * std::mem::size_of::<Entry<Q>>();
-        let index = self.latest.len() * (std::mem::size_of::<(Q, u32)>() + 1);
+        let index = self.facts.len() * (std::mem::size_of::<(Q, u32)>() + 1) + self.places.iter().map(Vec::len).sum::<usize>() * 4;
         (self.entries.len(), entries + index)
     }
 }
@@ -2028,7 +2094,7 @@ impl<L: Language> Cx<L> {
         }
         let table = self.table::<Q>();
         let answers = self.answers::<Q>(table);
-        let latest = answers.latest.get(&question).copied();
+        let latest = answers.latest(&question);
         let joined = match latest {
             Some(id) => {
                 let before = answers.entries[id as usize].answer.clone().expect("a fact told");
@@ -2046,9 +2112,9 @@ impl<L: Language> Cx<L> {
         let hash = hashed(&question);
         let answers = self.answers::<Q>(table);
         let id = answers.entries.len() as u32;
-        let entry = Entry { question: question.clone(), answer: Some(joined), how: How::Told, record: Record::none(), previous: latest.unwrap_or(NONE) };
-        answers.entries.push(entry);
-        answers.latest.insert(question, id);
+        let previous = answers.head(&question);
+        answers.set_head(&question, id);
+        answers.entries.push(Entry { question, answer: Some(joined), how: How::Told, record: Record::none(), previous });
         *answers.hashes.entry(hash).or_insert(0) += 1;
         if !self.frames.is_empty() {
             self.done.push(Done::Entry(table));
@@ -2169,7 +2235,7 @@ impl<L: Language> Cx<L> {
         if let Some(at) = self.tables.iter().position(|(table, _)| *table == of) {
             return at as u16;
         }
-        let answers = Answers::<Q> { latest: Map::default(), entries: Vec::new(), hashes: Map::default() };
+        let answers = Answers::<Q> { places: Vec::new(), facts: Map::default(), entries: Vec::new(), hashes: Map::default() };
         self.tables.push((of, Box::new(answers)));
         self.tables.len() as u16 - 1
     }
@@ -2183,20 +2249,21 @@ impl<L: Language> Cx<L> {
     /// does: the answer is used, and what it read is read here.
     fn found<Q: Question>(&mut self, table: u16, question: &Q) -> Got<Option<u32>> {
         let answers: &Answers<Q> = self.tables[table as usize].1.seen().downcast_ref().expect("the table of the question");
-        let Some(&latest) = answers.latest.get(question) else { return Ok(None) };
-        let mut id = latest;
+        let mut id = answers.head(question);
         let usable = loop {
+            if id == NONE {
+                break None;
+            }
             let entry = &answers.entries[id as usize];
-            match entry.how {
-                How::Answering => return Err(Stop::Wrong("a question asks itself")),
-                How::Told => break Some(id),
-                How::Answered if !entry.record.fresh && self.holds(&entry.record) => break Some(id),
-                How::Answered => {}
+            if entry.question == *question {
+                match entry.how {
+                    How::Answering => return Err(Stop::Wrong("a question asks itself")),
+                    How::Told => break Some(id),
+                    How::Answered if !entry.record.fresh && self.holds(&entry.record) => break Some(id),
+                    How::Answered => {}
+                }
             }
-            match entry.previous {
-                NONE => break None,
-                previous => id = previous,
-            }
+            id = entry.previous;
         };
         if let Some(id) = usable {
             self.used::<Q>(table, id);
@@ -2260,7 +2327,7 @@ impl<L: Language> Cx<L> {
         if let Some(id) = self.found(table, &question)? {
             return Ok((table, id));
         }
-        let latest = self.answers::<Q>(table).latest.get(&question).copied();
+        let latest = self.answers::<Q>(table).latest(&question);
         if let Some(id) = latest
             && self.answers::<Q>(table).entries[id as usize].record.fresh
         {
@@ -2268,7 +2335,7 @@ impl<L: Language> Cx<L> {
             return Ok((table, id));
         }
         self.ask(question.clone())?;
-        Ok((table, self.answers::<Q>(table).latest[&question]))
+        Ok((table, self.answers::<Q>(table).latest(&question).expect("the answer just found")))
     }
 
     /// Finds the answer to a question by its rules, and records it.
@@ -2279,10 +2346,10 @@ impl<L: Language> Cx<L> {
         }
         self.open();
         let answers = self.answers::<Q>(table);
-        let previous = answers.latest.get(&question).copied().unwrap_or(NONE);
+        let previous = answers.head(&question);
         let id = answers.entries.len() as u32;
+        answers.set_head(&question, id);
         answers.entries.push(Entry { question: question.clone(), answer: None, how: How::Answering, record: Record::none(), previous });
-        answers.latest.insert(question.clone(), id);
         self.done.push(Done::Entry(table));
         let subject = question.subject().forced(core);
         let kinds = subject.kinds(core);

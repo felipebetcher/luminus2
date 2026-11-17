@@ -21,6 +21,7 @@ mod program;
 mod typing;
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use engine::{App, Body, Cell, Cx, Engine, Got, Language, Rules, Step, Term, Value, asked, cell, make};
@@ -68,8 +69,12 @@ fn engine() -> Engine {
     built
 }
 
+/// Whether the functions measured run, over `Flag`, or are erased, over
+/// `Natural`.
+static RUNS: AtomicBool = AtomicBool::new(false);
+
 fn runs() -> bool {
-    std::env::var_os("RUNS").is_some()
+    RUNS.load(Ordering::Relaxed)
 }
 
 // ------------------------------------------------- rules that are refused
@@ -322,8 +327,96 @@ fn the_speed() {
     );
 }
 
+// ------------------------------------------------- the forms, side by side
+
+/// Typing alone.
+struct Typed;
+
+impl Language for Typed {
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel)
+    }
+}
+
+/// Typing and levels.
+struct Leveled;
+
+impl Language for Leveled {
+    fn build() -> impl Rules<Self> {
+        App::new().add_plugin(typing::kernel).add_plugin(levels::kernel)
+    }
+}
+
+/// The tree: seconds to admit it, and what the store keeps.
+fn tree_time<L: Language>() -> (f64, (usize, usize), u64) {
+    engine().run(|| {
+        let (block, root) = (cell(0), cell(0));
+        let (body, type_) = bound(&mut Ruled { root, constants: Vec::new() }, 14);
+        let mut kernel = Cx::<L>::new();
+        let node = make(Defined { cell: block, root, type_, body });
+        let before = asked();
+        let time = timed(|| admitted(&mut kernel, node));
+        (time, kernel.kept(), asked() - before)
+    })
+}
+
+/// One part drawn once and used 1,048,576 times: seconds to admit it.
+fn shared_time<L: Language>() -> (f64, (usize, usize), u64) {
+    engine().run(|| {
+        let mut kernel = Cx::<L>::new();
+        let (block, root) = (cell(0), cell(0));
+        let (body, type_) = both(&mut Ruled { root, constants: Vec::new() });
+        assert!(admitted(&mut kernel, make(Defined { cell: block, root, type_, body })));
+        let (user, root) = (cell(0), cell(0));
+        let mut builds = Ruled { root, constants: vec![(block, cell(0))] };
+        let body = shared(&mut builds, 20);
+        let node = make(Defined { cell: user, root, type_: builds.natural(), body });
+        let before = asked();
+        let time = timed(|| admitted(&mut kernel, node));
+        (time, kernel.kept(), asked() - before)
+    })
+}
+
+/// The forms of the kernel on each workload, alternated inside each round.
+fn bench() {
+    type Measure = fn() -> (f64, (usize, usize), u64);
+    let rounds: usize = std::env::var("ROUNDS").ok().and_then(|rounds| rounds.parse().ok()).unwrap_or(9);
+    let forms: [(&str, Measure, Measure); 3] = [
+        ("typing", tree_time::<Typed>, shared_time::<Typed>),
+        ("+levels", tree_time::<Leveled>, shared_time::<Leveled>),
+        ("+classes", tree_time::<Kernel>, shared_time::<Kernel>),
+    ];
+    let workloads = [("tree, erased (Natural)", false, true), ("tree, runs (Flag)", true, true), ("shared x1,048,576, erased", false, false), ("shared x1,048,576, runs", true, false)];
+    let mut best = [[(f64::MAX, (0, 0), 0); 3]; 4];
+    for _ in 0..rounds {
+        for (at, &(_, flag, tree)) in workloads.iter().enumerate() {
+            RUNS.store(flag, Ordering::Relaxed);
+            for (form, &(_, in_tree, in_shared)) in forms.iter().enumerate() {
+                let measured = if tree { in_tree() } else { in_shared() };
+                if measured.0 < best[at][form].0 {
+                    best[at][form] = measured;
+                }
+            }
+        }
+    }
+    println!("best of {rounds} rounds, forms alternated inside each round; ms; questions asked; answers kept; bytes kept for each call");
+    for (at, (name, _, tree)) in workloads.iter().enumerate() {
+        println!("== {name}");
+        for (form, (features, _, _)) in forms.iter().enumerate() {
+            let (time, (answers, bytes), questions) = best[at][form];
+            let calls = if *tree { 81_918.0 } else { 40.0 };
+            println!("one store   {features:<9} {:>9.3}  {questions:>7}  {answers:>7}  {:>6.0}", time * 1e3, bytes as f64 / calls);
+        }
+    }
+}
+
 fn main() {
-    let run = || {
+    RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
+    let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
+    let run = move || {
+        if bench_only {
+            return bench();
+        }
         cases();
         the_faults();
         the_speed();
