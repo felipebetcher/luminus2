@@ -10,6 +10,7 @@
 //! two languages; `direct.rs` is a checker with no rules, to measure
 //! against.
 
+mod classes;
 mod direct;
 mod elaborator;
 mod engine;
@@ -28,9 +29,9 @@ pub struct Kernel;
 
 impl Language for Kernel {
     type Host = Type;
-    type Found = ();
+    type Found = classes::Counted;
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel)
+        App::new().add_plugin(typing::kernel).add_plugin(classes::kernel)
     }
 }
 
@@ -41,7 +42,7 @@ impl Language for Elaborator {
     type Host = Elaborate;
     type Found = ();
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(elaborator::elaborator)
+        App::new().add_plugin(elaborator::elaborator).add_plugin(classes::elaborator)
     }
 }
 
@@ -49,6 +50,7 @@ impl Elaborates for Elaborator {}
 
 /// The cases of each feature.
 fn cases() {
+    engine().run(classes::cases::<Elaborator, Kernel>);
     engine().run(program::cases::<Elaborator, Kernel>);
 }
 
