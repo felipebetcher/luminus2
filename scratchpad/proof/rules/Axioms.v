@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on. Each prints "Closed
    under the global context": no axiom, nothing admitted. *)
-From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction Relaxation DTwo DRules.
+From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction Relaxation DTwo DRules DRelax.
 
 Print Assumptions runs_agree.
 Print Assumptions extension.
@@ -30,3 +30,4 @@ Print Assumptions simulate_two.
 Print Assumptions extension_design.
 Print Assumptions extension_design_back.
 Print Assumptions confined_leaves.
+Print Assumptions relaxation_only_admits_design.

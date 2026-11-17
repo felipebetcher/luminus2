@@ -18,7 +18,7 @@ do to the base's answers, it is one of these.
 |---|---|---|---|---|---|
 | Extension | no run of a program that does not use it changes | `extension` (Features.v), `extension_design` and `extension_design_back` (DRules.v) | *confined*: each rule answers a question the feature owns, names a kind it owns, or is guarded by a fact it owns; the program asks and tells nothing of it | the engine, when the language is built, from what each feature declares it owns | `generative`; `opacity`, `equations`, `records` once their guards are the engine's; the rules of `levels` for the universe, once the base asserts no universe |
 | Restriction | no answer changes; it only refuses | `restriction_only_refuses` (Restriction.v) | the base is strict (a refusal or a wait of what a rule asked ends the rule) and blind to the feature's facts; each veto answers the unit of its question's join, refuses or waits, and changes only facts the feature owns | blind: types (a rule generic over the language cannot name the feature's facts); strict: the language, a kernel that follows the way each comparison took; the veto's run: its author | `classes` (`count_block`); `levels` (`check_levels`) |
-| Relaxation | no answer changes; it only admits | `relaxation_only_admits` (Relaxation.v) | the base is strict; the feature's rules are the base's except where the base refuses; the question it relaxes is one whose "no" is a refusal, never an answer the base goes another way on | its author, for its rules; the language, for strictness and for using the question only as a check | none today; cumulativity, eta, proof irrelevance, coercions would be |
+| Relaxation | no answer changes; it only admits | `relaxation_only_admits` (Relaxation.v), `relaxation_only_admits_design` (DRelax.v) | the base is strict; the feature's rules are the base's except where the base refuses; the question it relaxes is one whose "no" is a refusal, never an answer the base goes another way on | its author, for its rules; the language, for strictness and for using the question only as a check | none today; cumulativity, eta, proof irrelevance, coercions would be |
 | Both | no answer both languages give changes, only whether there is one | `common_answers_agree` (Relaxation.v) | both strict; the two languages' rules differ only where one of them refuses | its author | none today |
 | Alternatives | one is in a language | each is an extension of the base without the questions they share | two features that own one question are not both in a language | the engine, when the language is built | "one level for everything" and `levels` |
 
@@ -68,17 +68,36 @@ way on a "no".
 - A veto may ask questions of the base and of its own and tell facts of
   its own, as long as what it asks of the base tells nothing new of the
   base: the condition is on its run, not its text.
-- Restriction and relaxation are proved over `../Model.v`; the extension
-  over both models.
+- The extension and the relaxation are proved over both models; the
+  restriction and "both" over `../Model.v`.
+- A veto's question of the base that tells a fact of the base earlier
+  than the base would cannot change an answer over `../Design.v`. There
+  no rule sees that a fact is absent (`AtLeast` and `Final` wait), so a
+  fact told early only answers sooner a read that would wait. A read that
+  waits outside a check stops its run for good, so the base cannot tell
+  the fact after it; inside a check, the check is kept and woken, and
+  every order of telling and waking ends at the same store
+  (`every_order_ends_alike`, Wakes.v).
+- Patterns of depth one suffice where, in the compiler's rules, every
+  choice that depends on the kind of a part deeper than the part a
+  subject uses is made by asking a question about that part, whose rule
+  is chosen by that part's kind. A rule that must tell apart two
+  subjects by the kind of a part of a part, other than through the part
+  it uses once computed to its head, is a counterexample. That is what
+  to check against the catalogue.
 - `Trying.v`'s counterexample is in the real compiler: a block admitted
   or refused by where one statement stands.
 
 ## Not proved
 
-- A veto whose questions of the base tell a fact of the base that the
-  base itself would tell only later.
-- Patterns deeper than the part a subject uses.
-- Restriction and relaxation over `../Design.v`.
+- The restriction and "both" over `../Design.v`. They need the way
+  `Every` runs there, which `../Design.v` leaves to `rule`: a veto that
+  answers the unit or refuses can run as a check of a question of the
+  restriction's own, kept where it waits and woken with the rest, and
+  the proof then skips, in the run without the restriction, the checks
+  of those questions.
+- Patterns deeper than the part a subject uses (see above for what
+  would make depth one enough).
 
 ## The model and the Rust code
 
