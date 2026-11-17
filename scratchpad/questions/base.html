@@ -263,12 +263,14 @@ pub struct Count {
   <div>
     <h3>Outra análise é outra pergunta</h3>
 <pre><code><span class="c">// classes.rs: a contagem não se mistura com a tipagem</span>
+pub struct Count { pub typed: Type }
+
 fn count_call(question: Count, call: Call&lt;Term&gt;, cx: &amp;mut Cx) -> Got&lt;Counted&gt; {
-    <span class="c">// a tipagem já respondeu: vem da memória</span>
-    let function_type = cx.<span class="a">ask</span>(Type { of: call.function, expected: None })?;
-    let callee = cx.<span class="a">ask</span>(question.of(call.function))?;
-    let argument = cx.<span class="a">ask</span>(question.of(call.argument))?;
-    let at = standing(cx, function_type)?;
+    <span class="c">// como a tipagem perguntou de cada parte, lido do registro dela</span>
+    let call = cx.<span class="a">record</span>(question.typed)?.parts(call);
+    let callee = cx.<span class="a">ask</span>(Count { typed: call.function.question })?;
+    let argument = cx.<span class="a">ask</span>(Count { typed: call.argument.question })?;
+    let at = standing(cx, call.function.answer)?;
     both(callee.at(At::Callee)?, argument.at(at)?)
 }</code></pre>
   </div>
@@ -285,6 +287,7 @@ cx.<span class="t">tell</span>(BlockOf { cell }, block)?;
 let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   </div>
 </div>
+<p class="note">A contagem pergunta sobre "o nó como a tipagem o tipou" e lê do registro da tipagem o que ela perguntou de cada parte. O teste mostrou que sem isso a contagem teria de repetir, nó por nó, contra qual tipo cada parte é conferida: uma segunda cópia da regra de tipagem.</p>
 <p class="note">O código acima é a proposta, não o protótipo de hoje. No protótipo a contagem usa um mecanismo à parte (<code>find</code>, <code>Below</code>, <code>Part</code>) e o estado usa <code>context.state::&lt;Blocks&gt;()</code>.</p>
 
 <h2>Um registro, seis comportamentos</h2>
@@ -300,7 +303,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <div>
     <div class="uses" role="group" aria-label="Comportamentos">
       <button type="button" data-u="memory" aria-pressed="true">Lembrar</button>
-      <button type="button" data-u="replay" aria-pressed="false">Repetir o que disse</button>
+      <button type="button" data-u="replay" aria-pressed="false">Levar junto o que disse</button>
       <button type="button" data-u="undo" aria-pressed="false">Desfazer</button>
       <button type="button" data-u="wait" aria-pressed="false">Esperar</button>
       <button type="button" data-u="valid" aria-pressed="false">Valer em outro lugar</button>
@@ -317,7 +320,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><td>Traits que uma funcionalidade implementa</td><td class="num"><span class="bar now" style="width:60px"></span>6</td><td class="num"><span class="bar base" style="width:30px"></span>3: nó, pergunta, linguagem</td></tr>
   <tr><td>Traits de cola do Rust</td><td class="num"><span class="bar now" style="width:150px"></span>15</td><td class="num"><span class="bar base" style="width:50px"></span>cerca de 5, escondidas</td></tr>
   <tr><td>Formas de regra</td><td class="num"><span class="bar now" style="width:50px"></span>5: answer, find, down, check, steps</td><td class="num"><span class="bar base" style="width:20px"></span>2: regra e passo</td></tr>
-  <tr><td>Verbos do contexto</td><td class="num"><span class="bar now" style="width:120px"></span>12</td><td class="num"><span class="bar base" style="width:50px"></span>5: ask, tell, told, bind, attempt</td></tr>
+  <tr><td>Verbos do contexto</td><td class="num"><span class="bar now" style="width:120px"></span>12</td><td class="num"><span class="bar base" style="width:50px"></span>5: ask, tell, record, bind, attempt</td></tr>
   <tr><td>Lugares onde algo muda</td><td>células, <code>List</code>, <code>Table</code>, região, condições, achados, memória</td><td>um: o armazém</td></tr>
   <tr><td>Famílias de alça</td><td><code>Term</code>, <code>Value</code>, <code>Written</code></td><td><code>Term</code>, <code>Value</code></td></tr>
   <tr><td>Como várias regras respondem juntas</td><td>mecanismo próprio (<code>check</code>) e precisão do padrão</td><td>a lei da pergunta: uma, a primeira, todas</td></tr>
@@ -330,7 +333,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><th>Verbo</th><th>O que a regra faz</th><th>O que o motor faz sozinho</th></tr>
   <tr><td><code>ask(pergunta)</code></td><td>Quer saber algo.</td><td>Acha o registro ou roda a regra do nó; anota a leitura em quem perguntou.</td></tr>
   <tr><td><code>tell(pergunta, resposta)</code></td><td>Afirma um fato.</td><td>Guarda uma vez, anota em quem disse, acorda quem esperava. Contradição recusa.</td></tr>
-  <tr><td><code>told::&lt;F&gt;(pergunta)</code></td><td>Lê os fatos ditos ao responder algo.</td><td>Percorre o registro; é assim que o bloco confere as restrições de nível.</td></tr>
+  <tr><td><code>record(pergunta)</code></td><td>Lê o registro de uma resposta: o que ela disse e o que perguntou de cada parte.</td><td>É assim que o bloco confere as restrições de nível, e que a contagem acompanha a tipagem.</td></tr>
   <tr><td><code>bind(tipo, dentro)</code></td><td>Abre uma variável.</td><td>A variável é lida por pergunta, então o registro só depende das que leu.</td></tr>
   <tr><td><code>attempt(dentro)</code></td><td>Tenta algo que pode falhar.</td><td>Se falhar, apaga os registros e fatos feitos dentro.</td></tr>
 </table>
@@ -358,7 +361,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
       <li><strong>Respostas que melhoram</strong> (o tipo "menor até agora" de uma incógnita, o fato de nível mais forte, o valor de um neutro que avança): a pergunta declara como duas respostas se juntam.</li>
       <li><strong>Refinamento dentro de um ramo:</strong> vira entrada do escopo, lida por pergunta.</li>
       <li><strong>"Esquece tudo"</strong> quando um ciclo fecha, e o contador global de incógnitas resolvidas: viram leituras anotadas; só cai quem leu.</li>
-      <li><strong>Tipo lembrado só onde nada é contado:</strong> passa a valer em todo lugar, porque os eventos da contagem vão no registro e são repetidos.</li>
+      <li><strong>Tipo lembrado só onde nada é contado:</strong> passa a valer em todo lugar, porque os eventos da contagem ficam no registro.</li>
       <li><strong>Menções da terminação:</strong> ditas uma vez, em vez de o termo ser percorrido de novo.</li>
     </ul>
   </div>
@@ -378,7 +381,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
 <table>
   <tr><th>Caso</th><th>Na base</th></tr>
   <tr><td>Tipar, comparar, classe, nível</td><td>pergunta e regra</td></tr>
-  <tr><td>Algo que sobe (contagem de usos)</td><td>a resposta de outra pergunta</td></tr>
+  <tr><td>Algo que sobe (contagem de usos)</td><td>outra pergunta, que lê o registro da tipagem</td></tr>
   <tr><td>Algo que desce (modo, "pode não terminar")</td><td>campo da pergunta</td></tr>
   <tr><td>Análises que leem uma à outra</td><td>uma regra faz a pergunta da outra</td></tr>
   <tr><td>Conferência do bloco inteiro</td><td>pergunta sobre o bloco, com a lei "todas"</td></tr>
@@ -387,7 +390,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><td>Computar</td><td>passo</td></tr>
   <tr><td>Tentar e voltar atrás</td><td><code>attempt</code></td></tr>
   <tr><td>Incógnita preenchida depois</td><td>pergunta que ninguém disse ainda; <code>tell</code> acorda quem esperava</td></tr>
-  <tr><td>Restrições de nível com evidência</td><td><code>tell</code> ao tipar, <code>told</code> ao conferir o bloco</td></tr>
+  <tr><td>Restrições de nível com evidência</td><td><code>tell</code> ao tipar, <code>record</code> ao conferir o bloco</td></tr>
   <tr><td>Elaborador busca, kernel não</td><td>a regra de busca só existe na lista do elaborador</td></tr>
   <tr><td>Ciclo (classe de um tipo recursivo)</td><td>a pergunta diz por onde começar e como juntar; sem isso, ciclo recusa</td></tr>
   <tr><td>Resposta que depende do que leu</td><td>o campo "leu" do registro</td></tr>
@@ -403,7 +406,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><td>Lean 4</td><td>Um bug real (#1870) veio de lembrar uma resposta cuja chave dependia de uma incógnita desfeita. A chave do registro tem de incluir o que foi lido como preenchido.</td></tr>
   <tr><td>Agda</td><td>Quem trava guarda exatamente em quê travou. O conjunto que invalida e o conjunto que acorda são o mesmo: o que foi lido vazio.</td></tr>
   <tr><td>salsa, rustc incremental</td><td>Leituras com impressão digital e corte cedo: se a resposta refeita sai igual, a cascata para.</td></tr>
-  <tr><td>JastAdd, Datalog</td><td>Todo sistema desses precisou de um conceito para ciclos e outro para coleta. Na base são a junção de respostas e o <code>told</code>.</td></tr>
+  <tr><td>JastAdd, Datalog</td><td>Todo sistema desses precisou de um conceito para ciclos e outro para coleta. Na base são a junção de respostas e o <code>record</code>.</td></tr>
   <tr><td>Bevy, axum</td><td>A lista de regras por chamadas de método, e funções simples com o que precisam nos parâmetros.</td></tr>
 </table>
 </div>
@@ -414,18 +417,35 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><th>Afirmação</th><th>Situação</th></tr>
   <tr><td>Uma funcionalidade é um commit que toca só o próprio arquivo e a lista</td><td><span class="tag ok">no protótipo</span> níveis e contagem</td></tr>
   <tr><td>A lista por métodos vira chamada direta, sem macro</td><td><span class="tag ok">no protótipo</span></td></tr>
-  <tr><td>O custo de manter uma análise separada cabe em 2%</td><td><span class="tag ok">medido</span> 5,8 ns por nó contra 2.450 ns do kernel real</td></tr>
-  <!--TEST-ROWS-->
+  <tr><td>O kernel real gasta cerca de 2.450 ns por nó tipado</td><td><span class="tag ok">medido</span> 228 mil nós, perfil de teste</td></tr>
+  <tr><td>Um armazém só dá memória, desfazer, espera e retomada sem a regra escrever nada</td><td><span class="tag small">teste pequeno</span> 731 linhas, linguagem de brinquedo, cinco checagens passam</td></tr>
+  <tr><td>Quem espera roda de novo sem refazer o que já achou</td><td><span class="tag small">teste pequeno</span> 1.537 regras na primeira vez, 2 na retomada</td></tr>
+  <tr><td>Uma resposta vale em outro escopo quando o que ela leu é igual</td><td><span class="tag small">teste pequeno</span> reusa onde as leituras batem, refaz onde a variável lida muda de tipo</td></tr>
+  <tr><td>A contagem como pergunta separada dá os mesmos vereditos que escrita junto</td><td><span class="tag small">teste pequeno</span> dez termos</td></tr>
+  <tr><td>O custo de manter uma análise separada cabe em 2%</td><td><span class="tag no">ainda não</span> 54 a 70 ns por nó na forma direta: 2,2% a 2,9% do kernel real</td></tr>
   <tr><td>Chave do registro válida em outra execução e depois de renomear</td><td><span class="tag no">não construído</span></td></tr>
   <tr><td>Junção de respostas para ciclos</td><td><span class="tag no">não construído</span></td></tr>
   <tr><td>As regras reais de níveis e contagem escritas só com a base</td><td><span class="tag no">não construído</span></td></tr>
 </table>
 </div>
 
+<h2>O que custa</h2>
+<p>O teste pequeno mediu a forma mais direta: um registro de cerca de 140 bytes para cada resposta, sem nenhuma otimização.</p>
+<div class="scroll">
+<table>
+  <tr><th>Por nó</th><th>Tempo</th><th>Contra o kernel real (2.450 ns)</th></tr>
+  <tr><td>Verificador escrito direto, sem armazém</td><td class="num">3 ns</td><td class="num">0,1%</td></tr>
+  <tr><td>Protótipo de hoje, tudo ligado</td><td class="num">27 ns</td><td class="num">1,1%</td></tr>
+  <tr><td>Tipagem pelo armazém único</td><td class="num">57 a 72 ns</td><td class="num">2,3% a 2,9%</td></tr>
+  <tr><td>Mais a contagem como pergunta separada</td><td class="num">+54 a +70 ns</td><td class="num">+2,2% a +2,9%</td></tr>
+</table>
+</div>
+<p class="note">O custo é o do registro: cada resposta guardada custa de 40 a 55 ns. Passa do limite de 2% que você aceita, e o kernel real faz mais de duas perguntas por nó. A base é mais simples, mas o registro precisa ficar mais barato, ou o motor precisa decidir pelo custo quais respostas guardar, como a proposta do cache já pedia.</p>
+
 <h2>Uma decisão em aberto</h2>
 <div class="open">
   <h3>Quem espera roda de novo, ou é retomado onde parou?</h3>
-  <p><strong>Rodar de novo</strong> não pede nada à regra: ela devolve "espero" com um <code>?</code>, e na segunda vez as respostas que já tinha vêm da memória. É o que Agda faz. O risco é um corpo de cem mil comandos que espera muitas vezes.</p>
+  <p><strong>Rodar de novo</strong> não pede nada à regra: ela devolve "espero" com um <code>?</code>, e na segunda vez as respostas que já tinha vêm da memória. É o que Agda faz. No teste, uma pergunta com mil nós por baixo foi retomada rodando só duas regras. O risco é um corpo de cem mil comandos que espera muitas vezes.</p>
   <p><strong>Retomar onde parou</strong> pede que a regra seja <code>async fn</code> e cada pergunta leve um <code>.await</code>. Em troca a pilha fica plana e nada é refeito. Medi cerca de 10 ns por pergunta num teste pequeno, 0,4% do que o kernel real gasta por nó. O compilador de hoje retoma no lugar em pelo menos dois pontos: a caminhada do elaborador e a máquina de avaliação.</p>
   <p>Minha recomendação é começar por rodar de novo, que é o mínimo, e medir no elaborador. A troca para <code>async</code> muda a assinatura das regras, então vale decidir antes de escrever muitas.</p>
 </div>
@@ -437,8 +457,8 @@ const uses = {
   memory: { fields: ["q", "r"], title: "Lembrar",
     text: "A mesma pergunta recebe a mesma resposta sem a regra rodar de novo. Vale também para termos com variáveis abertas.",
     today: "Hoje: o kernel real tem cerca de dez memórias escritas à mão, cada uma com a sua chave e a sua condição de uso." },
-  replay: { fields: ["d"], title: "Repetir o que disse",
-    text: "Ao reusar uma resposta, o motor diz de novo os fatos que ela disse, na mesma ordem. Um fato que contradiz outro recusa.",
+  replay: { fields: ["d"], title: "Levar junto o que disse",
+    text: "Dentro de uma execução não há o que repetir: os fatos que uma resposta disse existem enquanto o registro existe, então reusar é só ligar o registro a quem perguntou. A repetição acontece quando o registro vem do disco: os fatos são ditos de novo, em ordem, e um que contradiz outro recusa.",
     today: "Hoje: uma resposta achada enquanto algo era escrito não é lembrada. Por isso o tipo de um termo só é reusado onde nada é contado." },
   undo: { fields: ["q", "r", "d"], title: "Desfazer",
     text: "Uma tentativa que falha apaga os registros e os fatos feitos dentro dela. Como não há outro lugar para escrever, nada escapa.",
