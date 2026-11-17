@@ -441,6 +441,37 @@ fn bench() {
     }
 }
 
+// ------------------------------------------------------------- sharing
+
+/// The parts of a term, counted with no recursion.
+fn counted(term: Term) -> usize {
+    let (mut work, mut count) = (vec![term], 0);
+    while let Some(term) = work.pop() {
+        count += 1;
+        work.extend(engine::parts(term));
+    }
+    count
+}
+
+fn the_sharing() {
+    println!();
+    println!("== SHARING: a store whose run is over is frozen, and read by threads with no lock");
+    let built = engine();
+    let node = built.run(|| {
+        let (block, root) = (cell(0), cell(0));
+        let (body, type_) = bound(&mut Ruled { root, constants: Vec::new() }, 10);
+        let node = make(Defined { cell: block, root, type_, body });
+        assert!(admitted(&mut Cx::<Kernel>::new(), node));
+        node
+    });
+    let frozen = built.freeze();
+    let counts: Vec<usize> = std::thread::scope(|threads| {
+        let readers: Vec<_> = (0..2).map(|_| threads.spawn(|| frozen.read(|| counted(node)))).collect();
+        readers.into_iter().map(|reader| reader.join().expect("a reader")).collect()
+    });
+    println!("a block of 5,118 calls, admitted, then frozen\n      -> two threads read it at once: {} and {} parts", counts[0], counts[1]);
+}
+
 fn main() {
     RUNS.store(std::env::var_os("RUNS").is_some(), Ordering::Relaxed);
     let bench_only = std::env::args().nth(1).is_some_and(|argument| argument == "bench");
@@ -450,6 +481,7 @@ fn main() {
         }
         cases();
         the_faults();
+        the_sharing();
         the_speed();
     };
     std::thread::Builder::new().stack_size(1 << 28).spawn(run).unwrap().join().unwrap();

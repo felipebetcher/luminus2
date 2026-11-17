@@ -377,6 +377,7 @@ impl Terms {
         if let Some(&list) = lists.found.get(items) {
             return Terms(list);
         }
+        writes(core());
         let reach = items.iter().enumerate().map(|(at, item)| item.0.reach().saturating_sub(at as u32)).max().unwrap_or(0);
         let waits = items.iter().any(|item| item.0.waits());
         lists.items.push(items.into());
@@ -567,6 +568,7 @@ struct TermDoes {
     evaluate: fn(&Core, Piece, Environment) -> Value,
     rewrite: fn(&Rewriting, Piece, u32) -> Term,
     used: fn(&Core, Piece) -> Option<Term>,
+    parts: fn(&Core, Piece, &mut Vec<Term>),
 }
 
 /// What the engine does with the values of a kind.
@@ -702,6 +704,9 @@ pub struct Core {
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     /// The questions open, in every context.
     open: Flag<u32>,
+    /// Whether the run is over and the store frozen: read by any thread,
+    /// written by none.
+    frozen: Flag<bool>,
     tuning: Flag<Tuning>,
     /// The steps taken since no question was open: spent, never taken
     /// back.
@@ -730,6 +735,7 @@ impl Core {
             steps: Vec::new(),
             scopes: Shared::default(),
             open: Flag::new(0),
+            frozen: Flag::new(false),
             tuning: Flag::new(Tuning::default()),
             spent: Flag::new(0),
             stack: Flag::new(0),
@@ -770,6 +776,11 @@ impl Core {
 
 thread_local! {
     static RUNNING: Flag<*const Core> = const { Flag::new(std::ptr::null()) };
+}
+
+/// That the store is written: never where it is frozen.
+fn writes(core: &Core) {
+    assert!(!core.frozen.get(), "a frozen store is read, not written: a thread that checks writes in a store of its own");
 }
 
 /// The engine that runs on this thread.
@@ -820,13 +831,19 @@ impl Makes for Term {
     fn made<C: Kind<Term>>(core: &Core, construct: C) -> Term {
         let kinds = core.terms.borrow_mut();
         let kind = kinds.number::<C>(C::NAME);
-        kinds.list[kind as usize].does.get_or_insert(TermDoes { evaluate: evaluate_kind::<C>, rewrite: rewrite_kind::<C>, used: used_term::<C> });
+        kinds.list[kind as usize].does.get_or_insert(TermDoes {
+            evaluate: evaluate_kind::<C>,
+            rewrite: rewrite_kind::<C>,
+            used: used_term::<C>,
+            parts: term_parts::<C>,
+        });
         if let Some(&piece) = kinds.store::<C>(kind).found.get(&construct) {
             return Term(piece);
         }
         let mut reach = TermReach(0, false);
         construct.map::<Outline>(&mut reach);
         let store = kinds.store::<C>(kind);
+        writes(core);
         let piece = Piece::new(kind, store.items.len() as u32, reach.0, reach.1);
         store.items.push(construct);
         store.found.insert(construct, piece);
@@ -887,6 +904,7 @@ impl Makes for Value {
         if let Some(&piece) = store.found.get(&construct) {
             return Value(piece);
         }
+        writes(core);
         let piece = Piece::new(kind, store.items.len() as u32, measure.reach, waits);
         store.items.push(construct);
         store.found.insert(construct, piece);
@@ -908,6 +926,7 @@ fn push(core: &Core, environment: Environment, value: Value) -> Environment {
     if let Some(&made) = all.found.get(&(environment, value)) {
         return made;
     }
+    writes(core);
     let reach = environment.reach().max(value.0.reach());
     let made = Environment((reach as u64) << 32 | all.entries.len() as u64);
     all.entries.push((environment, value));
@@ -939,6 +958,7 @@ fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
 /// while a cell was made is new each time, and is not given again.
 pub fn cell(depth: u32) -> Cell {
     let core = core();
+    writes(core);
     core.made.set(core.made.get() + 1);
     let cells = core.cells.borrow_mut();
     cells.content.push(None);
@@ -974,6 +994,7 @@ fn evaluate_in(core: &Core, term: Term, environment: Environment) -> Value {
                 return value;
             }
             let value = (core.terms.borrow().does(kind).evaluate)(core, piece, environment);
+            writes(core);
             let values = &mut core.terms.borrow_mut().list[kind as usize].values;
             if values.len() <= index {
                 values.resize(index + 1, None);
@@ -1116,6 +1137,22 @@ fn used_term<C: Kind<Term>>(core: &Core, piece: Piece) -> Option<Term> {
     let mut used = TermUsed(None);
     construct.map::<Outline>(&mut used);
     used.0
+}
+
+fn term_parts<C: Kind<Term>>(core: &Core, piece: Piece, parts: &mut Vec<Term>) {
+    let construct: C = core.terms.borrow().read(piece);
+    construct.map::<Outline>(&mut PartsOf(parts));
+}
+
+/// The parts of a term, in the order its kind names them, the items of a
+/// list each one. It writes nothing: a frozen store can be read so.
+pub fn parts(term: Term) -> Vec<Term> {
+    let core = core();
+    let mut parts = Vec::new();
+    if !matches!(term.0.kind(), VARIABLE | REFERENCE) {
+        (core.terms.borrow().does(term.0.kind()).parts)(core, term.0, &mut parts);
+    }
+    parts
 }
 
 fn used_kind<C: Kind<Value>>(core: &Core, piece: Piece) -> Option<Value> {
@@ -1485,6 +1522,7 @@ impl<E: Copy + Eq + Hash + 'static> Scope<E> {
         if let Some(&node) = scopes.found.get(&(self.0 as usize, entry)) {
             return Ok((Scope(node), variable));
         }
+        writes(core());
         let arena = match self.node() {
             Some(node) if scopes.arenas[node.arena as usize].len() == node.length as usize => {
                 scopes.arenas[node.arena as usize].push(entry);
@@ -2069,6 +2107,7 @@ where
     }
     /// The list of these parts.
     pub fn of(items: Vec<Asked<Q>>) -> Asks<Q> {
+        writes(core());
         let kept = Self::kept();
         let index = kept.len() as u32;
         let length = items.len() as u32;
@@ -3838,6 +3877,37 @@ impl Engine {
             }
         }
         let _restore = Restore(RUNNING.with(|running| running.replace(&*self.core)));
+        inside()
+    }
+}
+
+/// A store whose run is over: what it made is read by any thread with no
+/// lock, and written by none, since every path that writes refuses.
+pub struct Frozen(std::sync::Arc<Box<Core>>);
+
+// Once frozen the core is never written (`writes`), so threads that read
+// it share plain memory that does not change.
+unsafe impl Send for Frozen {}
+unsafe impl Sync for Frozen {}
+
+impl Engine {
+    /// The store of this engine, frozen.
+    pub fn freeze(self) -> Frozen {
+        self.core.frozen.set(true);
+        Frozen(std::sync::Arc::new(self.core))
+    }
+}
+
+impl Frozen {
+    /// Reads the frozen store on this thread.
+    pub fn read<T>(&self, inside: impl FnOnce() -> T) -> T {
+        struct Restore(*const Core);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RUNNING.with(|running| running.set(self.0));
+            }
+        }
+        let _restore = Restore(RUNNING.with(|running| running.replace(&**self.0)));
         inside()
     }
 }
