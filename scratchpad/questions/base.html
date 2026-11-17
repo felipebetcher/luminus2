@@ -441,7 +441,7 @@ let block = cx.<span class="a">ask</span>(BlockOf { cell })?;</code></pre>
   <tr><td>Protótipo novo (um armazém só)</td><td class="num">22 ns</td><td class="num">66 ns</td></tr>
 </table>
 </div>
-<p class="note">Sem a contagem, o armazém único empata com o código escrito à mão. Com a contagem como pergunta separada, custa 42 ns a mais por nó: 1,7% do que o kernel real gasta (2.450 ns). O custo é o do registro: cada resposta guardada custa perto de 35 ns e 124 bytes, e a contagem faz 2,6 perguntas a mais por chamada. Uma análise cabe no limite de 2%; várias não cabem enquanto o registro custar isso.</p>
+<p class="note">Onde nada é contado (funções apagadas), o armazém único empata com o código escrito à mão. Com a contagem como pergunta separada, custa 42 ns a mais por nó: 1,7% do que o kernel real gasta (2.450 ns). O custo é o do registro: cada resposta guardada custa perto de 35 ns e 124 bytes, e a contagem faz 2,6 perguntas a mais por chamada. Uma análise cabe no limite de 2%; várias não cabem enquanto o registro custar isso.</p>
 
 <h2>Uma decisão em aberto</h2>
 <div class="open">
