@@ -11,9 +11,7 @@ use crate::rules::level::Found;
 use crate::rules::run::{Run, Wrong};
 use crate::rules::typed::Typed;
 use crate::rules::typing::Binds;
-use crate::rules::value::{
-    ClosureNode, Elimination, EliminationKind, Environment, Value, ValueKind,
-};
+use crate::rules::value::{ClosureNode, Elimination, EliminationKind, Environment, Value};
 
 /// The rules of functions.
 pub struct Functions;
@@ -65,6 +63,32 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
             false,
             Check::same_applied,
         )
+        .apart(
+            &[crate::rules::convert::Compared::FunctionType],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
+        .apart(
+            &[crate::rules::convert::Compared::Function],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
         .decides(
             &[crate::rules::convert::Compared::Over],
             &[crate::rules::convert::Compared::Over],
@@ -83,8 +107,9 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
             "a type against a row type",
             |check, left, right, mode, _| check.decide_rows(left, right, mode),
         )
-        .same(
-            ValueKind::FunctionType,
+        .decides(
+            &[crate::rules::convert::Compared::FunctionType],
+            &[crate::rules::convert::Compared::FunctionType],
             "two function types",
             |check, left, right, mode, fit| {
                 let (Value::FunctionType(left), Value::FunctionType(right)) = (left, right) else {
@@ -95,8 +120,9 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Functions {
                     .map(Next::Answer)
             },
         )
-        .same(
-            ValueKind::Function,
+        .decides(
+            &[crate::rules::convert::Compared::Function],
+            &[crate::rules::convert::Compared::Function],
             "two functions",
             |check, left, right, mode, _| {
                 let (Value::Function(left), Value::Function(right)) = (left, right) else {

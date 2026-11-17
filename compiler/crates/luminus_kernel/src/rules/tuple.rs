@@ -112,8 +112,35 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                 check.door().cast_fields(from, to, value)
             },
         )
-        .same(
-            ValueKind::TupleType,
+        .apart(
+            &[crate::rules::convert::Compared::TupleType],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
+        .apart(
+            &[crate::rules::convert::Compared::Tuple],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
+        .decides(
+            &[crate::rules::convert::Compared::TupleType],
+            &[crate::rules::convert::Compared::TupleType],
             "two tuple types",
             |check, left, right, mode, _| {
                 let (Value::TupleType(left), Value::TupleType(right)) = (left, right) else {
@@ -125,8 +152,9 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Tuples {
                     .map(Next::Answer)
             },
         )
-        .same(
-            ValueKind::Tuple,
+        .decides(
+            &[crate::rules::convert::Compared::Tuple],
+            &[crate::rules::convert::Compared::Tuple],
             "two tuples",
             |check, left, right, mode, _| {
                 let (Value::Tuple(left), Value::Tuple(right)) = (left, right) else {

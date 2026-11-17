@@ -247,7 +247,6 @@ pub(crate) struct Table<'s, R: Run<'s>> {
     typing: Slots<Tag, Typing<'s, R>, { Tag::COUNT }>,
     computes: Slots<KnownKind, Computes<'s, R>, { KnownKind::COUNT }>,
     call_type: Slots<KnownKind, CallType<'s, R>, { KnownKind::COUNT }>,
-    same: Slots<ValueKind, Same<'s, R>, { ValueKind::COUNT }>,
     sees: Pairs<ValueKind, Sees<'s, R>, { ValueKind::COUNT }>,
     decides: Pairs<Compared, Same<'s, R>, { Compared::COUNT }>,
     fields: Slots<Compared, Fields<'s, R>, { Compared::COUNT }>,
@@ -268,7 +267,6 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             typing: [None; Tag::COUNT],
             computes: [None; KnownKind::COUNT],
             call_type: [None; KnownKind::COUNT],
-            same: [None; ValueKind::COUNT],
             sees: [[None; ValueKind::COUNT]; ValueKind::COUNT],
             decides: [[None; Compared::COUNT]; Compared::COUNT],
             fields: [None; Compared::COUNT],
@@ -378,19 +376,6 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
-    /// With the rule that compares two values of a shape.
-    #[must_use]
-    pub(crate) const fn same(
-        mut self,
-        shape: ValueKind,
-        name: &'static str,
-        rule: Same<'s, R>,
-    ) -> Self {
-        let rule = one(self.extension, shape, shape as usize, name, rule);
-        self.same = joined(self.same, rule);
-        self
-    }
-
     /// With the rule of a value of a type of one head seen at a type of
     /// another.
     #[must_use]
@@ -474,6 +459,21 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self
     }
 
+    /// With the pairs of heads whose two values are never the same: of
+    /// each head of `lefts` and each of `rights`. A pair with no rule
+    /// that decides it and none that says it apart refuses the build
+    /// (`whole`), so a head a construct adds is decided against every
+    /// other, by a rule or here, and none is left to a default.
+    #[must_use]
+    pub(crate) const fn apart(self, lefts: &[Compared], rights: &[Compared]) -> Self {
+        self.decides(
+            lefts,
+            rights,
+            "two heads that are never the same",
+            Check::<'s, R>::heads_apart,
+        )
+    }
+
     /// With the rules of another extension.
     #[must_use]
     pub(crate) const fn with(mut self, other: Self) -> Self {
@@ -482,7 +482,6 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         self.typing = joined(self.typing, other.typing);
         self.computes = joined(self.computes, other.computes);
         self.call_type = joined(self.call_type, other.call_type);
-        self.same = joined(self.same, other.same);
         self.sees = joined_pairs(self.sees, other.sees);
         self.decides = joined_pairs(self.decides, other.decides);
         self.fields = joined(self.fields, other.fields);
@@ -514,6 +513,26 @@ impl<'s, R: Run<'s>> Table<'s, R> {
             }
             at += 1;
         }
+        let mut left = 0;
+        while left < Compared::COUNT {
+            let mut right = 0;
+            while right < Compared::COUNT {
+                assert!(
+                    self.decides[left][right].is_some(),
+                    "two heads have no rule that decides them and are not said apart"
+                );
+                right += 1;
+            }
+            left += 1;
+        }
+        let mut at = 0;
+        while at < EliminationKind::COUNT {
+            assert!(
+                self.spines[at].is_some(),
+                "two eliminations of a kind have no rule that compares them"
+            );
+            at += 1;
+        }
         self
     }
 }
@@ -543,11 +562,6 @@ impl<'s, R: Run<'s>> Table<'s, R> {
     #[inline]
     pub(crate) fn call_typing(&self, of: KnownKind) -> Option<CallType<'s, R>> {
         self.call_type[of as usize].map(|slot| slot.rule)
-    }
-
-    #[inline]
-    pub(crate) fn comparing(&self, shape: ValueKind) -> Option<Same<'s, R>> {
-        self.same[shape as usize].map(|slot| slot.rule)
     }
 
     #[inline]
@@ -596,7 +610,6 @@ impl<'s, R: Run<'s>> Table<'s, R> {
         });
         kind(&mut listed, "call of ", &self.computes, |_| "computes");
         kind(&mut listed, "call of ", &self.call_type, |_| "types a call");
-        kind(&mut listed, "two ", &self.same, |_| "compares");
         kind(&mut listed, "type of head ", &self.fields, |_| "fields");
         kind(&mut listed, "two ", &self.spines, |_| "compares waiting");
         // A rule that decides is listed once, with the pairs it is of.

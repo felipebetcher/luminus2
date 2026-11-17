@@ -844,15 +844,21 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         // table, and no rule tried before another.
         let opened = mode != Mode::AsWritten;
         let heads = (self.compared(left, opened), self.compared(right, opened));
-        if let Some(rule) = law::<R>().deciding(heads.0, heads.1) {
-            return rule(self, left, right, mode, fit);
-        }
-        // Two values of one shape, by the rule of the shape.
-        if left.kind() == right.kind()
-            && let Some(rule) = law::<R>().comparing(left.kind())
-        {
-            return rule(self, left, right, mode, fit);
-        }
+        let rule = law::<R>()
+            .deciding(heads.0, heads.1)
+            .ok_or(Wrong::Malformed)?;
+        rule(self, left, right, mode, fit)
+    }
+
+    /// Two values of two heads that are never the same
+    /// (`Table::apart`).
+    pub(crate) fn heads_apart(
+        &mut self,
+        _left: Value<R::Unknown>,
+        _right: Value<R::Unknown>,
+        _mode: Mode,
+        _fit: bool,
+    ) -> Answer<Next<R::Unknown>> {
         Ok(Next::Answer(self.different()))
     }
 

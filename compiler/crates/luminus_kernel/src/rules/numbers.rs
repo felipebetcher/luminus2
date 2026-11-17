@@ -106,6 +106,31 @@ pub struct Numbers;
 
 impl<'s, R: Run<'s>> Extension<'s, R> for Numbers {
     const RULES: Table<'s, R> = Table::<'s, R>::of("numbers")
+        .apart(
+            &[crate::rules::convert::Compared::Word],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
+        .apart(
+            &[crate::rules::convert::Compared::List],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
         .decides(
             &[crate::rules::convert::Compared::Natural],
             &[crate::rules::convert::Compared::Natural],

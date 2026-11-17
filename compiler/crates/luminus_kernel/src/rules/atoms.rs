@@ -73,6 +73,45 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
             "a type seen at another sort",
             |_, _, _, value| Ok(Some(value)),
         )
+        .apart(
+            &[crate::rules::convert::Compared::Sort],
+            &[
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
+        .apart(
+            &[crate::rules::convert::Compared::Rigid],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
+        .apart(
+            &[crate::rules::convert::Compared::Other],
+            &[
+                crate::rules::convert::Compared::Sort,
+                crate::rules::convert::Compared::FunctionType,
+                crate::rules::convert::Compared::Function,
+                crate::rules::convert::Compared::Rigid,
+                crate::rules::convert::Compared::TupleType,
+                crate::rules::convert::Compared::Tuple,
+                crate::rules::convert::Compared::Word,
+                crate::rules::convert::Compared::List,
+                crate::rules::convert::Compared::Other,
+            ],
+        )
         .decides(
             crate::rules::convert::Compared::WAITING,
             crate::rules::convert::Compared::WAITING,
@@ -91,13 +130,15 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
             "a value against one that waits",
             |check, left, right, mode, _| check.compare_with_waiting(right, left, mode, true),
         )
-        .same(
-            ValueKind::Sort,
+        .decides(
+            &[crate::rules::convert::Compared::Sort],
+            &[crate::rules::convert::Compared::Sort],
             "two sorts",
             |check, left, right, _, fit| check.compare_sorts(left, right, fit).map(Next::Answer),
         )
-        .same(
-            ValueKind::Rigid,
+        .decides(
+            &[crate::rules::convert::Compared::Rigid],
+            &[crate::rules::convert::Compared::Rigid],
             "two mentions at their arguments",
             Check::compare_rigids,
         )
