@@ -89,9 +89,9 @@ says how far it is forced:
 - **`otherwise` is not forced.** Under `One` it is a rule that names
   anything. Under `Every` it is the join's unit. Either way, the
   question's author can write it as a rule.
-- **What the cache's requirements force that neither the model nor
-  the engine has.** These are the findings that matter before the
-  engine is changed to match the proofs:
+- **What the cache's requirements force that the engine does not have
+  yet.** `Cutoff.v` and `Canonical.v` now put each of these into the
+  model:
   - *A read of another question merges that question's reads into the
     asker's record.* In Rust this is `used`; in Reuse.v the record of
     `within` does the same. It is sound but not maximal: the asker is
