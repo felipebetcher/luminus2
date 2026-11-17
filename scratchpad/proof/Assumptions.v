@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins Bounds Laws Declares Parts Persist Headline.
+From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins Bounds Laws Declares Parts Persist Headline Cutoff Canonical.
 
 Print Assumptions deterministic.
 Print Assumptions extent.
@@ -84,3 +84,10 @@ Print Assumptions merged_reads_miss_reuse.
 Print Assumptions keeping_is_a_policy.
 Print Assumptions every_behaviour_is_a_program.
 Print Assumptions what_is_out.
+Print Assumptions cutoff_is_forced.
+Print Assumptions absorbing_implies_cutoff.
+Print Assumptions cutoff_reuses_more.
+Print Assumptions chain_space.
+Print Assumptions translated_back.
+Print Assumptions found_wherever_it_stands.
+Print Assumptions positions_miss_it.

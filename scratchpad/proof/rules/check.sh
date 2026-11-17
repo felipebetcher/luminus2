@@ -1,0 +1,15 @@
+#!/bin/sh
+# Builds the files of this directory against the model one level up, in a
+# directory of its own that is removed after, so nothing is left beside
+# the sources. Each file takes a second or two.
+set -e
+here="$(cd "$(dirname "$0")" && pwd)"
+build="$(mktemp -d)"
+trap 'rm -rf "$build"' EXIT
+cp "$here/../Model.v" "$here/../Laws.v" "$build/"
+cp "$here"/*.v "$build/"
+cd "$build"
+for file in Model.v Laws.v Runs.v Features.v Listing.v Readers.v Handing.v Form.v Axioms.v; do
+  [ -f "$file" ] || continue
+  opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
+done
