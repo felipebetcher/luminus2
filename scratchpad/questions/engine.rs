@@ -1,14 +1,21 @@
 //! The engine: built once from plain functions, it answers questions.
 //!
-//! A piece is an opaque handle: a kind, which is a number the engine
-//! gives each type of piece, and a place in the store of that kind. A
-//! rule is a function; the kinds of its parameters say when it applies
-//! and its return type says what it answers. `ask` picks the rule by the
-//! kinds of the pieces asked about, keeps the answer, cuts a cycle,
-//! waits where a piece is an unknown not solved yet, and takes back
-//! what a tried question did where it does not hold. A rule changes
-//! nothing but through `make` (a store grows) and `solve` (an unknown
-//! is solved, and the engine notes it to take it back).
+//! A question is a value of a type: its fields are what it is about. A
+//! rule is a function from a question to its answer, and the types of
+//! the fields it takes say when it applies. A piece is an opaque
+//! handle: the number the engine gives its type, and a place in the
+//! store of that type. `ask` picks the rule by the kinds of the pieces
+//! asked about, keeps the answer, cuts a cycle, waits where a piece is
+//! an unknown not solved yet, and takes back what a tried question
+//! solved where it does not hold.
+//!
+//! The rules are of two sets. The law says what a valid program is: its
+//! questions take no rule from an extension, its rules ask no extension
+//! and solve nothing. An extension asks the law and whatever else, and
+//! what it wrote is accepted only where the law says so.
+//!
+//! A rule changes nothing but through `make` (a store grows) and
+//! `solve` (an unknown is solved, which the engine notes to take back).
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -53,12 +60,12 @@ pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
 // ---------------------------------------------------------------- pieces
 /// A piece: its kind and its place in the store of the kind.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Piece(u64);
 
 const UNKNOWN: u16 = 0;
-const WILD: u16 = u16::MAX - 1;
 const KNOWN: u16 = u16::MAX - 2;
+const WILD: u16 = u16::MAX - 1;
 const NONE: u16 = u16::MAX;
 
 impl Piece {
@@ -80,7 +87,11 @@ impl Piece {
 /// What a kind of piece is of, for what a question must cover.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
+    /// What a person writes.
+    Source,
+    /// A term of the finished program.
     Term,
+    /// What a term computes to.
     Value,
     Other,
 }
@@ -115,7 +126,7 @@ impl<K> std::ops::Deref for Entry<K> {
 /// Any piece that is no unknown: what a rule takes that decides by the
 /// piece being of no kind another rule names. A rule that only hands a
 /// piece on takes a `Piece`, which an unknown is too.
-#[repr(transparent)]
+#[derive(Clone, Copy)]
 pub struct Known(pub Piece);
 
 const CHUNK: usize = 1 << 12;
@@ -154,13 +165,14 @@ impl<K> Drop for Pieces<K> {
 }
 
 struct Store {
+    #[allow(dead_code)]
     pieces: Box<dyn Any>,
     typed: *mut (),
     name: &'static str,
     class: Class,
 }
 
-// ---------------------------------------------------------------- answers
+// ---------------------------------------------------------------- questions
 /// Why a question has no answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stop {
@@ -186,52 +198,175 @@ pub enum Cover {
     /// Every kind of a class, as the first piece.
     Each(Class),
     /// Every kind of a class against itself, as the first two pieces,
-    /// by a rule that names the kind: none that takes any piece.
+    /// by a rule that names the kind.
     Pair(Class),
 }
 
-/// A type of answer: asking for one is the question.
-pub trait Answer: Clone + 'static {
+/// A question, whatever its fields are seen as: its answer, and what
+/// the engine holds of every such question.
+pub trait Family: 'static {
+    type Answer: Clone + 'static;
     const NAME: &'static str;
     /// Whether what its rule solved is taken back where the answer does
     /// not hold.
     const TRIED: bool = false;
     const COVERS: &'static [Cover] = &[];
-    fn holds(&self) -> bool {
+    fn holds(_: &Self::Answer) -> bool {
         true
     }
 }
 
-/// What a rule may return.
+/// A question as a rule takes it: each field seen as the rule says.
+pub trait Question<'a>: Sized {
+    type Family: Family;
+    fn kinds(engine: &Engine) -> [u16; 3];
+    /// # Safety
+    ///
+    /// The pieces are of the kinds `kinds` says.
+    unsafe fn seen(engine: &'a Engine, about: [Piece; 3]) -> Self;
+}
+
+/// A question as whoever asks gives it: each field a piece.
+pub trait Asks {
+    type Family: Family;
+    fn about(&self) -> [Piece; 3];
+}
+
+/// A field of a question as a rule takes it: a piece of a kind, with
+/// its handle or not, any known piece, or any piece.
+pub trait Field<'a>: Sized {
+    fn kind(engine: &Engine) -> u16;
+    /// # Safety
+    ///
+    /// The piece is of the kind `kind` says.
+    unsafe fn of(engine: &'a Engine, piece: Piece) -> Self;
+}
+impl<'a> Field<'a> for Piece {
+    fn kind(_: &Engine) -> u16 {
+        WILD
+    }
+    unsafe fn of(_: &'a Engine, piece: Piece) -> Self {
+        piece
+    }
+}
+impl<'a> Field<'a> for Known {
+    fn kind(_: &Engine) -> u16 {
+        KNOWN
+    }
+    unsafe fn of(_: &'a Engine, piece: Piece) -> Self {
+        Known(piece)
+    }
+}
+impl<'a, K: Kind> Field<'a> for &'a K {
+    fn kind(engine: &Engine) -> u16 {
+        engine.kind::<K>()
+    }
+    unsafe fn of(engine: &'a Engine, piece: Piece) -> Self {
+        unsafe { &engine.pieces::<K>(piece.kind()).get(piece.at()).value }
+    }
+}
+impl<'a, K: Kind> Field<'a> for &'a Entry<K> {
+    fn kind(engine: &Engine) -> u16 {
+        engine.kind::<K>()
+    }
+    unsafe fn of(engine: &'a Engine, piece: Piece) -> Self {
+        unsafe { engine.pieces::<K>(piece.kind()).get(piece.at()) }
+    }
+}
+
+/// A field as whoever asks gives it.
+pub trait Handle {
+    fn piece(&self) -> Piece;
+}
+impl Handle for Piece {
+    fn piece(&self) -> Piece {
+        *self
+    }
+}
+impl Handle for Known {
+    fn piece(&self) -> Piece {
+        self.0
+    }
+}
+impl<K> Handle for &Entry<K> {
+    fn piece(&self) -> Piece {
+        self.piece
+    }
+}
+
+/// A question: its fields, its answer, and what it says of itself.
+///
+/// `question!(/// what it asks
+///     Name<A, B> { first: A, second: B } -> Answer, covers = &[..])`
+#[macro_export]
+macro_rules! question {
+    (@family $name:ident [$($default:ty),*] $answer:ty { $($item:tt)* }) => {
+        impl $crate::engine::Family for $name<$($default),*> {
+            type Answer = $answer;
+            const NAME: &'static str = stringify!($name);
+            $($item)*
+        }
+    };
+    (@slots $about:ident $engine:ident [$($field:ident : $generic:ident => $at:tt),*]) => {};
+    ($(#[$doc:meta])* $name:ident < $a:ident > { $fa:ident : $ta:ident } -> $answer:ty $(, $($item:tt)*)?) => {
+        $(#[$doc])* pub struct $name<$a = $crate::engine::Piece> { pub $fa: $a }
+        $crate::question!(@family $name [$crate::engine::Piece] $answer { $($($item)*)? });
+        impl<'a, $a: $crate::engine::Field<'a>> $crate::engine::Question<'a> for $name<$a> {
+            type Family = $name;
+            fn kinds(engine: &$crate::engine::Engine) -> [u16; 3] { [$a::kind(engine), u16::MAX, u16::MAX] }
+            unsafe fn seen(engine: &'a $crate::engine::Engine, about: [$crate::engine::Piece; 3]) -> Self {
+                unsafe { $name { $fa: $a::of(engine, about[0]) } }
+            }
+        }
+        impl<$a: $crate::engine::Handle> $crate::engine::Asks for $name<$a> {
+            type Family = $name;
+            fn about(&self) -> [$crate::engine::Piece; 3] { [self.$fa.piece(), $crate::engine::Piece::NONE, $crate::engine::Piece::NONE] }
+        }
+    };
+    ($(#[$doc:meta])* $name:ident < $a:ident, $b:ident > { $fa:ident : $ta:ident, $fb:ident : $tb:ident } -> $answer:ty $(, $($item:tt)*)?) => {
+        $(#[$doc])* pub struct $name<$a = $crate::engine::Piece, $b = $crate::engine::Piece> { pub $fa: $a, pub $fb: $b }
+        $crate::question!(@family $name [$crate::engine::Piece, $crate::engine::Piece] $answer { $($($item)*)? });
+        impl<'a, $a: $crate::engine::Field<'a>, $b: $crate::engine::Field<'a>> $crate::engine::Question<'a> for $name<$a, $b> {
+            type Family = $name;
+            fn kinds(engine: &$crate::engine::Engine) -> [u16; 3] { [$a::kind(engine), $b::kind(engine), u16::MAX] }
+            unsafe fn seen(engine: &'a $crate::engine::Engine, about: [$crate::engine::Piece; 3]) -> Self {
+                unsafe { $name { $fa: $a::of(engine, about[0]), $fb: $b::of(engine, about[1]) } }
+            }
+        }
+        impl<$a: $crate::engine::Handle, $b: $crate::engine::Handle> $crate::engine::Asks for $name<$a, $b> {
+            type Family = $name;
+            fn about(&self) -> [$crate::engine::Piece; 3] { [self.$fa.piece(), self.$fb.piece(), $crate::engine::Piece::NONE] }
+        }
+    };
+    ($(#[$doc:meta])* $name:ident < $a:ident, $b:ident, $c:ident > { $fa:ident : $ta:ident, $fb:ident : $tb:ident, $fc:ident : $tc:ident } -> $answer:ty $(, $($item:tt)*)?) => {
+        $(#[$doc])* pub struct $name<$a = $crate::engine::Piece, $b = $crate::engine::Piece, $c = $crate::engine::Piece> { pub $fa: $a, pub $fb: $b, pub $fc: $c }
+        $crate::question!(@family $name [$crate::engine::Piece, $crate::engine::Piece, $crate::engine::Piece] $answer { $($($item)*)? });
+        impl<'a, $a: $crate::engine::Field<'a>, $b: $crate::engine::Field<'a>, $c: $crate::engine::Field<'a>> $crate::engine::Question<'a> for $name<$a, $b, $c> {
+            type Family = $name;
+            fn kinds(engine: &$crate::engine::Engine) -> [u16; 3] { [$a::kind(engine), $b::kind(engine), $c::kind(engine)] }
+            unsafe fn seen(engine: &'a $crate::engine::Engine, about: [$crate::engine::Piece; 3]) -> Self {
+                unsafe { $name { $fa: $a::of(engine, about[0]), $fb: $b::of(engine, about[1]), $fc: $c::of(engine, about[2]) } }
+            }
+        }
+        impl<$a: $crate::engine::Handle, $b: $crate::engine::Handle, $c: $crate::engine::Handle> $crate::engine::Asks for $name<$a, $b, $c> {
+            type Family = $name;
+            fn about(&self) -> [$crate::engine::Piece; 3] { [self.$fa.piece(), self.$fb.piece(), self.$fc.piece()] }
+        }
+    };
+}
+
+/// What a rule may return: the answer, or the answer or why there is none.
 pub trait IntoGot<T> {
     fn into_got(self) -> Got<T>;
 }
-impl<T: Answer> IntoGot<T> for T {
+impl<T> IntoGot<T> for T {
     fn into_got(self) -> Got<T> {
         Ok(self)
     }
 }
-impl<T: Answer> IntoGot<T> for Got<T> {
+impl<T> IntoGot<T> for Got<T> {
     fn into_got(self) -> Got<T> {
         self
-    }
-}
-
-/// What a question is about: one to three pieces.
-pub struct About([Piece; 3]);
-impl From<Piece> for About {
-    fn from(piece: Piece) -> Self {
-        About([piece, Piece::NONE, Piece::NONE])
-    }
-}
-impl From<(Piece, Piece)> for About {
-    fn from((first, second): (Piece, Piece)) -> Self {
-        About([first, second, Piece::NONE])
-    }
-}
-impl From<(Piece, Piece, Piece)> for About {
-    fn from((first, second, third): (Piece, Piece, Piece)) -> Self {
-        About([first, second, third])
     }
 }
 
@@ -243,17 +378,18 @@ enum Kept<T> {
 struct Rule<T> {
     name: &'static str,
     pattern: [u16; 3],
-    run: Box<dyn Fn(Ask, &[Piece; 3]) -> Got<T>>,
+    run: Box<dyn Fn(&Engine, [Piece; 3]) -> Got<T>>,
 }
 
-struct Question<T> {
+struct Table<F: Family> {
     index: u16,
-    rules: Vec<Rule<T>>,
+    law: bool,
+    rules: Vec<Rule<F::Answer>>,
     resolved: RefCell<Map<[u16; 3], Result<u32, bool>>>,
-    kept: RefCell<Map<[Piece; 3], Kept<T>>>,
+    kept: RefCell<Map<[Piece; 3], Kept<F::Answer>>>,
 }
 
-trait Table {
+trait Tabled {
     fn forget(&self, about: &[Piece; 3]);
     fn typed(&self) -> *const ();
     fn faults(&self, engine: &Engine) -> Vec<String>;
@@ -279,7 +415,7 @@ fn wider(first: u16, second: u16) -> bool {
     (first == WILD && second != WILD) || (first == KNOWN && second != WILD && second != KNOWN)
 }
 
-impl<T: Answer> Question<T> {
+impl<F: Family> Table<F> {
     /// The rule of some kinds: the one that names the most of them.
     fn resolve(&self, kinds: [u16; 3]) -> Result<u32, bool> {
         if let Some(found) = self.resolved.borrow().get(&kinds) {
@@ -311,7 +447,7 @@ impl<T: Answer> Question<T> {
     }
 }
 
-impl<T: Answer> Table for Question<T> {
+impl<F: Family> Tabled for Table<F> {
     fn forget(&self, about: &[Piece; 3]) {
         self.kept.borrow_mut().remove(about);
     }
@@ -328,7 +464,7 @@ impl<T: Answer> Table for Question<T> {
         };
         let shown = |pattern: &[u16; 3]| {
             let names: Vec<&str> = pattern.iter().filter(|kind| **kind != NONE).map(|kind| name(*kind)).collect();
-            format!("{}({})", T::NAME, names.join(", "))
+            format!("{}({})", F::NAME, names.join(", "))
         };
         for (at, rule) in self.rules.iter().enumerate() {
             for other in &self.rules[at + 1..] {
@@ -355,18 +491,22 @@ impl<T: Answer> Table for Question<T> {
                 }
             }
         }
-        for cover in T::COVERS {
+        for cover in F::COVERS {
             for (kind, store) in engine.stores().iter().enumerate() {
                 let kind = kind as u16;
+                // a question about an unknown waits: no rule is owed for it
+                if kind == UNKNOWN {
+                    continue;
+                }
                 match *cover {
                     Cover::Each(class) if store.class == class => {
                         if !self.rules.iter().any(|rule| covers(rule.pattern[0], kind)) {
-                            faults.push(format!("no rule answers {} of a {}", T::NAME, store.name));
+                            faults.push(format!("no rule answers {} of a {}", F::NAME, store.name));
                         }
                     }
                     Cover::Pair(class) if store.class == class => {
                         if !self.rules.iter().any(|rule| rule.pattern[0] == kind && covers(rule.pattern[1], kind)) {
-                            faults.push(format!("no rule answers {} of two {}", T::NAME, store.name));
+                            faults.push(format!("no rule answers {} of two {}", F::NAME, store.name));
                         }
                     }
                     _ => {}
@@ -380,7 +520,7 @@ impl<T: Answer> Table for Question<T> {
 // ---------------------------------------------------------------- engine
 /// A place to go back to: what was kept and what was solved since.
 #[derive(Clone, Copy)]
-pub struct Mark {
+struct Place {
     kept: usize,
     solved: usize,
 }
@@ -389,7 +529,7 @@ pub struct Engine {
     kinds: RefCell<Map<TypeId, u16>>,
     stores: UnsafeCell<Vec<Store>>,
     questions: Vec<(TypeId, usize)>,
-    tables: Vec<Box<dyn Table>>,
+    tables: Vec<Box<dyn Tabled>>,
     typed: Vec<*const ()>,
     interned: RefCell<Map<TypeId, Box<dyn Any>>>,
     log: RefCell<Vec<(u16, [Piece; 3])>>,
@@ -397,25 +537,60 @@ pub struct Engine {
     trail: RefCell<Vec<u32>>,
     depth: Cell<u32>,
     solves: Cell<u64>,
+    in_law: Cell<bool>,
+    faults: Vec<String>,
     pub asked: Cell<u64>,
     pub ran: Cell<u64>,
 }
 
-/// What a rule asks the engine through.
-#[derive(Clone, Copy)]
-pub struct Ask<'e>(&'e Engine);
+thread_local! {
+    /// The engine whose rule runs on this thread.
+    static RUNNING: Cell<*const Engine> = const { Cell::new(std::ptr::null()) };
+}
+
+fn running() -> &'static Engine {
+    let engine = RUNNING.with(Cell::get);
+    assert!(!engine.is_null(), "asked outside a rule: ask the engine");
+    unsafe { &*engine }
+}
+
+/// Asks a question, from a rule.
+pub fn ask<Q: Asks>(question: Q) -> Got<<Q::Family as Family>::Answer> {
+    running().about::<Q::Family>(question.about())
+}
+
+/// A piece of some content, from a rule: the same piece for the same
+/// content.
+pub fn make<K: Kind + Hash + Eq + Clone>(piece: K) -> Piece {
+    running().intern(piece)
+}
+
+/// The piece as a kind, from a rule, where it is of that kind.
+pub fn seen<K: Kind>(piece: Piece) -> Option<&'static Entry<K>> {
+    running().entry(piece)
+}
+
+/// Solves an unknown, from a rule of an extension.
+///
+/// # Errors
+///
+/// From a rule of the law, which solves nothing.
+pub fn solve(unknown: &Unknown, to: Piece) -> Got<()> {
+    running().solve(unknown, to)
+}
 
 const DEEPEST: u32 = 20_000;
 
 impl Engine {
-    /// The engine of some rules.
+    /// The engine of the rules of the law and of the extensions.
     ///
     /// # Panics
     ///
     /// Where two rules answer one question of the same pieces and none
-    /// decides between them, or a question does not cover what it says
-    /// it covers: with every such fault.
-    pub fn new<M>(rules: impl Rules<M>) -> Self {
+    /// decides between them, a question does not cover what it says it
+    /// covers, or an extension answers a question of the law: with
+    /// every such fault.
+    pub fn new<L, X>(law: impl Rules<L>, extensions: impl Rules<X>) -> Self {
         let mut engine = Engine {
             kinds: RefCell::default(),
             stores: UnsafeCell::new(Vec::new()),
@@ -428,17 +603,16 @@ impl Engine {
             trail: RefCell::default(),
             depth: Cell::new(0),
             solves: Cell::new(0),
+            in_law: Cell::new(false),
+            faults: Vec::new(),
             asked: Cell::new(0),
             ran: Cell::new(0),
         };
         assert_eq!(engine.kind::<Unknown>(), UNKNOWN);
-        let mut build = Build { engine: &mut engine, pending: Vec::new() };
-        rules.install(&mut build);
-        let pending = build.pending;
-        for add in pending {
-            add(&mut engine);
-        }
-        let faults: Vec<String> = engine.tables.iter().flat_map(|table| table.faults(&engine)).collect();
+        law.install(&mut Build { engine: &mut engine, law: true });
+        extensions.install(&mut Build { engine: &mut engine, law: false });
+        let mut faults = std::mem::take(&mut engine.faults);
+        faults.extend(engine.tables.iter().flat_map(|table| table.faults(&engine)));
         assert!(faults.is_empty(), "the rules do not make an engine:\n  {}", faults.join("\n  "));
         engine
     }
@@ -463,11 +637,12 @@ impl Engine {
     }
 
     #[inline]
+    #[allow(clippy::mut_from_ref)]
     unsafe fn pieces<K: Kind>(&self, kind: u16) -> &mut Pieces<K> {
         unsafe { &mut *(self.stores()[kind as usize].typed as *mut Pieces<K>) }
     }
 
-    /// A piece made.
+    /// A piece made, apart from every other.
     pub fn make<K: Kind>(&self, piece: K) -> Piece {
         let kind = self.kind::<K>();
         unsafe { self.pieces::<K>(kind) }.push(kind, piece)
@@ -486,11 +661,11 @@ impl Engine {
         made
     }
 
-    /// The piece, where it is of this kind.
-    pub fn get<K: Kind>(&self, piece: Piece) -> Option<&K> {
+    /// The piece as a kind, where it is of that kind.
+    pub fn entry<K: Kind>(&self, piece: Piece) -> Option<&Entry<K>> {
         let piece = self.forced(piece);
         (piece.kind() != NONE && self.kinds.borrow().get(&TypeId::of::<K>()) == Some(&piece.kind()))
-            .then(|| unsafe { &self.pieces::<K>(piece.kind()).get(piece.at()).value })
+            .then(|| unsafe { self.pieces::<K>(piece.kind()).get(piece.at()) })
     }
 
     /// A new unknown.
@@ -513,20 +688,35 @@ impl Engine {
         piece
     }
 
-    fn solve(&self, unknown: &Unknown, to: Piece) {
+    fn solve(&self, unknown: &Unknown, to: Piece) -> Got<()> {
+        if self.in_law.get() {
+            return Err(Stop::Wrong("a rule of the law solved an unknown"));
+        }
         let mut solutions = self.solutions.borrow_mut();
         assert!(solutions[unknown.0 as usize].is_none(), "an unknown is solved once");
         solutions[unknown.0 as usize] = Some(to);
         self.solves.set(self.solves.get() + 1);
         self.trail.borrow_mut().push(unknown.0);
+        Ok(())
     }
 
-    pub fn mark(&self) -> Mark {
-        Mark { kept: self.log.borrow().len(), solved: self.trail.borrow().len() }
+    /// Says what an unknown is, from outside every rule: what whoever
+    /// loads a program does for a piece that mentions itself.
+    ///
+    /// # Panics
+    ///
+    /// Where the piece is no unknown, or is solved already.
+    pub fn assign(&self, unknown: Piece, to: Piece) {
+        let unknown = self.entry::<Unknown>(unknown).expect("an unknown");
+        self.solve(unknown, to).expect("no rule runs");
+    }
+
+    fn mark(&self) -> Place {
+        Place { kept: self.log.borrow().len(), solved: self.trail.borrow().len() }
     }
 
     /// Takes back what was kept and what was solved since a mark.
-    pub fn back(&self, mark: Mark) {
+    fn back(&self, mark: Place) {
         let undone: Vec<(u16, [Piece; 3])> = self.log.borrow_mut().drain(mark.kept..).collect();
         for (question, about) in undone {
             self.tables[question as usize].forget(&about);
@@ -541,49 +731,58 @@ impl Engine {
         self.trail.borrow().len()
     }
 
-    /// The answer of a type about some pieces.
-    pub fn ask<T: Answer>(&self, about: impl Into<About>) -> Got<T> {
+    /// The answer of a question.
+    pub fn ask<Q: Asks>(&self, question: Q) -> Got<<Q::Family as Family>::Answer> {
+        self.about::<Q::Family>(question.about())
+    }
+
+    fn about<F: Family>(&self, mut about: [Piece; 3]) -> Got<F::Answer> {
         self.asked.set(self.asked.get() + 1);
-        let About(mut about) = about.into();
-        let asked = TypeId::of::<T>();
+        let asked = TypeId::of::<F>();
         let Some((_, table)) = self.questions.iter().find(|(of, _)| *of == asked) else {
-            return Err(Stop::NoRule(T::NAME, Vec::new()));
+            return Err(Stop::NoRule(F::NAME, Vec::new()));
         };
-        let question = unsafe { &*(self.typed[*table] as *const Question<T>) };
+        let table = unsafe { &*(self.typed[*table] as *const Table<F>) };
+        if self.in_law.get() && !table.law {
+            return Err(Stop::Wrong("a rule of the law asked what an extension answers"));
+        }
         for piece in &mut about {
             *piece = self.forced(*piece);
         }
-        if let Some(kept) = question.kept.borrow().get(&about) {
+        if let Some(kept) = table.kept.borrow().get(&about) {
             return match kept {
                 Kept::Is(answer) => Ok(answer.clone()),
                 Kept::InWork => Err(Stop::Cycle),
             };
         }
         let kinds = [about[0].kind(), about[1].kind(), about[2].kind()];
-        let rule = match question.resolve(kinds) {
-            Ok(rule) => &question.rules[rule as usize],
-            Err(true) => return Err(Stop::Ambiguous(T::NAME)),
+        let rule = match table.resolve(kinds) {
+            Ok(rule) => &table.rules[rule as usize],
+            Err(true) => return Err(Stop::Ambiguous(F::NAME)),
             Err(false) => {
                 // no rule takes an unknown here: the question waits
                 if let Some(unknown) = about.iter().find(|piece| piece.kind() == UNKNOWN) {
                     return Err(Stop::Waits(unsafe { self.pieces::<Unknown>(UNKNOWN).get(unknown.at()) }.value.0));
                 }
                 let names = kinds.iter().filter(|kind| **kind != NONE).map(|kind| self.stores()[*kind as usize].name);
-                return Err(Stop::NoRule(T::NAME, names.collect()));
+                return Err(Stop::NoRule(F::NAME, names.collect()));
             }
         };
         if self.depth.get() == DEEPEST {
             return Err(Stop::TooDeep);
         }
         self.depth.set(self.depth.get() + 1);
-        question.kept.borrow_mut().insert(about, Kept::InWork);
+        table.kept.borrow_mut().insert(about, Kept::InWork);
         let mark = self.mark();
         let solves = self.solves.get();
         self.ran.set(self.ran.get() + 1);
-        let got = (rule.run)(Ask(self), &about);
+        let outside = (RUNNING.with(|running| running.replace(self)), self.in_law.replace(table.law));
+        let got = (rule.run)(self, about);
+        RUNNING.with(|running| running.set(outside.0));
+        self.in_law.set(outside.1);
         self.depth.set(self.depth.get() - 1);
-        let holds = matches!(&got, Ok(answer) if answer.holds());
-        if T::TRIED && !holds {
+        let holds = matches!(&got, Ok(answer) if F::holds(answer));
+        if F::TRIED && !holds {
             self.back(mark);
         }
         // An answer that holds is kept: what it rests on was solved for
@@ -596,10 +795,10 @@ impl Engine {
             Err(_) => false,
         };
         if let (true, Ok(answer)) = (kept, &got) {
-            question.kept.borrow_mut().insert(about, Kept::Is(answer.clone()));
-            self.log.borrow_mut().push((question.index, about));
+            table.kept.borrow_mut().insert(about, Kept::Is(answer.clone()));
+            self.log.borrow_mut().push((table.index, about));
         } else {
-            question.kept.borrow_mut().remove(&about);
+            table.kept.borrow_mut().remove(&about);
         }
         got
     }
@@ -607,7 +806,7 @@ impl Engine {
     /// Asks each goal, and again each that waited once something was
     /// solved, until none goes on: the goals that still wait, with what
     /// each waits on, and those that are wrong.
-    pub fn settle(&self, goals: Vec<(&'static str, Box<dyn Fn(Ask) -> Got<()> + '_>)>) -> Vec<(&'static str, Stop)> {
+    pub fn settle(&self, goals: Vec<(&'static str, Box<dyn Fn(&Engine) -> Got<()> + '_>)>) -> Vec<(&'static str, Stop)> {
         let mut waiting: Vec<_> = goals.into_iter().collect();
         let mut stopped = Vec::new();
         loop {
@@ -615,7 +814,7 @@ impl Engine {
             let mut still = Vec::new();
             let mut left = Vec::new();
             for (name, goal) in waiting {
-                match goal(Ask(self)) {
+                match goal(self) {
                     Ok(()) => {}
                     Err(Stop::Waits(unknown)) => {
                         left.push((name, Stop::Waits(unknown)));
@@ -633,36 +832,21 @@ impl Engine {
     }
 }
 
-impl<'e> Ask<'e> {
-    pub fn the<T: Answer>(self, about: impl Into<About>) -> Got<T> {
-        self.0.ask(about)
-    }
-    /// A piece of some content: the same piece for the same content.
-    pub fn make<K: Kind + Hash + Eq + Clone>(self, piece: K) -> Piece {
-        self.0.intern(piece)
-    }
-    pub fn get<K: Kind>(self, piece: Piece) -> Option<&'e K> {
-        self.0.get(piece)
-    }
-    pub fn solve(self, unknown: &Unknown, to: Piece) {
-        self.0.solve(unknown, to);
-    }
-}
-
 // ---------------------------------------------------------------- rules
 pub struct Build<'b> {
     engine: &'b mut Engine,
-    pending: Vec<Box<dyn FnOnce(&mut Engine)>>,
+    law: bool,
 }
 
 impl Build<'_> {
-    fn add<T: Answer>(&mut self, name: &'static str, pattern: [u16; 3], run: Box<dyn Fn(Ask, &[Piece; 3]) -> Got<T>>) {
-        let key = TypeId::of::<T>();
+    fn add<F: Family>(&mut self, name: &'static str, pattern: [u16; 3], run: Box<dyn Fn(&Engine, [Piece; 3]) -> Got<F::Answer>>) {
+        let key = TypeId::of::<F>();
         if !self.engine.questions.iter().any(|(of, _)| *of == key) {
             let index = self.engine.tables.len();
             self.engine.questions.push((key, index));
-            self.engine.tables.push(Box::new(Question::<T> {
+            self.engine.tables.push(Box::new(Table::<F> {
                 index: index as u16,
+                law: self.law,
                 rules: Vec::new(),
                 resolved: RefCell::default(),
                 kept: RefCell::default(),
@@ -671,46 +855,12 @@ impl Build<'_> {
             self.engine.typed.push(typed);
         }
         let table = self.engine.questions.iter().find(|(of, _)| *of == key).expect("the question").1;
-        let question = unsafe { &mut *(self.engine.tables[table].typed() as *mut Question<T>) };
-        question.rules.push(Rule { name, pattern, run });
-    }
-}
-
-/// What a parameter of a rule may be: a piece of a kind, or any piece.
-pub trait Seen: 'static {
-    fn kind(engine: &Engine) -> u16;
-    unsafe fn seen<'a>(engine: &'a Engine, piece: &'a Piece) -> &'a Self;
-}
-impl<K: Kind> Seen for K {
-    fn kind(engine: &Engine) -> u16 {
-        engine.kind::<K>()
-    }
-    unsafe fn seen<'a>(engine: &'a Engine, piece: &'a Piece) -> &'a Self {
-        unsafe { &engine.pieces::<K>(piece.kind()).get(piece.at()).value }
-    }
-}
-impl<K: Kind> Seen for Entry<K> {
-    fn kind(engine: &Engine) -> u16 {
-        engine.kind::<K>()
-    }
-    unsafe fn seen<'a>(engine: &'a Engine, piece: &'a Piece) -> &'a Self {
-        unsafe { engine.pieces::<K>(piece.kind()).get(piece.at()) }
-    }
-}
-impl Seen for Known {
-    fn kind(_: &Engine) -> u16 {
-        KNOWN
-    }
-    unsafe fn seen<'a>(_: &'a Engine, piece: &'a Piece) -> &'a Self {
-        unsafe { &*(piece as *const Piece as *const Known) }
-    }
-}
-impl Seen for Piece {
-    fn kind(_: &Engine) -> u16 {
-        WILD
-    }
-    unsafe fn seen<'a>(_: &'a Engine, piece: &'a Piece) -> &'a Self {
-        piece
+        let table = unsafe { &mut *(self.engine.tables[table].typed() as *mut Table<F>) };
+        if table.law && !self.law {
+            self.engine.faults.push(format!("the extension `{name}` answers {}, which is of the law", F::NAME));
+            return;
+        }
+        table.rules.push(Rule { name, pattern, run });
     }
 }
 
@@ -718,40 +868,30 @@ impl Seen for Piece {
 pub trait Rules<M> {
     fn install(self, build: &mut Build);
 }
-pub struct Alone<M>(M);
-pub struct Asking<M>(M);
+pub struct One<M>(M);
 pub struct All<M>(M);
 pub struct Whole;
 
-macro_rules! function {
-    ($($p:ident $at:tt),*) => {
-        impl<F, T: Answer, R: IntoGot<T>, $($p: Seen),*> Rules<Alone<(T, R, $($p,)*)>> for F
-        where F: Fn($(&$p),*) -> R + 'static {
-            fn install(self, build: &mut Build) {
-                #[allow(unused_mut)]
-                let mut pattern = [NONE; 3];
-                $(pattern[$at] = $p::kind(build.engine);)*
-                build.add::<T>(std::any::type_name::<F>(), pattern, Box::new(move |ask, about| {
-                    self($(unsafe { $p::seen(ask.0, &about[$at]) }),*).into_got()
-                }));
-            }
-        }
-        impl<F, T: Answer, R: IntoGot<T>, $($p: Seen),*> Rules<Asking<(T, R, $($p,)*)>> for F
-        where F: for<'e> Fn($(&$p,)* Ask<'e>) -> R + 'static {
-            fn install(self, build: &mut Build) {
-                #[allow(unused_mut)]
-                let mut pattern = [NONE; 3];
-                $(pattern[$at] = $p::kind(build.engine);)*
-                build.add::<T>(std::any::type_name::<F>(), pattern, Box::new(move |ask, about| {
-                    self($(unsafe { $p::seen(ask.0, &about[$at]) },)* ask).into_got()
-                }));
-            }
-        }
-    };
+impl<F, Q, R> Rules<One<(Q, R)>> for F
+where
+    F: Fn(Q) -> R + 'static,
+    Q: Question<'static>,
+    R: IntoGot<<Q::Family as Family>::Answer>,
+{
+    fn install(self, build: &mut Build) {
+        let pattern = Q::kinds(build.engine);
+        build.add::<Q::Family>(
+            std::any::type_name::<F>(),
+            pattern,
+            Box::new(move |engine, about| {
+                // a rule reads the pieces for as long as it runs, and the
+                // engine outlives every rule it runs
+                let engine: &'static Engine = unsafe { &*(engine as *const Engine) };
+                self(unsafe { Q::seen(engine, about) }).into_got()
+            }),
+        );
+    }
 }
-function!(A 0);
-function!(A 0, B 1);
-function!(A 0, B 1, C 2);
 
 macro_rules! several {
     ($($r:ident $m:ident),*) => {
@@ -764,6 +904,7 @@ macro_rules! several {
         }
     };
 }
+several!();
 several!(R1 M1);
 several!(R1 M1, R2 M2);
 several!(R1 M1, R2 M2, R3 M3);

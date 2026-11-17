@@ -1,52 +1,90 @@
-//! A prototype of an engine built from plain functions (`engine.rs`),
-//! a small language with dependent types written as such functions
-//! (`language.rs`), and here: what the engine does shown on programs,
-//! the same checker written directly, and the two timed.
+//! A prototype of an engine built from plain functions (`engine.rs`).
+//! The law of a small language with dependent types is written on it
+//! (`core.rs`), with what a valid program promises beside its types
+//! (`analyses.rs`), and extensions that turn what a person writes into
+//! terms of the law (`surface.rs`). Here: each shown on programs, the
+//! same checker written directly, and the two timed.
 //!
 //! Build and run: `rustc --edition 2024 -O main.rs && ./main`.
 
+#[macro_use]
 mod engine;
-mod language;
+mod analyses;
+mod core;
+mod surface;
 
-use engine::*;
-use language::functions::{Call, Function, FunctionType};
-use language::holes::Hole;
-use language::numbers::{NaturalType, Number};
-use language::pairs::{Pair, PairType, TakeFirst, TakeSecond};
-use language::stated::Stated;
-use language::sorts::Sort;
-use language::variables::Variable;
-use language::*;
+use crate::analyses::{Accepted, Ends, Used};
+use crate::core::definitions::{Definition, Mention};
+use crate::core::functions::{Call, Function, FunctionType};
+use crate::core::holes::Hole;
+use crate::core::numbers::{MatchNumber, NaturalType, Successor, Zero};
+use crate::core::pairs::{Pair, PairType, TakeFirst, TakeSecond};
+use crate::core::sorts::Sort;
+use crate::core::stated::Stated;
+use crate::core::variables::Variable;
+use crate::core::*;
+use crate::engine::*;
+use crate::surface::{Apply, Backwards, Blank, DefaultValue, Globals, Lambda, Name, Number, Resolved, Scope, Tuple, Unify, Write};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-// ---------------------------------------------------------- a program
-#[derive(Debug)]
-enum T { Variable(u32), Function(Rc<T>), Call(Rc<T>, Rc<T>), FunctionType(Rc<T>, Rc<T>), PairType(Rc<T>, Rc<T>), Pair(Rc<T>, Rc<T>), TakeFirst(Rc<T>), TakeSecond(Rc<T>), Nat, Number(u64), Type, Stated(Rc<T>, Rc<T>), Hole(u32) }
-fn r(t: T) -> Rc<T> { Rc::new(t) }
+// ---------------------------------------------------------- a finished program, as a person would draw it
+enum T {
+    Variable(u32), Function(Mark, Rc<T>), Call(Rc<T>, Rc<T>), FunctionType(Mark, Rc<T>, Rc<T>),
+    PairType(Rc<T>, Rc<T>), Pair(Rc<T>, Rc<T>), TakeFirst(Rc<T>), TakeSecond(Rc<T>),
+    Natural, Zero, Successor(Rc<T>), Match(Rc<T>, Rc<T>, Rc<T>), Sort, Stated(Rc<T>, Rc<T>), Mention(&'static str), Hole(u32),
+}
+fn variable(between: u32) -> Rc<T> { Rc::new(T::Variable(between)) }
+fn function(body: Rc<T>) -> Rc<T> { Rc::new(T::Function(Mark::Many, body)) }
+fn function_once(body: Rc<T>) -> Rc<T> { Rc::new(T::Function(Mark::Once, body)) }
+fn call(function: Rc<T>, argument: Rc<T>) -> Rc<T> { Rc::new(T::Call(function, argument)) }
+fn arrow(parameter: Rc<T>, result: Rc<T>) -> Rc<T> { Rc::new(T::FunctionType(Mark::Many, parameter, result)) }
+fn arrow_once(parameter: Rc<T>, result: Rc<T>) -> Rc<T> { Rc::new(T::FunctionType(Mark::Once, parameter, result)) }
+fn pair_type(first: Rc<T>, second: Rc<T>) -> Rc<T> { Rc::new(T::PairType(first, second)) }
+fn pair(first: Rc<T>, second: Rc<T>) -> Rc<T> { Rc::new(T::Pair(first, second)) }
+fn natural() -> Rc<T> { Rc::new(T::Natural) }
+fn sort() -> Rc<T> { Rc::new(T::Sort) }
+fn number(value: u32) -> Rc<T> { (0..value).fold(Rc::new(T::Zero), |of, _| Rc::new(T::Successor(of))) }
+fn successor(of: Rc<T>) -> Rc<T> { Rc::new(T::Successor(of)) }
+fn matched(scrutinee: Rc<T>, zero: Rc<T>, successor: Rc<T>) -> Rc<T> { Rc::new(T::Match(scrutinee, zero, successor)) }
+fn stated(term: Rc<T>, type_: Rc<T>) -> Rc<T> { Rc::new(T::Stated(term, type_)) }
+fn mention(name: &'static str) -> Rc<T> { Rc::new(T::Mention(name)) }
+fn hole(name: u32) -> Rc<T> { Rc::new(T::Hole(name)) }
 
-/// The pieces of a program: a part written once is one piece.
-struct Loader<'e> { engine: &'e Engine, seen: HashMap<*const T, Piece>, alive: Vec<Rc<T>>, holes: HashMap<u32, Piece> }
+/// The pieces of a program: a part drawn once is one piece.
+struct Loader<'e> { engine: &'e Engine, seen: HashMap<*const T, Piece>, alive: Vec<Rc<T>>, holes: HashMap<u32, Piece>, definitions: HashMap<&'static str, Piece> }
 impl<'e> Loader<'e> {
-    fn new(engine: &'e Engine) -> Self { Loader { engine, seen: HashMap::new(), alive: Vec::new(), holes: HashMap::new() } }
+    fn new(engine: &'e Engine) -> Self { Loader { engine, seen: HashMap::new(), alive: Vec::new(), holes: HashMap::new(), definitions: HashMap::new() } }
+    fn unknown(&mut self, name: u32) -> Piece { *self.holes.entry(name).or_insert_with(|| self.engine.fresh()) }
+    fn slot(&mut self, name: &'static str) -> Piece { *self.definitions.entry(name).or_insert_with(|| self.engine.fresh()) }
+    fn define(&mut self, name: &'static str, type_: &Rc<T>, body: &Rc<T>) -> Piece {
+        let slot = self.slot(name);
+        let (type_, body) = (self.load(type_), self.load(body));
+        let definition = self.engine.make(Definition { name, type_, body });
+        self.engine.assign(slot, definition);
+        definition
+    }
     fn load(&mut self, term: &Rc<T>) -> Piece {
         if let Some(piece) = self.seen.get(&Rc::as_ptr(term)) { return *piece; }
         let e = self.engine;
         let piece = match &**term {
-            T::Variable(index) => e.make(Variable { binders_between: *index }),
-            T::Function(body) => { let body = self.load(body); e.make(Function { body }) }
-            T::Call(f, a) => { let (f, a) = (self.load(f), self.load(a)); e.make(Call { function: f, argument: a }) }
-            T::FunctionType(a, b) => { let (a, b) = (self.load(a), self.load(b)); e.make(FunctionType { parameter: a, result: b }) }
-            T::PairType(a, b) => { let (a, b) = (self.load(a), self.load(b)); e.make(PairType { first: a, second: b }) }
-            T::Pair(a, b) => { let (a, b) = (self.load(a), self.load(b)); e.make(Pair { first: a, second: b }) }
-            T::TakeFirst(p) => { let p = self.load(p); e.make(TakeFirst { of: p }) }
-            T::TakeSecond(p) => { let p = self.load(p); e.make(TakeSecond { of: p }) }
-            T::Nat => e.make(NaturalType),
-            T::Number(n) => e.make(Number { value: *n }),
-            T::Type => e.make(Sort),
-            T::Stated(t, ty) => { let (t, ty) = (self.load(t), self.load(ty)); e.make(Stated { term: t, type_: ty }) }
-            T::Hole(name) => { let unknown = *self.holes.entry(*name).or_insert_with(|| e.fresh()); e.make(Hole { unknown }) }
+            T::Variable(between) => e.make(Variable { binders_between: *between }),
+            T::Function(mark, body) => { let body = self.load(body); e.make(Function { mark: *mark, body }) }
+            T::Call(f, a) => { let (function, argument) = (self.load(f), self.load(a)); e.make(Call { function, argument }) }
+            T::FunctionType(mark, a, b) => { let (parameter, result) = (self.load(a), self.load(b)); e.make(FunctionType { mark: *mark, parameter, result }) }
+            T::PairType(a, b) => { let (first, second) = (self.load(a), self.load(b)); e.make(PairType { first, second }) }
+            T::Pair(a, b) => { let (first, second) = (self.load(a), self.load(b)); e.make(Pair { first, second }) }
+            T::TakeFirst(p) => { let of = self.load(p); e.make(TakeFirst { of }) }
+            T::TakeSecond(p) => { let of = self.load(p); e.make(TakeSecond { of }) }
+            T::Natural => e.make(NaturalType),
+            T::Zero => e.make(Zero),
+            T::Successor(of) => { let of = self.load(of); e.make(Successor { of }) }
+            T::Match(s, z, n) => { let (scrutinee, zero, successor) = (self.load(s), self.load(z), self.load(n)); e.make(MatchNumber { scrutinee, zero, successor }) }
+            T::Sort => e.make(Sort),
+            T::Stated(t, ty) => { let (term, type_) = (self.load(t), self.load(ty)); e.make(Stated { term, type_ }) }
+            T::Mention(name) => { let definition = self.slot(name); e.make(Mention { definition }) }
+            T::Hole(name) => { let unknown = self.unknown(*name); e.make(Hole { unknown }) }
         };
         self.seen.insert(Rc::as_ptr(term), piece);
         self.alive.push(term.clone());
@@ -58,274 +96,334 @@ impl<'e> Loader<'e> {
 mod direct {
     use super::T;
     use std::rc::Rc;
-    pub enum Sp { Nil, Call(Rc<Sp>, Rc<V>), TakeFirst(Rc<Sp>), TakeSecond(Rc<Sp>) }
-    pub enum V { Function(Env, Rc<T>), FunctionType(Rc<V>, Env, Rc<T>), PairType(Rc<V>, Env, Rc<T>), Pair(Rc<V>, Rc<V>), Nat, Number(u64), Type, Waiting(u32, Rc<Sp>) }
+    pub enum Step { None, Given(Rc<Step>, Rc<V>), First(Rc<Step>), Second(Rc<Step>) }
+    pub enum V { Function(Env, Rc<T>), FunctionType(Rc<V>, Env, Rc<T>), PairType(Rc<V>, Env, Rc<T>), Pair(Rc<V>, Rc<V>), Natural, Zero, Successor(Rc<V>), Sort, Waiting(u32, Rc<Step>) }
     pub struct Node { value: Rc<V>, rest: Env }
     pub type Env = Option<Rc<Node>>;
-    #[derive(Clone)] pub struct Ctx { pub env: Env, pub types: Env, pub depth: u32 }
+    #[derive(Clone)] pub struct Context { pub environment: Env, pub types: Env, pub depth: u32 }
     type Got<X> = Result<X, &'static str>;
     fn bind(value: Rc<V>, rest: &Env) -> Env { Some(Rc::new(Node { value, rest: rest.clone() })) }
-    fn var(level: u32) -> Rc<V> { Rc::new(V::Waiting(level, Rc::new(Sp::Nil))) }
-    fn look(mut env: &Env, index: u32) -> Got<Rc<V>> {
-        for _ in 0..index { env = &env.as_ref().ok_or("a variable no binder binds")?.rest; }
+    fn parameter(depth: u32) -> Rc<V> { Rc::new(V::Waiting(depth, Rc::new(Step::None))) }
+    fn look(mut env: &Env, between: u32) -> Got<Rc<V>> {
+        for _ in 0..between { env = &env.as_ref().ok_or("a variable no binder binds")?.rest; }
         Ok(env.as_ref().ok_or("a variable no binder binds")?.value.clone())
     }
-    pub fn eval(term: &Rc<T>, env: &Env) -> Got<Rc<V>> {
+    pub fn value(term: &Rc<T>, env: &Env) -> Got<Rc<V>> {
         Ok(match &**term {
-            T::Variable(index) => look(env, *index)?,
-            T::Function(body) => Rc::new(V::Function(env.clone(), body.clone())),
-            T::Call(f, a) => apply(&eval(f, env)?, eval(a, env)?)?,
-            T::FunctionType(a, b) => Rc::new(V::FunctionType(eval(a, env)?, env.clone(), b.clone())),
-            T::PairType(a, b) => Rc::new(V::PairType(eval(a, env)?, env.clone(), b.clone())),
-            T::Pair(a, b) => Rc::new(V::Pair(eval(a, env)?, eval(b, env)?)),
-            T::TakeFirst(p) => first(&eval(p, env)?)?,
-            T::TakeSecond(p) => second(&eval(p, env)?)?,
-            T::Nat => Rc::new(V::Nat),
-            T::Number(n) => Rc::new(V::Number(*n)),
-            T::Type => Rc::new(V::Type),
-            T::Stated(t, _) => eval(t, env)?,
-            T::Hole(_) => return Err("a hole"),
+            T::Variable(between) => look(env, *between)?,
+            T::Function(_, body) => Rc::new(V::Function(env.clone(), body.clone())),
+            T::Call(f, a) => applied(&value(f, env)?, value(a, env)?)?,
+            T::FunctionType(_, a, b) => Rc::new(V::FunctionType(value(a, env)?, env.clone(), b.clone())),
+            T::PairType(a, b) => Rc::new(V::PairType(value(a, env)?, env.clone(), b.clone())),
+            T::Pair(a, b) => Rc::new(V::Pair(value(a, env)?, value(b, env)?)),
+            T::TakeFirst(p) => first(&value(p, env)?)?,
+            T::TakeSecond(p) => second(&value(p, env)?)?,
+            T::Natural => Rc::new(V::Natural),
+            T::Zero => Rc::new(V::Zero),
+            T::Successor(of) => Rc::new(V::Successor(value(of, env)?)),
+            T::Sort => Rc::new(V::Sort),
+            T::Stated(t, _) => value(t, env)?,
+            T::Match(..) | T::Mention(_) | T::Hole(_) => return Err("not in the direct checker"),
         })
     }
-    fn apply(f: &Rc<V>, a: Rc<V>) -> Got<Rc<V>> {
+    fn applied(f: &Rc<V>, a: Rc<V>) -> Got<Rc<V>> {
         match &**f {
-            V::Function(env, body) => eval(body, &bind(a, env)),
-            V::Waiting(head, spine) => Ok(Rc::new(V::Waiting(*head, Rc::new(Sp::Call(spine.clone(), a))))),
+            V::Function(env, body) => value(body, &bind(a, env)),
+            V::Waiting(on, steps) => Ok(Rc::new(V::Waiting(*on, Rc::new(Step::Given(steps.clone(), a))))),
             _ => Err("not a function"),
         }
     }
     fn first(p: &Rc<V>) -> Got<Rc<V>> {
-        match &**p { V::Pair(a, _) => Ok(a.clone()), V::Waiting(h, s) => Ok(Rc::new(V::Waiting(*h, Rc::new(Sp::TakeFirst(s.clone()))))), _ => Err("not a pair") }
+        match &**p { V::Pair(a, _) => Ok(a.clone()), V::Waiting(on, s) => Ok(Rc::new(V::Waiting(*on, Rc::new(Step::First(s.clone()))))), _ => Err("not a pair") }
     }
     fn second(p: &Rc<V>) -> Got<Rc<V>> {
-        match &**p { V::Pair(_, b) => Ok(b.clone()), V::Waiting(h, s) => Ok(Rc::new(V::Waiting(*h, Rc::new(Sp::TakeSecond(s.clone()))))), _ => Err("not a pair") }
+        match &**p { V::Pair(_, b) => Ok(b.clone()), V::Waiting(on, s) => Ok(Rc::new(V::Waiting(*on, Rc::new(Step::Second(s.clone()))))), _ => Err("not a pair") }
     }
-    fn same_spine(a: &Sp, b: &Sp, level: u32) -> Got<bool> {
+    fn same_steps(a: &Step, b: &Step, depth: u32) -> Got<bool> {
         Ok(match (a, b) {
-            (Sp::Nil, Sp::Nil) => true,
-            (Sp::Call(s, x), Sp::Call(t, y)) => same(x, y, level)? && same_spine(s, t, level)?,
-            (Sp::TakeFirst(s), Sp::TakeFirst(t)) | (Sp::TakeSecond(s), Sp::TakeSecond(t)) => same_spine(s, t, level)?,
+            (Step::None, Step::None) => true,
+            (Step::Given(s, x), Step::Given(t, y)) => same(x, y, depth)? && same_steps(s, t, depth)?,
+            (Step::First(s), Step::First(t)) | (Step::Second(s), Step::Second(t)) => same_steps(s, t, depth)?,
             _ => false,
         })
     }
-    pub fn same(a: &Rc<V>, b: &Rc<V>, level: u32) -> Got<bool> {
+    pub fn same(a: &Rc<V>, b: &Rc<V>, depth: u32) -> Got<bool> {
         Ok(match (&**a, &**b) {
-            (V::Nat, V::Nat) | (V::Type, V::Type) => true,
-            (V::Number(x), V::Number(y)) => x == y,
-            (V::Waiting(h, s), V::Waiting(g, t)) => h == g && same_spine(s, t, level)?,
-            (V::Pair(a1, b1), V::Pair(a2, b2)) => same(a1, a2, level)? && same(b1, b2, level)?,
-            (V::Function(e1, b1), V::Function(e2, b2)) => same(&eval(b1, &bind(var(level), e1))?, &eval(b2, &bind(var(level), e2))?, level + 1)?,
-            (V::Function(e1, b1), V::Waiting(..)) => same(&eval(b1, &bind(var(level), e1))?, &apply(b, var(level))?, level + 1)?,
-            (V::Waiting(..), V::Function(e2, b2)) => same(&apply(a, var(level))?, &eval(b2, &bind(var(level), e2))?, level + 1)?,
+            (V::Natural, V::Natural) | (V::Sort, V::Sort) | (V::Zero, V::Zero) => true,
+            (V::Successor(x), V::Successor(y)) => same(x, y, depth)?,
+            (V::Waiting(h, s), V::Waiting(g, t)) => h == g && same_steps(s, t, depth)?,
+            (V::Pair(a1, b1), V::Pair(a2, b2)) => same(a1, a2, depth)? && same(b1, b2, depth)?,
+            (V::Function(e1, b1), V::Function(e2, b2)) => same(&value(b1, &bind(parameter(depth), e1))?, &value(b2, &bind(parameter(depth), e2))?, depth + 1)?,
+            (V::Function(e1, b1), V::Waiting(..)) => same(&value(b1, &bind(parameter(depth), e1))?, &applied(b, parameter(depth))?, depth + 1)?,
+            (V::Waiting(..), V::Function(e2, b2)) => same(&applied(a, parameter(depth))?, &value(b2, &bind(parameter(depth), e2))?, depth + 1)?,
             (V::FunctionType(d1, e1, b1), V::FunctionType(d2, e2, b2)) | (V::PairType(d1, e1, b1), V::PairType(d2, e2, b2)) =>
-                same(d1, d2, level)? && same(&eval(b1, &bind(var(level), e1))?, &eval(b2, &bind(var(level), e2))?, level + 1)?,
+                same(d1, d2, depth)? && same(&value(b1, &bind(parameter(depth), e1))?, &value(b2, &bind(parameter(depth), e2))?, depth + 1)?,
             _ => false,
         })
     }
-    fn extended(ctx: &Ctx, type_: Rc<V>) -> (Rc<V>, Ctx) {
-        let v = var(ctx.depth);
-        (v.clone(), Ctx { env: bind(v, &ctx.env), types: bind(type_, &ctx.types), depth: ctx.depth + 1 })
+    fn inside(context: &Context, type_: Rc<V>) -> (Rc<V>, Context) {
+        let v = parameter(context.depth);
+        (v.clone(), Context { environment: bind(v, &context.environment), types: bind(type_, &context.types), depth: context.depth + 1 })
     }
-    pub fn check(term: &Rc<T>, wanted: &Rc<V>, ctx: &Ctx) -> Got<()> {
+    pub fn check(term: &Rc<T>, wanted: &Rc<V>, context: &Context) -> Got<()> {
         match (&**term, &**wanted) {
-            (T::Function(body), V::FunctionType(domain, env, cod)) => {
-                let (v, inside) = extended(ctx, domain.clone());
-                check(body, &eval(cod, &bind(v, env))?, &inside)
+            (T::Function(_, body), V::FunctionType(parameter, env, result)) => {
+                let (v, inside) = inside(context, parameter.clone());
+                check(body, &value(result, &bind(v, env))?, &inside)
             }
             (T::Pair(a, b), V::PairType(first, env, body)) => {
-                check(a, first, ctx)?;
-                check(b, &eval(body, &bind(eval(a, &ctx.env)?, env))?, ctx)
+                check(a, first, context)?;
+                check(b, &value(body, &bind(value(a, &context.environment)?, env))?, context)
             }
-            _ => if same(&infer(term, ctx)?, wanted, ctx.depth)? { Ok(()) } else { Err("the type found is not the type expected") },
+            _ => if same(&type_of(term, context)?, wanted, context.depth)? { Ok(()) } else { Err("the type found is not the type expected") },
         }
     }
-    pub fn infer(term: &Rc<T>, ctx: &Ctx) -> Got<Rc<V>> {
+    pub fn type_of(term: &Rc<T>, context: &Context) -> Got<Rc<V>> {
         Ok(match &**term {
-            T::Variable(index) => look(&ctx.types, *index)?,
-            T::Call(f, a) => match &*infer(f, ctx)? {
-                V::FunctionType(domain, env, cod) => { check(a, domain, ctx)?; eval(cod, &bind(eval(a, &ctx.env)?, env))? }
+            T::Variable(between) => look(&context.types, *between)?,
+            T::Call(f, a) => match &*type_of(f, context)? {
+                V::FunctionType(parameter, env, result) => { check(a, parameter, context)?; value(result, &bind(value(a, &context.environment)?, env))? }
                 _ => return Err("not a function"),
             },
-            T::FunctionType(a, b) | T::PairType(a, b) => {
-                check(a, &Rc::new(V::Type), ctx)?;
-                let (_, inside) = extended(ctx, eval(a, &ctx.env)?);
-                check(b, &Rc::new(V::Type), &inside)?;
-                Rc::new(V::Type)
+            T::FunctionType(_, a, b) | T::PairType(a, b) => {
+                check(a, &Rc::new(V::Sort), context)?;
+                let (_, inside) = inside(context, value(a, &context.environment)?);
+                check(b, &Rc::new(V::Sort), &inside)?;
+                Rc::new(V::Sort)
             }
-            T::TakeFirst(p) => match &*infer(p, ctx)? { V::PairType(first, _, _) => first.clone(), _ => return Err("not a pair") },
-            T::TakeSecond(p) => match &*infer(p, ctx)? {
-                V::PairType(_, env, body) => eval(body, &bind(first(&eval(p, &ctx.env)?)?, env))?,
+            T::TakeFirst(p) => match &*type_of(p, context)? { V::PairType(first, _, _) => first.clone(), _ => return Err("not a pair") },
+            T::TakeSecond(p) => match &*type_of(p, context)? {
+                V::PairType(_, env, body) => value(body, &bind(first(&value(p, &context.environment)?)?, env))?,
                 _ => return Err("not a pair"),
             },
-            T::Nat | T::Type => Rc::new(V::Type),
-            T::Number(_) => Rc::new(V::Nat),
-            T::Stated(t, ty) => { check(ty, &Rc::new(V::Type), ctx)?; let ty = eval(ty, &ctx.env)?; check(t, &ty, ctx)?; ty }
-            T::Function(_) | T::Pair(..) | T::Hole(_) => return Err("no type found"),
+            T::Natural | T::Sort => Rc::new(V::Sort),
+            T::Zero => Rc::new(V::Natural),
+            T::Successor(of) => { check(of, &Rc::new(V::Natural), context)?; Rc::new(V::Natural) }
+            T::Stated(t, ty) => { check(ty, &Rc::new(V::Sort), context)?; let ty = value(ty, &context.environment)?; check(t, &ty, context)?; ty }
+            _ => return Err("no type found"),
         })
     }
 }
 
 // ---------------------------------------------------------- what is shown
 fn shown<X>(got: &Got<X>) -> String {
-    match got { Ok(_) => "yes".into(), Err(stop) => format!("{stop:?}") }
+    match got { Ok(_) => "yes".into(), Err(Stop::Wrong(why)) => format!("no: {why}"), Err(stop) => format!("{stop:?}") }
+}
+fn counted(value: Piece, engine: &Engine) -> Option<u32> {
+    let mut count = 0;
+    let mut value = value;
+    while let Some(successor) = engine.entry::<core::numbers::SuccessorValue>(value) { (count, value) = (count + 1, successor.of); }
+    engine.entry::<core::numbers::ZeroValue>(value).map(|_| count)
 }
 
-fn demos() {
-    let engine = Engine::new((language::rules(), language::size::rules()));
-    let empty = engine.intern(Nothing);
-    let top = engine.make(Context { environment: empty, types: empty, depth: 0 });
-    let zero = engine.intern(Depth(0));
+fn law() {
+    let engine = Engine::new((core::rules(), analyses::rules()), surface::rules());
+    let nothing = engine.intern(Nothing);
+    let top = engine.intern(Context { environment: nothing, types: nothing, depth: 0 });
     let mut loader = Loader::new(&engine);
-    let value = |piece: Piece| engine.ask::<Value>((piece, empty)).map(|value| value.0);
+    let value = |piece: Piece| engine.ask(Value { term: piece, environment: nothing });
+
+    println!("== THE LAW: what a valid program is");
     println!("-- types that depend on values");
-    let any_type = loader.load(&r(T::PairType(r(T::Type), r(T::Variable(0)))));      // a type, and a value of it
-    let any_type = value(any_type).unwrap();
-    let good = loader.load(&r(T::Pair(r(T::Nat), r(T::Number(3)))));
-    let bad = loader.load(&r(T::Pair(r(T::Nat), r(T::Type))));
-    println!("(Nat, 3)    : (A: Type, A)  -> {}", shown(&engine.ask::<Checked>((good, any_type, top))));
-    println!("(Nat, Type) : (A: Type, A)  -> {}", shown(&engine.ask::<Checked>((bad, any_type, top))));
-    let nat_to_nat = r(T::FunctionType(r(T::Nat), r(T::Nat)));
-    let identity = r(T::Stated(r(T::Function(r(T::Variable(0)))), nat_to_nat.clone()));
-    let call = loader.load(&r(T::Call(identity.clone(), r(T::Number(5)))));
-    let nat = value(loader.load(&r(T::Nat))).unwrap();
-    println!("(fn x. x)(5) : Nat          -> {}", shown(&engine.ask::<Checked>((call, nat, top))));
-    let (before, again) = (engine.ran.get(), engine.ask::<Checked>((call, nat, top)));
-    println!("asked again                 -> {}, {} rules run", shown(&again), engine.ran.get() - before);
-    println!("its value                   -> a number: {}", engine.get::<numbers::NumberValue>(value(call).unwrap()).map_or("no".into(), |n| n.value.to_string()));
+    let any_type = value(loader.load(&pair_type(sort(), variable(0)))).unwrap();       // (A: Type, A)
+    let good = loader.load(&pair(natural(), number(3)));
+    let bad = loader.load(&pair(natural(), sort()));
+    println!("(Natural, 3)    : (A: Type, A)   -> {}", shown(&engine.ask(Check { term: good, expected: any_type, context: top })));
+    println!("(Natural, Type) : (A: Type, A)   -> {}", shown(&engine.ask(Check { term: bad, expected: any_type, context: top })));
+    let (before, again) = (engine.ran.get(), engine.ask(Check { term: good, expected: any_type, context: top }));
+    println!("asked again                      -> {}, {} rules run", shown(&again), engine.ran.get() - before);
+
+    println!("-- each value used as its binder holds it (one rule, over the parts of every construct)");
+    let uses = |loader: &mut Loader, term: Rc<T>| shown(&engine.ask(Used { term: loader.load(&term) }));
+    println!("fn once x. x                     -> {}", uses(&mut loader, function_once(variable(0))));
+    println!("fn once x. (x, x)                -> {}", uses(&mut loader, function_once(pair(variable(0), variable(0)))));
+    println!("fn once x. zero                  -> {}", uses(&mut loader, function_once(number(0))));
+    println!("fn once x. fn y. x               -> {}", uses(&mut loader, function_once(function(variable(1)))));
+    let both = function(function_once(matched(variable(1), variable(0), variable(1))));
+    let one = function(function_once(matched(variable(1), variable(0), number(0))));
+    println!("match n {{ zero: x, successor: x }} -> {}", uses(&mut loader, both));
+    println!("match n {{ zero: x, successor: 0 }} -> {}", uses(&mut loader, one));
+
+    println!("-- each definition ends (one rule; the engine cuts the circle)");
+    let numbers = arrow(natural(), natural());
+    // double(n) = match n { zero: zero, successor m: successor(successor(double(m))) }
+    let double = loader.define("double", &numbers, &function(matched(variable(0), number(0), successor(successor(call(mention("double"), variable(0)))))));
+    let forever = loader.define("forever", &numbers, &function(call(mention("forever"), variable(0))));
+    let ping = loader.define("ping", &numbers, &function(call(mention("pong"), variable(0))));
+    loader.define("pong", &numbers, &function(call(mention("ping"), variable(0))));
+    println!("double (calls itself on a smaller number) -> {}", shown(&engine.ask(Accepted { definition: double })));
+    println!("forever (calls itself on the same number) -> {}", shown(&engine.ask(Ends { definition: forever })));
+    println!("ping and pong (call each other)           -> {}", shown(&engine.ask(Ends { definition: ping })));
+    let four = value(loader.load(&call(mention("double"), number(2)))).unwrap();
+    println!("the value of double(2)                    -> {:?}", counted(four, &engine));
+
+    println!();
+    println!("== EXTENSIONS: what a person writes, turned into terms the law checks");
+    let globals = engine.intern(Globals { text: "double", definition: double, rest: nothing });
+    // the_same : (A: Type) -> A -> A
+    let the_same = loader.define("the_same", &arrow(sort(), arrow(variable(0), variable(1))), &function(function(variable(0))));
+    let globals = engine.intern(Globals { text: "the_same", definition: the_same, rest: globals });
+    let scope = engine.intern(Scope { names: nothing, globals, context: top });
+    let natural_type = value(loader.load(&natural())).unwrap();
+    let source = |text: &'static str| engine.intern(Name { text });
+    let literal = |value: u32| engine.intern(Number { value });
+    // what a person wrote is valid where the law says so of the term written
+    let valid = |source: Piece, expected: Piece| -> Got<Piece> {
+        let goal = |engine: &Engine| engine.ask(Write { source, expected, scope }).map(|_| ());
+        if let Some((_, stop)) = engine.settle(vec![("written", Box::new(goal))]).into_iter().next() { return Err(stop); }
+        let written = engine.ask(Write { source, expected, scope })?;
+        let term = engine.ask(Resolved { term: written.term, depth: engine.intern(Depth(0)) })?;
+        engine.ask(Check { term, expected, context: top })?;
+        engine.ask(Used { term })?;
+        Ok(term)
+    };
+
+    println!("-- sugar: a tuple of any size is written as pairs");
+    let triple_type = value(loader.load(&pair_type(natural(), pair_type(natural(), natural())))).unwrap();
+    let triple = engine.intern(Tuple { parts: vec![literal(1), literal(2), literal(3)] });
+    println!("(1, 2, 3) : (Natural, Natural, Natural)   -> {}", shown(&valid(triple, triple_type)));
+    let wrong = engine.intern(Tuple { parts: vec![literal(1), source("Natural"), literal(3)] });
+    println!("(1, Natural, 3) : the same type           -> {}", shown(&valid(wrong, triple_type)));
+
+    println!("-- names, calls, and a function written against its type");
+    let doubled = engine.intern(Apply { function: source("double"), argument: literal(3) });
+    let term = valid(doubled, natural_type);
+    println!("double(3) : Natural                       -> {}, value {:?}", shown(&term), term.ok().and_then(|term| counted(value(term).unwrap(), &engine)));
+    let identity = engine.intern(Lambda { parameter: "x", once: true, body: source("x") });
+    let once_type = value(loader.load(&arrow_once(natural(), natural()))).unwrap();
+    println!("fn once x. x : once Natural -> Natural    -> {}", shown(&valid(identity, once_type)));
+    let dropped = engine.intern(Lambda { parameter: "x", once: true, body: literal(0) });
+    println!("fn once x. 0 : once Natural -> Natural    -> {}", shown(&valid(dropped, once_type)));
+
+    println!("-- what is left out is found: the_same(_, 3)");
+    let blank = engine.intern(Blank { unknown: engine.fresh() });
+    let inferred = engine.intern(Apply { function: engine.intern(Apply { function: source("the_same"), argument: blank }), argument: literal(3) });
+    println!("the_same(_, 3) : Natural                  -> {}", shown(&valid(inferred, natural_type)));
+    let never = engine.intern(Blank { unknown: engine.fresh() });
+    println!("_ : Natural, with nothing to find it by   -> {}", shown(&valid(never, natural_type)));
 
     println!("-- a question waits on an unknown, and goes on when it is solved");
-    let hole = r(T::Hole(1));
-    let waits = loader.load(&r(T::Call(hole.clone(), r(T::Number(1)))));           // ?f(1)
-    let unknown = value(loader.load(&hole)).unwrap();
-    let one = value(loader.load(&r(T::Number(1)))).unwrap();
-    println!("the value of ?f(1)          -> {}", shown(&value(waits)));
-    let function = value(loader.load(&r(T::Function(r(T::Variable(0)))))).unwrap();
+    let later = value(loader.load(&hole(7))).unwrap();
+    let lambda = engine.intern(Lambda { parameter: "x", once: false, body: source("x") });
+    println!("fn x. x : ?t                              -> {}", shown(&engine.ask(Write { source: lambda, expected: later, scope })));
+    let function_type = value(loader.load(&numbers)).unwrap();
+    let zero = engine.intern(Depth(0));
     let left = engine.settle(vec![
-        ("?f(1) is 1", Box::new(|ask: Ask| ask.the::<Same>((ask.the::<Value>((waits, empty))?.0, one, zero)).and_then(|same| if same == Same::Yes { Ok(()) } else { Err(Stop::Wrong("not the same")) }))),
-        ("?f is fn x. x", Box::new(|ask: Ask| ask.the::<Same>((unknown, function, zero)).map(|_| ()))),
+        ("fn x. x : ?t", Box::new(|engine: &Engine| engine.ask(Write { source: lambda, expected: later, scope }).map(|_| ()))),
+        ("?t is Natural -> Natural", Box::new(|engine: &Engine| engine.ask(Unify { left: later, right: function_type, depth: zero }).map(|_| ()))),
     ]);
-    println!("two goals settled           -> {} left; the value of ?f(1) -> {}", left.len(), shown(&value(waits)));
-    let never = loader.load(&r(T::Call(r(T::Hole(2)), r(T::Number(1)))));
-    let left = engine.settle(vec![("?g(1) has a value", Box::new(|ask: Ask| ask.the::<Value>((never, empty)).map(|_| ())))]);
-    println!("a goal nothing solves       -> {left:?}");
+    println!("with a second goal that solves ?t         -> {} left waiting", left.len());
 
     println!("-- what a comparison that fails solved is taken back");
-    let a = r(T::Hole(3));
-    let tried = value(loader.load(&r(T::Pair(a.clone(), r(T::Number(1)))))).unwrap();   // (?a, 1)
-    let other = value(loader.load(&r(T::Pair(r(T::Number(7)), r(T::Number(2)))))).unwrap(); // (7, 2)
-    let a = value(loader.load(&a)).unwrap();
-    println!("(?a, 1) same as (7, 2)      -> {:?}; ?a solved: {}", engine.ask::<Same>((tried, other, zero)), engine.forced(a) != a);
-    let fits = value(loader.load(&r(T::Pair(r(T::Number(7)), r(T::Number(1)))))).unwrap();  // (7, 1)
-    println!("(?a, 1) same as (7, 1)      -> {:?}; ?a solved: {}", engine.ask::<Same>((tried, fits, zero)), engine.forced(a) != a);
+    let tried = value(loader.load(&pair(hole(8), number(1)))).unwrap();    // (?a, 1)
+    let a = value(loader.load(&hole(8))).unwrap();
+    let (other, fits) = (value(loader.load(&pair(number(7), number(2)))).unwrap(), value(loader.load(&pair(number(7), number(1)))).unwrap());
+    println!("(?a, 1) with (7, 2)                       -> {:?}; ?a solved: {}", engine.ask(Unify { left: tried, right: other, depth: zero }).unwrap(), engine.forced(a) != a);
+    println!("(?a, 1) with (7, 1)                       -> {:?}; ?a solved: {}", engine.ask(Unify { left: tried, right: fits, depth: zero }).unwrap(), engine.forced(a) != a);
 
-    println!("-- an analysis added beside, which names no construct");
-    println!("the size of (fn x. x)(5)    -> {:?}", engine.ask::<size::Size>(call));
+    println!("-- a term found by its type alone");
+    let found = valid(engine.intern(DefaultValue), any_type);
+    let first = found.clone().ok().and_then(|term| engine.entry::<Pair>(term)).map(|pair| (engine.entry::<NaturalType>(pair.first).is_some(), engine.entry::<Zero>(pair.second).is_some()));
+    println!("default : (A: Type, A)                    -> {}, it is (Natural, zero): {:?}", shown(&found), first);
 
-    println!("-- a lambda checked against a type not known yet waits");
-    let lambda = loader.load(&r(T::Function(r(T::Variable(0)))));
-    let later = value(loader.load(&r(T::Hole(4)))).unwrap();
-    println!("fn x. x : ?t                -> {}", shown(&engine.ask::<Checked>((lambda, later, top))));
-    let arrow = value(loader.load(&nat_to_nat)).unwrap();
-    engine.ask::<Same>((later, arrow, zero)).unwrap();
-    println!("once ?t is Nat -> Nat       -> {}", shown(&engine.ask::<Checked>((lambda, later, top))));
+    println!("-- a wrong extension is refused by the law, not trusted");
+    let pair_of_two = value(loader.load(&pair_type(sort(), natural()))).unwrap();       // (Type, Natural)
+    let backwards = engine.intern(Backwards { first: source("Natural"), second: literal(1) });
+    println!("the extension says it wrote it            -> {}", shown(&engine.ask(Write { source: backwards, expected: pair_of_two, scope })));
+    println!("the law, of what it wrote                 -> {}", shown(&valid(backwards, pair_of_two)));
 }
 
-// rules that do not make an engine: refused where it is built
+// rules that do not make an engine, and rules of the law that overstep
 mod faulty {
+    use crate::core::*;
     use crate::engine::*;
-    use crate::language::{Depth, Same};
-    pub struct TruthValue(pub bool);
-    impl Kind for TruthValue { const NAME: &'static str = "TruthValue"; const CLASS: Class = Class::Value; }
-    pub struct TextValue;
-    impl Kind for TextValue { const NAME: &'static str = "TextValue"; const CLASS: Class = Class::Value; }
-    fn text_any(_: &TextValue, _: &Known, _: &Depth) -> Same { Same::No }
-    fn any_bool(_: &Known, _: &TruthValue, _: &Depth) -> Same { Same::No }
-    fn same_text(_: &TextValue, _: &TextValue, _: &Depth) -> Same { Same::Yes }
-    pub fn rules() -> Set { set((text_any, any_bool, same_text)) }
-    #[derive(Clone, Debug)] pub struct Loop;
-    impl Answer for Loop { const NAME: &'static str = "Loop"; }
-    fn loops(text: &Entry<TextValue>, ask: Ask) -> Got<Loop> { ask.the(text.piece) }
-    pub fn looping() -> Set { set((loops, same_text)) }
+    use crate::question;
+    #[derive(Clone, PartialEq, Eq, Hash)] pub struct TruthValue;
+    #[derive(Clone, PartialEq, Eq, Hash)] pub struct TextValue;
+    kinds!(Value: TruthValue, TextValue);
+    fn text_and_any(_: Same<&TextValue, Known, Piece>) -> Verdict { Verdict::Different }
+    fn any_and_truth(_: Same<Known, &TruthValue, Piece>) -> Verdict { Verdict::Different }
+    fn same_text(_: Same<&TextValue, &TextValue, Piece>) -> Verdict { Verdict::Same }
+    pub fn rules() -> Set { set((text_and_any, any_and_truth, same_text)) }
+    fn an_extension_checks(_: Check<&crate::surface::Name, Known, Piece>) {}
+    pub fn extension() -> Set { set((an_extension_checks,)) }
+    question!(/// A rule of the law that tries what the law may not.
+        Overstep<T> { on: T } -> ());
+    fn the_law_solves(question: Overstep<&Unknown>) -> Got<()> { solve(question.on, make(Nothing)) }
+    fn the_law_asks_an_extension(question: Overstep<Known>) -> Got<()> { ask(crate::surface::Default { type_: question.on }).map(|_| ()) }
+    pub fn overstepping() -> Set { set((the_law_solves, the_law_asks_an_extension)) }
+}
+
+fn refused(build: impl FnOnce() -> Engine) {
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { build(); }));
+    let message = built.err().and_then(|panic| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
+    for line in message.lines().skip(1) { println!("{line}"); }
 }
 
 fn faults() {
-    println!("-- rules that do not make an engine are refused where it is built");
+    println!();
+    println!("== RULES THAT DO NOT MAKE AN ENGINE are refused where it is built");
     std::panic::set_hook(Box::new(|_| {}));
-    let built = std::panic::catch_unwind(|| { Engine::new((language::rules(), faulty::rules())); });
+    refused(|| Engine::new((core::rules(), faulty::rules()), ()));
+    refused(|| Engine::new(core::rules(), faulty::extension()));
     let _ = std::panic::take_hook();
-    let message = built.err().and_then(|panic| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
-    for line in message.lines() { println!("{line}"); }
-    println!("-- a question asked inside its own answer");
-    let engine = Engine::new((language::variables::rules(), language::holes::rules(), faulty::looping(), language::functions::rules(), language::pairs::rules(), language::numbers::rules(), language::sorts::rules(), language::stated::rules()));
-    let text = engine.make(faulty::TextValue);
-    println!("Loop of a text              -> {:?}", engine.ask::<faulty::Loop>(text));
+    println!("== A RULE OF THE LAW THAT OVERSTEPS is stopped where it runs");
+    let engine = Engine::new((core::rules(), faulty::overstepping()), surface::rules());
+    println!("it solves an unknown      -> {}", shown(&engine.ask(faulty::Overstep { on: engine.fresh() })));
+    println!("it asks an extension      -> {}", shown(&engine.ask(faulty::Overstep { on: engine.intern(core::sorts::SortValue) })));
 }
 
 // ---------------------------------------------------------- how fast
-fn tree(depth: u32, next: &mut u64) -> (Rc<T>, Rc<T>) {
+fn tree(depth: u32, next: &mut u32) -> (Rc<T>, Rc<T>) {
     if depth == 0 {
         *next += 1;
-        let identity = r(T::Stated(r(T::Function(r(T::Variable(0)))), r(T::FunctionType(r(T::Nat), r(T::Nat)))));
-        return (r(T::Call(identity, r(T::Number(*next)))), r(T::Nat));
+        let identity = stated(function(variable(0)), arrow(natural(), natural()));
+        return (call(identity, number(*next % 4)), natural());
     }
     let (left, left_type) = tree(depth - 1, next);
     let (right, right_type) = tree(depth - 1, next);
-    (r(T::Pair(left, right)), r(T::PairType(left_type, right_type)))
+    (pair(left, right), pair_type(left_type, right_type))
 }
 fn shared(depth: u32) -> (Rc<T>, Rc<T>) {
     if depth == 0 { return tree(0, &mut 0); }
     let (below, below_type) = shared(depth - 1);
-    (r(T::Pair(below.clone(), below)), r(T::PairType(below_type.clone(), below_type)))
-}
-fn doubling(depth: u32) -> Rc<T> {
-    let mut f = r(T::Function(r(T::Variable(0))));
-    for _ in 0..depth { f = r(T::Function(r(T::Call(f.clone(), r(T::Call(f, r(T::Variable(0)))))))); }
-    r(T::Call(f, r(T::Number(0))))
+    (pair(below.clone(), below), pair_type(below_type.clone(), below_type))
 }
 fn best(times: u32, mut run: impl FnMut() -> bool) -> f64 {
     (0..times).map(|_| { let start = Instant::now(); assert!(run()); start.elapsed().as_secs_f64() }).fold(f64::MAX, f64::min)
 }
 
 fn speed() {
-    println!("-- speed against the same checker written directly (the best of 3 runs)");
-    let top = direct::Ctx { env: None, types: None, depth: 0 };
-    let rules = |program: &dyn Fn(&Engine, &mut Loader) -> bool| {
+    println!();
+    println!("== SPEED against the same checker written directly (the best of 3 runs)");
+    let top = direct::Context { environment: None, types: None, depth: 0 };
+    let rules = |term: &Rc<T>, type_: &Rc<T>, promises: bool| {
         let mut asked = 0;
         let time = best(3, || {
-            let engine = Engine::new(language::rules());
+            let engine = Engine::new((core::rules(), analyses::rules()), surface::rules());
             let mut loader = Loader::new(&engine);
-            let start = Instant::now();
-            let ok = program(&engine, &mut loader);
-            let _ = start;
+            let nothing = engine.intern(Nothing);
+            let context = engine.intern(Context { environment: nothing, types: nothing, depth: 0 });
+            let (term, type_) = (loader.load(term), loader.load(type_));
+            let expected = engine.ask(Value { term: type_, environment: nothing }).unwrap();
+            let ok = engine.ask(Check { term, expected, context }).is_ok() && (!promises || engine.ask(Used { term }).is_ok());
             asked = engine.asked.get();
             ok
         });
         (time, asked)
     };
-    let checked = |term: &Rc<T>, type_: &Rc<T>| {
-        let (term, type_) = (term.clone(), type_.clone());
-        move |engine: &Engine, loader: &mut Loader| {
-            let empty = engine.intern(Nothing);
-            let context = engine.make(Context { environment: empty, types: empty, depth: 0 });
-            let (term, type_) = (loader.load(&term), loader.load(&type_));
-            let type_ = engine.ask::<Value>((type_, empty)).unwrap().0;
-            engine.ask::<Checked>((term, type_, context)).is_ok()
-        }
-    };
     let (term, type_) = tree(16, &mut 0);
-    let direct_time = best(3, || direct::check(&term, &direct::eval(&type_, &None).unwrap(), &top).is_ok());
-    let (rules_time, asked) = rules(&checked(&term, &type_));
+    let direct_time = best(3, || direct::check(&term, &direct::value(&type_, &None).unwrap(), &top).is_ok());
+    let (rules_time, asked) = rules(&term, &type_, false);
     println!("65,536 calls in a tree, nothing shared: direct {:.0} ms, rules {:.0} ms ({:.1}x), {} questions, {:.0} ns each", direct_time * 1e3, rules_time * 1e3, rules_time / direct_time, asked, rules_time * 1e9 / asked as f64);
-    let term = doubling(18);
-    let direct_time = best(3, || direct::eval(&term, &None).is_ok());
-    let (rules_time, asked) = rules(&|engine, loader| { let empty = engine.intern(Nothing); let term = loader.load(&term); engine.ask::<Value>((term, empty)).is_ok() });
-    println!("one computation repeated 262,144 times: direct {:.0} ms, rules {:.3} ms, {} questions", direct_time * 1e3, rules_time * 1e3, asked);
+    let (with_uses, asked) = rules(&term, &type_, true);
+    println!("the same, and how each value is used:   rules {:.0} ms, {} questions", with_uses * 1e3, asked);
     let (term, type_) = shared(20);
-    let direct_time = best(3, || direct::check(&term, &direct::eval(&type_, &None).unwrap(), &top).is_ok());
-    let (rules_time, asked) = rules(&checked(&term, &type_));
-    println!("one part written once and used 1,048,576 times: direct {:.0} ms, rules {:.3} ms, {} questions", direct_time * 1e3, rules_time * 1e3, asked);
+    let direct_time = best(3, || direct::check(&term, &direct::value(&type_, &None).unwrap(), &top).is_ok());
+    let (rules_time, asked) = rules(&term, &type_, true);
+    println!("one part drawn once and used 1,048,576 times: direct {:.0} ms, rules {:.3} ms, {} questions", direct_time * 1e3, rules_time * 1e3, asked);
 }
 
 fn main() {
-    std::thread::Builder::new().stack_size(1 << 30).spawn(|| { demos(); faults(); speed(); }).unwrap().join().unwrap();
+    std::thread::Builder::new().stack_size(1 << 30).spawn(|| { law(); faults(); speed(); }).unwrap().join().unwrap();
 }
