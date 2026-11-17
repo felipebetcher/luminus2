@@ -19,7 +19,7 @@
      depend on the order the fact was told in. A check that reads a fact
      that improves must be run again as it improves, or the order of
      telling changes an answer. *)
-From Stdlib Require Import List Arith Lia.
+From Stdlib Require Import List Arith Lia Permutation.
 Import ListNotations.
 
 Section Waiting.
@@ -140,3 +140,54 @@ Theorem woken_once_depends_on_order :
   facts (tell Nat.max (tell Nat.max s 0 1) 0 2) 0 = facts (tell Nat.max (tell Nat.max s 0 2) 0 1) 0 /\
   facts (tell Nat.max (tell Nat.max s 0 1) 0 2) 1 <> facts (tell Nat.max (tell Nat.max s 0 2) 0 1) 1.
 Proof. simpl. split; [reflexivity | discriminate]. Qed.
+
+(* ------------------------------------------- run again as facts improve *)
+
+(* A check that waits on a fact that improves is run again each time the
+   fact changes, and what it tells joins what it told. Where the check is
+   monotone (a fact that says more gives an answer that says more), what
+   it told at the end is what it tells of the fact's last answer, which
+   depends on no order (`order_free_iff`). Where it is not, the order
+   changes it, even run again. *)
+Section Again.
+Variable j : nat -> nat -> nat.
+Hypothesis j_comm : forall a b, j a b = j b a.
+Hypothesis j_assoc : forall a b c, j (j a b) c = j a (j b c).
+Hypothesis j_idem : forall a, j a a = a.
+Definition below a b := j a b = b.
+
+(* The answers the fact takes as it is told, in order. *)
+Fixpoint answers (x : nat) (ts : list nat) : list nat :=
+  match ts with [] => [] | t :: rest => j x t :: answers (j x t) rest end.
+
+(* What the check told, run at the start and again at each answer. *)
+Definition told_by (c : nat -> nat) (x : nat) (ts : list nat) :=
+  fold_left (fun g v => j g (c v)) (answers x ts) (c x).
+
+Theorem monotone_check_tells_last (c : nat -> nat) :
+  (forall a b, below a b -> below (c a) (c b)) ->
+  forall ts x, told_by c x ts = c (fold_left j ts x).
+Proof.
+  intros M ts. unfold told_by. induction ts as [|t ts IH]; intros x; simpl; auto.
+  assert (B : below x (j x t)) by (unfold below; rewrite <- j_assoc, j_idem; auto).
+  rewrite (M _ _ B). apply IH.
+Qed.
+
+Theorem monotone_check_order_free (c : nat -> nat) ts ts' x :
+  (forall a b, below a b -> below (c a) (c b)) -> Permutation ts ts' -> told_by c x ts = told_by c x ts'.
+Proof.
+  intros M P. rewrite !(monotone_check_tells_last c M). f_equal.
+  revert x. induction P; intros z; simpl; auto.
+  - rewrite !j_assoc, (j_comm x y). auto.
+  - rewrite IHP1. auto.
+Qed.
+
+End Again.
+
+(* A check that is not monotone, run again at every change: told 1 then
+   2, and 2 then 1, with the larger kept, it tells 5 in one order and not
+   in the other. *)
+Theorem check_not_monotone_depends_on_order :
+  let c := fun v => match v with 1 => 5 | _ => 0 end in
+  told_by Nat.max c 0 [1; 2] <> told_by Nat.max c 0 [2; 1].
+Proof. simpl. discriminate. Qed.

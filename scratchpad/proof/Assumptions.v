@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins.
+From Proof Require Import Model Coverage Guarantees Exact Reuse Cost Designs Waiting Joins Bounds Laws Declares Parts.
 
 Print Assumptions deterministic.
 Print Assumptions extent.
@@ -51,3 +51,26 @@ Print Assumptions woken_once_depends_on_order.
 Print Assumptions order_free_iff.
 Print Assumptions told_twice_iff.
 Print Assumptions cycle_answer_is_least.
+Print Assumptions monotone_check_tells_last.
+Print Assumptions monotone_check_order_free.
+Print Assumptions check_not_monotone_depends_on_order.
+Print Assumptions budget_only_refuses.
+Print Assumptions more_budget_same_answer.
+Print Assumptions every_answer_has_a_budget.
+Print Assumptions caught_bound_changes_an_answer.
+Print Assumptions one_is_order_free.
+Print Assumptions every_is_order_free.
+Print Assumptions extension_keeps_answers.
+Print Assumptions one_never_ambiguous.
+Print Assumptions one_refuses_contributions.
+Print Assumptions every_cannot_override.
+Print Assumptions otherwise_is_a_rule.
+Print Assumptions answered_holds.
+Print Assumptions answered_is_forced.
+Print Assumptions every_part_is_handed.
+Print Assumptions question_is_forced.
+Print Assumptions puts_are_forced.
+Print Assumptions answer_is_derived.
+Print Assumptions scope_is_derived.
+Print Assumptions absolute_scope_is_wrong.
+Print Assumptions told_is_forced.
