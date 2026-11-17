@@ -2003,6 +2003,13 @@ pub trait Question: Clone + Eq + Hash + 'static {
     fn assumed(&self) -> Option<Self::Answer> {
         None
     }
+    /// The answer the engine gives itself, with no rule and no entry:
+    /// what a run reads of itself where it is asked. Only the engine's
+    /// own questions give one.
+    #[doc(hidden)]
+    fn answer_here<L: Language>(&self, _: &mut Cx<L>) -> Option<Got<Self::Answer>> {
+        None
+    }
 }
 
 /// What a question is asked about: one piece, two values compared, or
@@ -2247,6 +2254,9 @@ impl Question for Unfold {
     fn subject(&self) -> Value {
         self.of
     }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Option<Value>>> {
+        Some(cx.unfold(self.of))
+    }
     fn otherwise<L: Language>(self, _: &mut Cx<L>) -> Got<Option<Value>> {
         Ok(None)
     }
@@ -2263,6 +2273,144 @@ impl Question for Filled {
     type Subject = ();
     const NAME: &'static str = "filled";
     fn subject(&self) {}
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Value>> {
+        Some(cx.filled(self.cell))
+    }
+}
+
+/// What the engine's own readings are about: the run where they are
+/// asked. An answer to one is never kept: it is read where it is asked.
+#[derive(Clone, Copy)]
+pub struct Here;
+
+impl Subject for Here {
+    fn kind(self, _: &Core) -> TypeId {
+        TypeId::of::<Here>()
+    }
+    fn forced(self, _: &Core) -> Here {
+        self
+    }
+    fn name(self, _: &Core) -> &'static str {
+        "here"
+    }
+}
+
+/// How many variables are open.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Depth;
+
+impl Question for Depth {
+    type Answer = u32;
+    type Subject = Here;
+    const NAME: &'static str = "depth";
+    fn subject(&self) -> Here {
+        Here
+    }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<u32>> {
+        Some(Ok(cx.read_depth()))
+    }
+}
+
+/// The type of the open variable at a level, counted from the outermost.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TypeAt {
+    pub level: u32,
+}
+
+impl Question for TypeAt {
+    type Answer = Option<Value>;
+    type Subject = Here;
+    const NAME: &'static str = "type at";
+    fn subject(&self) -> Here {
+        Here
+    }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Option<Value>>> {
+        Some(Ok(cx.type_at(self.level)))
+    }
+}
+
+/// What a term comes to with the open variables as they are: what their
+/// entries say they are, or themselves.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ValueOf {
+    pub term: Term,
+}
+
+impl Question for ValueOf {
+    type Answer = Value;
+    type Subject = Here;
+    const NAME: &'static str = "value of";
+    fn subject(&self) -> Here {
+        Here
+    }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Value>> {
+        Some(Ok(cx.value_of(self.term)))
+    }
+}
+
+/// The context of a type in force, where one is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct InForce<C>(PhantomData<C>);
+
+impl<C> InForce<C> {
+    pub fn new() -> InForce<C> {
+        InForce(PhantomData)
+    }
+}
+
+impl<C: Copy + Eq + Hash + Send + Sync + 'static> Question for InForce<C> {
+    type Answer = Option<C>;
+    type Subject = Here;
+    const NAME: &'static str = "in force";
+    fn subject(&self) -> Here {
+        Here
+    }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Option<C>>> {
+        Some(Ok(cx.in_force::<C>()))
+    }
+}
+
+/// The facts of a question `F` told while a question was answered: by its
+/// rule and by every answer the rule used.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FactsTold<F, Q> {
+    pub of: Q,
+    facts: PhantomData<F>,
+}
+
+impl<F, Q> FactsTold<F, Q> {
+    pub fn of(of: Q) -> FactsTold<F, Q> {
+        FactsTold { of, facts: PhantomData }
+    }
+}
+
+impl<F: Question + Send + Sync, Q: Question> Question for FactsTold<F, Q> {
+    type Answer = Vec<(F, F::Answer)>;
+    type Subject = Here;
+    const NAME: &'static str = "facts told";
+    fn subject(&self) -> Here {
+        Here
+    }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Vec<(F, F::Answer)>>> {
+        Some(cx.told_of::<F, Q>(self.of.clone()))
+    }
+}
+
+/// An empty cell, made where the variables open now are, which a branch
+/// entered after is not to fill with what holds only there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NewCell;
+
+impl Question for NewCell {
+    type Answer = Cell;
+    type Subject = Here;
+    const NAME: &'static str = "new cell";
+    fn subject(&self) -> Here {
+        Here
+    }
+    fn answer_here<L: Language>(&self, cx: &mut Cx<L>) -> Option<Got<Cell>> {
+        Some(Ok(cx.make_cell()))
+    }
 }
 
 // ------------------------------------------------------------ the parts
@@ -3079,40 +3227,125 @@ struct Frame {
     records: (u32, u32, u32),
 }
 
-/// The scope a rule changes, inside `Cx::scope`.
+/// The scope a rule puts things in force in, inside `Cx::scope`.
 pub struct Scoped<'c, L: Language> {
     cx: &'c mut Cx<L>,
+    /// Each context put: its slot, what was in force around, and where its
+    /// reads begin.
+    contexts: Vec<(u16, u32, usize)>,
 }
 
 impl<L: Language> Scoped<'_, L> {
-    /// Opens one more variable, of this type, and gives it.
-    pub fn bind(&mut self, type_: Value) -> Got<Value> {
-        let (scope, variable) = self.cx.scope.bind(Binding { type_, value: None, known: None })?;
-        self.cx.scope = scope;
+    /// Puts something in force to the end of the scope, and gives what
+    /// putting it gives.
+    pub fn put<P: Put>(&mut self, entry: P) -> Got<P::Gives> {
+        entry.put(self)
+    }
+}
+
+/// What a rule may put in force for the extent of a scope.
+pub trait Put {
+    /// What putting it gives: the variable a binding opens, or nothing.
+    type Gives;
+    #[doc(hidden)]
+    fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<Self::Gives>;
+}
+
+/// One more variable, of this type: it gives the variable.
+pub struct Bind {
+    pub type_: Value,
+}
+
+impl Put for Bind {
+    type Gives = Value;
+    fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<Value> {
+        let cx = &mut *scoped.cx;
+        cx.reads_depth();
+        let (scope, variable) = cx.scope.bind(Binding { type_: self.type_, value: None, known: None })?;
+        cx.scope = scope;
         Ok(variable)
     }
-    /// Opens one more variable, of this type, that is this value: every
-    /// question beneath reads it as the value.
-    pub fn define(&mut self, type_: Value, value: Value) -> Got<()> {
-        let (scope, _) = self.cx.scope.bind(Binding { type_, value: Some(value), known: None })?;
-        self.cx.scope = scope;
+}
+
+/// One more variable, of this type, that is this value: every question
+/// beneath reads it as the value.
+pub struct Define {
+    pub type_: Value,
+    pub value: Value,
+}
+
+impl Put for Define {
+    type Gives = ();
+    fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<()> {
+        let cx = &mut *scoped.cx;
+        cx.reads_depth();
+        let (scope, _) = cx.scope.bind(Binding { type_: self.type_, value: Some(self.value), known: None })?;
+        cx.scope = scope;
         Ok(())
     }
-    /// Knows an open variable, at a level counted from the outermost, as
-    /// this value: what a branch knows of what it took apart. What reads
-    /// it beneath is not given again outside.
-    pub fn refine(&mut self, level: u32, value: Value) -> Got<()> {
-        let Some(&entry) = self.cx.scope.entries().get(level as usize) else {
+}
+
+/// An open variable, at a level counted from the outermost, known as this
+/// value: what a branch knows of what it took apart. What reads it beneath
+/// is not given again outside.
+pub struct Refine {
+    pub level: u32,
+    pub value: Value,
+}
+
+impl Put for Refine {
+    type Gives = ();
+    fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<()> {
+        let cx = &mut *scoped.cx;
+        cx.reads_depth();
+        let Some(&entry) = cx.scope.entries().get(self.level as usize) else {
             return Err(refuse("a variable that is not open is refined"));
         };
-        self.cx.mark(level);
-        self.cx.scope = self.cx.scope.with(level, Binding { known: Some(value), ..entry }, false);
+        cx.mark(self.level);
+        cx.scope = cx.scope.with(self.level, Binding { known: Some(self.value), ..entry }, false);
         Ok(())
     }
-    /// Takes the scope a part was asked in, beneath this one: a rule that
-    /// rides on another reads each part where the other read it.
-    pub fn under<Q: Question>(&mut self, part: &Asked<Q>) {
-        self.cx.scope = part.scope;
+}
+
+/// The scope a part was asked in, beneath this one: a rule that rides on
+/// another reads each part where the other read it.
+pub struct Under<'a, Q: Question>(pub &'a Asked<Q>);
+
+impl<Q: Question> Put for Under<'_, Q> {
+    type Gives = ();
+    fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<()> {
+        let cx = &mut *scoped.cx;
+        cx.reads_depth();
+        cx.scope = self.0.scope;
+        Ok(())
+    }
+}
+
+/// A context of a type, or none of it, for every question beneath: what
+/// it reads there is its own, and is not read of what is around.
+pub struct Context<C>(pub Option<C>);
+
+impl<C: Copy + Eq + Hash + 'static> Put for Context<C> {
+    type Gives = ();
+    fn put<L: Language>(self, scoped: &mut Scoped<L>) -> Got<()> {
+        let cx = &mut *scoped.cx;
+        let slot = cx.slot::<C>();
+        let number = match self.0 {
+            Some(value) => {
+                let contexts = cx.contexts::<C>(slot);
+                let next = contexts.values.len() as u32;
+                *contexts.numbers.entry(value).or_insert_with(|| {
+                    contexts.values.push(value);
+                    next
+                })
+            }
+            None => NONE,
+        };
+        let around = cx.contexts[slot as usize].1.current();
+        cx.contexts[slot as usize].1.set(number);
+        let mark = cx.read.len();
+        scoped.contexts.push((slot, around, mark));
+        Ok(())
     }
 }
 
@@ -3138,13 +3371,13 @@ struct Contexts<C> {
 }
 
 /// What the engine does with a type of context, whatever it is.
-trait InForce {
+trait ContextSlot {
     fn current(&self) -> u32;
     fn set(&mut self, value: u32);
     fn any(&mut self) -> &mut dyn Any;
 }
 
-impl<C: Copy + Eq + Hash + 'static> InForce for Contexts<C> {
+impl<C: Copy + Eq + Hash + 'static> ContextSlot for Contexts<C> {
     fn current(&self) -> u32 {
         self.current
     }
@@ -3176,7 +3409,7 @@ pub struct Cx<L: Language> {
     /// The open variables, each with its type.
     scope: Scope<Binding>,
     /// Each type of context that flows down.
-    contexts: Vec<(TypeId, Box<dyn InForce>)>,
+    contexts: Vec<(TypeId, Box<dyn ContextSlot>)>,
     /// For each kind of value, whether a rule may say what it steps to.
     unfolding: Vec<Option<bool>>,
     /// The contexts the frames open read, by type and value.
@@ -3250,17 +3483,8 @@ impl<L: Language> Cx<L> {
     pub fn ask<Q: Question>(&mut self, question: Q) -> Got<Q::Answer> {
         let core = core();
         core.asked.set(core.asked.get() + 1);
-        if TypeId::of::<Q>() == TypeId::of::<Filled>() {
-            // The question is the engine's own: one type.
-            let filled: Filled = unsafe { std::mem::transmute_copy(&question) };
-            let value = self.filled(filled.cell)?;
-            return Ok(unsafe { std::mem::transmute_copy(&value) });
-        }
-        if TypeId::of::<Q>() == TypeId::of::<Unfold>() {
-            // The engine's own part of a step comes before any rule's.
-            let unfold: Unfold = unsafe { std::mem::transmute_copy(&question) };
-            let stepped = self.unfold(unfold.of)?;
-            return Ok(unsafe { std::mem::transmute_copy(&stepped) });
+        if let Some(answer) = question.answer_here(self) {
+            return answer;
         }
         let (table, id) = self.entry_of(question)?;
         Ok(self.answers::<Q>(table).entries[id as usize].answer.clone().expect("an answer found"))
@@ -3366,7 +3590,7 @@ impl<L: Language> Cx<L> {
 
     /// The facts of a question `F` told while a question was answered: by
     /// its rule and by every answer the rule used.
-    pub fn told<F: Question, Q: Question>(&mut self, question: Q) -> Got<Vec<(F, F::Answer)>> {
+    fn told_of<F: Question, Q: Question>(&mut self, question: Q) -> Got<Vec<(F, F::Answer)>> {
         let (table, id) = self.record_of(question)?;
         let wanted = self.table::<F>();
         let Some(root) = self.answers::<Q>(table).entries[id as usize].record.told.clone() else { return Ok(Vec::new()) };
@@ -3390,8 +3614,8 @@ impl<L: Language> Cx<L> {
 
     /// An empty cell, made where the variables open now are, which a
     /// branch entered after is not to fill with what holds only there.
-    pub fn cell(&mut self) -> Cell {
-        let depth = self.depth();
+    fn make_cell(&mut self) -> Cell {
+        let depth = self.read_depth();
         made(depth, self.scope)
     }
 
@@ -3422,51 +3646,34 @@ impl<L: Language> Cx<L> {
         found
     }
 
-    /// Runs `inside` with a scope it changes (`Scoped`): what it opens or
-    /// refines holds to the end, and the scope around comes back whether
-    /// or not it has an answer. Changes made in a loop nest nothing.
+    /// Runs `inside` with a scope it puts things in force in (`Scoped::put`):
+    /// each holds to the end, and what was in force around comes back
+    /// whether or not it has an answer. What is put in a loop nests
+    /// nothing.
     pub fn scope<T>(&mut self, inside: impl FnOnce(&mut Scoped<L>) -> Got<T>) -> Got<T> {
-        self.reads_depth();
         let outer = self.scope;
-        let answer = inside(&mut Scoped { cx: self });
+        let mut scoped = Scoped { cx: self, contexts: Vec::new() };
+        let answer = inside(&mut scoped);
+        let put = std::mem::take(&mut scoped.contexts);
         self.scope = outer;
-        answer
-    }
-
-    /// Runs `inside` with a context in force, or none of its type, for every
-    /// question beneath: what it reads there is its own, and is not read
-    /// of what is around.
-    pub fn within<C: Copy + Eq + Hash + 'static, T>(&mut self, value: Option<C>, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
-        let slot = self.slot::<C>();
-        let number = match value {
-            Some(value) => {
-                let contexts = self.contexts::<C>(slot);
-                let next = contexts.values.len() as u32;
-                *contexts.numbers.entry(value).or_insert_with(|| {
-                    contexts.values.push(value);
-                    next
-                })
-            }
-            None => NONE,
-        };
-        let outer = self.contexts[slot as usize].1.current();
-        self.contexts[slot as usize].1.set(number);
-        let mark = self.read.len();
-        let answer = inside(self);
-        self.contexts[slot as usize].1.set(outer);
-        let mut at = mark;
-        while at < self.read.len() {
-            if self.read[at].0 == slot {
-                self.read.swap_remove(at);
-            } else {
-                at += 1;
+        for (slot, around, mark) in put.into_iter().rev() {
+            self.contexts[slot as usize].1.set(around);
+            // What was read of the context put is its own, not read of what
+            // is around.
+            let mut at = mark;
+            while at < self.read.len() {
+                if self.read[at].0 == slot {
+                    self.read.swap_remove(at);
+                } else {
+                    at += 1;
+                }
             }
         }
         answer
     }
 
     /// The context of a type in force, where one is.
-    pub fn context<C: Copy + Eq + Hash + 'static>(&mut self) -> Option<C> {
+    fn in_force<C: Copy + Eq + Hash + 'static>(&mut self) -> Option<C> {
         let slot = self.slot::<C>();
         let contexts = self.contexts::<C>(slot);
         let current = contexts.current;
@@ -3497,7 +3704,7 @@ impl<L: Language> Cx<L> {
     // ---------------------------------------------------------- the readers
 
     /// How many variables are open.
-    pub fn depth(&mut self) -> u32 {
+    fn read_depth(&mut self) -> u32 {
         self.reads_depth();
         self.scope.depth()
     }
@@ -3563,19 +3770,19 @@ impl<L: Language> Cx<L> {
     }
 
     /// The type of the variable at a level, counted from the outermost.
-    pub fn entry(&mut self, level: u32) -> Option<Value> {
+    fn type_at(&mut self, level: u32) -> Option<Value> {
         self.mark(level);
         self.scope.entries().get(level as usize).map(|entry| entry.type_)
     }
 
     /// What a term comes to with the open variables as they are: what
     /// their entries say they are, or themselves.
-    pub fn value(&mut self, term: Term) -> Value {
+    fn value_of(&mut self, term: Term) -> Value {
         let reach = term.0.reach();
         if reach == 0 {
             return evaluate_in(core(), term, Environment::EMPTY);
         }
-        let depth = self.depth();
+        let depth = self.read_depth();
         if let Some(frame) = self.frames.last_mut() {
             let low = depth.saturating_sub(reach);
             let below = |level: u32| if level >= 64 { u64::MAX } else { (1u64 << level) - 1 };
