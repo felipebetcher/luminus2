@@ -569,6 +569,7 @@ pub struct Core {
     steps: Vec<Vec<Option<StepRun>>>,
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     /// What features kept for the run, by type.
+    #[allow(dead_code, reason = "offered to the features that keep")]
     region: Shared<Vec<(TypeId, Box<dyn Any>)>>,
     attempts: Flag<u32>,
     /// How many times a state or a cell was written: an answer found
@@ -1155,6 +1156,7 @@ fn rewrite_shaped<C: Shaped<Term>>(rewriting: &Rewriting, piece: Piece, depth: u
 /// A thing a feature keeps for the run, read by its handle: what a
 /// finding holds where it is too large to copy. A handle is plain data;
 /// what it names is never changed and lives as long as the run.
+#[allow(dead_code, reason = "offered to the features that keep")]
 pub struct Kept<T: 'static>(&'static T);
 
 impl<T> Clone for Kept<T> {
@@ -1177,6 +1179,7 @@ impl<T> std::ops::Deref for Kept<T> {
 }
 
 /// Keeps a thing for the run.
+#[allow(dead_code, reason = "offered to the features that keep")]
 pub fn keep<T: 'static>(thing: T) -> Kept<T> {
     let region = core().region.borrow_mut();
     let at = match region.iter().position(|(of, _)| *of == TypeId::of::<T>()) {
