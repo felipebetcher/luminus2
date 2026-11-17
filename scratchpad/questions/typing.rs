@@ -439,11 +439,6 @@ impl Question for Type {
     fn subject(&self) -> Term {
         self.of
     }
-    /// Only the type of what mentions no variable is remembered: shared
-    /// parts are found again by their shape.
-    fn kept(&self) -> bool {
-        self.scope == Scope::empty()
-    }
     /// A term that mentions no variable, against a type that mentions
     /// none, is typed with no variable open.
     fn alone(self) -> Type {

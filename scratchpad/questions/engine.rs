@@ -585,6 +585,9 @@ pub struct Core {
     steps: Vec<Vec<Option<StepRun>>>,
     scopes: Shared<Map<TypeId, Box<dyn Any>>>,
     attempts: Flag<u32>,
+    /// How many times a state or a cell was written: an answer found
+    /// while one was is not remembered.
+    writes: Flag<u64>,
     open: Flag<u32>,
     asked: Flag<u64>,
 }
@@ -606,6 +609,7 @@ impl Core {
             steps: Vec::new(),
             scopes: Shared::default(),
             attempts: Flag::new(0),
+            writes: Flag::new(0),
             open: Flag::new(0),
             asked: Flag::new(0),
         }
@@ -819,8 +823,16 @@ fn lookup(core: &Core, environment: Environment, index: u32) -> Value {
 
 // ------------------------------------------------------------- the cells
 
+/// That a state or a cell is written: what is being answered depends on
+/// more than its question, and is not remembered.
+fn wrote() {
+    let core = core();
+    core.writes.set(core.writes.get() + 1);
+}
+
 /// An empty cell, made where `depth` variables are open.
 pub fn cell(depth: u32) -> Cell {
+    wrote();
     let cells = core().cells.borrow_mut();
     cells.content.push(None);
     cells.depth.push(depth);
@@ -830,6 +842,7 @@ pub fn cell(depth: u32) -> Cell {
 
 /// Fills a cell. A cell is filled once.
 pub fn fill(cell: Cell, value: Value) -> Got<()> {
+    wrote();
     let cells = core().cells.borrow_mut();
     if cells.content[cell.0 as usize].is_some() {
         return Err(Stop::Wrong("the cell is filled already"));
@@ -1305,6 +1318,7 @@ impl<T> Default for List<T> {
 
 impl<T> List<T> {
     pub fn push(&mut self, item: T) {
+        wrote();
         self.items.push(item);
     }
     /// Where the list stands.
@@ -1349,6 +1363,7 @@ impl<K: Clone + Eq + Hash, V> Table<K, V> {
         if self.found.contains_key(&key) {
             return false;
         }
+        wrote();
         self.found.insert(key.clone(), value);
         self.order.push(key);
         true
@@ -1396,6 +1411,12 @@ pub trait Subject: Copy + Eq + Hash + 'static {
     /// The subject with every cell filled since it was made read through.
     #[doc(hidden)]
     fn forced(self, core: &Core) -> Self;
+    /// Where answers about the subject are kept: the kind and the index of
+    /// one piece that nothing around it decides, or nowhere.
+    #[doc(hidden)]
+    fn place(self) -> Option<(u16, u32)> {
+        None
+    }
 }
 
 impl Subject for Term {
@@ -1406,6 +1427,10 @@ impl Subject for Term {
     #[inline(always)]
     fn forced(self, _: &Core) -> Term {
         self
+    }
+    #[inline(always)]
+    fn place(self) -> Option<(u16, u32)> {
+        (self.0.reach() == 0).then(|| (self.0.kind(), self.0.index()))
     }
 }
 
@@ -1428,6 +1453,10 @@ impl Subject for Value {
     #[inline(always)]
     fn forced(self, core: &Core) -> Value {
         force(core, self)
+    }
+    #[inline(always)]
+    fn place(self) -> Option<(u16, u32)> {
+        (self.0.reach() == 0 && !self.0.waits()).then(|| (self.0.kind(), self.0.index()))
     }
 }
 
@@ -1499,13 +1528,6 @@ pub trait Question: Clone + Eq + Hash + 'static {
     /// answer: what it is remembered by.
     fn alone(self) -> Self {
         self
-    }
-    /// Whether the answer is remembered: where nothing but the question
-    /// decides it, and remembering pays. A question that is not
-    /// remembered, other than the host, is a call of its rule: what the
-    /// rule requires goes straight to whoever asked.
-    fn kept(&self) -> bool {
-        false
     }
 }
 
@@ -2205,15 +2227,45 @@ struct Conditions {
 /// The answers of one question remembered in a context, by the question
 /// and what it was sent.
 struct Remembered<Q: Question, D, F> {
-    answers: Table<(Q, D), (Q::Answer, Option<Rc<Conditions>>, F)>,
+    /// By the kind of the subject, then its index among the pieces of the
+    /// kind: the question last answered about it, what it was sent, the
+    /// answer, what it required and what was found.
+    places: Vec<Vec<Option<Entry<Q, D, F>>>>,
+    /// The places filled, in order, each with what it held before: what a
+    /// failed try puts back.
+    filled: Vec<((u16, u32), Option<Entry<Q, D, F>>)>,
 }
 
-impl<Q: Question, D: Clone + Eq + Hash + 'static, F: 'static> Container for Remembered<Q, D, F> {
+type Entry<Q, D, F> = (Q, D, <Q as Question>::Answer, Option<Rc<Conditions>>, F);
+
+impl<Q: Question, D: Eq, F> Remembered<Q, D, F> {
+    #[inline(always)]
+    fn at(&self, (kind, index): (u16, u32), question: &Q, down: &D) -> Option<&Entry<Q, D, F>> {
+        let entry = self.places.get(kind as usize)?.get(index as usize)?.as_ref()?;
+        (entry.0 == *question && entry.1 == *down).then_some(entry)
+    }
+    fn keep(&mut self, (kind, index): (u16, u32), entry: Entry<Q, D, F>) {
+        let (kind, index) = (kind as usize, index as usize);
+        if self.places.len() <= kind {
+            self.places.resize_with(kind + 1, Vec::new);
+        }
+        let row = &mut self.places[kind];
+        if row.len() <= index {
+            row.resize_with(index + 1, || None);
+        }
+        let before = row[index].replace(entry);
+        self.filled.push(((kind as u16, index as u32), before));
+    }
+}
+
+impl<Q: Question, D: 'static, F: 'static> Container for Remembered<Q, D, F> {
     fn mark(&self) -> usize {
-        self.answers.mark()
+        self.filled.len()
     }
     fn back(&mut self, mark: usize) {
-        self.answers.back(mark);
+        for ((kind, index), before) in self.filled.drain(mark..).rev() {
+            self.places[kind as usize][index as usize] = before;
+        }
     }
     fn as_any(&mut self) -> &mut dyn Any {
         self
@@ -2258,8 +2310,8 @@ impl<L: Language> Context<L> {
         let core = core();
         let question = question.alone();
         let _open = core.deeper()?;
-        let kept = question.kept();
-        if !kept && as_host::<L, Q>(&question).is_none() {
+        let place = question.subject().place();
+        if place.is_none() && as_host::<L, Q>(&question).is_none() {
             let subject = question.subject().forced(core);
             let rules = L::build();
             let mut answer = None;
@@ -2282,8 +2334,8 @@ impl<L: Language> Context<L> {
             _ => L::Down::default(),
         };
         let key = (question.clone(), down);
-        if kept && let Some((answer, conditions, found)) = self.remembered::<Q>().answers.get(&key) {
-            let (answer, conditions, found) = (answer.clone(), conditions.clone(), found.clone());
+        let remembered = place.and_then(|place| self.remembered::<Q>().at(place, &key.0, &key.1).cloned());
+        if let Some((_, _, answer, conditions, found)) = remembered {
             if let Some(conditions) = conditions {
                 self.parts.push(conditions);
             }
@@ -2293,6 +2345,7 @@ impl<L: Language> Context<L> {
             return Ok(answer);
         }
         let marks = (self.items.len(), self.parts.len(), self.found.len());
+        let writes = core.writes.get();
         let subject = question.subject().forced(core);
         let rules = L::build();
         if let Some(host) = &host
@@ -2335,8 +2388,10 @@ impl<L: Language> Context<L> {
             self.found.truncate(marks.2);
             self.found.push((host.clone(), host_answer.clone(), found.clone()));
         }
-        if kept {
-            self.remembered::<Q>().answers.add(key, (answer.clone(), conditions, found));
+        if let Some(place) = place
+            && core.writes.get() == writes
+        {
+            self.remembered::<Q>().keep(place, (key.0, key.1, answer.clone(), conditions, found));
         }
         Ok(answer)
     }
@@ -2370,7 +2425,7 @@ impl<L: Language> Context<L> {
         let at = match self.remembered.iter().position(|(of, _)| *of == TypeId::of::<Q>()) {
             Some(at) => at,
             None => {
-                self.remembered.push((TypeId::of::<Q>(), Box::new(Remembered::<Q, L::Down, L::Found> { answers: Table::default() })));
+                self.remembered.push((TypeId::of::<Q>(), Box::new(Remembered::<Q, L::Down, L::Found> { places: Vec::new(), filled: Vec::new() })));
                 self.remembered.len() - 1
             }
         };
