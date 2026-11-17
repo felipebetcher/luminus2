@@ -4,56 +4,31 @@
 //! term, `Equal` of two values, `Step` of a use of what was made. It does
 //! not search (`Found` is a type with no value), and nothing here fills
 //! a cell but `admit`, which fills the cell of a block once the block was
-//! typed, counted and its levels checked.
+//! typed.
 //!
 //! Each kind of term is one struct, the same for the term and its value,
 //! with one function that says its parts.
 //!
-//! **Levels** (`levels.rs`). A block is typed with its own reading an
-//! empty cell, its root. The rules ask a fact of each two sorts they
-//! compare; the kernel keeps the facts, writes what the block states and
-//! checks it by lookups. Then it makes the block a function of its root,
-//! so each mention reads it at levels of its own.
+//! Every state is one of the engine's containers, listed in `Kernel`:
+//! what a failed block wrote is taken back by the engine.
 //!
-//! **Classes and the count** (`usage.rs`). The class of a type is read
-//! from the type as a value (`class_of`). No rule here counts: each
-//! writes events to a log, and `admit` replays the log of a block when
-//! the block is whole.
-//!
-//! A function type states its kind on each binder, and the first binder
-//! says where the function begins: the kind is checked there against
-//! what the binders and the result give (`found_kind`).
-//!
-//! Time: a rule is O(its parts) and one event for each. The class of a
-//! type is O(the calls at its head). What a block states is checked in
-//! one lookup for each edge.
-
-use std::rc::Rc;
+//! Time: a rule is O(its parts).
 
 use crate::engine::{
-    Cell, Closure, Comparing, Environment, Equal, Free, Got, Law, Map, Never, Parts, Phase, Reaches, Reference, Relation, Rule, Scope,
-    Shaped, Step, StepRule, Stop, Taken, Term, Type, Undoes, Value, Variable, Waiting, abstracted, ask, attempt, bind, evaluate, fill,
-    fresh, make,
+    Cell, Comparing, Context, Environment, Equal, Got, Law, Never, Parts, Phase, Reference, Rule, Scope, Shaped, Step, StepRule, Stop,
+    Table, Term, Type, Value, Variable, evaluate, fill, fresh, make,
 };
-use crate::levels::{Above, Highest, Kept, Levels, Lowest, Ranks, at_most, parts, sites};
-use crate::usage::{Class, Event, Kind, TypeClass, replay};
 
 // ---------------------------------------------------------------- the kinds
 
-/// The type of the types of a level, or of those of a class among them.
+/// The type of the types.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Sort<P: Phase> {
-    pub class: Option<Class>,
-    pub level: P,
-}
+pub struct Sort;
 
 /// The type of a function, one binder of it: the result may mention the
-/// argument. `first` says a function begins at this binder.
+/// argument.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FunctionType<P: Phase> {
-    pub kind: Kind,
-    pub first: bool,
-    pub mark: Option<Class>,
     pub parameter: P,
     pub result: P::Under,
 }
@@ -70,20 +45,7 @@ pub struct Call<P: Phase> {
     pub argument: P,
 }
 
-/// A mention of a block, read under an instance.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Read<P: Phase> {
-    pub definition: P,
-    pub instance: P,
-}
-
-/// What an admitted block is: its body as a function of its reading.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Leveled<P: Phase> {
-    pub body: P::Under,
-}
-
-/// The natural numbers: no value of them is in the program.
+/// The natural numbers.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Natural;
 
@@ -105,7 +67,7 @@ pub struct Match<P: Phase> {
     pub successor: P::Under,
 }
 
-/// A type of two values that are in the program and copied.
+/// A type of two values.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Flag;
 
@@ -124,11 +86,11 @@ pub struct Choose<P: Phase> {
     pub on: P,
 }
 
-impl<P: Phase> Shaped<P> for Sort<P> {
+impl<P: Phase> Shaped<P> for Sort {
     const NAME: &'static str = "sort";
-    type In<Q: Phase> = Sort<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Sort<Q> {
-        Sort { class: self.class, level: parts.piece(self.level) }
+    type In<Q: Phase> = Sort;
+    fn map<Q: Phase>(self, _: &mut impl Parts<P, Q>) -> Sort {
+        self
     }
 }
 
@@ -136,13 +98,7 @@ impl<P: Phase> Shaped<P> for FunctionType<P> {
     const NAME: &'static str = "function type";
     type In<Q: Phase> = FunctionType<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> FunctionType<Q> {
-        FunctionType {
-            kind: self.kind,
-            first: self.first,
-            mark: self.mark,
-            parameter: parts.piece(self.parameter),
-            result: parts.under(self.result),
-        }
+        FunctionType { parameter: parts.piece(self.parameter), result: parts.under(self.result) }
     }
 }
 
@@ -159,22 +115,6 @@ impl<P: Phase> Shaped<P> for Call<P> {
     type In<Q: Phase> = Call<Q>;
     fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Call<Q> {
         Call { function: parts.used(self.function), argument: parts.piece(self.argument) }
-    }
-}
-
-impl<P: Phase> Shaped<P> for Read<P> {
-    const NAME: &'static str = "read";
-    type In<Q: Phase> = Read<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Read<Q> {
-        Read { definition: parts.used(self.definition), instance: parts.piece(self.instance) }
-    }
-}
-
-impl<P: Phase> Shaped<P> for Leveled<P> {
-    const NAME: &'static str = "block";
-    type In<Q: Phase> = Leveled<Q>;
-    fn map<Q: Phase>(self, parts: &mut impl Parts<P, Q>) -> Leveled<Q> {
-        Leveled { body: parts.under(self.body) }
     }
 }
 
@@ -253,10 +193,6 @@ fn call_of_function(step: Step<Call<Value>, Function<Value>>) -> Value {
     step.made.body.given(step.use_of.argument)
 }
 
-fn read_of_block(step: Step<Read<Value>, Leveled<Value>>) -> Value {
-    step.made.body.given(step.use_of.instance)
-}
-
 fn match_of_zero(step: Step<Match<Value>, Zero>) -> Value {
     step.use_of.zero
 }
@@ -278,7 +214,6 @@ fn choose_of_on(step: Step<Choose<Value>, On>) -> Value {
 pub fn steps() -> Vec<StepRule> {
     vec![
         Step::rule(call_of_function),
-        Step::rule(read_of_block),
         Step::rule(match_of_zero),
         Step::rule(match_of_successor),
         Step::rule(choose_of_off),
@@ -288,531 +223,207 @@ pub fn steps() -> Vec<StepRule> {
 
 // --------------------------------------------------------------- comparing
 
-/// Two sorts are one where their classes are and their levels are; one
-/// fits another where its level is at most the other's.
-fn equal_sorts<C: Levels>(question: Equal<Sort<Value>, Sort<Value>>, context: &mut C) -> Got<()> {
+/// Two function types are one binder for binder; one fits another by its
+/// result.
+fn equal_function_types<L: Law>(question: Equal<FunctionType<Value>, FunctionType<Value>>, context: &mut Comparing<L>) -> Got<()> {
     let (left, right) = (question.left, question.right);
-    if left.class != right.class {
-        return Err(Stop::Wrong("the two sorts select different classes"));
-    }
-    at_most(left.level, 0, right.level, context)?;
-    match question.relation {
-        Relation::Fits => Ok(()),
-        Relation::Same => at_most(right.level, 0, left.level, context),
-    }
-}
-
-/// Two function types are one binder for binder, mark for mark, of one
-/// kind; one fits another by its result.
-fn equal_function_types<C: Comparing>(question: Equal<FunctionType<Value>, FunctionType<Value>>, context: &mut C) -> Got<()> {
-    let (left, right) = (question.left, question.right);
-    if left.kind.erased() != right.kind.erased() || left.mark != right.mark || left.first != right.first {
-        return Err(Stop::Wrong("the two function types differ in a mark or in their kind"));
-    }
-    ask(Equal { left: left.parameter, right: right.parameter, relation: Relation::Same }, context)?;
+    context.same(left.parameter, right.parameter)?;
     let variable = fresh(left.result, right.result)?;
-    ask(Equal { left: left.result.given(variable), right: right.result.given(variable), relation: question.relation }, context)
+    context.equal(left.result.given(variable), right.result.given(variable), question.relation)
 }
 
 /// Two functions are the same where they give the same for a variable.
-fn equal_functions<C: Comparing>(question: Equal<Function<Value>, Function<Value>>, context: &mut C) -> Got<()> {
+fn equal_functions<L: Law>(question: Equal<Function<Value>, Function<Value>>, context: &mut Comparing<L>) -> Got<()> {
     let variable = fresh(question.left.body, question.right.body)?;
-    ask(Equal { left: question.left.body.given(variable), right: question.right.body.given(variable), relation: Relation::Same }, context)
+    context.same(question.left.body.given(variable), question.right.body.given(variable))
 }
 
 /// A function is the same as what gives the same when it is called.
-fn equal_function_and_other<C: Comparing>(question: Equal<Function<Value>, Value>, context: &mut C) -> Got<()> {
+fn equal_function_and_other<L: Law>(question: Equal<Function<Value>, Value>, context: &mut Comparing<L>) -> Got<()> {
     let variable = fresh(question.left.body, question.right)?;
     let called = make(Call { function: question.right, argument: variable });
-    ask(Equal { left: question.left.body.given(variable), right: called, relation: Relation::Same }, context)
+    context.same(question.left.body.given(variable), called)
 }
 
-fn equal_other_and_function<C: Comparing>(question: Equal<Value, Function<Value>>, context: &mut C) -> Got<()> {
+fn equal_other_and_function<L: Law>(question: Equal<Value, Function<Value>>, context: &mut Comparing<L>) -> Got<()> {
     let variable = fresh(question.left, question.right.body)?;
     let called = make(Call { function: question.left, argument: variable });
-    ask(Equal { left: called, right: question.right.body.given(variable), relation: Relation::Same }, context)
-}
-
-/// Two mentions that do not unfold are one where they are of one block
-/// and read it at one instance, or the block has no body: its levels are
-/// irrelevant.
-fn equal_reads<C: Comparing + Levels>(question: Equal<Read<Value>, Read<Value>>, context: &mut C) -> Got<()> {
-    let (left, right) = (question.left, question.right);
-    ask(Equal { left: left.definition, right: right.definition, relation: Relation::Same }, context)?;
-    if left.definition.is::<Waiting>().is_some_and(|waiting| context.external(waiting.cell)) {
-        return Ok(());
-    }
-    ask(Equal { left: left.instance, right: right.instance, relation: Relation::Same }, context)
+    context.same(called, question.right.body.given(variable))
 }
 
 /// How two values of the language are compared, where part by part is
-/// not the answer. Written once for every law whose context keeps
-/// levels.
-pub fn comparisons<L: Law>() -> Vec<Rule<L>>
-where
-    L::Comparing: Levels,
-{
+/// not the answer. Written once for every law.
+pub fn comparisons<L: Law>() -> Vec<Rule<L>> {
     vec![
-        Equal::rule(equal_sorts),
         Equal::rule(equal_function_types),
         Equal::rule(equal_functions),
         Equal::rule(equal_function_and_other),
         Equal::rule(equal_other_and_function),
-        Equal::rule(equal_reads),
     ]
-}
-
-// --------------------------------------------------------------- the class
-
-/// What a context knows that the class of a type reads.
-pub trait Classes {
-    /// The class of a type headed by the variable at a level: what the
-    /// sort its type ends in selects.
-    fn selects(&self, level: u32) -> Option<TypeClass>;
-    /// The mark of the sort the declared type of a block ends in, where
-    /// it ends in one. None where the cell is of no block.
-    fn ends(&self, block: Cell) -> Option<Option<Option<Class>>>;
-    /// How many variables are open.
-    fn depth(&self) -> u32;
-}
-
-/// The mark of the sort a type ends in, past its binders, where it ends
-/// in one: what a variable or a block of this type selects.
-pub fn ending(mut type_: Value) -> Got<Option<Option<Class>>> {
-    loop {
-        if let Some(sort) = type_.is::<Sort<Value>>() {
-            return Ok(Some(sort.class));
-        }
-        let Some(function) = type_.is::<FunctionType<Value>>() else { return Ok(None) };
-        type_ = function.result.given(fresh(function.result, function.result)?);
-    }
-}
-
-/// The class of a type, read from the type as a value. `opened` are
-/// variables opened past those of the context, each with what it
-/// selects. What is not known counts as used once and in the program.
-pub fn class_of(type_: Value, context: &impl Classes, opened: &[(u32, TypeClass)]) -> Got<TypeClass> {
-    if type_.is::<Sort<Value>>().is_some() || type_.is::<Natural>().is_some() {
-        return Ok(TypeClass::GHOST);
-    }
-    if let Some(function) = type_.is::<FunctionType<Value>>() {
-        return Ok(if function.kind.erased() { TypeClass::GHOST } else { TypeClass::FREE });
-    }
-    if type_.is::<Flag>().is_some() {
-        return Ok(TypeClass::FREE);
-    }
-    let mut head = type_;
-    loop {
-        if let Some(call) = head.is::<Call<Value>>() {
-            head = call.function;
-        } else if let Some(read) = head.is::<Read<Value>>() {
-            head = read.definition;
-        } else {
-            break;
-        }
-    }
-    if let Some(variable) = head.is::<Free>() {
-        let opened = opened.iter().find(|(level, _)| *level == variable.level).map(|(_, selects)| *selects);
-        return Ok(opened.or_else(|| context.selects(variable.level)).unwrap_or(TypeClass::UNKNOWN));
-    }
-    if let Some(waiting) = head.is::<Waiting>() {
-        return match context.ends(waiting.cell) {
-            Some(Some(Some(class))) => Ok(TypeClass::stated(class)),
-            Some(_) => Ok(TypeClass::UNKNOWN),
-            None => Err(Stop::Waits(waiting.cell)),
-        };
-    }
-    Ok(TypeClass::UNKNOWN)
-}
-
-/// What a variable of a type selects, where the type ends in a sort.
-pub fn selected(type_: Value) -> Got<TypeClass> {
-    Ok(ending(type_)?.map_or(TypeClass::UNKNOWN, TypeClass::selected))
-}
-
-/// The kind the binders and the result of a function give, read at the
-/// first binder: erased where the result is a type, or where the result
-/// is of class `ghost` and no binder is of a type known to be used once.
-/// `checked` says each later binder must state the kind the first does.
-pub fn found_kind(first: FunctionType<Value>, context: &impl Classes, checked: bool) -> Got<Kind> {
-    let mut opened = Vec::new();
-    let (mut binder, mut once) = (first, false);
-    let mut depth = context.depth();
-    let result = loop {
-        let class = class_of(binder.parameter, context, &opened)?;
-        once |= binder.mark == Some(Class::Tracked) || class.marked(binder.mark).known_used_once();
-        let variable = fresh(Open(depth), binder.result)?;
-        let level = variable.is::<Free>().expect("a variable just opened").level;
-        opened.push((level, selected(binder.parameter)?));
-        depth = level + 1;
-        let result = binder.result.given(variable);
-        match result.is::<FunctionType<Value>>() {
-            Some(next) if !next.first => {
-                if checked && next.kind != first.kind {
-                    return Err(Stop::Wrong("the binders of one function state different kinds"));
-                }
-                binder = next;
-            }
-            _ => break result,
-        }
-    };
-    if result.is::<Sort<Value>>().is_some() {
-        return Ok(Kind::Erased);
-    }
-    Ok(if class_of(result, context, &opened)? != TypeClass::GHOST || once { Kind::Runs } else { Kind::Erased })
-}
-
-/// As many variables as are open: a variable opened past them is new.
-struct Open(u32);
-
-impl Reaches for Open {
-    fn reach(&self) -> u32 {
-        self.0
-    }
 }
 
 // ------------------------------------------------------------- the context
 
+/// The law of the kernel.
+pub struct Kernel;
+
 /// What the kernel knows of an open variable.
 pub struct Bound {
     pub type_: Value,
-    /// What a type headed by the variable is classed as.
-    pub selects: TypeClass,
 }
 
-struct Block {
-    /// The declared type, as a function of the reading.
-    type_: Closure,
-    /// The mark of the sort the declared type ends in, where it does.
-    ends: Option<Option<Class>>,
+/// A block shown to the kernel: its declared type.
+#[derive(Clone, Copy)]
+pub struct Block {
+    type_: Value,
 }
 
-/// The context of the kernel's rules.
-#[derive(Default)]
-pub struct Kernel {
-    around: Scope<Bound>,
-    levels: Kept,
-    blocks: Map<Cell, Block>,
-    /// The blocks, in the order they were shown.
-    shown: Vec<Cell>,
-    /// The block in work.
-    work: Option<Cell>,
-    /// What the rules wrote of the block in work.
-    log: Vec<Event>,
-}
+pub type Blocks = Table<Cell, Block>;
 
 impl Law for Kernel {
     type Subject = Term;
-    type Bound = Bound;
-    type Around = Scope<Bound>;
-    type Comparing = Kept;
     type Typed = Value;
     type Found = Never;
-    type Trace = Rc<[Event]>;
-    fn around(&mut self) -> &mut Scope<Bound> {
-        &mut self.around
-    }
-    fn comparing(&mut self) -> &mut Kept {
-        &mut self.levels
-    }
-    fn type_of(typed: Value) -> Value {
-        typed
-    }
-    fn traced<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> (T, Rc<[Event]>) {
-        let outer = std::mem::take(&mut self.log);
-        let answer = inside(self);
-        let kept: Rc<[Event]> = std::mem::replace(&mut self.log, outer).into();
-        self.log.push(Event::Kept(kept.clone()));
-        (answer, kept)
-    }
-    fn again(&mut self, trace: &Rc<[Event]>) {
-        self.log.push(Event::Kept(trace.clone()));
-    }
-    /// A type fits a sort where its level is at most the sort's and its
-    /// class is one the sort holds. Anything else fits by comparing.
-    fn fits(&mut self, of: Term, typed: Value, expected: Value) -> Got<()> {
-        let (Some(found), Some(wanted)) = (typed.is::<Sort<Value>>(), expected.is::<Sort<Value>>()) else {
-            return ask(Equal { left: typed, right: expected, relation: Relation::Fits }, &mut self.levels);
-        };
-        at_most(found.level, 0, wanted.level, &mut self.levels)?;
-        if wanted.class.is_some() && !class_of(self.value(of), self, &[])?.belongs(wanted.class) {
-            return Err(Stop::Wrong("the class of a type is not one the sort holds"));
-        }
-        Ok(())
-    }
-}
-
-impl Comparing for Kept {
-    type Law = Kernel;
-}
-
-impl Classes for Kernel {
-    fn selects(&self, level: u32) -> Option<TypeClass> {
-        self.around.entries().get(level as usize).map(|bound| bound.selects)
-    }
-    fn ends(&self, block: Cell) -> Option<Option<Option<Class>>> {
-        self.blocks.get(&block).map(|block| block.ends)
-    }
-    fn depth(&self) -> u32 {
-        self.around.depth()
-    }
-}
-
-impl Undoes for Kernel {
-    type Mark = usize;
-    fn mark(&self) -> usize {
-        self.shown.len()
-    }
-    fn undo(&mut self, shown: usize, taken: &Taken) {
-        for block in self.shown.drain(shown..) {
-            self.blocks.remove(&block);
-            self.levels.give_up(block, taken);
-        }
-        self.work = None;
-    }
-}
-
-/// How many events a log holds, each kept part once.
-fn written(events: &[Event], seen: &mut Map<*const Event, ()>) -> usize {
-    let kept = |event: &Event| match event {
-        Event::Kept(kept) if seen.insert(kept.as_ptr(), ()).is_none() => written(kept, seen),
-        _ => 0,
-    };
-    events.len() + events.iter().map(kept).sum::<usize>()
+    type Compared = ();
+    type Typing = (Scope<Bound>, (Blocks, ()));
 }
 
 /// A block, as the kernel is shown it: what an elaborator hands on. With
 /// no body it is declared: a type or a function the language is given.
 pub struct Definition {
     pub cell: Cell,
-    /// The reading of the block itself, which its terms mention.
-    pub root: Cell,
     pub type_: Term,
     pub body: Option<Term>,
-    /// The search for the ranks of its levels.
-    pub ranks: Box<dyn Ranks>,
 }
 
-/// What admitting a block came to.
-pub struct Admitted {
-    /// How many edges between levels the block states.
-    pub edges: usize,
-    /// How many levels it raised above what the blocks it reads give.
-    pub raised: usize,
-    /// How many events its rules wrote.
-    pub events: usize,
+/// Types a block and, where it passes, fills its cell. Where it does not,
+/// nothing of the block is left.
+pub fn admit(context: &mut Context<Kernel>, definition: Definition) -> Got<()> {
+    context.attempt(|context| admitted(context, definition))
 }
 
-impl Kernel {
-    /// Types a block, counts its uses, checks its levels and, where all
-    /// pass, fills its cell. Where one does not, nothing of the block is
-    /// left.
-    pub fn admit(&mut self, definition: Definition) -> Got<Admitted> {
-        let mut definition = Some(definition);
-        attempt(self, |kernel| kernel.admitted(definition.take().expect("a block is admitted once")))
+fn admitted(context: &mut Context<Kernel>, definition: Definition) -> Got<()> {
+    let Definition { cell, type_, body } = definition;
+    if cell.content().is_some() || context.state::<Blocks, _>().contains(&cell) {
+        return Err(Stop::Wrong("the cell of a block is its own"));
     }
+    is_type(context, type_)?;
+    let expected = evaluate(type_, Environment::EMPTY);
+    context.state_mut::<Blocks, _>().add(cell, Block { type_: expected });
+    if let Some(body) = body {
+        context.type_of(body, Some(expected))?;
+        fill(cell, evaluate(body, Environment::EMPTY))?;
+    }
+    Ok(())
+}
 
-    fn admitted(&mut self, definition: Definition) -> Got<Admitted> {
-        let Definition { cell, root, type_, body, ranks } = definition;
-        if root.content().is_some() || cell.content().is_some() || self.blocks.contains_key(&cell) || self.blocks.contains_key(&root) {
-            return Err(Stop::Wrong("the cells of a block are its own"));
-        }
-        self.shown.push(cell);
-        self.levels.start(root, ranks);
-        self.log.clear();
-        self.work = Some(cell);
-        self.level_of(type_)?;
-        let expected = evaluate(type_, Environment::EMPTY);
-        self.blocks.insert(cell, Block { type_: abstracted(type_, root).alone(), ends: ending(expected)? });
-        if let Some(body) = body {
-            ask(Type { of: body, expected: Some(expected) }, self)?;
-            replay(&self.log).map_err(|fault| Stop::Wrong(fault.says()))?;
-        }
-        let events = written(&self.log, &mut Map::default());
-        let stated = self.levels.end(cell, body.is_none())?;
-        let admitted = Admitted { edges: stated.edges(), raised: stated.raised(), events };
-        if let Some(body) = body {
-            fill(cell, make(Leveled { body: abstracted(body, root).alone() }))?;
-        }
-        self.work = None;
-        Ok(admitted)
+/// That a term stands for a type.
+fn is_type(context: &mut Context<Kernel>, type_: Term) -> Got<()> {
+    match context.type_of(type_, None)?.is::<Sort>() {
+        Some(_) => Ok(()),
+        None => Err(Stop::Wrong("what stands for a type is not one")),
     }
+}
 
-    /// The level of a type. Nothing inside a type is counted.
-    fn level_of(&mut self, type_: Term) -> Got<Value> {
-        self.log.push(Event::EnterErased);
-        let found = ask(Type { of: type_, expected: None }, self)?;
-        self.log.push(Event::Leave);
-        match found.is::<Sort<Value>>() {
-            Some(sort) => Ok(sort.level),
-            None => Err(Stop::Wrong("what stands for a type is not one")),
-        }
-    }
-
-    fn value(&self, term: Term) -> Value {
-        evaluate(term, self.around.environment())
-    }
-
-    fn bound(&self, type_: Value) -> Got<Bound> {
-        Ok(Bound { type_, selects: selected(type_)? })
-    }
+fn value(context: &Context<Kernel>, term: Term) -> Value {
+    evaluate(term, context.state::<Scope<Bound>, _>().environment())
 }
 
 // ------------------------------------------------------------------ typing
 
-fn type_of_variable(question: Type<Variable>, context: &mut Kernel) -> Got<Value> {
-    let Some(bound) = context.around.entry(question.of.index) else {
+fn type_of_variable(question: Type<Variable>, context: &mut Context<Kernel>) -> Got<Value> {
+    let Some(bound) = context.state::<Scope<Bound>, _>().entry(question.of.index) else {
         return Err(Stop::Wrong("a variable that nothing binds"));
     };
-    let type_ = bound.type_;
-    context.log.push(Event::Use { index: question.of.index });
-    Ok(type_)
+    Ok(bound.type_)
 }
 
-/// A mention of a block: of the block in work at its own reading, or of
-/// an admitted block at the reading one site longer.
-fn type_of_read(question: Type<Read<Term>>, context: &mut Kernel) -> Got<Value> {
-    let Some(reference) = question.of.definition.is::<Reference>() else {
-        return Err(Stop::Wrong("what is read under an instance is no block"));
-    };
-    let instance = context.value(question.of.instance);
-    let named = sites(instance)?;
-    if Some(named.root) != context.levels.root() {
-        return Err(Stop::Wrong("a block is read under a reading of another block"));
-    }
-    match named.path.as_slice() {
-        [] if context.work == Some(reference.cell) => {}
-        [site] if context.work != Some(reference.cell) => context.levels.reads(*site, reference.cell)?,
-        _ => return Err(Stop::Wrong("a mention reads a block one site under the block in work")),
-    }
-    let block = context.blocks.get(&reference.cell).ok_or(Stop::Wrong("a cell that is of no block"))?;
-    Ok(block.type_.given(instance))
+/// A mention of a block.
+fn type_of_reference(question: Type<Reference>, context: &mut Context<Kernel>) -> Got<Value> {
+    let block = context.state::<Blocks, _>().get(&question.of.cell).ok_or(Stop::Wrong("a cell that is of no block"))?;
+    Ok(block.type_)
 }
 
-fn type_of_sort(question: Type<Sort<Term>>, context: &mut Kernel) -> Got<Value> {
-    let level = context.value(question.of.level);
-    for (named, _) in parts(level)? {
-        if named.is_some_and(|named| Some(named.root) != context.levels.root()) {
-            return Err(Stop::Wrong("a sort names a level of another block"));
-        }
-    }
-    Ok(make(Sort { class: None, level: make(Above { of: level }) }))
+fn type_of_sort(_: Type<Sort>, _: &mut Context<Kernel>) -> Got<Value> {
+    Ok(make(Sort))
 }
 
-fn type_of_function_type(question: Type<FunctionType<Term>>, context: &mut Kernel) -> Got<Value> {
+fn type_of_function_type(question: Type<FunctionType<Term>>, context: &mut Context<Kernel>) -> Got<Value> {
     let function_type = question.of;
-    let parameter_level = context.level_of(function_type.parameter)?;
-    let bound = context.bound(context.value(function_type.parameter))?;
-    let (result_level, _) = bind(context, bound, |context, _| context.level_of(function_type.result.term()))?;
-    if function_type.first {
-        let whole = context.value(make(function_type)).is::<FunctionType<Value>>().expect("a function type comes to one");
-        let found = found_kind(whole, context, true)?;
-        if function_type.kind != Kind::Ghost && function_type.kind != found {
-            return Err(Stop::Wrong("a function type states a kind its binders and its result do not give"));
-        }
-    }
-    Ok(make(Sort { class: None, level: make(Highest { left: parameter_level, right: result_level }) }))
+    is_type(context, function_type.parameter)?;
+    let bound = Bound { type_: value(context, function_type.parameter) };
+    context.bind(bound, |context, _| is_type(context, function_type.result.term()))?;
+    Ok(make(Sort))
 }
 
-/// A function has the type expected of it: the kind, the mark and the
-/// type of its binder are that type's.
-fn type_of_function(question: Type<Function<Term>>, context: &mut Kernel) -> Got<Value> {
+/// A function has the type expected of it.
+fn type_of_function(question: Type<Function<Term>>, context: &mut Context<Kernel>) -> Got<Value> {
     let Some(whole) = question.expected else {
         return Err(Stop::Wrong("a function is typed against the type expected of it"));
     };
     let Some(expected) = whole.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("a function stands where no function is expected"));
     };
-    context.log.push(Event::Function { kind: expected.kind });
-    let class = class_of(expected.parameter, context, &[])?;
-    let bound = context.bound(expected.parameter)?;
-    bind(context, bound, |context, variable| {
-        context.log.push(Event::Bind { class, mark: expected.mark });
-        let result = expected.result.given(variable);
-        context.log.push(Event::EnterResult { class: class_of(result, context, &[])? });
-        ask(Type { of: question.of.body.term(), expected: Some(result) }, context)?;
-        context.log.push(Event::Leave);
-        Ok(())
+    context.bind(Bound { type_: expected.parameter }, |context, variable| {
+        context.type_of(question.of.body.term(), Some(expected.result.given(variable)))
     })?;
-    context.log.push(Event::EndFunction);
     Ok(whole)
 }
 
-/// A call: each argument stands where the binder it is given to holds
-/// it, and the class is that of the binder's type at this call.
-fn type_of_call(question: Type<Call<Term>>, context: &mut Kernel) -> Got<Value> {
+fn type_of_call(question: Type<Call<Term>>, context: &mut Context<Kernel>) -> Got<Value> {
     let call = question.of;
-    context.log.push(Event::EnterCallee);
-    let function = ask(Type { of: call.function, expected: None }, context)?;
-    context.log.push(Event::Leave);
+    let function = context.type_of(call.function, None)?;
     let Some(function_type) = function.is::<FunctionType<Value>>() else {
         return Err(Stop::Wrong("what is called is not a function"));
     };
-    context.log.push(match function_type.kind.erased() {
-        true => Event::EnterErased,
-        false => Event::EnterHeld { class: class_of(function_type.parameter, context, &[])?, mark: function_type.mark },
-    });
-    ask(Type { of: call.argument, expected: Some(function_type.parameter) }, context)?;
-    context.log.push(Event::Leave);
-    Ok(function_type.result.given(context.value(call.argument)))
+    context.type_of(call.argument, Some(function_type.parameter))?;
+    Ok(function_type.result.given(value(context, call.argument)))
 }
 
-fn type_of_natural(_: Type<Natural>, _: &mut Kernel) -> Got<Value> {
-    Ok(make(Sort { class: None, level: make(Lowest) }))
+fn type_of_natural(_: Type<Natural>, _: &mut Context<Kernel>) -> Got<Value> {
+    Ok(make(Sort))
 }
 
-fn type_of_zero(_: Type<Zero>, _: &mut Kernel) -> Got<Value> {
+fn type_of_zero(_: Type<Zero>, _: &mut Context<Kernel>) -> Got<Value> {
     Ok(make(Natural))
 }
 
-fn type_of_successor(question: Type<Successor<Term>>, context: &mut Kernel) -> Got<Value> {
+fn type_of_successor(question: Type<Successor<Term>>, context: &mut Context<Kernel>) -> Got<Value> {
     let natural = make(Natural);
-    ask(Type { of: question.of.of, expected: Some(natural) }, context)?;
+    context.type_of(question.of.of, Some(natural))?;
     Ok(natural)
 }
 
-fn type_of_match(question: Type<Match<Term>>, context: &mut Kernel) -> Got<Value> {
+fn type_of_match(question: Type<Match<Term>>, context: &mut Context<Kernel>) -> Got<Value> {
     let matched = question.of;
-    context.level_of(matched.result)?;
-    let result = context.value(matched.result);
+    is_type(context, matched.result)?;
+    let result = value(context, matched.result);
     let natural = make(Natural);
-    context.log.push(Event::EnterTaken { class: TypeClass::GHOST, constructors: 2 });
-    ask(Type { of: matched.on, expected: Some(natural) }, context)?;
-    context.log.extend([Event::Leave, Event::Branches, Event::Branch]);
-    ask(Type { of: matched.zero, expected: Some(result) }, context)?;
-    context.log.extend([Event::EndBranch { bound: 0 }, Event::Branch]);
-    let bound = context.bound(natural)?;
-    bind(context, bound, |context, _| {
-        context.log.push(Event::Bind { class: TypeClass::GHOST, mark: None });
-        ask(Type { of: matched.successor.term(), expected: Some(result) }, context)
-    })?;
-    context.log.extend([Event::EndBranch { bound: 1 }, Event::EndBranches]);
+    context.type_of(matched.on, Some(natural))?;
+    context.type_of(matched.zero, Some(result))?;
+    context.bind(Bound { type_: natural }, |context, _| context.type_of(matched.successor.term(), Some(result)))?;
     Ok(result)
 }
 
-fn type_of_flag(_: Type<Flag>, _: &mut Kernel) -> Got<Value> {
-    Ok(make(Sort { class: Some(Class::Free), level: make(Lowest) }))
+fn type_of_flag(_: Type<Flag>, _: &mut Context<Kernel>) -> Got<Value> {
+    Ok(make(Sort))
 }
 
-fn type_of_off(_: Type<Off>, _: &mut Kernel) -> Got<Value> {
+fn type_of_off(_: Type<Off>, _: &mut Context<Kernel>) -> Got<Value> {
     Ok(make(Flag))
 }
 
-fn type_of_on(_: Type<On>, _: &mut Kernel) -> Got<Value> {
+fn type_of_on(_: Type<On>, _: &mut Context<Kernel>) -> Got<Value> {
     Ok(make(Flag))
 }
 
-fn type_of_choose(question: Type<Choose<Term>>, context: &mut Kernel) -> Got<Value> {
+fn type_of_choose(question: Type<Choose<Term>>, context: &mut Context<Kernel>) -> Got<Value> {
     let chosen = question.of;
-    context.level_of(chosen.result)?;
-    let result = context.value(chosen.result);
-    context.log.push(Event::EnterTaken { class: TypeClass::FREE, constructors: 2 });
-    ask(Type { of: chosen.flag, expected: Some(make(Flag)) }, context)?;
-    context.log.extend([Event::Leave, Event::Branches, Event::Branch]);
-    ask(Type { of: chosen.off, expected: Some(result) }, context)?;
-    context.log.extend([Event::EndBranch { bound: 0 }, Event::Branch]);
-    ask(Type { of: chosen.on, expected: Some(result) }, context)?;
-    context.log.extend([Event::EndBranch { bound: 0 }, Event::EndBranches]);
+    is_type(context, chosen.result)?;
+    let result = value(context, chosen.result);
+    context.type_of(chosen.flag, Some(make(Flag)))?;
+    context.type_of(chosen.off, Some(result))?;
+    context.type_of(chosen.on, Some(result))?;
     Ok(result)
 }
 
@@ -820,7 +431,7 @@ fn type_of_choose(question: Type<Choose<Term>>, context: &mut Kernel) -> Got<Val
 pub fn rules() -> Vec<Rule<Kernel>> {
     let mut rules = vec![
         Type::rule(type_of_variable),
-        Type::rule(type_of_read),
+        Type::rule(type_of_reference),
         Type::rule(type_of_sort),
         Type::rule(type_of_function_type),
         Type::rule(type_of_function),

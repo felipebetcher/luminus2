@@ -6,20 +6,30 @@
 //! back, compares two values part by part and finds what a term mentions.
 //! Variables and cells are the engine's own, because binding is.
 //!
-//! The questions are a closed list. `Step` says what a use of a thing
-//! comes to once the thing was made; it has no context, so computing
-//! depends on nothing but the pieces. `Type` and `Equal` are answered in
-//! the context of a law, a type the law defines. `Find` is `Type` with
-//! the subject missing. A rule is a plain function from a question and
-//! the context to the answer, and is given when the engine is built.
+//! The questions are a closed list, each a method of a context. `Step`
+//! says what a use of a thing comes to once the thing was made; it has no
+//! context, so computing depends on nothing but the pieces. `Equal` is
+//! answered in `Comparing`, which reaches only the states a law lists as
+//! compared. `Type` and `Find` are answered in `Context`, which reaches
+//! every state of the law; after a rule of `Type` answers, the engine
+//! checks that the type found fits the one expected (`Fit`). A rule is a
+//! plain function from a question and its context to the answer, and is
+//! given when the engine is built.
+//!
+//! A law keeps what its rules change in states the engine owns: a list
+//! that grows, a table that grows, the open variables. The law lists
+//! them as types, and a rule takes the one it names by its type, which
+//! the compiler finds. Each kind of state says how it goes back to a
+//! mark, what it took in since one, and how that is written again, so
+//! the engine does these for every state with no code of the law's.
 //!
 //! An answer is kept where nothing but its question decides it: the value
 //! of a term in an environment, two values found equal, and the type of a
 //! term that mentions no variable against a type that mentions none,
-//! which is typed with no variable open. What a law keeps must only grow,
-//! so that what was once equal stays equal; `attempt` is the one way
-//! back: it drops the answers kept since, and only it makes the `Taken`
-//! that a state asks for to go back.
+//! which is typed with no variable open. It is kept with what it wrote in
+//! every state, and writes that again where it is used again. `attempt`
+//! is the one way back: where its inside fails, every state, every cell
+//! and every answer goes back to where it was.
 //!
 //! Time: a piece is made or read in O(1) expected. A value is O(its
 //! term) the first time and O(1) after. Two values are compared in O(the
@@ -29,6 +39,7 @@ use std::any::{Any, TypeId};
 use std::cell::{Cell as Flag, RefCell};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
+use std::rc::Rc;
 
 // ---------------------------------------------------------------- hashing
 
@@ -518,7 +529,7 @@ pub struct Core {
     values_since: RefCell<Vec<(Term, Environment)>>,
     spare: RefCell<Vec<Vec<Value>>>,
     steps: Map<(u16, u16), StepRun>,
-    laws: Vec<(TypeId, Box<dyn Installed>)>,
+    laws: Vec<(TypeId, Box<dyn Any>)>,
     attempts: Flag<u32>,
     open: Flag<u32>,
     asked: Flag<u64>,
@@ -568,7 +579,7 @@ impl Core {
     fn law<L: Law>(&self) -> &Rules<L> {
         let wanted = TypeId::of::<L>();
         let (_, law) = self.laws.iter().find(|(of, _)| *of == wanted).expect("the engine was built with the rules of the law");
-        law.as_any().downcast_ref().expect("the rules of the law")
+        law.downcast_ref().expect("the rules of the law")
     }
 
     fn deeper(&self) -> Got<Deeper<'_>> {
@@ -972,12 +983,6 @@ impl Reaches for Closure {
     }
 }
 
-impl<E> Reaches for &Scope<E> {
-    fn reach(&self) -> u32 {
-        self.depth()
-    }
-}
-
 /// A variable that neither side mentions, to open what the two bind.
 pub fn fresh(left: impl Reaches, right: impl Reaches) -> Got<Value> {
     let level = left.reach().max(right.reach()).max(core().cells.borrow().deepest);
@@ -1005,24 +1010,11 @@ fn mentions_in(core: &Core, value: Value, cell: Cell) -> bool {
     }
 }
 
-/// A term with each cell that `solved` names read through: what an
-/// elaborator hands on once it knows what it did not.
-pub fn resolve(term: Term, depth: u32, solved: &dyn Fn(Cell) -> bool) -> Term {
-    let core = core();
-    let read = |cell: Cell, depth: u32| {
-        let content = if solved(cell) { core.cells.borrow().content[cell.0 as usize] } else { None };
-        content.map(|content| quote_in(core, content, depth))
-    };
-    Rewriting { core, to: &read, written: RefCell::default() }.term(term, depth)
-}
-
-/// A term that mentions no variable, as a body under a variable that
-/// stands where the term reads a cell: the term made a function of what
-/// the cell would hold.
-pub fn abstracted(term: Term, cell: Cell) -> Body {
-    assert!(term.closed(), "a term is made a function of a cell where it mentions no variable");
-    let to = |read: Cell, depth: u32| (read == cell).then(|| Term::variable(depth));
-    Body(Rewriting { core: core(), to: &to, written: RefCell::default() }.term(term, 0))
+/// A term written again with each cell it reads as `to` says, where it
+/// says; `to` is told how many variables are open at the reference. A
+/// part drawn once is written again once for each depth it stands at.
+pub fn rewrite(term: Term, depth: u32, to: &dyn Fn(Cell, u32) -> Option<Term>) -> Term {
+    Rewriting { core: core(), to, written: RefCell::default() }.term(term, depth)
 }
 
 /// A term written again with each reference as `to` says, where it says;
@@ -1090,10 +1082,299 @@ pub type Got<T> = Result<T, Stop>;
 /// A type no value has: the answer of a question a law never answers.
 pub enum Never {}
 
-// ---------------------------------------------------------------- the law
+// -------------------------------------------------------------- the states
+
+/// What the engine does with a state it keeps for a law, whatever the
+/// state is: mark it, take it back to a mark, give what it took in since
+/// a mark and write that again, and set it aside while a question about
+/// a closed term is answered. Only the engine's containers have it, and
+/// only the engine can call it: no law takes a state back or writes it
+/// again by its own hand.
+mod container {
+    pub trait Container: Default + 'static {
+        type Mark: Copy;
+        /// What the state took in since a mark, as a kept answer holds it.
+        type Written: Clone + 'static;
+        type Aside;
+        fn mark(&self) -> Self::Mark;
+        fn back(&mut self, mark: Self::Mark);
+        /// What the state took in since the mark. The state may hold it
+        /// in another form after, but holds the same.
+        fn written(&mut self, since: Self::Mark) -> Self::Written;
+        fn again(&mut self, written: &Self::Written);
+        fn aside(&mut self) -> Self::Aside;
+        fn restore(&mut self, aside: Self::Aside);
+        /// How many variables the state holds open.
+        fn open(&self) -> u32;
+    }
+}
+
+use container::Container;
+
+/// A state a law keeps: one of the engine's containers, or a list of
+/// them, `(first, (second, ()))`. A law has no other place to keep what
+/// its rules change, so what a try takes back and what a kept answer
+/// writes again hold for every state, whatever it is for.
+pub trait State: Container {}
+
+/// A state that does not depend on which variables are open: what
+/// comparing may read and change. The open variables are not one.
+pub trait Comparable: State {}
+
+impl Container for () {
+    type Mark = ();
+    type Written = ();
+    type Aside = ();
+    fn mark(&self) {}
+    fn back(&mut self, (): ()) {}
+    fn written(&mut self, (): ()) {}
+    fn again(&mut self, (): &()) {}
+    fn aside(&mut self) {}
+    fn restore(&mut self, (): ()) {}
+    fn open(&self) -> u32 {
+        0
+    }
+}
+
+impl<H: Container, T: Container> Container for (H, T) {
+    type Mark = (H::Mark, T::Mark);
+    type Written = (H::Written, T::Written);
+    type Aside = (H::Aside, T::Aside);
+    fn mark(&self) -> Self::Mark {
+        (self.0.mark(), self.1.mark())
+    }
+    fn back(&mut self, mark: Self::Mark) {
+        self.0.back(mark.0);
+        self.1.back(mark.1);
+    }
+    fn written(&mut self, since: Self::Mark) -> Self::Written {
+        (self.0.written(since.0), self.1.written(since.1))
+    }
+    fn again(&mut self, written: &Self::Written) {
+        self.0.again(&written.0);
+        self.1.again(&written.1);
+    }
+    fn aside(&mut self) -> Self::Aside {
+        (self.0.aside(), self.1.aside())
+    }
+    fn restore(&mut self, aside: Self::Aside) {
+        self.0.restore(aside.0);
+        self.1.restore(aside.1);
+    }
+    fn open(&self) -> u32 {
+        self.0.open().max(self.1.open())
+    }
+}
+
+impl State for () {}
+impl<H: State, T: State> State for (H, T) {}
+impl Comparable for () {}
+impl<H: Comparable, T: Comparable> Comparable for (H, T) {}
+
+/// The place of a state in a list: the first, or one in the rest. The
+/// compiler finds it from the type of the state, so a rule names the
+/// state it reads and never where it is.
+pub struct Here;
+pub struct There<I>(std::marker::PhantomData<I>);
+
+/// A list that holds a state of type `S` at the place `I`.
+pub trait Has<S, I> {
+    fn get(&self) -> &S;
+    fn get_mut(&mut self) -> &mut S;
+}
+
+impl<S, T> Has<S, Here> for (S, T) {
+    fn get(&self) -> &S {
+        &self.0
+    }
+    fn get_mut(&mut self) -> &mut S {
+        &mut self.0
+    }
+}
+
+impl<S, H, T: Has<S, I>, I> Has<S, There<I>> for (H, T) {
+    fn get(&self) -> &S {
+        self.1.get()
+    }
+    fn get_mut(&mut self) -> &mut S {
+        self.1.get_mut()
+    }
+}
+
+/// One item of a list, or a part a kept answer wrote, held once however
+/// often the answer is used.
+pub enum Entry<T> {
+    One(T),
+    Kept(Rc<[Entry<T>]>),
+}
+
+/// A list that only grows.
+pub struct List<T> {
+    entries: Vec<Entry<T>>,
+}
+
+impl<T> Default for List<T> {
+    fn default() -> Self {
+        List { entries: Vec::new() }
+    }
+}
+
+impl<T> List<T> {
+    pub fn push(&mut self, item: T) {
+        self.entries.push(Entry::One(item));
+    }
+    pub fn extend(&mut self, items: impl IntoIterator<Item = T>) {
+        self.entries.extend(items.into_iter().map(Entry::One));
+    }
+    /// Where the list stands. What was written after a place read before
+    /// a question is after it still when the question is answered.
+    pub fn place(&self) -> usize {
+        self.entries.len()
+    }
+    /// What was written since a place.
+    pub fn since(&self, place: usize) -> &[Entry<T>] {
+        &self.entries[place..]
+    }
+    /// Each item written since a place, in the order written, a part
+    /// kept once however often it was written. O(the items and the parts,
+    /// each once).
+    pub fn each_once<'l>(&'l self, place: usize, mut each: impl FnMut(&'l T)) {
+        let mut seen: Map<*const Entry<T>, ()> = Map::default();
+        let mut work = vec![self.since(place).iter()];
+        while let Some(entries) = work.last_mut() {
+            match entries.next() {
+                None => {
+                    work.pop();
+                }
+                Some(Entry::One(item)) => each(item),
+                Some(Entry::Kept(part)) => {
+                    if seen.insert(part.as_ptr(), ()).is_none() {
+                        work.push(part.iter());
+                    }
+                }
+            }
+        }
+    }
+    /// The last item written.
+    pub fn last(&self) -> Option<&T> {
+        fn last<T>(entries: &[Entry<T>]) -> Option<&T> {
+            entries.iter().rev().find_map(|entry| match entry {
+                Entry::One(item) => Some(item),
+                Entry::Kept(part) => last(part),
+            })
+        }
+        last(&self.entries)
+    }
+}
+
+impl<T: 'static> Container for List<T> {
+    type Mark = usize;
+    type Written = Option<Rc<[Entry<T>]>>;
+    type Aside = ();
+    fn mark(&self) -> usize {
+        self.entries.len()
+    }
+    fn back(&mut self, mark: usize) {
+        self.entries.truncate(mark);
+    }
+    /// The items since the mark become one part, held by the list and by
+    /// the answer.
+    fn written(&mut self, since: usize) -> Self::Written {
+        if self.entries.len() == since {
+            return None;
+        }
+        let part: Rc<[Entry<T>]> = self.entries.drain(since..).collect();
+        self.entries.push(Entry::Kept(part.clone()));
+        Some(part)
+    }
+    fn again(&mut self, written: &Self::Written) {
+        if let Some(part) = written {
+            self.entries.push(Entry::Kept(part.clone()));
+        }
+    }
+    fn aside(&mut self) {}
+    fn restore(&mut self, (): ()) {}
+    fn open(&self) -> u32 {
+        0
+    }
+}
+
+impl<T: 'static> State for List<T> {}
+impl<T: 'static> Comparable for List<T> {}
+
+/// A table that only grows: a key is added once, with its value, and
+/// never changed.
+pub struct Table<K, V> {
+    found: Map<K, V>,
+    /// The keys in the order they were added.
+    order: Vec<K>,
+}
+
+impl<K, V> Default for Table<K, V> {
+    fn default() -> Self {
+        Table { found: Map::default(), order: Vec::new() }
+    }
+}
+
+impl<K: Copy + Eq + Hash, V> Table<K, V> {
+    /// Adds a key, where it is not in the table. Whether it was added.
+    pub fn add(&mut self, key: K, value: V) -> bool {
+        if self.found.contains_key(&key) {
+            return false;
+        }
+        self.found.insert(key, value);
+        self.order.push(key);
+        true
+    }
+    pub fn get(&self, key: &K) -> Option<&V> {
+        self.found.get(key)
+    }
+    pub fn contains(&self, key: &K) -> bool {
+        self.found.contains_key(key)
+    }
+    /// Where the table stands.
+    pub fn place(&self) -> usize {
+        self.order.len()
+    }
+    /// The keys added since a place.
+    pub fn since(&self, place: usize) -> &[K] {
+        &self.order[place..]
+    }
+}
+
+impl<K: Copy + Eq + Hash + 'static, V: Clone + 'static> Container for Table<K, V> {
+    type Mark = usize;
+    type Written = Option<Rc<[(K, V)]>>;
+    type Aside = ();
+    fn mark(&self) -> usize {
+        self.order.len()
+    }
+    fn back(&mut self, mark: usize) {
+        for key in self.order.drain(mark..) {
+            self.found.remove(&key);
+        }
+    }
+    fn written(&mut self, since: usize) -> Self::Written {
+        (self.order.len() > since).then(|| self.order[since..].iter().map(|key| (*key, self.found[key].clone())).collect())
+    }
+    fn again(&mut self, written: &Self::Written) {
+        for (key, value) in written.iter().flat_map(|written| written.iter()) {
+            self.add(*key, value.clone());
+        }
+    }
+    fn aside(&mut self) {}
+    fn restore(&mut self, (): ()) {}
+    fn open(&self) -> u32 {
+        0
+    }
+}
+
+impl<K: Copy + Eq + Hash + 'static, V: Clone + 'static> State for Table<K, V> {}
+impl<K: Copy + Eq + Hash + 'static, V: Clone + 'static> Comparable for Table<K, V> {}
 
 /// The open variables as a law knows them: the engine keeps the value of
-/// each, and the law what it wants known of each.
+/// each, and the law what it wants known of each. Only `bind` opens and
+/// closes one. A question about a closed term is answered with none open.
 pub struct Scope<E> {
     environment: Environment,
     entries: Vec<E>,
@@ -1102,12 +1383,6 @@ pub struct Scope<E> {
 impl<E> Default for Scope<E> {
     fn default() -> Self {
         Scope { environment: Environment::EMPTY, entries: Vec::new() }
-    }
-}
-
-impl<E> AsMut<Scope<E>> for Scope<E> {
-    fn as_mut(&mut self) -> &mut Scope<E> {
-        self
     }
 }
 
@@ -1121,9 +1396,9 @@ impl<E> Scope<E> {
         self.environment
     }
     /// What is known of a variable, counted from the innermost.
-    pub fn entry(&mut self, index: u32) -> Option<&mut E> {
+    pub fn entry(&self, index: u32) -> Option<&E> {
         let at = self.entries.len().checked_sub(1 + index as usize)?;
-        self.entries.get_mut(at)
+        self.entries.get(at)
     }
     /// What is known of each open variable, the outermost first.
     pub fn entries(&self) -> &[E] {
@@ -1131,114 +1406,332 @@ impl<E> Scope<E> {
     }
 }
 
-/// A law: the context its rules answer in. Whoever writes the rules
-/// defines it; the engine knows of it what this trait says.
+impl<E: 'static> Container for Scope<E> {
+    type Mark = ();
+    type Written = ();
+    type Aside = Scope<E>;
+    fn mark(&self) {}
+    /// `bind` closes what it opened, whether its inside has an answer.
+    fn back(&mut self, (): ()) {}
+    fn written(&mut self, (): ()) {}
+    fn again(&mut self, (): &()) {}
+    fn aside(&mut self) -> Scope<E> {
+        std::mem::take(self)
+    }
+    fn restore(&mut self, aside: Scope<E>) {
+        *self = aside;
+    }
+    fn open(&self) -> u32 {
+        self.depth()
+    }
+}
+
+impl<E: 'static> State for Scope<E> {}
+
+impl<E> Reaches for &Scope<E> {
+    fn reach(&self) -> u32 {
+        self.depth()
+    }
+}
+
+// ---------------------------------------------------------------- the law
+
+/// A law: whoever writes the rules defines it. The engine knows of it the
+/// types of its questions and the two lists of its states, and nothing of
+/// what a state is for.
 pub trait Law: Sized + 'static {
     /// What `Type` is asked of: a term, or what was written.
     type Subject: Handle;
-    /// What the law knows of an open variable.
-    type Bound: 'static;
-    /// All the law knows that is relative to the open variables. A term
-    /// that mentions no variable is typed with a new one of these.
-    type Around: Default + AsMut<Scope<Self::Bound>>;
-    /// The part of the context that comparing may read and change.
-    type Comparing: Comparing;
     /// What `Type` answers.
-    type Typed: Copy + 'static;
+    type Typed: Answer;
     /// What `Find` answers.
     type Found: 'static;
-    /// What typing writes down beside its answer, for the law to read
-    /// later. It is kept with the answer of a term that mentions no
-    /// variable, and written again where the answer is used again.
-    type Trace: Clone + 'static;
-    fn around(&mut self) -> &mut Self::Around;
-    fn comparing(&mut self) -> &mut Self::Comparing;
-    /// The type in an answer of `Type`.
-    fn type_of(typed: Self::Typed) -> Value;
-    /// Runs `inside` and gives what it wrote down, as one trace.
-    fn traced<T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> (T, Self::Trace);
-    /// Writes down again what a kept answer wrote.
-    fn again(&mut self, trace: &Self::Trace);
-    /// That a subject whose type was found fits the type expected of it.
-    /// The engine asks it of every answer of `Type` whose type is not
-    /// the one expected, so no rule can leave it out.
-    fn fits(&mut self, of: Self::Subject, typed: Self::Typed, expected: Value) -> Got<()> {
-        let _ = of;
-        Equal { left: Self::type_of(typed), right: expected, relation: Relation::Fits }.answer(self.comparing())
+    /// What comparing may read and change.
+    type Compared: Comparable;
+    /// What typing and finding may read and change besides.
+    type Typing: State;
+}
+
+/// An answer of `Type`: it holds the type found.
+pub trait Answer: Copy + 'static {
+    fn type_(self) -> Value;
+}
+
+impl Answer for Value {
+    fn type_(self) -> Value {
+        self
     }
 }
 
-/// The context of `Equal` in a law.
-pub trait Comparing: Sized + 'static {
-    type Law: Law<Comparing = Self>;
+/// The context of `Equal` in a law: what comparing may reach.
+pub struct Comparing<L: Law> {
+    states: L::Compared,
+    kept: Table<(Value, Value, Relation), <L::Compared as Container>::Written>,
 }
 
-/// A context that can go back to where it was: what `attempt` needs.
-pub trait Undoes {
-    type Mark;
-    fn mark(&self) -> Self::Mark;
-    fn undo(&mut self, mark: Self::Mark, taken: &Taken);
+/// The context of `Type` and `Find` in a law: every state of the law.
+pub struct Context<L: Law> {
+    typing: L::Typing,
+    kept: Table<(L::Subject, Option<Value>), (L::Typed, <L::Typing as Container>::Written, <L::Compared as Container>::Written)>,
+    comparing: Comparing<L>,
 }
 
-/// That an attempt is being taken back. Only `attempt` makes one, so a
-/// state that asks for it to go back cannot go back anywhere else, where
-/// the answers kept under it would stay.
-pub struct Taken(());
-
-/// Opens a variable around `inside`, with what the law knows of it, and
-/// closes it after. Gives back what was known of the variable at the end.
-pub fn bind<L: Law, T>(context: &mut L, bound: L::Bound, inside: impl FnOnce(&mut L, Value) -> Got<T>) -> Got<(T, L::Bound)> {
-    let scope: &mut Scope<L::Bound> = context.around().as_mut();
-    let level = scope.depth();
-    if level >= DEEPEST {
-        return Err(Stop::TooDeep);
+impl<L: Law> Default for Comparing<L> {
+    fn default() -> Self {
+        Comparing { states: Default::default(), kept: Table::default() }
     }
-    let variable = Value::free(level);
-    let outer = scope.environment;
-    scope.environment = push(core(), outer, variable);
-    scope.entries.push(bound);
-    let answer = inside(context, variable);
-    let scope: &mut Scope<L::Bound> = context.around().as_mut();
-    assert!(scope.depth() == level + 1, "a variable is closed where it was opened");
-    let bound = scope.entries.pop().expect("the variable that was opened");
-    scope.environment = outer;
-    Ok((answer?, bound))
 }
 
-/// Runs `inside`, and where it has no answer takes back all it did: the
-/// cells it filled, the answers kept since, and what the context did.
-pub fn attempt<C: Undoes, T>(context: &mut C, inside: impl FnOnce(&mut C) -> Got<T>) -> Got<T> {
-    let core = core();
-    let filled = core.cells.borrow().filled.len();
-    let values = core.values_since.borrow().len();
-    let laws: Vec<(usize, usize)> = core.laws.iter().map(|(_, law)| law.mark()).collect();
-    let mark = context.mark();
-    core.attempts.set(core.attempts.get() + 1);
-    let answer = inside(context);
-    core.attempts.set(core.attempts.get() - 1);
-    if answer.is_err() {
-        let mut cells = core.cells.borrow_mut();
-        while cells.filled.len() > filled {
-            let cell = cells.filled.pop().expect("a cell filled since");
-            cells.content[cell.0 as usize] = None;
-        }
-        let mut since = core.values_since.borrow_mut();
-        let mut kept = core.values.borrow_mut();
-        for key in since.drain(values..) {
-            kept.remove(&key);
-        }
-        for ((_, law), mark) in core.laws.iter().zip(laws) {
-            law.undo(mark);
-        }
-        context.undo(mark, &Taken(()));
+impl<L: Law> Default for Context<L> {
+    fn default() -> Self {
+        Context { typing: Default::default(), kept: Table::default(), comparing: Comparing::default() }
     }
-    if core.attempts.get() == 0 {
-        core.values_since.borrow_mut().clear();
-        for (_, law) in &core.laws {
-            law.settle();
+}
+
+/// The place of a state among those of a context.
+pub struct InCompared<I>(std::marker::PhantomData<I>);
+pub struct InTyping<I>(std::marker::PhantomData<I>);
+
+/// A context that holds a state of type `S` at the place `I`.
+pub trait Holds<S, I> {
+    fn held(&self) -> &S;
+    fn held_mut(&mut self) -> &mut S;
+}
+
+impl<L: Law, S, I> Holds<S, InCompared<I>> for Context<L>
+where
+    L::Compared: Has<S, I>,
+{
+    fn held(&self) -> &S {
+        self.comparing.states.get()
+    }
+    fn held_mut(&mut self) -> &mut S {
+        self.comparing.states.get_mut()
+    }
+}
+
+impl<L: Law, S, I> Holds<S, InTyping<I>> for Context<L>
+where
+    L::Typing: Has<S, I>,
+{
+    fn held(&self) -> &S {
+        self.typing.get()
+    }
+    fn held_mut(&mut self) -> &mut S {
+        self.typing.get_mut()
+    }
+}
+
+/// Where the engine is when a try begins.
+struct Tried {
+    filled: usize,
+    values: usize,
+}
+
+impl Core {
+    fn begin(&self) -> Tried {
+        self.attempts.set(self.attempts.get() + 1);
+        Tried { filled: self.cells.borrow().filled.len(), values: self.values_since.borrow().len() }
+    }
+
+    /// Ends a try, and where it failed empties the cells it filled and
+    /// drops the values it kept.
+    fn end(&self, tried: Tried, failed: bool) {
+        self.attempts.set(self.attempts.get() - 1);
+        if failed {
+            let mut cells = self.cells.borrow_mut();
+            while cells.filled.len() > tried.filled {
+                let cell = cells.filled.pop().expect("a cell filled since");
+                cells.content[cell.0 as usize] = None;
+            }
+            let mut since = self.values_since.borrow_mut();
+            let mut kept = self.values.borrow_mut();
+            for key in since.drain(tried.values..) {
+                kept.remove(&key);
+            }
+        }
+        if self.attempts.get() == 0 {
+            self.values_since.borrow_mut().clear();
         }
     }
-    answer
+}
+
+impl<L: Law> Comparing<L> {
+    pub fn state<S, I>(&self) -> &S
+    where
+        L::Compared: Has<S, I>,
+    {
+        self.states.get()
+    }
+    pub fn state_mut<S, I>(&mut self) -> &mut S
+    where
+        L::Compared: Has<S, I>,
+    {
+        self.states.get_mut()
+    }
+
+    /// Whether two values are the same.
+    pub fn same(&mut self, left: Value, right: Value) -> Got<()> {
+        self.equal(left, right, Relation::Same)
+    }
+
+    /// Asks `Equal`. The engine finds the rule by the kinds of the two
+    /// values, and compares part by part where no rule names them. An
+    /// answer is kept with what it wrote, and written again where it is
+    /// used again.
+    pub fn equal(&mut self, left: Value, right: Value, relation: Relation) -> Got<()> {
+        let core = core();
+        let (left, right) = (force(core, left), force(core, right));
+        if left == right {
+            return Ok(());
+        }
+        let rules = core.law::<L>();
+        let _open = core.deeper()?;
+        let key = (left, right, relation);
+        if let Some(written) = self.kept.get(&key) {
+            self.states.again(written);
+            return Ok(());
+        }
+        let mark = self.states.mark();
+        match rules.equal_rule(left.0.kind(), right.0.kind()) {
+            Some(rule) => rule(core, left, right, relation, self)?,
+            None => part_by_part(core, left, right, self)?,
+        }
+        let written = self.states.written(mark);
+        self.kept.add(key, written);
+        Ok(())
+    }
+}
+
+impl<L: Law> Context<L> {
+    pub fn state<S, I>(&self) -> &S
+    where
+        Self: Holds<S, I>,
+    {
+        self.held()
+    }
+    pub fn state_mut<S, I>(&mut self) -> &mut S
+    where
+        Self: Holds<S, I>,
+    {
+        self.held_mut()
+    }
+
+    /// The context of comparing, which reaches part of this one.
+    pub fn comparing(&mut self) -> &mut Comparing<L> {
+        &mut self.comparing
+    }
+
+    /// Whether the left is a type whose values are values of the right.
+    pub fn fits(&mut self, left: Value, right: Value) -> Got<()> {
+        self.comparing.equal(left, right, Relation::Fits)
+    }
+
+    /// Asks `Type`. The engine finds the rule by the kind of the subject,
+    /// then checks that what the rule found fits what is expected: by the
+    /// law's rule for the kind expected, or by comparing. A subject that
+    /// mentions no variable, against a type that mentions none, is typed
+    /// with no variable open; its answer is kept with what it wrote, and
+    /// written again where it is used again.
+    pub fn type_of(&mut self, of: L::Subject, expected: Option<Value>) -> Got<L::Typed> {
+        let core = core();
+        let rules = core.law::<L>();
+        let _open = core.deeper()?;
+        if !(of.closed() && expected.is_none_or(Handle::closed)) {
+            let open = self.typing.open().max(self.comparing.states.open());
+            return self.typed_by_rule(core, rules, of, expected, open);
+        }
+        let key = (of, expected);
+        if let Some((typed, typing, compared)) = self.kept.get(&key) {
+            self.typing.again(typing);
+            self.comparing.states.again(compared);
+            return Ok(*typed);
+        }
+        let aside = (self.typing.aside(), self.comparing.states.aside());
+        let marks = (self.typing.mark(), self.comparing.states.mark());
+        let answer = self.typed_by_rule(core, rules, of, expected, 0);
+        let written = answer.is_ok().then(|| (self.typing.written(marks.0), self.comparing.states.written(marks.1)));
+        self.typing.restore(aside.0);
+        self.comparing.states.restore(aside.1);
+        let typed = answer?;
+        let (typing, compared) = written.expect("an answer writes what it wrote");
+        self.kept.add(key, (typed, typing, compared));
+        Ok(typed)
+    }
+
+    fn typed_by_rule(&mut self, core: &Core, rules: &Rules<L>, of: L::Subject, expected: Option<Value>, open: u32) -> Got<L::Typed> {
+        let kind = of.piece().kind();
+        let rule = rules.types.get(kind as usize).and_then(Option::as_ref).or(rules.any_type.as_ref());
+        let rule = rule.ok_or(Stop::NoRule { question: "type", about: core.name(kind) })?;
+        let typed = rule(core, of, expected, self)?;
+        let found = typed.type_();
+        if found.reach() > open {
+            return Err(Stop::Wrong("a rule answered with a type that mentions a variable that is not open"));
+        }
+        if let Some(expected) = expected
+            && found != expected
+        {
+            let kind = force(core, expected).0.kind();
+            match rules.fits.get(kind as usize).and_then(Option::as_ref) {
+                Some(fit) => fit(core, of, typed, expected, self)?,
+                None => self.comparing.equal(found, expected, Relation::Fits)?,
+            }
+        }
+        Ok(typed)
+    }
+
+    /// Asks `Find`. The engine finds the rule by the kind of the type.
+    pub fn find(&mut self, type_: Value) -> Got<L::Found> {
+        let core = core();
+        let rules = core.law::<L>();
+        let _open = core.deeper()?;
+        let type_ = force(core, type_);
+        let kind = type_.0.kind();
+        let rule = rules.finds.get(kind as usize).and_then(Option::as_ref).or(rules.any_find.as_ref());
+        let rule = rule.ok_or(Stop::NoRule { question: "find", about: core.name(kind) })?;
+        rule(core, type_, self)
+    }
+
+    /// Opens a variable around `inside`, with what the law knows of it, and
+    /// closes it after. Gives back what was known of the variable at the
+    /// end.
+    pub fn bind<E: 'static, I, T>(&mut self, entry: E, inside: impl FnOnce(&mut Self, Value) -> Got<T>) -> Got<(T, E)>
+    where
+        Self: Holds<Scope<E>, I>,
+    {
+        let scope = self.held_mut();
+        let level = scope.depth();
+        if level >= DEEPEST {
+            return Err(Stop::TooDeep);
+        }
+        let variable = Value::free(level);
+        let outer = scope.environment;
+        scope.environment = push(core(), outer, variable);
+        scope.entries.push(entry);
+        let answer = inside(self, variable);
+        let scope = self.held_mut();
+        assert!(scope.depth() == level + 1, "a variable is closed where it was opened");
+        let entry = scope.entries.pop().expect("the variable that was opened");
+        scope.environment = outer;
+        Ok((answer?, entry))
+    }
+
+    /// Runs `inside`, and where it has no answer takes back all it did:
+    /// the cells it filled, the answers kept since, and every state.
+    pub fn attempt<T, E>(&mut self, inside: impl FnOnce(&mut Self) -> Result<T, E>) -> Result<T, E> {
+        let core = core();
+        let tried = core.begin();
+        let marks = (self.typing.mark(), self.kept.mark(), self.comparing.states.mark(), self.comparing.kept.mark());
+        let answer = inside(self);
+        if answer.is_err() {
+            self.typing.back(marks.0);
+            self.kept.back(marks.1);
+            self.comparing.states.back(marks.2);
+            self.comparing.kept.back(marks.3);
+        }
+        core.end(tried, answer.is_err());
+        answer
+    }
 }
 
 // ---------------------------------------------------------- the questions
@@ -1248,6 +1741,16 @@ pub fn attempt<C: Undoes, T>(context: &mut C, inside: impl FnOnce(&mut C) -> Got
 pub struct Type<S> {
     pub of: S,
     pub expected: Option<Value>,
+}
+
+/// That a subject whose type was found fits the type expected of it: the
+/// engine asks it of every answer of `Type` whose type is not the one
+/// expected, so no rule can leave it out. Where the law has no rule for
+/// the kind expected, the two types are compared.
+pub struct Fit<L: Law, E = Value> {
+    pub of: L::Subject,
+    pub typed: L::Typed,
+    pub expected: E,
 }
 
 /// What holds between two values that are compared.
@@ -1280,22 +1783,43 @@ pub struct Find<T = Value> {
     pub type_: T,
 }
 
-/// A question that has an answer in a context.
-pub trait Question<C> {
-    type Answer;
-    #[doc(hidden)]
-    fn answer(self, context: &mut C) -> Got<Self::Answer>;
+/// Two values no rule compares: the same kind of piece with the same
+/// data, whose parts are the same.
+fn part_by_part<L: Law>(core: &Core, left: Value, right: Value, context: &mut Comparing<L>) -> Got<()> {
+    let kind = left.0.kind();
+    let differ = |core: &Core| match blocker(core, left).or_else(|| blocker(core, right)) {
+        Some(cell) => Stop::Waits(cell),
+        None => Stop::Wrong("the two are different"),
+    };
+    if kind != right.0.kind() || kind == FREE || kind == WAITING {
+        return Err(differ(core));
+    }
+    let of_kind = core.value_kind(kind);
+    if !(of_kind.alike)(core, left.0, right.0) {
+        return Err(differ(core));
+    }
+    let variable = fresh(left, right)?;
+    let (mut lefts, mut rights) = (core.borrowed(), core.borrowed());
+    (of_kind.parts)(core, left.0, variable, &mut lefts);
+    (of_kind.parts)(core, right.0, variable, &mut rights);
+    let mut answer = Ok(());
+    for (&left, &right) in lefts.iter().zip(&rights) {
+        answer = context.same(left, right);
+        if answer.is_err() {
+            break;
+        }
+    }
+    core.returned(lefts);
+    core.returned(rights);
+    answer
 }
 
-/// Asks the engine a question in a context. The engine finds the rule by
-/// the kinds of the pieces asked about.
-pub fn ask<C, Q: Question<C>>(question: Q, context: &mut C) -> Got<Q::Answer> {
-    question.answer(context)
-}
+// -------------------------------------------------------------- the rules
 
-type TypeRun<L> = Box<dyn Fn(&Core, <L as Law>::Subject, Option<Value>, &mut L) -> Got<<L as Law>::Typed>>;
-type EqualRun<L> = Box<dyn Fn(&Core, Value, Value, Relation, &mut <L as Law>::Comparing) -> Got<()>>;
-type FindRun<L> = Box<dyn Fn(&Core, Value, &mut L) -> Got<<L as Law>::Found>>;
+type TypeRun<L> = Box<dyn Fn(&Core, <L as Law>::Subject, Option<Value>, &mut Context<L>) -> Got<<L as Law>::Typed>>;
+type FitRun<L> = Box<dyn Fn(&Core, <L as Law>::Subject, <L as Law>::Typed, Value, &mut Context<L>) -> Got<()>>;
+type EqualRun<L> = Box<dyn Fn(&Core, Value, Value, Relation, &mut Comparing<L>) -> Got<()>>;
+type FindRun<L> = Box<dyn Fn(&Core, Value, &mut Context<L>) -> Got<<L as Law>::Found>>;
 
 /// A rule of a law: a plain function that answers one question for the
 /// kinds of piece its parameter names.
@@ -1303,6 +1827,7 @@ pub struct Rule<L: Law>(Asked<L>);
 
 enum Asked<L: Law> {
     Type { kind: fn(&Core) -> Option<u16>, run: TypeRun<L> },
+    Fit { kind: fn(&Core) -> Option<u16>, run: FitRun<L> },
     Equal { kinds: fn(&Core) -> (Option<u16>, Option<u16>), run: EqualRun<L> },
     Find { kind: fn(&Core) -> Option<u16>, run: FindRun<L> },
 }
@@ -1314,7 +1839,7 @@ pub struct StepRule {
 }
 
 impl<S> Type<S> {
-    pub fn rule<L: Law>(function: fn(Type<S>, &mut L) -> Got<L::Typed>) -> Rule<L>
+    pub fn rule<L: Law>(function: fn(Type<S>, &mut Context<L>) -> Got<L::Typed>) -> Rule<L>
     where
         S: Pattern<L::Subject>,
     {
@@ -1325,8 +1850,19 @@ impl<S> Type<S> {
     }
 }
 
+impl<L: Law, E: Pattern<Value>> Fit<L, E> {
+    pub fn rule(function: fn(Fit<L, E>, &mut Context<L>) -> Got<()>) -> Rule<L> {
+        Rule(Asked::Fit {
+            kind: E::kind,
+            run: Box::new(move |core, of, typed, expected, context| {
+                function(Fit { of, typed, expected: E::read(core, force(core, expected)) }, context)
+            }),
+        })
+    }
+}
+
 impl<A: Pattern<Value>, B: Pattern<Value>> Equal<A, B> {
-    pub fn rule<L: Law>(function: fn(Equal<A, B>, &mut L::Comparing) -> Got<()>) -> Rule<L> {
+    pub fn rule<L: Law>(function: fn(Equal<A, B>, &mut Comparing<L>) -> Got<()>) -> Rule<L> {
         Rule(Asked::Equal {
             kinds: |core| (A::kind(core), B::kind(core)),
             run: Box::new(move |core, left, right, relation, context| {
@@ -1352,7 +1888,7 @@ impl<U: Shaped<Value>, M: Pattern<Value>> Step<U, M> {
 }
 
 impl<T: Pattern<Value>> Find<T> {
-    pub fn rule<L: Law>(function: fn(Find<T>, &mut L) -> Got<L::Found>) -> Rule<L> {
+    pub fn rule<L: Law>(function: fn(Find<T>, &mut Context<L>) -> Got<L::Found>) -> Rule<L> {
         Rule(Asked::Find {
             kind: T::kind,
             run: Box::new(move |core, type_, context| function(Find { type_: T::read(core, type_) }, context)),
@@ -1360,49 +1896,16 @@ impl<T: Pattern<Value>> Find<T> {
     }
 }
 
-/// The rules of one law, and the answers kept for it.
+/// The rules of one law.
 struct Rules<L: Law> {
     types: Vec<Option<TypeRun<L>>>,
     any_type: Option<TypeRun<L>>,
+    fits: Vec<Option<FitRun<L>>>,
     equals: Map<(u16, u16), EqualRun<L>>,
     on_left: Vec<bool>,
     on_right: Vec<bool>,
     finds: Vec<Option<FindRun<L>>>,
     any_find: Option<FindRun<L>>,
-    typed: RefCell<Map<(L::Subject, Option<Value>), (L::Typed, L::Trace)>>,
-    typed_since: RefCell<Vec<(L::Subject, Option<Value>)>>,
-    equal: RefCell<Map<(Value, Value, Relation), ()>>,
-    equal_since: RefCell<Vec<(Value, Value, Relation)>>,
-}
-
-trait Installed {
-    fn as_any(&self) -> &dyn Any;
-    fn mark(&self) -> (usize, usize);
-    fn undo(&self, mark: (usize, usize));
-    fn settle(&self);
-}
-
-impl<L: Law> Installed for Rules<L> {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn mark(&self) -> (usize, usize) {
-        (self.typed_since.borrow().len(), self.equal_since.borrow().len())
-    }
-    fn undo(&self, (typed, equal): (usize, usize)) {
-        let mut kept = self.typed.borrow_mut();
-        for key in self.typed_since.borrow_mut().drain(typed..) {
-            kept.remove(&key);
-        }
-        let mut kept = self.equal.borrow_mut();
-        for key in self.equal_since.borrow_mut().drain(equal..) {
-            kept.remove(&key);
-        }
-    }
-    fn settle(&self) {
-        self.typed_since.borrow_mut().clear();
-        self.equal_since.borrow_mut().clear();
-    }
 }
 
 impl<L: Law> Rules<L> {
@@ -1420,124 +1923,6 @@ impl<L: Law> Rules<L> {
             }
         }
         if on_right { self.equals.get(&(ANY, right)) } else { None }
-    }
-}
-
-impl<L: Law> Question<L> for Type<L::Subject> {
-    type Answer = L::Typed;
-
-    fn answer(self, context: &mut L) -> Got<L::Typed> {
-        let core = core();
-        let rules = core.law::<L>();
-        let _open = core.deeper()?;
-        let closed = self.of.closed() && self.expected.is_none_or(Handle::closed);
-        if closed {
-            let kept = rules.typed.borrow().get(&(self.of, self.expected)).cloned();
-            if let Some((typed, trace)) = kept {
-                context.again(&trace);
-                return Ok(typed);
-            }
-        }
-        let kind = self.of.piece().kind();
-        let rule = rules.types.get(kind as usize).and_then(Option::as_ref).or(rules.any_type.as_ref());
-        let rule = rule.ok_or(Stop::NoRule { question: "type", about: core.name(kind) })?;
-        let (typed, trace, open) = if closed {
-            let around = std::mem::take(context.around());
-            let (typed, trace) = context.traced(|context| rule(core, self.of, self.expected, context));
-            *context.around() = around;
-            (typed?, Some(trace), 0)
-        } else {
-            (rule(core, self.of, self.expected, context)?, None, context.around().as_mut().depth())
-        };
-        let found = L::type_of(typed);
-        if found.reach() > open {
-            return Err(Stop::Wrong("a rule answered with a type that mentions a variable that is not open"));
-        }
-        if let Some(expected) = self.expected {
-            if found != expected {
-                context.fits(self.of, typed, expected)?;
-            }
-        }
-        if let Some(trace) = trace {
-            rules.typed.borrow_mut().insert((self.of, self.expected), (typed, trace));
-            if core.attempts.get() > 0 {
-                rules.typed_since.borrow_mut().push((self.of, self.expected));
-            }
-        }
-        Ok(typed)
-    }
-}
-
-impl<C: Comparing> Question<C> for Equal<Value, Value> {
-    type Answer = ();
-
-    fn answer(self, context: &mut C) -> Got<()> {
-        let core = core();
-        let (left, right) = (force(core, self.left), force(core, self.right));
-        if left == right {
-            return Ok(());
-        }
-        let rules = core.law::<C::Law>();
-        let _open = core.deeper()?;
-        let key = (left, right, self.relation);
-        if rules.equal.borrow().contains_key(&key) {
-            return Ok(());
-        }
-        match rules.equal_rule(left.0.kind(), right.0.kind()) {
-            Some(rule) => rule(core, left, right, self.relation, context)?,
-            None => part_by_part(core, left, right, context)?,
-        }
-        rules.equal.borrow_mut().insert(key, ());
-        if core.attempts.get() > 0 {
-            rules.equal_since.borrow_mut().push(key);
-        }
-        Ok(())
-    }
-}
-
-/// Two values no rule compares: the same kind of piece with the same
-/// data, whose parts are the same.
-fn part_by_part<C: Comparing>(core: &Core, left: Value, right: Value, context: &mut C) -> Got<()> {
-    let kind = left.0.kind();
-    let differ = |core: &Core| match blocker(core, left).or_else(|| blocker(core, right)) {
-        Some(cell) => Stop::Waits(cell),
-        None => Stop::Wrong("the two are different"),
-    };
-    if kind != right.0.kind() || kind == FREE || kind == WAITING {
-        return Err(differ(core));
-    }
-    let of_kind = core.value_kind(kind);
-    if !(of_kind.alike)(core, left.0, right.0) {
-        return Err(differ(core));
-    }
-    let variable = fresh(left, right)?;
-    let (mut lefts, mut rights) = (core.borrowed(), core.borrowed());
-    (of_kind.parts)(core, left.0, variable, &mut lefts);
-    (of_kind.parts)(core, right.0, variable, &mut rights);
-    let mut answer = Ok(());
-    for (&left, &right) in lefts.iter().zip(&rights) {
-        answer = Equal { left, right, relation: Relation::Same }.answer(context);
-        if answer.is_err() {
-            break;
-        }
-    }
-    core.returned(lefts);
-    core.returned(rights);
-    answer
-}
-
-impl<L: Law> Question<L> for Find<Value> {
-    type Answer = L::Found;
-
-    fn answer(self, context: &mut L) -> Got<L::Found> {
-        let core = core();
-        let rules = core.law::<L>();
-        let _open = core.deeper()?;
-        let type_ = force(core, self.type_);
-        let kind = type_.0.kind();
-        let rule = rules.finds.get(kind as usize).and_then(Option::as_ref).or(rules.any_find.as_ref());
-        let rule = rule.ok_or(Stop::NoRule { question: "find", about: core.name(kind) })?;
-        rule(core, type_, context)
     }
 }
 
@@ -1581,15 +1966,12 @@ impl Engine {
         let mut built: Rules<L> = Rules {
             types: Vec::new(),
             any_type: None,
+            fits: Vec::new(),
             equals: Map::default(),
             on_left: Vec::new(),
             on_right: Vec::new(),
             finds: Vec::new(),
             any_find: None,
-            typed: RefCell::default(),
-            typed_since: RefCell::default(),
-            equal: RefCell::default(),
-            equal_since: RefCell::default(),
         };
         fn place<R>(list: &mut Vec<Option<R>>, any: &mut Option<R>, kind: Option<u16>, run: R) -> bool {
             let slot = match kind {
@@ -1617,6 +1999,14 @@ impl Engine {
                         faults.push(format!("two rules type a `{}`", core.name(kind.unwrap_or(ANY))));
                     }
                 }
+                Asked::Fit { kind, run } => match kind(core) {
+                    Some(kind) => {
+                        if !place(&mut built.fits, &mut None, Some(kind), run) {
+                            faults.push(format!("two rules fit a `{}`", core.name(kind)));
+                        }
+                    }
+                    None => faults.push("a rule fits anything: what fits anything is what compares".to_string()),
+                },
                 Asked::Find { kind, run } => {
                     let kind = kind(core);
                     if !place(&mut built.finds, &mut built.any_find, kind, run) {

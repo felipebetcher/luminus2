@@ -3,26 +3,20 @@
 //!
 //! `engine.rs` is what every law shares. `kernel.rs` says what is valid,
 //! with three questions. `elaborator.rs` says how to arrive at a term,
-//! with the same three and one more. `levels.rs` and `usage.rs` are
-//! states of the laws' own: universe levels and the count of uses, as
-//! `language/theory.md` has them. `direct.rs` is a checker with no rules,
-//! to measure against.
+//! with the same three and one more. `direct.rs` is a checker with no
+//! rules, to measure against.
 
 mod direct;
 mod elaborator;
 mod engine;
 mod kernel;
-mod levels;
-mod usage;
 
 use std::rc::Rc;
 use std::time::Instant;
 
-use elaborator::{Apply, Arrow, Backwards, Blank, Cases, Either, Elaborator, Found, Lambda, Name, Number, Pick, Universe};
-use engine::{Body, Cell, Engine, Equal, Got, Rule, Step, Stop, Term, Type, Value, Written, asked, cell, make, write};
-use kernel::{Call, Definition, Function, FunctionType, Kernel, Natural, Read, Sort, Zero};
-use levels::{Instance, Least, Level, Lowest};
-use usage::{Class, Kind};
+use elaborator::{Apply, Arrow, Backwards, Blank, Cases, Either, Elaborator, Found, Lambda, Name, Number, Universe};
+use engine::{Body, Cell, Comparing, Context, Engine, Equal, Got, Rule, Step, Stop, Term, Type, Value, Written, asked, cell, make, write};
+use kernel::{Call, Definition, Function, FunctionType, Kernel, Natural, Sort, Zero, admit};
 
 fn said(stop: Stop) -> String {
     match stop {
@@ -53,248 +47,42 @@ fn apply(function: Written, arguments: &[Written]) -> Written {
 fn digits(value: u32) -> Written {
     write(Number { value })
 }
-fn sort(class: Option<Class>) -> Written {
-    write(Universe { class, lowest: false })
+fn sort() -> Written {
+    write(Universe)
 }
 /// `function (binders) -> result`: one function, however many binders.
-fn function(binders: &[(&'static str, Option<Class>, Written)], result: Written) -> Written {
-    let binder = |result, (at, &(name, mark, parameter)): (usize, &(&'static str, Option<Class>, Written))| {
-        write(Arrow { name, mark, first: at == 0, ghost: false, parameter, result })
-    };
-    binders.iter().enumerate().rev().fold(result, binder)
+fn function(binders: &[(&'static str, Written)], result: Written) -> Written {
+    binders.iter().rev().fold(result, |result, &(name, parameter)| write(Arrow { name, parameter, result }))
 }
 
 /// A program: what is written goes through the elaborator, and what the
 /// elaborator hands on through the kernel.
 #[derive(Default)]
 struct Program {
-    elaborator: Elaborator,
-    kernel: Kernel,
+    elaborator: Context<Elaborator>,
+    kernel: Context<Kernel>,
 }
 
 impl Program {
     fn new() -> Program {
         let mut program = Program::default();
-        program.elaborator.name("Natural", make(Natural), make(Sort { class: None, level: make(Lowest) }));
-        program.elaborator.name("Flag", make(kernel::Flag), make(Sort { class: Some(Class::Free), level: make(Lowest) }));
+        elaborator::name(&mut program.elaborator, "Natural", make(Natural), make(Sort));
+        elaborator::name(&mut program.elaborator, "Flag", make(kernel::Flag), make(Sort));
         program
     }
 
-    /// Shows one block and what came of it.
+    /// Shows one block and what came of it. Where the kernel refuses it,
+    /// the elaborator takes it back too.
     fn block(&mut self, text: &str, name: &'static str, type_: Written, body: Option<Written>) {
-        let verdict = match self.elaborator.define(name, type_, body) {
-            Err(stop) => format!("the elaborator has no term: {}", said(stop)),
-            Ok(definition) => self.shown(name, definition),
-        };
-        println!("{text}\n      -> {verdict}");
-    }
-
-    fn shown(&mut self, name: &'static str, definition: Definition) -> String {
-        match self.kernel.admit(definition) {
-            Ok(admitted) => {
-                format!("admitted: {} facts of levels, {} levels raised, {} events", admitted.edges, admitted.raised, admitted.events)
-            }
-            Err(stop) => {
-                self.elaborator.forget(name);
-                format!("refused by the kernel: {}", said(stop))
-            }
-        }
-    }
-
-    fn declare(&mut self, name: &'static str, type_: Written) {
-        let declared = self.elaborator.define(name, type_, None).and_then(|definition| self.kernel.admit(definition));
-        declared.unwrap_or_else(|stop| panic!("`{name}` is declared: {}", said(stop)));
-    }
-
-    /// Shows the kernel a block written by hand, with no elaborator.
-    fn by_hand(&mut self, text: &str, block: impl FnOnce(&Elaborator, Term) -> (Term, Option<Term>)) {
-        let (cell, root) = (cell(0), cell(0));
-        let (type_, body) = block(&self.elaborator, Term::reference(root));
-        let verdict = match self.kernel.admit(Definition { cell, root, type_, body, ranks: Box::new(Least::default()) }) {
-            Ok(_) => "admitted".to_string(),
-            Err(stop) => format!("refused by the kernel: {}", said(stop)),
-        };
-        println!("{text}\n      -> {verdict}");
-    }
-}
-
-// ------------------------------------------------------------------ levels
-
-fn the_levels() {
-    let mut program = Program::new();
-    let type_ = || sort(None);
-    println!("== UNIVERSE LEVELS: nobody writes one; a block is polymorphic in its levels as one");
-    println!("-- two mentions of a block read it at levels of their own (tests/levels/basics.lus)");
-    program.block("Z : Type = Type", "Z", type_(), Some(type_()));
-    program.block("W : Z = Z", "W", name("Z"), Some(name("Z")));
-    program.by_hand("the same W, with its two mentions of Z at one site: one reading, so one level", |elaborator, root| {
-        let z = Term::reference(elaborator.block("Z").expect("Z is a block"));
-        let mention: Term = make(Read { definition: z, instance: make(Instance { under: root, site: 1 }) });
-        (mention, Some(mention))
-    });
-    program.by_hand("a `Type` that is its own type: one site in the sort and in its type", |_, root| {
-        let own: Term = make(Sort { class: None, level: make(Level { instance: root, site: 1 }) });
-        (own, Some(own))
-    });
-
-    println!("-- a type at a level is a type at every level above, through an instance");
-    let polymorphic = function(&[("A", None, type_()), ("x", None, name("A"))], name("A"));
-    program.block("identity : function (A: Type, x: A) -> A = fn A x. x", "identity", polymorphic, Some(lambda(&["A", "x"], name("x"))));
-    program.block("lifted : Type = identity Type Type", "lifted", type_(), Some(apply(name("identity"), &[type_(), type_()])));
-    program.block(
-        "Same : function (A: Type) -> Type = fn A. A",
-        "Same",
-        function(&[("A", None, type_())], type_()),
-        Some(lambda(&["A"], name("A"))),
-    );
-    program.block("S : Type = Same Type", "S", type_(), Some(apply(name("Same"), &[type_()])));
-    program.block("inside : S = Same S", "inside", name("S"), Some(apply(name("Same"), &[name("S")])));
-
-    println!("-- the lowest level: a value of a sort marked `lowest` holds no type");
-    let lowest = write(Universe { class: None, lowest: true });
-    program.declare("Keep", function(&[("T", None, lowest)], type_()));
-    program.block("kept : Type = Keep Natural", "kept", type_(), Some(apply(name("Keep"), &[name("Natural")])));
-    program.block("held : Type = Keep Type   (tests/levels/lowest.lus)", "held", type_(), Some(apply(name("Keep"), &[type_()])));
-}
-
-// ----------------------------------------------------- classes and counts
-
-fn the_classes() {
-    use Class::{Free, Ghost, Linear, Tracked};
-    let mut program = Program::new();
-    let (word, token) = (|| name("Word"), || name("Token"));
-    program.declare("Word", sort(Some(Free)));
-    program.declare("Token", sort(Some(Tracked)));
-    program.declare("word", word());
-    program.declare("take", function(&[("token", None, token())], word()));
-    program.declare("both", function(&[("first", None, token()), ("second", None, token())], word()));
-    program.declare("keep", function(&[("value", None, word())], word()));
-    program.declare("two", function(&[("first", None, word()), ("second", None, word())], word()));
-    program.declare("About", function(&[("token", None, token())], sort(Some(Ghost))));
-
-    println!();
-    println!("== CLASSES AND THE COUNT: the class comes from the type; the rules only write events, and the count is one replay");
-    println!("-- a token is used exactly once (tests/usage/count_errors.lus)");
-    let spends = || function(&[("t", None, token())], word());
-    program.block(
-        "once : function (t: Token) -> Word = fn t. take t",
-        "once",
-        spends(),
-        Some(lambda(&["t"], apply(name("take"), &[name("t")]))),
-    );
-    program.block(
-        "double : function (t: Token) -> Word = fn t. both t t",
-        "double",
-        spends(),
-        Some(lambda(&["t"], apply(name("both"), &[name("t"), name("t")]))),
-    );
-    program.block("lost : function (t: Token) -> Word = fn t. word", "lost", spends(), Some(lambda(&["t"], name("word"))));
-
-    println!("-- a type sees the erased fragment: a moved token may stand in a type (tests/usage/counts.lus, `measure`)");
-    let measured = function(&[("t", None, token()), ("about", None, apply(name("About"), &[name("t")]))], word());
-    program.block(
-        "measure : function (t: Token, about: About t) -> Word = fn t about. take t",
-        "measure",
-        measured,
-        Some(lambda(&["t", "about"], apply(name("take"), &[name("t")]))),
-    );
-
-    println!("-- a type whose class is not known counts as used once in the generic body, and each call reads the class it gives");
-    let generic = function(&[("T", None, sort(None)), ("value", None, name("T"))], name("T"));
-    program.block(
-        "identity : function (T: Type, value: T) -> T = fn T value. value",
-        "identity",
-        generic,
-        Some(lambda(&["T", "value"], name("value"))),
-    );
-    let pairs = function(
-        &[
-            ("T", None, sort(None)),
-            ("pair", None, function(&[("a", None, name("T")), ("b", None, name("T"))], name("T"))),
-            ("value", None, name("T")),
-        ],
-        name("T"),
-    );
-    program.block(
-        "twice : function (T: Type, pair: function (a: T, b: T) -> T, value: T) -> T = fn T pair value. pair value value",
-        "twice",
-        pairs,
-        Some(lambda(&["T", "pair", "value"], apply(name("pair"), &[name("value"), name("value")]))),
-    );
-    let through = |type_: Written, value: Written| apply(name("identity"), &[type_, value]);
-    let copies = lambda(&["w"], apply(name("two"), &[through(word(), name("w")), name("w")]));
-    program.block(
-        "copied : function (w: Word) -> Word = fn w. two (identity Word w) w",
-        "copied",
-        function(&[("w", None, word())], word()),
-        Some(copies),
-    );
-    let moves = lambda(&["t"], apply(name("both"), &[through(token(), name("t")), name("t")]));
-    program.block("moved : function (t: Token) -> Word = fn t. both (identity Token t) t", "moved", spends(), Some(moves));
-
-    println!("-- a mark on a binder says how the binder holds its value (tests/usage/path_errors.lus `copy`, erased_errors.lus `a`)");
-    let marked = |mark| function(&[("w", Some(mark), word())], word());
-    let kept = || lambda(&["w"], apply(name("keep"), &[name("w")]));
-    program.block("copy : function (w: linear Word) -> Word = fn w. keep w", "copy", marked(Linear), Some(kept()));
-    program.block("shows : function (w: ghost Word) -> Word = fn w. keep w", "shows", marked(Ghost), Some(kept()));
-    let glance = function(&[("seen", Some(Ghost), word()), ("w", None, word())], word());
-    program.block(
-        "glance : function (seen: ghost Word, w: Word) -> Word = fn seen w. w",
-        "glance",
-        glance,
-        Some(lambda(&["seen", "w"], name("w"))),
-    );
-
-    println!("-- the branches of a match use the same (tests/usage/counts.lus `choose`, count_errors.lus `uneven`)");
-    let chooses = || function(&[("flag", None, name("Flag")), ("t", None, token())], word());
-    let taken = || apply(name("take"), &[name("t")]);
-    let picks = |on: Written| lambda(&["flag", "t"], write(Pick { flag: name("flag"), off: taken(), on }));
-    program.block(
-        "choose : function (flag: Flag, t: Token) -> Word = fn flag t. pick flag { off => take t; on => take t }",
-        "choose",
-        chooses(),
-        Some(picks(taken())),
-    );
-    program.block(
-        "uneven : function (flag: Flag, t: Token) -> Word = fn flag t. pick flag { off => take t; on => word }",
-        "uneven",
-        chooses(),
-        Some(picks(name("word"))),
-    );
-
-    println!("-- what a function is at runtime comes from its binders and its result (tests/usage/erased.lus, erased_errors.lus `d`)");
-    let natural = || name("Natural");
-    let twice = apply(name("double_of"), &[name("m")]);
-    let doubles = lambda(&["n"], write(Cases { on: name("n"), zero: digits(0), name: "m", successor: twice }));
-    program.block("double_of : function (n: Natural) -> Natural = fn n. cases n { zero => 0; successor m => double_of m }   (erased: a match on what is not in the program)", "double_of", function(&[("n", None, natural())], natural()), Some(doubles));
-    let peeks = lambda(&["n", "w"], write(Cases { on: name("n"), zero: name("w"), name: "m", successor: name("w") }));
-    program.block(
-        "peek : function (n: Natural, w: Word) -> Word = fn n w. cases n { zero => w; successor m => w }   (it runs)",
-        "peek",
-        function(&[("n", None, natural()), ("w", None, word())], word()),
-        Some(peeks),
-    );
-    program.by_hand("a function type from Token to Word that states it is erased", |elaborator, root| {
-        let mention = |name: &str, site| -> Term {
-            make(Read {
-                definition: Term::reference(elaborator.block(name).expect("a block")),
-                instance: make(Instance { under: root, site }),
-            })
-        };
-        let stated: Term = make(FunctionType {
-            kind: Kind::Erased,
-            first: true,
-            mark: None,
-            parameter: mention("Token", 1),
-            result: Body::under(mention("Word", 2)),
+        let Program { elaborator, kernel } = self;
+        let verdict = elaborator.attempt(|elaborator| {
+            let definition =
+                elaborator::define(elaborator, name, type_, body).map_err(|stop| format!("the elaborator has no term: {}", said(stop)))?;
+            admit(kernel, definition).map_err(|stop| format!("refused by the kernel: {}", said(stop)))?;
+            Ok("admitted".to_string())
         });
-        (stated, None)
-    });
-
-    println!("-- an argument for a binder of a marked sort has a class the sort holds, at each call (tests/usage/class_errors.lus)");
-    program.declare("only_free", function(&[("T", Some(Free), sort(Some(Free)))], sort(None)));
-    program.block("fits : Type = only_free Word", "fits", sort(None), Some(apply(name("only_free"), &[word()])));
-    program.block("misfit : Type = only_free Token", "misfit", sort(None), Some(apply(name("only_free"), &[token()])));
+        println!("{text}\n      -> {}", verdict.unwrap_or_else(|refused: String| refused));
+    }
 }
 
 // ---------------------------------------------------------- the elaborator
@@ -303,17 +91,15 @@ fn the_elaborator() {
     let mut program = Program::new();
     let natural = || name("Natural");
     let blank = || write(Blank);
-    let type_ = || sort(None);
-    println!();
     println!("== THE ELABORATOR: the same three questions its way, and Find. What it hands on, the kernel types again.");
-    let polymorphic = || function(&[("A", None, type_()), ("x", None, name("A"))], name("A"));
+    let polymorphic = || function(&[("A", sort()), ("x", name("A"))], name("A"));
     program.block("identity : function (A: Type, x: A) -> A = fn A x. x", "identity", polymorphic(), Some(lambda(&["A", "x"], name("x"))));
     println!("-- a blank, decided by comparing");
     program.block("three : Natural = identity _ 3", "three", natural(), Some(apply(name("identity"), &[blank(), digits(3)])));
     program.block(
         "ignore : function (A: Type) -> Natural = fn A. 0",
         "ignore",
-        function(&[("A", None, type_())], natural()),
+        function(&[("A", sort())], natural()),
         Some(lambda(&["A"], digits(0))),
     );
     program.block("lost : Natural = ignore _", "lost", natural(), Some(apply(name("ignore"), &[blank()])));
@@ -321,52 +107,44 @@ fn the_elaborator() {
     program.block(
         "constant : function (n: Natural) -> Natural = found",
         "constant",
-        function(&[("n", None, natural())], natural()),
+        function(&[("n", natural())], natural()),
         Some(write(Found)),
     );
     program.block("pick : function (A: Type, x: A) -> A = fn A x. found", "pick", polymorphic(), Some(lambda(&["A", "x"], write(Found))));
     println!("-- a try that fails is taken back whole");
-    let same = function(&[("A", None, type_()), ("x", Some(Class::Ghost), name("A")), ("y", Some(Class::Ghost), name("A"))], natural());
+    let same = function(&[("A", sort()), ("x", name("A")), ("y", name("A"))], natural());
     program.block(
-        "same : function (A: Type, x: ghost A, y: ghost A) -> Natural = fn A x y. 0",
+        "same : function (A: Type, x: A, y: A) -> Natural = fn A x y. 0",
         "same",
         same,
         Some(lambda(&["A", "x", "y"], digits(0))),
     );
-    let first = apply(name("same"), &[blank(), digits(0), type_()]);
+    let first = apply(name("same"), &[blank(), digits(0), sort()]);
     program.block("tried : Natural = either (same _ 0 Type) 2", "tried", natural(), Some(write(Either { first, second: digits(2) })));
     println!("-- a comparison that waits for a blank is made when the blank is decided");
-    let family = || function(&[("n", None, natural())], type_());
-    let kind = lambda(
-        &["n"],
-        write(Cases { on: name("n"), zero: natural(), name: "m", successor: function(&[("x", None, natural())], natural()) }),
-    );
+    let family = || function(&[("n", natural())], sort());
+    let kind =
+        lambda(&["n"], write(Cases { on: name("n"), zero: natural(), name: "m", successor: function(&[("x", natural())], natural()) }));
     program.block(
         "kind : function (n: Natural) -> Type = fn n. cases n { zero => Natural; successor m => function (x: Natural) -> Natural }",
         "kind",
         family(),
         Some(kind),
     );
-    let ghost = Some(Class::Ghost);
     let takes = function(
-        &[
-            ("P", None, family()),
-            ("n", None, natural()),
-            ("k", ghost, apply(name("kind"), &[name("n")])),
-            ("p", ghost, apply(name("P"), &[name("n")])),
-        ],
+        &[("P", family()), ("n", natural()), ("k", apply(name("kind"), &[name("n")])), ("p", apply(name("P"), &[name("n")]))],
         natural(),
     );
     program.block(
-        "takes : function (P: function (n: Natural) -> Type, n: Natural, k: ghost kind n, p: ghost P n) -> Natural = fn P n k p. 0",
+        "takes : function (P: function (n: Natural) -> Type, n: Natural, k: kind n, p: P n) -> Natural = fn P n k p. 0",
         "takes",
         takes,
         Some(lambda(&["P", "n", "k", "p"], digits(0))),
     );
-    let waited = function(&[("P", None, family()), ("p", ghost, apply(name("P"), &[digits(0)]))], natural());
+    let waited = function(&[("P", family()), ("p", apply(name("P"), &[digits(0)]))], natural());
     let waits = lambda(&["P", "p"], apply(name("takes"), &[name("P"), blank(), digits(0), name("p")]));
     program.block(
-        "waited : function (P: function (n: Natural) -> Type, p: ghost P 0) -> Natural = fn P p. takes P _ 0 p",
+        "waited : function (P: function (n: Natural) -> Type, p: P 0) -> Natural = fn P p. takes P _ 0 p",
         "waited",
         waited,
         Some(waits),
@@ -379,13 +157,13 @@ fn the_elaborator() {
 // ------------------------------------------------- rules that are refused
 
 fn the_faults() {
-    fn types_zero(_: Type<Zero>, _: &mut Kernel) -> Got<Value> {
+    fn types_zero(_: Type<Zero>, _: &mut Context<Kernel>) -> Got<Value> {
         Ok(make(Natural))
     }
-    fn zero_and_other(_: Equal<Zero, Value>, _: &mut levels::Kept) -> Got<()> {
+    fn zero_and_other(_: Equal<Zero, Value>, _: &mut Comparing<Kernel>) -> Got<()> {
         Ok(())
     }
-    fn other_and_natural(_: Equal<Value, Natural>, _: &mut levels::Kept) -> Got<()> {
+    fn other_and_natural(_: Equal<Value, Natural>, _: &mut Comparing<Kernel>) -> Got<()> {
         Ok(())
     }
     fn call_of_anything(step: Step<Call<Value>, Value>) -> Value {
@@ -444,10 +222,8 @@ impl Builds for Direct {
     }
 }
 
-/// Terms of the kernel. Every function here is over natural numbers, so
-/// it is erased; a constant is read at one site.
+/// Terms of the kernel.
 struct Ruled {
-    root: Cell,
     constants: Vec<Cell>,
 }
 
@@ -457,8 +233,7 @@ impl Builds for Ruled {
         Term::variable(index)
     }
     fn constant(&mut self, name: usize) -> Term {
-        let instance = make(Instance { under: Term::reference(self.root), site: name as u32 + 1 });
-        make(Read { definition: Term::reference(self.constants[name]), instance })
+        Term::reference(self.constants[name])
     }
     fn call(&mut self, function: Term, argument: Term) -> Term {
         make(Call { function, argument })
@@ -467,10 +242,7 @@ impl Builds for Ruled {
         make(Function { body: Body::under(body) })
     }
     fn function_type(&mut self, parameters: &[Term], result: Term) -> Term {
-        let binder = |result, (at, &parameter): (usize, &Term)| {
-            make(FunctionType { kind: Kind::Erased, first: at == 0, mark: None, parameter, result: Body::under(result) })
-        };
-        parameters.iter().enumerate().rev().fold(result, binder)
+        parameters.iter().rev().fold(result, |result, &parameter| make(FunctionType { parameter, result: Body::under(result) }))
     }
     fn natural(&mut self) -> Term {
         make(Natural)
@@ -543,7 +315,7 @@ fn timed(run: impl FnOnce() -> bool) -> f64 {
 
 fn the_speed() {
     println!();
-    println!("== SPEED against a checker written directly (the best of 5 runs; the direct one keeps no levels, no classes and no log)");
+    println!("== SPEED against a checker written directly (the best of 5 runs; the two check the same language)");
     let nothing = direct::Constants(Vec::new());
     let (term, type_) = bound(&mut Direct, 14);
     let direct_time = best(5, || {
@@ -553,33 +325,27 @@ fn the_speed() {
             context.check(&term, &type_).is_ok()
         })
     });
-    let (mut questions, mut events, mut building) = (0, 0, 0.0);
+    let (mut questions, mut building) = (0, 0.0);
     let rules_time = best(5, || {
         engine().run(|| {
             let start = Instant::now();
-            let (block, root) = (cell(0), cell(0));
-            let (body, type_) = bound(&mut Ruled { root, constants: Vec::new() }, 14);
+            let block = cell(0);
+            let (body, type_) = bound(&mut Ruled { constants: Vec::new() }, 14);
             building = start.elapsed().as_secs_f64();
-            let mut kernel = Kernel::default();
-            let definition = Definition { cell: block, root, type_, body: Some(body), ranks: Box::new(Least::default()) };
-            let time = timed(|| {
-                kernel.admit(definition).is_ok_and(|admitted| {
-                    events = admitted.events;
-                    true
-                })
-            });
+            let mut kernel = Context::<Kernel>::default();
+            let definition = Definition { cell: block, type_, body: Some(body) };
+            let time = timed(|| admit(&mut kernel, definition).is_ok());
             questions = asked();
             time
         })
     });
     println!(
-        "81,918 calls in a tree, no part drawn twice: direct {:.1} ms, rules {:.1} ms ({:.1}x), {} questions, {:.0} ns each, {} events replayed; the term is built in {:.1} ms",
+        "81,918 calls in a tree, no part drawn twice: direct {:.1} ms, rules {:.1} ms ({:.1}x), {} questions, {:.0} ns each; the term is built in {:.1} ms",
         direct_time * 1e3,
         rules_time * 1e3,
         rules_time / direct_time,
         questions,
         rules_time * 1e9 / questions as f64,
-        events,
         building * 1e3
     );
 
@@ -594,14 +360,13 @@ fn the_speed() {
     });
     let rules_time = best(3, || {
         engine().run(|| {
-            let mut kernel = Kernel::default();
-            let (block, root) = (cell(0), cell(0));
-            let (body, type_) = both(&mut Ruled { root, constants: Vec::new() });
-            assert!(kernel.admit(Definition { cell: block, root, type_, body: Some(body), ranks: Box::new(Least::default()) }).is_ok());
-            let (user, root) = (cell(0), cell(0));
-            let body = shared(&mut Ruled { root, constants: vec![block] }, 20);
-            let definition = Definition { cell: user, root, type_: make(Natural), body: Some(body), ranks: Box::new(Least::default()) };
-            let time = timed(|| kernel.admit(definition).is_ok());
+            let mut kernel = Context::<Kernel>::default();
+            let block = cell(0);
+            let (body, type_) = both(&mut Ruled { constants: Vec::new() });
+            assert!(admit(&mut kernel, Definition { cell: block, type_, body: Some(body) }).is_ok());
+            let body = shared(&mut Ruled { constants: vec![block] }, 20);
+            let definition = Definition { cell: cell(0), type_: make(Natural), body: Some(body) };
+            let time = timed(|| admit(&mut kernel, definition).is_ok());
             questions = asked();
             time
         })
@@ -616,8 +381,6 @@ fn the_speed() {
 
 fn main() {
     let run = || {
-        engine().run(the_levels);
-        engine().run(the_classes);
         engine().run(the_elaborator);
         the_faults();
         the_speed();
