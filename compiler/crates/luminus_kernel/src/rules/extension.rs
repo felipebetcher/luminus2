@@ -822,3 +822,61 @@ impl States {
         self.depth = mark.depth;
     }
 }
+
+/// The keys of one question that are being answered, the outermost
+/// first. A key asked while it is in work is asked inside its own
+/// answer: whoever answers the question says what that means, a type
+/// that holds itself for a layout. The keys are part of a state an
+/// extension keeps (`States`), which names them by `Works`, so only its
+/// owner asks whether a key is in work, and `Check::working` alone puts
+/// one in work and takes it out: no rule threads the keys through its
+/// calls, and none is left in work where its answer ends.
+#[derive(Clone)]
+pub(crate) struct InWork<K> {
+    keys: Vec<K>,
+}
+
+impl<K> Default for InWork<K> {
+    fn default() -> Self {
+        Self { keys: Vec::new() }
+    }
+}
+
+/// A state that holds the keys of a question in work.
+pub(crate) trait Works: Default + Clone + 'static {
+    type Key: Clone;
+    fn in_work(&self) -> &InWork<Self::Key>;
+    fn in_work_mut(&mut self) -> &mut InWork<Self::Key>;
+}
+
+impl<'s, R: Run<'s>> Check<'s, R> {
+    /// Runs `inside` with a key of the question of `S` in work. O(1)
+    /// beside `inside`.
+    pub(crate) fn working<S: Works, T>(
+        &mut self,
+        key: S::Key,
+        inside: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.kept.of::<S>().in_work_mut().keys.push(key);
+        let answer = inside(self);
+        self.kept.of::<S>().in_work_mut().keys.pop();
+        answer
+    }
+
+    /// Runs `inside` with no key of the question of `S` in work, and
+    /// puts back those that were: a question asked apart from the one
+    /// around it. O(1) beside `inside`.
+    pub(crate) fn working_anew<S: Works, T>(&mut self, inside: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::take(&mut self.kept.of::<S>().in_work_mut().keys);
+        let answer = inside(self);
+        self.kept.of::<S>().in_work_mut().keys = outer;
+        answer
+    }
+
+    /// The keys of the question of `S` in work, the outermost first.
+    pub(crate) fn keys_in_work<S: Works>(&self) -> Vec<S::Key> {
+        self.kept
+            .read::<S>()
+            .map_or_else(Vec::new, |state| state.in_work().keys.clone())
+    }
+}

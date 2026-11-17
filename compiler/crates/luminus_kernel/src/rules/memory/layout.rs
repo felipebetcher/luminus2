@@ -105,6 +105,24 @@ impl<U> Default for Stuck<U> {
     }
 }
 
+/// The types whose layout is in work, by their formers (`InWork`): a
+/// field that holds one of them, but behind an address, holds itself.
+/// The type is this module's alone.
+#[derive(Clone, Default)]
+struct LayoutsInWork(crate::rules::extension::InWork<Global>);
+
+impl crate::rules::extension::Works for LayoutsInWork {
+    type Key = Global;
+
+    fn in_work(&self) -> &crate::rules::extension::InWork<Global> {
+        &self.0
+    }
+
+    fn in_work_mut(&mut self) -> &mut crate::rules::extension::InWork<Global> {
+        &mut self.0
+    }
+}
+
 /// What memory keeps while a check runs: what a layout that is asked
 /// stopped at, while one is asked. The type is this module's alone, so
 /// no other rule reaches it.
@@ -319,10 +337,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 _ => {}
             }
         }
-        let mut in_work = Vec::new();
-        Ok(self
-            .laid(words, type_, &mut in_work)?
-            .map(|laid| laid.value))
+        Ok(self.laid_alone(words, type_)?.map(|laid| laid.value))
     }
 
     /// Whether a type is known to be of class `ghost` or `tracked`.
@@ -509,23 +524,31 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         })
     }
 
-    /// The layout of a type, with its size, alignment and niche; none
-    /// where it is stuck. `in_work` holds the `type`s whose layout asks
-    /// this one.
-    pub(crate) fn laid(
+    /// The layout of a type asked apart from any layout in work: no
+    /// `type` holds itself by a type around this question.
+    pub(crate) fn laid_alone(
         &mut self,
         words: Words,
         type_: Value<R::Unknown>,
-        in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
-        self.nested(|check| check.laid_here(words, type_, in_work))
+        self.working_anew::<LayoutsInWork, _>(|check| check.laid(words, type_))
+    }
+
+    /// The layout of a type, with its size, alignment and niche; none
+    /// where it is stuck. The `type`s whose layout asks this one are in
+    /// work (`LayoutsInWork`).
+    fn laid(
+        &mut self,
+        words: Words,
+        type_: Value<R::Unknown>,
+    ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
+        self.nested(|check| check.laid_here(words, type_))
     }
 
     fn laid_here(
         &mut self,
         words: Words,
         type_: Value<R::Unknown>,
-        in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         self.state.step()?;
         let type_ = self.weak_head(type_)?;
@@ -552,9 +575,9 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             }
             Value::TupleType(closure) => {
                 let telescope = self.telescope_of(closure)?;
-                self.laid_record(words, telescope, None, in_work)
+                self.laid_record(words, telescope, None)
             }
-            Value::Rigid(rigid) => self.laid_former(words, type_, rigid, in_work),
+            Value::Rigid(rigid) => self.laid_former(words, type_, rigid),
             _ => Ok(self.stuck_on(type_)),
         }
     }
@@ -601,7 +624,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         words: Words,
         type_: Value<R::Unknown>,
         rigid: Rigid,
-        in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let node = self.state.region.rigids[rigid.0];
         let global = node.global();
@@ -665,7 +687,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         let Some(count_word) = natural::to_word(&magnitude) else {
                             return Ok(None);
                         };
-                        let Some(element) = self.laid(words, argument(self, 0)?, in_work)? else {
+                        let Some(element) = self.laid(words, argument(self, 0)?)? else {
                             return Ok(None);
                         };
                         let Some(size) = element.size.checked_mul(count_word) else {
@@ -690,7 +712,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                         }))
                     }
                     (Table::Unaligned, 1) => {
-                        let Some(inner) = self.laid(words, argument(self, 0)?, in_work)? else {
+                        let Some(inner) = self.laid(words, argument(self, 0)?)? else {
                             return Ok(None);
                         };
                         let value =
@@ -732,10 +754,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             // A declared type the table does not hold.
             return Ok(None);
         }
-        in_work.push(global);
-        let laid = self.laid_type(words, node, in_work);
-        in_work.pop();
-        laid
+        self.working::<LayoutsInWork, _>(global, |check| check.laid_type(words, node))
     }
 
     /// The layout of a `type` at its arguments.
@@ -743,14 +762,13 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         &mut self,
         words: Words,
         node: RigidNode,
-        in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let global = node.global();
         let constructors = self.state.constructor_mentions(&self.run, node.mention);
         let declared = self.declared_former(global)?;
         match constructors[..] {
             [] => return self.laid_empty(words, false).map(Some),
-            [_] => return self.laid_constructor_record(words, node, declared, 0, in_work),
+            [_] => return self.laid_constructor_record(words, node, declared, 0),
             _ => {}
         }
         let built = match self.constructors_built(node) {
@@ -774,7 +792,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
             (1, 0) => {
                 let alone = built.iter().position(|&each| each != Built::Never);
                 let alone = alone.ok_or(Wrong::Malformed)?;
-                return self.laid_constructor_record(words, node, declared, alone, in_work);
+                return self.laid_constructor_record(words, node, declared, alone);
             }
             (2.., _) => {}
             _ => {
@@ -787,7 +805,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         }
         let mut records = Vec::with_capacity(constructors.len());
         for number in 0..constructors.len() {
-            match self.laid_constructor_record(words, node, declared, number, in_work)? {
+            match self.laid_constructor_record(words, node, declared, number)? {
                 Some(record) => records.push(record),
                 None => return Ok(None),
             }
@@ -944,11 +962,8 @@ impl<'s, R: Run<'s>> Check<'s, R> {
     /// its formers and of the fields of its tuple types, but behind an
     /// address: such a type holds itself and has no size. O(the nodes of
     /// the type read), on a stack of its own.
-    fn holds_in_work(
-        &mut self,
-        type_: Value<R::Unknown>,
-        in_work: &[Global],
-    ) -> Result<bool, Wrong> {
+    fn holds_in_work(&mut self, type_: Value<R::Unknown>) -> Result<bool, Wrong> {
+        let in_work = self.keys_in_work::<LayoutsInWork>();
         let mut work = vec![type_];
         while let Some(at) = work.pop() {
             self.state.step()?;
@@ -1126,7 +1141,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         node: RigidNode,
         declared: RigidNode,
         number: usize,
-        in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let constructors = self.state.constructor_mentions(&self.run, node.mention);
         let constructor = *constructors.get(number).ok_or(Wrong::Malformed)?;
@@ -1136,7 +1150,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let generic = self.state.constructor_mentions(&self.run, declared.mention);
         let generic = *generic.get(number).ok_or(Wrong::Malformed)?;
         let (declared, _) = self.fields_of(declared, generic)?;
-        self.laid_record(words, telescope, declared, in_work)
+        self.laid_record(words, telescope, declared)
     }
 
     /// The record of the fields of a telescope, each erased where it is
@@ -1147,7 +1161,6 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         words: Words,
         mut telescope: Telescope,
         mut declared: Option<Telescope>,
-        in_work: &mut Vec<Global>,
     ) -> Result<Option<Laid<R::Unknown>>, Wrong> {
         let mut fields: Vec<Option<Laid<R::Unknown>>> = Vec::new();
         // The variable of each field, the types of those with no byte,
@@ -1163,7 +1176,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 Some(declared) => self.parameter(&declared)?,
                 None => type_,
             };
-            if declared.is_some() && self.holds_in_work(class_type, in_work)? {
+            if declared.is_some() && self.holds_in_work(class_type)? {
                 return Ok(None);
             }
             let held_erased = matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
@@ -1178,7 +1191,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 facts.push(type_);
                 unsigned.push(None);
             } else {
-                match self.laid(words, type_, in_work)? {
+                match self.laid(words, type_)? {
                     Some(laid) => fields.push(Some(laid)),
                     None => return Ok(None),
                 }

@@ -450,7 +450,7 @@ impl<'s, R: Run<'s>> Check<'s, R> {
         let Some(words) = self.layout_words(layout)? else {
             return Ok(true);
         };
-        let (laid, stuck) = self.asking_layout(|check| check.laid(words, type_, &mut Vec::new()));
+        let (laid, stuck) = self.asking_layout(|check| check.laid_alone(words, type_));
         if laid?.is_some() {
             return Ok(true);
         }

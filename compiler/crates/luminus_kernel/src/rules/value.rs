@@ -642,8 +642,12 @@ impl<'s, R: crate::rules::run::Run<'s>> crate::rules::check::Check<'s, R> {
         of(&mut self.state.region).kept.insert(key, answer);
     }
 
-    /// The answer of a key: the one kept, or the one `answer` finds,
-    /// which is kept. O(1) beside `answer`.
+    /// The answer of a key: the one kept, or the one `answer` finds.
+    /// What it finds is kept only where finding it read nothing that
+    /// may change: no value a refinement in force gave, and no unknown
+    /// not solved yet. An answer that rested on either is found again
+    /// where it is asked again, so no kept answer outlives what it
+    /// rested on. O(1) beside `answer`.
     pub(crate) fn kept_or_found<K: Copy + Eq + std::hash::Hash, V: Copy, O, E>(
         &mut self,
         of: impl for<'r> Fn(&'r mut Region<R::Unknown>) -> &'r mut Answers<K, V, O>,
@@ -654,8 +658,12 @@ impl<'s, R: crate::rules::run::Run<'s>> crate::rules::check::Check<'s, R> {
         if let Some(kept) = self.recalled(&of, by, key) {
             return Ok(kept);
         }
+        let start = self.reading_starts();
         let found = answer(self)?;
-        self.remember(&of, by, key, found);
+        let rests = self.rests_on(start);
+        if !rests.refined && rests.unknown.is_none() {
+            self.remember(&of, by, key, found);
+        }
         Ok(found)
     }
 }
