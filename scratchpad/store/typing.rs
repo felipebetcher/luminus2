@@ -854,10 +854,12 @@ pub fn taken<L: Language>(cx: &mut Cx<L>, term: Term) -> Option<u32> {
 /// Runs `inside` in a branch: what was taken apart, where it is a
 /// variable, is known as what the branch says for the branch's extent.
 pub fn branch<L: Language, T>(cx: &mut Cx<L>, taken: Option<u32>, value: Value, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
-    match taken {
-        Some(level) => cx.refine(level, value, inside),
-        None => inside(cx),
-    }
+    cx.scope(|cx| {
+        if let Some(level) = taken {
+            cx.refine(level, value)?;
+        }
+        inside(cx)
+    })
 }
 
 /// The type of a part that stands for a type: that it is one.
@@ -912,7 +914,10 @@ fn type_of_function_type<L: Language>(
 ) -> Typed<FunctionType<Asked<Type>>> {
     let parameter = sort_of(cx, question.of(function_type.parameter, None))?;
     let parameter_value = cx.value(function_type.parameter);
-    let result = cx.bind(parameter_value, |cx, _| sort_of(cx, question.of(function_type.result.term(), None)))?;
+    let result = cx.scope(|cx| {
+        cx.bind(parameter_value)?;
+        sort_of(cx, question.of(function_type.result.term(), None))
+    })?;
     let sort = joined(cx, parameter.answer()?, result.answer()?)?;
     Ok((FunctionType { first: function_type.first, parameter, result }, sort))
 }
@@ -925,8 +930,10 @@ fn type_of_function<L: Language>(question: Type, function: Function<Term>, cx: &
     let Some(expected) = cx.head(whole)?.is::<FunctionType<Value>>() else {
         return Err(refuse("a function stands where no function is expected"));
     };
-    let body =
-        cx.bind(expected.parameter, |cx, variable| cx.part(question.of(function.body.term(), Some(expected.result.given(variable)))))?;
+    let body = cx.scope(|cx| {
+        let variable = cx.bind(expected.parameter)?;
+        cx.part(question.of(function.body.term(), Some(expected.result.given(variable))))
+    })?;
     Ok((Function { body }, whole))
 }
 
@@ -961,7 +968,8 @@ fn type_of_match<L: Language>(question: Type, matched: Match<Term>, cx: &mut Cx<
     let on = cx.part(question.of(matched.on, Some(natural)))?;
     let taken = taken(cx, matched.on);
     let zero = branch(cx, taken, make(Zero), |cx| cx.part(question.of(matched.zero, Some(result_value))))?;
-    let successor = cx.bind(natural, |cx, variable| {
+    let successor = cx.scope(|cx| {
+        let variable = cx.bind(natural)?;
         branch(cx, taken, make(Successor { of: variable }), |cx| cx.part(question.of(matched.successor.term(), Some(result_value))))
     })?;
     Ok((Match { on, result, zero, successor }, result_value))
@@ -1004,7 +1012,7 @@ fn type_of_statements<L: Language>(question: Type, statements: Statements<Term>,
     let Some(last) = items.len().checked_sub(1) else {
         return Err(refuse("a sequence with no statement"));
     };
-    let asked = cx.sequence(|sequence| {
+    let asked = cx.scope(|sequence| {
         let mut asked = Vec::with_capacity(items.len());
         for (at, &item) in items.iter().enumerate() {
             let typed = sequence.part(question.of(item, if at == last { question.expected } else { None }))?;

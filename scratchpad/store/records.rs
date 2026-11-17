@@ -77,7 +77,7 @@ impl Question for FieldsOf {
 /// typed with the fields before it open.
 fn type_of_record<L: Language>(question: Type, record: Record<Term>, cx: &mut Cx<L>) -> Typed<Record<Asked<Type>>> {
     let fields = record.fields.items();
-    let (asked, sort) = cx.sequence(|sequence| {
+    let (asked, sort) = cx.scope(|sequence| {
         let (mut asked, mut sort) = (Vec::with_capacity(fields.len()), None);
         for &field in fields {
             let typed = sort_of(sequence, question.of(field, None))?;
@@ -104,7 +104,7 @@ fn type_of_record<L: Language>(question: Type, record: Record<Term>, cx: &mut Cx
 
 fn write_record<L: Language>(question: Elaborate, written: Fields<Term>, cx: &mut Cx<L>) -> Got<Elaborated> {
     let fields = written.fields.items();
-    let (terms, sort) = cx.sequence(|sequence| {
+    let (terms, sort) = cx.scope(|sequence| {
         let (mut inner, mut terms, mut sort) = (question, Vec::with_capacity(fields.len()), None);
         for &field in fields {
             let (term, field_sort) = type_written(sequence, inner.of(field, None))?;
@@ -134,7 +134,7 @@ fn count_record<L: Language>(_: Count, _: Record<Term>, _: &mut Cx<L>) -> Got<Co
 
 /// A record holds what any of its fields holds.
 fn class_of_record<L: Language>(_: ClassOf, record: Record<Value>, cx: &mut Cx<L>) -> Got<TypeClass> {
-    cx.sequence(|sequence| {
+    cx.scope(|sequence| {
         let (mut class, mut variables) = (TypeClass::GHOST, Vec::with_capacity(record.fields.len()));
         for at in 0..record.fields.len() {
             let field = record.fields.given(at, &variables);

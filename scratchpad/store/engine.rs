@@ -2812,14 +2812,13 @@ struct Frame {
     records: (u32, u32, u32),
 }
 
-/// A scope a rule extends in a loop, inside `Cx::sequence`.
-pub struct Sequence<'c, L: Language> {
+/// The scope a rule changes, inside `Cx::scope`.
+pub struct Scoped<'c, L: Language> {
     cx: &'c mut Cx<L>,
 }
 
-impl<L: Language> Sequence<'_, L> {
-    /// Opens one more variable, of this type, to the end of the sequence.
-    #[allow(dead_code, reason = "offered to the features")]
+impl<L: Language> Scoped<'_, L> {
+    /// Opens one more variable, of this type, and gives it.
     pub fn bind(&mut self, type_: Value) -> Got<Value> {
         let (scope, variable) = self.cx.scope.bind(Binding { type_, value: None, known: None })?;
         self.cx.scope = scope;
@@ -2832,16 +2831,32 @@ impl<L: Language> Sequence<'_, L> {
         self.cx.scope = scope;
         Ok(())
     }
+    /// Knows an open variable, at a level counted from the outermost, as
+    /// this value: what a branch knows of what it took apart. What reads
+    /// it beneath is not given again outside.
+    pub fn refine(&mut self, level: u32, value: Value) -> Got<()> {
+        let Some(&entry) = self.cx.scope.entries().get(level as usize) else {
+            return Err(refuse("a variable that is not open is refined"));
+        };
+        self.cx.mark(level);
+        self.cx.scope = self.cx.scope.with(level, Binding { known: Some(value), ..entry }, false);
+        Ok(())
+    }
+    /// Takes the scope a part was asked in, beneath this one: a rule that
+    /// rides on another reads each part where the other read it.
+    pub fn under<Q: Question>(&mut self, part: &Asked<Q>) {
+        self.cx.scope = part.scope;
+    }
 }
 
-impl<L: Language> std::ops::Deref for Sequence<'_, L> {
+impl<L: Language> std::ops::Deref for Scoped<'_, L> {
     type Target = Cx<L>;
     fn deref(&self) -> &Cx<L> {
         self.cx
     }
 }
 
-impl<L: Language> std::ops::DerefMut for Sequence<'_, L> {
+impl<L: Language> std::ops::DerefMut for Scoped<'_, L> {
     fn deref_mut(&mut self) -> &mut Cx<L> {
         self.cx
     }
@@ -3076,49 +3091,13 @@ impl<L: Language> Cx<L> {
         Ok(found)
     }
 
-    /// Runs `inside` with one more variable open, of this type, and gives
-    /// it the variable.
-    pub fn bind<T>(&mut self, type_: Value, inside: impl FnOnce(&mut Cx<L>, Value) -> Got<T>) -> Got<T> {
-        self.reads_depth();
-        let (scope, variable) = self.scope.bind(Binding { type_, value: None, known: None })?;
-        self.inside(scope, |cx| inside(cx, variable))
-    }
-
-    /// Runs `inside` with a scope it extends in a loop (`Sequence`): each
-    /// variable it opens stays open to the end, and all close together,
-    /// whether or not it has an answer. Nothing nests.
-    pub fn sequence<T>(&mut self, inside: impl FnOnce(&mut Sequence<L>) -> Got<T>) -> Got<T> {
+    /// Runs `inside` with a scope it changes (`Scoped`): what it opens or
+    /// refines holds to the end, and the scope around comes back whether
+    /// or not it has an answer. Changes made in a loop nest nothing.
+    pub fn scope<T>(&mut self, inside: impl FnOnce(&mut Scoped<L>) -> Got<T>) -> Got<T> {
         self.reads_depth();
         let outer = self.scope;
-        let answer = inside(&mut Sequence { cx: self });
-        self.scope = outer;
-        answer
-    }
-
-    /// Runs `inside` with an open variable, at a level counted from the
-    /// outermost, known to be this value for its extent: what a branch
-    /// knows of what it took apart. What reads it beneath is not given
-    /// again outside.
-    pub fn refine<T>(&mut self, level: u32, value: Value, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
-        let Some(&entry) = self.scope.entries().get(level as usize) else {
-            return Err(refuse("a variable that is not open is refined"));
-        };
-        self.mark(level);
-        let scope = self.scope.with(level, Binding { known: Some(value), ..entry }, false);
-        self.inside(scope, inside)
-    }
-
-    /// Runs `inside` in the scope a part was asked in, beneath this one: a
-    /// rule that rides on another reads each part where the other read it.
-    pub fn under<Q: Question, T>(&mut self, part: &Asked<Q>, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
-        self.reads_depth();
-        let scope = part.scope;
-        self.inside(scope, inside)
-    }
-
-    fn inside<T>(&mut self, scope: Scope<Binding>, inside: impl FnOnce(&mut Cx<L>) -> Got<T>) -> Got<T> {
-        let outer = std::mem::replace(&mut self.scope, scope);
-        let answer = inside(self);
+        let answer = inside(&mut Scoped { cx: self });
         self.scope = outer;
         answer
     }

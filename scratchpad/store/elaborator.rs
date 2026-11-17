@@ -229,7 +229,7 @@ impl Elaborate {
         Elaborate { of, expected, ..self }
     }
     /// The same question with one more name, for a variable the caller
-    /// opens (`Cx::bind`).
+    /// opens (`Scoped::bind`).
     pub fn named(self, name: &'static str) -> Got<Elaborate> {
         let (names, _) = self.names.bind(name)?;
         Ok(Elaborate { names, ..self })
@@ -465,7 +465,10 @@ fn write_arrow<L: Language>(question: Elaborate, arrow: Arrow<Term>, cx: &mut Cx
     let (parameter, left) = type_written(cx, question.of(arrow.parameter, None))?;
     let parameter_value = cx.value(parameter);
     let inner = question.named(arrow.name)?;
-    let (result, right) = cx.bind(parameter_value, |cx, _| type_written(cx, inner.of(arrow.result, None)))?;
+    let (result, right) = cx.scope(|cx| {
+        cx.bind(parameter_value)?;
+        type_written(cx, inner.of(arrow.result, None))
+    })?;
     let term = make(FunctionType { first: arrow.first, parameter, result: Body::under(result) });
     Ok(Elaborated { term, type_: joined(cx, left, right)? })
 }
@@ -482,7 +485,10 @@ fn write_lambda<L: Language>(question: Elaborate, lambda: Lambda<Term>, cx: &mut
         return Err(refuse("a function is written where no function is expected"));
     };
     let inner = question.named(lambda.name)?;
-    let body = cx.bind(expected.parameter, |cx, variable| cx.ask(inner.of(lambda.body, Some(expected.result.given(variable)))))?;
+    let body = cx.scope(|cx| {
+        let variable = cx.bind(expected.parameter)?;
+        cx.ask(inner.of(lambda.body, Some(expected.result.given(variable))))
+    })?;
     Ok(Elaborated { term: make(Function { body: Body::under(body.term) }), type_: whole })
 }
 
@@ -543,7 +549,8 @@ fn write_cases<L: Language>(question: Elaborate, cases: Cases<Term>, cx: &mut Cx
     let taken = taken(cx, on.term);
     let zero = branch(cx, taken, make(Zero), |cx| cx.ask(question.of(cases.zero, Some(expected))))?;
     let inner = question.named(cases.name)?;
-    let successor = cx.bind(natural, |cx, variable| {
+    let successor = cx.scope(|cx| {
+        let variable = cx.bind(natural)?;
         branch(cx, taken, make(Successor { of: variable }), |cx| cx.ask(inner.of(cases.successor, Some(expected))))
     })?;
     let result = quote(expected, cx.depth());
@@ -622,7 +629,10 @@ fn find_natural<L: Language>(_: Find, _: Natural, _: &mut Cx<L>) -> Got<Term> {
 
 fn find_function<L: Language>(question: Find, function_type: FunctionType<Value>, cx: &mut Cx<L>) -> Got<Term> {
     let (names, _) = question.names.bind("")?;
-    let body = cx.bind(function_type.parameter, |cx, variable| cx.ask(Find { type_: function_type.result.given(variable), names }))?;
+    let body = cx.scope(|cx| {
+        let variable = cx.bind(function_type.parameter)?;
+        cx.ask(Find { type_: function_type.result.given(variable), names })
+    })?;
     Ok(make(Function { body: Body::under(body) }))
 }
 

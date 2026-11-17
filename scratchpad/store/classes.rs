@@ -637,7 +637,8 @@ fn binders<L: Language>(cx: &mut Cx<L>, binder: FunctionType<Value>, once: bool)
     };
     let class = class_of(cx, type_)?;
     let once = once || mark == Some(Class::Tracked) || class.marked(mark).known_used_once();
-    cx.bind(binder.parameter, |cx, variable| {
+    cx.scope(|cx| {
+        let variable = cx.bind(binder.parameter)?;
         let result = cx.head(binder.result.given(variable))?;
         match result.is::<FunctionType<Value>>() {
             Some(next) if !next.first => binders(cx, next, once),
@@ -746,7 +747,10 @@ fn equal_both_classed<L: Language>(question: Equal, pair: (Classed<Value>, Class
 
 /// The count of a part, as typing asked of it.
 fn count_part<L: Language>(cx: &mut Cx<L>, part: Asked<Type>) -> Got<Counted> {
-    cx.under(&part, |cx| cx.ask(Count { typed: part.question()? }))
+    cx.scope(|cx| {
+        cx.under(&part);
+        cx.ask(Count { typed: part.question()? })
+    })
 }
 
 /// A variable is the value of where it stands, held as its binder holds
@@ -802,7 +806,8 @@ fn count_function<L: Language>(question: Count, function: Function<Term>, cx: &m
     }
     let typed = cx.parts(question.typed, function)?;
     let held = holding(cx, expected.parameter)?;
-    let (class, body) = cx.under(&typed.body, |cx| {
+    let (class, body) = cx.scope(|cx| {
+        cx.under(&typed.body);
         let variable = cx.value(Term::variable(0));
         let class = class_of(cx, expected.result.given(variable))?;
         Ok((class, cx.ask(Count { typed: typed.body.question()? })?))
@@ -868,7 +873,10 @@ fn count_statements<L: Language>(question: Count, statements: Statements<Term>, 
     let mut after = count_part(cx, last)?;
     for &item in before.iter().rev() {
         let type_ = item.answer()?;
-        let held = cx.under(&item, |cx| holding(cx, type_))?;
+        let held = cx.scope(|cx| {
+            cx.under(&item);
+            holding(cx, type_)
+        })?;
         let value = count_part(cx, item)?;
         after = Counted::from(bound(&after, &value, held));
     }
