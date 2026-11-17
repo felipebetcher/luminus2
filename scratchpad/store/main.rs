@@ -10,8 +10,9 @@
 //! two languages; `direct.rs` is a checker with no rules, to measure
 //! against.
 
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
+mod classes;
 mod direct;
 mod elaborator;
 mod engine;
@@ -29,7 +30,7 @@ pub struct Kernel;
 
 impl Language for Kernel {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(typing::kernel)
+        App::new().add_plugin(typing::kernel).add_plugin(classes::kernel)
     }
 }
 
@@ -38,7 +39,7 @@ pub struct Elaborator;
 
 impl Language for Elaborator {
     fn build() -> impl Rules<Self> {
-        App::new().add_plugin(elaborator::elaborator)
+        App::new().add_plugin(elaborator::elaborator).add_plugin(classes::elaborator)
     }
 }
 
@@ -53,6 +54,7 @@ impl Language for Base {
 
 /// The cases of each feature.
 fn cases() {
+    engine().run(classes::cases::<Elaborator, Kernel>);
     engine().run(program::cases::<Elaborator, Kernel>);
 }
 
@@ -92,6 +94,7 @@ fn the_faults() {
     println!("== RULES THAT CANNOT STAND are refused when the engine is built");
     println!("{}", engine().run(|| engine::faults::<Twice>().join("; ")));
     println!("{}", Engine::new(vec![Step::rule(call_of_anything)]).err().map_or("built".to_string(), |faults| faults.0.join("; ")));
+    engine().run(classes::shown_to_the_base::<Base>);
 }
 
 // ---------------------------------------------------------------- how fast
