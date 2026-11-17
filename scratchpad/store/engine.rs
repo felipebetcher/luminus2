@@ -2132,7 +2132,7 @@ pub trait Pieced<Q: Question>: Node<Term> {
     /// Whether each part handed back stands where the piece has it; the
     /// entries of what was asked of each, in order, are pushed.
     #[doc(hidden)]
-    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>) -> bool;
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>, terms: &mut Vec<Term>) -> bool;
     /// The piece with each part as the record says it was asked: none
     /// where the record has another number of parts.
     #[doc(hidden)]
@@ -2220,9 +2220,9 @@ where
     Q::Answer: Copy,
 {
     type Handed = C::In<Asked<Q>>;
-    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>) -> bool {
-        let mut terms = Vec::new();
-        self.map::<Outline>(&mut PartsOf(&mut terms));
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>, terms: &mut Vec<Term>) -> bool {
+        terms.clear();
+        self.map::<Outline>(&mut PartsOf(terms));
         let mut standing = Standing { terms: terms.iter(), entries, stands: true, of: PhantomData };
         handed.map::<Outline>(&mut standing);
         standing.stands && standing.terms.next().is_none()
@@ -2239,8 +2239,8 @@ where
     Q::Answer: Copy,
 {
     type Handed = C::In<Asked<Q>>;
-    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>) -> bool {
-        self.0.stands(handed, entries)
+    fn stands(self, handed: &Self::Handed, entries: &mut Vec<Handing>, terms: &mut Vec<Term>) -> bool {
+        self.0.stands(handed, entries, terms)
     }
     fn rebuild(self, entries: &[Handing], asked: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Self::Handed> {
         self.0.rebuild(entries, asked)
@@ -2249,7 +2249,7 @@ where
 
 impl<Q: Question> Pieced<Q> for Variable {
     type Handed = Variable;
-    fn stands(self, _: &Variable, _: &mut Vec<Handing>) -> bool {
+    fn stands(self, _: &Variable, _: &mut Vec<Handing>, _: &mut Vec<Term>) -> bool {
         true
     }
     fn rebuild(self, entries: &[Handing], _: &dyn Fn(u32) -> (Q, Q::Answer)) -> Option<Variable> {
@@ -2389,7 +2389,7 @@ impl<L: Language, Q: Question<Subject = Term>, N: Pieced<Q>, F: Fn(Q, N, &mut Cx
     fn run(function: F, question: Q, subject: Term, cx: &mut Cx<L>) -> Got<Q::Answer> {
         let piece = N::read(core(), subject);
         let (handed, answer) = function(question, piece, cx)?;
-        if !piece.stands(&handed, &mut cx.handed) {
+        if !piece.stands(&handed, &mut cx.handed, &mut cx.standing) {
             return Err(refuse("a rule handed back a part where its piece has another"));
         }
         Ok(answer)
@@ -2960,6 +2960,8 @@ pub struct Cx<L: Language> {
     parts: Vec<Rc<Told>>,
     /// What the rules of the frames open handed back of each part.
     handed: Vec<Handing>,
+    /// The parts of a piece a rule hands back, while they are checked.
+    standing: Vec<Term>,
     /// What the records handed back of each part, and found empty.
     record_parts: Vec<Handing>,
     record_empties: Vec<On>,
@@ -2984,6 +2986,7 @@ impl<L: Language> Default for Cx<L> {
             told: Vec::new(),
             parts: Vec::new(),
             handed: Vec::new(),
+            standing: Vec::new(),
             record_parts: Vec::new(),
             record_empties: Vec::new(),
             done: Vec::new(),
@@ -3315,8 +3318,11 @@ impl<L: Language> Cx<L> {
             return evaluate_in(core(), term, Environment::EMPTY);
         }
         let depth = self.depth();
-        for level in depth.saturating_sub(reach)..depth {
-            self.mark(level);
+        if let Some(frame) = self.frames.last_mut() {
+            let low = depth.saturating_sub(reach);
+            let below = |level: u32| if level >= 64 { u64::MAX } else { (1u64 << level) - 1 };
+            frame.mask |= below(depth) & !below(low);
+            frame.wide |= depth > 64;
         }
         evaluate_in(core(), term, self.scope.environment())
     }
@@ -3600,19 +3606,25 @@ impl<L: Language> Cx<L> {
         let mask = if frame.depth >= 64 { frame.mask } else { frame.mask & ((1u64 << frame.depth) - 1) };
         let wide = frame.wide && frame.depth > 64;
         let empties = core.empties.borrow_mut();
-        let mut found: Vec<On> = empties.drain(frame.empties as usize..).collect();
-        found.sort_unstable_by_key(|on| match *on {
-            On::Cell(cell) => (0, cell.0 as u64),
-            On::Fact(table, hash) => (1 + table as u64, hash),
-        });
-        found.dedup();
         let start = self.record_empties.len() as u32;
-        self.record_empties.extend_from_slice(&found);
-        let mut read: Vec<(u16, u32)> = self.read.drain(frame.contexts as usize..).collect();
-        read.sort_unstable();
-        read.dedup();
+        if empties.len() > frame.empties as usize {
+            let mut found: Vec<On> = empties.drain(frame.empties as usize..).collect();
+            found.sort_unstable_by_key(|on| match *on {
+                On::Cell(cell) => (0, cell.0 as u64),
+                On::Fact(table, hash) => (1 + table as u64, hash),
+            });
+            found.dedup();
+            self.record_empties.extend_from_slice(&found);
+        }
+        let found = self.record_empties.len() as u32 - start;
         let contexts_start = self.record_contexts.len() as u32;
-        self.record_contexts.extend_from_slice(&read);
+        if self.read.len() > frame.contexts as usize {
+            let mut read: Vec<(u16, u32)> = self.read.drain(frame.contexts as usize..).collect();
+            read.sort_unstable();
+            read.dedup();
+            self.record_contexts.extend_from_slice(&read);
+        }
+        let read = self.record_contexts.len() as u32 - contexts_start;
         let parts_start = self.record_parts.len() as u32;
         self.record_parts.extend(self.handed.drain(frame.handed as usize..));
         let told = self.sealed(frame.told as usize, frame.parts as usize);
@@ -3622,8 +3634,8 @@ impl<L: Language> Cx<L> {
             mask,
             wide,
             fresh: frame.woke || core.made.get() != frame.made,
-            empties: (start, found.len() as u32),
-            contexts: (contexts_start, read.len() as u32),
+            empties: (start, found),
+            contexts: (contexts_start, read),
             parts: (parts_start, self.record_parts.len() as u32 - parts_start),
             told,
         };
