@@ -1,0 +1,180 @@
+(* What leaves: the block the kernel admits.
+
+   The elaborator and the kernel are two languages, each over a store of
+   its own. The elaborator hands the kernel a term; the kernel's rules
+   check it and tell what later blocks read. The elaborator's store
+   (unknowns, logs, memos, checks kept) is not the kernel's state, so no
+   kernel run reads it.
+
+   - `untold_stays_untold`: in a language none of whose rules tells a
+     fact, no run of any program that does not tell it changes it, by any
+     path: a question, a check woken, an attempt taken back. So where
+     only the kernel's rule of admission tells that a block is admitted,
+     only a run of the kernel can make it so. This is what Rust's private
+     constructor of `Admitted` holds in the real compiler, said of the
+     rules: the right to tell a fact is whose rules name it.
+   - `only_the_kernel_admits`: the kernel's rule of admission tells it;
+     the elaborator, whatever it runs, does not.
+   - `what_leaves_is_read`: a later block's check reads the admitted
+     block's type, its body (it unfolds it) and a fact told of it (a
+     rank): a change in any one changes its answer, so each must leave;
+     a change in what only the elaborator kept changes nothing.
+   - `the_way_leaves`: checking a block again with the kernel alone (the
+     next run, or a checker of its own) needs the way the search took,
+     which the kernel follows and does not find: with it the check
+     passes; without it, it waits for it, and gives no answer.
+
+   What must leave a block, then: the term the kernel confirmed, its
+   type, the facts told of it that later blocks read, the way the
+   kernel followed, and for the next run what the block read of others
+   (its record, `reuse_is_sound` in DReuse.v). *)
+From Stdlib Require Import List Arith Lia.
+From Proof Require Import Design DCore DSimulate Library.
+Import ListNotations.
+
+(* --------------------------------------- a fact no rule tells stays *)
+
+Section Untold.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable rule : (nat -> option nat) -> nat -> prog.
+Variable declare : nat -> declared.
+Variable admitted : nat.
+
+Definition tells_not (st : step) : Prop := st <> STell admitted.
+Hypothesis rules_tell_not : forall g q, only tells_not (rule g q).
+
+Definition kept (s s1 : state) := find (facts s1) admitted = find (facts s) admitted.
+
+Lemma tell_keeps s f v s1 : tell_fact improve s f v = Some s1 -> f <> admitted -> kept s s1.
+Proof.
+  unfold tell_fact, kept. intros e n. apply Nat.eqb_neq in n. rewrite Nat.eqb_sym in n.
+  destruct (find (facts s) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
+    inversion e; subst; simpl; try rewrite n; auto.
+Qed.
+
+Lemma reading_keeps s q o s1 : reading improve final s q = Some (o, s1) -> kept s s1.
+Proof. unfold kept. destruct q; simpl; intros e; inversion e; subst; auto. Qed.
+
+Lemma told_other f : tells_not (STell f) -> f <> admitted.
+Proof. intros T e. subst. apply T. reflexivity. Qed.
+
+Theorem untold_stays_untold :
+  forall s p o s1, run improve final rule declare s p o s1 -> only tells_not p -> kept s s1.
+Proof.
+  apply (run_ind5 improve final rule declare
+    (fun s p o s1 _ => only tells_not p -> kept s s1)
+    (fun s q o s1 _ => kept s s1)
+    (fun s q a o s1 _ => kept s s1)
+    (fun s q a o s1 _ => kept s s1)
+    (fun s f o s1 _ => kept s s1)); unfold kept.
+  - auto.
+  - intros s q k r s1 o s2 _ IH1 _ IH2 O. inversion O; subst. rewrite IH2; auto.
+  - auto.
+  - intros s f v k s1 s2 o s3 e _ IHw _ IHr O. inversion O; subst.
+    rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
+  - intros s f v k s1 r s2 o s3 e _ IHw _ _ IHr O. inversion O; subst.
+    rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
+  - intros s f v k o s2 _ _ IHr O. inversion O; subst. auto.
+  - intros s q a k s1 o s2 _ IHc _ IHr O. inversion O; subst. rewrite IHr; auto.
+  - intros s q a k r s1 o s2 _ IHc _ _ IHr O. inversion O; subst. rewrite IHr; auto.
+  - auto.
+  - intros s p body k s0 r s1 o s2 e _ IHb _ IHr O. inversion O; subst.
+    rewrite IHr by auto. simpl. rewrite IHb by auto. destruct (enter_open _ _ _ e) as [_ [F _]]. rewrite F. auto.
+  - intros s p body k s0 t s1 e _ IHb O. inversion O; subst.
+    simpl. rewrite IHb by auto. destruct (enter_open _ _ _ e) as [_ [F _]]. rewrite F. auto.
+  - intros s p body k o s2 _ _ IHr O. inversion O; subst. auto.
+  - intros s body k v s1 o s2 _ IHb _ IHr O. inversion O; subst. rewrite IHr, IHb; auto.
+  - intros s body k d s1 o s2 B _ _ IHr O. inversion O; subst. rewrite IHr by auto.
+    rewrite (grew_undo _ _ (grows _ _ _ _ _ _ _ _ B)). auto.
+  - intros s body k t s1 B _ O. rewrite (grew_undo _ _ (grows _ _ _ _ _ _ _ _ B)). auto.
+  - intros s q o s1 e. apply (reading_keeps _ _ _ _ e).
+  - intros s q r s1 _ R IH. destruct (refused r).
+    + rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
+    + simpl. auto.
+  - intros s q t s1 _ R _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
+  - auto.
+  - auto.
+  - intros s q a r s1 _ IH _. rewrite IH by apply rules_tell_not. auto.
+  - intros s q x v s1 y o s2 _ _ _ _ _ IH. auto.
+  - intros s q a t s1 _ IH. rewrite IH by apply rules_tell_not. auto.
+  - auto.
+  - auto.
+  - auto.
+  - auto.
+  - auto.
+  - intros s f c s1 o s2 _ _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
+  - intros s f c d s1 o s2 _ _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
+Qed.
+
+End Untold.
+
+(* ------------------------------------------ admitting, and what leaves *)
+
+Definition laws (_ : nat) := Once.
+Definition Runs := runs_in laws plain.
+
+Definition admitted_b := 900.   (* that block b is admitted *)
+Definition type_b := 901.
+Definition body_b := 902.
+Definition rank_b := 903.
+Definition way_b := 904.        (* the way the elaborator's search took, which the kernel follows *)
+Definition admit := 1.
+Definition later := 2.
+Definition again := 3.
+
+(* The kernel: admitting b checks what it is shown and tells that b is
+   admitted; a later block reads b's type, body and rank; checking b again
+   follows the way. *)
+Definition kernel (_ : nat -> option nat) (q : nat) : prog :=
+  match q with
+  | 1 => final_of type_b (fun t => final_of body_b (fun v => if Nat.eqb t 1 then tell admitted_b 1 (give 0) else refuse))
+  | 2 => final_of type_b (fun t => final_of body_b (fun v => final_of rank_b (fun r => give (100 * t + 10 * v + r))))
+  | 3 => final_of way_b (fun w => final_of body_b (fun v => if Nat.eqb w v then give 0 else refuse))
+  | _ => refuse
+  end.
+
+(* The elaborator: it searches, solves, keeps checks; it tells no
+   admission. *)
+Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
+  match q with
+  | 1 => tell body_b 4 (tell way_b 4 (give 0))
+  | _ => refuse
+  end.
+
+Ltac onlies :=
+  repeat match goal with
+  | |- only _ (Ret _) => apply only_ret
+  | |- only _ (Tell _ _ _) => apply only_tell; [unfold tells_not; discriminate | intros [?|?]; simpl]
+  end.
+
+Lemma elaborator_tells_not g q : only (tells_not admitted_b) (elaborator g q).
+Proof. unfold elaborator, tell, give, refuse, on_ok. destruct q as [|[|q]]; onlies. Qed.
+
+Theorem only_the_kernel_admits :
+  Runs kernel (State [(body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled admit) Ret) (Gives (Ok 0))
+    (State [(admitted_b, 1); (body_b, 4); (type_b, 1)] 0 [] [] [] []) /\
+  (forall s p o s1, Runs elaborator s p o s1 -> only (tells_not admitted_b) p ->
+     find (facts s1) admitted_b = find (facts s) admitted_b).
+Proof.
+  split; [runs |]. intros s p o s1 H O.
+  exact (untold_stays_untold _ _ elaborator plain admitted_b elaborator_tells_not s p o s1 H O).
+Qed.
+
+Definition leaves (t v r : nat) := State [(rank_b, r); (body_b, v); (type_b, t)] 0 [] [] [] [].
+
+Theorem what_leaves_is_read :
+  Runs kernel (leaves 1 4 2) (Ask (Ruled later) Ret) (Gives (Ok 142)) (leaves 1 4 2) /\
+  Runs kernel (leaves 2 4 2) (Ask (Ruled later) Ret) (Gives (Ok 242)) (leaves 2 4 2) /\
+  Runs kernel (leaves 1 5 2) (Ask (Ruled later) Ret) (Gives (Ok 152)) (leaves 1 5 2) /\
+  Runs kernel (leaves 1 4 3) (Ask (Ruled later) Ret) (Gives (Ok 143)) (leaves 1 4 3) /\
+  Runs kernel (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled later) Ret)
+    (Gives (Ok 142)) (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []).
+Proof. repeat split; runs. Qed.
+
+Theorem the_way_leaves :
+  Runs kernel (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) (Ask (Ruled again) Ret) (Gives (Ok 0))
+    (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) /\
+  Runs kernel (State [(body_b, 4)] 0 [] [] [] []) (Ask (Ruled again) Ret) (Stops (Waits way_b))
+    (State [(body_b, 4)] 0 [] [] [] []).
+Proof. split; runs. Qed.
