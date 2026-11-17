@@ -101,11 +101,11 @@ impl Kind for Unknown {
 
 /// A piece of a kind with its handle: what a rule that hands the piece
 /// on takes in place of the piece alone.
-pub struct At<K> {
+pub struct Entry<K> {
     pub piece: Piece,
     value: K,
 }
-impl<K> std::ops::Deref for At<K> {
+impl<K> std::ops::Deref for Entry<K> {
     type Target = K;
     fn deref(&self) -> &K {
         &self.value
@@ -123,7 +123,7 @@ const CHUNK: usize = 1 << 12;
 /// The pieces of one kind. A piece never moves, so a rule keeps reading
 /// one while others are made.
 struct Pieces<K> {
-    chunks: Vec<Box<[MaybeUninit<At<K>>]>>,
+    chunks: Vec<Box<[MaybeUninit<Entry<K>>]>>,
     count: usize,
 }
 
@@ -135,12 +135,12 @@ impl<K> Pieces<K> {
             self.chunks.push(chunk.into_boxed_slice());
         }
         let piece = Piece::new(kind, self.count as u32);
-        self.chunks[self.count / CHUNK][self.count % CHUNK].write(At { piece, value });
+        self.chunks[self.count / CHUNK][self.count % CHUNK].write(Entry { piece, value });
         self.count += 1;
         piece
     }
     #[inline]
-    unsafe fn get(&self, at: u32) -> &At<K> {
+    unsafe fn get(&self, at: u32) -> &Entry<K> {
         unsafe { self.chunks[at as usize / CHUNK][at as usize % CHUNK].assume_init_ref() }
     }
 }
@@ -637,10 +637,8 @@ impl<'e> Ask<'e> {
     pub fn the<T: Answer>(self, about: impl Into<About>) -> Got<T> {
         self.0.ask(about)
     }
-    pub fn make<K: Kind>(self, piece: K) -> Piece {
-        self.0.make(piece)
-    }
-    pub fn intern<K: Kind + Hash + Eq + Clone>(self, piece: K) -> Piece {
+    /// A piece of some content: the same piece for the same content.
+    pub fn make<K: Kind + Hash + Eq + Clone>(self, piece: K) -> Piece {
         self.0.intern(piece)
     }
     pub fn get<K: Kind>(self, piece: Piece) -> Option<&'e K> {
@@ -691,7 +689,7 @@ impl<K: Kind> Seen for K {
         unsafe { &engine.pieces::<K>(piece.kind()).get(piece.at()).value }
     }
 }
-impl<K: Kind> Seen for At<K> {
+impl<K: Kind> Seen for Entry<K> {
     fn kind(engine: &Engine) -> u16 {
         engine.kind::<K>()
     }
