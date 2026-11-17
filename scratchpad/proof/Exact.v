@@ -346,8 +346,6 @@ Definition defines (p : put) := match p with Define _ _ => True | _ => False end
 Definition refines (p : put) := match p with Refine _ _ => True | _ => False end.
 Definition contexts (p : put) := match p with Context _ _ => True | _ => False end.
 
-Lemma length_set_nth {A} (l : list A) i a : length (set_nth l i a) = length l.
-Proof. revert i. induction l; intros [|i]; simpl; auto. Qed.
 
 Lemma In_set_nth {A} (l : list A) i a x : In x (set_nth l i a) -> x = a \/ In x l.
 Proof. revert i. induction l; intros [|i]; simpl; intros H; auto; destruct H; auto. apply IHl in H. tauto. Qed.
@@ -583,13 +581,7 @@ End Attempt.
 
 (* ------------------------------------------- nothing can be put in *)
 
-Lemma tell_frame join s f v s1 :
-  tell_fact join s f v = Some s1 ->
-  cells s1 = cells s /\ scope s1 = scope s /\ forces s1 = forces s /\ open s1 = open s.
-Proof.
-  unfold tell_fact. destruct (find (facts s) f) as [w|]; [destruct (join w v) as [u|]; [destruct (Nat.eqb u w)|]|];
-    intros e; inversion e; subst; auto.
-Qed.
+
 
 Section Net.
 (* A join that is a semilattice; a fact improves where joining it with

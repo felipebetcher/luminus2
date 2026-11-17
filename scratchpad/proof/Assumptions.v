@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Model Coverage Guarantees Exact.
+From Proof Require Import Model Coverage Guarantees Exact Reuse Cost.
 
 Print Assumptions deterministic.
 Print Assumptions extent.
@@ -30,3 +30,13 @@ Print Assumptions attempt_is_an_unnamed_question.
 Print Assumptions net_effects_exact.
 Print Assumptions puts_exact.
 Print Assumptions outside_operations_break_guarantees.
+Print Assumptions within_is_run.
+Print Assumptions reuse_is_sound.
+Print Assumptions record_is_minimal.
+Print Assumptions failed_reads_dropped_is_unsound.
+Print Assumptions unknown_unrecorded_is_unsound.
+Print Assumptions depth_unrecorded_is_unsound.
+Print Assumptions refused_tell_is_a_read.
+Print Assumptions work_is_linear.
+Print Assumptions check_reads_every_item.
+Print Assumptions restoring_writes_every_change.

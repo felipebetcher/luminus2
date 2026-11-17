@@ -102,6 +102,9 @@ Fixpoint set_nth {A} (l : list A) (n : nat) (a : A) : list A :=
   | x :: rest, S n => x :: set_nth rest n a
   end.
 
+Lemma length_set_nth {A} (l : list A) i a : length (set_nth l i a) = length l.
+Proof. revert i. induction l; intros [|i]; simpl; auto. Qed.
+
 (* Putting something in force. A branch refines a variable nothing is
    known of yet: what is known only grows. *)
 Definition enter (p : put) (s : state) : option state :=
@@ -150,6 +153,14 @@ Definition tell_fact (s : state) (f v : nat) : option state :=
       | Some u => if Nat.eqb u w then Some s else Some (with_facts s ((f, u) :: facts s))
       end
   end.
+
+Lemma tell_frame s f v s1 :
+  tell_fact s f v = Some s1 ->
+  cells s1 = cells s /\ scope s1 = scope s /\ forces s1 = forces s /\ open s1 = open s.
+Proof.
+  unfold tell_fact. destruct (find (facts s) f) as [w|]; [destruct (join w v) as [u|]; [destruct (Nat.eqb u w)|]|];
+    intros e; inversion e; subst; auto.
+Qed.
 
 Inductive run : state -> prog -> result -> state -> Prop :=
   | run_ret s r : run s (Ret r) r s
