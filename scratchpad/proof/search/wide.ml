@@ -250,9 +250,86 @@ let check_confluence l sys m es =
    twice or not a trial; a frame with anything beside its open trial; two
    tasks, waiters' tasks or items at one place; two tries or two groups
    of one block. *)
+
+(* The place discipline (rules/Preserved.v, places_fresh and nested), as
+   regions decided by their ends. A place is innermost first; [From p]
+   is every place at or after [p] on its level, or under one; [Beyond p]
+   the same but [p]; [Under p] strictly under [p]. *)
+type region = From of int list | Beyond of int list | Under of int list
+let rec drop_ n l = if n <= 0 then l else match l with [] -> [] | _ :: t -> drop_ (n - 1) t
+let ends_with q t = let lq = List.length q and lt = List.length t in lq >= lt && drop_ (lq - lt) q = t
+let before_tail q t = (* the element of q just before its tail t *)
+  let lq = List.length q and lt = List.length t in
+  if lq > lt && ends_with q t then Some (List.nth q (lq - lt - 1)) else None
+let in_region r q = match r with
+  | From (h :: rest) -> (match before_tail q rest with Some e -> e >= h | None -> false)
+  | Beyond (h :: rest) -> q <> h :: rest && (match before_tail q rest with Some e -> e >= h | None -> false)
+  | Under p -> List.length q > List.length p && ends_with q p
+  | _ -> false
+let from_over p q = match p, q with (* From p and From q meet *)
+  | h :: r, k :: s ->
+      let lr = List.length r and ls = List.length s in
+      if lr = ls then r = s
+      else if lr < ls then (match before_tail s r with Some j -> j >= h | None -> false)
+      else (match before_tail r s with Some j -> j >= k | None -> false)
+  | _ -> false
+let rec overlap a b = match a, b with
+  | (From p | Beyond p), (From q | Beyond q) -> from_over p q
+  | Under p, (From (k :: s) | Beyond (k :: s)) | (From (k :: s) | Beyond (k :: s)), Under p ->
+      s = p || (List.length s < List.length p && (match before_tail p s with Some j -> j >= k | None -> false))
+      || (List.length s > List.length p && ends_with s p)
+  | Under p, Under q -> ends_with p q || ends_with q p
+  | _ -> false
+let terminal = function CheckOf _ | BlockOf _ -> true | _ -> false
+let terminal_stack = function [ fr ] -> terminal fr | _ -> false
+let rec frames_claim reg (m : machine) fs cur = match fs with
+  | [] -> []
+  | Back (_, None, _, _, _, _, _) :: rest -> cur @ frames_claim reg m rest cur
+  | Back (_, Some _, _, _, _, pl, _) :: rest ->
+      if terminal_stack rest then [] else let c = [ reg (Engine.advance pl) ] in c @ frames_claim reg m rest c
+  | MainOf g :: _ -> (match Engine.kind_of m g with Frame | Try _ -> cur | _ -> [])
+  | _ -> []
+let task_claim reg m (t : task0) =
+  if terminal_stack t.stack then (match t.prog_of with Ret _ -> [] | _ -> [ Under t.place_of ])
+  else (match t.prog_of with Ret _ -> [] | _ -> [ reg t.place_of ]) @ frames_claim reg m t.stack [ reg t.place_of ]
+let waiter_claim reg (m : machine) ((n, _), (t : task0)) =
+  let h = List.find_opt (fun h -> h.gid = n) m.groups in
+  let cur = match h with
+    | Some h -> (match h.kind with
+        | Trial -> [ reg t.place_of ]
+        | Frame | Try _ -> (match h.main with Some _ -> [ reg h.ends ] | None -> [])
+        | _ -> [])
+    | None -> [] in
+  cur @ frames_claim reg m t.stack cur
+let claimants reg (m : machine) =
+  List.map (fun t -> task_claim reg m t) m.tasks @ List.map (fun w -> waiter_claim reg m w) m.awaiting
+  @ List.map (fun (_, t) -> task_claim reg m t) m.items
+let rec nested p fs = match fs with
+  | Back (_, Some _, _, _, _, pl, _) :: rest -> (p = pl || (List.length p > List.length pl && ends_with p pl)) && nested (Engine.advance pl) rest
+  | Back (_, None, _, _, _, _, _) :: rest -> nested p rest
+  | _ -> true
+let places_fresh (m : machine) =
+  let fs = Array.of_list (claimants (fun p -> From p) m) in
+  let n = Array.length fs in
+  let apart = ref true in
+  for i = 0 to n - 1 do for j = i + 1 to n - 1 do
+    if List.exists (fun a -> List.exists (overlap a) fs.(j)) fs.(i) then apart := false done done;
+  let bs = claimants (fun p -> Beyond p) m in
+  let names_free = List.for_all (fun h -> not (List.exists (List.exists (fun r -> in_region r h.gid)) bs)) m.groups in
+  let items_free = List.for_all (fun (_, (t : task0)) ->
+      not (List.exists (List.exists (fun r -> in_region r t.place_of)) (Array.to_list fs))) m.items in
+  let opener_ok = List.for_all (fun (t : task0) ->
+      not (List.length t.open_of = 1 && Engine.is_block m (Engine.frame_of m t.group_of) && Engine.here t.place_of = 0
+           && not (terminal_stack t.stack))
+      || not (List.exists (fun h -> h.kind = Try (Engine.block_of t)) m.groups)) m.tasks in
+  let nest = List.for_all (fun (t : task0) -> nested t.place_of t.stack)
+      (m.tasks @ List.map snd m.awaiting @ List.map snd m.items) in
+  [ ("claims apart", !apart); ("no name in a claim", names_free); ("no item in a claim", items_free);
+    ("no try while a task may open it", opener_ok); ("frames nested", nest) ]
+
 let broken = ref (0, 0, None)
 let broken_why = Hashtbl.create 16
-let check_invariants ?l name (m : machine) =
+let rec checks_of ?l (m : machine) =
   let ids = List.map (fun g -> g.gid) m.groups in
   let holes = List.concat_map (fun g -> g.made) m.groups in
   let open_tries = List.filter_map (fun g -> match g.kind with Try b -> Some b | _ -> None) m.groups in
@@ -329,7 +406,7 @@ let check_invariants ?l name (m : machine) =
   let layers_on_way = List.for_all (fun h -> h.gid = [] ||
       List.for_all (fun (f, _) -> List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
                                     (to_frame_ h.gid n_)) h.layer) m.groups in
-  let checks = [
+  let checks = places_fresh m @ [
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way);
     ("layers home", layers_home);
@@ -340,6 +417,13 @@ let check_invariants ?l name (m : machine) =
     ("every trial set aside", trial_aside); ("nothing set aside waits for its trial", aside_fresh);
     ("trial holds frame", frame_ok); ("openers at distinct places", distinct openers); ("items at distinct places", distinct item_places);
     ("one try, one group per block", distinct open_tries && distinct blocks) ] in
+  (* what a trial set aside gives back is sound too (rules/Preserved.v, sound) *)
+  let restored = List.concat_map (fun (Aside (x, _)) ->
+      List.map (fun (k, v) -> ("restored: " ^ k, v)) (checks_of ?l (Engine.ended m x None (Refused Engine.taken_back)))) m.aside in
+  checks @ restored
+
+let check_invariants ?l name (m : machine) =
+  let checks = checks_of ?l m in
   let ok = List.for_all snd checks in
   List.iter (fun (k, v) -> if not v && not (Hashtbl.mem broken_why k) then Hashtbl.add broken_why k (Lazy.force name)) checks;
   let runs, fails, first = !broken in
