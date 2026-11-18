@@ -260,7 +260,7 @@ impl<R: Rules> Machine<R> {
             .reduce(|least, other| {
                 let (a, b) = (self.task(other), self.task(least));
                 let earlier = self.names.earlier(a.context.place, b.context.place)
-                    || (a.context.place == b.context.place
+                    || (self.names.same_place(a.context.place, b.context.place)
                         && self
                             .names
                             .earlier(self.space(a.space).name, self.space(b.space).name));

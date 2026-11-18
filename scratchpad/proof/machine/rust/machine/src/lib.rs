@@ -22,7 +22,7 @@ mod spaces;
 mod task;
 mod trail;
 
-pub use names::{Binding, CellName, Context, Key, KeyName, Open, Place};
+pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
 use rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb};
@@ -427,6 +427,11 @@ impl<R: Rules> Machine<R> {
 
     pub fn steps(&self, place: Place) -> Vec<u32> {
         self.names.steps(place)
+    }
+
+    /// The steps of a hole's place, innermost first.
+    pub fn named_steps(&self, place: NamedPlace) -> Vec<u32> {
+        self.names.named_steps(place)
     }
 
     /// The key a conducted block's facts are owned by: its question with

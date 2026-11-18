@@ -3,22 +3,23 @@
 //! `cell_name`).
 //!
 //! Each list is a chain that shares its tail (`structures::Chains`), so a
-//! context kept for an asker copies five words. Places are interned, so
-//! two places are compared in O(1); keys and cells are interned, so equal
-//! ones are one handle.
+//! context kept for an asker copies five words. Scopes, keys and cells are
+//! interned, so equal ones are one handle. A place is not: every ask makes
+//! one and few are compared, so a place is interned only where it names a
+//! hole (`NamedPlace`).
 //!
 //! Time: O(1) to push onto a list and to advance a place; O(depth) to
-//! read a variable by its level, to find an open question, and to compare
-//! two places in text order.
+//! read a variable by its level, to compare two places, and to name one.
 
 use rules::{Asked, Cell, CellKind, Stage, ValueId};
 use structures::{Chains, Id, Intern, List, Persistent, Root};
 
 /// A place: the steps of the rule being run, then the places of the asks
 /// above it, innermost first. The innermost step is a counter beside the
-/// interned list of the others, so a step on is an addition and only
-/// entering a rule makes a link.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+/// list of the others, so a step on is an addition and only entering a
+/// rule makes a link. Two places with the same steps may be two handles:
+/// `Names::same_place` compares them.
+#[derive(Clone, Copy, Debug)]
 pub struct Place {
     outer: List<u32>,
     here: Option<u32>,
@@ -50,13 +51,24 @@ pub struct KeyName {
 
 pub type Key = Id<KeyName>;
 
+/// A place as a name: its steps, innermost first, interned, so equal
+/// places are one handle.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct NamedPlace(List<u32>);
+
 /// What names a cell (Design.v `cell_name`): a hole by its block and its
 /// place in the block; a name by the question it was made in and its step
 /// there.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CellName {
-    Hole { block: Option<Key>, place: Place },
-    Name { question: Option<Key>, step: u32 },
+    Hole {
+        block: Option<Key>,
+        place: NamedPlace,
+    },
+    Name {
+        question: Option<Key>,
+        step: u32,
+    },
 }
 
 /// The questions open around a task, each with what it assumes of itself:
@@ -79,7 +91,7 @@ impl Open {
 }
 
 /// Where a task stands: what it sees and where it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Context {
     pub scope: List<Binding>,
     pub forces: List<(u32, Option<ValueId>)>,
@@ -90,6 +102,7 @@ pub struct Context {
 
 pub struct Names {
     places: Chains<u32>,
+    named_places: Chains<u32>,
     scopes: Chains<Binding>,
     forces: Chains<(u32, Option<ValueId>)>,
     opens: Persistent<Key, Option<ValueId>>,
@@ -100,7 +113,8 @@ pub struct Names {
 impl Names {
     pub fn new() -> Names {
         Names {
-            places: Chains::interned(),
+            places: Chains::new(),
+            named_places: Chains::interned(),
             scopes: Chains::interned(),
             forces: Chains::new(),
             opens: Persistent::new(),
@@ -153,12 +167,28 @@ impl Names {
             .collect()
     }
 
-    /// The place inside its block: the conductor's step, the last, left out.
-    pub fn block_place(&mut self, place: Place) -> Place {
+    /// The place inside its block, as a name: the conductor's step, the
+    /// last, left out.
+    pub fn block_place(&mut self, place: Place) -> NamedPlace {
         let mut steps = self.steps(place);
         steps.pop();
-        steps.reverse();
-        self.place(&steps)
+        let named = steps.iter().rev().fold(None, |below, step| {
+            Some(self.named_places.push(below, *step))
+        });
+        NamedPlace(named)
+    }
+
+    /// The steps of a place as a name, innermost first.
+    pub fn named_steps(&self, place: NamedPlace) -> Vec<u32> {
+        self.named_places.values(place.0).collect()
+    }
+
+    /// Whether two places have the same steps.
+    pub fn same_place(&self, a: Place, b: Place) -> bool {
+        a.here == b.here
+            && (a.outer == b.outer
+                || (self.places.length(a.outer) == self.places.length(b.outer)
+                    && self.places.values(a.outer).eq(self.places.values(b.outer))))
     }
 
     /// Whether `a` comes before `b` in the text: Design.v `earlier`, the

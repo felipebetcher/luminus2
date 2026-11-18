@@ -30,7 +30,7 @@ pub enum Fact {
     Unmade(ValueId),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum SpaceKind {
     Root,
     /// A block's space: its work, the question asked of it.
@@ -54,7 +54,7 @@ pub enum SpaceKind {
 
 /// Where a round's rule starts, each time it starts again: the context of
 /// its asker, on the round's view, with the questions open around it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Start {
     pub scope: structures::List<crate::Binding>,
     pub forces: structures::List<(u32, Option<ValueId>)>,

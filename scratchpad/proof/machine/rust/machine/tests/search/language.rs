@@ -779,7 +779,11 @@ fn cell_tree<R: Rules>(machine: &Machine<R>, cell: Cell) -> Expression {
     };
     match machine.cell_name(cell) {
         CellName::Hole { block, place } => {
-            let steps: Vec<u64> = machine.steps(place).into_iter().map(u64::from).collect();
+            let steps: Vec<u64> = machine
+                .named_steps(place)
+                .into_iter()
+                .map(u64::from)
+                .collect();
             list(vec![
                 word("p"),
                 successor(code(machine, block)),
