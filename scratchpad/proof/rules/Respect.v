@@ -1296,4 +1296,98 @@ Proof.
     apply attempted_frame_alike; try assumption. destruct (_ && _ && _); discriminate.
 Qed.
 
+(* ------------------------------------------------------------ stability *)
+
+Lemma forallb_indexed_iff {A} (P : nat * A -> bool) l :
+  forallb P (indexed l) = true <-> forall i x, nth_error l i = Some x -> P (i, x) = true.
+Proof.
+  rewrite forallb_forall. split.
+  - intros H i x E. apply H. apply nth_in_indexed. assumption.
+  - intros H [i x] Hin. apply H. apply in_indexed. assumption.
+Qed.
+
+Lemma forallb_indexed_alike {A} (P P' : nat -> A -> bool) l l' :
+  Permutation l l' ->
+  (forall i i' x, nth_error l i = Some x -> nth_error l' i' = Some x -> P i x = P' i' x) ->
+  forallb (fun e => let '(i, x) := e in P i x) (indexed l) = forallb (fun e => let '(i, x) := e in P' i x) (indexed l').
+Proof.
+  intros Pm H. destruct (forallb (fun e => let '(i, x) := e in P i x) (indexed l)) eqn:E; symmetry.
+  - apply forallb_indexed_iff. intros i' x E'. simpl.
+    assert (Hx : In x l) by (apply Permutation_in with l'; [apply Permutation_sym; assumption | eapply nth_error_In; eassumption]).
+    apply In_nth_error in Hx as [i Ei]. rewrite <- (H i i' x Ei E'). apply (proj1 (forallb_indexed_iff _ l) E i x Ei).
+  - apply not_true_iff_false. intro E'. apply not_true_iff_false in E. apply E.
+    apply forallb_indexed_iff. intros i x Ei. simpl.
+    assert (Hx : In x l') by (apply Permutation_in with l; [assumption | eapply nth_error_In; eassumption]).
+    apply In_nth_error in Hx as [i' Ei']. rewrite (H i i' x Ei Ei'). apply (proj1 (forallb_indexed_iff _ l') E' i' x Ei').
+Qed.
+
+Lemma can_step_alike m m' i i' t :
+  machines_alike m m' -> ready m -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
+  can_step improve final cells_of rule declare m i t = can_step improve final cells_of rule declare m' i' t.
+Proof.
+  intros H R Hi Hi'. pose proof (step_task_alike m m' i i' t H R Hi Hi') as S. unfold can_step.
+  destruct (step_task _ _ _ _ _ m i t), (step_task _ _ _ _ _ m' i' t); simpl in S; tauto.
+Qed.
+
+Lemma has_left_alike m m' f : machines_alike m m' -> has_left m f = has_left m' f.
+Proof. intro H. unfold has_left. destruct (fact_of_code f); [apply gone_alike; assumption | reflexivity]. Qed.
+
+Lemma stable_in_alike m m' g home :
+  machines_alike m m' -> ready m ->
+  stable_in improve final cells_of rule declare m g home = stable_in improve final cells_of rule declare m' g home.
+Proof.
+  intros H R. unfold stable_in.
+  apply (forallb_indexed_alike
+           (fun i t => negb (within m (group_of t) g) || (negb (can_step improve final cells_of rule declare m i t) &&
+              (opener t || answering t || untold (waits_on t) || made_inside m home (waits_on t) || has_left m (waits_on t))))
+           (fun i t => negb (within m' (group_of t) g) || (negb (can_step improve final cells_of rule declare m' i t) &&
+              (opener t || answering t || untold (waits_on t) || made_inside m' home (waits_on t) || has_left m' (waits_on t))))).
+  - apply up_to_eq, H.
+  - intros i i' t Ei Ei'. rewrite (within_alike m m' _ g H), (can_step_alike m m' i i' t H R Ei Ei'),
+      (made_inside_alike m m' home _ H), (has_left_alike m m' _ H). reflexivity.
+Qed.
+
+Lemma stable_alike m m' g : machines_alike m m' -> ready m ->
+  stable improve final cells_of rule declare m g = stable improve final cells_of rule declare m' g.
+Proof. intros H R. unfold stable. rewrite (frame_of_alike m m' g H). apply stable_in_alike; assumption. Qed.
+
+Lemma stable_alone_alike m m' g : machines_alike m m' -> ready m ->
+  stable_alone improve final cells_of rule declare m g = stable_alone improve final cells_of rule declare m' g.
+Proof. intros H R. apply stable_in_alike; assumption. Qed.
+
+Lemma forallb_perm {A} (p : A -> bool) l l' : Permutation l l' -> forallb p l = forallb p l'.
+Proof. induction 1; simpl; try reflexivity; [congruence | | congruence]. destruct (p x), (p y); reflexivity. Qed.
+
+Lemma forallb_groups_alike m m' (p p' : group -> bool) :
+  machines_alike m m' -> (forall h h', group_alike h h' -> p h = p' h') -> forallb p (groups m) = forallb p' (groups m').
+Proof.
+  intros [(_ & [l1 [P F]] & _) _] Hp. rewrite (forallb_perm p _ _ P).
+  clear P. induction F as [| x y l l' Hxy F IH]; simpl; [reflexivity |]. rewrite (Hp x y Hxy), IH. reflexivity.
+Qed.
+
+Lemma inner_stable_alike m m' a : machines_alike m m' -> ready m ->
+  forallb (fun x => negb (strictly m (gid x) a) || negb (stable improve final cells_of rule declare m (gid x))) (groups m) =
+  forallb (fun x => negb (strictly m' (gid x) a) || negb (stable improve final cells_of rule declare m' (gid x))) (groups m').
+Proof.
+  intros H R. apply forallb_groups_alike; [assumption |].
+  intros x x' (Hx & _). rewrite Hx, (strictly_alike m m' _ _ H), (stable_alike m m' _ H R). reflexivity.
+Qed.
+
+Lemma deferring_alike m m' h h' :
+  machines_alike m m' -> ready m -> group_alike h h' ->
+  deferring improve final cells_of rule declare m h = deferring improve final cells_of rule declare m' h'.
+Proof.
+  intros H R (Hg & Hu & Hk & Hm & He & Hl & Hc). unfold deferring, throws. rewrite Hk, Hm, Hg.
+  destruct (kind h'); try reflexivity. destruct (main h') as [[v | d] |]; try reflexivity.
+  all: rewrite (stable_alone_alike m m' _ H R), (inner_stable_alike m m' _ H R); reflexivity.
+Qed.
+
+Lemma settled_alike m m' g : machines_alike m m' -> ready m ->
+  settled improve final cells_of rule declare m g = settled improve final cells_of rule declare m' g.
+Proof.
+  intros H R. unfold settled. rewrite (stable_alike m m' g H R). f_equal.
+  apply forallb_groups_alike; [assumption |]. intros h h' Hh. pose proof Hh as (Hg & _).
+  rewrite Hg, (strictly_alike m m' _ g H), (stable_alike m m' _ H R), (deferring_alike m m' h h' H R Hh). reflexivity.
+Qed.
+
 End Respect.
