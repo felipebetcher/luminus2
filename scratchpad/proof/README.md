@@ -24,7 +24,7 @@ is closed under the global context: no axiom, nothing admitted.
 | outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`), which no rule sees | |
 | the engine's reasons for refusing | 6 | |
 | parts of the state (`state`) | 6: facts, the cells the rule being run has made, scope, contexts in force, questions open, checks kept | |
-| what a kept check holds (`pending`) | 5: its question, the answer told, the fact it waits on, its scope, its contexts | |
+| what a kept check holds (`pending`) | 6: its question, the answer told, the fact it waits on, its scope, its contexts, the questions open | |
 | what a read records (`read`) | 7 kinds | `ReadDepth` |
 | the key (`key`) | 3: kind, canonical form, types of the variables used | |
 | the record of an answer (`kept`) | 2: its reads; for each question it asked, the key and what it gave | |
