@@ -860,3 +860,19 @@ Proof.
 Qed.
 
 End Terms.
+
+Arguments Var {outline} i.
+Arguments Hole {outline} c.
+Arguments Node {outline} o parts.
+Arguments Free {outline} l.
+Arguments Empty {outline} c.
+Arguments VNode {outline} o parts.
+Arguments Clo {outline} k env body.
+Arguments along {X A} f xs bs.
+Arguments scoped {outline} slots n t.
+Arguments shift {outline} slots c k t.
+Arguments eval {outline} slots env t.
+Arguments quote {outline} slots depth content d v.
+Arguments inst {outline} slots depth content d n s t.
+Arguments read_at {outline} slots depth content d c.
+Arguments ids {outline} d.

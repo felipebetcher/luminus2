@@ -12,3 +12,12 @@ Print Assumptions alike_quote.
 Print Assumptions quote_alike.
 Print Assumptions call_misses_cell.
 Print Assumptions contextual_commutes.
+From Proof Require Import Least.
+Print Assumptions eval_renamed.
+Print Assumptions scoped_renamed.
+Print Assumptions slots_are_forced.
+Print Assumptions scope_needs_slots.
+Print Assumptions used_is_forced.
+Print Assumptions verdict_is_right.
+Print Assumptions used_must_be_exact.
+Print Assumptions deep_is_shallow.
