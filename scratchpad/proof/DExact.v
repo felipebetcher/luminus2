@@ -69,7 +69,7 @@ Proof.
   - intros a b a1 b1 k [Ab _] [Ab1 _]. un Ab. un Ab1. rewrite Fc, Fo, Fw0. auto.
   - intros a b f [Ab _]. un Ab. unfold woken. rewrite Fw. apply Forall2_same.
   - intros a b [Ab _]. un Ab. rewrite Fw. apply Forall2_same.
-  - intros a b c c' [Ab _] E. subst. un Ab. rewrite Fw. tauto.
+  - intros a b c c' [Ab _] E. subst. un Ab. unfold still_kept. rewrite Fw. auto.
   - intros a b c c' [Ab [Fa Fb]] E. subst. un Ab.
     split; [| split; [auto | split; [auto | split; [auto | simpl; auto]]]].
     unfold rescope. simpl. rewrite Fw. split; [us; simpl; auto | auto].

@@ -16,11 +16,6 @@ From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design.
 Import ListNotations.
 
-(* Waking asks whether a check is still kept, so checks are compared. *)
-Definition binding_eq_dec (a b : binding) : {a = b} + {a <> b}.
-Proof. repeat decide equality. Defined.
-Definition pending_eq_dec (a b : pending) : {a = b} + {a <> b}.
-Proof. pose proof binding_eq_dec. repeat decide equality. Defined.
 
 Inductive task := TRun (p : prog) | TTried (body : prog) | TLabels | TAsk (q : question)
                 | TRounds (q : nat) (a : option nat) | TCheck (q : nat) (us : list nat) (a : nat)
@@ -196,7 +191,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           end
       | TWake [] => Some (Gives (Ok 0), s)
       | TWake (c :: cs) =>
-          if in_dec pending_eq_dec c (waiting s) then
+          if still_kept s c then
             if Nat.eqb (item_stage declare c) 0 then
               match go n (TCheck (of_question c) (of_uses c) (told_answer c)) (rescope s c) with
               | Some (Gives (Ok 0), s1) => go n (TWake cs) (back s s1)
@@ -325,7 +320,7 @@ Proof.
       * inversion E; subst. apply checked_stops; [apply (IH _ _ _ _ e); auto | intros f' x; discriminate].
     + destruct cs as [|c cs].
       * inversion E; subst. apply wake_none.
-      * destruct (in_dec pending_eq_dec c (waiting s)) as [I|I].
+      * destruct (still_kept s c) eqn:I.
         -- destruct (Nat.eqb (item_stage declare c) 0) eqn:St.
            ++ apply Nat.eqb_eq in St.
               destruct (go n (TCheck (of_question c) (of_uses c) (told_answer c)) (rescope s c)) as [[[[[|v]|d]|x] s2]|] eqn:e;

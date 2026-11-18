@@ -66,7 +66,7 @@ Proof.
   - intros a b a1 b1 k Ab Ab1. alike_destruct Ab. alike_destruct Ab1. rewrite Fc, Fo, Fw0. auto.
   - intros a b f Ab. alike_destruct Ab. unfold woken. rewrite Fw. apply Forall2_same.
   - intros a b Ab. alike_destruct Ab. rewrite Fw. apply Forall2_same.
-  - intros a b c c' Ab E. subst. alike_destruct Ab. rewrite Fw. tauto.
+  - intros a b c c' Ab E. subst. alike_destruct Ab. unfold still_kept. rewrite Fw. auto.
   - intros a b c c' Ab E. subst. alike_destruct Ab.
     split; [| split; [auto | split; [auto | split; [auto | exact Logic.I]]]].
     unfold rescope. rewrite Fw. alike_split; simpl; auto.

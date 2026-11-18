@@ -68,7 +68,7 @@ Hypothesis R_keep : forall s t q us a f,
     (keep (with_place t (advance (place t))) (Pending q a f (scope t) (forces t) (open t) us (place t))).
 Hypothesis R_woken : forall s t f, R s t -> Forall2 RP (woken s f) (woken t f).
 Hypothesis R_waiting : forall s t, R s t -> Forall2 RP (waiting s) (waiting t).
-Hypothesis R_in : forall s t c c', R s t -> RP c c' -> (In c (waiting s) <-> In c' (waiting t)).
+Hypothesis R_still_kept : forall s t c c', R s t -> RP c c' -> still_kept s c = still_kept t c'.
 Hypothesis R_rescope : forall s t c c', R s t -> RP c c' ->
   R (rescope s c) (rescope t c') /\ of_question c' = of_question c /\ told_answer c' = told_answer c /\
   of_uses c' = of_uses c /\ allowed (SCheck (of_question c) (of_uses c)).
@@ -312,21 +312,21 @@ Proof.
   - intros s t cs' A L. inversion L; subst. exists (Gives (Ok 0)), t. split; [apply wake_none | auto].
   - intros s c cs o s1 Ni _ IH t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
     destruct (IH _ _ A Ls) as [o1 [t1 [Run1 [RO1 Rel1]]]].
-    exists o1, t1. split; [apply wake_gone; [rewrite <- (R_in _ _ _ _ A P); auto | auto] | auto].
+    exists o1, t1. split; [apply wake_gone; [rewrite <- (R_still_kept _ _ _ _ A P); auto | auto] | auto].
   - intros s c cs o s1 I Z _ IH t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
     destruct (R_rescope _ _ _ _ A P) as [_ [Q _]].
     destruct (IH _ _ (R_readied _ _ _ _ A P) Ls) as [o1 [t1 [Run1 [RO1 Rel1]]]].
-    exists o1, t1. split; [apply wake_ready; [rewrite <- (R_in _ _ _ _ A P); auto | unfold item_stage; rewrite Q; auto | auto] | auto].
+    exists o1, t1. split; [apply wake_ready; [rewrite <- (R_still_kept _ _ _ _ A P); auto | unfold item_stage; rewrite Q; auto | auto] | auto].
   - intros s c cs s1 o s2 I Z _ IH1 _ IH2 t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
     destruct (R_rescope _ _ _ _ A P) as [A' [Q [T' [U Al]]]].
     pose proof (IH1 Al _ A') as I1. sim_gives I1.
     destruct (IH2 _ _ (R_back _ _ _ _ A Rel1) Ls) as [o2 [t2 [Run2 [RO2 Rel2]]]].
-    exists o2, t2. split; [eapply wake_some; [rewrite <- (R_in _ _ _ _ A P); auto | unfold item_stage; rewrite Q; auto | rewrite Q, T', U; eauto | eauto] | auto].
+    exists o2, t2. split; [eapply wake_some; [rewrite <- (R_still_kept _ _ _ _ A P); auto | unfold item_stage; rewrite Q; auto | rewrite Q, T', U; eauto | eauto] | auto].
   - intros s c cs t0 s1 I Z _ IH t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
     destruct (R_rescope _ _ _ _ A P) as [A' [Q [T' [U Al]]]].
     destruct (IH Al _ A') as [o1 [t1 [Run1 [RO1 Rel1]]]].
     destruct (RO_stops _ _ RO1) as [t' [E _]]. subst.
-    exists (Stops t'), (back t t1). split; [eapply wake_stops; [rewrite <- (R_in _ _ _ _ A P); auto | unfold item_stage; rewrite Q; auto | rewrite Q, T', U; eauto] |].
+    exists (Stops t'), (back t t1). split; [eapply wake_stops; [rewrite <- (R_still_kept _ _ _ _ A P); auto | unfold item_stage; rewrite Q; auto | rewrite Q, T', U; eauto] |].
     split; [auto | apply R_back; auto].
 Qed.
 
