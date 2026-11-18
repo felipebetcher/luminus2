@@ -139,6 +139,9 @@ pub struct Space {
     /// read.
     pub members: Vec<TaskId>,
     pub children: Vec<SpaceId>,
+    /// The requirements of a later stage made in it, least first, until
+    /// its attempt chooses them.
+    pub choices: std::collections::BinaryHeap<std::cmp::Reverse<crate::task::ChoiceKey>>,
     /// How many tasks inside it are active: they can step, or wait on a
     /// fact something outside its frame can still tell. It is stable where
     /// none is.
@@ -160,6 +163,7 @@ impl Space {
             active: 0,
             members: Vec::new(),
             children: Vec::new(),
+            choices: std::collections::BinaryHeap::new(),
         }
     }
 }

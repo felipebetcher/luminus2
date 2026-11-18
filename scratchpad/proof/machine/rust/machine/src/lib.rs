@@ -59,8 +59,10 @@ pub struct Machine<R: Rules> {
     /// The blocks' questions that have answered and wait for the rest of
     /// their work.
     answering: Vec<TaskId>,
-    /// The requirements of a later stage, kept until chosen.
-    items: Vec<task::Item>,
+    /// The task of each choice, by its number: what is chosen is a copy, so
+    /// a choice set aside by a trial is still there to give back.
+    choices: Map<u64, Task>,
+    choices_made: u64,
     /// What each open trial took from its frame, to give back where it
     /// fails.
     asides: Vec<(SpaceId, choosing::Saved)>,
@@ -130,7 +132,8 @@ impl<R: Rules> Machine<R> {
             waiting: Map::new(),
             waiting_by_block: Map::new(),
             answering: Vec::new(),
-            items: Vec::new(),
+            choices: Map::new(),
+            choices_made: 0,
             asides: Vec::new(),
             memory: memory::Memory::new(),
             makers: Map::new(),

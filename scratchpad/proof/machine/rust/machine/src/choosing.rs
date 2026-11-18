@@ -19,14 +19,15 @@ use rules::{Rules, Stage};
 
 use crate::names::Context;
 use crate::spaces::{Failure, Space, SpaceKind};
-use crate::task::{Item, Opening, State, Task, Wait};
+use crate::task::{Opening, State, Task, Wait};
 use crate::{Machine, SpaceId, TaskId};
 
 /// What a frame held inside when a trial opened in it, copied.
 pub struct Saved {
+    frame: SpaceId,
     tasks: Vec<(TaskId, Task)>,
     spaces: Vec<(SpaceId, Space)>,
-    items: Vec<Item>,
+    choices: std::collections::BinaryHeap<std::cmp::Reverse<crate::task::ChoiceKey>>,
     asides: Vec<(SpaceId, Saved)>,
 }
 
@@ -277,31 +278,62 @@ impl<R: Rules> Machine<R> {
     }
 
     /// The attempt chooses its least choice: the least stage, then the
-    /// earliest place in the text. False where it has none.
+    /// earliest place in the text. Its choices are its own and those of
+    /// the rounds in it. False where it has none.
     fn choose(&mut self, space: SpaceId) -> bool {
-        let mut least: Option<usize> = None;
-        for (index, item) in self.items.iter().enumerate() {
-            if self.attempt_of(item.space) != space {
-                continue;
-            }
-            least = match least {
-                None => Some(index),
-                Some(at) => {
-                    let held = &self.items[at];
-                    let before = item.stage < held.stage
-                        || (item.stage == held.stage
-                            && self
-                                .names
-                                .earlier(item.task.context.place, held.task.context.place));
-                    Some(if before { index } else { at })
+        let mut holders = vec![space];
+        let mut at = 0;
+        while at < holders.len() {
+            for child in self.children_of(holders[at]) {
+                if matches!(self.space(child).kind, SpaceKind::Round { .. }) {
+                    holders.push(child);
                 }
-            };
+            }
+            at += 1;
         }
-        let Some(at) = least else { return false };
-        let item = self.items.remove(at);
-        let task = self.add_task(item.task);
+        let Some(holder) = holders
+            .into_iter()
+            .filter(|holder| !self.space(*holder).choices.is_empty())
+            .min_by(|a, b| {
+                self.space(*a)
+                    .choices
+                    .peek()
+                    .cmp(&self.space(*b).choices.peek())
+                    .reverse()
+            })
+        else {
+            return false;
+        };
+        let std::cmp::Reverse(key) = self
+            .space_mut(holder)
+            .choices
+            .pop()
+            .expect("a choice is there");
+        let mut task = self
+            .choices
+            .get(&key.number)
+            .expect("the task of a choice")
+            .shallow();
+        task.space = holder;
+        let task = self.add_task(task);
         self.ready(task);
         true
+    }
+
+    /// A requirement of a later stage made in `space`: a choice.
+    pub(crate) fn add_choice(&mut self, space: SpaceId, stage: Stage, task: Task) {
+        self.choices_made += 1;
+        let number = self.choices_made;
+        let mut place = self.names.steps(task.context.place);
+        place.reverse();
+        self.choices.insert(number, task);
+        self.space_mut(space)
+            .choices
+            .push(std::cmp::Reverse(crate::task::ChoiceKey {
+                stage,
+                place,
+                number,
+            }));
     }
 
     /// Refuses the stuck space earliest in the text, logging what its
@@ -367,12 +399,8 @@ impl<R: Rules> Machine<R> {
                 self.move_space(inner, trial);
             }
         }
-        for item in &mut self.items {
-            if item.space == frame {
-                item.space = trial;
-                item.task.space = trial;
-            }
-        }
+        let choices = std::mem::take(&mut self.space_mut(frame).choices);
+        self.space_mut(trial).choices.extend(choices);
         self.asides.push((trial, saved));
         for id in inside {
             self.recount_anew(id);
@@ -418,20 +446,7 @@ impl<R: Rules> Machine<R> {
             .into_iter()
             .map(|id| (id, self.space(id).clone()))
             .collect();
-        let items: Vec<(SpaceId, Stage, Task)> = self
-            .items
-            .iter()
-            .filter(|item| self.within(item.space, frame))
-            .map(|item| (item.space, item.stage, item.task.shallow()))
-            .collect();
-        let items = items
-            .into_iter()
-            .map(|(space, stage, task)| Item {
-                space,
-                stage,
-                task: self.deepen(task),
-            })
-            .collect();
+        let choices = self.space(frame).choices.clone();
         let asides: Vec<usize> = (0..self.asides.len())
             .filter(|at| self.strictly(self.asides[*at].0, frame))
             .collect();
@@ -440,20 +455,23 @@ impl<R: Rules> Machine<R> {
             .map(|at| (self.asides[at].0, self.copy_saved(at)))
             .collect();
         Saved {
+            frame,
             tasks,
             spaces,
-            items,
+            choices,
             asides,
         }
     }
 
     fn copy_saved(&mut self, at: usize) -> Saved {
+        let saved_frame = self.asides[at].1.frame;
         let saved = std::mem::replace(
             &mut self.asides[at].1,
             Saved {
                 tasks: Vec::new(),
                 spaces: Vec::new(),
-                items: Vec::new(),
+                frame: saved_frame,
+                choices: std::collections::BinaryHeap::new(),
                 asides: Vec::new(),
             },
         );
@@ -474,15 +492,8 @@ impl<R: Rules> Machine<R> {
                 .iter()
                 .map(|(id, space)| (*id, space.clone()))
                 .collect(),
-            items: saved
-                .items
-                .iter()
-                .map(|item| Item {
-                    space: item.space,
-                    stage: item.stage,
-                    task: self.copy_of(&item.task),
-                })
-                .collect(),
+            frame: saved.frame,
+            choices: saved.choices.clone(),
             asides: saved
                 .asides
                 .iter()
@@ -534,7 +545,7 @@ impl<R: Rules> Machine<R> {
             self.recount(id);
             self.ready(id);
         }
-        self.items.extend(saved.items);
+        self.space_mut(saved.frame).choices = saved.choices;
         self.asides.extend(saved.asides);
     }
 
@@ -542,9 +553,6 @@ impl<R: Rules> Machine<R> {
     pub(crate) fn forget(&mut self, saved: Saved) {
         for (_, task) in saved.tasks {
             self.drop_frames(task);
-        }
-        for item in saved.items {
-            self.drop_frames(item.task);
         }
         for (_, inner) in saved.asides {
             self.forget(inner);

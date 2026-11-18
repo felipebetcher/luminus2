@@ -109,11 +109,14 @@ impl State {
     }
 }
 
-/// A requirement of a later stage, kept until its attempt chooses it.
-pub struct Item {
-    pub space: SpaceId,
+/// Where a choice stands in its attempt's order: the least stage, then
+/// the earliest place, its steps outermost first (Machine.v
+/// `before_item`), then the order it was made in.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct ChoiceKey {
     pub stage: Stage,
-    pub task: Task,
+    pub place: Vec<u32>,
+    pub number: u64,
 }
 
 pub enum State {
@@ -266,7 +269,7 @@ impl<R: Rules> Machine<R> {
             .into_iter()
             .any(|other| other != id && !matches!(self.task(other).state, State::Waiting(_)))
             || !self.children_of(space).is_empty()
-            || self.items.iter().any(|item| self.within(item.space, space))
+            || !self.space(space).choices.is_empty()
     }
 
     /// Where a tell waits, the fact it waits on; `None` where it steps
@@ -497,11 +500,7 @@ impl<R: Rules> Machine<R> {
                     let checking = self.add_task(checking);
                     self.ready(checking);
                 } else {
-                    self.items.push(Item {
-                        space,
-                        stage,
-                        task: checking,
-                    });
+                    self.add_choice(space, stage, checking);
                 }
                 self.goes_on(id, Reply::Done);
             }

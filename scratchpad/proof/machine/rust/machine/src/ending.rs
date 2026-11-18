@@ -103,7 +103,6 @@ impl<R: Rules> Machine<R> {
             self.unindex_space(*inner);
             self.spaces.remove(*inner);
         }
-        self.items.retain(|item| !inside.contains(&item.space));
         let dropped: Vec<_> = self
             .asides
             .extract_if(.., |(trial, _)| inside.contains(trial))
@@ -236,12 +235,8 @@ impl<R: Rules> Machine<R> {
         for inner in self.children_of(space) {
             self.move_space(inner, around);
         }
-        for item in &mut self.items {
-            if item.space == space {
-                item.space = around;
-                item.task.space = around;
-            }
-        }
+        let choices = std::mem::take(&mut self.space_mut(space).choices);
+        self.space_mut(around).choices.extend(choices);
         self.unindex_space(space);
         let committed = self.spaces.remove(space).expect("a live space");
         for id in inside {
