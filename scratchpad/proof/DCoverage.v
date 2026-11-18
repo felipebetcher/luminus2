@@ -72,7 +72,7 @@ Proof.
     unfold rescope. rewrite Fw. alike_split; simpl; auto.
   - intros a b c c' Ab E. subst. alike_destruct Ab. unfold readied. rewrite Fw. alike_split; simpl; auto.
   - intros a b Ab. alike_destruct Ab. unfold staged. rewrite Fo. auto.
-  - intros a b Ab. alike_destruct Ab. unfold framed. alike_split; simpl; auto.
+  - intros a b Ab. alike_destruct Ab. unfold framed. alike_split; simpl; auto; congruence.
   - intros a b a1 b1 Ab Ab1. alike_destruct Ab. alike_destruct Ab1. unfold rejoined. alike_split; simpl; auto; congruence.
   - intros a b a1 b1 Ab Ab1. alike_destruct Ab. alike_destruct Ab1.
     unfold committed, staged. rewrite Fo, Fw.

@@ -77,7 +77,7 @@ Proof.
   unfold away, made_inside, maker. intros A M B.
   destruct (outermost (map fst (open s))) as [b|]; [| contradiction]. simpl in M.
   destruct f as [m n|n]; simpl in B, M.
-  - apply andb_prop in M as [M _]. apply Nat.eqb_eq in M. simpl in M. congruence.
+  - apply andb_prop in M as [M _]. apply andb_prop in M as [M _]. apply Nat.eqb_eq in M. simpl in M. congruence.
   - destruct (Cantor.of_nat n) as [k p]. apply andb_prop in M as [M _]. apply Nat.eqb_eq in M. simpl in M, B. congruence.
 Qed.
 

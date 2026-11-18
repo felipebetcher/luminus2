@@ -1,7 +1,7 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
 From Proof Require Import Design DCore DPersists DSimulate DCutoff DKey DBlocks DOnce DWaiting DCoverage DExact DNeeded DHeadline DNet DPuts DBounds DForced
-  DReuse DWork DEffects Records Lower DCost Cutoff Canonical Persist Waiting Wakes Monotone Joins Laws Declares Parts.
+  DReuse DWork DEffects DChoosing DKept Records Lower DCost Cutoff Canonical Persist Waiting Wakes Monotone Joins Laws Declares Parts.
 
 Print Assumptions extent.
 Print Assumptions grows.
@@ -37,6 +37,13 @@ Print Assumptions found_wherever_it_stands.
 Print Assumptions asked_twice_names_alike_holes_apart.
 Print Assumptions blocks_keep_to_themselves.
 Print Assumptions fact_of_code_code.
+Print Assumptions path_of_code_code.
+Print Assumptions mark_is_read.
+Print Assumptions a_default_needs_its_stage.
+Print Assumptions a_default_told_where_written_conflicts.
+Print Assumptions the_stage_orders_what_the_text_does_not.
+Print Assumptions every_part_of_a_kept_check_is_read.
+Print Assumptions told_is_not_in_the_store.
 Print Assumptions at_least_reads_up.
 Print Assumptions conflict_stays.
 Print Assumptions improve_least.

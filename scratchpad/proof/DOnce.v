@@ -168,6 +168,7 @@ Record again_on (a b : state) : Prop := Again {
   place_outside_a : outside (place a);
   place_outside_b : outside (place b);
   mark_length : length (mark a) = length (mark b);
+  mark_here : here (mark a) = here (mark b);
   mark_same : mark a = mark b \/ (outside (mark a) /\ outside (mark b));
   scope_same : scope a = scope b;
   forces_same : forces a = forces b;
@@ -184,7 +185,12 @@ Definition reads_only (q : question) : Prop :=
 Lemma made_inside_again a b f v : again_on a b -> tells f v -> made_inside a f = made_inside b f.
 Proof.
   intros A T. destruct f as [bl n|n]; unfold made_inside, maker; rewrite (open_same _ _ A).
-  - unfold block_place. rewrite !length_firstn, (mark_length _ _ A). reflexivity.
+  - assert (H : forall m, here (block_place m) = match m with [] | [_] => 0 | h :: _ => h end)
+      by (intros [|h [|h' m]]; reflexivity).
+    unfold block_place. rewrite !length_firstn, (mark_length _ _ A).
+    fold (block_place (mark a)). fold (block_place (mark b)). rewrite !H.
+    pose proof (mark_length _ _ A) as L. pose proof (mark_here _ _ A) as E.
+    destruct (mark a) as [|x [|x' ma]], (mark b) as [|y [|y' mb]]; simpl in *; try discriminate; auto; subst; reflexivity.
   - destruct (mark_same _ _ A) as [M | [Oa Ob]]; [rewrite M; reflexivity |].
     pose proof (Oa n v T) as Fa. pose proof (Ob n v T) as Fb.
     destruct (Cantor.of_nat n) as [k p]. simpl in Fa, Fb. rewrite Fa, Fb, !Bool.andb_false_r. reflexivity.
@@ -194,7 +200,7 @@ Lemma again_reading a b q o a1 :
   again_on a b -> reads_only q -> reading improve final a q = Some (o, a1) ->
   exists b1, reading improve final b q = Some (o, b1) /\ again_on a1 b1.
 Proof.
-  intros A P e. destruct A as [Fr Ft Fb Ph Pl Oa Ob Ml Ms Sc Fx Fo Wa Wb].
+  intros A P e. destruct A as [Fr Ft Fb Ph Pl Oa Ob Ml Mh Ms Sc Fx Fo Wa Wb].
   destruct q as [f v | f | qq us | | l | l | l | c | [|]]; simpl in e; try discriminate; inversion e; subst; clear e; simpl in P;
     try contradiction.
   1-7: exists b; simpl; unfold entry; rewrite ?(Fr _ P), ?Sc, ?Fx; split; auto; constructor; auto.
@@ -208,7 +214,7 @@ Lemma again_told a b f v : again_on a b -> tells f v ->
 Proof.
   intros A T. unfold told. rewrite (made_inside_again a b f v A T).
   destruct (made_inside b f && holds_no_hole cells_of f v)%bool; [| exact I].
-  destruct A as [Fr Ft Fb Ph Pl Oa Ob Ml Ms Sc Fx Fo Wa Wb].
+  destruct A as [Fr Ft Fb Ph Pl Oa Ob Ml Mh Ms Sc Fx Fo Wa Wb].
   destruct (Ft f v T) as [Eb Ea]. rewrite (tell_absorbed b _ _ Eb).
   destruct (tell_fact improve a (fact_code f) v) as [a1|] eqn:ea.
   - destruct (tell_frame improve a (fact_code f) v a1 ea) as [[S1 [X1 [O1 M1]]] [W1 P1]].
@@ -227,7 +233,7 @@ Qed.
 Lemma again_enter a b p : again_on a b ->
   match enter p a, enter p b with Some a1, Some b1 => again_on a1 b1 | None, None => True | _, _ => False end.
 Proof.
-  intros A. pose proof A as [Fr Ft Fb Ph Pl Oa Ob Ml Ms Sc Fx Fo Wa Wb].
+  intros A. pose proof A as [Fr Ft Fb Ph Pl Oa Ob Ml Mh Ms Sc Fx Fo Wa Wb].
   destruct p; simpl; rewrite ?Sc;
     [| | destruct (nth_error (scope b) level) as [[? ? []]|] |]; auto;
     constructor; simpl; auto; congruence.
@@ -256,7 +262,9 @@ Lemma again_opened a b k x : again_on a b -> again_on (opened k x a) (opened k x
 Proof. intros []. constructor; simpl; auto using outside_inner; congruence. Qed.
 
 Lemma again_framed a b : again_on a b -> again_on (framed a) (framed b).
-Proof. intros []. constructor; simpl; auto. Qed.
+Proof.
+  intros []. constructor; simpl; auto using outside_advance, length_advance; rewrite ?here_advance; auto.
+Qed.
 
 Lemma again_rejoined a b a1 b1 : again_on a b -> again_on a1 b1 -> again_on (rejoined a a1) (rejoined b b1).
 Proof. intros [] []. constructor; simpl; auto. Qed.

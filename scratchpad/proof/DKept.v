@@ -38,7 +38,7 @@ Definition declared_plain (q : nat) : declared := Declared One (same q) (fun _ =
 
 (* The fact told, and a store keeping one check. *)
 Definition f0 := fact_code (Owned 0 0).
-Definition keeping (c : pending) : state := State [] [0; 0] [] [] [(0, None)] [c] [0; 0].
+Definition keeping (c : pending) : state := State [] [0; 0] [] [] [(0, None)] [c] [1; 0].
 Definition kept : pending := Pending 1 1 (Some f0) [] [] [] [] [0; 0].
 Definition telling : prog := Tell (Owned 0 0) 1 (Ret (Ok 0)).
 
@@ -77,7 +77,7 @@ Proof. repeat split; apart. Qed.
 
 (* Two runs that end in one store, one having told the fact and the other
    not, and the same two asked again on a store without it. *)
-Definition holding (F : list (nat * nat)) : state := State F [0; 0] [] [] [(0, None)] [] [0; 0].
+Definition holding (F : list (nat * nat)) : state := State F [0; 0] [] [] [(0, None)] [] [1; 0].
 
 Theorem told_is_not_in_the_store :
   run same all_final no_cells rules declared_plain (holding [(f0, 1)]) telling (Gives (Ok 0)) (holding [(f0, 1)]) /\

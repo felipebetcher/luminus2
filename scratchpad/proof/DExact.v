@@ -75,7 +75,7 @@ Proof.
     unfold rescope. simpl. rewrite Fw. split; [us; simpl; auto | auto].
   - intros a b c c' [Ab [Fa Fb]] E. subst. un Ab. unfold readied. simpl. rewrite Fw. split; [us; simpl; auto | auto].
   - intros a b [Ab _]. un Ab. unfold staged. rewrite Fo. auto.
-  - intros a b [Ab [Fa Fb]]. un Ab. unfold framed. simpl. split; [us; simpl; auto | auto].
+  - intros a b [Ab [Fa Fb]]. un Ab. unfold framed. simpl. split; [us; simpl; auto; congruence | auto].
   - intros a b a1 b1 [Ab [Fa Fb]] [Ab1 [Fa1 Fb1]]. un Ab. un Ab1. unfold rejoined. simpl. split; [us; simpl; auto; congruence | auto].
   - intros a b a1 b1 [Ab [Fa Fb]] [Ab1 [Fa1 Fb1]]. un Ab. un Ab1.
     unfold committed, staged. rewrite Fo, Fw, Fa, Fb, Fa1, Fb1.

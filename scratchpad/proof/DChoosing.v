@@ -36,16 +36,16 @@ Ltac by_evaluation p :=
 
 (* ------------------------------------------------------------ mark *)
 
-(* Inside block 0's rule, in the frame its rule opened, and in a frame
-   inside that one. *)
+(* Inside block 0's rule, in the frame its rule opened at its first step,
+   and in a frame inside that one. *)
 Definition in_block (m : list nat) : state := State [] [0; 0] [] [] [(0, None)] [] m.
 
 Theorem mark_is_read :
-  run same all_final no_cells (fun _ => Ret (Ok 0)) plain (in_block [0; 0])
+  run same all_final no_cells (fun _ => Ret (Ok 0)) plain (in_block [1; 0])
     (Tell (Owned 0 0) 1 (Ret (Ok 0))) (Gives (Ok 0))
-    (State [(fact_code (Owned 0 0), 1)] [0; 0] [] [] [(0, None)] [] [0; 0]) /\
-  run same all_final no_cells (fun _ => Ret (Ok 0)) plain (in_block [1; 0; 0])
-    (Tell (Owned 0 0) 1 (Ret (Ok 0))) (Stops (Conflict (fact_code (Owned 0 0)) 1 [0; 0])) (in_block [1; 0; 0]).
+    (State [(fact_code (Owned 0 0), 1)] [0; 0] [] [] [(0, None)] [] [1; 0]) /\
+  run same all_final no_cells (fun _ => Ret (Ok 0)) plain (in_block [1; 1; 0])
+    (Tell (Owned 0 0) 1 (Ret (Ok 0))) (Stops (Conflict (fact_code (Owned 0 0)) 1 [0; 0])) (in_block [1; 1; 0]).
 Proof. split; by_evaluation (Tell (Owned 0 0) 1 (Ret (Ok 0))). Qed.
 
 (* --------------------------------------------------------- choosing *)
@@ -73,7 +73,7 @@ Definition staged_at (st q : nat) : declared :=
   Declared One (same q) (fun _ => true) None (if andb (Nat.leb 100 q) (Nat.ltb q 200) then st else 0).
 
 (* The hole the block makes, and the fact of its filling. *)
-Definition the_hole := cell_name Hole [key_of 0 []] [0; 0].
+Definition the_hole := cell_name Hole [key_of 0 []] [1; 0].
 Definition filling := fact_code (Made the_hole).
 
 Definition asked_block := Ask (Ruled 0 []) Ret.

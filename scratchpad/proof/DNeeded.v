@@ -194,7 +194,7 @@ Proof.
   - intros a b c c' Hab P. hd Hab. pose proof P as [Q [T [On [Sc [Fo [Oc [Uc [Lc Pc]]]]]]]].
     unfold readied. hs; simpl; auto. constructor; [unfold pending_alike; simpl; repeat split; auto | apply Forall2_remove; auto].
   - intros a b Hab. hd Hab. unfold staged. rewrite Eo. auto.
-  - intros a b Hab. hd Hab. unfold framed. hs; simpl; auto.
+  - intros a b Hab. hd Hab. unfold framed. hs; simpl; auto; congruence.
   - intros a b a1 b1 Hab Hab1. hd Hab. hd Hab1. unfold rejoined. hs; simpl; auto.
   - intros a b a1 b1 Hab Hab1. hd Hab. hd Hab1. unfold committed.
     replace (staged declare a) with (staged declare b) by (unfold staged; rewrite Eo; auto).
@@ -221,12 +221,13 @@ Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
 Definition no_tell (st : step) := match st with STell _ _ => False | _ => True end.
-(* A step that takes no place: it makes no cell and asks no question. *)
+(* A step that takes no place: it makes no cell, asks no question, keeps
+   no check and opens no frame. *)
 Definition no_new_cell (st : step) :=
-  match st with SAsk (NewCell _) | SAsk (Ruled _ _) | SCheck _ _ => False | _ => True end.
+  match st with SAsk (NewCell _) | SAsk (Ruled _ _) | SCheck _ _ | SAttempt => False | _ => True end.
 
-(* Without a tell no fact changes; without making a cell or asking a
-   question the place does not move. *)
+(* Without a tell no fact changes; without making a cell, asking a
+   question, keeping a check or opening a frame the place does not move. *)
 Theorem needed_tell :
   (forall q, only no_tell (rule q)) -> forall s p o s1,
   run improve final cells_of rule declare s p o s1 -> only no_tell p -> facts s1 = facts s.
@@ -272,8 +273,8 @@ Theorem needed_new_cell :
 Proof.
   apply (run_induction improve final cells_of rule declare
     (fun s p o s1 _ => only no_new_cell p -> place s1 = place s)
-    (fun s p o s1 _ => only no_new_cell p -> place s1 = place s)
-    (fun s o s1 _ => place s1 = place s)
+    (fun s p o s1 _ => True)
+    (fun s o s1 _ => True)
     (fun s q o s1 _ => no_new_cell (SAsk q) -> place s1 = place s)
     (fun s q a o s1 _ => True)
     (fun s q us a o s1 _ => True)
