@@ -35,7 +35,7 @@
 //! ends adds what its run did to each run it belongs to.
 
 use rules::{Answer, Asked, Rules, ValueId};
-use structures::{Id, Map, Slots};
+use structures::{Column, Id, Slots};
 
 use crate::names::Key;
 use crate::spaces::Fact;
@@ -129,7 +129,8 @@ pub struct RecordingId {
 
 pub struct Memory {
     pub remembers: bool,
-    records: Map<Key, Records>,
+    /// The records of each key, by the key's handle.
+    records: Column<crate::names::KeyName, Records>,
     recordings: Slots<Recording>,
     made: u64,
     pub taken: u64,
@@ -139,7 +140,7 @@ impl Memory {
     pub fn new() -> Memory {
         Memory {
             remembers: true,
-            records: Map::new(),
+            records: Column::new(),
             recordings: Slots::new(),
             made: 0,
             taken: 0,
@@ -316,7 +317,7 @@ impl<R: Rules> Machine<R> {
             answer,
             noted: recording.noted.into_boxed_slice(),
         };
-        match self.memory.records.get_mut(&key) {
+        match self.memory.records.get_mut(key) {
             Some(records) => records.push(record),
             None => {
                 self.memory.records.insert(key, Records::One(record));
@@ -330,7 +331,7 @@ impl<R: Rules> Machine<R> {
         if !self.memory.remembers {
             return false;
         }
-        let Some(records) = self.memory.records.get(&key) else {
+        let Some(records) = self.memory.records.get(key) else {
             return false;
         };
         let Some(at) = records
@@ -343,7 +344,7 @@ impl<R: Rules> Machine<R> {
         let record = &self
             .memory
             .records
-            .get(&key)
+            .get(key)
             .expect("records of the key")
             .all()[at];
         let (answer, noted) = (record.answer, record.noted.clone());
