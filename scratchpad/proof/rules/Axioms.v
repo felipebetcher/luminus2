@@ -39,3 +39,4 @@ Print Assumptions more_precise_is_chosen.
 Print Assumptions attempt_answer_depends_on_store.
 Print Assumptions persistence_fails.
 Print Assumptions waking_order_changes_the_verdict.
+Print Assumptions shared_reading_changes_the_verdict.
