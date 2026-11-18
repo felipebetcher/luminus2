@@ -324,7 +324,13 @@ let places_fresh (m : machine) =
       || not (List.exists (fun h -> h.kind = Try (Engine.block_of t)) m.groups)) m.tasks in
   let nest = List.for_all (fun (t : task0) -> nested t.place_of t.stack)
       (m.tasks @ List.map snd m.awaiting @ List.map snd m.items) in
-  [ ("claims apart", !apart); ("no name in a claim", names_free); ("no item in a claim", items_free);
+  let all_tasks = m.tasks @ List.map snd m.awaiting @ List.map snd m.items in
+  let places_nonempty = List.for_all (fun (t : task0) -> t.place_of <> [] &&
+      List.for_all (function Back (_, _, _, _, _, pl, _) -> pl <> [] | _ -> true) t.stack) all_tasks in
+  let unopened = List.for_all (fun (t : task0) -> t.open_of <> [] ||
+      (match t.stack, t.prog_of with [ BlockOf _ ], _ -> true | [ _; BlockOf _ ], Ret _ -> true | _ -> false)) all_tasks in
+  [ ("places nonempty", places_nonempty); ("a task with nothing open is its block's", unopened);
+    ("claims apart", !apart); ("no name in a claim", names_free); ("no item in a claim", items_free);
     ("no try while a task may open it", opener_ok); ("frames nested", nest) ]
 
 let broken = ref (0, 0, None)
