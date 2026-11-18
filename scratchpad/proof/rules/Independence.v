@@ -15,13 +15,15 @@
      matter), and the blocks that have left are the same. The log of what blocks
      met (`said`) and the count of steps are not compared: which conflict
      is logged first follows the order the machine runs in.
-   - `independence`: a task's step from a machine whose chains hold
-     nothing their joins refuse is the same step from the machine with
-     more told, where what more is told is what C1 lets some group tell,
-     and names no hole the step makes; or, there, the step's tell is
-     refused and its group fails.
+   Each is about a machine a conductor's run comes to (`reached`): what
+   a step keeps true holds there, and not of every machine.
+   - `independence`: a task's step from a machine is the same step from
+     the machine with more told, where what more is told is what C1 lets
+     some group tell, names no hole the step makes, and leaves every
+     chain's join defined; or, there, the step's tell is refused and its
+     group fails.
    - `settled_stays`: a step outside a settled group leaves it settled,
-     and it still has a step.
+     and it still has a step, or took it away with a group around it.
    - `local_confluence`: two steps from one machine meet again within one
      step each, up to `alike`.
    - `ends_alike`: two runs from one machine that end, end alike.
@@ -85,11 +87,36 @@ Definition same_but_layers (m m' : machine) :=
   awaiting m = awaiting m' /\ items m = items m' /\ aside m = aside m' /\
   (forall b, In b (left m) <-> In b (left m')) /\ verdicts m = verdicts m'.
 
-(* No group's chain holds two values its join refuses: a tell is judged
-   against what is held. *)
-Definition consistent (m : machine) :=
-  forall g f, forall h1 h2 v1 v2, In h1 (chain m g) -> In h2 (chain m g) ->
-  find (layer_of m h1) f = Some v1 -> find (layer_of m h2) f = Some v2 -> improve f v1 v2 <> None.
+(* What the layers along [g]'s chain hold of [f], all joined; None
+   where a join refuses. Pairwise is not enough: three values may join
+   two by two and not all together. *)
+Fixpoint join_all (f : nat) (vs : list nat) : option (option nat) :=
+  match vs with
+  | [] => Some None
+  | v :: rest =>
+      match join_all f rest with
+      | Some None => Some (Some v)
+      | Some (Some w) => match improve f w v with Some x => Some (Some x) | None => None end
+      | None => None
+      end
+  end.
+Definition on_chain (m : machine) g f : list nat :=
+  flat_map (fun h => match find (layer_of m h) f with Some v => [v] | None => [] end) (chain m g).
+
+(* No chain holds what its join refuses: a tell is judged against what
+   is held. *)
+Definition consistent (m : machine) := forall g f, join_all f (on_chain m g f) <> None.
+
+(* Steps taken in any order. *)
+Inductive reaches : machine -> machine -> Prop :=
+  | reaches_here m : reaches m m
+  | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
+
+(* A machine a conductor's run comes to. What a step keeps true of a
+   machine (each group named once, a trial holding what its frame held,
+   a waiter in its group's parent) holds of these, and of no arbitrary
+   machine. *)
+Definition reached (m : machine) := exists blocks given gone, reaches (conductor blocks given gone) m.
 
 (* More told: each fact of [d] joined into its group's layer, each block
    of [l] left. None where a join refuses. *)
@@ -112,42 +139,39 @@ Definition apart (m : machine) (t : task) (d : list (list nat * nat * nat)) :=
   (forall g f v kd, In (g, f, v) d -> f <> fact_code (Made (cell_name kd (map fst (open_of t)) (place_of t)))).
 
 Theorem independence m i t m' d l mp :
-  consistent m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m' ->
-  apart m t d -> more m d l = Some mp ->
+  reached m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m' ->
+  apart m t d -> more m d l = Some mp -> consistent mp ->
   (exists mp' mq, step_task mp i t = Some mp' /\ more m' d l = Some mq /\ same_but_layers mp' mq) \/
   (exists c v k, prog_of t = Tell c v k /\
                  step_task mp i t = Some (drop mp (group_of t) (Some (Clash (fact_code c) v)))).
 Admitted.
 
 (* A step of a task not inside a settled group, or of a group neither
-   inside it nor around it, leaves it settled, and it still has a step. *)
+   inside it nor around it, leaves it settled, and it still has a step;
+   or the step took it away, with a group around it. *)
 Theorem settled_stays m g m1 :
-  settled m g = true ->
+  reached m -> settled m g = true ->
   ((exists i t, nth_error (tasks m) i = Some t /\ within m (group_of t) g = false /\ step_task m i t = Some m1) \/
    (exists h, within m h g = false /\ within m g h = false /\ group_step m h = Some m1)) ->
-  settled m1 g = true /\
-  match group_step m g, group_step m1 g with
-  | Some a, Some b => True
-  | None, None => True
-  | _, _ => False
-  end.
+  find_group m1 g = None \/
+  (settled m1 g = true /\
+   match group_step m g, group_step m1 g with
+   | Some a, Some b => True
+   | None, None => True
+   | _, _ => False
+   end).
 Admitted.
 
 (* One step, or none. *)
 Definition at_most_one (m m' : machine) := m' = m \/ In m' (enabled m).
 
 Theorem local_confluence m m1 m2 :
-  In m1 (enabled m) -> In m2 (enabled m) ->
+  reached m -> In m1 (enabled m) -> In m2 (enabled m) ->
   exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
 Admitted.
 
-(* Steps taken in any order. *)
-Inductive reaches : machine -> machine -> Prop :=
-  | reaches_here m : reaches m m
-  | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
-
 Theorem ends_alike m m1 m2 :
-  reaches m m1 -> reaches m m2 -> enabled m1 = [] -> enabled m2 = [] -> alike m1 m2.
+  reached m -> reaches m m1 -> reaches m m2 -> enabled m1 = [] -> enabled m2 = [] -> alike m1 m2.
 Admitted.
 
 End Order.
