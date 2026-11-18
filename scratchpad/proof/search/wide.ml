@@ -382,7 +382,17 @@ let places_fresh (m : machine) =
       || (backs_then_block t.stack && (match List.find_opt (fun h -> h.gid = t.group_of) m.groups with
                                        | Some h -> h.up = [] | None -> false))) m.tasks in
   let items_checks = List.for_all (fun (_, (t : task0)) -> t.group_of <> [] && (match t.stack with [ CheckOf _ ] -> true | _ -> false)) m.items in
-  [ ("task fit", fit); ("unopened", unopened_); ("a body's frames in its group", main_deep);
+  let mains_live = List.for_all (fun (t : task0) ->
+      List.for_all (function MainOf g -> List.exists (fun h -> h.gid = g) m.groups | _ -> true) t.stack) all_tasks in
+  (* the key a task names holes with: its outermost open question, or, with
+     none open, its block's (rules/Preserved.v, hole_keys) *)
+  let block_key_of (t : task0) =
+    if t.open_of <> [] then outermost_ (List.map fst t.open_of)
+    else match List.rev t.stack with BlockOf b :: _ -> Some (key_of b []) | _ -> None in
+  let body_key = List.for_all (fun ((n, _), (w : task0)) ->
+      List.for_all (fun (t : task0) -> not (has_main n t) || block_key_of t = block_key_of w) m.tasks) m.awaiting in
+  [ ("every MainOf names a live group", mains_live); ("a body and its waiter share the block", body_key);
+    ("task fit", fit); ("unopened", unopened_); ("a body's frames in its group", main_deep);
     ("one body thread per group", main_one); ("a block's frames: returns, then the block", block_deep);
     ("an item is a check outside Root", items_checks);
     ("no task in Root", no_root_task); ("a block's question alone on its frame, under Root", block_alone);
