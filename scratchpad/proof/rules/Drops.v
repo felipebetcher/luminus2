@@ -26,7 +26,7 @@ Local Abbreviation reached := (reached improve final cells_of rule declare).
 Local Abbreviation reaches := (reaches improve final cells_of rule declare).
 Local Abbreviation consistent := (consistent improve).
 
-Local Abbreviation alike := (alike improve).
+Local Abbreviation alike := Independence.alike.
 
 (* A step whose work lies inside attempt [a]: a task within it, or a
    group step of a group strictly within it. A step of [a] itself may

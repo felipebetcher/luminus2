@@ -11,7 +11,8 @@
 
    - `alike`: two machines are alike where their lists hold the same
      things in any order (the verdicts too, so the same blocks have
-     left), and each group sees the same value of every fact. The log of
+     left), and each group's layer holds the same value of every fact:
+     the join of what was told in it, whatever the order. The log of
      what blocks met (`said`) and the count of steps are not compared:
      which conflict is logged first follows the order the machine runs
      in.
@@ -71,10 +72,10 @@ Definition sees_alike (m m' : machine) :=
   forall g f, held m g f = held m' g f /\
               held_in improve m (upto_round m (chain m g)) f = held_in improve m' (upto_round m' (chain m' g)) f.
 
-(* Two machines alike: the same things in any order, each group seeing
-   the same of every fact. *)
+(* Two machines alike: the same things in any order, each group's layer
+   holding the same of every fact. *)
 Definition alike (m m' : machine) :=
-  up_to eq (tasks m) (tasks m') /\ up_to group_shape (groups m) (groups m') /\ sees_alike m m' /\
+  up_to eq (tasks m) (tasks m') /\ up_to group_alike (groups m) (groups m') /\
   up_to eq (awaiting m) (awaiting m') /\ up_to eq (items m) (items m') /\
   up_to aside_alike (aside m) (aside m') /\ up_to eq (verdicts m) (verdicts m').
 

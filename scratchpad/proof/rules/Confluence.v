@@ -29,7 +29,7 @@ Local Abbreviation reached := (reached improve final cells_of rule declare).
 Local Abbreviation reaches := (reaches improve final cells_of rule declare).
 Local Abbreviation consistent := (consistent improve).
 
-Local Abbreviation alike := (alike improve).
+Local Abbreviation alike := Independence.alike.
 
 (* One step, or none. *)
 Definition at_most_one (m m' : machine) := m' = m \/ In m' (enabled m).

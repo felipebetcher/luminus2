@@ -20,7 +20,7 @@ Hypothesis kept : final_is_kept improve final.
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
 Local Abbreviation reached := (reached improve final cells_of rule declare).
-Local Abbreviation alike := (alike improve).
+Local Abbreviation alike := Independence.alike.
 
 (* A list related to another moved along a permutation of the other. *)
 Lemma forall2_perm {A B} (R : A -> B -> Prop) a b c :
@@ -185,18 +185,16 @@ Theorem alike_equiv :
   (forall m, alike m m) /\ (forall m m', alike m m' -> alike m' m) /\
   (forall m m' m'', alike m m' -> alike m' m'' -> alike m m'').
 Proof.
-  unfold alike, Independence.alike, sees_alike. split; [| split].
-  - intro m. split; [apply up_to_refl; auto | split; [apply up_to_refl, group_shape_refl | split; [auto |
-      split; [apply up_to_refl; auto | split; [apply up_to_refl; auto | split; [apply up_to_refl, aside_alike_refl | apply up_to_refl; auto]]]]]].
-  - intros m m' (A & B & C & D & E & F & G). split; [apply up_to_sym; auto | split; [apply up_to_sym; [apply group_shape_sym | assumption] |
-      split; [intros g f; destruct (C g f); split; symmetry; assumption |
+  unfold alike, Independence.alike. split; [| split].
+  - intro m. split; [apply up_to_refl; auto | split; [apply up_to_refl, group_alike_refl |
+      split; [apply up_to_refl; auto | split; [apply up_to_refl; auto | split; [apply up_to_refl, aside_alike_refl | apply up_to_refl; auto]]]]].
+  - intros m m' (A & B & D & E & F & G). split; [apply up_to_sym; auto | split; [apply up_to_sym; [apply group_alike_sym | assumption] |
       split; [apply up_to_sym; auto | split; [apply up_to_sym; auto | split; [apply up_to_sym; [apply aside_alike_sym | assumption] |
-      apply up_to_sym; auto]]]]]].
-  - intros m m' m'' (A & B & C & D & E & F & G) (A' & B' & C' & D' & E' & F' & G').
-    split; [eapply up_to_trans; eauto; congruence | split; [eapply up_to_trans; [apply group_shape_trans | eassumption | eassumption] |
-      split; [intros g f; destruct (C g f), (C' g f); split; congruence |
+      apply up_to_sym; auto]]]]].
+  - intros m m' m'' (A & B & D & E & F & G) (A' & B' & D' & E' & F' & G').
+    split; [eapply up_to_trans; eauto; congruence | split; [eapply up_to_trans; [apply group_alike_trans | eassumption | eassumption] |
       split; [eapply up_to_trans; eauto; congruence | split; [eapply up_to_trans; eauto; congruence |
-      split; [eapply up_to_trans; [apply aside_alike_trans | eassumption | eassumption] | eapply up_to_trans; eauto; congruence]]]]]].
+      split; [eapply up_to_trans; [apply aside_alike_trans | eassumption | eassumption] | eapply up_to_trans; eauto; congruence]]]]].
 Qed.
 
 Theorem alike_step m m' m1 :
