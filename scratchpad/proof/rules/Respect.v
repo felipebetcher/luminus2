@@ -710,4 +710,117 @@ Proof.
     eapply up_to_perm_r; [apply up_to_cons; [exact Hh | exact Hr] |]. apply Permutation_middle.
 Qed.
 
+Lemma alike_by_find m m' :
+  names_once m -> names_once m' ->
+  Permutation (tasks m) (tasks m') -> Permutation (awaiting m) (awaiting m') -> Permutation (items m) (items m') ->
+  up_to aside_alike (aside m) (aside m') -> Permutation (verdicts m) (verdicts m') ->
+  (forall g, opt_alike (find_group m g) (find_group m' g)) -> alike m m'.
+Proof.
+  intros N N' A W I X V G. split; [apply perm_up_to; assumption | split; [apply up_to_groups_by_find; assumption |]].
+  repeat split; try apply perm_up_to; assumption.
+Qed.
+
+Lemma tasks_tell_in m u f x : tasks (tell_in m u f x) = tasks m.
+Proof. unfold tell_in. destruct (find_group m u); reflexivity. Qed.
+Lemma awaiting_tell_in m u f x : awaiting (tell_in m u f x) = awaiting m.
+Proof. unfold tell_in. destruct (find_group m u); reflexivity. Qed.
+Lemma items_tell_in m u f x : items (tell_in m u f x) = items m.
+Proof. unfold tell_in. destruct (find_group m u); reflexivity. Qed.
+Lemma aside_tell_in m u f x : aside (tell_in m u f x) = aside m.
+Proof. unfold tell_in. destruct (find_group m u); reflexivity. Qed.
+Lemma verdicts_tell_in m u f x : verdicts (tell_in m u f x) = verdicts m.
+Proof. unfold tell_in. destruct (find_group m u); reflexivity. Qed.
+
+(* Two tells of two facts in one group, in either order. *)
+Lemma tell_in_swap m m' u f x f' x' :
+  f <> f' -> machines_alike m m' ->
+  machines_alike (tell_in (tell_in m u f x) u f' x') (tell_in (tell_in m' u f' x') u f x).
+Proof.
+  intros Hf H. pose proof H as [(A & G & W & I & X & V) [N N']].
+  assert (N1 : names_once (tell_in (tell_in m u f x) u f' x')) by (repeat apply names_tell_in; assumption).
+  assert (N1' : names_once (tell_in (tell_in m' u f' x') u f x)) by (repeat apply names_tell_in; assumption).
+  split; [| split; assumption].
+  apply alike_by_find; try assumption; rewrite ?tasks_tell_in, ?awaiting_tell_in, ?items_tell_in, ?aside_tell_in, ?verdicts_tell_in;
+    try (apply up_to_eq; assumption); try assumption.
+  intro g. rewrite !find_group_tell_in. pose proof (find_group_alike m m' g H) as F.
+  destruct (find_group m g) as [h |], (find_group m' g) as [h' |]; simpl in F; try contradiction; [| exact Logic.I].
+  simpl. destruct (same_path g u); [| assumption].
+  destruct F as (Hg & Hu & Hk & Hm & He & Hl & Hc). unfold group_alike, told_group, layer_alike; simpl.
+  repeat split; try assumption; try apply Hc.
+  intro z. destruct (Nat.eqb z f') eqn:E1, (Nat.eqb z f) eqn:E2; try reflexivity; try apply Hl.
+  apply Nat.eqb_eq in E1, E2. subst. contradiction.
+Qed.
+
+(* ------------------------------------------------------------ joining a layer *)
+
+Definition join_step u (e : nat * nat) (acc : machine + (nat * nat)) :=
+  match acc with
+  | inr x => inr x
+  | inl m' => let '(f, v) := e in match told_in improve m' u f v with Some m'' => inl m'' | None => inr (f, v) end
+  end.
+Definition joins m u xs := fold_right (join_step u) (inl m) xs.
+
+Lemma join_into_joins m u l : join_into improve m u l = joins m u (rev (view_layer l)).
+Proof. reflexivity. Qed.
+
+Definition joined_alike (a b : machine + (nat * nat)) :=
+  match a, b with inl x, inl y => machines_alike x y | inr _, inr _ => True | _, _ => False end.
+
+Lemma join_step_alike u e a b : joined_alike a b -> joined_alike (join_step u e a) (join_step u e b).
+Proof.
+  destruct a as [x |], b as [y |]; simpl; try tauto. destruct e as [f v]. intro H.
+  pose proof (told_in_alike x y u f v H) as T.
+  destruct (told_in improve x u f v), (told_in improve y u f v); simpl in T; try contradiction; simpl; auto.
+Qed.
+
+Lemma joins_same m m' u xs : machines_alike m m' -> joined_alike (joins m u xs) (joins m' u xs).
+Proof. intro H. induction xs as [| e xs IH]; simpl; [assumption | apply join_step_alike; assumption]. Qed.
+
+Lemma machines_alike_names m m' : machines_alike m m' -> names_once m /\ names_once m'.
+Proof. intros [_ N]. exact N. Qed.
+
+Lemma machines_alike_tell m m' u f x : machines_alike m m' -> machines_alike (tell_in m u f x) (tell_in m' u f x).
+Proof. apply tell_in_alike. Qed.
+
+(* Two tells of two facts, in either order, from alike machines. *)
+Lemma join_step_swap u a b x y :
+  fst a <> fst b -> machines_alike x y ->
+  joined_alike (join_step u a (join_step u b (inl x))) (join_step u b (join_step u a (inl y))).
+Proof.
+  destruct a as [fa va], b as [fb vb]. simpl. intros Hf H.
+  assert (Ea : told_decision y u fa va = told_decision x u fa va) by (symmetry; apply told_decision_alike; assumption).
+  assert (Eb : told_decision y u fb vb = told_decision x u fb vb) by (symmetry; apply told_decision_alike; assumption).
+  rewrite (told_in_decision x u fb vb), (told_in_decision y u fa va), Ea.
+  destruct (told_decision x u fb vb) as [[xb |] |] eqn:Db, (told_decision x u fa va) as [[xa |] |] eqn:Da; simpl;
+    rewrite ?told_in_decision, ?told_decision_tell_in_other by congruence;
+    rewrite ?Da, ?Db, ?Ea, ?Eb; simpl; try exact Logic.I.
+  all: try (apply tell_in_swap; [congruence | assumption]).
+  all: try (apply machines_alike_tell; assumption).
+  all: try assumption.
+Qed.
+
+Lemma joined_alike_trans a b c : joined_alike a b -> joined_alike b c -> joined_alike a c.
+Proof.
+  destruct a, b, c; simpl; try tauto. intros [H1 [N1 N2]] [H2 [N3 N4]].
+  split; [eapply (proj2 (proj2 (alike_equiv cells_of rule declare))); eassumption | split; assumption].
+Qed.
+
+Lemma machines_alike_refl m : names_once m -> machines_alike m m.
+Proof. intro N. split; [apply (proj1 (alike_equiv cells_of rule declare)) | split; assumption]. Qed.
+
+Lemma joins_perm xs ys : Permutation xs ys -> NoDup (map fst xs) ->
+  forall m m' u, machines_alike m m' -> joined_alike (joins m u xs) (joins m' u ys).
+Proof.
+  induction 1 as [| e xs ys P IH | a b xs | xs ys zs P1 IH1 P2 IH2]; intros N m m' u H; simpl.
+  - assumption.
+  - apply join_step_alike. apply IH; [inversion N; assumption | assumption].
+  - inversion N as [| ? ? Hb N1]; subst. inversion N1 as [| ? ? Ha N2]; subst.
+    pose proof (joins_same m m' u xs H) as J.
+    destruct (joins m u xs) as [x |], (joins m' u xs) as [y |]; simpl in J; try contradiction; [| simpl; exact Logic.I].
+    apply join_step_swap; [| assumption]. intro E. apply Hb. left. symmetry. assumption.
+  - eapply joined_alike_trans; [apply IH1; eassumption |]. apply IH2.
+    + apply (Permutation_NoDup (Permutation_map fst P1)). assumption.
+    + apply machines_alike_refl. exact (proj2 (machines_alike_names m m' H)).
+Qed.
+
 End Respect.
