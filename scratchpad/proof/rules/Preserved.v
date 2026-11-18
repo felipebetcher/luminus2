@@ -423,12 +423,8 @@ Qed.
 End SameGroups.
 
 (* What the induction carries: `wf`, where each layer's facts are made,
-   and three facts beside them: Root is of kind Root, an item's task is
-   in the item's group, and a block's group is right under Root. *)
-Definition extra (m : machine) :=
-  kind_of m [] = Root /\ (forall e, In e (items m) -> fst (fst e) = group_of (snd e)) /\
-  (forall h q, In h (groups m) -> kind h = Block q -> up h = []).
-Definition inv (m : machine) := wf improve m /\ layers_home m /\ extra m.
+   and the machine's shape. *)
+Definition inv (m : machine) := wf improve m /\ layers_home m /\ shaped m.
 
 (* What a step keeps only because of where it puts what it makes: a
    place no other task, group or item uses. *)
@@ -1305,6 +1301,143 @@ Proof.
 Qed.
 
 
+(* ------------------------------------------------------------ the place discipline (to be checked) *)
+
+(* The invariants below are stated for the search to check before they
+   are proved. Places are innermost first: [h :: rest] is the [h]th place
+   on the level [rest]. *)
+
+(* At or after [p] on its level, or under such a place: where a task at
+   [p] may still make a hole, open, or leave an item. *)
+Definition from (p q : list nat) : Prop :=
+  match p with
+  | [] => False
+  | h :: rest => exists x h', h <= h' /\ q = x ++ h' :: rest
+  end.
+
+(* The same, but [p] itself: where a task at [p] may still name a group
+   (a frame is named by the place after its opener, a round by the place
+   under its asker). *)
+Definition beyond (p q : list nat) : Prop := from p q /\ q <> p.
+
+(* Strictly under [p]. *)
+Definition under (p q : list nat) : Prop := exists x, x <> [] /\ q = x ++ p.
+
+(* A frame where what a task answers ends: a check's or a block's
+   question. *)
+Definition terminal (fr : frame) : bool := match fr with CheckOf _ _ | BlockOf _ => true | _ => false end.
+
+Definition terminal_stack (fs : list frame) : bool := match fs with [fr] => terminal fr | _ => false end.
+
+(* A group whose waiter goes on where its body ended. *)
+Definition at_end (m : machine) (g : list nat) : bool := match kind_of m g with Frame | Try _ => true | _ => false end.
+
+Definition main_of (m : machine) g := match find_group m g with Some h => main h | None => None end.
+
+(* What a task's frames may still name, [cur] being what the place it
+   returns to may name: a put goes on at the body's place, a question at
+   the place after its asker's, a frame or a try's body at its end; the
+   answer to a check's or a block's question names nothing. [reg] is
+   [from] or [beyond]. *)
+Fixpoint frames_claim (reg : list nat -> list nat -> Prop) (m : machine) (fs : list frame)
+         (cur : list nat -> Prop) (q : list nat) : Prop :=
+  match fs with
+  | [] => False
+  | Back _ None _ _ _ _ _ :: rest => cur q \/ frames_claim reg m rest cur q
+  | Back _ (Some _) _ _ _ pl _ :: rest =>
+      if terminal_stack rest then False
+      else reg (advance pl) q \/ frames_claim reg m rest (reg (advance pl)) q
+  | MainOf g :: _ => if at_end m g then cur q else False
+  | _ => False
+  end.
+
+(* What a live task may still name: from its place on, and what its
+   frames may. A task right on a check's or a block's frame asks its
+   question, under its place, and once answered names nothing. *)
+Definition task_claim (reg : list nat -> list nat -> Prop) (m : machine) (t : task) (q : list nat) : Prop :=
+  let at_place := match prog_of t with Ret _ => fun _ => False | _ => reg (place_of t) end in
+  if terminal_stack (stack t) then match prog_of t with Ret _ => False | _ => under (place_of t) q end
+  else at_place q \/ frames_claim reg m (stack t) (reg (place_of t)) q.
+
+(* What a waiter may still name. A trial's waiter goes on at its own
+   place; a frame's or a try's goes on where the body ended, which the
+   body claims until it ends and the waiter after; a round's waiter
+   answers the question that opened it. *)
+Definition waiter_claim (reg : list nat -> list nat -> Prop) (m : machine) (w : waiter) (q : list nat) : Prop :=
+  let '(n, _, t) := w in
+  let cur := match kind_of m n with
+             | Trial => reg (place_of t)
+             | Frame | Try _ => match main_of m n with Some _ => reg (ends_of m n) | None => fun _ => False end
+             | _ => fun _ => False
+             end in
+  cur q \/ frames_claim reg m (stack t) cur q.
+
+(* Everything live that may still name: each with the task whose open
+   questions name its holes. An item's task claims as a task. *)
+Definition claimants (reg : list nat -> list nat -> Prop) (m : machine) : list (task * (list nat -> Prop)) :=
+  map (fun t => (t, task_claim reg m t)) (tasks m) ++
+  map (fun w => (snd w, waiter_claim reg m w)) (awaiting m) ++
+  map (fun e => (snd e, task_claim reg m (snd e))) (items m).
+
+Definition hole_at (t : task) (q : list nat) : nat := cell_name Hole (map fst (open_of t)) q.
+
+(* A task that may open its block's try. *)
+Definition try_opener (m : machine) (t : task) : Prop :=
+  length (open_of t) = 1 /\ is_block m (frame_of m (group_of t)) = true /\ here (place_of t) = 0 /\
+  terminal_stack (stack t) = false.
+
+(* The place discipline: no two live things may name at one place;
+   nothing live is named at a place something live may still name;
+   two places name two holes; and no block's try is open while a task
+   of the block may open it. *)
+Definition places_fresh (m : machine) : Prop :=
+  (forall i j a b q, nth_error (claimants from m) i = Some a -> nth_error (claimants from m) j = Some b -> i <> j ->
+     snd a q -> snd b q -> False) /\
+  (forall a h, In a (claimants beyond m) -> In h (groups m) -> ~ snd a (gid h)) /\
+  (forall a q h, In a (claimants from m) -> snd a q -> In h (groups m) -> ~ In (hole_at (fst a) q) (made h)) /\
+  (forall a b q q', In a (claimants from m) -> In b (claimants from m) -> snd a q -> snd b q' -> q <> q' ->
+     hole_at (fst a) q <> hole_at (fst b) q') /\
+  (forall a e, In a (claimants from m) -> In e (items m) -> ~ snd a (place_of (snd e))) /\
+  (forall t h, In t (tasks m) -> try_opener m t -> In h (groups m) -> kind h <> Try (block_of t)).
+
+(* A task on a check's or a block's frame asks its question and answers
+   it, and the question's frame above it passes the answer on: these
+   continuations are fixed by the machine, and name nothing. *)
+Definition terminal_shape (t : task) : Prop :=
+  (forall q a, stack t = [CheckOf q a] ->
+     (exists us, prog_of t = Ask (Ruled q us) (fun r => Ret r)) \/ exists r, prog_of t = Ret r) /\
+  (forall b, stack t = [BlockOf b] -> prog_of t = Ask (Ruled b []) (fun r => Ret r) \/ exists r, prog_of t = Ret r) /\
+  (forall fs k q sc fo op pl st fr, stack t = fs ++ [Back k (Some q) sc fo op pl st; fr] -> terminal fr = true ->
+     k = fun r => Ret r).
+
+(* A task's place is under the place of the asker of each question it
+   is in, level by level, or at it for a round's waiter, which answers
+   there: so what it names and what its askers name once answered are
+   apart. *)
+Fixpoint nested (p : list nat) (fs : list frame) : Prop :=
+  match fs with
+  | Back _ (Some _) _ _ _ pl _ :: rest => (p = pl \/ under pl p) /\ nested (advance pl) rest
+  | Back _ None _ _ _ _ _ :: rest => nested p rest
+  | _ => True
+  end.
+
+(* Every task, live, waiting or an item's, has the two shapes above. *)
+Definition tasks_shaped (m : machine) : Prop :=
+  forall t, (In t (tasks m) \/ In t (map snd (awaiting m)) \/ In t (map snd (items m))) ->
+  terminal_shape t /\ nested (place_of t) (stack t).
+
+(* What a trial set aside: a failed trial gives back to its frame what it
+   took, and the machine it gives back satisfies [base], and so on for
+   what that machine set aside. [ended] is the machine's own way to give
+   it back; the answer the waiter gets does not matter to [base]. *)
+Inductive restorable (base : machine -> Prop) : machine -> Prop :=
+  | restorable_intro m :
+      base m -> (forall x s r, In (Aside x s) (aside m) -> restorable base (ended m x None r)) -> restorable base m.
+
+(* The invariant the induction would carry once these are checked. *)
+Definition sound (m : machine) : Prop :=
+  restorable (fun m => wf improve m /\ layers_on_way m /\ shaped m /\ places_fresh m /\ tasks_shaped m) m.
+
 (* ------------------------------------------------------------ the induction *)
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
@@ -1668,6 +1801,9 @@ Theorem reached_wf m : reached m -> wf improve m.
 Proof. intro R. apply (reached_inv m R). Qed.
 
 Theorem reached_layers_home_proof m : reached m -> layers_home m.
+Proof. intro R. apply (reached_inv m R). Qed.
+
+Theorem reached_shaped_proof m : reached m -> shaped m.
 Proof. intro R. apply (reached_inv m R). Qed.
 
 End Preserved.
