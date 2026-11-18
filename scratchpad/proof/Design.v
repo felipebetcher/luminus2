@@ -438,14 +438,18 @@ Definition framed (s : state) :=
   State (facts s) (place s) (scope s) (forces s) (open s) [] (place s).
 Definition rejoined (s s1 : state) :=
   State (facts s1) (place s1) (scope s1) (forces s) (open s1) (waiting s) (mark s).
-(* The facts a run told: the entries it added to the log. *)
-Definition told_since (s s1 : state) : list nat := map fst (firstn (length (facts s1) - length (facts s)) (facts s1)).
-(* What a kept frame wakes: the checks set aside that wait on a fact it
-   told. By C1 that is none for a frame inside a block; for a block's try
-   it is the readers of its facts. *)
+(* What a kept frame wakes: the checks set aside that wait on a fact
+   whose answer the frame changed. It reads answers, as every rule does,
+   never the log: a fact's answer changes exactly where the frame told
+   it, so an implementation finds these checks from what was told. By C1
+   that is none for a frame inside a block; for a block's try it is the
+   readers of its facts. *)
 Definition committed (s s1 : state) : list pending :=
   if staged s then []
-  else filter (fun c => match on c with Some f => existsb (Nat.eqb f) (told_since s s1) | None => false end) (waiting s).
+  else filter (fun c => match on c with
+                        | Some f => negb (Nat.eqb (code (find (facts s1) f)) (code (find (facts s) f)))
+                        | None => false
+                        end) (waiting s).
 
 (* The checks waiting on a fact, to be woken. *)
 Definition woken (s : state) (f : nat) :=
