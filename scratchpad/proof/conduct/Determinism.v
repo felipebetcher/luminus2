@@ -43,8 +43,16 @@ Ltac same :=
   | H : Waits _ = Bounded |- _ => discriminate
   | H : Bounded = Waits _ |- _ => discriminate
   | H : Waits _ = Waits _ |- _ => injection H as H; subst
+  | H : Conflict _ = Conflict _ |- _ => injection H as H; subst
+  | H : Waits _ = Conflict _ |- _ => discriminate
+  | H : Conflict _ = Waits _ |- _ => discriminate
+  | H : Bounded = Conflict _ |- _ => discriminate
+  | H : Conflict _ = Bounded |- _ => discriminate
+  | H : ?a = true, H' : ?a = false |- _ => rewrite H in H'; discriminate
+  | H : forall d, ?t <> Conflict d, H' : ?t = Conflict ?d |- _ => exfalso; exact (H d H')
+  | H : forall d, Conflict ?e <> Conflict d |- _ => exfalso; exact (H e eq_refl)
   | H : ?x <> ?x |- _ => exfalso; apply H; reflexivity
-  | H : reading _ _ _ (Ruled _) = _ |- _ => simpl in H; discriminate
+  | H : reading _ _ _ (Ruled _ _) = _ |- _ => simpl in H; discriminate
   | H : refused (Refused _) = true -> ?a = None, H' : ?a = Some _ |- _ =>
       rewrite (H eq_refl) in H'; discriminate
   | H : Gives _ = Stops _ |- _ => discriminate
@@ -63,7 +71,7 @@ Proof.
     (fun s p o s1 _ => forall o' s1', run s p o' s1' -> o = o' /\ s1 = s1')
     (fun s q o s1 _ => forall o' s1', asked s q o' s1' -> o = o' /\ s1 = s1')
     (fun s q a o s1 _ => forall o' s1', rounds s q a o' s1' -> o = o' /\ s1 = s1')
-    (fun s q a o s1 _ => forall o' s1', checked s q a o' s1' -> o = o' /\ s1 = s1')
+    (fun s q us a o s1 _ => forall o' s1', checked s q us a o' s1' -> o = o' /\ s1 = s1')
     (fun s cs o s1 _ => forall o' s1', wake s cs o' s1' -> o = o' /\ s1 = s1'));
     intros; match goal with H' : _ |- _ => inversion H'; subst end; same;
     repeat match goal with H : context [match _ with _ => _ end] |- _ => progress simpl in H end; same; auto.

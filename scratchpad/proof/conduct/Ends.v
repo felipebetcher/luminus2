@@ -44,7 +44,7 @@
    the block's own facts (`Locality.v`); the rules a block reaches have
    no guard; a fact told by several blocks is outside this statement. *)
 From Stdlib Require Import List Arith Bool.
-From Proof Require Import Design DCore DSimulate Determinism Verdict Locality.
+From Proof Require Import Design DCore DSimulate Determinism Verdict Locality Places.
 Import ListNotations.
 
 (* ------------------------------------------------------------ growth *)
@@ -98,12 +98,12 @@ Theorem facts_grow_all :
   (forall s p o s1, run s p o s1 -> growing s s1) /\
   (forall s q o s1, asked once always rule declare s q o s1 -> growing s s1) /\
   (forall s q a o s1, rounds once always rule declare s q a o s1 -> growing s s1) /\
-  (forall s q a o s1, checked once always rule declare s q a o s1 -> growing s s1) /\
+  (forall s q us a o s1, checked once always rule declare s q us a o s1 -> growing s s1) /\
   (forall s cs o s1, wake once always rule declare s cs o s1 -> growing s s1).
 Proof.
   apply (design_g once always rule declare
     (fun s p o s1 _ => growing s s1) (fun s q o s1 _ => growing s s1)
-    (fun s q a o s1 _ => growing s s1) (fun s q a o s1 _ => growing s s1) (fun s cs o s1 _ => growing s s1));
+    (fun s q a o s1 _ => growing s s1) (fun s q us a o s1 _ => growing s s1) (fun s cs o s1 _ => growing s s1));
     intros;
     repeat match goal with
     | e : tell_fact _ _ _ _ = Some _ |- _ => apply growing_tell in e
@@ -113,8 +113,8 @@ Proof.
         rewrite (undo_set_aside once always rule declare _ _ _ _ H)
     | H : Design.run _ _ _ _ (set_aside ?s) _ _ ?s1, H0 : context [undo ?s (rejoined ?s ?s1)] |- _ =>
         rewrite (undo_set_aside once always rule declare _ _ _ _ H) in H0
-    | H : Design.rounds _ _ _ _ ?s _ _ _ ?s1 |- context [undo ?s (closed ?s ?s1)] =>
-        rewrite (undo_closed_rounds once always rule declare _ _ _ _ _ H)
+    | H : Design.rounds _ _ _ _ (viewed ?s _) _ _ _ ?s1 |- context [undo ?s (closed ?s ?s1)] =>
+        rewrite (undo_closed_rounds once always rule declare _ _ _ _ _ _ H)
     end;
     try (destruct (refused _));
     repeat match goal with
@@ -140,6 +140,7 @@ Section Blocks.
 Variable blocks : list nat.
 Variable body : nat -> prog.
 Variable verdict_of : nat -> nat.
+Definition verdict_key (b : nat) := fact_code (Named (verdict_of b)).
 (* The rules of every other question. *)
 Variable inner : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
@@ -150,9 +151,9 @@ Variable declare : nat -> declared.
    That attempt's end wakes every check kept before it: every block that
    waits is tried again once the block's facts and verdict are there. *)
 Definition admit (g : nat -> option nat) (b : nat) : prog :=
-  match g (verdict_of b) with
+  match g (verdict_key b) with
   | Some _ => Ret (Ok 0)
-  | None => Attempt (Attempt (body b) (fun r => Tell (verdict_of b) (verdict_code r) (fun _ => Ret (Ok 0))))
+  | None => Attempt (Attempt (body b) (fun r => Tell (Named (verdict_of b)) (verdict_code r) (Ret (Ok 0))))
                     (fun _ => Ret (Ok 0))
   end.
 
@@ -176,15 +177,22 @@ Hypothesis local_reached : forall b q, local b q -> reach b q.
 Hypothesis rules_read_any : forall b g q, In b blocks -> reach b q -> only (reads_any (own b) (reach b) (local b)) (inner g q).
 Hypothesis local_rules_read_fixed : forall b g q, In b blocks -> local b q -> only (reads_fixed (own b) (fun _ => False) (local b)) (inner g q).
 Hypothesis guards_none : forall b g g' q, In b blocks -> reach b q -> inner g q = inner g' q.
+Hypothesis inner_ext : forall g g' q, (forall f, g f = g' f) -> inner g q = inner g' q.
 Hypothesis body_reads_any : forall b, In b blocks -> only (reads_any (own b) (reach b) (local b)) (body b).
 Hypothesis own_unique : forall b c f, In b blocks -> In c blocks -> own b f -> own c f -> b = c.
-Hypothesis verdict_unowned : forall b c, ~ own c (verdict_of b).
-Hypothesis verdict_distinct : forall b c, In b blocks -> In c blocks -> verdict_of b = verdict_of c -> b = c.
+Hypothesis verdict_unowned : forall b c, ~ own c (verdict_key b).
+Hypothesis verdict_distinct : forall b c, In b blocks -> In c blocks -> verdict_key b = verdict_key c -> b = c.
 
-(* Where a block's program starts: the facts, nothing else. *)
-Definition start (b : nat) (F : list (nat * nat)) := State F 0 [] [] [(b, Some 0)] [].
+(* Where a block's program starts: the facts, inside its question, the
+   conductor at its first step (where it stands changes nothing,
+   `moved_all`). *)
+Definition start (b : nat) (F : list (nat * nat)) := State F [0; 0] [] [] [(key_of b [], Some 0)] [].
 
-Definition completes b F r s1 := run (start b F) (body b) (Gives r) s1 /\ waiting s1 = [].
+(* A program completes: it answers with no check kept, or a conflict
+   stops it, which its attempt takes back as a refusal. *)
+Definition completes b F r s1 :=
+  (run (start b F) (body b) (Gives r) s1 /\ waiting s1 = []) \/
+  (exists d, r = Refused d /\ run (start b F) (body b) (Stops (Conflict d)) s1).
 Definition stops_at b F g :=
   (exists s1, run (start b F) (body b) (Stops (Waits g)) s1) \/
   (exists r s1 c cs, run (start b F) (body b) (Gives r) s1 /\ waiting s1 = c :: cs /\ on c = g).
@@ -228,14 +236,22 @@ Theorem completes_more b F F' r s1 :
   In b blocks -> completes b F r s1 -> included F F' -> agree_on b F F' ->
   exists t1, completes b F' r t1 /\ included (facts s1) (facts t1) /\ agree_on b (facts s1) (facts t1).
 Proof.
-  intros B [H W] I A.
-  destruct (locality_for b (fun _ => False) (fun _ => False) B (fun _ x => match x with end) _ _ _ _ H
-              (start_kept b _ F) (body_reads_any b B) (start b F')) as [t1 [H1 G1]].
-  - apply grows_start; auto; intros f [].
-  - intros g e. discriminate.
-  - destruct G1 as (Gf & Gx & _ & _ & _ & _ & Gw & _).
-    exists t1. split; [split; [auto | rewrite <- Gw; auto] |]. split; auto.
-    intros f O. apply Gx. left. auto.
+  intros B C I A.
+  assert (Gr : grows (own b) (fun _ => False) (fun _ => False) (start b F) (start b F'))
+    by (apply grows_start; auto; intros f []).
+  destruct C as [[H W]|[d [er H]]].
+  - destruct (locality_for b (fun _ => False) (fun _ => False) B (fun _ x => match x with end) _ _ _ _ H
+                (start_kept b _ F) (body_reads_any b B) (start b F') Gr) as [t1 [H1 G1]].
+    + intros g e. discriminate.
+    + destruct G1 as (Gf & Gx & _ & _ & _ & _ & Gw & _).
+      exists t1. split; [left; split; [auto | rewrite <- Gw; auto] |]. split; auto.
+      intros f O. apply Gx. left. auto.
+  - destruct (locality_for b (fun _ => False) (fun _ => False) B (fun _ x => match x with end) _ _ _ _ H
+                (start_kept b _ F) (body_reads_any b B) (start b F') Gr) as [t1 [H1 G1]].
+    + intros g e. discriminate.
+    + destruct G1 as (Gf & Gx & _ & _ & _ & _ & Gw & _).
+      exists t1. split; [right; exists d; auto |]. split; auto.
+      intros f O. apply Gx. left. auto.
 Qed.
 
 Theorem stops_more b F F' g :
@@ -275,15 +291,24 @@ Qed.
 
 Theorem not_both b F r s1 g : completes b F r s1 -> stops_at b F g -> False.
 Proof.
-  intros [H W] [[s2 H2]|[r2 [s2 [c [cs [H2 [W2 _]]]]]]].
+  intros [[H W]|[d [_ H]]] [[s2 H2]|[r2 [s2 [c [cs [H2 [W2 _]]]]]]].
   - destruct (deterministic once always rule declare _ _ _ _ H _ _ H2) as [e _]. discriminate.
   - destruct (deterministic once always rule declare _ _ _ _ H _ _ H2) as [_ e]. subst. congruence.
+  - destruct (deterministic once always rule declare _ _ _ _ H _ _ H2) as [e _]. discriminate.
+  - destruct (deterministic once always rule declare _ _ _ _ H _ _ H2) as [e _]. discriminate.
 Qed.
 
-Theorem completes_adds_own b F r s1 f v :
-  In b blocks -> completes b F r s1 -> find (facts s1) f = Some v -> find F f = None -> own b f.
+Lemma completes_unique b F r r' s1 s1' : completes b F r s1 -> completes b F r' s1' -> r = r' /\ s1 = s1'.
 Proof.
-  intros B [H W] e n.
+  intros [[H W]|[d [er H]]] [[H' W']|[d' [er' H']]];
+    destruct (deterministic once always rule declare _ _ _ _ H _ _ H') as [eo es]; subst;
+    try discriminate; inversion eo; subst; auto.
+Qed.
+
+Theorem completes_adds_own b F x s1 f v :
+  In b blocks -> completes b F (Ok x) s1 -> find (facts s1) f = Some v -> find F f = None -> own b f.
+Proof.
+  intros B [[H W]|[d [er _]]] e n; [| discriminate].
   refine (proj1 (adds_all once always rule declare (own b) (fun _ => False) (reach b) (local b)
      (local_reached b) _ _ _ (fun _ => False) (fun _ x => match x with end)) _ _ _ _ H
      (start_kept b _ F) (body_reads_any b B) f v e n).
@@ -361,17 +386,17 @@ Qed.
 
 (* ----------------------------------------------- the end of a run *)
 
-Definition done b (E : state) := find (facts E) (verdict_of b) <> None.
+Definition done b (E : state) := find (facts E) (verdict_key b) <> None.
 
 (* What a block that completed tells: its verdict, and, where it holds,
    the facts its program added. *)
 Definition tells b (F : list (nat * nat)) r (s1 : state) f v :=
-  (f = verdict_of b /\ v = verdict_code r) \/ (exists x, r = Ok x /\ find (facts s1) f = Some v /\ find F f = None).
+  (f = verdict_key b /\ v = verdict_code r) \/ (exists x, r = Ok x /\ find (facts s1) f = Some v /\ find F f = None).
 
 Definition own_absent b (F : list (nat * nat)) := forall x, own b x -> find F x = None.
 
 (* Facts a block has not touched: none of its own, and not its verdict. *)
-Definition fresh b (F : list (nat * nat)) := own_absent b F /\ find F (verdict_of b) = None.
+Definition fresh b (F : list (nat * nat)) := own_absent b F /\ find F (verdict_key b) = None.
 
 (* A block kept: it stopped on a fact from facts the run still has, the
    fact is where it was, and nothing of its own is told. *)
@@ -388,7 +413,7 @@ Definition ended (E : state) :=
   (forall b, In b blocks -> done b E \/ exists g, stuck b (facts E) g).
 
 (* The facts of a list but those a block owns and its verdict. *)
-Definition touched b f := if own_dec b f then true else Nat.eqb f (verdict_of b).
+Definition touched b f := if own_dec b f then true else Nat.eqb f (verdict_key b).
 Definition without b (L : list (nat * nat)) := filter (fun p => negb (touched b (fst p))) L.
 
 Lemma find_without b L f : find (without b L) f = if touched b f then None else find L f.
@@ -407,7 +432,7 @@ Proof. unfold touched. destruct (own_dec b f); [auto | contradiction]. Qed.
 Lemma untouched b F f v : fresh b F -> find F f = Some v -> touched b f = false.
 Proof.
   intros [A V] e. unfold touched. destruct (own_dec b f) as [O|N]; [rewrite (A f O) in e; discriminate |].
-  destruct (Nat.eqb f (verdict_of b)) eqn:E; auto. apply Nat.eqb_eq in E. subst. congruence.
+  destruct (Nat.eqb f (verdict_key b)) eqn:E; auto. apply Nat.eqb_eq in E. subst. congruence.
 Qed.
 
 Lemma tells_not_in b F r s1 f v : fresh b F -> tells b F r s1 f v -> find F f = None.
@@ -440,12 +465,12 @@ Proof.
       assert (It2 : included F2 t).
       { intros g w eg. unfold t. rewrite find_without, (untouched b F2 g w A2 eg). eapply find_suffix; eauto. }
       assert (At2 : agree_on b F2 t) by (intros g O; unfold t; rewrite find_without, touched_own, (proj1 A2 g O); auto).
-      destruct (completes_more b Fw t r s1 B Cw It At) as [t1 [[R1 W1] [I1 G1]]].
-      destruct (completes_more b F2 t r2 s2 B C2 It2 At2) as [t2 [[R2 W2] [I2 G2]]].
-      destruct (deterministic once always rule declare _ _ _ _ R1 _ _ R2) as [eo et]. inversion eo; subst r2. subst t2.
+      destruct (completes_more b Fw t r s1 B Cw It At) as [t1 [C1 [I1 G1]]].
+      destruct (completes_more b F2 t r2 s2 B C2 It2 At2) as [t2 [C2' [I2 G2]]].
+      destruct (completes_unique b t r r2 t1 t2 C1 C2') as [er2 et]. subst r2 t2.
       apply T2. destruct Tw as [[ef ev]|[x [er [es nf]]]].
       - left. auto.
-      - assert (O : own b f) by (apply (completes_adds_own b Fw r s1 f v B Cw es nf)).
+      - subst r. assert (O : own b f) by (apply (completes_adds_own b Fw x s1 f v B Cw es nf)).
         right. exists x. split; [auto |]. split; [| apply (proj1 A2); exact O].
         rewrite (G2 f O), <- (G1 f O). exact es. }
     destruct (K2 b B) as [Dn|[gw St]]; [apply Done; auto |].
@@ -471,13 +496,14 @@ Qed.
 
 (* One check of each block's question, in the order given. *)
 Fixpoint conduct (order : list nat) : prog :=
-  match order with [] => Ret (Ok 0) | b :: rest => Check b 0 (fun _ => conduct rest) end.
+  match order with [] => Ret (Ok 0) | b :: rest => Check b [] 0 (conduct rest) end.
 
 Hypothesis admit_declared : forall b, In b blocks ->
   join_of (declare b) 0 0 = Some 0 /\ passes (declare b) 0 = true /\ assumed (declare b) = Some 0.
 
 Definition conductor_pending (c : pending) :=
-  In (of_question c) blocks /\ told_answer c = 0 /\ at_scope c = [] /\ at_forces c = [] /\ at_open c = [].
+  In (of_question c) blocks /\ told_answer c = 0 /\ at_scope c = [] /\ at_forces c = [] /\ at_open c = [] /\
+  of_uses c = [] /\ length (at_place c) = 1.
 
 Definition history (s : state) := forall f v, find (facts s) f = Some v ->
   exists b F r s1, In b blocks /\ suffix F (facts s) /\ fresh b F /\ completes b F r s1 /\ tells b F r s1 f v.
@@ -511,12 +537,12 @@ Lemma never_bounded :
   (forall s p o s1, run s p o s1 -> o <> Stops Bounded) /\
   (forall s q o s1, asked s q o s1 -> o <> Stops Bounded) /\
   (forall s q a o s1, rounds s q a o s1 -> o <> Stops Bounded) /\
-  (forall s q a o s1, checked s q a o s1 -> o <> Stops Bounded) /\
+  (forall s q us a o s1, checked s q us a o s1 -> o <> Stops Bounded) /\
   (forall s cs o s1, wake s cs o s1 -> o <> Stops Bounded).
 Proof.
   apply (design_g once always rule declare
     (fun s p o s1 _ => o <> Stops Bounded) (fun s q o s1 _ => o <> Stops Bounded)
-    (fun s q a o s1 _ => o <> Stops Bounded) (fun s q a o s1 _ => o <> Stops Bounded) (fun s cs o s1 _ => o <> Stops Bounded));
+    (fun s q a o s1 _ => o <> Stops Bounded) (fun s q us a o s1 _ => o <> Stops Bounded) (fun s cs o s1 _ => o <> Stops Bounded));
     intros; auto; try discriminate.
   all: try (match goal with H : reading _ _ ?st ?q = Some _ |- _ =>
          destruct q; simpl in H;
@@ -538,60 +564,99 @@ Qed.
 
 Lemma done_grows b s s1 : NoDup (keys (facts s1)) -> suffix (facts s) (facts s1) -> done b s -> done b s1.
 Proof.
-  unfold done. intros N S D. destruct (find (facts s) (verdict_of b)) as [w|] eqn:E; [| contradiction].
+  unfold done. intros N S D. destruct (find (facts s) (verdict_key b)) as [w|] eqn:E; [| contradiction].
   rewrite (find_suffix _ _ _ _ N S E). discriminate.
 Qed.
 
-Definition tell_verdict b (r : result) : prog := Tell (verdict_of b) (verdict_code r) (fun _ => Ret (Ok 0)).
+Definition tell_verdict b (r : result) : prog := Tell (Named (verdict_of b)) (verdict_code r) (Ret (Ok 0)).
+
+Lemma rule_ext_ends g g' q : (forall f, g f = g' f) -> rule g q = rule g' q.
+Proof.
+  intros E. unfold rule. destruct (is_block q); [| apply inner_ext; auto].
+  unfold admit. rewrite (E (verdict_key q)). auto.
+Qed.
+
+(* A block's program run where the conductor asked it runs as from the
+   start (`moved_all`). *)
+Lemma from_start b F p o s1 :
+  length p = 1 ->
+  run (State F (0 :: p) [] [] [(key_of b [], Some 0)] []) (body b) o s1 ->
+  exists t1, run (start b F) (body b) o t1 /\ facts t1 = facts s1 /\ Forall2 pending_moved (waiting s1) (waiting t1).
+Proof.
+  intros L H.
+  destruct (proj1 (moved_all once always rule declare rule_ext_ends) _ _ _ _ H (start b F)) as [t1 [R1 M1]].
+  - apply mk_moved; simpl; auto. split; [auto | simpl; rewrite L; auto].
+  - destruct M1 as (Mf & _ & _ & _ & _ & _ & Mw). exists t1. auto.
+Qed.
+
+Lemma tell_named_verdict s b n o s1 :
+  find (facts s) (verdict_key b) = None -> waiting s = [] ->
+  run s (Tell (Named (verdict_of b)) n (Ret (Ok 0))) o s1 ->
+  o = Gives (Ok 0) /\ facts s1 = (verdict_key b, n) :: facts s /\ waiting s1 = [].
+Proof.
+  intros N W H. unfold verdict_key in N.
+  inversion H as [| | | s' f v k s2 s3 o' s4 M et Hw Hr | s' f v k s2 d s3 M et Hw | s' f v k M et | s' f v k M | | | | | | | | | | | | ]; subst.
+  - unfold tell_fact in et. rewrite N in et. inversion et; subst.
+    unfold woken in Hw. simpl in Hw. rewrite W in Hw. simpl in Hw. inversion Hw; subst.
+    inversion Hr; subst. repeat split; simpl; auto.
+  - unfold tell_fact in et. rewrite N in et. inversion et; subst.
+    unfold woken in Hw. simpl in Hw. rewrite W in Hw. simpl in Hw. inversion Hw.
+  - unfold tell_fact in et. rewrite N in et. discriminate.
+  - simpl in M. discriminate.
+Qed.
 
 (* The inner attempt of a block's question: the program tried, then its
    verdict told. *)
-Lemma inner_attempt b s o s1 :
-  In b blocks -> scope s = [] -> forces s = [] -> open s = [(b, Some 0)] -> cells s = 0 ->
+Lemma inner_attempt b s p o s1 :
+  In b blocks -> scope s = [] -> forces s = [] -> open s = [(key_of b [], Some 0)] -> place s = 0 :: p -> length p = 1 ->
   fresh b (facts s) ->
   run (set_aside s) (Attempt (body b) (tell_verdict b)) o s1 ->
   (o = Gives (Ok 0) /\ waiting s1 = [] /\
    exists r sb, completes b (facts s) r sb /\
-     facts s1 = (verdict_of b, verdict_code r) :: match r with Ok _ => facts sb | Refused _ => facts s end) \/
+     facts s1 = (verdict_key b, verdict_code r) :: match r with Ok _ => facts sb | Refused _ => facts s end) \/
   (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f).
 Proof.
-  intros B Sc Fo Op Ce [Fa Fv] H.
-  assert (St : set_aside (set_aside s) = start b (facts s)).
-  { unfold set_aside, start. rewrite Sc, Fo, Op, Ce. auto. }
-  inversion H as [| | | | | | | | | | | | s' bd k v sb s2 o' s3 Hb Wb Hw Hk
-                  | s' bd k v sb d s2 o' s3 Hb Wb Hw Hk
+  intros B Sc Fo Op Pl L [Fa Fv] H.
+  assert (St : set_aside (set_aside s) = State (facts s) (0 :: p) [] [] [(key_of b [], Some 0)] []).
+  { destruct s as [F0 P0 S0 X0 O0 W0]; unfold set_aside; simpl in *; subst; reflexivity. }
+  inversion H as [| | | | | | | | | | | | | s' bd k v sb s2 o' s3 Hb Wb Hw Hk
+                  | s' bd k v sb d s2 Hb Wb Hw
                   | s' bd k r sb c cs Hb Wb
                   | s' bd k d sb o' s2 Hb Wb Hk
-                  | s' bd k t sb Hb]; subst.
+                  | s' bd k d sb o' s2 Hb Hk
+                  | s' bd k t sb Hb Nc]; subst.
   - (* the program holds *)
-    rewrite St in Hb. inversion Hw; subst. unfold tell_verdict in Hk.
-    assert (Nv : find (facts sb) (verdict_of b) = None).
-    { destruct (find (facts sb) (verdict_of b)) as [w|] eqn:E; auto. exfalso.
-      apply (verdict_unowned b b). eapply completes_adds_own; [eauto | split; eauto | eauto | auto]. }
-    inversion Hk as [| | | s4 f n k4 s5 s6 o4 s7 et Hw4 Hr4 | s4 f n k4 s5 r4 s6 o4 s7 et Hw4 Rr Hr4 | s4 f n k4 o4 s6 et Hr4 | | | | | | | | | | |]; subst.
-    + unfold tell_fact in et. simpl in et. rewrite Nv in et. inversion et; subst.
-      inversion Hw4; subst; try (simpl in *; discriminate).
-      inversion Hr4; subst. left. split; [auto | split; [auto |]].
-      exists (Ok v), sb. split; [split; auto |]. auto.
-    + unfold tell_fact in et. simpl in et. rewrite Nv in et. inversion et; subst.
-      inversion Hw4; subst; simpl in *; discriminate.
-    + unfold tell_fact in et. simpl in et. rewrite Nv in et. discriminate.
-  - inversion Hw; subst.
-  - right. exists (on c). split; [auto |]. right. exists r, sb, c, cs. rewrite <- St. auto.
+    rewrite St in Hb. destruct (from_start b (facts s) p _ _ L Hb) as [t1 [R1 [E1 M1]]].
+    rewrite Wb in M1. inversion M1 as [Mw|]. symmetry in Mw.
+    inversion Hw; subst. unfold tell_verdict in Hk.
+    assert (C : completes b (facts s) (Ok v) t1) by (left; auto).
+    assert (Nv : find (facts (rejoined (set_aside s) sb)) (verdict_key b) = None).
+    { unfold rejoined; simpl. rewrite <- E1.
+      destruct (find (facts t1) (verdict_key b)) as [w|] eqn:E; auto. exfalso.
+      apply (verdict_unowned b b). eapply completes_adds_own; eauto. }
+    destruct (tell_named_verdict _ b _ _ _ Nv ltac:(unfold rejoined; simpl; auto) Hk) as [eo [ef ew]].
+    left. split; [auto | split; [auto |]]. exists (Ok v), t1. split; [auto |]. rewrite ef. unfold rejoined; simpl. rewrite E1. auto.
+  - inversion Hw.
+  - right. rewrite St in Hb. destruct (from_start b (facts s) p _ _ L Hb) as [t1 [R1 [E1 M1]]].
+    rewrite Wb in M1. inversion M1 as [|? c' ? cs' Pc Ms]; subst.
+    exists (on c). split; [auto |]. right. exists r, t1, c', cs'. destruct Pc as (_ & _ & Oc & _). auto.
   - (* the program is refused *)
     rewrite (undo_set_aside once always rule declare _ _ _ _ Hb) in Hk. rewrite St in Hb.
+    destruct (from_start b (facts s) p _ _ L Hb) as [t1 [R1 [E1 M1]]].
+    rewrite Wb in M1. inversion M1 as [Mw|]. symmetry in Mw.
     unfold tell_verdict in Hk.
-    inversion Hk as [| | | s4 f n k4 s5 s6 o4 s7 et Hw4 Hr4 | s4 f n k4 s5 r4 s6 o4 s7 et Hw4 Rr Hr4 | s4 f n k4 o4 s6 et Hr4 | | | | | | | | | | |]; subst.
-    + unfold tell_fact in et. simpl in et. rewrite Fv in et. inversion et; subst.
-      inversion Hw4; subst; try (simpl in *; discriminate).
-      inversion Hr4; subst. left. split; [auto | split; [auto |]].
-      exists (Refused d), sb. split; [split; auto |]. auto.
-    + unfold tell_fact in et. simpl in et. rewrite Fv in et. inversion et; subst.
-      inversion Hw4; subst; simpl in *; discriminate.
-    + unfold tell_fact in et. simpl in et. rewrite Fv in et. discriminate.
-  - rewrite St in Hb. destruct t as [f|].
+    destruct (tell_named_verdict (with_place (set_aside s) (place sb)) b _ _ _ Fv eq_refl Hk) as [eo [ef ew]].
+    left. split; [auto | split; [auto |]]. exists (Refused d), t1. split; [left; auto | rewrite ef; auto].
+  - (* a conflict stops the program *)
+    rewrite (undo_set_aside once always rule declare _ _ _ _ Hb) in Hk. rewrite St in Hb.
+    destruct (from_start b (facts s) p _ _ L Hb) as [t1 [R1 [E1 M1]]].
+    unfold tell_verdict in Hk.
+    destruct (tell_named_verdict (with_place (set_aside s) (place sb)) b _ _ _ Fv eq_refl Hk) as [eo [ef ew]].
+    left. split; [auto | split; [auto |]]. exists (Refused d), t1. split; [right; exists d; auto | rewrite ef; auto].
+  - rewrite St in Hb. destruct (from_start b (facts s) p _ _ L Hb) as [t1 [R1 _]]. destruct t as [f| |d].
     + right. exists f. split; [auto | left; eauto].
     + exfalso. apply (proj1 never_bounded _ _ _ _ Hb). auto.
+    + exfalso. apply (Nc d). auto.
 Qed.
 
 Lemma status_equiv C1 C2 s L : (forall x, In x C1 <-> In x C2) -> status C1 s L -> status C2 s L.
@@ -604,7 +669,8 @@ Proof. unfold invariant, opened, history, verdicts, unowned, done. simpl. auto. 
 
 Lemma completes_extends b F r sb : completes b F r sb -> NoDup (keys F) -> NoDup (keys (facts sb)) /\ suffix F (facts sb).
 Proof.
-  intros [H _] N. destruct (proj1 (facts_grow_all rule declare) _ _ _ _ H N) as [N1 [l E]]. split; [auto | exists l; auto].
+  intros C N. assert (H : exists o, run (start b F) (body b) o sb) by (destruct C as [[H _]|[d [_ H]]]; eauto).
+  destruct H as [o H]. destruct (proj1 (facts_grow_all rule declare) _ _ _ _ H N) as [N1 [l E]]. split; [auto | exists l; auto].
 Qed.
 
 (* The state after a block's inner attempt, the checks kept before it
@@ -612,7 +678,7 @@ Qed.
 Lemma after_block b s s1 r sb C L :
   In b blocks -> (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L -> fresh b (facts s) ->
   completes b (facts s) r sb ->
-  facts s1 = (verdict_of b, verdict_code r) :: match r with Ok _ => facts sb | Refused _ => facts s end ->
+  facts s1 = (verdict_key b, verdict_code r) :: match r with Ok _ => facts sb | Refused _ => facts s end ->
   NoDup (keys (facts s1)) -> suffix (facts s) (facts s1) -> scope s1 = [] ->
   invariant (rejoined s s1) /\ status (b :: C) (rejoined s s1) (waiting s ++ L).
 Proof.
@@ -622,10 +688,10 @@ Proof.
   assert (Db : done b (rejoined s s1)) by (unfold done, rejoined; simpl; rewrite E1; simpl; rewrite Nat.eqb_refl; discriminate).
   (* A fact of the new list: the verdict, a fact told by the program, or an old one. *)
   assert (Split : forall f v, find (facts s1) f = Some v ->
-            (f = verdict_of b /\ v = verdict_code r) \/
+            (f = verdict_key b /\ v = verdict_code r) \/
             (exists x, r = Ok x /\ find (facts sb) f = Some v /\ find (facts s) f = None) \/
             find (facts s) f = Some v).
-  { intros f v e. rewrite E1 in e. simpl in e. destruct (Nat.eqb f (verdict_of b)) eqn:Ef.
+  { intros f v e. rewrite E1 in e. simpl in e. destruct (Nat.eqb f (verdict_key b)) eqn:Ef.
     - left. apply Nat.eqb_eq in Ef. inversion e. auto.
     - right. destruct r as [x|d].
       + destruct (find (facts s) f) as [w|] eqn:Es.
@@ -633,10 +699,10 @@ Proof.
         * left. exists x. auto.
       + right. auto. }
   assert (NewOwn : forall f v x, r = Ok x -> find (facts sb) f = Some v -> find (facts s) f = None -> own b f)
-    by (intros f v x _ e n; eapply completes_adds_own; eauto).
+    by (intros f v x er e n; subst r; eapply completes_adds_own; eauto).
   assert (DoneOld : forall b', In b' blocks -> b' <> b -> done b' (rejoined s s1) -> done b' s).
   { intros b' B' N' D'. unfold done, rejoined in D'; simpl in D'.
-    destruct (find (facts s1) (verdict_of b')) as [w|] eqn:e; [| contradiction].
+    destruct (find (facts s1) (verdict_key b')) as [w|] eqn:e; [| contradiction].
     destruct (Split _ _ e) as [[ef _]|[[x [er [es en]]]|eo]].
     - exfalso. apply N'. apply verdict_distinct; auto.
     - exfalso. apply (verdict_unowned b' b). eapply NewOwn; eauto.
@@ -654,7 +720,7 @@ Proof.
       * subst b'. exists (facts s), r, sb. split; [auto | split; [split; auto | split; [auto |]]].
         intros f v [[ef ev]|[x [er [es en]]]].
         -- subst. rewrite E1. simpl. rewrite Nat.eqb_refl. auto.
-        -- rewrite E1. simpl. destruct (Nat.eqb f (verdict_of b)) eqn:Ef.
+        -- rewrite E1. simpl. destruct (Nat.eqb f (verdict_key b)) eqn:Ef.
            ++ apply Nat.eqb_eq in Ef. subst. exfalso. apply (verdict_unowned b b). eapply NewOwn; eauto.
            ++ subst r. auto.
       * destruct (Hv b' B' (DoneOld b' B' N' D')) as [F [r' [s' [S' [Fr [C' T']]]]]].
@@ -695,123 +761,134 @@ Qed.
 
 Ltac not_conduct E := match type of E with _ = conduct ?order => destruct order; simpl in E; discriminate E end.
 Ltac not_admit E := match type of E with _ = admit ?g ?b =>
-  unfold admit in E; destruct (g (verdict_of b)); discriminate E end.
-Ltac vacuous := split; [intros order C E; not_conduct E | intros b g C L E; not_admit E].
+  unfold admit in E; destruct (g (verdict_key b)); discriminate E end.
+Ltac vacuous := split; [intros order C E; not_conduct E | intros b g C L p0 E; not_admit E].
+
+Lemma invariant_viewed s : invariant s -> scope s = [] -> invariant (viewed s []).
+Proof. intros I _. destruct I as (U & H & V & O & P & Sc & Fo). unfold invariant, viewed; simpl. auto 10. Qed.
+
+Lemma admit_shape b g s :
+  (forall f, g f = find (facts s) f) -> ~ done b s ->
+  admit g b = Attempt (Attempt (body b) (tell_verdict b)) (fun _ => Ret (Ok 0)).
+Proof.
+  intros Hg D. unfold admit. rewrite Hg. destruct (find (facts s) (verdict_key b)) eqn:E; [| auto].
+  exfalso. apply D. unfold done. rewrite E. discriminate.
+Qed.
 
 Theorem conductor_all :
   (forall s p o s1, run s p o s1 ->
      (forall order C, p = conduct order -> (forall b, In b order -> In b blocks) -> (forall b, In b C -> In b blocks) ->
-        open s = [] -> invariant s -> status C s [] -> o = Gives (Ok 0) ->
+        open s = [] -> length (place s) = 1 -> invariant s -> status C s [] -> o = Gives (Ok 0) ->
         invariant s1 /\ status (order ++ C) s1 []) /\
-     (forall b g C L, p = admit g b -> In b blocks -> (forall f, g f = find (facts s) f) -> open s = [(b, Some 0)] ->
-        cells s = 0 -> (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
-        (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = open s) \/
+     (forall b g C L p0, p = admit g b -> In b blocks -> (forall f, g f = find (facts s) f) ->
+        open s = [(key_of b [], Some 0)] -> place s = 0 :: p0 -> length p0 = 1 ->
+        (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
+        (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L) \/
         (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f /\ ~ done b s))) /\
   (forall s q o s1, asked s q o s1 ->
-     forall b C L, In b blocks -> q = Ruled b -> open s = [] -> (forall x, In x C -> In x blocks) ->
+     forall b C L, In b blocks -> q = Ruled b [] -> open s = [] -> length (place s) = 1 -> (forall x, In x C -> In x blocks) ->
        invariant s -> status_but b C s L ->
-       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = []) \/
+       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [] /\ length (place s1) = 1) \/
        (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f /\ ~ done b s)) /\
   (forall s q a o s1, rounds s q a o s1 ->
-     forall b C L, In b blocks -> q = b -> a = Some 0 -> open s = [] -> (forall x, In x C -> In x blocks) ->
-       invariant s -> status_but b C s L ->
-       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [(b, Some 0)]) \/
+     forall b C L, In b blocks -> q = b -> a = Some 0 -> open s = [] -> scope s = [] -> length (place s) = 1 ->
+       (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
+       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L) \/
        (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f /\ ~ done b s)) /\
-  (forall s q a o s1, checked s q a o s1 ->
-     forall b C L, In b blocks -> q = b -> a = 0 -> open s = [] -> (forall x, In x C -> In x blocks) ->
-       invariant s -> status_but b C s L ->
-       o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = []) /\
+  (forall s q us a o s1, checked s q us a o s1 ->
+     forall b C L, In b blocks -> q = b -> us = [] -> a = 0 -> open s = [] -> length (place s) = 1 ->
+       (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
+       o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [] /\ length (place s1) = 1) /\
   (forall s cs o s1, wake s cs o s1 ->
      forall C L, (forall c, In c cs -> conductor_pending c /\ In (of_question c) C) -> (forall x, In x C -> In x blocks) ->
        invariant s -> status C s (cs ++ L) ->
-       o = Gives (Ok 0) /\ invariant s1 /\ status C s1 L /\ open s1 = open s).
+       o = Gives (Ok 0) /\ invariant s1 /\ status C s1 L /\ open s1 = open s /\ place s1 = place s).
 Proof.
   apply (design_g once always rule declare
     (fun s p o s1 _ =>
      (forall order C, p = conduct order -> (forall b, In b order -> In b blocks) -> (forall b, In b C -> In b blocks) ->
-        open s = [] -> invariant s -> status C s [] -> o = Gives (Ok 0) ->
+        open s = [] -> length (place s) = 1 -> invariant s -> status C s [] -> o = Gives (Ok 0) ->
         invariant s1 /\ status (order ++ C) s1 []) /\
-     (forall b g C L, p = admit g b -> In b blocks -> (forall f, g f = find (facts s) f) -> open s = [(b, Some 0)] ->
-        cells s = 0 -> (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
-        (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = open s) \/
+     (forall b g C L p0, p = admit g b -> In b blocks -> (forall f, g f = find (facts s) f) ->
+        open s = [(key_of b [], Some 0)] -> place s = 0 :: p0 -> length p0 = 1 ->
+        (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
+        (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L) \/
         (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f /\ ~ done b s)))
     (fun s q o s1 _ =>
-     forall b C L, In b blocks -> q = Ruled b -> open s = [] -> (forall x, In x C -> In x blocks) ->
+     forall b C L, In b blocks -> q = Ruled b [] -> open s = [] -> length (place s) = 1 -> (forall x, In x C -> In x blocks) ->
        invariant s -> status_but b C s L ->
-       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = []) \/
+       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [] /\ length (place s1) = 1) \/
        (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f /\ ~ done b s))
     (fun s q a o s1 _ =>
-     forall b C L, In b blocks -> q = b -> a = Some 0 -> open s = [] -> (forall x, In x C -> In x blocks) ->
-       invariant s -> status_but b C s L ->
-       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [(b, Some 0)]) \/
+     forall b C L, In b blocks -> q = b -> a = Some 0 -> open s = [] -> scope s = [] -> length (place s) = 1 ->
+       (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
+       (o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L) \/
        (exists f, o = Stops (Waits f) /\ stops_at b (facts s) f /\ ~ done b s))
-    (fun s q a o s1 _ =>
-     forall b C L, In b blocks -> q = b -> a = 0 -> open s = [] -> (forall x, In x C -> In x blocks) ->
-       invariant s -> status_but b C s L ->
-       o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [])
+    (fun s q us a o s1 _ =>
+     forall b C L, In b blocks -> q = b -> us = [] -> a = 0 -> open s = [] -> length (place s) = 1 ->
+       (forall x, In x C -> In x blocks) -> invariant s -> status_but b C s L ->
+       o = Gives (Ok 0) /\ invariant s1 /\ status (b :: C) s1 L /\ open s1 = [] /\ length (place s1) = 1)
     (fun s cs o s1 _ =>
      forall C L, (forall c, In c cs -> conductor_pending c /\ In (of_question c) C) -> (forall x, In x C -> In x blocks) ->
        invariant s -> status C s (cs ++ L) ->
-       o = Gives (Ok 0) /\ invariant s1 /\ status C s1 L /\ open s1 = open s)).
+       o = Gives (Ok 0) /\ invariant s1 /\ status C s1 L /\ open s1 = open s /\ place s1 = place s)).
   (* Ret *)
   - intros s r. split.
-    + intros order C E Ho HC Op I S Eo. destruct order as [|x order]; [| discriminate E]. simpl. auto.
-    + intros b g C L E B Hg Op Ce HC I S. unfold admit in E. destruct (g (verdict_of b)) eqn:G; [| discriminate E].
-      inversion E; subst. left. split; [auto | split; [auto | split; [| auto]]].
+    + intros order C E Ho HC Op Pl I S Eo. destruct order as [|x order]; [| discriminate E]. simpl. auto.
+    + intros b g C L p0 E B Hg Op Pl L0 HC I S. unfold admit in E. destruct (g (verdict_key b)) eqn:G; [| discriminate E].
+      inversion E; subst. left. split; [auto | split; [auto |]].
       apply status_from_but; auto. unfold done. rewrite <- Hg, G. discriminate.
-  (* Ask, Ask stops, Tell x3 *)
+  (* Ask, Ask stops, Tell x4 *)
+  - intros. vacuous.
   - intros. vacuous.
   - intros. vacuous.
   - intros. vacuous.
   - intros. vacuous.
   - intros. vacuous.
   (* Check *)
-  - intros s q a k s1 o s2 Hc IHc Hr IHr. split; [| intros b g C L E; not_admit E].
-    intros order C E Ho HC Op I S Eo. destruct order as [|b rest]; [discriminate E |]. simpl in E. inversion E; subst q a k.
+  - intros s q us a k s1 o s2 Hc IHc Hr IHr. split; [| intros b g C L p0 E; not_admit E].
+    intros order C E Ho HC Op Pl I S Eo. destruct order as [|b rest]; [discriminate E |]. simpl in E. inversion E; subst q us a k.
     assert (B : In b blocks) by (apply Ho; left; auto).
-    destruct (IHc b C [] B eq_refl eq_refl Op HC I (but_from_status b C s [] S)) as [_ [I1 [S1 Op1]]].
-    destruct (proj1 IHr rest (b :: C) eq_refl (fun x H => Ho x (or_intror H)) ltac:(intros x [e|H]; [subst; auto | auto]) Op1 I1 S1 Eo) as [I2 S2].
+    destruct (IHc b C [] B eq_refl eq_refl eq_refl Op Pl HC I (but_from_status b C s [] S)) as [_ [I1 [S1 [Op1 Pl1]]]].
+    destruct (proj1 IHr rest (b :: C) eq_refl (fun x H => Ho x (or_intror H)) ltac:(intros x [e|H]; [subst; auto | auto]) Op1 Pl1 I1 S1 Eo) as [I2 S2].
     split; [auto |]. eapply status_equiv; [| exact S2].
     intros x. simpl. rewrite !in_app_iff. simpl. tauto.
   (* Check refused *)
-  - intros s q a k r s1 o s2 Hc IHc Rr Hr IHr. split; [| intros b g C L E; not_admit E].
-    intros order C E Ho HC Op I S Eo. destruct order as [|b rest]; [discriminate E |]. simpl in E. inversion E; subst q a k.
-    destruct (IHc b C [] (Ho b (or_introl eq_refl)) eq_refl eq_refl Op HC I (but_from_status b C s [] S)) as [e _].
-    inversion e; subst. discriminate.
+  - intros s q us a k d s1 Hc IHc. split; [| intros b g C L p0 E; not_admit E].
+    intros order C E Ho HC Op Pl I S Eo. discriminate Eo.
   (* Check stops *)
-  - intros s q a k t s1 Hc IHc. split; [| intros b g C L E; not_admit E].
-    intros order C E Ho HC Op I S Eo. destruct order as [|b rest]; [discriminate E |]. simpl in E. inversion E; subst q a k.
-    destruct (IHc b C [] (Ho b (or_introl eq_refl)) eq_refl eq_refl Op HC I (but_from_status b C s [] S)) as [e _].
-    discriminate.
+  - intros s q us a k t s1 Hc IHc. split; [| intros b g C L p0 E; not_admit E].
+    intros order C E Ho HC Op Pl I S Eo. discriminate Eo.
   (* Put x3 *)
   - intros. vacuous.
   - intros. vacuous.
   - intros. vacuous.
   (* Attempt, holds: the block's question *)
   - intros s bd k v s1 s2 o s3 Hb IHb W Hw IHw Hr IHr. split; [intros order C E; not_conduct E |].
-    intros b g C L E B Hg Op Ce HC I S. unfold admit in E. destruct (g (verdict_of b)) eqn:G; [discriminate E |].
-    inversion E; subst bd k. clear E.
-    assert (Nd : find (facts s) (verdict_of b) = None) by (rewrite <- Hg; auto).
+    intros b g C L p0 E B Hg Op Pl L0 HC I S.
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
-    assert (Fr : fresh b (facts s)) by (split; [apply Uo; auto; unfold done; rewrite Nd; auto | auto]).
-    destruct (inner_attempt b s (Gives (Ok v)) s1 B Sc Fo Op Ce Fr Hb) as [[_ [W1 [r [sb [Cb E1]]]]]|[f [e _]]];
+    assert (Nd : ~ done b s) by (unfold admit in E; rewrite Hg in E; unfold done; destruct (find (facts s) (verdict_key b)); [discriminate E | auto]).
+    rewrite (admit_shape b g s Hg Nd) in E. inversion E; subst bd k. clear E.
+    assert (Fr : fresh b (facts s)).
+    { split; [apply Uo; auto |]. unfold done in Nd. destruct (find (facts s) (verdict_key b)); [exfalso; apply Nd; discriminate | auto]. }
+    destruct (inner_attempt b s p0 (Gives (Ok v)) s1 B Sc Fo Op Pl L0 Fr Hb) as [[_ [W1 [r [sb [Cb E1]]]]]|[f [e _]]];
       [| discriminate].
     destruct (proj1 (facts_grow_all rule declare) _ _ _ _ Hb U) as [N1 [l1 L1]].
     destruct (extent once always rule declare _ _ _ _ Hb) as [Sc1 [_ Op1]].
     destruct (after_block b s s1 r sb C L B HC I S Fr Cb E1 N1 (ex_intro _ l1 L1) ltac:(rewrite Sc1; auto)) as [I2 S2].
     destruct S as [SP _].
     destruct (IHw (b :: C) L ltac:(intros c H; split; [apply IP; auto | apply SP; auto])
-                ltac:(intros x [e|H]; [subst; auto | auto]) I2 S2) as [_ [I3 [S3 Op3]]].
-    inversion Hr; subst. left. split; [auto | split; [auto | split; [auto |]]].
-    rewrite Op3. unfold rejoined. simpl. rewrite Op1. auto.
+                ltac:(intros x [e|H]; [subst; auto | auto]) I2 S2) as [_ [I3 [S3 _]]].
+    inversion Hr; subst. left. auto.
   (* Attempt, a check kept before it refuses *)
-  - intros s bd k v s1 d s2 o s3 Hb IHb W Hw IHw Hr IHr. split; [intros order C E; not_conduct E |].
-    intros b g C L E B Hg Op Ce HC I S. unfold admit in E. destruct (g (verdict_of b)) eqn:G; [discriminate E |].
-    inversion E; subst bd k. clear E.
-    assert (Nd : find (facts s) (verdict_of b) = None) by (rewrite <- Hg; auto).
+  - intros s bd k v s1 d s2 Hb IHb W Hw IHw. split; [intros order C E; not_conduct E |].
+    intros b g C L p0 E B Hg Op Pl L0 HC I S.
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
-    assert (Fr : fresh b (facts s)) by (split; [apply Uo; auto; unfold done; rewrite Nd; auto | auto]).
-    destruct (inner_attempt b s (Gives (Ok v)) s1 B Sc Fo Op Ce Fr Hb) as [[_ [W1 [r [sb [Cb E1]]]]]|[f [e _]]];
+    assert (Nd : ~ done b s) by (unfold admit in E; rewrite Hg in E; unfold done; destruct (find (facts s) (verdict_key b)); [discriminate E | auto]).
+    rewrite (admit_shape b g s Hg Nd) in E. inversion E; subst bd k. clear E.
+    assert (Fr : fresh b (facts s)).
+    { split; [apply Uo; auto |]. unfold done in Nd. destruct (find (facts s) (verdict_key b)); [exfalso; apply Nd; discriminate | auto]. }
+    destruct (inner_attempt b s p0 (Gives (Ok v)) s1 B Sc Fo Op Pl L0 Fr Hb) as [[_ [W1 [r [sb [Cb E1]]]]]|[f [e _]]];
       [| discriminate].
     destruct (proj1 (facts_grow_all rule declare) _ _ _ _ Hb U) as [N1 [l1 L1]].
     destruct (extent once always rule declare _ _ _ _ Hb) as [Sc1 [_ Op1]].
@@ -820,115 +897,137 @@ Proof.
     destruct (IHw (b :: C) L ltac:(intros c H; split; [apply IP; auto | apply SP; auto])
                 ltac:(intros x [e|H]; [subst; auto | auto]) I2 S2) as [e _].
     discriminate.
-  (* Attempt, unsettled *)
+  (* Attempt, unsettled; refused; a conflict; stops *)
   - intros s bd k r s1 c cs Hb IHb W. split; [intros order C E; not_conduct E |].
-    intros b g C L E B Hg Op Ce HC I S. unfold admit in E. destruct (g (verdict_of b)) eqn:G; [discriminate E |].
-    inversion E; subst bd k. clear E.
-    assert (Nd : find (facts s) (verdict_of b) = None) by (rewrite <- Hg; auto).
+    intros b g C L p0 E B Hg Op Pl L0 HC I S.
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
-    assert (Fr : fresh b (facts s)) by (split; [apply Uo; auto; unfold done; rewrite Nd; auto | auto]).
-    destruct (inner_attempt b s (Gives r) s1 B Sc Fo Op Ce Fr Hb) as [[_ [W1 _]]|[f [e _]]]; [congruence | discriminate].
-  (* Attempt, refused *)
+    assert (Nd : ~ done b s) by (unfold admit in E; rewrite Hg in E; unfold done; destruct (find (facts s) (verdict_key b)); [discriminate E | auto]).
+    rewrite (admit_shape b g s Hg Nd) in E. inversion E; subst bd k. clear E.
+    assert (Fr : fresh b (facts s)).
+    { split; [apply Uo; auto |]. unfold done in Nd. destruct (find (facts s) (verdict_key b)); [exfalso; apply Nd; discriminate | auto]. }
+    destruct (inner_attempt b s p0 (Gives r) s1 B Sc Fo Op Pl L0 Fr Hb) as [[_ [W1 _]]|[f [e _]]]; [congruence | discriminate].
   - intros s bd k d s1 o s2 Hb IHb W Hr IHr. split; [intros order C E; not_conduct E |].
-    intros b g C L E B Hg Op Ce HC I S. unfold admit in E. destruct (g (verdict_of b)) eqn:G; [discriminate E |].
-    inversion E; subst bd k. clear E.
-    assert (Nd : find (facts s) (verdict_of b) = None) by (rewrite <- Hg; auto).
+    intros b g C L p0 E B Hg Op Pl L0 HC I S.
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
-    assert (Fr : fresh b (facts s)) by (split; [apply Uo; auto; unfold done; rewrite Nd; auto | auto]).
-    destruct (inner_attempt b s (Gives (Refused d)) s1 B Sc Fo Op Ce Fr Hb) as [[e _]|[f [e _]]]; discriminate.
-  (* Attempt, stops *)
-  - intros s bd k t s1 Hb IHb. split; [intros order C E; not_conduct E |].
-    intros b g C L E B Hg Op Ce HC I S. unfold admit in E. destruct (g (verdict_of b)) eqn:G; [discriminate E |].
-    inversion E; subst bd k. clear E.
-    assert (Nd : find (facts s) (verdict_of b) = None) by (rewrite <- Hg; auto).
+    assert (Nd : ~ done b s) by (unfold admit in E; rewrite Hg in E; unfold done; destruct (find (facts s) (verdict_key b)); [discriminate E | auto]).
+    rewrite (admit_shape b g s Hg Nd) in E. inversion E; subst bd k. clear E.
+    assert (Fr : fresh b (facts s)).
+    { split; [apply Uo; auto |]. unfold done in Nd. destruct (find (facts s) (verdict_key b)); [exfalso; apply Nd; discriminate | auto]. }
+    destruct (inner_attempt b s p0 (Gives (Refused d)) s1 B Sc Fo Op Pl L0 Fr Hb) as [[e _]|[f [e _]]]; discriminate.
+  - intros s bd k d s1 o s2 Hb IHb Hr IHr. split; [intros order C E; not_conduct E |].
+    intros b g C L p0 E B Hg Op Pl L0 HC I S.
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
-    assert (Fr : fresh b (facts s)) by (split; [apply Uo; auto; unfold done; rewrite Nd; auto | auto]).
-    destruct (inner_attempt b s (Stops t) s1 B Sc Fo Op Ce Fr Hb) as [[e _]|[f [e St]]]; [discriminate |].
-    inversion e; subst. right. exists f. split; [auto | split; [auto |]]. unfold done. rewrite Nd. auto.
+    assert (Nd : ~ done b s) by (unfold admit in E; rewrite Hg in E; unfold done; destruct (find (facts s) (verdict_key b)); [discriminate E | auto]).
+    rewrite (admit_shape b g s Hg Nd) in E. inversion E; subst bd k. clear E.
+    assert (Fr : fresh b (facts s)).
+    { split; [apply Uo; auto |]. unfold done in Nd. destruct (find (facts s) (verdict_key b)); [exfalso; apply Nd; discriminate | auto]. }
+    destruct (inner_attempt b s p0 (Stops (Conflict d)) s1 B Sc Fo Op Pl L0 Fr Hb) as [[e _]|[f [e _]]]; discriminate.
+  - intros s bd k t s1 Hb IHb Nc. split; [intros order C E; not_conduct E |].
+    intros b g C L p0 E B Hg Op Pl L0 HC I S.
+    pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
+    assert (Nd : ~ done b s) by (unfold admit in E; rewrite Hg in E; unfold done; destruct (find (facts s) (verdict_key b)); [discriminate E | auto]).
+    rewrite (admit_shape b g s Hg Nd) in E. inversion E; subst bd k. clear E.
+    assert (Fr : fresh b (facts s)).
+    { split; [apply Uo; auto |]. unfold done in Nd. destruct (find (facts s) (verdict_key b)); [exfalso; apply Nd; discriminate | auto]. }
+    destruct (inner_attempt b s p0 (Stops t) s1 B Sc Fo Op Pl L0 Fr Hb) as [[e _]|[f [e St]]]; [discriminate |].
+    inversion e; subst. right. exists f. auto.
   (* asked: a reading *)
   - intros s q o s1 e b C L B Eq. subst q. simpl in e. discriminate.
   (* asked: a rule's answer *)
-  - intros s q r s1 n Hr IHr Ks b C L B Eq Op HC I S. inversion Eq; subst q.
+  - intros s q us v r s1 Vw n Hr IHr Ks b C L B Eq Op Pl HC I S. inversion Eq; subst q us.
+    simpl in Vw. inversion Vw; subst v.
     destruct (admit_declared b B) as [J [P A]]. rewrite A in Hr, IHr.
-    destruct (IHr b C L B eq_refl eq_refl Op HC I S) as [[e [I1 [S1 Op1]]]|[f [e _]]]; [| discriminate].
+    pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
+    destruct (IHr b C L B eq_refl eq_refl Op eq_refl Pl HC (invariant_viewed s I Sc) S) as [[e [I1 S1]]|[f [e _]]]; [| discriminate].
     inversion e; subst r. simpl. rewrite P. left. split; [auto |].
-    split; [exact I1 |]. split; [exact S1 |]. simpl. auto.
+    destruct (extent_rounds once always rule declare _ _ _ _ _ Hr) as [_ [Fo1 _]].
+    destruct I1 as (U1 & H1 & V1 & O1 & P1 & Sc1 & Fo1').
+    split; [unfold invariant, closed; simpl; auto 10 |].
+    split; [exact S1 |]. unfold closed; simpl. split; [auto |]. destruct (place s) as [|h [|]]; simpl in *; auto; discriminate.
   (* asked: refused with a check kept *)
-  - intros s q d s1 c n Hr IHr Kc b C L B Eq Op HC I S. inversion Eq; subst q.
+  - intros s q us v d s1 c Vw n Hr IHr Kc b C L B Eq Op Pl HC I S. inversion Eq; subst q us.
+    simpl in Vw. inversion Vw; subst v.
     destruct (admit_declared b B) as [J [P A]]. rewrite A in Hr, IHr.
-    destruct (IHr b C L B eq_refl eq_refl Op HC I S) as [[e _]|[f [e _]]]; discriminate.
+    pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
+    destruct (IHr b C L B eq_refl eq_refl Op eq_refl Pl HC (invariant_viewed s I Sc) S) as [[e _]|[f [e _]]]; discriminate.
   (* asked: the rule stops *)
-  - intros s q t s1 n Hr IHr b C L B Eq Op HC I S. inversion Eq; subst q.
+  - intros s q us v t s1 Vw n Hr IHr b C L B Eq Op Pl HC I S. inversion Eq; subst q us.
+    simpl in Vw. inversion Vw; subst v.
     destruct (admit_declared b B) as [J [P A]]. rewrite A in Hr, IHr.
-    destruct (IHr b C L B eq_refl eq_refl Op HC I S) as [[e _]|[f [e [St Nd]]]]; [discriminate |].
+    pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
+    destruct (IHr b C L B eq_refl eq_refl Op eq_refl Pl HC (invariant_viewed s I Sc) S) as [[e _]|[f [e [St Nd]]]]; [discriminate |].
     right. exists f. auto.
-  (* asked: cycles *)
-  - intros s q a e b C L B Eq Op. inversion Eq; subst q. rewrite Op in e. discriminate.
-  - intros s q e b C L B Eq Op. inversion Eq; subst q. rewrite Op in e. discriminate.
+  (* asked: cycles, no view *)
+  - intros s q us v a Vw e b C L B Eq Op. inversion Eq; subst. rewrite Op in e. discriminate.
+  - intros s q us v Vw e b C L B Eq Op. inversion Eq; subst. rewrite Op in e. discriminate.
+  - intros s q us Vw b C L B Eq. inversion Eq; subst. discriminate.
   (* rounds: found *)
-  - intros s q a r s1 H IH M b C L B Eq Ea Op HC I S. subst q a.
-    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH.
-    destruct (proj2 IH b (sealed_facts always s) C L eq_refl B ltac:(intros f; rewrite sealed_find; auto)
-                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl HC (invariant_opened s b (Some 0) I)
-                ltac:(destruct S as [SP SS]; split; auto)) as [[e [I1 [S1 Op1]]]|[f [e _]]]; [| discriminate].
-    left. inversion e; subst r. split; [auto | split; [auto | split; [auto |]]]. rewrite Op1. unfold opened. simpl. rewrite Op. auto.
+  - intros s q a r s1 H IH M b C L B Eq Ea Op Sc Pl HC I S. subst q a.
+    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH. rewrite Sc in H, IH.
+    destruct (proj2 IH b (sealed_facts always s) C L (place s) eq_refl B ltac:(intros f; rewrite sealed_find; auto)
+                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl Pl HC (invariant_opened s _ _ I)
+                ltac:(destruct S as [SP SS]; split; auto)) as [[e [I1 S1]]|[f [e _]]]; [| discriminate].
+    left. inversion e; subst r. auto.
   (* rounds: again *)
-  - intros s q x v s1 y o s2 H IH J N Ks _ IH2 b C L B Eq Ea Op HC I S. subst q. inversion Ea; subst x.
-    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH.
-    destruct (proj2 IH b (sealed_facts always s) C L eq_refl B ltac:(intros f; rewrite sealed_find; auto)
-                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl HC (invariant_opened s b (Some 0) I)
+  - intros s q x v s1 y o s2 H IH J N Ks _ IH2 b C L B Eq Ea Op Sc Pl HC I S. subst q. inversion Ea; subst x.
+    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH. rewrite Sc in H, IH.
+    destruct (proj2 IH b (sealed_facts always s) C L (place s) eq_refl B ltac:(intros f; rewrite sealed_find; auto)
+                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl Pl HC (invariant_opened s _ _ I)
                 ltac:(destruct S as [SP SS]; split; auto)) as [[e _]|[f [e _]]]; [| discriminate].
     inversion e; subst v. destruct (admit_declared b B) as [J0 _]. rewrite J0 in J. inversion J; subst. contradiction.
   (* rounds: unsettled *)
-  - intros s q x v s1 y c H IH J N Kc b C L B Eq Ea Op HC I S. subst q. inversion Ea; subst x.
-    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH.
-    destruct (proj2 IH b (sealed_facts always s) C L eq_refl B ltac:(intros f; rewrite sealed_find; auto)
-                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl HC (invariant_opened s b (Some 0) I)
+  - intros s q x v s1 y c H IH J N Kc b C L B Eq Ea Op Sc Pl HC I S. subst q. inversion Ea; subst x.
+    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH. rewrite Sc in H, IH.
+    destruct (proj2 IH b (sealed_facts always s) C L (place s) eq_refl B ltac:(intros f; rewrite sealed_find; auto)
+                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl Pl HC (invariant_opened s _ _ I)
                 ltac:(destruct S as [SP SS]; split; auto)) as [[e _]|[f [e _]]]; [| discriminate].
     inversion e; subst v. destruct (admit_declared b B) as [J0 _]. rewrite J0 in J. inversion J; subst. contradiction.
   (* rounds: stops *)
-  - intros s q a t s1 H IH b C L B Eq Ea Op HC I S. subst q a.
-    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH.
-    destruct (proj2 IH b (sealed_facts always s) C L eq_refl B ltac:(intros f; rewrite sealed_find; auto)
-                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl HC (invariant_opened s b (Some 0) I)
+  - intros s q a t s1 H IH b C L B Eq Ea Op Sc Pl HC I S. subst q a.
+    unfold rule in H, IH. rewrite (is_block_in b B) in H, IH. rewrite Sc in H, IH.
+    destruct (proj2 IH b (sealed_facts always s) C L (place s) eq_refl B ltac:(intros f; rewrite sealed_find; auto)
+                ltac:(unfold opened; simpl; rewrite Op; auto) eq_refl Pl HC (invariant_opened s _ _ I)
                 ltac:(destruct S as [SP SS]; split; auto)) as [[e _]|[f [e [St Nd]]]]; [discriminate |].
-    right. exists f. split; [auto | split; auto].
+    right. exists f. auto.
   (* checked: now *)
-  - intros s q a b0 s1 Ha IHa b C L B Eq Ea Op HC I S. subst q a.
-    destruct (IHa b C L B eq_refl Op HC I S) as [[e [I1 [S1 Op1]]]|[f [e _]]]; [| discriminate].
+  - intros s q us a b0 s1 Ha IHa b C L B Eq Eu Ea Op Pl HC I S. subst q us a.
+    destruct (IHa b C L B eq_refl Op Pl HC I S) as [[e [I1 [S1 [Op1 Pl1]]]]|[f [e _]]]; [| discriminate].
     inversion e; subst b0. destruct (admit_declared b B) as [J _]. rewrite J. simpl. auto.
   (* checked: refused *)
-  - intros s q a d s1 Ha IHa b C L B Eq Ea Op HC I S. subst q a.
-    destruct (IHa b C L B eq_refl Op HC I S) as [[e _]|[f [e _]]]; discriminate.
+  - intros s q us a d s1 Ha IHa b C L B Eq Eu Ea Op Pl HC I S. subst q us a.
+    destruct (IHa b C L B eq_refl Op Pl HC I S) as [[e _]|[f [e _]]]; discriminate.
   (* checked: kept *)
-  - intros s q a f s1 Ha IHa b C L B Eq Ea Op HC I S. subst q a.
-    destruct (IHa b C L B eq_refl Op HC I S) as [[e _]|[f' [e [St Nd]]]]; [discriminate |].
+  - intros s q us a f s1 Ha IHa b C L B Eq Eu Ea Op Pl HC I S. subst q us a.
+    destruct (IHa b C L B eq_refl Op Pl HC I S) as [[e _]|[f' [e [St Nd]]]]; [discriminate |].
     inversion e; subst f'.
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
-    split; [auto | split; [| split; [| unfold keep; simpl; auto]]].
+    split; [auto | split; [| split; [| unfold keep, with_place; simpl; split; [auto | destruct (place s) as [|h [|]]; simpl in *; auto; discriminate]]]].
     + split; [exact U |]. split; [exact Hh |]. split; [exact Hv |]. split; [exact Uo |].
       split; [| split; [exact Sc | exact Fo]].
-      intros x [e1|H1]; [subst x | apply IP; auto]. unfold conductor_pending; simpl. rewrite Sc, Fo, Op. auto.
+      intros x [e1|H1]; [subst x | apply IP; auto]. unfold conductor_pending; simpl. rewrite Sc, Fo, Op. auto 10.
     + destruct S as [SP SS]. split.
       * unfold keep; simpl. intros x [e1|H1]; [subst x; simpl; left; auto | apply SP; auto].
       * intros b' [e1|H1].
-        -- subst b'. right. left. exists (Pending b 0 f (scope s) (forces s) (open s)). unfold keep; simpl.
+        -- subst b'. right. left. exists (Pending b 0 f (scope s) (forces s) (open s) [] (place s)). unfold keep; simpl.
            split; [left; auto | split; [auto |]]. exists (facts s). split; [apply suffix_refl |]. split; [auto | split; [auto |]].
            apply Uo; auto.
         -- destruct (Nat.eq_dec b' b) as [e1|N1]; [subst; right; left |].
-           ++ exists (Pending b 0 f (scope s) (forces s) (open s)). unfold keep; simpl.
+           ++ exists (Pending b 0 f (scope s) (forces s) (open s) [] (place s)). unfold keep; simpl.
               split; [left; auto | split; [auto |]]. exists (facts s). split; [apply suffix_refl |]. split; [auto | split; [auto |]].
               apply Uo; auto.
            ++ destruct (SS b' H1 N1) as [D|[[c [Hc [Qc Sk]]]|Lw]]; [left; auto | right; left | right; right; auto].
               exists c. unfold keep; simpl. split; [right; auto | split; auto].
+  (* checked: a conflict *)
+  - intros s q us a d s1 Ha IHa b C L B Eq Eu Ea Op Pl HC I S. subst q us a.
+    destruct (IHa b C L B eq_refl Op Pl HC I S) as [[e _]|[f [e _]]]; discriminate.
   (* checked: bounded *)
-  - intros s q a s1 Ha IHa b C L B Eq Ea Op HC I S. subst q a.
-    destruct (IHa b C L B eq_refl Op HC I S) as [[e _]|[f [e _]]]; discriminate.
+  - intros s q us a s1 Ha IHa b C L B Eq Eu Ea Op Pl HC I S. subst q us a.
+    destruct (IHa b C L B eq_refl Op Pl HC I S) as [[e _]|[f [e _]]]; discriminate.
   (* wake: none *)
   - intros s C L Hcs HC I S. simpl in S. auto.
   (* wake: a check holds *)
   - intros s c cs s1 o s2 Hc IHc Hw IHw C L Hcs HC I S.
-    destruct (Hcs c (or_introl eq_refl)) as [[Bc [Tc [Sc0 [Fc Oc]]]] Cc].
+    destruct (Hcs c (or_introl eq_refl)) as [[Bc [Tc [Sc0 [Fc [Oc [Uc Lc]]]]]] Cc].
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
     assert (Ir : invariant (rescope s c)).
     { split; [exact U |]. split; [exact Hh |]. split; [exact Hv |]. split; [exact Uo |].
@@ -940,20 +1039,20 @@ Proof.
         + left. auto.
         + right. left. exists x. unfold rescope; simpl. split; [apply in_remove_other; [auto | congruence] | auto].
         + right. right. exists y. destruct Hy as [e|Hy]; [subst; contradiction | auto]. }
-    rewrite Tc in Hc, IHc.
-    destruct (IHc (of_question c) C (cs ++ L) Bc eq_refl eq_refl ltac:(unfold rescope; simpl; auto) HC Ir Sr)
-      as [_ [I1 [S1 Op1]]].
-    assert (I1r : invariant (restore s s1)).
+    rewrite Tc, Uc in Hc, IHc.
+    destruct (IHc (of_question c) C (cs ++ L) Bc eq_refl eq_refl eq_refl ltac:(unfold rescope; simpl; auto)
+                ltac:(unfold rescope; simpl; auto) HC Ir Sr) as [_ [I1 [S1 _]]].
+    assert (I1r : invariant (back s s1)).
     { destruct I1 as [U1 [H1 [V1 [O1 [P1 _]]]]].
       split; [exact U1 |]. split; [exact H1 |]. split; [exact V1 |]. split; [exact O1 |].
       split; [exact P1 | split; [exact Sc | exact Fo]]. }
     destruct (IHw C L (fun x H => Hcs x (or_intror H)) HC I1r
                 ltac:(apply (status_drop (of_question c)); auto; destruct S1 as [SP1 SS1]; split; auto))
-      as [e [I2 [S2 Op2]]].
-    split; [auto | split; [auto | split; [auto |]]]. rewrite Op2. unfold restore. auto.
+      as [e [I2 [S2 [Op2 Pl2]]]].
+    split; [auto | split; [auto | split; [auto |]]]. rewrite Op2, Pl2. unfold back. auto.
   (* wake: a check refuses *)
   - intros s c cs d s1 o s2 Hc IHc Hw IHw C L Hcs HC I S.
-    destruct (Hcs c (or_introl eq_refl)) as [[Bc [Tc [Sc0 [Fc Oc]]]] Cc].
+    destruct (Hcs c (or_introl eq_refl)) as [[Bc [Tc [Sc0 [Fc [Oc [Uc Lc]]]]]] Cc].
     pose proof I as [U [Hh [Hv [Uo [IP [Sc Fo]]]]]].
     assert (Ir : invariant (rescope s c)).
     { split; [exact U |]. split; [exact Hh |]. split; [exact Hv |]. split; [exact Uo |].
@@ -965,9 +1064,9 @@ Proof.
         + left. auto.
         + right. left. exists x. unfold rescope; simpl. split; [apply in_remove_other; [auto | congruence] | auto].
         + right. right. exists y. destruct Hy as [e|Hy]; [subst; contradiction | auto]. }
-    rewrite Tc in Hc, IHc.
-    destruct (IHc (of_question c) C (cs ++ L) Bc eq_refl eq_refl ltac:(unfold rescope; simpl; auto) HC Ir Sr)
-      as [e _].
+    rewrite Tc, Uc in Hc, IHc.
+    destruct (IHc (of_question c) C (cs ++ L) Bc eq_refl eq_refl eq_refl ltac:(unfold rescope; simpl; auto)
+                ltac:(unfold rescope; simpl; auto) HC Ir Sr) as [e _].
     discriminate.
 Qed.
 
@@ -981,7 +1080,7 @@ Proof.
     split; [constructor |]. split; [intros f v e; discriminate |]. split; [intros b _ D; exfalso; apply D; auto |].
     split; [intros b _ _ x _; auto |]. split; [intros c [] | auto]. }
   destruct (proj1 (proj1 conductor_all _ _ _ _ H) order [] eq_refl (fun b Hb => proj2 (Cov b) Hb) (fun b x => match x with end)
-              eq_refl I0 ltac:(split; [intros c [] | intros b []]) eq_refl) as [[U [Hh [Hv _]]] [_ S]].
+              eq_refl eq_refl I0 ltac:(split; [intros c [] | intros b []]) eq_refl) as [[U [Hh [Hv _]]] [_ S]].
   split; [auto | split; [auto | split; [auto |]]].
   intros b B. rewrite app_nil_r in S. destruct (S b (proj1 (Cov b) B)) as [D|[[c [_ [_ St]]]|[c [[] _]]]].
   - left. auto.
@@ -995,6 +1094,24 @@ Theorem ends_alike order1 order2 E1 E2 :
   forall f, find (facts E1) f = find (facts E2) f.
 Proof.
   intros C1 C2 H1 H2. apply ended_alike; [exact (conduct_ends order1 E1 C1 H1) | exact (conduct_ends order2 E2 C2 H2)].
+Qed.
+
+(* Where a refusal is reported: the conductor's check of a block holds
+   whatever the block's verdict, and waking such checks refuses nothing
+   (the checked and wake parts of `conductor_all`). *)
+Corollary block_check_never_refuses s b C L o s1 :
+  checked s b [] 0 o s1 -> In b blocks -> open s = [] -> length (place s) = 1 -> (forall x, In x C -> In x blocks) ->
+  invariant s -> status_but b C s L -> o = Gives (Ok 0).
+Proof.
+  intros H B Op Pl HC I S. destruct conductor_all as [_ [_ [_ [Ch _]]]].
+  apply (Ch _ _ _ _ _ _ H b C L B eq_refl eq_refl eq_refl Op Pl HC I S).
+Qed.
+
+Corollary waking_blocks_never_refuses s cs o s1 C L :
+  wake s cs o s1 -> (forall c, In c cs -> conductor_pending c /\ In (of_question c) C) -> (forall x, In x C -> In x blocks) ->
+  invariant s -> status C s (cs ++ L) -> o = Gives (Ok 0).
+Proof.
+  intros H Hcs HC I S. destruct conductor_all as [_ [_ [_ [_ W]]]]. apply (W _ _ _ _ H C L Hcs HC I S).
 Qed.
 
 End Blocks.

@@ -87,12 +87,12 @@ Definition one_rule : nat -> declared :=
    A reader that needs at least 2 waits on the frozen copy, and goes on
    in the live store. *)
 Theorem unfinished_snapshot_waits :
-  let handed := State [(0, 1)] 0 [] [] [] [] in
-  run greater never no_rule one_rule handed (Ask (AtLeast 0 2) Ret) (Stops (Waits 0)) handed /\
-  exists s1, run greater never no_rule one_rule handed (Tell 0 2 (fun _ => Ask (AtLeast 0 2) Ret)) (Gives (Ok 0)) s1.
+  let handed := State [(0, 1)] [0] [] [] [] [] in
+  run greater never no_rule one_rule handed (Ask (AtLeast (Named 0) 2) Ret) (Stops (Waits 0)) handed /\
+  exists s1, run greater never no_rule one_rule handed (Tell (Named 0) 2 (Ask (AtLeast (Named 0) 2) Ret)) (Gives (Ok 0)) s1.
 Proof.
   split.
   - apply run_ask_stops. apply asked_here. reflexivity.
-  - eexists. eapply run_tell; [reflexivity | apply wake_none; reflexivity |].
+  - eexists. eapply run_tell; [reflexivity | reflexivity | apply wake_none |].
     eapply run_ask; [apply asked_here; reflexivity |]. apply run_ret.
 Qed.
