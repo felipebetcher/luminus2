@@ -112,7 +112,11 @@ way on a "no".
   `persistence_exact`), and that the checks a tell wakes end alike in
   every order (`waking_order_free`): stated, and admitted, in
   `Persistence.v`, which builds so that the statements can be read and
-  searched for counterexamples; `Axioms.v` does not print them. With
+  searched for counterexamples; `Axioms.v` does not print them. For runs
+  that keep no check, `Fragment.v` proves `lockstep` (two stores alike
+  but for some facts run alike, or the second conflicts) and
+  `nothing_woken`; its two persistence theorems are admitted. The route
+  for every program is `ROUTE.md`. With
   them: every order of blocks ends alike (`../conduct/`), and the
   restriction, the relaxation and "both" over the design.
 - A guard that asks a question (`guard_question_total`) is total, but

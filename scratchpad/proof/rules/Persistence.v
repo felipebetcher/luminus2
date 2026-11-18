@@ -20,19 +20,9 @@
      implementation might take changes what a frame comes to, beyond
      which conflict a refusal names.
 
-   These three are proved only for runs that keep no check (Fragment.v).
-   For every program they are not needed for safety: a run that searches
-   is deterministic, and the kernel, whose runs keep no check, checks
-   what it produced. A route for whoever takes them up: induction on the
-   first run's derivation, the second read off its own derivation, never
-   run again. Inside a frame the question opens, a fact the two stores
-   differ in cannot be told, so a frame that ends without waiting runs
-   alike step for step. At the question's own level the second store is
-   ahead, and a check the first keeps but the second already ran carries
-   the second's run as evidence, to be met when the first runs it.
-   Earlier forms of these statements failed on a hole made at a later
-   step, on a block's own facts, on a check kept before the question, on
-   a block's key, and on a conflict named differently.
+   They are stated here for every program, and admitted: they are proved
+   for runs that keep no check in Fragment.v, and the route for every
+   program, on Fragment.v's `lockstep`, is in ROUTE.md.
 
    Who rests on them: Settled.v's theorems carried to the design (a check
    is a monotone function of the store, by `persistence`); the blocks'
