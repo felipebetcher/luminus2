@@ -261,13 +261,12 @@ impl<R: Rules> Machine<R> {
     /// its settled frame: the trial takes what is inside the frame, and a
     /// copy is set aside (Machine.v `attempted`, `Trial`).
     fn open_trial(&mut self, opener: TaskId) {
+        self.note(opener, crate::memory::Event::Unkept);
         let frame = self.task(opener).space;
         let saved = self.save(frame, Some(opener));
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
-        let trial = self
-            .spaces
-            .insert(Space::new(name, Some(frame), SpaceKind::Trial));
+        let trial = self.add_space(Space::new(name, Some(frame), SpaceKind::Trial));
         // What was inside the frame is inside the trial.
         let tasks: Vec<TaskId> = self.tasks.ids().filter(|id| *id != opener).collect();
         for id in tasks {

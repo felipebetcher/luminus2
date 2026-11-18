@@ -132,6 +132,8 @@ pub struct Space {
     pub ended_at: Place,
     /// The task waiting for it.
     pub waiter: Option<TaskId>,
+    /// When it was made: a space made later at the same handle is another.
+    pub born: u64,
 }
 
 impl Space {
@@ -145,11 +147,19 @@ impl Space {
             answer: None,
             ended_at: Place::EMPTY,
             waiter: None,
+            born: 0,
         }
     }
 }
 
 impl<R: Rules> Machine<R> {
+    /// A space made: it is born with the count of spaces made.
+    pub(crate) fn add_space(&mut self, mut space: Space) -> SpaceId {
+        self.born += 1;
+        space.born = self.born;
+        self.spaces.insert(space)
+    }
+
     pub(crate) fn space(&self, id: SpaceId) -> &Space {
         self.spaces.get(id).expect("a live space")
     }

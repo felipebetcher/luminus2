@@ -162,7 +162,7 @@ impl<R: Rules> Machine<R> {
             unreachable!("a round starts again")
         };
         self.clear(round);
-        let restarted = self.spaces.insert(crate::spaces::Space::new(
+        let restarted = self.add_space(crate::spaces::Space::new(
             name,
             around,
             SpaceKind::Round {

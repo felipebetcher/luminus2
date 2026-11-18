@@ -62,7 +62,8 @@ fn tagged(head: &str, items: Vec<Expression>) -> String {
 
 /// Runs the cases `chosen` takes, and gives how many ran and how each that
 /// differs from Machine.v differs.
-fn compare(chosen: impl Fn(&Case) -> bool) -> (usize, Vec<String>) {
+fn compare(chosen: impl Fn(&Case) -> bool, remembers: bool) -> (usize, Vec<String>, u64) {
+    let mut taken = 0;
     let mut ran = 0;
     let mut differ = Vec::new();
     for (number, _, case) in cases() {
@@ -75,7 +76,9 @@ fn compare(chosen: impl Fn(&Case) -> bool) -> (usize, Vec<String>) {
             language::language(system),
             &[asked(FIRST_BLOCK), asked(FIRST_BLOCK + 1)],
         );
+        machine.remembers(remembers);
         let written = language::run(&mut machine);
+        taken += machine.answers_taken();
         let mut wrong = Vec::new();
         if tagged("verdicts", written.verdicts.clone())
             != tagged("verdicts", case.verdicts_expression())
@@ -106,12 +109,15 @@ fn compare(chosen: impl Fn(&Case) -> bool) -> (usize, Vec<String>) {
             ));
         }
     }
-    (ran, differ)
+    (ran, differ, taken)
 }
 
 #[test]
 fn the_plain_cases_end_as_machine_v_ends_them() {
-    let (ran, differ) = compare(|case| case.rules.iter().all(|(_, program)| plain(program)));
+    let (ran, differ, _) = compare(
+        |case| case.rules.iter().all(|(_, program)| plain(program)),
+        false,
+    );
     println!("{ran} plain cases, {} differ", differ.len());
     for line in differ.iter().take(8) {
         println!("{line}");
@@ -121,10 +127,26 @@ fn the_plain_cases_end_as_machine_v_ends_them() {
 
 #[test]
 fn every_case_ends_as_machine_v_ends_it() {
-    let (ran, differ) = compare(|_| true);
+    let (ran, differ, _) = compare(|_| true, false);
     println!("{ran} cases, {} differ", differ.len());
     for line in differ.iter().take(6) {
         println!("{line}");
     }
+    assert!(differ.is_empty());
+}
+
+/// Taking an answer again is doing its run again: every case ends as it
+/// does with no answer kept.
+#[test]
+fn every_case_ends_alike_with_answers_kept() {
+    let (ran, differ, taken) = compare(|_| true, true);
+    println!(
+        "{ran} cases with answers kept, {taken} answers taken, {} differ",
+        differ.len()
+    );
+    for line in differ.iter().take(6) {
+        println!("{line}");
+    }
+    assert!(taken > 0, "the corpus takes answers again");
     assert!(differ.is_empty());
 }

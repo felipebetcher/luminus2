@@ -17,6 +17,7 @@ use rules::{
     Step, ValueId, Verb,
 };
 
+use crate::memory::Event;
 use crate::names::{Binding, Context};
 use crate::spaces::{Fact, Failure, Space, SpaceKind};
 use crate::{Machine, SpaceId, TaskId};
@@ -25,7 +26,11 @@ use crate::{Machine, SpaceId, TaskId};
 pub struct Frame {
     pub rule: FrameRef,
     pub question: Asked,
+    pub key: crate::Key,
     pub asker: Context,
+    /// What the run of this frame has depended on and done, where it may
+    /// be kept.
+    pub recording: Option<crate::memory::Recording>,
 }
 
 /// What a task whose frames have all returned gives its answer to.
@@ -143,6 +148,8 @@ impl Task {
                 .frames
                 .iter()
                 .map(|frame| Frame {
+                    key: frame.key,
+                    recording: frame.recording.clone(),
                     rule: frame.rule,
                     question: frame.question,
                     asker: frame.asker,
@@ -257,7 +264,7 @@ impl<R: Rules> Machine<R> {
 
     /// Where a tell waits, the fact it waits on; `None` where it steps
     /// (it is taken, or it conflicts).
-    fn tell_waits(&self, id: TaskId, fact: Fact, value: ValueId) -> Option<Fact> {
+    pub(crate) fn tell_waits(&self, id: TaskId, fact: Fact, value: ValueId) -> Option<Fact> {
         let task = self.task(id);
         let space = task.space;
         if !self.holds_no_hole(fact, value) || self.made_here(space, fact) {
@@ -330,6 +337,7 @@ impl<R: Rules> Machine<R> {
             self.task_mut(id).state = State::Return(answer);
             return;
         }
+        self.remember(id, frame.key, frame.recording, answer);
         let passed = self.passed(frame.question, answer);
         let place = self.names.advance(frame.asker.place);
         let task = self.task_mut(id);
@@ -433,6 +441,10 @@ impl<R: Rules> Machine<R> {
         }
     }
 
+    pub(crate) fn goes_on_with(&mut self, id: TaskId, reply: Reply) {
+        self.goes_on(id, reply);
+    }
+
     fn goes_on(&mut self, id: TaskId, reply: Reply) {
         let place = self.names.advance(self.task(id).context.place);
         let task = self.task_mut(id);
@@ -453,6 +465,7 @@ impl<R: Rules> Machine<R> {
                 uses,
                 answer,
             } => {
+                self.note(id, Event::Unkept);
                 let task = self.task(id);
                 let (context, space) = (task.context, task.space);
                 let stage = self
@@ -497,9 +510,14 @@ impl<R: Rules> Machine<R> {
     fn ask(&mut self, id: TaskId, asking: Asking) {
         let context = self.task(id).context;
         match asking {
-            Asking::AtLeast(..) => self.stays(id, Reply::Done),
+            Asking::AtLeast(fact, _) => {
+                let fact = self.fact_seen(fact);
+                self.note(id, Event::Read(fact));
+                self.stays(id, Reply::Done);
+            }
             Asking::Final(fact) => {
                 let fact = self.fact_seen(fact);
+                self.note(id, Event::Read(fact));
                 let held = self
                     .seen(id, fact)
                     .expect("a final read steps where the fact is held");
@@ -548,9 +566,11 @@ impl<R: Rules> Machine<R> {
             }
             Asking::InForce(slot) => {
                 let reading = self.names.in_force(context.forces, slot).flatten();
+                self.note(id, Event::Force(slot, reading));
                 self.stays(id, Reply::Read(Ok(reading)));
             }
             Asking::NewCell(kind) => {
+                self.note(id, Event::Unkept);
                 let cell = self.names.cell(kind, context.open, context.place);
                 if kind == CellKind::Hole {
                     let space = self.task(id).space;
@@ -573,8 +593,12 @@ impl<R: Rules> Machine<R> {
         };
         let key = self.names.key(question, view);
         match self.names.assumed(context.open, key) {
-            Some(Some(assumed)) => return self.goes_on(id, Reply::Answer(Ok(assumed))),
+            Some(Some(assumed)) => {
+                self.note(id, Event::Open(key, Some(assumed)));
+                return self.goes_on(id, Reply::Answer(Ok(assumed)));
+            }
             Some(None) => {
+                self.note(id, Event::Open(key, None));
                 return self.goes_on(id, Reply::Answer(Self::refused(Reason::AsksItself)));
             }
             None => {}
@@ -583,6 +607,7 @@ impl<R: Rules> Machine<R> {
         let stage = declared.map_or(Stage::PROPAGATION, |declared| declared.stage);
         let place = self.names.enter(context.place);
         if let Some(assumed) = declared.and_then(|declared| declared.assumption) {
+            self.note(id, Event::Unkept);
             let start = crate::spaces::Start {
                 scope: view,
                 forces: context.forces,
@@ -591,7 +616,7 @@ impl<R: Rules> Machine<R> {
                 stage,
             };
             let around = self.task(id).space;
-            let round = self.spaces.insert(Space::new(
+            let round = self.add_space(Space::new(
                 place,
                 Some(around),
                 SpaceKind::Round {
@@ -612,6 +637,9 @@ impl<R: Rules> Machine<R> {
             self.start_round(round);
             return;
         }
+        if self.take(id, question, key) {
+            return;
+        }
         let Some(rule) = self.rules.start(&mut self.frames, question) else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
@@ -620,7 +648,9 @@ impl<R: Rules> Machine<R> {
         task.frames.push(Frame {
             rule,
             question,
+            key,
             asker: context,
+            recording: Some(crate::memory::Recording::default()),
         });
         task.context = Context {
             scope: view,
@@ -659,7 +689,9 @@ impl<R: Rules> Machine<R> {
         task.frames.push(Frame {
             rule,
             question,
+            key,
             asker: context,
+            recording: None,
         });
         task.state = State::Resume(Reply::Start);
         let task = self.tasks.insert(task);
@@ -668,15 +700,26 @@ impl<R: Rules> Machine<R> {
 
     fn tell(&mut self, id: TaskId, fact: FactRef, value: ValueId) {
         let fact = self.fact_seen(fact);
+        if self.tell_fact(id, fact, value) {
+            self.note(id, Event::Tell(fact, value));
+            self.stays(id, Reply::Done);
+        }
+    }
+
+    /// A tell that steps (Machine.v `step_task`, `Tell`): true where it is
+    /// taken, false where it conflicted and the task's attempt failed.
+    pub(crate) fn tell_fact(&mut self, id: TaskId, fact: Fact, value: ValueId) -> bool {
         let space = self.task(id).space;
         if !self.holds_no_hole(fact, value) {
-            return self.conflict(space, Failure::Conflict(fact, value));
+            self.conflict(space, Failure::Conflict(fact, value));
+            return false;
         }
         if self.made_here(space, fact) {
             if self.told_in(space, fact, value) {
-                return self.stays(id, Reply::Done);
+                return true;
             }
-            return self.conflict(space, Failure::Conflict(fact, value));
+            self.conflict(space, Failure::Conflict(fact, value));
+            return false;
         }
         // Made outside the frame: another block's fact, or the block's own
         // outside its try, fails; a hole made around the frame, or the
@@ -687,9 +730,12 @@ impl<R: Rules> Machine<R> {
             .and_then(|held| self.improve(fact, held, value).map(|joined| (held, joined)))
         {
             Some((held, joined)) if joined == held && self.tell_conflicts(id, fact).is_none() => {
-                self.stays(id, Reply::Done)
+                true
             }
-            _ => self.conflict(space, Failure::Conflict(fact, value)),
+            _ => {
+                self.conflict(space, Failure::Conflict(fact, value));
+                false
+            }
         }
     }
 
@@ -756,6 +802,7 @@ impl<R: Rules> Machine<R> {
     /// next place, and the task as it was waits for it (Machine.v
     /// `attempted`).
     fn open(&mut self, id: TaskId) {
+        self.note(id, Event::Unkept);
         let task = self.task(id);
         assert_eq!(
             task.context.stage,
@@ -776,7 +823,7 @@ impl<R: Rules> Machine<R> {
         } else {
             SpaceKind::Attempt
         };
-        let space = self.spaces.insert(Space::new(name, Some(around), kind));
+        let space = self.add_space(Space::new(name, Some(around), kind));
         let caller = self.task(id).frames.len() - 1;
         let live = self.task(id).frames[caller].rule;
         let snapshot = self.rules.copy(&mut self.frames, live);

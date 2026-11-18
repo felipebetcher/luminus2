@@ -16,6 +16,7 @@
 
 mod choosing;
 mod ending;
+mod memory;
 mod names;
 mod spaces;
 mod task;
@@ -63,6 +64,9 @@ pub struct Machine<R: Rules> {
     /// What each open trial took from its frame, to give back where it
     /// fails.
     asides: Vec<(SpaceId, choosing::Saved)>,
+    memory: memory::Memory,
+    /// How many spaces were made: each is born with the count.
+    born: u64,
     steps: u64,
 }
 
@@ -120,6 +124,8 @@ impl<R: Rules> Machine<R> {
             answering: Vec::new(),
             items: Vec::new(),
             asides: Vec::new(),
+            memory: memory::Memory::new(),
+            born: 0,
             steps: 0,
         };
         let ids: Vec<TaskId> = machine.tasks.ids().collect();

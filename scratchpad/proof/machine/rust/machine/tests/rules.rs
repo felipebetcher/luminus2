@@ -101,3 +101,91 @@ fn a_rule_is_cloned_while_it_waits() {
     let rule = block(Block(1));
     let _copy = clone_of(&rule);
 }
+
+/// What a hole holds, once it holds it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Reads(Cell);
+
+impl Value for Reads {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Self {
+        Reads(Cell::of(id))
+    }
+}
+
+impl Question for Reads {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[rule]
+fn reads(question: Reads) -> Result<u32, Refusal> {
+    Ok(final_value::<u32>(rules::FactRef::Made(question.0)).await)
+}
+
+/// Makes a hole, fills it, reads it, and refuses with the hole.
+#[rule]
+fn fill_and_refuse() -> Result<u32, Refusal> {
+    let cell = hole().await;
+    fill(cell, 5u32).await;
+    ask(Reads(cell)).await?;
+    Err(rules::refusal(cell))
+}
+
+#[rule]
+fn asks_again_outside(question: Block) -> Result<u32, Refusal> {
+    let Err(Refusal::Data(cell)) = attempt(fill_and_refuse()).await else {
+        return Ok(question.0);
+    };
+    let twice = ask(Reads(Cell::of(cell))).await?;
+    Ok(twice + 100)
+}
+
+/// A read made in an attempt that failed answers nothing outside it:
+/// asked again there, the question waits on a hole no space made any
+/// more, so the block waits for ever, with its answer kept or not.
+#[test]
+fn an_answer_read_through_a_failed_attempt_is_not_taken() {
+    for remembers in [false, true] {
+        let language = rules::Nothing.rule(reads).rule(asks_again_outside);
+        let mut machine = Machine::conduct(language, &[asked(Block(1))]);
+        machine.remembers(remembers);
+        assert_eq!(
+            machine.run_checking(10_000, Machine::audit),
+            Ok(Ending::Done)
+        );
+        assert_eq!(
+            machine.verdict(asked(Block(1))),
+            None,
+            "the block waits (answers kept: {remembers})"
+        );
+    }
+}
+
+#[rule]
+fn asks_twice(question: Block) -> Result<u32, Refusal> {
+    let first = ask(Double(question.0)).await?;
+    let second = ask(Double(question.0)).await?;
+    Ok(first + second)
+}
+
+/// A question asked twice where nothing it read changed is answered once.
+#[test]
+fn an_answer_is_taken_where_what_it_read_holds() {
+    let language = rules::Nothing.rule(base).rule(double).rule(asks_twice);
+    let mut machine = Machine::conduct(language, &[asked(Block(2))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    assert_eq!(machine.verdict(asked(Block(2))), Some(Ok(ValueId(12))));
+    assert_eq!(
+        machine.answers_taken(),
+        1,
+        "the second `Double` is taken, and with it its `Base`"
+    );
+}

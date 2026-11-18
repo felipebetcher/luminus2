@@ -78,7 +78,7 @@ fn awaits(stream: TokenStream) -> TokenStream {
                  ::std::ops::CoroutineState::Complete(answer) => break answer }} }} }}"
             );
             out.push(TokenTree::Group(Group::new(
-                Delimiter::Brace,
+                Delimiter::Parenthesis,
                 run.parse().expect("the loop of a request"),
             )));
             continue;
