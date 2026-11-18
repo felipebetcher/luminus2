@@ -34,10 +34,10 @@ way on a "no".
 | Property | Theorem | Condition | What the prototype would change |
 |---|---|---|---|
 | A run depends on a language only through the rules it reaches | `runs_agree` (Runs.v); over the design, `simulate_two` (DTwo.v) | the two languages choose the same rule at every choice the run makes; over the design, between related states, for the steps that occur | — |
-| The choice of rule, over the design | `rule_of`, `dispatch_equal` (DRules.v) | the rules that name a question and whose guard is told stand; under `One` the first by rank, under `Every` all as checks | a rule may be guarded by a fact and decline |
+| The choice of rule, over the design | `rule_of`, `dispatch_equal`, `more_precise_is_chosen` (DRules.v): a rule that checks what it answers is passed over by a narrower one, so what every answer passes is the question's | the rules that name a question and whose guard is told stand; under `One` the first by rank, under `Every` all as checks | a rule may be guarded by a fact and decline |
 | A feature is an extension | see the table above | confined | a plugin declares what it owns, checked when the language is built |
 | Confinement is exact | `unconfined_changes_answers` (Features.v) | a rule that does none of the three changes an answer about a question its feature does not own, for some body | — |
-| Under `One`, the listing's order changes nothing | `one_listing_free` (Listing.v) | the build refuses two rules of `One` with one question, pattern and guard; precision decides, a guarded rule above an unguarded one | the key of `SOUND` gains the guard |
+| Under `One`, the listing's order changes nothing | `one_listing_free` (Listing.v); over the design, `one_never_ambiguous_design`, `one_listing_free_design` (DRules.v) | the build refuses two rules of `One` with one question, pattern and guard; precision decides, a guarded rule above an unguarded one | the key of `SOUND` gains the guard |
 | The refused pairs are exactly those | `same_key_first_answers` | of two rules with one key, whichever is listed first answers | — |
 | Under `Every` run in sequence, the order changes the answer | `every_depends_on_order`, `every_stop_depends_on_order` | for every join: a rule waiting on what an earlier one tells; one refusing while another waits | `Every` rules run as checks that wait in place, outcomes combined free of order |
 | Outcomes found apart combine free of order | `outcomes_order_free` | a refusal over a wait over joined answers; a join commutative and associative | as above |

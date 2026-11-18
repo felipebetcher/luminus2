@@ -22,8 +22,8 @@
      languages exchanged.
    - `confined_leaves`: a confined feature leaves alone every question
      it does not own (Features.v). *)
-From Stdlib Require Import List Arith Bool.
-From Proof Require Import Laws Design DCore DSimulate DTwo.
+From Stdlib Require Import List Arith Bool Lia Permutation.
+From Proof Require Import Laws Design DCore DSimulate DTwo Lists.
 Import ListNotations.
 
 Section Rules.
@@ -59,6 +59,67 @@ Proof.
   intros E. unfold rule_of, stands. replace (filter _ l) with (filter (fun r => names_question r q &&
     match guard r with None => true | Some h => match g' (h q) with Some _ => true | None => false end end) l); auto.
   apply filter_ext. intros r. destruct (guard r); auto. rewrite E. auto.
+Qed.
+
+(* ------------------------------------------------------------- laws *)
+
+(* What the build compares of two rules of `One`: the question, the
+   pattern, and whether it is guarded. *)
+Definition key (r : drule) := (answers r, pattern_of r, match guard r with Some _ => true | None => false end).
+
+Lemma rank_parts r1 r2 :
+  rank r1 = rank r2 ->
+  precision (pattern_of r1) = precision (pattern_of r2) /\
+  (match guard r1 with Some _ => true | None => false end) = (match guard r2 with Some _ => true | None => false end).
+Proof. unfold rank. destruct (guard r1), (guard r2); intros; split; auto; lia. Qed.
+
+Lemma stands_names g q r : stands g q r = true -> names_question r q = true.
+Proof. unfold stands. intros S. apply andb_true_iff in S. tauto. Qed.
+
+(* Where the build refuses two rules with one key, at most one rule of
+   each rank stands for a question. *)
+Theorem one_never_ambiguous_design l g q n :
+  NoDup (map key (filter (fun r => names_question r q) l)) ->
+  length (filter (fun r => Nat.eqb (rank r) n) (filter (stands g q) l)) <= 1.
+Proof.
+  intros D. apply (one_key key).
+  - rewrite (filter_within (stands g q) (fun r => names_question r q) l); [| intros x _ Sx; apply (stands_names g q x Sx)].
+    apply nodup_map_filter. apply (nodup_map_filter key (stands g q)). auto.
+  - intros x y Ix Iy. apply filter_In in Ix, Iy. destruct Ix as [Ix Rx], Iy as [Iy Ry].
+    apply Nat.eqb_eq in Rx, Ry. destruct (rank_parts x y) as [P G]; [congruence |].
+    apply filter_In in Ix, Iy. destruct Ix as [_ Sx], Iy as [_ Sy].
+    apply stands_names in Sx, Sy. unfold names_question in Sx, Sy.
+    apply andb_true_iff in Sx, Sy. destruct Sx as [Ex Nx], Sy as [Ey Ny]. apply Nat.eqb_eq in Ex, Ey.
+    unfold key. rewrite G, (same_precision_same_pattern _ _ _ Nx Ny P). congruence.
+Qed.
+
+(* Under `One`, two orders of a listing give one rule. *)
+Theorem one_listing_free_design l l' g q :
+  Permutation l l' -> NoDup (map key (filter (fun r => names_question r q) l)) ->
+  law_of (declare q) = One -> rule_of l g q = rule_of l' g q.
+Proof.
+  intros P D L. unfold rule_of. rewrite L.
+  replace (by_rank (filter (stands g q) l')) with (by_rank (filter (stands g q) l)); [reflexivity |].
+  unfold by_rank. induction [7; 6; 5; 4; 3; 2; 1; 0] as [|n ns IH]; simpl; auto. f_equal; auto.
+  apply short_permutation; [| apply one_never_ambiguous_design; auto].
+  apply perm_filter. apply perm_filter. auto.
+Qed.
+
+Lemma rank_at_most r : rank r <= 7.
+Proof. unfold rank. destruct (pattern_of r), (guard r); simpl; lia. Qed.
+
+(* A more precise rule that stands is chosen over a less precise one: a
+   rule that checks what it answers is passed over by a rule a feature
+   adds for a narrower pattern, so what every answer must pass is the
+   question's own (`passes`, Design.v), not a rule's. *)
+Theorem more_precise_is_chosen r1 r2 g q :
+  stands g q r1 = true -> stands g q r2 = true -> rank r1 < rank r2 -> law_of (declare q) = One ->
+  rule_of [r1; r2] g q = body r2 q /\ rule_of [r2; r1] g q = body r2 q.
+Proof.
+  intros S1 S2 Lt L. unfold rule_of. rewrite L. cbn [filter]. rewrite S1, S2.
+  pose proof (rank_at_most r2) as B. unfold by_rank. cbn [flat_map filter app].
+  destruct (rank r2) as [|[|[|[|[|[|[|[|k]]]]]]]]; try lia;
+    destruct (rank r1) as [|[|[|[|[|[|[|[|j]]]]]]]]; try lia; split; reflexivity.
 Qed.
 
 (* ----------------------------------------------------------- features *)

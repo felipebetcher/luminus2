@@ -33,3 +33,6 @@ Print Assumptions confined_leaves.
 Print Assumptions restriction_settles.
 Print Assumptions relaxation_settles.
 Print Assumptions both_settle.
+Print Assumptions one_never_ambiguous_design.
+Print Assumptions one_listing_free_design.
+Print Assumptions more_precise_is_chosen.
