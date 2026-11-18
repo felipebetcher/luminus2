@@ -51,6 +51,10 @@ way on a "no".
 
 ## How far each holds
 
+- "Only refuses", once the design chooses: with a restriction the
+  settled verdict is a refusal or an answer the base also admits when
+  given the same way; where no trial of a choice reaches a veto (the
+  kernel searches nowhere) it is the base's own answer or a refusal.
 - The settled verdict is what a user of the language sees: the store
   where every check has run (`../Wakes.v`), a refusal where it is the top.
   `restriction_settles`, `relaxation_settles` and `both_settle` are about
