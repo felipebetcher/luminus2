@@ -1,0 +1,5 @@
+# Rules are coroutines, which a trial clones (`coroutine_clone`), and
+# `#[rule]` turns `.await` into `yield` (`yield_expr`): both are nightly.
+[toolchain]
+channel = "nightly-2026-11-17"
+components = ["rustfmt", "clippy"]
