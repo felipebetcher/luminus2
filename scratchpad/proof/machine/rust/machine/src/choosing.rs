@@ -69,9 +69,18 @@ impl<R: Rules> Machine<R> {
         }
     }
 
-    /// The task counted again in the spaces it is active in.
+    /// The task counted again in the spaces it is active in, where its
+    /// space or what it waits on changed since it was last counted.
     pub(crate) fn recount(&mut self, id: TaskId) {
-        if self.tasks.get(id).is_none() {
+        let Some(task) = self.tasks.get(id) else {
+            return;
+        };
+        let now = if matches!(task.state, State::Waiting(_)) {
+            (task.space, Some(Wait::Waiter))
+        } else {
+            (task.space, self.waits(id))
+        };
+        if task.counted_for == Some(now) {
             return;
         }
         self.uncount(id);
@@ -83,7 +92,18 @@ impl<R: Rules> Machine<R> {
         for (space, _) in &active {
             self.space_mut(*space).active += 1;
         }
-        self.task_mut(id).counted = active;
+        let task = self.task_mut(id);
+        task.counted = active;
+        task.counted_for = Some(now);
+    }
+
+    /// The task counted again whatever it was counted for: the spaces
+    /// around it, or what made its fact, changed.
+    pub(crate) fn recount_anew(&mut self, id: TaskId) {
+        if let Some(task) = self.tasks.get_mut(id) {
+            task.counted_for = None;
+        }
+        self.recount(id);
     }
 
     /// The tasks inside `space` counted again: what is inside it moved.
@@ -94,7 +114,7 @@ impl<R: Rules> Machine<R> {
             .filter(|id| self.within(self.task(*id).space, space))
             .collect();
         for id in inside {
-            self.recount(id);
+            self.recount_anew(id);
         }
     }
 
@@ -515,6 +535,7 @@ impl<R: Rules> Machine<R> {
         }
         for (id, mut task) in saved.tasks {
             task.counted = Vec::new();
+            task.counted_for = None;
             self.tasks.restore(id, task);
             self.recount(id);
             self.ready(id);

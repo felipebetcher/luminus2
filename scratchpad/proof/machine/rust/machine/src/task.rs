@@ -130,8 +130,10 @@ pub enum State {
 pub struct Task {
     /// Whether it is on the queue of tasks that may step.
     pub queued: bool,
-    /// The spaces it is counted as active in, each with when it was made.
+    /// The spaces it is counted as active in, each with when it was made,
+    /// and what it was counted for: its space and what it waited on.
     pub counted: Vec<(SpaceId, u64)>,
+    pub counted_for: Option<(SpaceId, Option<Wait>)>,
     pub frames: Vec<Frame>,
     pub bottom: Bottom,
     pub context: Context,
@@ -147,6 +149,7 @@ impl Task {
         Task {
             queued: false,
             counted: Vec::new(),
+            counted_for: None,
             frames: self
                 .frames
                 .iter()
@@ -170,6 +173,7 @@ impl Task {
         Task {
             queued: false,
             counted: Vec::new(),
+            counted_for: None,
             frames: Vec::new(),
             bottom,
             context,

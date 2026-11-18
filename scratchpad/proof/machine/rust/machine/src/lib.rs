@@ -222,11 +222,14 @@ impl<R: Rules> Machine<R> {
         true
     }
 
-    /// The task may step: it goes on the queue.
+    /// The task may step: it goes on the queue. What it waited on may have
+    /// changed under it (a fact told, its maker moved, its block left), so
+    /// it is counted anew when it is next taken up.
     pub(crate) fn ready(&mut self, id: TaskId) {
         let Some(task) = self.tasks.get_mut(id) else {
             return;
         };
+        task.counted_for = None;
         if !task.queued {
             task.queued = true;
             self.runnable.push(id);
