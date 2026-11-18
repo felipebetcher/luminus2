@@ -29,6 +29,7 @@ Print Assumptions simulate_found.
 Print Assumptions cutoff_is_sound.
 Print Assumptions memory_asks_again.
 Print Assumptions answered_once.
+Print Assumptions answered_once_asking.
 Print Assumptions never_bounded.
 Print Assumptions waiting_is_in_place.
 Print Assumptions key_of_injective.
