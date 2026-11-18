@@ -591,7 +591,17 @@ let rec checks_of ?l (m : machine) =
         List.for_all (fun h -> match h.kind, h.main with
           | Round (q, _, x, _), Some (Ok v) -> (match (l.declare q).join_of x v with Some y -> y <> x | None -> true)
           | _ -> true) m.groups in
-  let checks = places_fresh m @ [ ("nothing beside a trial steps", beside_still); ("a round with an answer throws", rounds_throw); ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
+  (* try_keys and a round's waiter (rules/Preserved.v) *)
+  let rec outermost_k = function [] -> None | [ h ] -> Some h | _ :: r -> outermost_k r in
+  let hole_key (t : task0) = match t.open_of, t.stack with
+    | [], [ BlockOf b ] -> Some (key_of b [])
+    | o, _ -> outermost_k (List.map fst o) in
+  let try_keys = List.for_all (fun ((g, _), (u : task0)) -> match find g with
+      | Some h -> (match h.kind with Try b -> hole_key u = Some b | _ -> true) | None -> true) m.awaiting in
+  let round_waiter = List.for_all (fun ((g, _), (u : task0)) -> match find g with
+      | Some h -> (match h.kind with Round (_, _, _, st) -> (match st.open_of with _ :: rest -> u.open_of = rest | [] -> false) | _ -> true)
+      | None -> true) m.awaiting in
+  let checks = places_fresh m @ [ ("a try names with its block", try_keys); ("a round's waiter asked it", round_waiter); ("nothing beside a trial steps", beside_still); ("a round with an answer throws", rounds_throw); ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
     ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
