@@ -49,6 +49,39 @@ Done: the compiler on the nightly; the machine's crates in
    and the replay of a member reads them. Check: `tests/usage`.
 6. Milestone: the whole suite.
 
+## How a rule moves
+
+Today a rule of typing (`function.rs`, `function_type_levels`) is a
+method of `Door` given each part by its driver as a closure: the
+kernel's driver reads a finished term and calls `door.infer`, the
+elaborator's reads the source. A rule moved keeps that shape: it is a
+`#[rule]` coroutine, and each closure returns a request the rule
+awaits. The kernel's closures ask the machine (`Infer`, `Check` of the
+sub-term: memoized, and a part that waits does not block the others).
+The elaborator's closures, until its driver moves, are requests that
+answer at once with what its synchronous code finds.
+
+A rule not moved yet runs inside one step, in `World::with`, and its
+parts are walked synchronously as today. So the rules move from the top
+of the walk down: `Admit` of a block, a member's `define`, then the
+forms by how often they are met (call, function, mention, variable,
+sequence, ...).
+
+What moves with a rule:
+- **Its answer.** `Infer` and `Check` answer a handle to a `Typed` kept
+  in the world. A question is a word (`ValueId`); `Infer { term,
+  environment }` is two words, so the kernel's questions are interned in
+  the world.
+- **The walk's state it reads across an await** (`Check`'s
+  `level_refused`, `comparing`, `frame_taken`, `frame_binder`,
+  `given_last`, `walking`, `recursion`): other rules run between two of
+  its steps, so each such field becomes a local of the rule or a part of
+  its question.
+- **Where a part was walked** (`Made`, the position of the count): a
+  part answered by the memory was walked elsewhere. The uses a part made
+  travel with it, and the rule that takes it places them (the kernel's
+  `Apart`, made the rule for every part: phase 5).
+
 ## Open
 
 - How a part (`Typed`, with its parts and what it holds) is an answer:
