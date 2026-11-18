@@ -10,14 +10,16 @@
    print them.
 
    - `alike`: two machines are alike where their lists hold the same
-     things in any order, each layer holds the same value of every fact,
-     and the blocks that have left are the same. The log of what blocks
+     things in any order, each group sees the same value of every fact
+     (a read is the join of its layers, so which layer holds it is no
+     matter), and the blocks that have left are the same. The log of what blocks
      met (`said`) and the count of steps are not compared: which conflict
      is logged first follows the order the machine runs in.
-   - `independence`: a task's step from a machine is the same step from
-     the machine with more told, where what more is told is what C1
-     lets some group tell, and names no hole the step makes; or, there,
-     the step's tell is refused and its group fails.
+   - `independence`: a task's step from a machine whose chains hold
+     nothing their joins refuse is the same step from the machine with
+     more told, where what more is told is what C1 lets some group tell,
+     and names no hole the step makes; or, there, the step's tell is
+     refused and its group fails.
    - `settled_stays`: a step outside a settled group leaves it settled,
      and it still has a step.
    - `local_confluence`: two steps from one machine meet again within one
@@ -46,11 +48,9 @@ Inductive saved_alike : saved -> saved -> Prop :=
 with aside_alike : set_aside -> set_aside -> Prop :=
   | aside_alike_parts x s s' : saved_alike s s' -> aside_alike (Aside x s) (Aside x s').
 
-Definition alike (m m' : machine) :=
-  up_to eq (tasks m) (tasks m') /\ up_to group_alike (groups m) (groups m') /\
-  up_to eq (awaiting m) (awaiting m') /\ up_to eq (items m) (items m') /\
-  up_to aside_alike (aside m) (aside m') /\ (forall b, In b (left m) <-> In b (left m')) /\
-  up_to eq (verdicts m) (verdicts m').
+(* A group but for its layer. *)
+Definition group_shape (h h' : group) :=
+  gid h = gid h' /\ up h = up h' /\ kind h = kind h' /\ main h = main h' /\ (forall c, In c (made h) <-> In c (made h')).
 
 Section Order.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -65,6 +65,31 @@ Local Abbreviation step_task := (step_task improve final cells_of rule declare).
 Local Abbreviation group_step := (group_step improve final cells_of rule declare).
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
 Local Abbreviation settled := (settled improve final cells_of rule declare).
+Local Abbreviation held := (held improve).
+
+(* Every group sees the same of every fact, in which layer it is told
+   being no matter: a read is the join of the layers. *)
+Definition sees_alike (m m' : machine) := forall g f, held m g f = held m' g f.
+
+(* Two machines alike: the same things in any order, each group seeing
+   the same of every fact. *)
+Definition alike (m m' : machine) :=
+  up_to eq (tasks m) (tasks m') /\ up_to group_shape (groups m) (groups m') /\ sees_alike m m' /\
+  up_to eq (awaiting m) (awaiting m') /\ up_to eq (items m) (items m') /\
+  up_to aside_alike (aside m) (aside m') /\ (forall b, In b (left m) <-> In b (left m')) /\
+  up_to eq (verdicts m) (verdicts m').
+
+(* The same lists in the same order, each group seeing the same. *)
+Definition same_but_layers (m m' : machine) :=
+  tasks m = tasks m' /\ Forall2 group_shape (groups m) (groups m') /\ sees_alike m m' /\
+  awaiting m = awaiting m' /\ items m = items m' /\ aside m = aside m' /\
+  (forall b, In b (left m) <-> In b (left m')) /\ verdicts m = verdicts m'.
+
+(* No group's chain holds two values its join refuses: a tell is judged
+   against what is held. *)
+Definition consistent (m : machine) :=
+  forall g f, forall h1 h2 v1 v2, In h1 (chain m g) -> In h2 (chain m g) ->
+  find (layer_of m h1) f = Some v1 -> find (layer_of m h2) f = Some v2 -> improve f v1 v2 <> None.
 
 (* More told: each fact of [d] joined into its group's layer, each block
    of [l] left. None where a join refuses. *)
@@ -80,18 +105,16 @@ Fixpoint told_more (m : machine) (d : list (list nat * nat * nat)) : option mach
 Definition more (m : machine) (d : list (list nat * nat * nat)) (l : list nat) : option machine :=
   option_map (fun m' => with_left m' (l ++ left m')) (told_more m d).
 
-(* What more is told is what C1 lets some group tell; where [t] reads
-   through that group, no layer between hides it; and it names no hole
+(* What more is told is what C1 lets some group tell, and names no hole
    the step of [t] makes. *)
 Definition apart (m : machine) (t : task) (d : list (list nat * nat * nat)) :=
   (forall g f v, In (g, f, v) d -> made_here m g f = true) /\
-  (forall g f v, In (g, f, v) d -> within m (group_of t) g = true -> held m (group_of t) f = held m g f) /\
   (forall g f v kd, In (g, f, v) d -> f <> fact_code (Made (cell_name kd (map fst (open_of t)) (place_of t)))).
 
 Theorem independence m i t m' d l mp :
-  nth_error (tasks m) i = Some t -> step_task m i t = Some m' ->
+  consistent m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m' ->
   apart m t d -> more m d l = Some mp ->
-  (exists mp', step_task mp i t = Some mp' /\ more m' d l = Some mp') \/
+  (exists mp' mq, step_task mp i t = Some mp' /\ more m' d l = Some mq /\ same_but_layers mp' mq) \/
   (exists c v k, prog_of t = Tell c v k /\
                  step_task mp i t = Some (drop mp (group_of t) (Some (Clash (fact_code c) v)))).
 Admitted.
