@@ -1985,6 +1985,37 @@ Proof.
     apply in_map_iff in Hx as (u & <- & Hu). apply (in_map (trip m)), (in_without _ i), Hu.
 Qed.
 
+(* A task replaced by tasks claiming inside its claim, in an unchanged
+   frame of groups, its new holes made inside its claim and outside
+   theirs: the first five clauses hold still. *)
+Lemma fresh_replace m m1 i t ts :
+  fresh_list (triples m) (groups m) (items m) -> same_env m m1 -> tasks m1 = ts ++ without i (tasks m) ->
+  awaiting m1 = awaiting m -> items m1 = items m -> nth_error (tasks m) i = Some t ->
+  (forall t', In t' ts -> (forall q, task_claim from m t' q -> task_claim from m t q) /\
+                          (forall q, task_claim beyond m t' q -> task_claim beyond m t q) /\
+                          outermost (hole_keys t') = outermost (hole_keys t)) ->
+  apart (map (task_claim from m) ts) ->
+  (forall h1, In h1 (groups m1) -> exists h, In h (groups m) /\ gid h = gid h1) ->
+  (forall h1 c, In h1 (groups m1) -> In c (made h1) ->
+     (exists h, In h (groups m) /\ In c (made h)) \/
+     (exists q0, task_claim from m t q0 /\ (forall t', In t' ts -> ~ task_claim from m t' q0) /\ c = hole_at t q0)) ->
+  fresh_list (triples m1) (groups m1) (items m1).
+Proof.
+  intros F E T Aw It Hi Hts Ats HG HM.
+  destruct (triples_replace m m1 i t ts E T Aw It Hi) as (Q & P & F2 & QI).
+  apply (fresh_list_equiv (map (trip m) ts ++ Q)); [assumption |].
+  apply (fresh_refine t (task_claim from m t) (task_claim beyond m t) Q (map (trip m) ts) (groups m) (items m)).
+  - apply (fresh_list_perm (triples m)); assumption.
+  - intros x Hx. apply (triples_beyond_from m), QI, Hx.
+  - intro q. apply task_beyond_from.
+  - intros n Hn. apply in_map_iff in Hn as (t' & <- & Ht'). apply Hts, Ht'.
+  - unfold tfrom. rewrite map_map. exact Ats.
+  - intros h1 Hh1. left. apply HG, Hh1.
+  - intros h1 c Hh1 Hc. destruct (HM h1 c Hh1 Hc) as [H | (q0 & C0 & N0 & Ec)]; [left; exact H | right].
+    exists q0. split; [assumption | split; [| assumption]]. intros n Hn. apply in_map_iff in Hn as (t' & <- & Ht'). apply N0, Ht'.
+  - intros e1 He1. left. exists e1. split; [rewrite <- It; assumption | reflexivity].
+Qed.
+
 (* ------------------------------------------------------------ the induction *)
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
