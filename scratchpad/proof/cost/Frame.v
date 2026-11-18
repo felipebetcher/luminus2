@@ -175,9 +175,10 @@ Proof. intros [P W] [P1 W1] M. split; simpl; [auto | rewrite M; auto]. Qed.
 Lemma framed_after s : after_mark s -> after_mark (framed s).
 Proof. intros _. split; simpl; [apply at_refl | tauto]. Qed.
 
-Lemma rejoined_after s s2 : after_mark s -> after_mark s2 -> mark s2 = place s -> after_mark (rejoined s s2).
+Lemma rejoined_after s s2 : after_mark s -> after_mark s2 -> mark s2 = advance (place s) -> after_mark (rejoined s s2).
 Proof.
-  intros [P W] [P2 W2] M. split; simpl; [| auto]. rewrite M in P2. eapply at_or_after_trans; eauto.
+  intros [P W] [P2 W2] M. split; simpl; [| auto]. rewrite M in P2.
+  eapply at_or_after_trans; [exact P2 |]. apply at_advance. auto.
 Qed.
 
 Lemma rescope_after s c : after_mark s -> at_or_after (at_place c) (mark s) = true -> after_mark (rescope s c).
@@ -337,9 +338,26 @@ Qed.
 Lemma start_after : after_mark at_start.
 Proof. split; simpl; [reflexivity | tauto]. Qed.
 
-(* A frame opened inside starts at or after the mark around it. *)
-Lemma inner_mark_after s : after_mark s -> at_or_after (mark (framed s)) (mark s) = true.
-Proof. intros [P _]. simpl. auto. Qed.
+(* A place is never at or after its own next step. *)
+Lemma not_after_advance p : at_or_after p (advance p) = false.
+Proof.
+  destruct (at_or_after p (advance p)) eqn:E; auto. exfalso. apply at_or_after_iff in E.
+  destruct E as [E | [pre [g [h' [t' [E [P L]]]]]]]; [destruct p; discriminate |].
+  destruct p as [|h t]; simpl in E; inversion E; subst.
+  - destruct pre; simpl in P; [discriminate | destruct pre; discriminate].
+  - assert (length pre = 0).
+    { pose proof (f_equal (@length nat) P) as Q. rewrite length_app in Q. simpl in Q. lia. }
+    destruct pre; [| discriminate]. simpl in P. inversion P. subst. lia.
+Qed.
+
+(* A frame opened inside starts strictly after the mark around it: it is
+   a step, so no two frames share a mark. *)
+Lemma inner_mark_after s : after_mark s ->
+  at_or_after (mark (framed s)) (mark s) = true /\ mark (framed s) <> mark s.
+Proof.
+  intros [P _]. simpl. split; [apply at_advance; auto |]. intros E.
+  rewrite <- E in P. rewrite not_after_advance in P. discriminate.
+Qed.
 
 (* A hole made where work runs, inside a frame whose mark is at or before
    the work's own mark (the frame itself, or one around it), is at or

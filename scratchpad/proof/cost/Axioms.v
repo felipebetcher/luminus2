@@ -15,6 +15,7 @@ Print Assumptions judge_is_agreement.
 Print Assumptions judge_count.
 Print Assumptions judging_cost_is_least.
 Print Assumptions undo_cost.
+Print Assumptions attempt_opens_a_step.
 Print Assumptions committed_reads_answers.
 Print Assumptions committed_is_by_told.
 Print Assumptions committed_is_what_was_told.
@@ -27,5 +28,6 @@ Print Assumptions at_or_after_trans.
 Print Assumptions at_block_place.
 Print Assumptions frame_stays_after_its_mark.
 Print Assumptions inner_mark_after.
+Print Assumptions not_after_advance.
 Print Assumptions start_after.
 Print Assumptions hole_made_after_mark.

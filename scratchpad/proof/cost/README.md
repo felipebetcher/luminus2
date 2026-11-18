@@ -2,7 +2,7 @@
 
 Each operation of `../Design.v` counted in primitives, and each count set
 against the least any design can do. `./check.sh` builds this directory
-against the design at `7d63115f`, in a few seconds, with Rocq 9.2 in the
+against the design at `8faf46fa`, in a few seconds, with Rocq 9.2 in the
 opam switch `luminus-model`. It reads `Design.v`, `DCore.v`, `Lower.v` and
 `DCost.v` from that commit. `Axioms.v` prints what each theorem rests on: every one
 is closed under the global context, with no axiom and nothing admitted.
@@ -41,6 +41,7 @@ scope, the block or the program.
 | put / leaving its extent | 1 write (and 1 look for a refinement) / 1 write | `put_cost`, `put_reads_only` | 1 | yes |
 | the key of a question | \|uses\| looks (the view) + \|uses\| reads (the key) | `view_reads_only`, `view_length`, `key_cost` | \|uses\| (`key_cost_is_least`, on `key_reads_every_used_variable`) | yes |
 | answering again from a record | 1 compare per item, stopping at the first that differs; all of them where it answers again | `judge_is_agreement`, `judge_count` | \|record\| (`judging_cost_is_least`, on `check_reads_every_item`) | yes |
+| an attempt | inside work of a later stage, a trial: nothing. Otherwise it opens a frame, which is a step: 2 writes (the place advanced with the mark put there; the checks around set aside) | `attempt_cost`, `attempt_opens_a_step` | 1 | yes |
 | taking a failed body back | 1 write per entry it wrote | `undo_cost` | 1 write per place that changed (`restoring_writes_every_change`) | yes |
 | a frame kept | inside a block: 1 look. A block's try: per fact it told, 1 look and 1 compare of old and new answer, then 1 write per check woken | `committed_reads_answers`, `committed_is_by_told`, `committed_is_what_was_told`, `commit_cost` | each woken check runs again | yes |
 | the fixpoint before a choice | 2 looks: the count of checks waiting outside, and whether anything is ready | `waits_outside_reads_only`, `next_item_reads_only`, `fixpoint_cost` | 1 | yes |
@@ -85,7 +86,9 @@ That is about log₂ r per item, which a heap meets.
     is so too, and the mark is given back. That includes a woken check,
     which runs at the place it was kept. So a hole made in a frame's run,
     nested frames included, passes C1's comparison of places
-    (`hole_made_after_mark`). The counter never accepts what the places
+    (`hole_made_after_mark`). A frame opened inside starts strictly after
+    the mark around it, so no two frames share a mark
+    (`inner_mark_after`). The counter never accepts what the places
     refuse.
   - The other half is argued: a hole whose place is at or after the mark
     was made since the frame's entry. It rests on names being opaque: a

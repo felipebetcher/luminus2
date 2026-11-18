@@ -270,6 +270,19 @@ Proof.
   intros L. unfold undo. simpl. rewrite length_skipn. split; lia.
 Qed.
 
+(* An attempt. Inside work of a later stage it is a trial and opens
+   nothing. Otherwise it opens a frame, which is a step: the place
+   advanced and the mark put there (one write), and the checks kept
+   around set aside (one write, a pointer). Taking it back, if refused,
+   is `undo_cost`; keeping it is `commit_cost`. *)
+Definition attempt_cost (s : state) : counts :=
+  if staged declare s then none else Counts 0 2 0 0.
+
+Theorem attempt_opens_a_step s :
+  staged declare s = false ->
+  place (framed s) = advance (place s) /\ mark (framed s) = advance (place s) /\ waiting (framed s) = [].
+Proof. intros _. simpl. auto. Qed.
+
 (* No way of writing a store back place by place writes less than once
    per place that changed (Lower.v); the entries a body wrote are those
    places. *)
