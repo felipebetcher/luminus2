@@ -206,4 +206,32 @@ Definition layers_home (m : machine) :=
 Theorem reached_layers_home m : reached m -> layers_home m.
 Admitted.
 
+(* Three facts of a reached machine's shape: Root is of kind Root, an
+   item is kept in its task's group, and a block's group is right under
+   Root. *)
+Definition shaped (m : machine) :=
+  kind_of m [] = Root /\
+  (forall e, In e (items m) -> fst (fst e) = group_of (snd e)) /\
+  (forall h q, In h (groups m) -> kind h = Block q -> up h = []).
+
+(* What makes a fact: a hole is made by the group that made it, a block's
+   facts by its try and its group. *)
+Definition makes (x : group) (f : nat) : bool :=
+  match fact_of_code f with
+  | Made c => existsb (Nat.eqb c) (made x)
+  | Owned b _ => match kind x with Try b' => Nat.eqb b b' | Block q => Nat.eqb b (key_of q []) | _ => false end
+  end.
+
+(* Stronger than layers_home: every fact in a group's layer, Root's
+   aside, was made on the group's own way up to its frame. *)
+Definition layers_on_way (m : machine) :=
+  forall h f v, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v ->
+  existsb (fun x => match find_group m x with Some y => makes y f | None => false end) (to_frame m (gid h)) = true.
+
+Theorem reached_shaped m : reached m -> shaped m.
+Admitted.
+
+Theorem reached_layers_on_way m : reached m -> layers_on_way m.
+Admitted.
+
 End Invariants.

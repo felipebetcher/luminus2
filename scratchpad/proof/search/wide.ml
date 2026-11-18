@@ -316,7 +316,22 @@ let check_invariants ?l name (m : machine) =
         (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false)) m.groups in
   let layers_home = List.for_all (fun h -> h.gid = [] ||
       List.for_all (fun (f, _) -> made_inside_ (frame_of_ h.gid n_) f) h.layer) m.groups in
+  (* shape facts (rules/Invariants.v, root_kind, items_home, blocks_top)
+     and the stronger layers_on_way: a layer's facts were made on its way
+     up to its frame *)
+  let root_kind = (match find [] with Some h -> h.kind = Root | None -> false) in
+  let items_home = List.for_all (fun ((g, _), t) -> g = t.group_of) m.items in
+  let blocks_top = List.for_all (fun h -> match h.kind with Block _ -> h.up = [] | _ -> true) m.groups in
+  let rec to_frame_ g n = if n > 0 && through_ g then g :: to_frame_ (up_of g) (n - 1) else [g] in
+  let makes x f = match fact_of_code f with
+    | Made c -> List.mem c x.made
+    | Owned (b, _) -> (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false) in
+  let layers_on_way = List.for_all (fun h -> h.gid = [] ||
+      List.for_all (fun (f, _) -> List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
+                                    (to_frame_ h.gid n_)) h.layer) m.groups in
   let checks = [
+    ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
+    ("layers on way", layers_on_way);
     ("layers home", layers_home);
     ("consistent", consistent);
     ("names once", distinct ids); ("holes one maker", distinct holes);
