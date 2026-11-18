@@ -252,7 +252,7 @@ let check_confluence l sys m es =
    of one block. *)
 let broken = ref (0, 0, None)
 let broken_why = Hashtbl.create 16
-let check_invariants name (m : machine) =
+let check_invariants ?l name (m : machine) =
   let ids = List.map (fun g -> g.gid) m.groups in
   let holes = List.concat_map (fun g -> g.made) m.groups in
   let open_tries = List.filter_map (fun g -> match g.kind with Try b -> Some b | _ -> None) m.groups in
@@ -284,7 +284,28 @@ let check_invariants name (m : machine) =
        && not (List.exists (fun ((g, _), _) -> g = h.up) m.items))) m.groups in
   let openers = List.filter_map (fun t -> match t.prog_of with Attempt _ when t.stage_of > 0 -> Some (t.group_of, t.place_of) | _ -> None) m.tasks in
   let item_places = List.map (fun ((_, st), t) -> (st, t.place_of)) m.items in
+  (* what the layers from a group out to the innermost round hold of a
+     fact joins (rules/Invariants.v, consistent) *)
+  let consistent = match l with
+    | None -> true
+    | Some l ->
+        let latest layer f = List.assoc_opt f layer in
+        let rec stretch g n = if n = 0 then [] else
+            match find g with
+            | None -> []
+            | Some h -> (match h.kind with Round _ -> [h] | _ -> if g = [] then [h] else h :: stretch h.up (n - 1)) in
+        List.for_all (fun g ->
+            let hs = stretch g.gid (List.length ids + 1) in
+            let facts = List.sort_uniq compare (List.concat_map (fun h -> List.map fst h.layer) hs) in
+            List.for_all (fun f ->
+                let vs = List.filter_map (fun h -> latest h.layer f) hs in
+                let rec join acc = function
+                  | [] -> true
+                  | v :: rest -> (match acc with None -> join (Some v) rest
+                                 | Some w -> (match l.improve f w v with Some x -> join (Some x) rest | None -> false)) in
+                join None vs) facts) m.groups in
   let checks = [
+    ("consistent", consistent);
     ("names once", distinct ids); ("holes one maker", distinct holes);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));
     ("tree", tree); ("waiters", waiters_ok); ("in groups", in_groups); ("trials set aside once", aside_once); ("set aside only for live trials", aside_live);
@@ -311,7 +332,7 @@ and explore_with l name sys blocks order start =
       let k = fingerprint m in
       if not (Hashtbl.mem seen k) then begin
         Hashtbl.add seen k ();
-        check_invariants name m;
+        check_invariants ~l name m;
         match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends
         | es ->

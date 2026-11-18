@@ -111,22 +111,22 @@ Qed.
 (* ------------------------------------------------------------ the three diamonds *)
 
 Lemma diamond_tasks m i t j u m1 m2 :
-  wf m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  wf improve m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
   step_task m i t = Some m1 -> step_task m j u = Some m2 -> meet m1 m2.
 Admitted.
 
 Lemma diamond_task_group m i t h m1 m2 :
-  wf m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
+  wf improve m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
   In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m2 -> meet m1 m2.
 Admitted.
 
 Lemma diamond_groups m h k m1 m2 :
-  wf m -> gid h <> gid k -> In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
+  wf improve m -> gid h <> gid k -> In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
   group_step m (gid h) = Some m1 -> group_step m (gid k) = Some m2 -> meet m1 m2.
 Admitted.
 
 Theorem local_confluence_wf m m1 m2 :
-  wf m -> In m1 (enabled m) -> In m2 (enabled m) ->
+  wf improve m -> In m1 (enabled m) -> In m2 (enabled m) ->
   exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
 Proof.
   intros W E1 E2. apply enabled_does in E1, E2. fold (meet m1 m2).

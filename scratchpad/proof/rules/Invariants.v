@@ -190,7 +190,8 @@ Definition consistent (m : machine) := forall g f, join_all f (on_groups m (upto
 Definition wf (m : machine) :=
   tree m /\ names_once m /\ one_maker m /\ no_block_after_verdict m /\ trial_holds_frame m /\
   waiter_in_parent m /\ waiters_once m /\ waiters_live m /\ waited_for m /\ in_groups m /\
-  asides_once m /\ asides_live m /\ asides_fresh m /\ openers_apart m /\ items_apart m /\ one_try m.
+  asides_once m /\ asides_live m /\ asides_fresh m /\ openers_apart m /\ items_apart m /\ one_try m /\
+  consistent m.
 
 Theorem reached_invariants m : reached m -> wf m.
 Admitted.

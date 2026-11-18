@@ -1692,10 +1692,10 @@ Proof.
 Qed.
 
 Theorem alike_step m m' m1 :
-  wf m -> wf m' -> alike m m' -> In m1 (enabled improve final cells_of rule declare m) ->
+  wf improve m -> wf improve m' -> alike m m' -> In m1 (enabled improve final cells_of rule declare m) ->
   exists m1', In m1' (enabled improve final cells_of rule declare m') /\ alike m1 m1'.
 Proof.
-  intros (_ & Nm & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & Fr & Op & It & _) (_ & Nm' & _) H E.
+  intros (_ & Nm & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & Fr & Op & It & _ & _) (_ & Nm' & _) H E.
   assert (Hm : machines_alike m m') by (split; [| split]; assumption).
   assert (R : ready m) by (split; [| split]; assumption).
   destruct (in_enabled m m1 E) as [[i [t [Hi St]]] | [h [Hin [Hr Gs]]]].
