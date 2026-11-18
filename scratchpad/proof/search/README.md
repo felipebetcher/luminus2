@@ -179,10 +179,11 @@ The sweeps:
 | trials | block 0 asks or checks q1 (stage 1); q1 up to 3 | 26,325 |
 | nested | q1's attempt holds an attempt, beside a waiting check | 3,250 |
 | rounds | block 0 asks or checks q2 or q3; q2 up to 3 | 10,530 |
+| witness | a round checks q5 against what it assumed, on a hole of the frame that a check beside it tells | 972 |
 
 ### What was found
 
-Machine.v at 23ef9b95. These hold in every sweep, with 0 failures:
+Machine.v at 4f3bd6f9. These hold in every sweep, with 0 failures:
 - criterion 3: every order of M gives the same verdicts and facts;
 - criterion 4: another block's facts, given final, change no answer;
 - criterion 5: no block is left undecided;
@@ -191,30 +192,97 @@ Machine.v at 23ef9b95. These hold in every sweep, with 0 failures:
 - at every state reached: no two groups share a name, no hole has two
   makers, and no try is open after its block has left.
 
-Where A and M both decide, they agree: 139,830 verdicts, 0 differ. M
-decides every block A leaves undecided: 9,180 in all. No system was cut
+Where A and M both decide, they agree: 141,207 verdicts, 0 differ. M
+decides every block A leaves undecided: 9,747 in all. No system was cut
 short at the cap of 1,000,000 states.
 
 | Sweep | States | Local confluence (pairs) | Settled stays (steps) | Seconds |
 |---|---|---|---|---|
-| verbs | 153.3M | not run | not run | 4,150 |
-| blocks | 53.5M | not run | not run | 1,285 |
-| pairs | 256k | 1,322,225 | 283,690 | 15 |
-| trials | 2.0M | 2,042,739 | 470,124 | 23 |
-| nested | 462k | 425,250 | 174,500 | 10 |
-| rounds | 5.9M | 35,087,307 | 4,561,716 | 526 |
+| verbs | 87.2M | not run | not run | 1,971 |
+| blocks | 32.3M | not run | not run | 648 |
+| pairs | 199k | 964,750 | 75,390 | 18 |
+| trials | 2.0M | 2,042,739 | 470,124 | 41 |
+| nested | 462k | 425,250 | 174,500 | 17 |
+| rounds | 6.7M | 49,899,757 | 4,323,035 | 1,201 |
+| witness | 667k | 2,115,455 | 206,585 | 56 |
 
-Every pair met. Every settled group stayed settled, or was dropped with
-a group around it that failed. That happened 118,755 times, in pairs
-and rounds: a conflict fails an attempt, and what is inside it goes.
+The seconds include classifying each pair (below). Every pair met.
+Every settled group stayed settled, or was dropped with an attempt
+around it that failed: 67,732 times, all in rounds.
 
-Criterion 7 for conflicts does not hold. In 4,588 systems a block's try
+Criterion 7 for conflicts does not hold. In 4,620 systems a block's try
 meets two conflicts, and the log names the first that runs. The verdict
 is the same in every order; which conflict is named follows the order.
-A conflict fails its group at once, so the other one is never met.
+A conflict fails its attempt at once, so the other one is never met.
 Naming the same one in every order would mean waiting for stability
 before failing. The smallest case: `check q0 1` fails, and so does a
 tell of block 1's fact beside it.
+
+#### A round's work thrown away while its frame could still wake it
+
+At 23ef9b95 a round whose answer moved was cleared as soon as it was
+stable against its frame. A task of the frame could tell what the
+round's work waited on first, and wake that work: #1039's Reach6.v,
+where the block is admitted in one order and refused in the other.
+Design.v refuses it. Now a round throws its work away only where
+everything in it waits on a fact made in the round; until then it
+defers to its frame.
+
+No sweep had the shape. It needs three things together:
+- a question that asks itself on a hole of the frame;
+- a check, made by that round, which waits on the hole, of a question
+  whose answers join only where equal (with joins by the greatest, a
+  stale check passes whatever comes);
+- a check beside it in the frame that tells the hole.
+
+The rounds sweep's questions take no scope, so no round could name the
+frame's hole. The witness sweep has that shape:
+
+| Machine.v | Criterion 3 fails | Pairs not met | Settled stays fails |
+|---|---|---|---|
+| 23ef9b95 | 20 systems | 10,395 | 4,725 |
+| 4f3bd6f9 | 0 | 0 | 0 |
+
+Two more changes came from it:
+- a round whose answer moves nothing is kept as its rule answers, which
+  leaves `settled_stays` true;
+- a frame refused goes on at the place after it, whatever its body had
+  done, which leaves local confluence true.
+
+#### Pairs of steps
+
+Every pair of enabled steps in the confluence sweeps is classed by what
+each step is and how their groups stand: 55,447,951 pairs, 309 classes.
+The full table, with the smallest program for each way of meeting, is
+in `pairs.md`. Folded by failures (a check or a tell that fails, which
+drops the attempt it is in), other task steps, and group steps:
+
+| Step | Step | Their groups | Pairs | Equal | One side only | One step each |
+|---|---|---|---|---|---|---|
+| a failure | a failure | any | 714,686 | 714,686 | 0 | 0 |
+| a failure | a group step | the group inside the failure's | 67,732 | 0 | 67,732 | 0 |
+| a failure | a group step | apart | 386,902 | 0 | 0 | 386,902 |
+| a failure | a task step | any | 8,426,345 | 0 | 6,491,835 | 1,934,510 |
+| a task step | a task step | any | 41,188,840 | 0 | 0 | 41,188,840 |
+| a task step | a group step | the group inside the task's | 1,129,222 | 0 | 0 | 1,129,222 |
+| a task step | a group step | apart | 3,402,670 | 0 | 0 | 3,402,670 |
+| a group step | a group step | apart | 131,554 | 0 | 0 | 131,554 |
+
+No pair failed to meet. That gives the cases of the proof:
+- Two steps neither of which fails meet in one step each. Two task steps
+  are `independence`. A task step and a group step, or two group steps,
+  are `settled_stays`: the task is never inside the settled group, and
+  two settled groups are never one inside the other.
+- Two failures reach one machine. Each drops an attempt, and one of
+  those attempts holds the other or both are the same.
+- A failure and a step whose work lies inside the attempt it drops meet
+  on one side only: the drop after the step is the drop alone.
+  `settled_stays` covers this only for a settled group dropped from
+  around it. `independence` covers a tell whose join is refused, but not
+  a check that fails or a drop that absorbs a step, so this case needs a
+  lemma of its own: a drop absorbs any step inside what it drops.
+- A failure and a step outside the attempt it drops meet in one step
+  each, as `independence` gives.
 
 ### The programs by hand
 
