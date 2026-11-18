@@ -39,7 +39,7 @@
    only on what nothing provides (`refuse_stuck`'s criterion), which are
    apart from the order. *)
 From Stdlib Require Import List Arith Permutation.
-From Proof Require Import Design Machine.
+From Proof Require Import Design Machine Invariants.
 Import ListNotations.
 
 (* A list up to the order of its elements, each related by [R]. *)
@@ -76,6 +76,9 @@ Local Abbreviation group_step := (group_step improve final cells_of rule declare
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
 Local Abbreviation settled := (settled improve final cells_of rule declare).
 Local Abbreviation held := (held improve).
+Local Abbreviation reached := (reached improve final cells_of rule declare).
+Local Abbreviation reaches := (reaches improve final cells_of rule declare).
+Local Abbreviation consistent := (consistent improve).
 
 (* Every group sees the same of every fact, in which layer it is told
    being no matter: a read is the join of the layers. *)
@@ -92,38 +95,6 @@ Definition alike (m m' : machine) :=
 Definition same_but_layers (m m' : machine) :=
   tasks m = tasks m' /\ Forall2 group_shape (groups m) (groups m') /\ sees_alike m m' /\
   awaiting m = awaiting m' /\ items m = items m' /\ aside m = aside m' /\ verdicts m = verdicts m'.
-
-(* What the layers along [g]'s chain hold of [f], all joined; None
-   where a join refuses. Pairwise is not enough: three values may join
-   two by two and not all together. *)
-Fixpoint join_all (f : nat) (vs : list nat) : option (option nat) :=
-  match vs with
-  | [] => Some None
-  | v :: rest =>
-      match join_all f rest with
-      | Some None => Some (Some v)
-      | Some (Some w) => match improve f w v with Some x => Some (Some x) | None => None end
-      | None => None
-      end
-  end.
-Definition on_chain (m : machine) g f : list nat :=
-  flat_map (fun h => match find (layer_of m h) f with Some v => [v] | None => [] end) (chain m g).
-
-(* No chain holds what its join refuses: a tell is judged against what
-   is held. *)
-Definition consistent (m : machine) := forall g f, join_all f (on_chain m g f) <> None.
-
-(* Steps taken in any order. *)
-Inductive reaches : machine -> machine -> Prop :=
-  | reaches_here m : reaches m m
-  | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
-
-(* A machine a conductor's run comes to; a conductor asks each block
-   once. What a step keeps true of a machine (each group named once, no
-   hole made by two groups, a trial holding what its frame held, a waiter
-   in its group's parent, every chain's join defined) holds of these, and
-   of no arbitrary machine. *)
-Definition reached (m : machine) := exists blocks given answered, reaches (conductor blocks given answered) m.
 
 (* More told: each fact of [d] joined into its group's layer, each block
    of [l] answered, so left. None where a join refuses. *)
@@ -184,9 +155,10 @@ Theorem drop_absorbs m a w m2 :
 Admitted.
 
 (* Two drops, of an attempt and of one around it, come to the outer
-   drop. *)
+   drop. Root is never dropped: dropping a block's group gives the block
+   its verdict, which no drop of Root would. *)
 Theorem drops_nest m a b w1 w2 :
-  reached m -> find_group m a <> None -> within m a b = true ->
+  reached m -> find_group m a <> None -> within m a b = true -> b <> [] ->
   alike (drop (drop m a w1) b w2) (drop m b w2).
 Admitted.
 

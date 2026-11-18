@@ -120,7 +120,9 @@ way on a "no".
 - Over `../Machine.v`, the design run with nothing run again, the order
   theorems by LVars' route (`independence`, `settled_stays`,
   `local_confluence`, `ends_alike`): stated, and admitted, in
-  `Independence.v`; `Axioms.v` does not print them. With
+  `Independence.v`, resting on what a reached machine keeps true,
+  stated and admitted in `Invariants.v`; `Axioms.v` does not print
+  them. With
   them: every order of blocks ends alike (`../conduct/`), and the
   restriction, the relaxation and "both" over the design.
 - A guard that asks a question (`guard_question_total`) is total, but
