@@ -95,6 +95,57 @@ What moves with a rule:
   travel with it, and the rule that takes it places them (the kernel's
   `Apart`, made the rule for every part: phase 5).
 
+## The state of the walk, and where each piece goes
+
+Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
+`termination.rs`, `holds.rs` and `oracle/admit.rs`.
+
+- **Locals of one question**, set and read inside one rule: `Check`'s
+  `level_refused` (an out-parameter of `convert_fit`), `comparing` (one
+  conversion), `frame_taken` and `frame_binder` (parameters of `take` and
+  `fill`), `class_least` (a parameter of a class question), `walking` and
+  `kept` (one type-property question, one layout question).
+- **What a part is asked under, parent to child**: the position (erased,
+  in a type, counted with its `Standing`, held by the definition: today
+  `Count`'s `erased`, `types`, `flows`, `held`, `definition`), whether a
+  tracked or checked function is around (`tracked`, `checked`), the lambda
+  around (`lambdas`), whether the part is the whole argument of a builder
+  (`given_whole`, a test on the length of the log), the root of the
+  question (`Recursion`'s `awaits_function`, `awaits_signature`), the
+  labels open, the refinement in force, the blamed place.
+- **What a part answers, child to parent**: its segment of the log of the
+  count, in source order, with what the verdict of its calls is
+  (`new_values`, `undecided`, `acted`, `leans`); the locals it captures
+  (`captures`, today a test on the order locals were made in); the
+  mentions of the cycle (`Recursion`'s `mentions`, `calls`, and `callee`,
+  today "the mention typed last"); what may not end (`not_ending`); the
+  reasons of actions; the faults met while walking.
+- **The replay** reads the log in source order and already walks a tree
+  of segments (`Splice`, `Spliced`, the elaborator's ~60 parts walked
+  apart). It names things by the index of an event (`Bind.inside`,
+  `Front.began`, `Closed.opens_at`, the ranges of `leans`), writes into the
+  log, and the walk patches events after the fact: these become
+  identities local to a segment, side tables, and segments built whole.
+- **Hidden in the region**: a local's `Origin` is fixed when it is bound,
+  from the ambient position; the type memo is used only where nothing is
+  counted. A part answered again elsewhere needs locals of its own.
+- **Order that matters**: the replay's (source order, at assembly); which
+  fault is reported first (walk order, then the replay's): kept by
+  splicing faults in source order.
+
+## Steps, in the kernel as it is, each judged by the suite
+
+1. The locals of one question become locals and parameters.
+2. The position and the rest of what a part is asked under is passed to
+   the part, not held in `Count` and `Recursion`.
+3. A part answers its segment of the log and its verdict; the rule that
+   takes it splices them; the replay reads the tree of segments.
+4. Mentions, captures, what may not end, reasons and faults travel in the
+   answers too.
+5. `Region` becomes the store of values, interned by shape; a local's
+   origin is part of what it is asked under.
+6. The rules become coroutines given the frozen context and the store.
+
 ## Open
 
 - How a part (`Typed`, with its parts and what it holds) is an answer:
