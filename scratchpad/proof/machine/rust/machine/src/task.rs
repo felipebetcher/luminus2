@@ -262,11 +262,10 @@ impl<R: Rules> Machine<R> {
     /// space, a space inside it, a choice left in it.
     fn block_busy(&self, id: TaskId) -> bool {
         let space = self.task(id).space;
-        self.tasks.ids().any(|other| {
-            other != id
-                && !matches!(self.task(other).state, State::Waiting(_))
-                && self.within(self.task(other).space, space)
-        }) || self.spaces.ids().any(|inner| self.strictly(inner, space))
+        self.tasks_within(space)
+            .into_iter()
+            .any(|other| other != id && !matches!(self.task(other).state, State::Waiting(_)))
+            || !self.children_of(space).is_empty()
             || self.items.iter().any(|item| self.within(item.space, space))
     }
 
@@ -436,6 +435,13 @@ impl<R: Rules> Machine<R> {
         }
     }
 
+    /// A task made: it is listed in its space.
+    pub(crate) fn add_task(&mut self, task: Task) -> TaskId {
+        let id = self.tasks.insert(task);
+        self.enlist(id);
+        id
+    }
+
     pub(crate) fn remove_task(&mut self, id: TaskId) {
         self.uncount(id);
         let task = self.tasks.remove(id).expect("a live task");
@@ -488,7 +494,7 @@ impl<R: Rules> Machine<R> {
                     space,
                 );
                 if stage == Stage::PROPAGATION {
-                    let checking = self.tasks.insert(checking);
+                    let checking = self.add_task(checking);
                     self.ready(checking);
                 } else {
                     self.items.push(Item {
@@ -704,7 +710,7 @@ impl<R: Rules> Machine<R> {
             recording: None,
         });
         task.state = State::Resume(Reply::Start);
-        let task = self.tasks.insert(task);
+        let task = self.add_task(task);
         self.ready(task);
     }
 
@@ -854,6 +860,7 @@ impl<R: Rules> Machine<R> {
         task.context.place = name;
         task.space = space;
         task.state = State::Resume(Reply::Run);
+        self.enlist(id);
     }
 
     /// The attempt's body answered: its space keeps the answer, and the
@@ -870,5 +877,6 @@ impl<R: Rules> Machine<R> {
         let task = self.task_mut(id);
         task.space = around;
         task.state = State::Waiting(space);
+        self.enlist(id);
     }
 }

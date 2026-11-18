@@ -38,6 +38,7 @@ impl<R: Rules> Machine<R> {
                 }
                 task.space = around;
                 task.state = State::Resume(Reply::Ended(answer));
+                self.enlist(waiter);
             }
             Some(Opening::Round {
                 space: round,
@@ -59,11 +60,12 @@ impl<R: Rules> Machine<R> {
     /// `space` and everything inside it gone; the task waiting for `space`
     /// stays (Machine.v `cleared`).
     fn clear(&mut self, space: SpaceId) {
-        let tasks: Vec<TaskId> = self.tasks.ids().collect();
+        let inside = self.subtree(space);
+        let tasks: Vec<TaskId> = inside
+            .iter()
+            .flat_map(|inner| self.members_of(*inner))
+            .collect();
         for id in tasks {
-            if !self.within(self.task(id).space, space) {
-                continue;
-            }
             // The task that opened `space` stays as its waiter; what it ran
             // inside goes.
             let waits_here = self.task(id).openings.iter().position(|opening| matches!(opening, Opening::Attempt { space: opened, .. } if *opened == space));
@@ -92,15 +94,11 @@ impl<R: Rules> Machine<R> {
                         unreachable!()
                     };
                     self.task_mut(id).space = around;
+                    self.enlist(id);
                 }
                 None => self.remove_task(id),
             }
         }
-        let spaces: Vec<SpaceId> = self.spaces.ids().collect();
-        let inside: Vec<SpaceId> = spaces
-            .into_iter()
-            .filter(|inner| self.within(*inner, space))
-            .collect();
         for inner in &inside {
             self.unindex_space(*inner);
             self.spaces.remove(*inner);
@@ -215,12 +213,15 @@ impl<R: Rules> Machine<R> {
         for cell in made {
             self.wake(crate::Fact::Made(cell));
         }
-        let tasks: Vec<TaskId> = self.tasks.ids().collect();
-        for id in tasks {
+        // What is inside the space is inside the space around: the tasks
+        // directly in it stand there, and every waiter that stood in it.
+        let inside = self.tasks_within(space);
+        for id in self.members_of(space) {
+            self.task_mut(id).space = around;
+            self.enlist(id);
+        }
+        for id in inside.iter().copied() {
             let task = self.task_mut(id);
-            if task.space == space {
-                task.space = around;
-            }
             for opening in &mut task.openings {
                 if let Opening::Attempt {
                     around: waiter_space,
@@ -232,11 +233,8 @@ impl<R: Rules> Machine<R> {
                 }
             }
         }
-        let spaces: Vec<SpaceId> = self.spaces.ids().collect();
-        for inner in spaces {
-            if self.space(inner).around == Some(space) {
-                self.space_mut(inner).around = Some(around);
-            }
+        for inner in self.children_of(space) {
+            self.move_space(inner, around);
         }
         for item in &mut self.items {
             if item.space == space {
@@ -246,7 +244,9 @@ impl<R: Rules> Machine<R> {
         }
         self.unindex_space(space);
         let committed = self.spaces.remove(space).expect("a live space");
-        self.recount_inside(around);
+        for id in inside {
+            self.recount_anew(id);
+        }
         // A kept trial's frame forgets what was set aside.
         if let Some(at) = self.asides.iter().position(|(trial, _)| *trial == space) {
             let (_, saved) = self.asides.remove(at);

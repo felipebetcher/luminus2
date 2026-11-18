@@ -134,6 +134,11 @@ pub struct Space {
     pub waiter: Option<TaskId>,
     /// When it was made: a space made later at the same handle is another.
     pub born: u64,
+    /// The tasks and the spaces directly inside it, as they were put
+    /// there: one that has moved on since is passed over where they are
+    /// read.
+    pub members: Vec<TaskId>,
+    pub children: Vec<SpaceId>,
     /// How many tasks inside it are active: they can step, or wait on a
     /// fact something outside its frame can still tell. It is stable where
     /// none is.
@@ -153,6 +158,8 @@ impl Space {
             waiter: None,
             born: 0,
             active: 0,
+            members: Vec::new(),
+            children: Vec::new(),
         }
     }
 }
@@ -162,7 +169,77 @@ impl<R: Rules> Machine<R> {
     pub(crate) fn add_space(&mut self, mut space: Space) -> SpaceId {
         self.born += 1;
         space.born = self.born;
-        self.spaces.insert(space)
+        let around = space.around;
+        let id = self.spaces.insert(space);
+        self.stable_spaces.push(id);
+        if let Some(around) = around {
+            self.space_mut(around).children.push(id);
+        }
+        id
+    }
+
+    /// The space now stands in `around`.
+    pub(crate) fn move_space(&mut self, id: SpaceId, around: SpaceId) {
+        self.space_mut(id).around = Some(around);
+        self.space_mut(around).children.push(id);
+    }
+
+    /// The task now stands where its `space` says: it is listed there.
+    pub(crate) fn enlist(&mut self, id: TaskId) {
+        let space = self.task(id).space;
+        self.space_mut(space).members.push(id);
+    }
+
+    /// The spaces directly inside `id`.
+    pub(crate) fn children_of(&self, id: SpaceId) -> Vec<SpaceId> {
+        let mut seen = structures::Set::new();
+        self.space(id)
+            .children
+            .iter()
+            .copied()
+            .filter(|child| {
+                self.spaces
+                    .get(*child)
+                    .is_some_and(|inner| inner.around == Some(id))
+                    && seen.insert(*child)
+            })
+            .collect()
+    }
+
+    /// The tasks directly inside `id`.
+    pub(crate) fn members_of(&self, id: SpaceId) -> Vec<TaskId> {
+        let mut seen = structures::Set::new();
+        self.space(id)
+            .members
+            .iter()
+            .copied()
+            .filter(|task| {
+                self.tasks
+                    .get(*task)
+                    .is_some_and(|inside| inside.space == id)
+                    && seen.insert(*task)
+            })
+            .collect()
+    }
+
+    /// `id` and every space inside it, `id` first.
+    pub(crate) fn subtree(&self, id: SpaceId) -> Vec<SpaceId> {
+        let mut spaces = vec![id];
+        let mut at = 0;
+        while at < spaces.len() {
+            let children = self.children_of(spaces[at]);
+            spaces.extend(children);
+            at += 1;
+        }
+        spaces
+    }
+
+    /// Every task inside `id`.
+    pub(crate) fn tasks_within(&self, id: SpaceId) -> Vec<TaskId> {
+        self.subtree(id)
+            .into_iter()
+            .flat_map(|space| self.members_of(space))
+            .collect()
     }
 
     pub(crate) fn space(&self, id: SpaceId) -> &Space {

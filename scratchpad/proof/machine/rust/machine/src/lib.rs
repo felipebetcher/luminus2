@@ -68,6 +68,9 @@ pub struct Machine<R: Rules> {
     /// The space each hole was made in, each block's try, and each block's
     /// space: an index of what the spaces hold (`made`, their kinds).
     makers: Map<rules::Cell, SpaceId>,
+    /// The spaces whose count of active tasks came to zero, as it came:
+    /// one counted again since is passed over where they are read.
+    stable_spaces: Vec<SpaceId>,
     tries: Map<Key, SpaceId>,
     block_spaces: Map<Key, SpaceId>,
     /// How many spaces were made: each is born with the count.
@@ -131,6 +134,7 @@ impl<R: Rules> Machine<R> {
             asides: Vec::new(),
             memory: memory::Memory::new(),
             makers: Map::new(),
+            stable_spaces: Vec::new(),
             tries: Map::new(),
             block_spaces: Map::new(),
             born: 0,
@@ -141,8 +145,16 @@ impl<R: Rules> Machine<R> {
             machine.ready(id);
         }
         let spaces: Vec<SpaceId> = machine.spaces.ids().collect();
+        machine.stable_spaces = spaces.clone();
         for space in spaces {
             machine.index_space(space);
+            if space != root {
+                machine.space_mut(root).children.push(space);
+            }
+        }
+        let ids: Vec<TaskId> = machine.tasks.ids().collect();
+        for id in ids {
+            machine.enlist(id);
         }
         machine
     }
@@ -261,15 +273,20 @@ impl<R: Rules> Machine<R> {
     /// A step of a settled space: only a stable space may have one, and the
     /// innermost first.
     fn step_any_space(&mut self) -> bool {
-        let mut stable: Vec<(usize, SpaceId)> = self
-            .spaces
-            .ids()
-            .filter(|id| *id != self.root && self.space(*id).active == 0)
+        let mut seen = structures::Set::new();
+        let mut stable: Vec<(usize, SpaceId)> = std::mem::take(&mut self.stable_spaces)
+            .into_iter()
+            .filter(|id| {
+                *id != self.root
+                    && self.spaces.get(*id).is_some_and(|space| space.active == 0)
+                    && seen.insert(*id)
+            })
             .map(|id| (self.chain(id).len(), id))
             .collect();
         stable.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let stable: Vec<SpaceId> = stable.into_iter().map(|(_, id)| id).collect();
-        for id in stable.clone() {
+        self.stable_spaces = stable.clone();
+        for id in stable.iter().copied() {
             if self.spaces.get(id).is_some() && self.step_space(id, &stable) {
                 self.steps += 1;
                 return true;
@@ -282,7 +299,31 @@ impl<R: Rules> Machine<R> {
     /// is off the queue; the index of makers is what the spaces hold; and,
     /// where the queue is empty, a space with no active task is stable.
     pub fn audit(&self) -> Result<(), String> {
+        for id in self.tasks.ids() {
+            if !self.members_of(self.task(id).space).contains(&id) {
+                return Err(format!("task {id:?} is not listed in its space"));
+            }
+        }
+        for space in self.spaces.ids() {
+            if let Some(around) = self.space(space).around
+                && !self.children_of(around).contains(&space)
+            {
+                return Err(format!(
+                    "space {space:?} is not listed in the space around it"
+                ));
+            }
+        }
         if self.runnable.is_empty() {
+            for space in self.spaces.ids() {
+                if space != self.root
+                    && self.space(space).active == 0
+                    && !self.stable_spaces.contains(&space)
+                {
+                    return Err(format!(
+                        "stable space {space:?} is not among the stable spaces"
+                    ));
+                }
+            }
             for space in self.spaces.ids() {
                 if (self.space(space).active == 0) != self.stable_by_scan(space) {
                     return Err(format!(

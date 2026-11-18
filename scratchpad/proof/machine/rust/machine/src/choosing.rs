@@ -34,9 +34,8 @@ impl<R: Rules> Machine<R> {
     /// Nothing inside `space` can step, and every task blocked inside it
     /// waits on what nothing outside `home` can tell, or to open a trial.
     fn stable_in(&self, space: SpaceId, home: SpaceId) -> bool {
-        self.tasks.ids().all(|id| {
-            let task = self.task(id);
-            if matches!(task.state, State::Waiting(_)) || !self.within(task.space, space) {
+        self.tasks_within(space).into_iter().all(|id| {
+            if matches!(self.task(id).state, State::Waiting(_)) {
                 return true;
             }
             match self.waits(id) {
@@ -106,27 +105,18 @@ impl<R: Rules> Machine<R> {
         self.recount(id);
     }
 
-    /// The tasks inside `space` counted again: what is inside it moved.
-    pub(crate) fn recount_inside(&mut self, space: SpaceId) {
-        let inside: Vec<TaskId> = self
-            .tasks
-            .ids()
-            .filter(|id| self.within(self.task(*id).space, space))
-            .collect();
-        for id in inside {
-            self.recount_anew(id);
-        }
-    }
-
     /// The task counted in no space; a space gone, or made again at its
     /// handle, is passed over.
     pub(crate) fn uncount(&mut self, id: TaskId) {
         let counted = std::mem::take(&mut self.task_mut(id).counted);
         for (space, born) in counted {
-            if let Some(space) = self.spaces.get_mut(space)
-                && space.born == born
+            if let Some(counted) = self.spaces.get_mut(space)
+                && counted.born == born
             {
-                space.active -= 1;
+                counted.active -= 1;
+                if counted.active == 0 {
+                    self.stable_spaces.push(space);
+                }
             }
         }
     }
@@ -158,9 +148,10 @@ impl<R: Rules> Machine<R> {
                 self.throws(space)
                     && !(self.stable_alone(space)
                         && self
-                            .spaces
-                            .ids()
-                            .all(|inner| !self.strictly(inner, space) || !self.stable(inner)))
+                            .subtree(space)
+                            .into_iter()
+                            .skip(1)
+                            .all(|inner| !self.stable(inner)))
             }
             _ => false,
         }
@@ -182,19 +173,14 @@ impl<R: Rules> Machine<R> {
         if self.through(space) {
             return vec![space];
         }
-        let inner: Vec<SpaceId> = self
-            .spaces
-            .ids()
-            .filter(|inner| self.strictly(*inner, space))
-            .collect();
+        let inner: Vec<SpaceId> = self.subtree(space).into_iter().skip(1).collect();
         let hidden = |candidate: SpaceId| {
             inner
                 .iter()
                 .any(|other| self.through(*other) && self.strictly(candidate, *other))
         };
-        let leaf = |candidate: SpaceId| {
-            self.through(candidate) || !inner.iter().any(|other| self.strictly(*other, candidate))
-        };
+        let leaf =
+            |candidate: SpaceId| self.through(candidate) || self.children_of(candidate).is_empty();
         let stuck: Vec<SpaceId> = inner
             .iter()
             .copied()
@@ -207,12 +193,9 @@ impl<R: Rules> Machine<R> {
     /// each works for; a block's question that has answered works for no
     /// question open, and is not logged.
     fn waited(&self, space: SpaceId) -> Vec<(crate::Key, Failure)> {
-        self.tasks
-            .ids()
-            .filter(|id| {
-                !matches!(self.task(*id).state, State::Waiting(_))
-                    && self.within(self.task(*id).space, space)
-            })
+        self.tasks_within(space)
+            .into_iter()
+            .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
             .filter_map(|id| {
                 let block = self.names.outermost(self.task(id).context.open)?;
                 let fact = match self.waits(id) {
@@ -233,11 +216,11 @@ impl<R: Rules> Machine<R> {
             self.open_trial(opener);
             return true;
         }
-        let blocked = self.tasks.ids().any(|id| {
-            !matches!(self.task(id).state, State::Waiting(_))
-                && self.within(self.task(id).space, space)
-        });
-        let open = self.spaces.ids().any(|inner| self.strictly(inner, space));
+        let blocked = self
+            .tasks_within(space)
+            .into_iter()
+            .any(|id| !matches!(self.task(id).state, State::Waiting(_)));
+        let open = !self.children_of(space).is_empty();
         let (answer, kind) = (self.space(space).answer, self.space(space).kind);
         match (answer, kind) {
             (Some(Err(refusal)), _) => {
@@ -276,8 +259,8 @@ impl<R: Rules> Machine<R> {
     /// The least task of the attempt waiting to open a trial: the earliest
     /// place, then the earliest space.
     fn least_opener(&self, space: SpaceId) -> Option<TaskId> {
-        self.tasks
-            .ids()
+        self.tasks_within(space)
+            .into_iter()
             .filter(|id| {
                 self.attempt_of(self.task(*id).space) == space
                     && self.waits(*id) == Some(Wait::Opener)
@@ -316,7 +299,7 @@ impl<R: Rules> Machine<R> {
         }
         let Some(at) = least else { return false };
         let item = self.items.remove(at);
-        let task = self.tasks.insert(item.task);
+        let task = self.add_task(item.task);
         self.ready(task);
         true
     }
@@ -358,12 +341,19 @@ impl<R: Rules> Machine<R> {
         let name = self.names.advance(context.place);
         let trial = self.add_space(Space::new(name, Some(frame), SpaceKind::Trial));
         // What was inside the frame is inside the trial.
-        let tasks: Vec<TaskId> = self.tasks.ids().filter(|id| *id != opener).collect();
-        for id in tasks {
-            let task = self.task_mut(id);
-            if task.space == frame {
-                task.space = trial;
+        let inside: Vec<TaskId> = self
+            .tasks_within(frame)
+            .into_iter()
+            .filter(|id| *id != opener)
+            .collect();
+        for id in self.members_of(frame) {
+            if id != opener {
+                self.task_mut(id).space = trial;
+                self.enlist(id);
             }
+        }
+        for id in inside.iter().copied() {
+            let task = self.task_mut(id);
             for opening in &mut task.openings {
                 if let Opening::Attempt { around, .. } = opening
                     && *around == frame
@@ -372,10 +362,9 @@ impl<R: Rules> Machine<R> {
                 }
             }
         }
-        let spaces: Vec<SpaceId> = self.spaces.ids().filter(|id| *id != trial).collect();
-        for inner in spaces {
-            if self.space(inner).around == Some(frame) {
-                self.space_mut(inner).around = Some(trial);
+        for inner in self.children_of(frame) {
+            if inner != trial {
+                self.move_space(inner, trial);
             }
         }
         for item in &mut self.items {
@@ -385,7 +374,9 @@ impl<R: Rules> Machine<R> {
             }
         }
         self.asides.push((trial, saved));
-        self.recount_inside(frame);
+        for id in inside {
+            self.recount_anew(id);
+        }
         // The opener's body runs in the trial, under it; the opener waits.
         let caller = self.task(opener).frames.len() - 1;
         let live = self.task(opener).frames[caller].rule;
@@ -407,25 +398,22 @@ impl<R: Rules> Machine<R> {
         task.context.place = body_place;
         task.space = trial;
         task.state = State::Resume(rules::Reply::Run);
+        self.enlist(opener);
         self.ready(opener);
     }
 
     /// A copy of what is inside `frame`, but `leaving`.
     fn save(&mut self, frame: SpaceId, leaving: Option<TaskId>) -> Saved {
         let tasks: Vec<TaskId> = self
-            .tasks
-            .ids()
-            .filter(|id| Some(*id) != leaving && self.within(self.task(*id).space, frame))
+            .tasks_within(frame)
+            .into_iter()
+            .filter(|id| Some(*id) != leaving)
             .collect();
         let tasks = tasks
             .into_iter()
             .map(|id| (id, self.copy_task(id)))
             .collect();
-        let spaces: Vec<SpaceId> = self
-            .spaces
-            .ids()
-            .filter(|id| self.strictly(*id, frame))
-            .collect();
+        let spaces: Vec<SpaceId> = self.subtree(frame).into_iter().skip(1).collect();
         let spaces = spaces
             .into_iter()
             .map(|id| (id, self.space(id).clone()))
@@ -530,13 +518,19 @@ impl<R: Rules> Machine<R> {
     pub(crate) fn give_back(&mut self, saved: Saved) {
         for (id, mut space) in saved.spaces {
             space.active = 0;
+            let around = space.around;
             self.spaces.restore(id, space);
+            self.stable_spaces.push(id);
             self.index_space(id);
+            if let Some(around) = around {
+                self.space_mut(around).children.push(id);
+            }
         }
         for (id, mut task) in saved.tasks {
             task.counted = Vec::new();
             task.counted_for = None;
             self.tasks.restore(id, task);
+            self.enlist(id);
             self.recount(id);
             self.ready(id);
         }
