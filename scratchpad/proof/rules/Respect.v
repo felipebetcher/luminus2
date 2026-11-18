@@ -823,4 +823,72 @@ Proof.
     + apply machines_alike_refl. exact (proj2 (machines_alike_names m m' H)).
 Qed.
 
+(* What a layer holds, each fact once: its latest value. *)
+Definition keys (l : list (nat * nat)) := map fst l.
+
+Lemma view_step_inv (l acc : list (nat * nat)) :
+  NoDup (keys acc) ->
+  NoDup (keys (fold_left (fun acc e => if existsb (fun x => Nat.eqb (fst x) (fst e)) acc then acc else acc ++ [e]) l acc)) /\
+  (forall f v, In (f, v) (fold_left (fun acc e => if existsb (fun x => Nat.eqb (fst x) (fst e)) acc then acc else acc ++ [e]) l acc) <->
+               In (f, v) acc \/ (~ In f (keys acc) /\ find l f = Some v)).
+Proof.
+  revert acc. induction l as [| [f0 v0] l IH]; intros acc N; simpl.
+  - split; [assumption |]. intros f v. split; [left; assumption | intros [H | [_ H]]; [assumption | discriminate]].
+  - destruct (existsb (fun x => Nat.eqb (fst x) f0) acc) eqn:E.
+    + destruct (IH acc N) as [N' M]. split; [assumption |]. intros f v. rewrite M.
+      apply existsb_exists in E as [[f1 v1] [Hin Ef]]. simpl in Ef. apply Nat.eqb_eq in Ef. subst f1.
+      destruct (Nat.eqb f f0) eqn:Eff.
+      * apply Nat.eqb_eq in Eff. subst. split; [intros [H | [Hn _]]; [left; assumption | exfalso; apply Hn; apply (in_map fst) in Hin; assumption] |].
+        intros [H | [Hn _]]; [left; assumption | exfalso; apply Hn; apply (in_map fst) in Hin; assumption].
+      * tauto.
+    + assert (Nf : ~ In f0 (keys acc)).
+      { intro Hin. apply in_map_iff in Hin as [[f1 v1] [Ef Hin]]. simpl in Ef.
+        assert (existsb (fun x => Nat.eqb (fst x) f0) acc = true) by (apply existsb_exists; exists (f1, v1); split; [assumption | simpl; rewrite Ef; apply Nat.eqb_refl]).
+        congruence. }
+      assert (N1 : NoDup (keys (acc ++ [(f0, v0)]))).
+      { unfold keys. rewrite map_app. simpl. apply NoDup_app; [assumption | repeat constructor; auto |].
+        intros x Hx Hy. destruct Hy as [<- | []]. contradiction. }
+      destruct (IH _ N1) as [N' M]. split; [assumption |]. intros f v. rewrite M.
+      unfold keys. rewrite map_app, in_app_iff. simpl. rewrite in_app_iff. simpl.
+      destruct (Nat.eqb f f0) eqn:Eff.
+      * apply Nat.eqb_eq in Eff. subst. split.
+        -- intros [[H | [H | []]] | [Hn _]]; [left; assumption | right; injection H as ->; auto | exfalso; apply Hn; right; left; reflexivity].
+        -- intros [H | [_ H]]; [left; left; assumption | injection H as ->; left; right; left; reflexivity].
+      * split.
+        -- intros [[H | [H | []]] | [Hn H]]; [left; assumption | injection H as -> ->; rewrite Nat.eqb_refl in Eff; discriminate |].
+           right. split; [intro; apply Hn; left; assumption | assumption].
+        -- intros [H | [Hn H]]; [left; left; assumption | right; split; [| assumption]].
+           intros [H1 | [H1 | []]]; [contradiction | subst; rewrite Nat.eqb_refl in Eff; discriminate].
+Qed.
+
+Lemma view_layer_spec l :
+  NoDup (keys (view_layer l)) /\ (forall f v, In (f, v) (view_layer l) <-> find l f = Some v).
+Proof.
+  destruct (view_step_inv l [] (NoDup_nil _)) as [N M]. unfold view_layer. split; [assumption |].
+  intros f v. rewrite M. simpl. tauto.
+Qed.
+
+Lemma nodup_keys_pairs (l : list (nat * nat)) : NoDup (keys l) -> NoDup l.
+Proof.
+  induction l as [| [f v] l IH]; intro N; constructor; inversion N; subst; [| auto].
+  intro Hin. apply H1. apply (in_map fst) in Hin. assumption.
+Qed.
+
+Lemma view_layer_perm l l' : (forall f, find l f = find l' f) -> Permutation (rev (view_layer l)) (rev (view_layer l')).
+Proof.
+  intro E. destruct (view_layer_spec l) as [N M], (view_layer_spec l') as [N' M'].
+  eapply Permutation_trans; [apply Permutation_sym, Permutation_rev |].
+  eapply Permutation_trans; [| apply Permutation_rev].
+  apply NoDup_Permutation; [apply nodup_keys_pairs; assumption | apply nodup_keys_pairs; assumption |].
+  intros [f v]. rewrite M, M', E. reflexivity.
+Qed.
+
+Lemma join_into_alike m m' u l l' :
+  machines_alike m m' -> (forall f, find l f = find l' f) ->
+  joined_alike (join_into improve m u l) (join_into improve m' u l').
+Proof.
+  intros H E. rewrite !join_into_joins. apply joins_perm; [apply view_layer_perm; assumption | | assumption].
+  unfold keys. rewrite map_rev. apply NoDup_rev. apply view_layer_spec.
+Qed.
+
 End Respect.
