@@ -1,395 +1,508 @@
-(* A block's run does not depend on where the conductor stood when it asked
-   the block, over the design (5d8cb4f0).
-
-   A place is the steps taken, innermost first, then the places of the
-   asks above. The outermost steps are those of whoever asked the block's
-   question: the conductor's position in its order. A hole is named by
-   its place inside the block (`firstn (length keys) place`), a name by
-   the keys and the innermost step: neither sees the outer steps. So:
-
-   - `moved_same_run`: two states that differ only in the steps outside
-     the questions open (and, for each check kept, in the steps outside
-     the questions open where it was kept) run alike: the same outcome,
-     the same facts, and again states that differ only so.
-
-   With it, a block asked by the conductor at any position does the same
-   (`Ends.v`). *)
+(* A block's run does not depend on the conductor's step outside it. Two
+   states that differ only in the last element of every place they hold
+   run every program alike, up to the place a conflict names
+   (`moved_runs`). So a block's try gives the same facts and an alike
+   outcome at any step of the conductor, whatever checks wait around it
+   (`block_try_moved`). *)
 From Stdlib Require Import List Arith Lia.
-From Proof Require Import Design DCore DSimulate Locality.
+From Proof Require Import Design DCore DSimulate.
 Import ListNotations.
+
+Local Hint Constructors Forall2 : core.
+
+Lemma only_all p : only (fun _ => True) p.
+Proof. induction p; constructor; auto. Qed.
+
+Lemma same_path_eq a b : same_path a b = true <-> a = b.
+Proof.
+  revert b; induction a as [|x a IH]; intros [|y b]; simpl; split; intros H; try discriminate; auto.
+  - apply andb_prop in H as [H1 H2]. apply Nat.eqb_eq in H1. apply IH in H2. subst. reflexivity.
+  - inversion H; subst. rewrite Nat.eqb_refl. apply IH. reflexivity.
+Qed.
+
+Lemma same_path_tail a b x y : same_path (a ++ [x]) (b ++ [x]) = same_path (a ++ [y]) (b ++ [y]).
+Proof.
+  destruct (same_path (a ++ [x]) (b ++ [x])) eqn:E1, (same_path (a ++ [y]) (b ++ [y])) eqn:E2; auto.
+  - apply same_path_eq, app_inj_tail in E1 as [-> _]. rewrite (proj2 (same_path_eq _ _) eq_refl) in E2. discriminate.
+  - apply same_path_eq, app_inj_tail in E2 as [-> _]. rewrite (proj2 (same_path_eq _ _) eq_refl) in E1. discriminate.
+Qed.
+
+Lemma block_place_last l x : block_place (l ++ [x]) = l.
+Proof.
+  unfold block_place. rewrite length_app. replace (pred (length l + length [x])) with (length l) by (simpl; lia).
+  rewrite firstn_app, firstn_all, Nat.sub_diag. simpl. apply app_nil_r.
+Qed.
+
+Lemma kept_inside_start st st' q o l : block_place st = block_place st' -> kept_inside st q o l = kept_inside st' q o l.
+Proof.
+  intros E. induction l as [|c l IH]; simpl; auto.
+  destruct (on c); auto. unfold made_since. rewrite E, IH. reflexivity.
+Qed.
+
+Lemma Forall2_filter {A B} (P : A -> B -> Prop) (f : A -> bool) (g : B -> bool) l m :
+  (forall a b, P a b -> g b = f a) -> Forall2 P l m -> Forall2 P (filter f l) (filter g m).
+Proof. intros H. induction 1 as [|a b l m Pab _ IH]; simpl; auto. rewrite (H _ _ Pab). destruct (f a); auto. Qed.
+
+Lemma alike_refl o : outcome_alike o o.
+Proof. destruct o as [r|[f| |a b p]]; simpl; auto. Qed.
+
+Lemma alike_exact o o' : outcome_alike o o' -> (forall a b p, o <> Stops (Conflict a b p)) -> o' = o.
+Proof.
+  intros H N. destruct o as [r|[f| |a b p]]; simpl in H; try (symmetry; exact H).
+  exfalso. eapply N. reflexivity.
+Qed.
+
+Lemma alike_conflict a b p o' : outcome_alike (Stops (Conflict a b p)) o' -> exists p', o' = Stops (Conflict a b p').
+Proof. intros H. destruct o' as [r|[f| |a' b' p']]; simpl in H; try discriminate. destruct H as [-> ->]. eauto. Qed.
+
+Lemma alike_stops x o' : outcome_alike (Stops x) o' -> exists y, o' = Stops y /\ outcome_alike (Stops x) (Stops y).
+Proof.
+  intros H. destruct x as [f| |a b p].
+  - rewrite (alike_exact _ _ H) by discriminate. eexists; split; [reflexivity | apply alike_refl].
+  - rewrite (alike_exact _ _ H) by discriminate. eexists; split; [reflexivity | apply alike_refl].
+  - destruct (alike_conflict _ _ _ _ H) as [p' ->]. eauto.
+Qed.
+
+(* Where a block's try begins: its question alone open, nothing in force,
+   no frame, at place `p`. *)
+Definition rule_state (q : nat) (F : list (nat * nat)) (p : list nat) (W : list pending) : state :=
+  State F p [] [] [(q, None)] W [].
 
 Section Places.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable rule : (nat -> option nat) -> nat -> prog.
+Variable cells_of : nat -> list nat.
+Variable rule : nat -> prog.
 Variable declare : nat -> declared.
-Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g' q.
+Variables k k' : nat.
 
-Local Abbreviation run := (run improve final rule declare).
-Local Abbreviation asked := (asked improve final rule declare).
-Local Abbreviation rounds := (rounds improve final rule declare).
-Local Abbreviation checked := (checked improve final rule declare).
-Local Abbreviation wake := (wake improve final rule declare).
+Local Abbreviation run := (run improve final cells_of rule declare).
+Local Abbreviation tried := (tried improve final cells_of rule declare).
+Local Abbreviation labels := (labels improve final cells_of rule declare).
+Local Abbreviation asked := (asked improve final cells_of rule declare).
+Local Abbreviation rounds := (rounds improve final cells_of rule declare).
+Local Abbreviation checked := (checked improve final cells_of rule declare).
 
-(* Two places alike inside n questions. *)
-Definition inside_alike (n : nat) (p p' : list nat) := firstn n p = firstn n p' /\ length p = length p'.
-
+(* A place ending in `k`, and the same place ending in `k'`. *)
+Definition places_alike (p p' : list nat) := exists h r, p = h :: r ++ [k] /\ p' = h :: r ++ [k'].
+Definition marks_alike (m m' : list nat) := (m = [] /\ m' = []) \/ places_alike m m'.
 Definition pending_moved (c c' : pending) :=
   of_question c' = of_question c /\ told_answer c' = told_answer c /\ on c' = on c /\
   at_scope c' = at_scope c /\ at_forces c' = at_forces c /\ at_open c' = at_open c /\ of_uses c' = of_uses c /\
-  1 <= length (at_open c) /\ inside_alike (length (at_open c)) (at_place c) (at_place c').
-
+  1 <= length (at_open c) /\ places_alike (at_place c) (at_place c').
 Definition moved (s t : state) :=
   facts t = facts s /\ scope t = scope s /\ forces t = forces s /\ open t = open s /\
-  1 <= length (open s) /\ inside_alike (length (open s)) (place s) (place t) /\
+  1 <= length (open s) /\ places_alike (place s) (place t) /\ marks_alike (mark s) (mark t) /\
   Forall2 pending_moved (waiting s) (waiting t).
 
-Ltac open_moved A := let X := fresh "X" in
-  pose proof A as X; unfold moved in X; destruct X as (Mf & Ms & Mfo & Mo & Ml & Mp & Mw).
+Lemma alike_advance p p' : places_alike p p' -> places_alike (advance p) (advance p').
+Proof. intros (h & r & -> & ->). exists (S h), r. split; reflexivity. Qed.
 
-Lemma inside_alike_advance n p p' : 1 <= n -> inside_alike n p p' -> inside_alike n (advance p) (advance p').
+Lemma alike_push p p' : places_alike p p' -> places_alike (0 :: p) (0 :: p').
+Proof. intros (h & r & -> & ->). exists 0, (h :: r). split; reflexivity. Qed.
+
+Lemma alike_block p p' : places_alike p p' -> block_place p = block_place p'.
+Proof. intros (h & r & -> & ->). exact (eq_trans (block_place_last (h :: r) k) (eq_sym (block_place_last (h :: r) k'))). Qed.
+
+Lemma alike_cell kd ks p p' : places_alike p p' -> cell_name kd ks p = cell_name kd ks p'.
 Proof.
-  intros L [F E]. destruct p as [|h t], p' as [|h' t']; simpl in *; try discriminate; [split; auto |].
-  destruct n as [|n]; [lia |]. simpl in F. inversion F; subst. split; [simpl; f_equal; auto | auto].
+  intros A. destruct kd; unfold cell_name; [rewrite (alike_block _ _ A); reflexivity |].
+  destruct A as (h & r & -> & ->). reflexivity.
 Qed.
 
-Lemma inside_alike_push n p p' : inside_alike n p p' -> inside_alike (S n) (0 :: p) (0 :: p').
-Proof. intros [F E]. split; [simpl; f_equal; auto | simpl; auto]. Qed.
+Lemma marks_block m m' : marks_alike m m' -> block_place m = block_place m'.
+Proof. intros [[-> ->] | A]; [reflexivity | apply alike_block, A]. Qed.
 
-Lemma here_alike n p p' : 1 <= n -> inside_alike n p p' -> here p = here p'.
+Lemma alike_same p q p' q' : places_alike p p' -> places_alike q q' -> same_path p q = same_path p' q'.
+Proof. intros (h & r & -> & ->) (h2 & r2 & -> & ->). exact (same_path_tail (h :: r) (h2 :: r2) k k'). Qed.
+
+Lemma alike_earlier p q p' q' : places_alike p p' -> places_alike q q' -> earlier (rev p) (rev q) = earlier (rev p') (rev q').
 Proof.
-  intros L [F E]. destruct p as [|h t], p' as [|h' t']; simpl in *; try discriminate; auto.
-  destruct n as [|n]; [lia |]. simpl in F. inversion F. auto.
+  intros (h & r & -> & ->) (h2 & r2 & -> & ->).
+  rewrite !app_comm_cons, !rev_unit. cbn [earlier]. rewrite !Nat.ltb_irrefl, !Nat.eqb_refl. reflexivity.
 Qed.
 
-Lemma mk_moved s t :
-  facts t = facts s -> scope t = scope s -> forces t = forces s -> open t = open s ->
-  1 <= length (open s) -> inside_alike (length (open s)) (place s) (place t) ->
-  Forall2 pending_moved (waiting s) (waiting t) -> moved s t.
-Proof. intros; unfold moved; auto 10. Qed.
+Lemma pm_place c c' : pending_moved c c' -> places_alike (at_place c) (at_place c').
+Proof. intros (_ & _ & _ & _ & _ & _ & _ & _ & P). exact P. Qed.
 
-Lemma moved_with_place s t : moved s t -> moved (with_place s (advance (place s))) (with_place t (advance (place t))).
-Proof. intros A. open_moved A. apply mk_moved; simpl; auto. apply inside_alike_advance; auto. Qed.
+Lemma pm_on c c' : pending_moved c c' -> on c' = on c.
+Proof. intros (_ & _ & O & _). exact O. Qed.
+
+Lemma before_moved c1 c1' c2 c2' : pending_moved c1 c1' -> pending_moved c2 c2' -> before declare c1' c2' = before declare c1 c2.
+Proof.
+  intros P1 P2. unfold before, item_stage.
+  rewrite (alike_earlier _ _ _ _ (pm_place _ _ P1) (pm_place _ _ P2)).
+  destruct P1 as (Q1 & _), P2 as (Q2 & _). rewrite Q1, Q2. reflexivity.
+Qed.
+
+Lemma next_moved l m : Forall2 pending_moved l m ->
+  match next_item declare l, next_item declare m with
+  | Some c, Some c' => pending_moved c c' | None, None => True | _, _ => False end.
+Proof.
+  induction 1 as [|c c' l m P _ IH]; simpl; auto.
+  rewrite (pm_on _ _ P). destruct (on c); [exact IH |].
+  destruct (next_item declare l) as [d|], (next_item declare m) as [d'|]; try contradiction; auto.
+  rewrite (before_moved _ _ _ _ IH P). destruct (before declare d c); auto.
+Qed.
+
+Lemma remove_moved c c' l m : pending_moved c c' -> Forall2 pending_moved l m ->
+  Forall2 pending_moved (remove_one c l) (remove_one c' m).
+Proof.
+  intros Pc. induction 1 as [|x x' l m Px Ls IH]; simpl; auto.
+  unfold same_check. rewrite (alike_same _ _ _ _ (pm_place _ _ Px) (pm_place _ _ Pc)).
+  destruct (same_path (at_place x') (at_place c')); auto.
+Qed.
+
+Lemma first_moved l m : Forall2 pending_moved l m -> first_wait l = first_wait m.
+Proof. induction 1 as [|x x' l m Px _ IH]; simpl; auto. rewrite (pm_on _ _ Px). destruct (on x); auto. Qed.
+
+Lemma waits_moved s t l m : (forall f, made_inside s f = made_inside t f) -> Forall2 pending_moved l m ->
+  waits_outside s l = waits_outside t m.
+Proof.
+  intros Hm. induction 1 as [|x x' l m Px _ IH]; simpl; auto.
+  rewrite (pm_on _ _ Px). destruct (on x); [rewrite Hm; destruct (made_inside t _) |]; auto.
+Qed.
+
+Lemma made_moved s t : moved s t -> forall f, made_inside s f = made_inside t f.
+Proof.
+  intros (_ & _ & _ & O & _ & _ & Mk & _) f. unfold made_inside, maker.
+  rewrite O, (marks_block _ _ Mk). reflexivity.
+Qed.
+
+Lemma moved_make F S X O P P' M M' W W' :
+  1 <= length O -> places_alike P P' -> marks_alike M M' -> Forall2 pending_moved W W' ->
+  moved (State F P S X O W M) (State F P' S X O W' M').
+Proof. intros. unfold moved; simpl. repeat split; auto. Qed.
+
+Ltac open_moved :=
+  repeat match goal with
+  | H : moved _ _ |- _ =>
+      let a := fresh "E" in let b := fresh "E" in let c := fresh "E" in let d := fresh "E" in
+      destruct H as (a & b & c & d & ? & ? & ? & ?); rewrite ?a, ?b, ?c, ?d
+  end.
+
+(* The hypotheses of `simulate`, one by one. *)
+
+Lemma moved_conflict s t a b : moved s t -> outcome_alike (Stops (Conflict a b (place s))) (Stops (Conflict a b (place t))).
+Proof. intros _. simpl. auto. Qed.
+
+Lemma moved_with_place s t p p' : moved s t -> places_alike p p' -> moved (with_place s p) (with_place t p').
+Proof. intros M A. unfold with_place. open_moved. apply moved_make; auto. Qed.
+
+Lemma moved_reading s t q o s1 : moved s t -> True -> reading improve final s q = Some (o, s1) ->
+  exists t1, reading improve final t q = Some (o, t1) /\ moved s1 t1.
+Proof.
+  intros M _ E. pose proof M as (Ef & Es & Ex & Eo & Len & Pl & Ml & Wl).
+  destruct q; simpl in E |- *; try discriminate; injection E as <- <-;
+    unfold entry, maker; rewrite ?Ef, ?Es, ?Ex, ?Eo; try rewrite <- (alike_cell _ _ _ _ Pl);
+    eexists; (split; [reflexivity | try exact M]).
+  apply moved_with_place; auto using alike_advance.
+Qed.
+
+Lemma moved_told s t f v : moved s t -> True ->
+  match told improve cells_of s f v, told improve cells_of t f v with
+  | Some s1, Some t1 => moved s1 t1 | None, None => True | _, _ => False end.
+Proof.
+  intros M _. unfold told. rewrite (made_moved _ _ M f).
+  destruct (made_inside t f && holds_no_hole cells_of f v)%bool; auto.
+  unfold tell_fact. pose proof M as (Ef & _). rewrite Ef.
+  destruct (find (facts s) (fact_code f)) as [w|]; [destruct (improve (fact_code f) w v) as [u|]; [destruct (Nat.eqb u w)|] |];
+    auto; open_moved; apply moved_make; auto.
+Qed.
+
+Lemma moved_enter s t p : moved s t -> True ->
+  match enter p s, enter p t with Some s1, Some t1 => moved s1 t1 | None, None => True | _, _ => False end.
+Proof.
+  intros M _. destruct p as [ty|ty v|l v|c v]; simpl; unfold with_scope; open_moved;
+    [| | destruct (nth_error (scope s) l) as [[ty d [kn|]]|] |]; auto; apply moved_make; auto.
+Qed.
+
+Lemma moved_restore s t s1 t1 : moved s t -> moved s1 t1 -> moved (restore s s1) (restore t t1).
+Proof. intros M M1. unfold restore. open_moved. apply moved_make; auto. Qed.
 
 Lemma moved_back s t s1 t1 : moved s t -> moved s1 t1 -> moved (back s s1) (back t t1).
-Proof.
-  intros A B. open_moved A. destruct B as (Bf & _ & _ & _ & _ & _ & Bw). apply mk_moved; simpl; auto.
-Qed.
+Proof. intros M M1. unfold back. open_moved. apply moved_make; auto. Qed.
+
+Lemma moved_undo s t s1 t1 : moved s t -> moved s1 t1 -> moved (with_place s (place s1)) (with_place t (place t1)).
+Proof. intros M (_ & _ & _ & _ & _ & Pl & _). apply moved_with_place; auto. Qed.
+
+Lemma moved_view s t (q : nat) us : moved s t -> True -> view_of (scope s) us = view_of (scope t) us.
+Proof. intros (_ & Es & _) _. rewrite Es. reflexivity. Qed.
 
 Lemma moved_viewed s t v : moved s t -> moved (viewed s v) (viewed t v).
-Proof. intros A. open_moved A. apply mk_moved; simpl; auto. Qed.
+Proof. intros M. unfold viewed. open_moved. apply moved_make; auto. Qed.
 
-Lemma moved_opened s t k a : moved s t -> moved (opened k a s) (opened k a t).
-Proof.
-  intros A. open_moved A. apply mk_moved; simpl; try congruence; first [lia | apply inside_alike_push; auto | auto].
-Qed.
+Lemma moved_open s t (q : nat) us v : moved s t -> True -> view_of (scope s) us = Some v ->
+  find (open s) (key_of q v) = find (open t) (key_of q v).
+Proof. intros (_ & _ & _ & Eo & _) _ _. rewrite Eo. reflexivity. Qed.
+
+Lemma moved_opened s t q a : moved s t -> scope s = scope t -> moved (opened q a s) (opened q a t).
+Proof. intros M _. unfold opened. open_moved. apply moved_make; simpl; auto using alike_push; lia. Qed.
 
 Lemma moved_closed s t s1 t1 : moved s t -> moved s1 t1 -> moved (closed s s1) (closed t t1).
-Proof.
-  intros A B. open_moved A. destruct B as (Bf & _ & Bfo & _ & _ & _ & Bw).
-  apply mk_moved; simpl; auto. apply inside_alike_advance; auto.
-Qed.
+Proof. intros M M1. unfold closed. open_moved. apply moved_make; auto using alike_advance. Qed.
 
-Lemma moved_set_aside s t : moved s t -> moved (set_aside s) (set_aside t).
-Proof. intros A. open_moved A. apply mk_moved; simpl; auto. Qed.
-
-Lemma moved_rejoined s t s1 t1 : moved s t -> moved s1 t1 -> moved (rejoined s s1) (rejoined t t1).
-Proof.
-  intros A B. open_moved A. destruct B as (Bf & Bs & Bfo & Bo & Bl & Bp & Bw). apply mk_moved; simpl; auto.
-Qed.
-
-Lemma moved_restore s t s1 t1 : moved s t -> moved s1 t1 -> open s1 = open s ->
-  moved (restore s s1) (restore t t1).
-Proof.
-  intros A B E. open_moved A. destruct B as (Bf & Bs & Bfo & Bo & Bl & Bp & Bw).
-  apply mk_moved; simpl; auto. rewrite <- E. auto.
-Qed.
-
-(* Taking back to s, at the place a run from s reached. *)
-Lemma moved_undo s t s1 t1 : moved s t -> moved s1 t1 -> open s1 = open s ->
-  moved (with_place s (place s1)) (with_place t (place t1)).
-Proof.
-  intros A B E. open_moved A. destruct B as (Bf & Bs & Bfo & Bo & Bl & Bp & Bw).
-  apply mk_moved; simpl; auto. rewrite <- E. auto.
-Qed.
-
-Lemma moved_keep s t q a f us : moved s t ->
+Lemma moved_keep s t q us a f : moved s t -> True ->
   moved (keep (with_place s (advance (place s))) (Pending q a f (scope s) (forces s) (open s) us (place s)))
         (keep (with_place t (advance (place t))) (Pending q a f (scope t) (forces t) (open t) us (place t))).
 Proof.
-  intros A. open_moved A. apply mk_moved; simpl; auto; [apply inside_alike_advance; auto |].
-  constructor; auto. unfold pending_moved; simpl. rewrite Ms, Mfo, Mo. auto 10.
+  intros M _. unfold keep, with_place. open_moved. apply moved_make; simpl; auto using alike_advance.
+  constructor; auto. unfold pending_moved; simpl. repeat split; auto.
 Qed.
 
-Lemma remove_moved c c' l l' : pending_moved c c' -> Forall2 pending_moved l l' ->
-  Forall2 pending_moved (remove_one c l) (remove_one c' l').
+Lemma moved_kept_inside s t s1 t1 q : moved s t -> moved s1 t1 ->
+  kept_inside (0 :: place s) q (open s) (waiting s1) = kept_inside (0 :: place t) q (open t) (waiting t1).
 Proof.
-  intros C. induction 1 as [|x x' l l' X L IH]; simpl; [constructor |].
-  pose proof C as (Q & T & O & _). pose proof X as (Qx & Tx & Ox & _).
-  rewrite Q, T, O, Qx, Tx, Ox. destruct (andb _ _); [auto | constructor; auto].
+  intros (_ & _ & _ & Eo & _ & Pl & _) (_ & _ & _ & _ & _ & _ & _ & W1).
+  rewrite Eo, (kept_inside_start (0 :: place s) (0 :: place t)) by exact (alike_block _ _ (alike_push _ _ Pl)).
+  apply (kept_inside_alike pending_moved); auto.
+  intros c c' (_ & _ & On & _ & _ & Op & _). auto.
 Qed.
 
-Lemma moved_rescope s t c c' : moved s t -> pending_moved c c' -> moved (rescope s c) (rescope t c').
+Lemma moved_waiting s t : moved s t -> Forall2 pending_moved (waiting s) (waiting t).
+Proof. intros (_ & _ & _ & _ & _ & _ & _ & W). exact W. Qed.
+
+Lemma moved_woken s t f : moved s t -> Forall2 pending_moved (woken s f) (woken t f).
 Proof.
-  intros A C. open_moved A. pose proof C as (Q & T & O & Sc & Fc & Oc & U & L & P).
-  apply mk_moved; simpl; auto; try (rewrite Oc; auto); apply remove_moved; auto.
+  intros M. unfold woken. apply Forall2_filter; [| apply moved_waiting; auto].
+  intros c c' P. rewrite (pm_on _ _ P). reflexivity.
 Qed.
 
-Lemma woken_moved s t f : moved s t -> Forall2 pending_moved (woken s f) (woken t f).
+Lemma moved_still_kept s t c c' : moved s t -> pending_moved c c' -> still_kept s c = still_kept t c'.
 Proof.
-  intros A. open_moved A. unfold woken. clear -Mw. induction Mw as [|x x' l l' X L IH]; simpl; [constructor |].
-  pose proof X as (_ & _ & O & _). rewrite O. destruct (Nat.eqb (on x) f); auto.
+  intros M Pc. unfold still_kept. induction (moved_waiting _ _ M) as [|x x' l m Px _ IH]; simpl; auto.
+  unfold same_check in *. rewrite IH, (alike_same _ _ _ _ (pm_place _ _ Px) (pm_place _ _ Pc)), (pm_on _ _ Px), (pm_on _ _ Pc).
+  reflexivity.
 Qed.
 
-Lemma waiting_moved s t : moved s t -> Forall2 pending_moved (waiting s) (waiting t).
-Proof. intros A. open_moved A. auto. Qed.
-
-Lemma kept_inside_moved k o l l' : Forall2 pending_moved l l' ->
-  match kept_inside k o l, kept_inside k o l' with
-  | None, None => True | Some c, Some c' => pending_moved c c' | _, _ => False end.
+Lemma moved_rescope s t c c' : moved s t -> pending_moved c c' ->
+  moved (rescope s c) (rescope t c') /\ of_question c' = of_question c /\ told_answer c' = told_answer c /\
+  of_uses c' = of_uses c /\ True.
 Proof.
-  induction 1 as [|x x' l l' X L IH]; simpl; auto.
-  pose proof X as (_ & _ & _ & _ & _ & Oc & _).
-  assert (I : inside k o x' = inside k o x) by (unfold inside; rewrite Oc; auto).
-  rewrite I. destruct (inside k o x); auto.
+  intros M P. pose proof (remove_moved _ _ _ _ P (moved_waiting _ _ M)) as Wr.
+  pose proof P as (Q & T & On & Sc & Fo & Op & Us & Len & Pl).
+  unfold rescope. open_moved. rewrite Sc, Fo, Op. split; [apply moved_make; auto | repeat split; auto].
 Qed.
 
-Lemma moved_reading s t q o s1 :
-  moved s t -> reading improve final s q = Some (o, s1) -> exists t1, reading improve final t q = Some (o, t1) /\ moved s1 t1.
+Lemma moved_readied s t c c' : moved s t -> pending_moved c c' -> moved (readied s c) (readied t c').
 Proof.
-  intros A e. pose proof A as A'. open_moved A.
-  destruct q; simpl in e |- *; try discriminate; injection e as e1 e2; subst o s1; unfold entry; rewrite ?Mf, ?Ms, ?Mfo, ?Mo.
-  all: try (eexists; split; [reflexivity | exact A']).
-  unfold maker. rewrite ?Mo.
-  assert (Nm : cell_name kind (map fst (open s)) (place t) = cell_name kind (map fst (open s)) (place s)).
-  { unfold cell_name. destruct kind.
-    - rewrite length_map. destruct Mp as [F _]. rewrite F. auto.
-    - rewrite (here_alike _ _ _ Ml Mp). auto. }
-  rewrite Nm. eexists. split; [reflexivity |]. apply moved_with_place. auto.
+  intros M P. pose proof (remove_moved _ _ _ _ P (moved_waiting _ _ M)) as Wr.
+  pose proof P as (Q & T & On & Sc & Fo & Op & Us & Len & Pl).
+  unfold readied. open_moved. apply moved_make; auto.
+  constructor; auto. unfold pending_moved; simpl. repeat split; auto.
 Qed.
 
-Lemma moved_tell s t f v : moved s t ->
-  match tell_fact improve s f v, tell_fact improve t f v with
-  | Some s1, Some t1 => moved s1 t1 | None, None => True | _, _ => False end.
+Lemma moved_staged s t : moved s t -> staged declare s = staged declare t.
+Proof. intros (_ & _ & _ & Eo & _). unfold staged. rewrite Eo. reflexivity. Qed.
+
+Lemma moved_framed s t : moved s t -> moved (framed s) (framed t).
+Proof. intros M. unfold framed. open_moved. apply moved_make; auto using alike_advance. right. auto using alike_advance. Qed.
+
+Lemma moved_rejoined s t s1 t1 : moved s t -> moved s1 t1 -> moved (rejoined s s1) (rejoined t t1).
+Proof. intros M M1. unfold rejoined. open_moved. apply moved_make; auto. Qed.
+
+Lemma moved_committed s t s1 t1 : moved s t -> moved s1 t1 ->
+  Forall2 pending_moved (committed declare s s1) (committed declare t t1).
 Proof.
-  intros A. pose proof A as A'. open_moved A. unfold tell_fact. rewrite Mf.
-  destruct (find (facts s) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|]; auto;
-    apply mk_moved; simpl; auto; congruence.
+  intros M M1. unfold committed. rewrite (moved_staged _ _ M). destruct (staged declare t); auto.
+  pose proof (moved_waiting _ _ M) as W. destruct M as (Ef & _), M1 as (Ef1 & _).
+  apply Forall2_filter; auto. intros c c' P. rewrite (pm_on _ _ P), Ef, Ef1. reflexivity.
 Qed.
 
-Lemma moved_enter s t p : moved s t ->
-  match enter p s, enter p t with Some s1, Some t1 => moved s1 t1 | None, None => True | _, _ => False end.
+Lemma moved_waits_outside s t : moved s t -> waits_outside s (waiting s) = waits_outside t (waiting t).
+Proof. intros M. apply waits_moved; [apply made_moved | apply moved_waiting]; auto. Qed.
+
+Lemma moved_blocked s t : moved s t -> blocked declare s = blocked declare t.
 Proof.
-  intros A. pose proof A as A'. open_moved A. destruct p; simpl.
-  - apply mk_moved; simpl; auto; congruence.
-  - apply mk_moved; simpl; auto; congruence.
-  - rewrite Ms. destruct (nth_error (scope s) level) as [[ty d [k|]]|]; auto.
-    apply mk_moved; simpl; auto; congruence.
-  - apply mk_moved; simpl; auto; congruence.
+  intros M. unfold blocked. rewrite (moved_waits_outside _ _ M). destruct (waits_outside t (waiting t)); auto.
+  pose proof (moved_waiting _ _ M) as W. pose proof (next_moved _ _ W) as N.
+  destruct (next_item declare (waiting s)), (next_item declare (waiting t)); try contradiction; auto.
+  apply first_moved; auto.
 Qed.
 
+Lemma moved_next s t : moved s t ->
+  match next_item declare (waiting s), next_item declare (waiting t) with
+  | Some c, Some c' => pending_moved c c' | None, None => True | _, _ => False end.
+Proof. intros M. apply next_moved, moved_waiting; auto. Qed.
 
-
-Scheme run_pl := Induction for Design.run Sort Prop
-  with asked_pl := Induction for Design.asked Sort Prop
-  with rounds_pl := Induction for Design.rounds Sort Prop
-  with checked_pl := Induction for Design.checked Sort Prop
-  with wake_pl := Induction for Design.wake Sort Prop.
-Combined Scheme design_pl from run_pl, asked_pl, rounds_pl, checked_pl, wake_pl.
-
-Lemma open_after s p o s1 : run s p o s1 -> open s1 = open s.
-Proof. intros H. destruct (extent improve final rule declare _ _ _ _ H) as [_ [_ e]]. auto. Qed.
-
-Theorem moved_all :
-  (forall s p o s1, run s p o s1 -> forall t, moved s t -> exists t1, run t p o t1 /\ moved s1 t1) /\
-  (forall s q o s1, asked s q o s1 -> forall t, moved s t -> exists t1, asked t q o t1 /\ moved s1 t1) /\
-  (forall s q a o s1, rounds s q a o s1 -> forall t, moved s t -> exists t1, rounds t q a o t1 /\ moved s1 t1) /\
-  (forall s q us a o s1, checked s q us a o s1 -> forall t, moved s t -> exists t1, checked t q us a o t1 /\ moved s1 t1) /\
-  (forall s cs o s1, wake s cs o s1 -> forall t cs', moved s t -> Forall2 pending_moved cs cs' ->
-     exists t1, wake t cs' o t1 /\ moved s1 t1).
+Theorem moved_runs : forall s p o s1, run s p o s1 -> forall t, moved s t ->
+  exists o' t1, run t p o' t1 /\ outcome_alike o o' /\ moved s1 t1.
 Proof.
-  apply (design_pl improve final rule declare
-    (fun s p o s1 _ => forall t, moved s t -> exists t1, run t p o t1 /\ moved s1 t1)
-    (fun s q o s1 _ => forall t, moved s t -> exists t1, asked t q o t1 /\ moved s1 t1)
-    (fun s q a o s1 _ => forall t, moved s t -> exists t1, rounds t q a o t1 /\ moved s1 t1)
-    (fun s q us a o s1 _ => forall t, moved s t -> exists t1, checked t q us a o t1 /\ moved s1 t1)
-    (fun s cs o s1 _ => forall t cs', moved s t -> Forall2 pending_moved cs cs' ->
-       exists t1, wake t cs' o t1 /\ moved s1 t1)).
-  (* Ret *)
-  - intros s r t A. exists t. split; [constructor | auto].
-  (* Ask *)
-  - intros s q k r s1 o s2 Ha IHa Hr IHr t A.
-    destruct (IHa t A) as [t1 [R1 G1]]. destruct (IHr t1 G1) as [t2 [R2 G2]].
-    exists t2. split; [eapply run_ask; eauto | auto].
-  - intros s q k t0 s1 Ha IHa t A. destruct (IHa t A) as [t1 [R1 G1]].
-    exists t1. split; [eapply run_ask_stops; eauto | auto].
-  (* Tell *)
-  - intros s f v k s1 s2 o s3 M e Hw IHw Hr IHr t A.
-    pose proof (moved_tell s t (fact_code f) v A) as T. rewrite e in T.
-    destruct (tell_fact improve t (fact_code f) v) as [t1|] eqn:et; [| contradiction].
-    destruct (IHw t1 _ T (woken_moved _ _ _ T)) as [t2 [R2 G2]]. destruct (IHr t2 G2) as [t3 [R3 G3]].
-    assert (Mt : may_tell t f = true) by (unfold may_tell, maker in *; open_moved A; rewrite Mo; auto).
-    exists t3. split; [eapply run_tell; eauto | auto].
-  - intros s f v k s1 d s2 M e Hw IHw t A.
-    pose proof (moved_tell s t (fact_code f) v A) as T. rewrite e in T.
-    destruct (tell_fact improve t (fact_code f) v) as [t1|] eqn:et; [| contradiction].
-    destruct (IHw t1 _ T (woken_moved _ _ _ T)) as [t2 [R2 G2]].
-    assert (Mt : may_tell t f = true) by (unfold may_tell, maker in *; open_moved A; rewrite Mo; auto).
-    exists t2. split; [eapply run_tell_wakes_refused; eauto | auto].
-  - intros s f v k M e t A.
-    pose proof (moved_tell s t (fact_code f) v A) as T. rewrite e in T.
-    destruct (tell_fact improve t (fact_code f) v) as [t1|] eqn:et; [contradiction |].
-    assert (Mt : may_tell t f = true) by (unfold may_tell, maker in *; open_moved A; rewrite Mo; auto).
-    exists t. split; [eapply run_tell_refused; eauto | auto].
-  - intros s f v k M t A.
-    assert (Mt : may_tell t f = false) by (unfold may_tell, maker in *; open_moved A; rewrite Mo; auto).
-    exists t. split; [eapply run_tell_not_its_block; eauto | auto].
-  (* Check *)
-  - intros s q us a k s1 o s2 Hc IHc Hr IHr t A.
-    destruct (IHc t A) as [t1 [R1 G1]]. destruct (IHr t1 G1) as [t2 [R2 G2]].
-    exists t2. split; [eapply run_check; eauto | auto].
-  - intros s q us a k d s1 Hc IHc t A. destruct (IHc t A) as [t1 [R1 G1]].
-    exists t1. split; [eapply run_check_refused; eauto | auto].
-  - intros s q us a k t0 s1 Hc IHc t A. destruct (IHc t A) as [t1 [R1 G1]].
-    exists t1. split; [eapply run_check_stops; eauto | auto].
-  (* Put *)
-  - intros s p body k s0 r s1 o s2 e Hb IHb Hr IHr t A.
-    pose proof (moved_enter s t p A) as T. rewrite e in T.
-    destruct (enter p t) as [t0|] eqn:et; [| contradiction].
-    destruct (IHb t0 T) as [t1 [R1 G1]].
-    destruct (enter_open p s s0 e) as [O0 _].
-    destruct (IHr _ (moved_restore _ _ _ _ A G1 ltac:(rewrite (open_after _ _ _ _ Hb); auto))) as [t2 [R2 G2]].
-    exists t2. split; [eapply run_put; eauto | auto].
-  - intros s p body k s0 t0 s1 e Hb IHb t A.
-    pose proof (moved_enter s t p A) as T. rewrite e in T.
-    destruct (enter p t) as [t2|] eqn:et; [| contradiction].
-    destruct (IHb t2 T) as [t1 [R1 G1]]. destruct (enter_open p s s0 e) as [O0 _].
-    exists (restore t t1). split; [eapply run_put_stops; eauto |].
-    apply moved_restore; auto. rewrite (open_after _ _ _ _ Hb). auto.
-  - intros s p body k o s2 e Hr IHr t A.
-    pose proof (moved_enter s t p A) as T. rewrite e in T.
-    destruct (enter p t) as [t0|] eqn:et; [contradiction |].
-    destruct (IHr t A) as [t2 [R2 G2]]. exists t2. split; [eapply run_put_refused; eauto | auto].
-  (* Attempt *)
-  - intros s body k v s1 s2 o s3 Hb IHb W Hw IHw Hr IHr t A.
-    destruct (IHb _ (moved_set_aside _ _ A)) as [t1 [R1 G1]].
-    assert (Wt : waiting t1 = []) by (destruct G1 as (_ & _ & _ & _ & _ & _ & Gw); rewrite W in Gw; inversion Gw; auto).
-    destruct (IHw _ _ (moved_rejoined _ _ _ _ A G1) (waiting_moved _ _ A)) as [t2 [R2 G2]].
-    destruct (IHr t2 G2) as [t3 [R3 G3]].
-    exists t3. split; [eapply run_attempt_ok; eauto | auto].
-  - intros s body k v s1 d s2 Hb IHb W Hw IHw t A.
-    destruct (IHb _ (moved_set_aside _ _ A)) as [t1 [R1 G1]].
-    assert (Wt : waiting t1 = []) by (destruct G1 as (_ & _ & _ & _ & _ & _ & Gw); rewrite W in Gw; inversion Gw; auto).
-    destruct (IHw _ _ (moved_rejoined _ _ _ _ A G1) (waiting_moved _ _ A)) as [t2 [R2 G2]].
-    exists t2. split; [eapply run_attempt_wakes_conflict; eauto | auto].
-  - intros s body k r s1 c cs Hb IHb W t A.
-    destruct (IHb _ (moved_set_aside _ _ A)) as [t1 [R1 G1]].
-    pose proof G1 as (_ & _ & _ & _ & _ & _ & Gw). rewrite W in Gw.
-    destruct (waiting t1) as [|c' cs'] eqn:Wt; inversion Gw as [|? ? ? ? Pc]; subst.
-    exists (undo t (rejoined t t1)). destruct Pc as (_ & _ & Oc & _). rewrite <- Oc.
-    split; [eapply run_attempt_unsettled; eauto |].
-    rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
-    apply moved_undo; auto. rewrite (open_after _ _ _ _ Hb). auto.
-  - intros s body k d s1 o s2 Hb IHb W Hr IHr t A.
-    destruct (IHb _ (moved_set_aside _ _ A)) as [t1 [R1 G1]].
-    assert (Wt : waiting t1 = []) by (destruct G1 as (_ & _ & _ & _ & _ & _ & Gw); rewrite W in Gw; inversion Gw; auto).
-    assert (U : moved (undo s (rejoined s s1)) (undo t (rejoined t t1))).
-    { rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
-      apply moved_undo; auto. rewrite (open_after _ _ _ _ Hb). auto. }
-    destruct (IHr _ U) as [t2 [R2 G2]]. exists t2. split; [eapply run_attempt_refused; eauto | auto].
-  - intros s body k d s1 o s2 Hb IHb Hr IHr t A.
-    destruct (IHb _ (moved_set_aside _ _ A)) as [t1 [R1 G1]].
-    assert (U : moved (undo s (rejoined s s1)) (undo t (rejoined t t1))).
-    { rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
-      apply moved_undo; auto. rewrite (open_after _ _ _ _ Hb). auto. }
-    destruct (IHr _ U) as [t2 [R2 G2]]. exists t2. split; [eapply run_attempt_conflict; eauto | auto].
-  - intros s body k t0 s1 Hb IHb Nc t A.
-    destruct (IHb _ (moved_set_aside _ _ A)) as [t1 [R1 G1]].
-    exists (undo t (rejoined t t1)). split; [eapply run_attempt_stops; eauto |].
-    rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
-    apply moved_undo; auto. rewrite (open_after _ _ _ _ Hb). auto.
-  (* asked *)
-  - intros s q o s1 e t A. destruct (moved_reading s t q o s1 A e) as [t1 [e1 G1]].
-    exists t1. split; [apply asked_here; auto | auto].
-  - intros s q us v r s1 Vw n Hr IHr Ks t A. pose proof A as A'. open_moved A.
-    destruct (IHr _ (moved_viewed _ _ v A')) as [t1 [R1 G1]].
-    exists (if refused r then undo t (closed t t1) else closed t t1). split.
-    + apply asked_ruled with (v := v); [rewrite Ms; auto | rewrite Mo; auto | auto |].
-      intros Rr. pose proof (kept_inside_moved (key_of q v) (open s) _ _ (waiting_moved _ _ G1)) as K.
-      rewrite Mo, (Ks Rr) in *. destruct (kept_inside (key_of q v) (open s) (waiting t1)); [contradiction | auto].
-    + destruct (refused r); [| apply moved_closed; auto].
-      rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ _ R1).
-      apply moved_with_place. auto.
-  - intros s q us v d s1 c Vw n Hr IHr Kc t A. pose proof A as A'. open_moved A.
-    destruct (IHr _ (moved_viewed _ _ v A')) as [t1 [R1 G1]].
-    pose proof (kept_inside_moved (key_of q v) (open s) _ _ (waiting_moved _ _ G1)) as K. rewrite Kc in K.
-    destruct (kept_inside (key_of q v) (open s) (waiting t1)) as [c'|] eqn:Kt; [| contradiction].
-    exists (undo t (closed t t1)). destruct K as (_ & _ & Oc & _). rewrite <- Oc. split.
-    + eapply asked_ruled_unsettled with (v := v); [rewrite Ms; eauto | rewrite Mo; eauto | eauto | rewrite Mo; eauto].
-    + rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ _ R1).
-      apply moved_with_place. auto.
-  - intros s q us v t0 s1 Vw n Hr IHr t A. pose proof A as A'. open_moved A.
-    destruct (IHr _ (moved_viewed _ _ v A')) as [t1 [R1 G1]].
-    exists (undo t (closed t t1)). split; [eapply asked_ruled_stops with (v := v); [rewrite Ms; eauto | rewrite Mo; eauto | auto] |].
-    rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ _ R1).
-    apply moved_with_place. auto.
-  - intros s q us v a Vw e t A. pose proof A as A'. open_moved A. exists (with_place t (advance (place t))).
-    split; [eapply asked_cycle; [rewrite Ms; eauto | rewrite Mo; eauto] | apply moved_with_place; auto].
-  - intros s q us v Vw e t A. pose proof A as A'. open_moved A. exists (with_place t (advance (place t))).
-    split; [eapply asked_cycle_refused; [rewrite Ms; eauto | rewrite Mo; eauto] | apply moved_with_place; auto].
-  - intros s q us Vw t A. pose proof A as A'. open_moved A. exists (with_place t (advance (place t))).
-    split; [apply asked_no_view; rewrite Ms; auto | apply moved_with_place; auto].
-  (* rounds *)
-  - intros s q a r s1 H IH M t A. pose proof A as A'. open_moved A.
-    destruct (IH _ (moved_opened _ _ (key_of q (scope s)) a A')) as [t1 [R1 G1]].
-    rewrite <- Ms, (rule_ext (sealed_facts final s) (sealed_facts final t) q) in R1
-      by (intros f; unfold sealed_facts; rewrite Mf; auto).
-    exists t1. split; [apply rounds_found; auto | auto].
-  - intros s q x v s1 y o s2 H IH J N Ks _ IH2 t A. pose proof A as A'. open_moved A.
-    destruct (IH _ (moved_opened _ _ (key_of q (scope s)) (Some x) A')) as [t1 [R1 G1]].
-    rewrite <- Ms, (rule_ext (sealed_facts final s) (sealed_facts final t) q) in R1
-      by (intros f; unfold sealed_facts; rewrite Mf; auto).
-    destruct (IH2 t A') as [t2 [R2 G2]].
-    exists t2. split; [| auto]. eapply rounds_again; eauto.
-    pose proof (kept_inside_moved (key_of q (scope s)) (open s) _ _ (waiting_moved _ _ G1)) as K.
-    rewrite Ks in K. rewrite Ms, Mo. destruct (kept_inside (key_of q (scope s)) (open s) (waiting t1)); [contradiction | auto].
-  - intros s q x v s1 y c H IH J N Kc t A. pose proof A as A'. open_moved A.
-    destruct (IH _ (moved_opened _ _ (key_of q (scope s)) (Some x) A')) as [t1 [R1 G1]].
-    rewrite <- Ms, (rule_ext (sealed_facts final s) (sealed_facts final t) q) in R1
-      by (intros f; unfold sealed_facts; rewrite Mf; auto).
-    pose proof (kept_inside_moved (key_of q (scope s)) (open s) _ _ (waiting_moved _ _ G1)) as K. rewrite Kc in K.
-    destruct (kept_inside (key_of q (scope s)) (open s) (waiting t1)) as [c'|] eqn:Kt; [| contradiction].
-    exists t1. destruct K as (_ & _ & Oc & _). rewrite <- Oc. split; [| auto].
-    eapply rounds_unsettled; eauto. rewrite Ms, Mo. auto.
-  - intros s q a t0 s1 H IH t A. pose proof A as A'. open_moved A.
-    destruct (IH _ (moved_opened _ _ (key_of q (scope s)) a A')) as [t1 [R1 G1]].
-    rewrite <- Ms, (rule_ext (sealed_facts final s) (sealed_facts final t) q) in R1
-      by (intros f; unfold sealed_facts; rewrite Mf; auto).
-    exists t1. split; [apply rounds_stops; auto | auto].
-  (* checked *)
-  - intros s q us a b s1 Ha IHa t A. destruct (IHa t A) as [t1 [R1 G1]].
-    exists t1. split; [apply checked_now; auto | auto].
-  - intros s q us a d s1 Ha IHa t A. destruct (IHa t A) as [t1 [R1 G1]].
-    exists t1. split; [apply checked_refused; auto | auto].
-  - intros s q us a f s1 Ha IHa t A. destruct (IHa t A) as [t1 [R1 G1]].
-    exists (keep (with_place t (advance (place t))) (Pending q a f (scope t) (forces t) (open t) us (place t))).
-    split; [eapply checked_kept; eauto | apply moved_keep; auto].
-  - intros s q us a d s1 Ha IHa t A. destruct (IHa t A) as [t1 [R1 G1]].
-    exists t1. split; [apply checked_conflict; auto | auto].
-  - intros s q us a s1 Ha IHa t A. destruct (IHa t A) as [t1 [R1 G1]].
-    exists t1. split; [eapply checked_bounded; eauto | auto].
-  (* wake *)
-  - intros s t cs' A L. inversion L; subst. exists t. split; [constructor | auto].
-  - intros s c cs s1 o s2 Hc IHc Hw IHw t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
-    pose proof P as (Q & T & _ & _ & _ & _ & U & _).
-    destruct (IHc _ (moved_rescope _ _ _ _ A P)) as [t1 [R1 G1]].
-    destruct (IHw _ _ (moved_back _ _ _ _ A G1) Ls) as [t2 [R2 G2]].
-    exists t2. split; [eapply wake_some; [rewrite Q, T, U; eauto | eauto] | auto].
-  - intros s c cs d s1 o s2 Hc IHc Hw IHw t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
-    pose proof P as (Q & T & _ & _ & _ & _ & U & _).
-    destruct (IHc _ (moved_rescope _ _ _ _ A P)) as [t1 [R1 G1]].
-    destruct (IHw _ _ (moved_back _ _ _ _ A G1) Ls) as [t2 [R2 G2]].
-    exists t2. split; [eapply wake_refused; [rewrite Q, T, U; eauto | eauto] | auto].
+  intros s p o s1 H t M.
+  exact (simulate improve final cells_of rule declare (fun _ => True) (fun q => only_all (rule q))
+    moved pending_moved outcome_alike alike_refl alike_exact alike_conflict moved_conflict
+    moved_reading moved_told moved_enter moved_restore moved_back moved_undo
+    moved_view moved_viewed moved_open moved_opened moved_closed moved_keep moved_kept_inside
+    moved_woken moved_waiting moved_still_kept moved_rescope moved_readied moved_staged
+    moved_framed moved_rejoined moved_committed moved_blocked moved_waits_outside moved_next
+    (fun _ _ _ => I) s p o s1 H (only_all p) t M).
+Qed.
+
+(* Choosing, which `simulate` reaches only inside a run. *)
+
+Lemma moved_rounds s q a o s1 : rounds s q a o s1 -> forall t, moved s t -> scope s = scope t ->
+  exists o' t1, rounds t q a o' t1 /\ outcome_alike o o' /\ moved s1 t1.
+Proof.
+  induction 1 as [s q a r s1 H J | s q x v s1 y o s2 H J N Ks _ IH | s q x v s1 y c H J N Kc | s q a t0 s1 H];
+    intros t M Sc.
+  - destruct (moved_runs _ _ _ _ H _ (moved_opened _ _ (key_of q (scope s)) a M Sc)) as [o1 [t1 [Run1 [RO1 M1]]]].
+    rewrite (alike_exact _ _ RO1) in Run1 by discriminate.
+    exists (Gives r), t1. split; [rewrite Sc in *; apply rounds_found; auto | split; [apply alike_refl | exact M1]].
+  - destruct (moved_runs _ _ _ _ H _ (moved_opened _ _ (key_of q (scope s)) (Some x) M Sc)) as [o1 [t1 [Run1 [RO1 M1]]]].
+    rewrite (alike_exact _ _ RO1) in Run1 by discriminate.
+    pose proof (moved_kept_inside _ _ _ _ (key_of q (scope s)) M M1) as K. rewrite Ks in K. symmetry in K.
+    destruct (IH t M Sc) as [o2 [t2 [Run2 [RO2 M2]]]].
+    exists o2, t2. split; [rewrite Sc in *; eapply rounds_again; eauto | auto].
+  - destruct (moved_runs _ _ _ _ H _ (moved_opened _ _ (key_of q (scope s)) (Some x) M Sc)) as [o1 [t1 [Run1 [RO1 M1]]]].
+    rewrite (alike_exact _ _ RO1) in Run1 by discriminate.
+    pose proof (moved_kept_inside _ _ _ _ (key_of q (scope s)) M M1) as K. rewrite Kc in K. symmetry in K.
+    exists (Stops (Waits c)), t1. split; [rewrite Sc in *; eapply rounds_unsettled; eauto | split; [apply alike_refl | exact M1]].
+  - destruct (moved_runs _ _ _ _ H _ (moved_opened _ _ (key_of q (scope s)) a M Sc)) as [o1 [t1 [Run1 [RO1 M1]]]].
+    destruct (alike_stops _ _ RO1) as [t' [-> RO']].
+    exists (Stops t'), t1. split; [rewrite Sc in *; apply rounds_stops; auto | auto].
+Qed.
+
+Lemma moved_asked s Q o s1 : asked s Q o s1 -> forall t, moved s t ->
+  exists o' t1, asked t Q o' t1 /\ outcome_alike o o' /\ moved s1 t1.
+Proof.
+  intros H t M. pose proof M as (_ & Es & _ & Eo & _).
+  destruct H as [s' Q' o0 s10 E | s' q us v r s10 Vs Nf Hr Ks | s' q us v d s10 c Vs Nf Hr Kc
+                | s' q us v t0 s10 Vs Nf Hr | s' q us v a Vs Fa | s' q us v Vs Fa | s' q us Vs].
+  - destruct (moved_reading _ _ _ _ _ M I E) as [t1 [E1 M1]].
+    exists o0, t1. split; [apply asked_here; auto | split; [apply alike_refl | exact M1]].
+  - destruct (moved_rounds _ _ _ _ _ Hr (viewed t v) (moved_viewed _ _ v M) eq_refl) as [o1 [t1 [Run1 [RO1 M1]]]].
+    rewrite (alike_exact _ _ RO1) in Run1 by discriminate.
+    exists (Gives (match r with Ok w => if passes (declare q) w then Ok w else Refused not_passed | _ => r end)),
+           (if refused r then undo t (closed t t1) else closed t t1). split.
+    { eapply asked_ruled; eauto; [rewrite Es; auto | rewrite Eo; auto |].
+      intros Rr. pose proof (moved_kept_inside _ _ _ _ (key_of q v) (moved_viewed _ _ v M) M1) as K. simpl in K.
+      rewrite <- K. auto. }
+    split; [apply alike_refl |].
+    destruct (refused r); [| apply moved_closed; auto].
+    rewrite (undo_closed_rounds improve final cells_of rule declare _ _ _ _ _ _ Hr),
+            (undo_closed_rounds improve final cells_of rule declare _ _ _ _ _ _ Run1).
+    exact (moved_undo _ _ _ _ M (moved_closed _ _ _ _ M M1)).
+  - destruct (moved_rounds _ _ _ _ _ Hr (viewed t v) (moved_viewed _ _ v M) eq_refl) as [o1 [t1 [Run1 [RO1 M1]]]].
+    rewrite (alike_exact _ _ RO1) in Run1 by discriminate.
+    pose proof (moved_kept_inside _ _ _ _ (key_of q v) (moved_viewed _ _ v M) M1) as K. simpl in K. rewrite Kc in K.
+    exists (Stops (Waits c)), (undo t (closed t t1)).
+    split; [eapply asked_ruled_unsettled; eauto; [rewrite Es; auto | rewrite Eo; auto] |].
+    split; [apply alike_refl |].
+    rewrite (undo_closed_rounds improve final cells_of rule declare _ _ _ _ _ _ Hr),
+            (undo_closed_rounds improve final cells_of rule declare _ _ _ _ _ _ Run1).
+    exact (moved_undo _ _ _ _ M (moved_closed _ _ _ _ M M1)).
+  - destruct (moved_rounds _ _ _ _ _ Hr (viewed t v) (moved_viewed _ _ v M) eq_refl) as [o1 [t1 [Run1 [RO1 M1]]]].
+    destruct (alike_stops _ _ RO1) as [t' [-> RO']].
+    exists (Stops t'), (undo t (closed t t1)).
+    split; [eapply asked_ruled_stops; eauto; [rewrite Es; auto | rewrite Eo; auto] |].
+    split; [exact RO' |].
+    rewrite (undo_closed_rounds improve final cells_of rule declare _ _ _ _ _ _ Hr),
+            (undo_closed_rounds improve final cells_of rule declare _ _ _ _ _ _ Run1).
+    exact (moved_undo _ _ _ _ M (moved_closed _ _ _ _ M M1)).
+  - exists (Gives (Ok a)), (with_place t (advance (place t))).
+    split; [eapply asked_cycle; [rewrite Es; eauto | rewrite Eo; eauto] |].
+    split; [apply alike_refl | apply moved_with_place; [exact M | apply alike_advance, M]].
+  - exists (Gives (Refused asks_itself)), (with_place t (advance (place t))).
+    split; [eapply asked_cycle_refused; [rewrite Es; eauto | rewrite Eo; eauto] |].
+    split; [apply alike_refl | apply moved_with_place; [exact M | apply alike_advance, M]].
+  - exists (Gives (Refused no_entry)), (with_place t (advance (place t))).
+    split; [apply asked_no_view; rewrite Es; auto |].
+    split; [apply alike_refl | apply moved_with_place; [exact M | apply alike_advance, M]].
+Qed.
+
+Lemma moved_checked s q us a o s1 : checked s q us a o s1 -> forall t, moved s t ->
+  exists o' t1, checked t q us a o' t1 /\ outcome_alike o o' /\ moved s1 t1.
+Proof.
+  intros H t M.
+  destruct H as [s' q' us' a' r s10 Hq G | s' q' us' a' r s10 Hq G | s' q' us' a' f s10 Hq | s' q' us' a' t0 s10 Hq Nw].
+  - destruct (moved_asked _ _ _ _ Hq _ M) as [o1 [t1 [A1 [RO1 M1]]]]. rewrite (alike_exact _ _ RO1) in A1 by discriminate.
+    exists (Gives (Ok 0)), t1. split; [eapply checked_now; eauto | split; [apply alike_refl | exact M1]].
+  - destruct (moved_asked _ _ _ _ Hq _ M) as [o1 [t1 [A1 [RO1 M1]]]]. rewrite (alike_exact _ _ RO1) in A1 by discriminate.
+    exists (Stops (Conflict q' a' (place t))), t1. split; [eapply checked_fails; eauto | split; [simpl; auto | exact M1]].
+  - destruct (moved_asked _ _ _ _ Hq _ M) as [o1 [t1 [A1 [RO1 M1]]]]. rewrite (alike_exact _ _ RO1) in A1 by discriminate.
+    exists (Gives (Ok 0)), (keep (with_place t (advance (place t))) (Pending q' a' (Some f) (scope t) (forces t) (open t) us' (place t))).
+    split; [eapply checked_kept; eauto | split; [apply alike_refl | apply moved_keep; auto]].
+  - destruct (moved_asked _ _ _ _ Hq _ M) as [o1 [t1 [A1 [RO1 M1]]]].
+    destruct (alike_stops _ _ RO1) as [t' [-> RO']].
+    exists (Stops t'), t1. split; [| auto]. apply checked_stops; auto.
+    intros f e. subst. destruct t0 as [g| |a'' b'' p''].
+    + exact (Nw g eq_refl).
+    + discriminate (alike_exact _ _ RO' ltac:(discriminate)).
+    + destruct (alike_conflict _ _ _ _ RO') as [p' e]. discriminate.
+Qed.
+
+Lemma moved_labels s o s1 : labels s o s1 -> forall t, moved s t ->
+  exists o' t1, labels t o' t1 /\ outcome_alike o o' /\ moved s1 t1.
+Proof.
+  induction 1 as [s E | s f B | s c s1 o s2 Wo Nx Hc _ IH | s c t0 s1 Wo Nx Hc]; intros t M.
+  - exists (Gives (Ok 0)), t. split; [apply labels_done | split; [apply alike_refl | exact M]].
+    pose proof (moved_waiting _ _ M) as W. rewrite E in W. inversion W. reflexivity.
+  - exists (Stops (Waits f)), t. split; [apply labels_waits; rewrite <- (moved_blocked _ _ M); auto | split; [apply alike_refl | exact M]].
+  - pose proof (moved_next _ _ M) as Nt. rewrite Nx in Nt.
+    destruct (next_item declare (waiting t)) as [c'|] eqn:Nx'; [| contradiction].
+    destruct (moved_rescope _ _ _ _ M Nt) as [M' [Q [T' [U _]]]].
+    destruct (moved_checked _ _ _ _ _ _ Hc _ M') as [o1 [t1 [C1 [RO1 M1]]]].
+    rewrite (alike_exact _ _ RO1) in C1 by discriminate.
+    destruct (IH _ (moved_back _ _ _ _ M M1)) as [o2 [t2 [L2 [RO2 M2]]]].
+    exists o2, t2. split; [eapply labels_next; [rewrite <- (moved_waits_outside _ _ M); eauto | eauto | rewrite Q, T', U; eauto | eauto] | auto].
+  - pose proof (moved_next _ _ M) as Nt. rewrite Nx in Nt.
+    destruct (next_item declare (waiting t)) as [c'|] eqn:Nx'; [| contradiction].
+    destruct (moved_rescope _ _ _ _ M Nt) as [M' [Q [T' [U _]]]].
+    destruct (moved_checked _ _ _ _ _ _ Hc _ M') as [o1 [t1 [C1 [RO1 M1]]]].
+    destruct (alike_stops _ _ RO1) as [t' [-> RO']].
+    exists (Stops t'), (back t t1).
+    split; [eapply labels_stops; [rewrite <- (moved_waits_outside _ _ M); eauto | eauto | rewrite Q, T', U; eauto] |].
+    split; [exact RO' | apply moved_back; auto].
+Qed.
+
+(* A body taken back settles alike: what it waits on outside its frame
+   is read alike. *)
+Lemma settled_moved s t o o' : moved s t -> outcome_alike o o' -> outcome_alike (settled s o) (settled t o').
+Proof.
+  intros M A. unfold settled, settles. rewrite (moved_waits_outside _ _ M).
+  destruct o as [[v|d]|[f| |a b p]].
+  - rewrite (alike_exact _ _ A) by discriminate. apply alike_refl.
+  - rewrite (alike_exact _ _ A) by discriminate. apply alike_refl.
+  - rewrite (alike_exact _ _ A) by discriminate. apply alike_refl.
+  - rewrite (alike_exact _ _ A) by discriminate. apply alike_refl.
+  - destruct (alike_conflict _ _ _ _ A) as [p' ->].
+    destruct (waits_outside t (waiting t)); [apply alike_refl | exact A].
+Qed.
+
+(* A block's try at the conductor's step `k`, and at `k'`: its frame sets
+   the checks waiting around it aside, so they may differ too. *)
+Theorem block_try_moved q F W W' body o s1 :
+  stage_of_key declare q = 0 ->
+  tried (rule_state q F [0; k] W) body o s1 ->
+  exists o' s1', tried (rule_state q F [0; k'] W') body o' s1' /\ outcome_alike o o' /\
+    facts s1' = facts s1 /\ waiting s1 = W /\ waiting s1' = W'.
+Proof.
+  intros Z H.
+  assert (St : forall p V, staged declare (rule_state q F p V) = false)
+    by (intros; unfold staged, rule_state; cbn -[stage_of_key]; rewrite Z; reflexivity).
+  assert (M : moved (framed (rule_state q F [0; k] W)) (framed (rule_state q F [0; k'] W'))).
+  { unfold framed, rule_state. apply moved_make; simpl; auto.
+    - exists 1, []. split; reflexivity.
+    - right. exists 1, []. split; reflexivity. }
+  remember (rule_state q F [0; k] W) as s0 eqn:Es0.
+  destruct H as [s' b o0 s10 Sg _ | s' b v s10 o0 s2 Sg Hr Hl | s' b o0 s10 Sg Hr No];
+    subst s'; try (rewrite St in Sg; discriminate).
+  - destruct (moved_runs _ _ _ _ Hr _ M) as [o1 [t1 [R1 [RO1 M1]]]]. rewrite (alike_exact _ _ RO1) in R1 by discriminate.
+    destruct (moved_labels _ _ _ Hl _ M1) as [o2 [t2 [L2 [RO2 M2]]]].
+    exists (settled t2 (match o2 with Gives _ => Gives (Ok v) | Stops t' => Stops t' end)), (rejoined (rule_state q F [0; k'] W') t2).
+    split; [eapply tried_frame; [apply St | exact R1 | exact L2] |].
+    split; [| split; [apply M2 | split; reflexivity]].
+    apply settled_moved; [exact M2 |].
+    destruct o0 as [r|x].
+    + rewrite (alike_exact _ _ RO2) by discriminate. apply alike_refl.
+    + destruct (alike_stops _ _ RO2) as [y [-> RO']]. exact RO'.
+  - destruct (moved_runs _ _ _ _ Hr _ M) as [o1 [t1 [R1 [RO1 M1]]]].
+    exists (settled t1 o1), (rejoined (rule_state q F [0; k'] W') t1).
+    split; [apply tried_frame_back; [apply St | exact R1 |] |].
+    + intros w e. subst o1. apply (No w). destruct o0 as [r|x].
+      * rewrite (alike_exact _ _ RO1) by discriminate. auto.
+      * destruct (alike_stops _ _ RO1) as [y [e _]]. discriminate.
+    + split; [apply settled_moved; auto | split; [apply M1 | split; reflexivity]].
 Qed.
 
 End Places.

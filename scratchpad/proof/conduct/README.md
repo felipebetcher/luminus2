@@ -10,8 +10,8 @@ prints what each theorem rests on: every one is closed under the global
 context, with no axiom and nothing admitted.
 
 Over `Design.v` itself: `Determinism.v`, `Locality.v`, `Places.v`,
-`Ends.v`, `Cells.v`, `Frozen.v` (and `Verdict.v`, what they build runs
-from). Over the model of `../Wakes.v` (a store that joins, checks that
+`Ends.v`, `Conductor.v`, `Cells.v`, `Frozen.v` (and `Verdict.v`, what
+they build runs from, the conductor among it). Over the model of `../Wakes.v` (a store that joins, checks that
 are monotone): `Order.v`, `Threads.v`. Over small models of their own,
 stated at the top of each: `Kernel.v`, `Change.v`, `Index.v`.
 
@@ -19,22 +19,31 @@ stated at the top of each: `Kernel.v`, `Change.v`, `Index.v`.
 
 - **No part of the design orders the work.** Checking a program is
   asking one question per block. Over the design, any two orders of the
-  blocks that end, end at the same facts: every block's verdict and
-  every fact each block told (`ends_alike`). What still waits at the
-  end is the report of a cycle or of a missing block. An order read
-  from the mentions only saves the runs of blocks that wait
-  (`ordered_never_waits`): a policy over cost, like which records to
-  keep.
-- **What the design needed for it, all now in it** (#1037):
-  - an attempt, a question or a round that ends with a check of its own
-    still kept gives that check's wait, so no answer and no refusal is
-    decided on a check that has not run;
+  blocks end alike: the same facts, and every block reported alike,
+  admitted or refused with its verdict, or undecided, waiting on a fact
+  (`ends_alike`). The conductor's run itself always gives
+  (`checks_never_stop`). An order read from the mentions only saves the
+  runs of blocks that wait (`ordered_never_waits`): a policy over cost,
+  like which records to keep.
+- **What the design needed for it, all now in it** (#1027, #1037):
+  - a block's rule is its try: the frame it opens before any other
+    step, whose verdict is the answer, as a value. The conductor checks
+    each block's question in no frame. A try that waits stops its
+    question, the conductor's check is kept on that fact, and the commit
+    of the block that tells it wakes the check. A conductor that tries
+    each block in an attempt of its own stops at the first block that
+    waits (`waiting_block_stops_the_conductor`);
+  - a block's facts are told in its own try and in no frame inside or
+    outside it;
+  - a body taken back, refused or in conflict, settles only where no
+    check it kept waits on a fact made outside its frame, and waits on
+    that fact otherwise;
   - a check's and a tell's continuation receive nothing: a refusal is a
     stop that only an attempt catches;
   - a cell is named by what made it: a hole by the keys of the questions
-    open and its place inside them, never by the conductor's position
-    or a count (`identity_is_what_made_it`), so a block runs alike
-    wherever the conductor asked it (`moved_all`).
+    open and its place inside its block, never by the conductor's
+    position or a count (`identity_is_what_made_it`), so a block's try
+    runs alike wherever the conductor stood (`block_try_moved`).
 - **Threads.** In the model: any number of threads, any division of the
   blocks, any number of rounds of running apart and joining, one result
   (`sound_stores_end_alike`); a conflict refuses in every order.
@@ -54,48 +63,61 @@ construction, a feature's author, or whoever conducts the run.
 
 | Property | Theorem | Condition | Who |
 |---|---|---|---|
-| Any two orders of the blocks that end, end at the same facts | `ends_alike`, `conduct_ends`, `ended_alike` (Ends.v) | facts told once; each block tells only its own facts and never its verdict; it checks only questions whose rules read its own facts; the rules it reaches have no guard; the conductor's question per block is `admit` | feature's author; whoever conducts |
-| A run of the design is a function of where it starts | `deterministic` (Determinism.v) | — | engine |
-| A block's run from more of other blocks' facts does the same, with the same tells; what a run adds is the block's own | `more_facts_same_run`, `adds_all` (Locality.v) | as above | feature's author |
-| A block's run does not depend on where the conductor asked it | `moved_all` (Places.v) | a hole is named inside its block | engine |
-| The conductor's check of a block holds or stops, whatever the block's verdict; waking such checks refuses nothing | `block_check_never_refuses`, `waking_blocks_never_refuses` (Ends.v) | as above | whoever conducts |
+| Any two orders of the blocks end at the same facts, and report every block alike | `ends_alike`, `conduct_ends`, `ended_alike`, `reported_alike` (Ends.v) | facts told once; each block tells only facts it owns, no two blocks own one; it checks only questions whose rules read its own facts; no block's work reaches another block's question | feature's author; whoever conducts |
+| The conductor's run gives, whatever the blocks do | `checks_never_stop`, `conductor_all` | as above | whoever conducts |
+| A refused block leaves no fact of its own; a block waiting on one is undecided | `refused_leaves_nothing` | as above | engine |
+| A run of the design is a function of where it starts | `deterministic`, `deterministic_tried` (Determinism.v) | — | engine |
+| A block's run from more of other blocks' facts does the same, with the same tells | `locality_all`, `more_facts_same_run` (Locality.v); `completes_adds_own` | as above | feature's author |
+| A block's try does not depend on where the conductor stood, nor on what it kept | `moved_runs`, `block_try_moved` (Places.v) | a hole is named inside its block | engine |
+| Both orders of two blocks, one reading the other's fact, end with the fact told and nothing kept; tried each in an attempt of its own, the order that asks the reader first stops | `both_orders_end_alike`, `waiting_block_stops_the_conductor` (Conductor.v) | — | whoever conducts |
+| A block whose work asks another block's question is handed that block's verdict as refused, in every order | `asking_a_block_inside_a_block` | — | feature's author: a rule never asks a block's question |
 | In the model: any two orders end at one store, and a block is done at the end exactly where it is grounded | `every_conductor_ends_alike`, `done_iff_grounded` (Order.v) | blocks are monotone checks | — |
 | A block still waiting waits on one that waits too, or on one the program does not have | `stuck_has_stuck_need` | — | — |
 | Where every block comes after those it needs, no block waits | `ordered_never_waits`, `unordered_waits` | the order is read from the mentions | whoever conducts (cost) |
 
-**There is no part for ordering work.** The least conductor:
+**There is no part for ordering work.** The least conductor
+(`conduct`, `try_work`, `block_declared`, in Verdict.v):
 1. tells the inputs (the text of each file);
-2. checks one question per block, whose rule (`admit`) reads the block's
-   verdict through its guard and does nothing once it is told, and
-   otherwise tries the block's program and tells its verdict, all
-   inside one attempt;
-3. when nothing more wakes, reads the verdicts and the checks still
-   kept.
+2. checks one question per block, with 0, in no frame. The block's rule
+   is `Attempt work (fun r => Ret (Ok (verdict_code r)))`: its try, the
+   verdict as a value. The join of a block's answers is the maximum, so
+   0 is its unit and every verdict agrees with the check;
+3. when nothing more wakes, reads the report: each block's verdict, and
+   the checks still kept, each with the fact it waits on.
 
-Why `admit` is so: the design's waking runs a list taken before nested
-waking ran some of its checks, so a block may be asked again after it is
-done; the guard makes that a no-op. The verdict is told inside the
-attempt whose end wakes every check kept before it, so a block that
-waits on the verdict is tried again.
+A try that waits stops the block's question, and the check is kept on
+the fact. The block that tells the fact commits as its try ends, and
+the commit wakes the check. The woken block runs where the conductor
+first checked it, with no question open, so it runs as it would have
+there.
 
 **Who notices a cycle.** Nobody, while the run goes on. At the end
-every block is done, or kept where it stops on a fact still absent
-(`conduct_ends`); each kept block waits on one that waits too or on one
-the program does not have. The checks still kept, each with the fact it
-waits on, are the report.
+every block is done, or kept where it stops on a fact still where it was
+(`conduct_ends`). The checks still kept, each with the fact it waits on,
+are the report.
 
-**Where a refusal is reported.** Inside a block's attempt only its own
-checks are woken, and none outlives the attempt; the only checks of one
-block that another's program wakes are the conductor's checks of whole
-blocks, and those refuse nothing. So every refusal is received in the
-block whose program made the check, at the check's own place (#1038,
+**Where a refusal is reported.** In its block's report, never as a stop
+of the conductor (`checks_never_stop`). A refused block's try is taken
+back whole, so it leaves no fact (`refused_leaves_nothing`). A block that
+reads one of its facts stays kept on it, and is reported undecided,
+waiting on the refused block: never refused for a failure that is not
+its own. Inside a block's try only its own checks are woken, and none
+outlives the try. So every refusal is received in the block whose
+program made the check, at the check's own place (#1038,
 `boundary/Intake.v`, `place_in_force`, `kept_check_keeps_its_place`).
+
+**What a rule's author must not do: ask a block's question.** Nothing
+stops a rule inside block B from asking block A's question. A's rule
+then runs under B, A's tells are refused (a block's facts are told only
+in its own try), the attempt takes the conflict back, and B is handed
+"A is refused", in every order, though A at the top is admitted
+(`asking_a_block_inside_a_block`). It is one answer in every order, and
+it is not A's. `ends_alike` assumes it away (`reach_inner`).
 
 **How far it holds.** `ends_alike` is over the design, for every
 program of the stated kind. The condition that a block checks only
 questions reading its own facts is that of `Locality.v`'s simulation;
-#1039 is proving the general case (`rules/`), which would drop it. Facts
-several blocks tell are outside it (see "Not proved").
+#1039 is proving the general case (`rules/`), which would drop it.
 
 ## 2. Several threads, and the identity of a cell
 
@@ -119,7 +141,6 @@ properties of the design, not of an implementation.
 | Property | Theorem | Condition | Who | What would change |
 |---|---|---|---|---|
 | A fact whose answer is final keeps it through every later run: every question, check woken and attempt taken back | `final_is_frozen` (Frozen.v, over the design) | a final answer takes nothing above it (`final_is_kept`) | feature's author (the join); engine for facts told once | — |
-| What a guard sees of the handed store is what it sees of every later one | `guards_see_alike` | as above | — | — |
 | A run gives back the scope, the contexts in force and the questions open | `frame_is_given_back` (`extent`) | — | engine | — |
 | A fact not final, handed frozen, makes a reader wait for what the live store gives it | `unfinished_snapshot_waits` | — | — | — |
 
@@ -234,9 +255,9 @@ fact it waits on), kept across runs.
 | Part | Criterion | Status | Theorem |
 |---|---|---|---|
 | a conductor's order of blocks | none | **not forced**: a policy over cost, read from the mentions | `ends_alike`, `ordered_never_waits` |
-| one question per block, as `admit` | a block's verdict is the same in every order | how a run is conducted, no part | `ends_alike`, `block_check_never_refuses` |
-| the report at the end: the checks still kept, with their facts | a run says why a block was not checked | over the design | `conduct_ends` |
-| a cell named by what made it, a hole inside its block | the store at the end is the same in every order, on any number of threads | over every naming, given that criterion | `identity_is_what_made_it`, `moved_all` |
+| one check per block in no frame, the block's rule its try | a block's report is the same in every order | how a run is conducted, no part | `ends_alike`, `checks_never_stop` |
+| the report at the end: each verdict, and the checks still kept, with their facts | a run says why a block was not checked | over the design | `conduct_ends`, `reported_alike` |
+| a cell named by what made it, a hole inside its block | the store at the end is the same in every order, on any number of threads | over every naming, given that criterion | `identity_is_what_made_it`, `block_try_moved` |
 | what crosses frozen is what is final | what is finished does not change | over the design (if); by example (only if) | `final_is_frozen`, `unfinished_snapshot_waits` |
 | for each input, the answers that read it, kept across runs | a change of one line costs what it touches | cost only in meaning; held, since derived when read it costs the program | `judging_reads_every_entry`, `index_finds_exactly_the_redone` |
 
@@ -244,12 +265,8 @@ fact it waits on), kept across runs.
 
 - **Several threads over the design.** `sound_stores_end_alike` is over
   the model; over the design the join of two threads' stores and the
-  waking after it are not modelled. The parts are there: a block's run
+  waking after it are not modelled. The parts are there: a block's try
   is deterministic, local and independent of where it was asked.
-- **Facts several blocks tell.** `ends_alike` takes each fact told once
-  and by one block. A fact several blocks tell with a join that never
-  refuses (external symbols, shapes, the admitted set) is outside it;
-  the model's theorem covers it.
 - **Checks of any question.** `Locality.v` needs a block's checks to be
   of questions reading its own facts; #1039's `persistence` (`rules/`)
   is the general case.
