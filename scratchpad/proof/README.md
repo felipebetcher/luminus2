@@ -131,7 +131,8 @@ last column.
 | monotone by construction | Monotone.v | readings `Need`, `See`, `AtLeast`, `Now` over facts | `Final` is `Need` of a sealed fact, `AtLeast` is `AtLeast`; the design has no `See` and no `Now` (`only_final_gives_values`, `at_least_is_needed` are over the design) |
 | joins and cycles | Joins.v | a join on answers; rounds from an assumption | `tell_fact` joins by `improve` into what is known; `rounds_found` and `rounds_again` are the iteration of `cycle_answer_is_least`, with `join_of` and `assumed` |
 | laws and declarations | Laws.v, Declares.v | rules as patterns over two kinds, listed in any order | `rule` in `Design.v` is the dispatch; rules/DRules.v writes it from a listing over the design (`rule_of`) |
-| records, cutoff, keys, persistence, lower bounds | Records.v, Cutoff.v, Persist.v, Canonical.v, Lower.v, DCost.v | a rule as a decision tree of looks; a key as any function of a question | a rule is a `prog`, a tree of readings and asks; a look is a `read`. That a record of the items read is sound is proved over the design (`reuse_is_sound`); that no record does with less, and the key, are argued |
+| records and cutoff | Records.v, Cutoff.v, Persist.v, Lower.v, DCost.v | a rule as a decision tree of looks | **proved over the design**: the record of the items read is sound (`reuse_is_sound`), and so is the record with cutoff, where each inner question is found again and nothing is asked of what its rule read (`cutoff_is_sound`, on `simulate_found`, DCutoff.v). That no record does with less: two states that differ in any item are told apart by a program (`readings_separate_store`, DForced.v). The lower bounds on what a check reads stay argued |
+| the key | Canonical.v, Persist.v | a question that mentions variables, read through their order of use | **does not hold as stated: a finding.** In `Design.v` a question is a number and a rule reads the scope by absolute level (`TypeAt level`), so the design has no notion of the variables a question uses. A key without levels is still sound, since the record is judged by value at the levels read; but an answer is found again only where its variables stand at the same levels (`positions_miss_it`). Holding for every position needs questions that carry their variables and readings of the scope by a question's own variables |
 | parts handed back | Parts.v | a rule answering part by part; a rider over it | a part's question and puts are an `Ask (Ruled q)` under `Put`s; the rider is another question's rule |
 
 `DSimulate.v` holds the one simulation the coverage, needed-reading,
@@ -238,6 +239,14 @@ item names the theorem that asks for it.
     `every_is_order_free`, `one_refuses_contributions` (Laws);
     `outcomes_order_free` (rules/Listing.v);
     `restriction_only_refuses_design` (rules).
+    In the prototype (#1035, at 55052c1a) no veto at `Valid` waits today,
+    but by the order of `typing::admit`, not by the engine: `Valid` is a
+    question like any other. Two places rest on convention:
+    `levels::statements` takes a wait for "states nothing" (a rule seeing
+    a wait, which item 1 removes), and `classes::class_by_head` would wait
+    forever on a cell that is not a block. A veto may read finished
+    records and facts of blocks already admitted, and refuses where
+    something is missing.
 14. **Whoever searches leaves the way it took** as the answer of its
     question. The kernel follows that answer and checks it.
     `followed_order_free` (rules/Trying.v).

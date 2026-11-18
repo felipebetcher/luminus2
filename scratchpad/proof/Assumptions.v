@@ -1,12 +1,14 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Design DCore DSimulate DCoverage DExact DNeeded DHeadline DNet DPuts DBounds DForced
+From Proof Require Import Design DCore DPersists DSimulate DCutoff DCoverage DExact DNeeded DHeadline DNet DPuts DBounds DForced
   DReuse DWork DEffects DDerived DAttempt Records Lower DCost Cutoff Canonical Persist Waiting Wakes Monotone Joins Laws Declares Parts.
 
 Print Assumptions extent.
 Print Assumptions grows.
 Print Assumptions undo_restores.
 Print Assumptions told_stays_told.
+Print Assumptions reading_later.
+Print Assumptions tell_later.
 Print Assumptions simulate.
 Print Assumptions readings_decide.
 Print Assumptions at_least_is_needed.
@@ -23,6 +25,8 @@ Print Assumptions budget_only_refuses.
 Print Assumptions readings_separate_store.
 Print Assumptions state_is_forced.
 Print Assumptions reuse_is_sound.
+Print Assumptions simulate_found.
+Print Assumptions cutoff_is_sound.
 Print Assumptions tell_writes_one.
 Print Assumptions undo_takes_back_what_was_written.
 Print Assumptions answer_and_change_suffice.
