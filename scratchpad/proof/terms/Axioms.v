@@ -21,3 +21,10 @@ Print Assumptions used_is_forced.
 Print Assumptions verdict_is_right.
 Print Assumptions used_must_be_exact.
 Print Assumptions deep_is_shallow.
+From Proof Require Import Shape.
+Print Assumptions canonical_renamed.
+Print Assumptions canonical_translated_back.
+Print Assumptions data_hides_it.
+Print Assumptions as_a_part_it_is_found.
+Print Assumptions kept_once_has_no_occurrence.
+Print Assumptions beside_loses_nothing.

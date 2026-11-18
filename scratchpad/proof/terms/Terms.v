@@ -744,7 +744,9 @@ Proof.
   destruct (settle d w Zw Bw) as [w' [Zw' [Bw' [Ew [Sw [_ Rw]]]]]].
   apply Lv, Rw. rewrite <- Ev in Sz. rewrite <- Ev, <- Ew in E. clear v w Zv Zw Bv Bw Lv Rw Ev Ew.
   destruct v' as [l|c|o ps|k e t]; destruct w' as [l'|c'|o' qs|k' e' t']; simpl in *;
-    try (unfold read_at in E; rewrite ?Sv, ?Sw in E); try discriminate;
+    try (unfold read_at in E);
+    repeat match goal with H : content ?c = None, E : context [content ?c] |- _ => rewrite H in E end;
+    try discriminate;
     try (destruct Bv' as [_ [_ [_ K]]]; lia); try (destruct Bw' as [_ [_ [_ K]]]; lia).
   - inversion E. replace l' with l by lia. constructor.
   - inversion E. subst. constructor. auto.
