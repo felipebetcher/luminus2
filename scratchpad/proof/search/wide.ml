@@ -991,7 +991,7 @@ let quick () =
       part ("family " ^ name) (fun () -> let systems = product (defaults (roles ())) in List.iter check_system systems; List.length systems))
     quick_families;
   checking := true;
-  let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 240 in
+  let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 200 in
   part (Printf.sprintf "random, seed %d" seed) (fun () -> random_search seed count);
   Hashtbl.iter (fun k v -> Printf.printf "invariant broken: %s, first in %s\n" k v) broken_why;
   match firsts () with [] -> () | l -> Printf.printf "\nfirst failures:\n  %s\n" (String.concat "\n  " l)

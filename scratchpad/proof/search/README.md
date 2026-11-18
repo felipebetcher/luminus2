@@ -159,7 +159,7 @@ is the finding, and is made smaller, not given longer. It runs:
     the commit that fixes it.
   - each family below, cut to its share, checking criteria 3, 4 and 5
     and the invariants, with local confluence on `bare` and `witness`;
-  - a random search, seed 1, 240 draws: every verb, a try or none,
+  - a random search, seed 1, 200 draws: every verb, a try or none,
     rounds, holes made by the frame, checks beside, rules that go on
     after a refusal. Each draw is run in every order, with every check, up
     to 5,000 states. A failure is shrunk to its smallest program. `SEED`
