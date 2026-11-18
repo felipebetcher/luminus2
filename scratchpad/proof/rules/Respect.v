@@ -1447,4 +1447,96 @@ Proof.
 Qed.
 End LeastAt.
 
+Definition item_key (e : item) := (snd (fst e), place_of (snd e)).
+Definition item_lt (a b : nat * list nat) := Nat.ltb (fst a) (fst b) || (Nat.eqb (fst a) (fst b) && earlier (snd a) (snd b)).
+
+Lemma item_lt_strict : strict (nat * list nat) item_lt.
+Proof.
+  pose proof earlier_strict as [EA ET ETr]. unfold item_lt. constructor.
+  - intros [s p] [s' p'] H; simpl in *. apply orb_true_iff in H as [H | H].
+    + apply Nat.ltb_lt in H. apply orb_false_iff. split; [apply Nat.ltb_ge; lia | apply andb_false_iff; left; apply Nat.eqb_neq; lia].
+    + apply andb_prop in H as [E H]. apply Nat.eqb_eq in E. subst. rewrite Nat.ltb_irrefl, Nat.eqb_refl. simpl. apply EA. assumption.
+  - intros [s p] [s' p'] H; simpl. destruct (Nat.lt_trichotomy s s') as [Hl | [-> | Hl]].
+    + left. apply orb_true_iff. left. apply Nat.ltb_lt. assumption.
+    + rewrite Nat.ltb_irrefl, Nat.eqb_refl. simpl. apply ET. intro E. apply H. congruence.
+    + right. apply orb_true_iff. left. apply Nat.ltb_lt. assumption.
+  - intros [s p] [s' p'] [s'' p''] H1 H2; simpl in *. apply orb_true_iff in H1, H2. apply orb_true_iff.
+    destruct H1 as [H1 | H1], H2 as [H2 | H2].
+    + left. apply Nat.ltb_lt in H1, H2. apply Nat.ltb_lt. lia.
+    + left. apply Nat.ltb_lt in H1. apply andb_prop in H2 as [E _]. apply Nat.eqb_eq in E. apply Nat.ltb_lt. lia.
+    + left. apply Nat.ltb_lt in H2. apply andb_prop in H1 as [E _]. apply Nat.eqb_eq in E. apply Nat.ltb_lt. lia.
+    + right. apply andb_prop in H1 as [E1 H1], H2 as [E2 H2]. apply Nat.eqb_eq in E1, E2. subst.
+      rewrite Nat.eqb_refl. simpl. eapply ETr; eassumption.
+Qed.
+
+Lemma before_item_key a b : before_item a b = item_lt (item_key a) (item_key b).
+Proof. destruct a as [[x s] t], b as [[x' s'] t']. reflexivity. Qed.
+
+Lemma least_at_ext {A} (ok : A -> bool) (lt lt' : A -> A -> bool) l :
+  (forall a b, lt a b = lt' a b) -> least_at ok lt l = least_at ok lt' l.
+Proof.
+  intro H. unfold least_at, least. f_equal. generalize (@None (nat * A)).
+  induction (filter (fun e => ok (snd e)) (indexed l)) as [| x xs IH]; intro acc; simpl; [reflexivity |].
+  rewrite <- IH. f_equal. destruct acc; [rewrite H |]; reflexivity.
+Qed.
+
+Lemma pair_dec : forall a b : nat * list nat, {a = b} + {a <> b}.
+Proof. decide equality; [apply list_eq_dec, Nat.eq_dec | apply Nat.eq_dec]. Qed.
+
+Lemma nodup_filter_map {A B} (f : A -> B) (p : A -> bool) l : NoDup (map f l) -> NoDup (map f (filter p l)).
+Proof.
+  induction l as [| x l IH]; intro N; simpl; [constructor |]. inversion N as [| ? ? Hx N1]; subst.
+  destruct (p x); simpl; [constructor; [| apply IH; assumption] | apply IH; assumption].
+  intro Hin. apply Hx. apply in_map_iff in Hin as [y [Ey Hy]]. apply filter_In in Hy as [Hy _]. rewrite <- Ey. apply in_map. assumption.
+Qed.
+
+Lemma openers_in_group (l : list task) g :
+  NoDup (map (fun t => (group_of t, place_of t)) (filter opener l)) ->
+  NoDup (map place_of (filter (fun t => same_path (group_of t) g && opener t) l)).
+Proof.
+  induction l as [| t l IH]; intro N; simpl in *; [constructor |].
+  destruct (opener t) eqn:Ot; rewrite ?andb_true_r, ?andb_false_r; simpl in N.
+  - inversion N as [| ? ? Ht N1]; subst. destruct (same_path (group_of t) g) eqn:Eg; simpl; [| apply IH; assumption].
+    constructor; [| apply IH; assumption]. intro Hin. apply Ht. apply in_map_iff in Hin as [u [Eu Hu]].
+    apply filter_In in Hu as [Hu Ou]. apply andb_prop in Ou as [Gu Ou]. apply in_map_iff. exists u. split; [| apply filter_In; split; assumption].
+    apply same_path_true in Eg, Gu. rewrite Eu, Gu, Eg. reflexivity.
+  - apply IH. assumption.
+Qed.
+
+Lemma attempted_trial_alike m m' i i' t body k :
+  machines_alike m m' -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
+  alike (attempted m i t body k Trial) (attempted m' i' t body k Trial).
+Proof.
+  intros H Hi Hi'. pose proof (machines_alike_replace m m' i i' t [] H Hi Hi') as H1.
+  pose proof H1 as [(A & G & W & I & X & V) _].
+  unfold attempted. cbv zeta.
+  set (m1 := replace m i []) in *. set (m1' := replace m' i' []) in *. set (g := group_of t). set (n := advance (place_of t)).
+  pose proof (rehomed_alike m1 m1' g n H1) as (A3 & G3 & W3 & I3 & X3 & V3).
+  assert (Hs : saved_alike
+     (Saved (filter (fun u => within m1 (group_of u) g) (tasks m1)) (filter (fun h => strictly m1 (gid h) g) (groups m1))
+            (filter (fun e => strictly m1 (fst (fst e)) g) (awaiting m1)) (filter (fun e => within m1 (fst (fst e)) g) (items m1))
+            (filter (fun e => strictly m1 (trial_of e) g) (aside m1)))
+     (Saved (filter (fun u => within m1' (group_of u) g) (tasks m1')) (filter (fun h => strictly m1' (gid h) g) (groups m1'))
+            (filter (fun e => strictly m1' (fst (fst e)) g) (awaiting m1')) (filter (fun e => within m1' (fst (fst e)) g) (items m1'))
+            (filter (fun e => strictly m1' (trial_of e) g) (aside m1')))).
+  { constructor; apply up_to_filter; try assumption.
+    - intros x y ->. apply within_alike. assumption.
+    - intros x y (Hg & _). rewrite Hg. apply strictly_alike. assumption.
+    - intros x y ->. apply strictly_alike. assumption.
+    - intros x y ->. apply within_alike. assumption.
+    - intros x y Hxy. inversion Hxy; subst. apply strictly_alike. assumption. }
+  split; [| split; [| split; [| split; [| split]]]]; simpl; try (apply up_to_cons; [reflexivity |]); try assumption.
+  - apply up_to_cons; [apply group_alike_refl | assumption].
+  - apply up_to_cons; [constructor; assumption | assumption].
+Qed.
+
+Lemma again_alike m m' g q key y start :
+  machines_alike m m' -> alike (again m g q key y start) (again m' g q key y start).
+Proof.
+  intro H. pose proof (cleared_alike m m' g H) as (A & G & W & I & X & V). unfold again. rewrite (up_of_alike m m' g H).
+  split; [| split; [| split; [| split; [| split]]]]; simpl; try assumption.
+  - apply up_to_cons; [reflexivity | assumption].
+  - apply up_to_cons; [apply group_alike_refl | assumption].
+Qed.
+
 End Respect.
