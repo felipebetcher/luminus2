@@ -1,7 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Design DCore DPersists DSimulate DCutoff DKey DBlocks DOnce DWaiting DCoverage DExact DNeeded DHeadline DNet DPuts DBounds DForced
-  DReuse DWork DEffects DChoosing DKept Records Lower DCost Cutoff Canonical Persist Waiting Wakes Monotone Joins Laws Declares Parts.
+Require Import Proof.Design Proof.DCore Proof.DPersists Proof.DSimulate Proof.DCutoff Proof.DKey Proof.DBlocks Proof.DOnce Proof.DWaiting Proof.DCoverage Proof.DExact Proof.DNeeded Proof.DHeadline Proof.DNet Proof.DPuts Proof.DBounds Proof.DForced Proof.DReuse Proof.DWork Proof.DEffects Proof.DChoosing Proof.DKept Proof.Records Proof.Lower Proof.DCost Proof.Cutoff Proof.Canonical Proof.Persist Proof.Waiting Proof.Wakes Proof.Monotone Proof.Joins Proof.Laws Proof.Declares Proof.Parts.
 
 Print Assumptions extent.
 Print Assumptions grows.
