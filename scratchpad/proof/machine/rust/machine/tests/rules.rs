@@ -189,3 +189,96 @@ fn an_answer_is_taken_where_what_it_read_holds() {
         "the second `Double` is taken, and with it its `Base`"
     );
 }
+
+/// One, once what a hole holds is 5: the requirement reads the hole.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct RequiresFive(Cell);
+
+impl Value for RequiresFive {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Self {
+        RequiresFive(Cell::of(id))
+    }
+}
+
+impl Question for RequiresFive {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[rule]
+fn requires_five(question: RequiresFive) -> Result<u32, Refusal> {
+    rules::require(Reads(question.0), &[], 5).await;
+    Ok(1)
+}
+
+/// Makes a hole, fills it, asks what requires it, and refuses with it.
+#[rule]
+fn fill_require_and_refuse() -> Result<u32, Refusal> {
+    let cell = hole().await;
+    fill(cell, 5u32).await;
+    ask(RequiresFive(cell)).await?;
+    Err(rules::refusal(cell))
+}
+
+#[rule]
+fn requires_again_outside(question: Block) -> Result<u32, Refusal> {
+    let Err(Refusal::Data(cell)) = attempt(fill_require_and_refuse()).await else {
+        return Ok(question.0);
+    };
+    ask(RequiresFive(Cell::of(cell))).await
+}
+
+/// What a requirement read is part of what its asker's answer depends on:
+/// outside the attempt that failed, the requirement waits on the hole, and
+/// the block with it, with answers kept or not.
+#[test]
+fn an_answer_whose_requirement_read_through_a_failed_attempt_is_not_taken() {
+    for remembers in [false, true] {
+        let language = rules::Nothing
+            .rule(reads)
+            .rule(requires_five)
+            .rule(requires_again_outside);
+        let mut machine = Machine::conduct(language, &[asked(Block(3))]);
+        machine.remembers(remembers);
+        assert_eq!(
+            machine.run_checking(10_000, Machine::audit),
+            Ok(Ending::Done)
+        );
+        assert_eq!(
+            machine.verdict(asked(Block(3))),
+            None,
+            "the block waits (answers kept: {remembers})"
+        );
+    }
+}
+
+#[rule]
+fn fills_and_requires_twice(question: Block) -> Result<u32, Refusal> {
+    let cell = hole().await;
+    fill(cell, 5u32).await;
+    let first = ask(RequiresFive(cell)).await?;
+    let second = ask(RequiresFive(cell)).await?;
+    Ok(question.0 + first + second)
+}
+
+/// A question whose requirement passed, asked again where what both read
+/// holds, is answered once.
+#[test]
+fn an_answer_with_a_requirement_is_taken_where_it_holds() {
+    let language = rules::Nothing
+        .rule(reads)
+        .rule(requires_five)
+        .rule(fills_and_requires_twice);
+    let mut machine = Machine::conduct(language, &[asked(Block(4))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    assert_eq!(machine.verdict(asked(Block(4))), Some(Ok(ValueId(6))));
+    assert!(machine.answers_taken() >= 1, "the second ask is taken");
+}

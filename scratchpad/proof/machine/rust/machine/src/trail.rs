@@ -91,6 +91,7 @@ impl<R: Rules> Machine<R> {
             if born > trail.tasks_before || trail.touched_tasks.contains(&id) {
                 return;
             }
+            self.unkeep_runs(id);
             let copy = self.copy_task(id);
             let trail = &mut self.trails[at];
             trail.touched_tasks.insert(id);

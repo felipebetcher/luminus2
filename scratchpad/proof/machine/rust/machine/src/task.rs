@@ -30,7 +30,7 @@ pub struct Frame {
     pub asker: Context,
     /// What the run of this frame has depended on and done, where it may
     /// be kept.
-    pub recording: Option<crate::memory::Recording>,
+    pub recording: Option<crate::memory::RecordingId>,
 }
 
 /// What a task whose frames have all returned gives its answer to.
@@ -135,6 +135,10 @@ pub struct Task {
     pub born: u64,
     /// Whether it is on the queue of tasks that may step.
     pub queued: bool,
+    /// Where it is a requirement, the run it records, and the runs it
+    /// belongs to.
+    pub bottom_recording: Option<crate::memory::RecordingId>,
+    pub belongs_to: Vec<crate::memory::RecordingId>,
     /// The spaces it is counted as active in, each with when it was made,
     /// and what it was counted for: its space and what it waited on.
     pub counted: Vec<(SpaceId, u64)>,
@@ -156,12 +160,14 @@ impl Task {
             queued: false,
             counted: Vec::new(),
             counted_for: None,
+            bottom_recording: self.bottom_recording,
+            belongs_to: self.belongs_to.clone(),
             frames: self
                 .frames
                 .iter()
                 .map(|frame| Frame {
                     key: frame.key,
-                    recording: frame.recording.clone(),
+                    recording: frame.recording,
                     rule: frame.rule,
                     question: frame.question,
                     asker: frame.asker,
@@ -181,6 +187,8 @@ impl Task {
             queued: false,
             counted: Vec::new(),
             counted_for: None,
+            bottom_recording: None,
+            belongs_to: Vec::new(),
             frames: Vec::new(),
             bottom,
             context,
@@ -385,8 +393,14 @@ impl<R: Rules> Machine<R> {
                     Err(_) => false,
                 };
                 let space = self.task(id).space;
+                let (own, belongs_to) = (
+                    self.task(id).bottom_recording,
+                    self.task(id).belongs_to.clone(),
+                );
                 self.remove_task(id);
-                if !agrees {
+                if agrees {
+                    self.requirement_passed(own, &belongs_to);
+                } else {
                     self.conflict(space, Failure::Unmet(question, told));
                 }
             }
@@ -492,7 +506,6 @@ impl<R: Rules> Machine<R> {
                 uses,
                 answer,
             } => {
-                self.note(id, Event::Unkept);
                 let task = self.task(id);
                 let (context, space) = (task.context, task.space);
                 let stage = self
@@ -506,9 +519,13 @@ impl<R: Rules> Machine<R> {
                     space,
                 );
                 if stage == Stage::PROPAGATION {
+                    let mut checking = checking;
+                    checking.belongs_to = self.requirement_runs(id);
+                    checking.bottom_recording = Some(self.start_recording());
                     let checking = self.add_task(checking);
                     self.ready(checking);
                 } else {
+                    self.note(id, Event::Unkept);
                     self.add_choice(space, stage, checking);
                 }
                 self.goes_on(id, Reply::Done);
@@ -593,7 +610,9 @@ impl<R: Rules> Machine<R> {
                 self.stays(id, Reply::Read(Ok(reading)));
             }
             Asking::NewCell(kind) => {
-                self.note(id, Event::Unkept);
+                if kind == CellKind::Hole {
+                    self.note(id, Event::Unkept);
+                }
                 let cell = self.names.cell(kind, context.open, context.place);
                 if kind == CellKind::Hole {
                     let space = self.task(id).space;
@@ -668,13 +687,14 @@ impl<R: Rules> Machine<R> {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
         let open = self.names.open(context.open, key, None);
+        let recording = Some(self.start_recording());
         let task = self.task_mut(id);
         task.frames.push(Frame {
             rule,
             question,
             key,
             asker: context,
-            recording: Some(crate::memory::Recording::default()),
+            recording,
         });
         task.context = Context {
             scope: view,

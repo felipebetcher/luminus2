@@ -2,10 +2,9 @@
 //! an answer is kept with what its run depended on, and taken again where
 //! the same question is asked and each of those still holds.
 //!
-//! For now a run is kept only where it made no requirement, opened no
-//! attempt or trial, made no cell and ran no round: then its answer is the
-//! whole of what it did, and the record is what it read, what it told and
-//! which open questions it was answered from. A record holds:
+//! A run is kept where it opened no attempt or trial, made no hole, ran no
+//! round and made no choice: then what it depended on are threshold reads,
+//! and what it did are tells. A record holds:
 //! - each fact read (`AtLeast`, `Final`), with the space read through, and
 //!   when that space was made: a read that answered answers alike from a
 //!   space whose chain holds that one, while it stands, as the store only
@@ -14,11 +13,24 @@
 //! - each question asked whose key was open, with what it assumed;
 //! - each tell, done again by the machine's tell where the record is taken.
 //!
-//! The readings of the view (its depth, its types and values) are fixed
-//! by the key, which holds the view.
+//! A requirement the run made is part of it: the run is kept once every
+//! requirement it made has passed (README: once the run has finished
+//! whole), and what each requirement's run read and told is in the record
+//! of every question open where it was made. A name the run made is the
+//! same wherever the question is asked, as it is named by the question;
+//! a hole is not, so a run that makes one is not kept.
+//!
+//! The readings of the view (its depth, its types and values) are fixed by
+//! the key, which holds the view.
+//!
+//! Each run being recorded is a `Recording` in one table, by number: a
+//! frame names the one of its rule's run, and a requirement's task the ones
+//! it belongs to, so a requirement that ends after its asker has returned
+//! still finds them.
 //!
 //! Time: a record is checked in O(what it holds, times the depth of the
-//! spaces read through), and taken in O(its tells).
+//! spaces read through), and taken in O(its tells); a requirement that
+//! ends adds what its run did to each run it belongs to.
 
 use rules::{Answer, Asked, Rules, ValueId};
 use structures::Map;
@@ -34,21 +46,21 @@ pub struct Recording {
     forces: Vec<(u32, Option<ValueId>)>,
     open: Vec<(Key, Option<ValueId>)>,
     tells: Vec<(Fact, ValueId)>,
+    /// The requirements it made that have not ended.
+    outstanding: u32,
+    /// Its question and answer, once its rule has returned.
+    finished: Option<(Key, Answer)>,
+    /// Something a record does not hold was done: it is not kept.
+    unkept: bool,
 }
 
 impl Recording {
     fn absorb(&mut self, other: &Recording) {
-        if other.reads.is_empty()
-            && other.forces.is_empty()
-            && other.open.is_empty()
-            && other.tells.is_empty()
-        {
-            return;
-        }
         self.reads.extend_from_slice(&other.reads);
         self.forces.extend_from_slice(&other.forces);
         self.open.extend_from_slice(&other.open);
         self.tells.extend_from_slice(&other.tells);
+        self.unkept |= other.unkept;
     }
 }
 
@@ -64,7 +76,7 @@ pub enum Event {
     Force(u32, Option<ValueId>),
     Open(Key, Option<ValueId>),
     Tell(Fact, ValueId),
-    /// Something a record does not hold yet: the run is not kept.
+    /// Something a record does not hold: the run is not kept.
     Unkept,
 }
 
@@ -95,9 +107,14 @@ impl Records {
     }
 }
 
+/// A run being recorded, by number.
+pub type RecordingId = u64;
+
 pub struct Memory {
     pub remembers: bool,
     records: Map<Key, Records>,
+    recordings: Map<RecordingId, Recording>,
+    made: RecordingId,
     pub taken: u64,
 }
 
@@ -106,20 +123,43 @@ impl Memory {
         Memory {
             remembers: true,
             records: Map::new(),
+            recordings: Map::new(),
+            made: 0,
             taken: 0,
         }
+    }
+
+    /// A run starts being recorded.
+    pub fn start(&mut self) -> RecordingId {
+        self.made += 1;
+        self.recordings.insert(self.made, Recording::default());
+        self.made
+    }
+
+    fn get(&mut self, id: RecordingId) -> Option<&mut Recording> {
+        self.recordings.get_mut(&id)
     }
 }
 
 impl<R: Rules> Machine<R> {
-    /// The run of the task's top frame did `event`.
+    /// The recording the task's next event goes to: its top frame's, or,
+    /// with no frame, the run of the requirement it is.
+    fn current_recording(&self, id: TaskId) -> Option<RecordingId> {
+        let task = self.task(id);
+        match task.frames.last() {
+            Some(frame) => frame.recording,
+            None => task.bottom_recording,
+        }
+    }
+
+    /// The run the task is in did `event`.
     pub(crate) fn note(&mut self, id: TaskId, event: Event) {
-        let space = self.task(id).space;
-        let born = self.space(space).born;
-        let Some(frame) = self.task_mut(id).frames.last_mut() else {
+        let Some(current) = self.current_recording(id) else {
             return;
         };
-        let Some(recording) = &mut frame.recording else {
+        let space = self.task(id).space;
+        let born = self.space(space).born;
+        let Some(recording) = self.memory.get(current) else {
             return;
         };
         match event {
@@ -127,37 +167,114 @@ impl<R: Rules> Machine<R> {
             Event::Force(slot, value) => recording.forces.push((slot, value)),
             Event::Open(key, assumed) => recording.open.push((key, assumed)),
             Event::Tell(fact, value) => recording.tells.push((fact, value)),
-            Event::Unkept => frame.recording = None,
+            Event::Unkept => recording.unkept = true,
         }
     }
 
-    /// A frame returned `answer`: its run is kept, and what it depended on
-    /// is what its asker's run depends on.
+    /// Every run the task is in: those of its frames, of the requirement it
+    /// is, and of the runs that requirement belongs to.
+    pub(crate) fn runs_of(&self, id: TaskId) -> Vec<RecordingId> {
+        let task = self.task(id);
+        task.frames
+            .iter()
+            .filter_map(|frame| frame.recording)
+            .chain(task.bottom_recording)
+            .chain(task.belongs_to.iter().copied())
+            .collect()
+    }
+
+    /// The task's runs are not kept: its state is copied, so they would be
+    /// told twice what it does.
+    pub(crate) fn unkeep_runs(&mut self, id: TaskId) {
+        for run in self.runs_of(id) {
+            if let Some(recording) = self.memory.get(run) {
+                recording.unkept = true;
+            }
+        }
+    }
+
+    /// A requirement is made by the task: it belongs to every run the task
+    /// is in, which waits for it.
+    pub(crate) fn requirement_runs(&mut self, id: TaskId) -> Vec<RecordingId> {
+        let runs = self.runs_of(id);
+        for run in &runs {
+            if let Some(recording) = self.memory.get(*run) {
+                recording.outstanding += 1;
+            }
+        }
+        runs
+    }
+
+    /// A requirement passed: what its run did is part of each run it
+    /// belongs to, which may then be kept.
+    pub(crate) fn requirement_passed(
+        &mut self,
+        own: Option<RecordingId>,
+        belongs_to: &[RecordingId],
+    ) {
+        let done = own.and_then(|own| self.memory.recordings.remove(&own));
+        for run in belongs_to {
+            let Some(recording) = self.memory.get(*run) else {
+                continue;
+            };
+            match &done {
+                Some(done) => recording.absorb(done),
+                None => recording.unkept = true,
+            }
+            recording.outstanding -= 1;
+            if recording.outstanding == 0 && recording.finished.is_some() {
+                self.finalize(*run);
+            }
+        }
+    }
+
+    /// A frame returned `answer`: its run is kept once its requirements
+    /// have passed, and what it did is part of its asker's run.
     pub(crate) fn remember(
         &mut self,
         id: TaskId,
         key: Key,
-        recording: Option<Recording>,
+        run: Option<RecordingId>,
         answer: Answer,
     ) {
-        let Some(recording) = recording else {
-            if let Some(asker) = self.task_mut(id).frames.last_mut() {
-                asker.recording = None;
+        let asker = self.current_recording(id);
+        let Some(run) = run else {
+            if let Some(asker) = asker.and_then(|asker| self.memory.get(asker)) {
+                asker.unkept = true;
             }
             return;
         };
-        if let Some(asker) = self.task_mut(id).frames.last_mut()
-            && let Some(outer) = &mut asker.recording
-        {
-            outer.absorb(&recording);
+        let Some(recording) = self.memory.recordings.get(&run).cloned() else {
+            return;
+        };
+        if let Some(asker) = asker.and_then(|asker| self.memory.get(asker)) {
+            asker.absorb(&recording);
         }
-        if self.memory.remembers {
-            let record = Record { answer, recording };
-            match self.memory.records.get_mut(&key) {
-                Some(records) => records.push(record),
-                None => {
-                    self.memory.records.insert(key, Records::One(record));
-                }
+        if let Some(recording) = self.memory.get(run) {
+            recording.finished = Some((key, answer));
+            if recording.outstanding == 0 {
+                self.finalize(run);
+            }
+        }
+    }
+
+    /// A run that finished whole: kept, unless it did what a record does
+    /// not hold.
+    fn finalize(&mut self, run: RecordingId) {
+        let Some(recording) = self.memory.recordings.remove(&run) else {
+            return;
+        };
+        let Some((key, answer)) = recording.finished else {
+            return;
+        };
+        if recording.unkept || !self.memory.remembers {
+            return;
+        }
+        let record = Record { answer, recording };
+        match self.memory.records.get_mut(&key) {
+            Some(records) => records.push(record),
+            None => {
+                self.memory.records.insert(key, Records::One(record));
             }
         }
     }
@@ -192,10 +309,11 @@ impl<R: Rules> Machine<R> {
                 return true;
             }
         }
-        if let Some(asker) = self.task_mut(id).frames.last_mut()
-            && let Some(outer) = &mut asker.recording
+        if let Some(asker) = self
+            .current_recording(id)
+            .and_then(|asker| self.memory.get(asker))
         {
-            outer.absorb(&recording);
+            asker.absorb(&recording);
         }
         let passed = self.passed(question, answer);
         self.goes_on_with(id, rules::Reply::Answer(passed));
@@ -226,6 +344,11 @@ impl<R: Rules> Machine<R> {
                 .tells
                 .iter()
                 .all(|(fact, value)| self.tell_waits(id, *fact, *value).is_none())
+    }
+
+    /// A run starts being recorded, for a frame or a requirement.
+    pub(crate) fn start_recording(&mut self) -> RecordingId {
+        self.memory.start()
     }
 
     /// How many answers were taken from the memory.
