@@ -45,6 +45,7 @@ way on a "no".
 | Two of those cannot be dropped | `stable_is_needed`, `postponed_is_needed` | where either fails, a text is written by the elaborator and refused by the kernel | — |
 | A handed part stands at its part | `by_term_suffices_for_distinct_parts`, `by_term_misplaces_repeated_parts`, `by_slot_is_exact` (Handing.v) | checked by term, exactly where the parts are distinct terms; checked by the part each ask was made for, always | `cx.part` records the part an ask was made for; `stands` compares parts |
 | Trying in the kernel | `greedy_depends_on_order`, `shortcut_order_free`, `followed_order_free` (Trying.v) | a comparison tried one way and then another, in the order met, gives a verdict free of order where the first way tells nothing the other would not, or where the way is given | for levels, the way each comparison takes is the answer to the comparison question, written by whoever searched |
+| What an attempt sees of a conflict follows the order of telling | `attempt_answer_depends_on_store`, `persistence_fails`, `waking_order_changes_the_verdict` (Searching.v) | an attempt whose body tells a fact told outside it: from more facts it answers another way, and two checks kept on one fact woken in the two orders give a refusal in one and an answer in the other | — |
 | The form of a rule | `fields_are_forced`, `pattern_reaches_the_kind` (Form.v) | a field carried in the context makes a nested question a false cycle; a feature's kind at one position is confined only by a pattern that names that position | — |
 
 ## How far each holds
@@ -56,7 +57,10 @@ way on a "no".
   they ask nothing of when a veto is decided. They hold of `../Design.v`
   once its checks are such functions: `check_monotone` and
   `check_again_changes_nothing` in `../DPersists.v`, the one lemma still
-  open. The step-by-step theorems over `../Design.v` hold before a
+  open. It does not hold of every program: an attempt whose body tells a
+  fact told outside it goes its way by the order of telling
+  (`persistence_fails`, `waking_order_changes_the_verdict`), so it needs a
+  condition on what an attempt's body tells. The step-by-step theorems over `../Design.v` hold before a
   refusal settled (845efcf1); over settling, one language keeps a check
   the other decides at once, and only the settled verdict compares.
 
@@ -97,7 +101,8 @@ way on a "no".
   waits outside a check stops its run for good, so the base cannot tell
   the fact after it; inside a check, the check is kept and woken, and
   every order of telling and waking ends at the same store
-  (`every_order_ends_alike`, Wakes.v).
+  (`every_order_ends_alike`, Wakes.v) where no attempt's body tells a
+  fact told outside it.
 
 ## Not proved
 
