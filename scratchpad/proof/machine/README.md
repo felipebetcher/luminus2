@@ -19,7 +19,7 @@ It then prints, for each run, how the two end.
 
 ## What was found
 
-Machine.v at 5abf4e5c, against the catalogue at 65a92c63.
+Machine.v at 23ef9b95, against the catalogue at 65a92c63.
 
 | How the two end | Runs |
 |---|---|

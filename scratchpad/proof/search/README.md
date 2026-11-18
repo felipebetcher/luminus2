@@ -182,31 +182,33 @@ The sweeps:
 
 ### What was found
 
-Machine.v at 5abf4e5c. These hold in every sweep, with 0 failures:
+Machine.v at 23ef9b95. These hold in every sweep, with 0 failures:
 - criterion 3: every order of M gives the same verdicts and facts;
 - criterion 4: another block's facts, given final, change no answer;
 - criterion 5: no block is left undecided;
 - criterion 7 for stuck groups: what a stuck group waited on is logged
-  alike in every order.
+  alike in every order;
+- at every state reached: no two groups share a name, no hole has two
+  makers, and no try is open after its block has left.
 
 Where A and M both decide, they agree: 139,830 verdicts, 0 differ. M
-decides every block A leaves undecided: 9,180 in all.
+decides every block A leaves undecided: 9,180 in all. No system was cut
+short at the cap of 1,000,000 states.
 
 | Sweep | States | Local confluence (pairs) | Settled stays (steps) | Seconds |
 |---|---|---|---|---|
-| verbs | 34.2M | not run | not run | 585 |
-| blocks | 14.4M | not run | not run | 210 |
-| pairs | 133k | 552,905 | 46,095 | 5 |
-| trials | 1.8M | 1,665,144 | 431,199 | 23 |
-| nested | 405k | 334,250 | 163,125 | 9 |
-| rounds | 5.0M | 60,022,715 | 2,892,309 | 469 |
+| verbs | 153.3M | not run | not run | 4,150 |
+| blocks | 53.5M | not run | not run | 1,285 |
+| pairs | 256k | 1,322,225 | 283,690 | 15 |
+| trials | 2.0M | 2,042,739 | 470,124 | 23 |
+| nested | 462k | 425,250 | 174,500 | 10 |
+| rounds | 5.9M | 35,087,307 | 4,561,716 | 526 |
 
-Every pair met and every settled group stayed settled. In rounds, two
-systems reached the cap of 200,000 states. Each has a question that
-checks itself as it asks, so every round makes another check. They are
-counted with what was reached.
+Every pair met. Every settled group stayed settled, or was dropped with
+a group around it that failed. That happened 118,755 times, in pairs
+and rounds: a conflict fails an attempt, and what is inside it goes.
 
-Criterion 7 for conflicts does not hold. In 4,748 systems a block's try
+Criterion 7 for conflicts does not hold. In 4,588 systems a block's try
 meets two conflicts, and the log names the first that runs. The verdict
 is the same in every order; which conflict is named follows the order.
 A conflict fails its group at once, so the other one is never met.
@@ -230,6 +232,17 @@ Each runs on A and on M in every order. M ends alike in every order.
 | a trial beside an unrelated check that waits | answer | the same |
 | a trial inside a trial | answer | the same |
 | a block reads another's fact through an attempt, before that block leaves | answer | the same: it waits, and is not refused |
+
+#1039's programs from rules/Reach.v run too, in their own language. In
+every order, no two groups share a name, no hole has two makers and no
+try is opened again:
+- a question that asks itself and makes a check (`run_twice`);
+- a block's question that asks itself, whose try makes a hole
+  (`made_twice`);
+- one block asked twice (`two_tries`).
+
+Two of them end undecided because they read cell 0, which nothing makes:
+a program reaches that only by writing a name as a number.
 
 The orders of items are where B3 shows. M takes items by the text, so
 the first and second B3 programs differ only by the text: answer, then
