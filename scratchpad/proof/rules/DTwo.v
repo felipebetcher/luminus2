@@ -243,13 +243,13 @@ Proof.
     exists (if refused r then undo t (closed t t1) else closed t t1). split; [apply asked_ruled; auto |].
     destruct (refused r); [| apply R_closed; auto].
     rewrite (undo_closed_rounds improve final rule1 declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule2 declare _ _ _ _ _ Run1).
-    apply R_undo; auto.
+    exact A.
   - intros s q t0 s1 n Hr IH G P t A.
     assert (n' : find (open t) q = None) by (rewrite <- (R_open s t q A P); auto).
     destruct (IH (fun e E => G e (o_asked_rounds _ _ _ _ _ _ _ n E)) t A) as [t1 [Run1 Rel1]].
     exists (undo t (closed t t1)). split; [apply asked_ruled_stops; auto |].
     rewrite (undo_closed_rounds improve final rule1 declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule2 declare _ _ _ _ _ Run1).
-    apply R_undo; auto.
+    exact A.
   - intros s q a e G P t A. exists t. split; [apply asked_cycle; rewrite <- (R_open s t q A P); auto | auto].
   - intros s q e G P t A. exists t. split; [apply asked_cycle_refused; rewrite <- (R_open s t q A P); auto | auto].
   - intros s q a r s1 H IH M G t A.

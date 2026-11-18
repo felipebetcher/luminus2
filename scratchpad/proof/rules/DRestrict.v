@@ -119,7 +119,7 @@ Proof.
   - unfold entry. rewrite S. reflexivity.
   - unfold entry. rewrite S. reflexivity.
   - rewrite F. reflexivity.
-  - rewrite C. reflexivity.
+  - unfold maker. rewrite C, O. reflexivity.
   - unfold with_cells. repeat split; simpl; auto.
 Qed.
 
@@ -349,7 +349,7 @@ Proof.
     destruct (IHr I Oq t A) as [t1 [Hr1 A1]].
     exists (undo t (closed t t1)). split; [apply asked_ruled_stops; auto |].
     rewrite (undo_closed_rounds improve final restricted declare _ _ _ _ _ Hr), (undo_closed_rounds improve final base declare _ _ _ _ _ Hr1).
-    destruct A1 as [(C1 & _) _]. rewrite C1. apply with_cells_alike. auto.
+    exact A.
   - intros s q a e W Bq t A. exists t. split; [| auto].
     apply asked_cycle. destruct A as [(_ & _ & _ & O & _) _]. rewrite <- O. auto.
   - intros s q e W Bq t A. specialize (W q eq_refl). simpl in W. contradiction.
