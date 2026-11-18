@@ -424,8 +424,17 @@ Definition staged (s : state) : bool :=
 Definition asked_now (q : question) : bool :=
   match q with Ruled k _ => Nat.eqb (stage (declare k)) 0 | _ => true end.
 
+(* Which kept check is which: its place. Each check takes a step, so no
+   two checks kept at once share a place; a check woken and kept again
+   stands at the place it had. Taking a check out, and asking whether a
+   check is still kept, both go by this one notion. *)
+Definition same_check (c c' : pending) : bool := same_path (at_place c) (at_place c').
 Fixpoint remove_one (c : pending) (l : list pending) : list pending :=
-  match l with [] => [] | x :: rest => if andb (Nat.eqb (code (on x)) (code (on c))) (andb (Nat.eqb (of_question x) (of_question c)) (Nat.eqb (told_answer x) (told_answer c))) then rest else x :: remove_one c rest end.
+  match l with [] => [] | x :: rest => if same_check x c then rest else x :: remove_one c rest end.
+(* Still kept, and on the same fact: a nested waking may have run the
+   check already, and left it kept on another fact or not at all. *)
+Definition still_kept (s : state) (c : pending) : bool :=
+  existsb (fun x => andb (same_check x c) (Nat.eqb (code (on x)) (code (on c)))) (waiting s).
 
 Definition keep (s : state) (c : pending) :=
   State (facts s) (place s) (scope s) (forces s) (open s) (c :: waiting s) (mark s).
@@ -728,15 +737,15 @@ with checked : state -> nat -> list nat -> nat -> outcome -> state -> Prop :=
    Waking stops at the first stop. *)
 with wake : state -> list pending -> outcome -> state -> Prop :=
   | wake_none s : wake s [] (Gives (Ok 0)) s
-  | wake_gone s c cs o s1 : ~ In c (waiting s) -> wake s cs o s1 -> wake s (c :: cs) o s1
+  | wake_gone s c cs o s1 : still_kept s c = false -> wake s cs o s1 -> wake s (c :: cs) o s1
   | wake_ready s c cs o s1 :
-      In c (waiting s) -> 0 < item_stage c -> wake (readied s c) cs o s1 -> wake s (c :: cs) o s1
+      still_kept s c = true -> 0 < item_stage c -> wake (readied s c) cs o s1 -> wake s (c :: cs) o s1
   | wake_some s c cs s1 o s2 :
-      In c (waiting s) -> item_stage c = 0 ->
+      still_kept s c = true -> item_stage c = 0 ->
       checked (rescope s c) (of_question c) (of_uses c) (told_answer c) (Gives (Ok 0)) s1 ->
       wake (back s s1) cs o s2 -> wake s (c :: cs) o s2
   | wake_stops s c cs t s1 :
-      In c (waiting s) -> item_stage c = 0 ->
+      still_kept s c = true -> item_stage c = 0 ->
       checked (rescope s c) (of_question c) (of_uses c) (told_answer c) (Stops t) s1 ->
       wake s (c :: cs) (Stops t) (back s s1).
 
