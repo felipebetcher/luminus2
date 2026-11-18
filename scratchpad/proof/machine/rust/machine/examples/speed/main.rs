@@ -17,6 +17,7 @@ use rules::{Rules, asked};
 trait Builds {
     type Term: Clone;
     fn variable(&mut self, index: u32) -> Self::Term;
+    fn constant(&mut self, name: usize) -> Self::Term;
     fn call(&mut self, function: Self::Term, argument: Self::Term) -> Self::Term;
     fn function(&mut self, parameter: Self::Term, body: Self::Term) -> Self::Term;
     fn function_type(&mut self, parameters: &[Self::Term], result: Self::Term) -> Self::Term;
@@ -30,6 +31,9 @@ impl Builds for Direct {
     type Term = Rc<direct::Term>;
     fn variable(&mut self, index: u32) -> Self::Term {
         Rc::new(direct::Term::Variable(index))
+    }
+    fn constant(&mut self, name: usize) -> Self::Term {
+        Rc::new(direct::Term::Constant(name))
     }
     fn call(&mut self, function: Self::Term, argument: Self::Term) -> Self::Term {
         Rc::new(direct::Term::Call(function, argument))
@@ -56,6 +60,11 @@ impl Builds for Ruled {
     type Term = lambda::Term;
     fn variable(&mut self, index: u32) -> lambda::Term {
         lambda::term(lambda::TermNode::Variable(index))
+    }
+    /// The language as rules has no constants: `both` is the variable a
+    /// function around the term binds.
+    fn constant(&mut self, _: usize) -> lambda::Term {
+        lambda::term(lambda::TermNode::Variable(0))
     }
     fn call(&mut self, function: lambda::Term, argument: lambda::Term) -> lambda::Term {
         lambda::term(lambda::TermNode::Call(function, argument))
@@ -113,6 +122,26 @@ fn bound<B: Builds>(builds: &mut B, depth: u32) -> (B::Term, B::Term) {
         builds.function(parameter.clone(), body)
     });
     (term, builds.function_type(&parameters, natural))
+}
+
+/// One part drawn once and used twice at each of `depth` floors.
+fn shared<B: Builds>(builds: &mut B, depth: u32) -> B::Term {
+    let mut term = builds.zero();
+    for _ in 0..depth {
+        let both = builds.constant(0);
+        let half = builds.call(both, term.clone());
+        term = builds.call(half, term);
+    }
+    term
+}
+
+/// `both : function (a: Natural, b: Natural) -> Natural = fn a b. a`.
+fn both<B: Builds>(builds: &mut B) -> (B::Term, B::Term) {
+    let natural = builds.natural();
+    let type_ = builds.function_type(&[natural.clone(), natural.clone()], natural.clone());
+    let first = builds.variable(1);
+    let inner = builds.function(natural.clone(), first);
+    (builds.function(natural, inner), type_)
 }
 
 fn best(times: u32, mut run: impl FnMut() -> f64) -> f64 {
@@ -174,6 +203,58 @@ fn main() {
             steps,
             rules_time * 1e9 / steps as f64,
             lambda::values_made(),
+        );
+
+        let (both_body, both_type) = both(&mut Direct);
+        let constants = direct::Constants(vec![(
+            direct::value(&both_type, &None, &nothing),
+            direct::value(&both_body, &None, &nothing),
+        )]);
+        let term = shared(&mut Direct, 20);
+        let direct_time = best(3, || {
+            let start = Instant::now();
+            let mut context = direct::Context::new(&constants);
+            assert!(
+                context
+                    .check(&term, &Rc::new(direct::Value::Natural))
+                    .is_ok()
+            );
+            start.elapsed().as_secs_f64()
+        });
+        let (_, both_type) = both(&mut Ruled);
+        let body = shared(&mut Ruled, 20);
+        let natural = Ruled.natural();
+        let term = Ruled.function(both_type, body);
+        let type_ = Ruled.function_type(&[both_type], natural);
+        let mut taken = 0;
+        let rules_time = best(3, || {
+            let start = Instant::now();
+            let expected = lambda::types_of_empty(type_);
+            let question = lambda::Check {
+                term,
+                context: lambda::empty(),
+                expected,
+            };
+            let block = asked(question);
+            let mut machine = Machine::conduct(
+                rules::Nothing.rule(lambda::infer).rule(lambda::check),
+                &[block],
+            );
+            assert_eq!(machine.run(u64::MAX), Ending::Done);
+            assert!(
+                matches!(machine.verdict(block), Some(Ok(_))),
+                "the shared term is valid"
+            );
+            steps = machine.steps_taken();
+            taken = machine.answers_taken();
+            start.elapsed().as_secs_f64()
+        });
+        println!(
+            "one part drawn once and used 1,048,576 times: direct {:.1} ms, rules {:.3} ms, {} steps, {} answers taken again",
+            direct_time * 1e3,
+            rules_time * 1e3,
+            steps,
+            taken,
         );
     };
     std::thread::Builder::new()
