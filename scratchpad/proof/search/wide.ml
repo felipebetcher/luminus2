@@ -74,7 +74,12 @@ let run_a sys blocks order start : ending option =
   | Some (_, e) ->
       let verdict b =
         if List.exists (fun c -> c.of_question = block_kind b) e.waiting then Open
-        else match Engine.go improve final cells_of l.rule declare false 300 (TRun (Ask (Ruled (block_kind b, []), fun r -> Ret r))) e with
+        (* the block's question, asked against what the others told: not
+           against its own work, which asking again would do twice *)
+        else let others = List.filter (fun (f, _) -> match fact_of_code f with
+                                          | Owned (k, _) -> k <> block_key b | Made _ -> false) e.facts in
+        match Engine.go improve final cells_of l.rule declare false 300 (TRun (Ask (Ruled (block_kind b, []), fun r -> Ret r)))
+                { at_start with facts = start @ others } with
           | Some (Gives (Ok v), _) -> if v >= 1 then Answer (v - 1) else Refusal
           | Some (Gives (Refused _), _) -> Refusal
           (* a conflict stops the block, which ends refused *)
@@ -288,6 +293,15 @@ let c3 = tally () and c7w = tally () and c7c = tally () and c4 = tally () and c5
 let cut = ref 0 and states = ref 0 and most = ref 0
 let both = ref 0 and differ = ref 0 and first_diff = ref None and decides_open = ref 0 and leaves_open = ref 0
 
+(* A block that checks q0 before it asks q2, written with the check after
+   the ask: Design.v runs a check inline, where the machine runs it
+   beside, so on such a program Design.v follows the text. *)
+let check_after_ask = function
+  | PAsk (QHole, PDefine (v, PCheckIn (0, a, PAsk (QRuledIn 2, ok, no)), k), n) ->
+      Some (PAsk (QHole, PDefine (v, PAsk (QRuledIn 2, PCheckIn (0, a, ok), no), k), n))
+  | _ -> None
+let text_order = ref 0 and first_text = ref None
+
 let check_system sys =
   let blocks = [0; 1] in
   let ends, was_cut, n = explore sys blocks [0; 1] [] in
@@ -313,9 +327,20 @@ let check_system sys =
                | _, Open -> incr leaves_open
                | _ -> incr both;
                    if va <> vm then begin
-                     incr differ;
-                     if !first_diff = None then
-                       first_diff := Some (Printf.sprintf "%s\n      A: %s\n      M: %s" (show_sys sys) (show_ending a) (show_ending e))
+                     (* where Design.v, the check written after the ask, gives what M gives *)
+                     let follows_text = match check_after_ask (List.assoc (block_kind 0) sys) with
+                       | Some w0 -> (match run_a ((block_kind 0, w0) :: List.remove_assoc (block_kind 0) sys) blocks [0; 1] [] with
+                                     | Some a' -> a'.verdicts = e.verdicts | None -> false)
+                       | None -> false in
+                     if follows_text then begin
+                       incr text_order;
+                       if !first_text = None then
+                         first_text := Some (Printf.sprintf "%s\n      A: %s\n      M: %s" (show_sys sys) (show_ending a) (show_ending e))
+                     end else begin
+                       incr differ;
+                       if !first_diff = None then
+                         first_diff := Some (Printf.sprintf "%s\n      A: %s\n      M: %s" (show_sys sys) (show_ending a) (show_ending e))
+                     end
                    end) a.verdicts e.verdicts
        | None -> ());
       (* 4: block 0 alone, then with block 1's facts there, final *)
@@ -367,6 +392,8 @@ let report () =
   line "5 no block left undecided" c5a;
   Printf.printf "\nA and M: both decide %d verdicts, %d differ; M decides %d A leaves undecided, leaves %d A decides\n"
     !both !differ !decides_open !leaves_open;
+  Printf.printf "  and %d differ where Design.v follows the text: with the check written after the ask, it gives what M gives\n" !text_order;
+  (match !first_text with Some m -> Printf.printf "  smallest: %s\n" m | None -> ());
   match !first_diff with Some m -> Printf.printf "  smallest difference: %s\n" m | None -> ()
 
 (* ------------------------------------------------------------ programs by hand *)
@@ -523,18 +550,23 @@ let sweeps = [
                                                PRet (Some 0)), PRet (Some 9)) ]);
         (0, q0s); (2, q2s); (5, q5s) ]);
   (* #1039's Reach7.v as a family: block 0 runs bare, outside every
-     attempt; it makes a hole, puts it in slot 0, checks q0 (which tells
-     the hole), and asks q2, which asks itself and tells the hole too; a
-     refusal of the ask is taken by the rule, which goes on. *)
+     attempt (bare := Refused), or in a try; it makes a hole, puts it in
+     slot 0, checks q0 (which tells the hole), and asks q2, which asks
+     itself and tells the hole too, or what it assumes of itself; a
+     refusal of the ask is taken by the rule, which goes on. The block is
+     also written with the check after the ask. *)
   "bare", (fun () ->
       let lits = [ 0; 1; 2 ] in
       let tell_hole v k = PAsk (QValue, PTell (Coded 0, Lit v, k), PRet None) in
       let q2s = List.concat_map (fun v -> List.map (fun r -> tell_hole v (PRet (Some r))) [ 0; 1 ]) lits
-                @ List.concat_map (fun v -> List.map (fun r -> PAsk (QRuledIn 2, tell_hole v (PRet (Some r)), PRet None)) [ 0; 1 ]) lits in
+                @ List.concat_map (fun v -> List.map (fun r -> PAsk (QRuledIn 2, tell_hole v (PRet (Some r)), PRet None)) [ 0; 1 ]) lits
+                (* a round that tells the hole what it assumes of itself *)
+                @ List.map (fun r -> PAsk (QRuledIn 2, PAsk (QValue, PTell (Coded 0, Var 1, PRet (Some r)), PRet None), PRet None)) lits in
       let q0s = PRet (Some 0) :: List.map (fun v -> tell_hole v (PRet (Some 0))) lits in
       let block after = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 1), after)), PRet (Some 1)),
                               PRet (Some 9)) in
-      [ (block_kind 0, [ block (PRet (Some 2)); block (PRet None) ]); (bare, [ PRet None; PRet (Some 0) ]);
+      let blocks = [ block (PRet (Some 2)); block (PRet None) ] in
+      [ (block_kind 0, blocks @ List.filter_map check_after_ask blocks); (bare, [ PRet None; PRet (Some 0) ]);
         (0, q0s); (2, q2s) ]);
   "pairs", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 1) ]);
   (* a later stage: block 0 checks or asks q1, q1 up to three nodes *)

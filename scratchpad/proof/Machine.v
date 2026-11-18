@@ -18,6 +18,12 @@
      with everything in it, and the next one starts at the same place
      from the joined answer: nothing is run again but a question's
      rounds, which are its meaning, and each from nothing of the last.
+     What a round tells stays in its layer whatever its frame holds, and
+     meets the frame only where the round is kept, by the one way a
+     conflict is met (Oz merges a space into its parent so): a round run
+     again leaves nothing in its frame, and a tell of the frame and one of
+     the round meet at the keep in every order. Its own tells meet at
+     once.
      Where it does not move, the round is kept as its rule answers, what
      still runs in it going on in its frame: a round is no attempt, so
      nothing in it can tell the two apart, and a conflict in it fails the
@@ -244,13 +250,25 @@ Definition block_of (t : task) : nat := match outermost (map fst (open_of t)) wi
    refuses keeps the inner value: a tell is judged against what is
    held, so no layer holds what its chain refuses. *)
 Definition layer_of (m : machine) g := match find_group m g with Some h => layer h | None => [] end.
-Definition held (m : machine) g (f : nat) : option nat :=
+Definition held_in (m : machine) (gs : list (list nat)) (f : nat) : option nat :=
   fold_right (fun l acc =>
                 match find l f, acc with
                 | Some v, Some w => match improve f w v with Some x => Some x | None => Some v end
                 | Some v, None => Some v
                 | None, _ => acc
-                end) None (map (layer_of m) (chain m g)).
+                end) None (map (layer_of m) gs).
+Definition held (m : machine) g (f : nat) : option nat := held_in m (chain m g) f.
+
+(* The groups a tell in [g] is judged against: from [g] out to the
+   innermost round, or to Root where there is none. A round meets its
+   frame only where it is kept (Oz's merge of a space into its parent),
+   so whatever its frame holds, what a round tells stays in it until
+   then, and a round run again leaves nothing in its frame. *)
+Fixpoint upto_round (m : machine) (l : list (list nat)) : list (list nat) :=
+  match l with
+  | [] => []
+  | h :: rest => match kind_of m h with Round _ _ _ _ => [h] | _ => h :: upto_round m rest end
+  end.
 
 (* A block has left once its question has answered. *)
 Definition gone (m : machine) (b : nat) : bool := existsb (fun e => Nat.eqb (key_of (fst e) []) b) (verdicts m).
@@ -304,12 +322,14 @@ Definition tell_in (m : machine) g (f v : nat) :=
   | None => m
   end.
 
-(* [v] told of [f] in [g]: refused where it conflicts with what [g] reads
-   of [f]; else [g]'s layer holds the join of what was told in it, so a
-   layer is the same whatever order its tells and the groups around came
-   in. *)
+(* [v] told of [f] in [g]: refused where it conflicts with what the
+   groups it is judged against hold of [f]; else [g]'s layer holds the
+   join of what was told in it, so a layer is the same whatever order its
+   tells and the groups around came in. *)
 Definition told_in (m : machine) g (f v : nat) : option machine :=
-  let fits := match held m g f with Some w => match improve f w v with Some _ => true | None => false end | None => true end in
+  let fits := match held_in m (upto_round m (chain m g)) f with
+              | Some w => match improve f w v with Some _ => true | None => false end
+              | None => true end in
   if negb fits then None else
   match find (layer_of m g) f with
   | None => Some (tell_in m g f v)
