@@ -169,19 +169,21 @@ Proof.
     destruct (enter_open _ _ _ e) as [_ [Fe _]]. intros f O. rewrite Fe. auto.
   - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
   - intros s0 t s2 t1 [<- A0] [<- _]. split; auto.
-  - intros s0 t q [<- _] _. auto.
-  - intros s0 t q a [<- A0]. split; auto.
+  - intros s0 t q us [<- _] _. auto.
+  - intros s0 t v [<- A0]. split; auto.
+  - intros s0 t q us v [<- _] _ _. auto.
+  - intros s0 t k a [<- A0] _. split; auto.
   - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
-  - intros s0 t q a f [<- A0] _. split; auto.
+  - intros s0 t q us a f [<- A0] _. split; auto.
+  - intros s0 t s2 t1 k [<- _] [<- _]. destruct (kept_inside k (open s0) (waiting s2)); auto.
   - intros s0 t f [<- _]. apply Forall2_same.
   - intros s0 t [<- _]. apply Forall2_same.
   - intros s0 t c c' [<- A0] <-. repeat split; auto.
   - intros s0 t [<- A0]. split; auto.
   - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
   - intros c c' <-. auto.
-  - intros s0 t s2 t1 q [<- _] [<- _]. destruct (kept_inside q (open s0) (waiting s2)); auto.
   - intros e E. specialize (G e E). destruct e as [st s0|q s0]; simpl; auto.
-    intros t [<- A0]. apply Eq; auto. apply sealed_absent. auto.
+    intros t [<- A0] _. apply Eq; auto. apply sealed_absent. auto.
   - split; auto.
 Qed.
 
