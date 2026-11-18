@@ -372,6 +372,14 @@ item names the theorem that asks for it.
 
 ## Not proved
 
+- **A refused block does not say what conflicted.** A block's rule is its
+  try, an attempt, and an attempt gives its continuation one fixed
+  refusal for any conflict of its body. The subject, the value and the
+  place the stop carried end there: the block's verdict says it was
+  refused by a conflict and nothing else, and nothing is left in the
+  store (#1038: a block that tells one fact 5 and then 6). The design
+  owes a way for that data to leave that no rule can act on.
+
 - **That `Design.v` is a model of each part proved over a small model.**
   See "Proved for a model of a part": records and the key are proved
   over the design; the others are argued.
