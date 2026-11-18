@@ -108,6 +108,56 @@ Proof.
   intros Ne Hj. unfold replace, with_tasks; simpl. apply In_nth_error. apply in_or_app. right. apply (in_without _ i j); assumption.
 Qed.
 
+(* ------------------------------------------------------------ the plain machine *)
+
+(* Rules where no question assumes anything of itself and every question
+   is of stage 0: no round, no item, no trial. The diamond is proved for
+   these first. *)
+Definition simple_decl := (forall q, assumed (declare q) = None) /\ (forall q, stage (declare q) = 0).
+
+(* What such rules leave out of every machine they reach. *)
+Definition plain (m : machine) :=
+  items m = [] /\ aside m = [] /\
+  (forall h, In h (groups m) -> match kind h with Trial | Round _ _ _ _ => False | _ => True end) /\
+  (forall t, In t (tasks m) -> stage_of t = 0) /\ (forall e, In e (awaiting m) -> stage_of (snd e) = 0).
+
+Lemma reached_plain m : simple_decl -> reached improve final cells_of rule declare m -> plain m.
+Admitted.
+
+Lemma diamond_tasks_plain m i t j u m1 m2 :
+  simple_decl -> reached improve final cells_of rule declare m -> i <> j ->
+  nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  step_task m i t = Some m1 -> step_task m j u = Some m2 -> meet m1 m2.
+Admitted.
+
+Lemma diamond_task_group_plain m i t h m1 m2 :
+  simple_decl -> reached improve final cells_of rule declare m ->
+  nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
+  In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m2 -> meet m1 m2.
+Admitted.
+
+Lemma diamond_groups_plain m h k m1 m2 :
+  simple_decl -> reached improve final cells_of rule declare m -> gid h <> gid k ->
+  In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
+  group_step m (gid h) = Some m1 -> group_step m (gid k) = Some m2 -> meet m1 m2.
+Admitted.
+
+Theorem local_confluence_plain m m1 m2 :
+  simple_decl -> reached improve final cells_of rule declare m -> In m1 (enabled m) -> In m2 (enabled m) ->
+  exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
+Proof.
+  intros D R E1 E2. apply enabled_does in E1, E2. fold (meet m1 m2).
+  destruct E1 as [i t m1' Hi S1 | h m1' Hh Rh G1]; destruct E2 as [j u m2' Hj S2 | k m2' Hk Rk G2].
+  - destruct (Nat.eq_dec i j) as [<- | Ne].
+    + rewrite Hi in Hj. injection Hj as <-. rewrite S1 in S2. injection S2 as <-. apply meet_refl.
+    + eapply diamond_tasks_plain; eassumption.
+  - eapply diamond_task_group_plain; eassumption.
+  - apply meet_sym. eapply diamond_task_group_plain; eassumption.
+  - destruct (list_eq_dec Nat.eq_dec (gid h) (gid k)) as [E | Ne].
+    + rewrite E in G1. rewrite G1 in G2. injection G2 as <-. apply meet_refl.
+    + eapply diamond_groups_plain; eassumption.
+Qed.
+
 (* ------------------------------------------------------------ the three diamonds *)
 
 Lemma diamond_tasks m i t j u m1 m2 :
