@@ -1,0 +1,981 @@
+//! A language: its rules and facts, listed by type (`Nothing`, `RuleOf`,
+//! `FactOf`), so a language is one type and the engine's calls into it
+//! are resolved when it is compiled.
+//!
+//! The choice of a rule is `rules/DRules.v`'s `rule_of`, written once
+//! here and in the machine's dispatch. A rule answers a question for a
+//! pattern of its subject: any subject (`Any`), or a subject of one kind
+//! (`Of<K>`), which is more precise. It may have a guard: a small rule
+//! that says whether it applies, reading only what is final. Under the law
+//! `Override` the rules that name a question are tried by rank (the more
+//! precise first, then a guarded one above an unguarded one), and a guard
+//! that says no passes to the next; under `Contribution` every rule that
+//! names the question answers, and the answers are joined.
+//!
+//! Each rule keeps its frames, and its guard's, in tables of their own
+//! coroutine types, so a frame is stored at its own size. Two rules with
+//! one key (question, pattern, guard) under `Override` are refused when
+//! the language is compiled (`SOUND`).
+//!
+//! Time: a call finds its entry by walking the listing, O(its entries);
+//! the walk is resolved at compile time into comparisons of type ids.
+
+use std::any::TypeId;
+use std::marker::PhantomData;
+use std::ops::{Coroutine, CoroutineState};
+use std::pin::Pin;
+
+use luminus_structures::{Id, Slots};
+
+use crate::declared::{Declared, Fact, Feature, Kind, Law, Question, Unowned};
+use crate::requests::{Tells, asked, owned};
+use crate::values::{Answer, Refusal, Value, ValueId};
+use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
+
+/// What a rule did when resumed.
+pub type Step = CoroutineState<Verb, Answer>;
+
+/// A frame: the rule's place in the listing, whether it is the rule's guard,
+/// and its index in that table.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct FrameRef {
+    rule: u32,
+    guard: bool,
+    index: u32,
+}
+
+/// A rule that names a question: its place in the listing, its rank, and
+/// whether it has a guard.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Candidate {
+    pub rule: u32,
+    pub rank: u8,
+    pub guarded: bool,
+}
+
+/// What subjects a rule names.
+pub trait Pattern: 'static {
+    const PRECISION: u8;
+    const NAME: &'static str;
+    fn names(subject: Option<TypeId>) -> bool;
+}
+
+/// Any subject.
+pub struct Any;
+
+impl Pattern for Any {
+    const PRECISION: u8 = 0;
+    const NAME: &'static str = "any";
+    fn names(_: Option<TypeId>) -> bool {
+        true
+    }
+}
+
+/// A subject of the kind `K`.
+pub struct Of<K>(PhantomData<fn() -> K>);
+
+impl<K: 'static> Pattern for Of<K> {
+    const PRECISION: u8 = 1;
+    const NAME: &'static str = std::any::type_name::<K>();
+    fn names(subject: Option<TypeId>) -> bool {
+        subject == Some(TypeId::of::<K>())
+    }
+}
+
+/// Whether a rule applies, said before it runs. A guard reads one thing,
+/// a fact's final answer or the answer of a question, and says yes or no
+/// of it by a test that reads nothing else (`rules/DRules.v`,
+/// `guard_by`). The trait is sealed: `by_fact` and `by_question` are the
+/// only guards, so a guard that does more does not compile:
+///
+/// ```compile_fail,E0277
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// #[rule]
+/// fn says_yes(_: Size) -> Result<bool, Refusal> { Ok(true) }
+/// let _ = Nothing.guarded(says_yes, size);
+/// ```
+pub trait Guard<Q>: sealed::Sealed + 'static {
+    const GUARDED: bool;
+    type Running: Rule<bool>;
+    fn start(&self, question: Q) -> Self::Running;
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// No guard: the rule always applies.
+pub struct Unguarded;
+
+/// The guard of an unguarded rule: never started.
+#[derive(Clone)]
+pub struct NeverGuard;
+
+impl Coroutine<Reply> for NeverGuard {
+    type Yield = Verb;
+    type Return = Result<bool, Refusal>;
+    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, Result<bool, Refusal>> {
+        unreachable!("an unguarded rule has no guard to run")
+    }
+}
+
+impl sealed::Sealed for Unguarded {}
+
+impl<Q> Guard<Q> for Unguarded {
+    const GUARDED: bool = false;
+    type Running = NeverGuard;
+    fn start(&self, _: Q) -> NeverGuard {
+        NeverGuard
+    }
+}
+
+/// A guard that reads the final answer of a block's fact.
+pub struct ByFact<Q, B, Fa: Fact> {
+    fact: fn(Q) -> (B, Fa),
+    yes: fn(Fa::Holds) -> bool,
+}
+
+/// A guard on the final answer of the fact `fact` names, by the test `yes`.
+pub fn by_fact<Q, B: Question, Fa: Fact>(
+    fact: fn(Q) -> (B, Fa),
+    yes: fn(Fa::Holds) -> bool,
+) -> ByFact<Q, B, Fa> {
+    ByFact { fact, yes }
+}
+
+impl<Q, B, Fa: Fact> sealed::Sealed for ByFact<Q, B, Fa> {}
+
+impl<Q: 'static, B: Question, Fa: Fact> Guard<Q> for ByFact<Q, B, Fa> {
+    const GUARDED: bool = true;
+    type Running = Reading<Fa::Holds>;
+    fn start(&self, question: Q) -> Reading<Fa::Holds> {
+        let (block, form) = (self.fact)(question);
+        Reading {
+            verb: Verb::Ask(Asking::Final(owned(block, form))),
+            sent: false,
+            yes: self.yes,
+        }
+    }
+}
+
+/// A guard that asks a question, which must be of the first stage: the
+/// engine refuses it otherwise, and the guard's refusal refuses the
+/// question guarded.
+pub struct ByQuestion<Q, Asked2: Question> {
+    question: fn(Q) -> (Asked2, Uses),
+    yes: fn(Asked2::Answer) -> bool,
+}
+
+/// A guard on the answer of the question `question` names, on the view of
+/// the variables it gives, by the test `yes`.
+pub fn by_question<Q, Asked2: Question>(
+    question: fn(Q) -> (Asked2, Uses),
+    yes: fn(Asked2::Answer) -> bool,
+) -> ByQuestion<Q, Asked2> {
+    ByQuestion { question, yes }
+}
+
+impl<Q, Asked2: Question> sealed::Sealed for ByQuestion<Q, Asked2> {}
+
+impl<Q: 'static, Asked2: Question> Guard<Q> for ByQuestion<Q, Asked2> {
+    const GUARDED: bool = true;
+    type Running = Reading<Asked2::Answer>;
+    fn start(&self, question: Q) -> Reading<Asked2::Answer> {
+        let (asking, uses) = (self.question)(question);
+        Reading {
+            verb: Verb::Ask(Asking::Ruled(asked(asking), uses)),
+            sent: false,
+            yes: self.yes,
+        }
+    }
+}
+
+/// A guard running: one verb, then the test on what it got.
+pub struct Reading<T> {
+    verb: Verb,
+    sent: bool,
+    yes: fn(T) -> bool,
+}
+
+impl<T> Clone for Reading<T> {
+    fn clone(&self) -> Self {
+        Reading {
+            verb: self.verb,
+            sent: self.sent,
+            yes: self.yes,
+        }
+    }
+}
+
+impl<T: Value> Coroutine<Reply> for Reading<T> {
+    type Yield = Verb;
+    type Return = Result<bool, Refusal>;
+
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<bool, Refusal>> {
+        let this = self.get_mut();
+        if !this.sent {
+            this.sent = true;
+            return CoroutineState::Yielded(this.verb);
+        }
+        let got = match reply {
+            Reply::Answer(answer) | Reply::Ended(answer) => answer,
+            other => unreachable!("a guard's reading is answered: {other:?}"),
+        };
+        CoroutineState::Complete(got.map(|value| (this.yes)(T::of(value))))
+    }
+}
+
+/// The rules of a listing by their key, for `SOUND`.
+pub enum Keys {
+    End,
+    Then {
+        question: &'static str,
+        pattern: &'static str,
+        guarded: bool,
+        overrides: bool,
+        rest: &'static Keys,
+    },
+}
+
+pub trait Rules {
+    /// Every rule's table of frames.
+    type Frames: Default;
+    /// How many rules the listing holds.
+    const RULES: u32;
+    /// The key of each rule.
+    const KEYS: &'static Keys;
+
+    fn declared(&self, question: Asked) -> Option<Declared>;
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
+    fn admits(&self, question: Asked, answer: ValueId) -> bool;
+    /// The rules that name a question of type `question` about a subject
+    /// of kind `subject`, in the listing's order.
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>);
+    /// A rule started on the question.
+    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
+    /// A rule's guard started on the question.
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
+    fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step;
+    /// Another frame, as the frame is now.
+    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef;
+    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef);
+
+    /// A block's fact of kind `fact`, told `old` and then `new`.
+    fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId>;
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool;
+    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
+
+    /// The language with a rule of a question no feature owns, for any
+    /// subject.
+    fn rule<Q: Question<Owner = Unowned>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> RuleOf<Q, Any, Unguarded, F, R, Self>
+    where
+        Self: Sized,
+    {
+        RuleOf::new(function, Unguarded, self)
+    }
+
+    /// The language with a rule for subjects of the kind `K`, which no
+    /// feature owns.
+    fn rule_for<K: Kind<Owner = Unowned>, Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> RuleOf<Q, Of<K>, Unguarded, F, R, Self>
+    where
+        Self: Sized,
+    {
+        RuleOf::new(function, Unguarded, self)
+    }
+
+    /// The language with a rule, of a question no feature owns, that
+    /// applies where its guard says so.
+    fn guarded<Q: Question<Owner = Unowned>, G: Guard<Q>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        guard: G,
+        function: F,
+    ) -> RuleOf<Q, Any, G, F, R, Self>
+    where
+        Self: Sized,
+    {
+        RuleOf::new(function, guard, self)
+    }
+
+    /// The language with one more kind of fact, which no feature owns.
+    fn fact<F: Fact<Owner = Unowned>>(self) -> FactOf<F, Self>
+    where
+        Self: Sized,
+    {
+        FactOf::new(self)
+    }
+
+    /// The language with what the feature `Ft` adds: `add` is given the
+    /// listing as the feature sees it, which takes only what the feature
+    /// owns.
+    fn feature<Ft: Feature, Out: Rules>(
+        self,
+        add: impl FnOnce(Within<Ft, Self>) -> Within<Ft, Out>,
+    ) -> Out
+    where
+        Self: Sized,
+    {
+        add(Within {
+            rules: self,
+            feature: PhantomData,
+        })
+        .rules
+    }
+}
+
+/// A rule for subjects of the kind `K`.
+pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
+
+/// The listing as the feature `Ft` sees it. It takes a rule for any
+/// subject only of the feature's questions, a rule for a kind only of the
+/// feature's kinds, and a kind of fact only of the feature's facts; it
+/// gives the means to tell only the feature's facts. A feature that names
+/// what another owns does not compile. A rule of another's question:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Theirs;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Unowned; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.feature::<Mine, _>(|mine| mine.rule(size));
+/// ```
+///
+/// A rule for another's kind:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Theirs; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.feature::<Mine, _>(|mine| mine.rule_for::<Leaf, _, _, _>(size));
+/// ```
+///
+/// The telling of another's fact:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Unowned; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Theirs;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.feature::<Mine, _>(|mine| {
+///     let _ = mine.tells::<Seen>();
+///     mine
+/// });
+/// ```
+///
+/// And the language outside every feature takes none of a feature's own:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Theirs;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Unowned; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.rule(size);
+/// ```
+pub struct Within<Ft, R> {
+    rules: R,
+    feature: PhantomData<fn() -> Ft>,
+}
+
+impl<Ft: Feature, Rs: Rules> Within<Ft, Rs> {
+    /// A rule of one of the feature's questions, for any subject.
+    pub fn rule<Q: Question<Owner = Ft>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> Within<Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
+        Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// A rule of a question of any owner whose law joins the answer of
+    /// every rule: the feature adds to it and overrides nothing.
+    ///
+    /// ```compile_fail,E0080
+    /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+    /// # use luminus_rules::*;
+    /// # struct Mine;
+    /// # impl Feature for Mine {}
+    /// # struct Theirs;
+    /// # impl Feature for Theirs {}
+    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    /// # struct Size;
+    /// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+    /// # impl Question for Size {
+    /// #     type Answer = u32;
+    /// #     type Owner = Unowned;
+    /// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+    /// # }
+    /// # struct Leaf;
+    /// # impl Kind for Leaf { type Owner = Unowned; }
+    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    /// # struct Seen;
+    /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+    /// # impl Fact for Seen {
+    /// #     type Holds = bool;
+    /// #     type Owner = Unowned;
+    /// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+    /// #     fn is_final(self, _: bool) -> bool { false }
+    /// # }
+    /// # #[rule]
+    /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+    /// let _ = Nothing.feature::<Mine, _>(|mine| mine.contribute(size));
+    /// ```
+    pub fn contribute<Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> Within<Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
+        const {
+            assert!(
+                matches!(Q::LAW, Law::Contribution),
+                "a feature contributes only to a question whose law is Contribution"
+            )
+        };
+        Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// A rule of any question, for subjects of one of the feature's kinds.
+    pub fn rule_for<K: Kind<Owner = Ft>, Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> Within<Ft, RuleFor<Q, K, F, R, Rs>> {
+        Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// A guarded rule of one of the feature's questions.
+    pub fn guarded<Q: Question<Owner = Ft>, G: Guard<Q>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        guard: G,
+        function: F,
+    ) -> Within<Ft, RuleOf<Q, Any, G, F, R, Rs>> {
+        Within::of(RuleOf::new(function, guard, self.rules))
+    }
+
+    /// One of the feature's kinds of fact.
+    pub fn fact<Fa: Fact<Owner = Ft>>(self) -> Within<Ft, FactOf<Fa, Rs>> {
+        Within::of(FactOf::new(self.rules))
+    }
+
+    /// What tells one of the feature's facts, for its rules to hold.
+    pub fn tells<Fa: Fact<Owner = Ft>>(&self) -> Tells<Fa> {
+        Tells::given()
+    }
+
+    fn of(rules: Rs) -> Self {
+        Within {
+            rules,
+            feature: PhantomData,
+        }
+    }
+}
+
+/// No rule and no fact.
+pub struct Nothing;
+
+impl Rules for Nothing {
+    type Frames = ();
+    const RULES: u32 = 0;
+    const KEYS: &'static Keys = &Keys::End;
+
+    fn declared(&self, _: Asked) -> Option<Declared> {
+        None
+    }
+    fn join(&self, _: Asked, _: ValueId, _: ValueId) -> Option<ValueId> {
+        None
+    }
+    fn admits(&self, _: Asked, _: ValueId) -> bool {
+        true
+    }
+    fn candidates(&self, _: TypeId, _: Option<TypeId>, _: &mut Vec<Candidate>) {}
+    fn start(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
+        unreachable!("no rule {rule}")
+    }
+    fn start_guard(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
+        unreachable!("no rule {rule}")
+    }
+    fn resume(&self, _: &mut (), frame: FrameRef, _: Reply) -> Step {
+        unreachable!("no rule has frame {frame:?}")
+    }
+    fn copy(&self, _: &mut (), frame: FrameRef) -> FrameRef {
+        unreachable!("no rule has frame {frame:?}")
+    }
+    fn remove(&self, _: &mut (), frame: FrameRef) {
+        unreachable!("no rule has frame {frame:?}")
+    }
+    fn improve(&self, _: TypeId, _: ValueId, _: ValueId, _: ValueId) -> Option<ValueId> {
+        None
+    }
+    fn is_final(&self, _: TypeId, _: ValueId, _: ValueId) -> bool {
+        false
+    }
+    fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
+        false
+    }
+}
+
+/// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
+/// before the rest of the listing.
+///
+/// Two rules of one key are refused when the language is compiled:
+///
+/// ```compile_fail,E0080
+/// #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// use luminus_rules::{Question, Refusal, Rules, Value, ValueId, asked, rule};
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Size(u32);
+/// impl Value for Size {
+///     fn id(self) -> ValueId { ValueId(self.0 as u64) }
+///     fn of(id: ValueId) -> Size { Size(id.0 as u32) }
+/// }
+/// impl Question for Size {
+///     type Answer = u32;
+///     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// }
+/// #[rule]
+/// fn one(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// #[rule]
+/// fn two(_: Size) -> Result<u32, Refusal> { Ok(2) }
+/// let language = luminus_rules::Nothing.rule(one).rule(two);
+/// let mut found = Vec::new();
+/// language.candidates(std::any::TypeId::of::<Size>(), None, &mut found);
+/// ```
+pub struct RuleOf<Q, P, Gd, F, R, Rest> {
+    function: F,
+    guard: Gd,
+    rest: Rest,
+    marker: PhantomData<fn(Q, P) -> R>,
+}
+
+impl<Q, P, Gd, F, R, Rest> RuleOf<Q, P, Gd, F, R, Rest> {
+    fn new(function: F, guard: Gd, rest: Rest) -> Self {
+        RuleOf {
+            function,
+            guard,
+            rest,
+            marker: PhantomData,
+        }
+    }
+}
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether `keys` holds a rule of the key given, under `Override`.
+const fn holds(mut keys: &Keys, question: &str, pattern: &str, guarded: bool) -> bool {
+    loop {
+        match keys {
+            Keys::End => return false,
+            Keys::Then {
+                question: q,
+                pattern: p,
+                guarded: g,
+                overrides,
+                rest,
+            } => {
+                if *overrides && same(q, question) && same(p, pattern) && *g == guarded {
+                    return true;
+                }
+                keys = rest;
+            }
+        }
+    }
+}
+
+/// A message put together in a constant, for a refusal at compile time.
+struct Message {
+    bytes: [u8; 512],
+    length: usize,
+}
+
+impl Message {
+    const fn new() -> Message {
+        Message {
+            bytes: [0; 512],
+            length: 0,
+        }
+    }
+
+    const fn put(&mut self, text: &str) {
+        let text = text.as_bytes();
+        let mut i = 0;
+        while i < text.len() && self.length < self.bytes.len() {
+            self.bytes[self.length] = text[i];
+            self.length += 1;
+            i += 1;
+        }
+    }
+
+    const fn text(&self) -> &str {
+        let (bytes, _) = self.bytes.split_at(self.length);
+        match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => "two rules answer one question for the same kinds",
+        }
+    }
+}
+
+impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules>
+    RuleOf<Q, P, Gd, F, R, Rest>
+{
+    /// Refused when the language is compiled: two rules of one key.
+    const SOUND: () = {
+        if matches!(Q::LAW, Law::Override)
+            && holds(Rest::KEYS, std::any::type_name::<Q>(), P::NAME, Gd::GUARDED)
+        {
+            let mut message = Message::new();
+            message.put("two rules answer `");
+            message.put(std::any::type_name::<Q>());
+            message.put("` for `");
+            message.put(P::NAME);
+            message.put("`");
+            panic!("{}", message.text());
+        }
+    };
+
+    fn mine(question: Asked) -> bool {
+        question.question == TypeId::of::<Q>()
+    }
+
+    fn body(index: Id<R>) -> FrameRef {
+        FrameRef {
+            rule: Rest::RULES,
+            guard: false,
+            index: index.index() as u32,
+        }
+    }
+
+    fn guard_frame(index: Id<Gd::Running>) -> FrameRef {
+        FrameRef {
+            rule: Rest::RULES,
+            guard: true,
+            index: index.index() as u32,
+        }
+    }
+}
+
+impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules
+    for RuleOf<Q, P, Gd, F, R, Rest>
+{
+    type Frames = (Slots<R>, Slots<Gd::Running>, Rest::Frames);
+    const RULES: u32 = Rest::RULES + 1;
+    const KEYS: &'static Keys = &Keys::Then {
+        question: std::any::type_name::<Q>(),
+        pattern: P::NAME,
+        guarded: Gd::GUARDED,
+        overrides: matches!(Q::LAW, Law::Override),
+        rest: Rest::KEYS,
+    };
+
+    fn declared(&self, question: Asked) -> Option<Declared> {
+        if !Self::mine(question) {
+            return self.rest.declared(question);
+        }
+        let asked = Q::of(question.value);
+        Some(Declared {
+            subject: asked.subject(),
+            law: Q::LAW,
+            stage: asked.stage(),
+            assumption: asked.assumption().map(Value::id),
+        })
+    }
+
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
+        if !Self::mine(question) {
+            return self.rest.join(question, first, second);
+        }
+        Q::of(question.value)
+            .join(Q::Answer::of(first), Q::Answer::of(second))
+            .map(Value::id)
+    }
+
+    fn admits(&self, question: Asked, answer: ValueId) -> bool {
+        if !Self::mine(question) {
+            return self.rest.admits(question, answer);
+        }
+        Q::of(question.value).admits(Q::Answer::of(answer))
+    }
+
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
+        let () = Self::SOUND;
+        self.rest.candidates(question, subject, found);
+        if question == TypeId::of::<Q>() && P::names(subject) {
+            found.push(Candidate {
+                rule: Rest::RULES,
+                rank: 2 * P::PRECISION + u8::from(Gd::GUARDED),
+                guarded: Gd::GUARDED,
+            });
+        }
+    }
+
+    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        if rule != Rest::RULES {
+            return self.rest.start(&mut frames.2, rule, question);
+        }
+        Self::body(frames.0.insert((self.function)(Q::of(question.value))))
+    }
+
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        if rule != Rest::RULES {
+            return self.rest.start_guard(&mut frames.2, rule, question);
+        }
+        Self::guard_frame(frames.1.insert(self.guard.start(Q::of(question.value))))
+    }
+
+    fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step {
+        if frame.rule != Rest::RULES {
+            return self.rest.resume(&mut frames.2, frame, reply);
+        }
+        if frame.guard {
+            let guard = frames
+                .1
+                .get_mut(Id::from_index(frame.index as usize))
+                .expect("a live frame");
+            return match Pin::new(guard).resume(reply) {
+                CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+                CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
+            };
+        }
+        let rule = frames
+            .0
+            .get_mut(Id::from_index(frame.index as usize))
+            .expect("a live frame");
+        match Pin::new(rule).resume(reply) {
+            CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+            CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
+        }
+    }
+
+    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
+        if frame.rule != Rest::RULES {
+            return self.rest.copy(&mut frames.2, frame);
+        }
+        if frame.guard {
+            let guard = frames
+                .1
+                .get(Id::from_index(frame.index as usize))
+                .expect("a live frame")
+                .clone();
+            return Self::guard_frame(frames.1.insert(guard));
+        }
+        let rule = frames
+            .0
+            .get(Id::from_index(frame.index as usize))
+            .expect("a live frame")
+            .clone();
+        Self::body(frames.0.insert(rule))
+    }
+
+    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
+        if frame.rule != Rest::RULES {
+            return self.rest.remove(&mut frames.2, frame);
+        }
+        if frame.guard {
+            frames.1.remove(Id::from_index(frame.index as usize));
+        } else {
+            frames.0.remove(Id::from_index(frame.index as usize));
+        }
+    }
+
+    fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId> {
+        self.rest.improve(fact, form, old, new)
+    }
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool {
+        self.rest.is_final(fact, form, value)
+    }
+    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
+        self.rest.holds_a_hole(fact, value)
+    }
+}
+
+/// A kind of fact `F`, before the rest of the listing.
+pub struct FactOf<F, Rest> {
+    rest: Rest,
+    fact: PhantomData<fn() -> F>,
+}
+
+impl<F, Rest> FactOf<F, Rest> {
+    fn new(rest: Rest) -> Self {
+        FactOf {
+            rest,
+            fact: PhantomData,
+        }
+    }
+}
+
+impl<F: Fact, Rest: Rules> FactOf<F, Rest> {
+    fn mine(fact: TypeId) -> bool {
+        fact == TypeId::of::<F>()
+    }
+}
+
+impl<F: Fact, Rest: Rules> Rules for FactOf<F, Rest> {
+    type Frames = Rest::Frames;
+    const RULES: u32 = Rest::RULES;
+    const KEYS: &'static Keys = Rest::KEYS;
+
+    fn declared(&self, question: Asked) -> Option<Declared> {
+        self.rest.declared(question)
+    }
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
+        self.rest.join(question, first, second)
+    }
+    fn admits(&self, question: Asked, answer: ValueId) -> bool {
+        self.rest.admits(question, answer)
+    }
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
+        self.rest.candidates(question, subject, found)
+    }
+    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        self.rest.start(frames, rule, question)
+    }
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        self.rest.start_guard(frames, rule, question)
+    }
+    fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step {
+        self.rest.resume(frames, frame, reply)
+    }
+    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
+        self.rest.copy(frames, frame)
+    }
+    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
+        self.rest.remove(frames, frame)
+    }
+
+    fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId> {
+        if !Self::mine(fact) {
+            return self.rest.improve(fact, form, old, new);
+        }
+        F::of(form)
+            .join(F::Holds::of(old), F::Holds::of(new))
+            .map(Value::id)
+    }
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool {
+        if !Self::mine(fact) {
+            return self.rest.is_final(fact, form, value);
+        }
+        F::of(form).is_final(F::Holds::of(value))
+    }
+    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
+        if !Self::mine(fact) {
+            return self.rest.holds_a_hole(fact, value);
+        }
+        F::Holds::of(value).holds_a_hole()
+    }
+}

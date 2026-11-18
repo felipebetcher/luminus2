@@ -60,6 +60,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_machine"
+version = "0.0.0"
+dependencies = [
+ "luminus_rules",
+ "luminus_structures",
+]
+
+[[package]]
+name = "luminus_rule"
+version = "0.0.0"
+
+[[package]]
+name = "luminus_rules"
+version = "0.0.0"
+dependencies = [
+ "luminus_rule",
+ "luminus_structures",
+]
+
+[[package]]
 name = "luminus_structures"
 version = "0.0.0"
 

@@ -1,0 +1,152 @@
+//! The machine against Machine.v, on the corpus of the search.
+
+#![feature(coroutine_trait)]
+
+mod search;
+
+use luminus_machine::Machine;
+use search::language::{self, FIRST_BLOCK, asked};
+use search::read::{Case, Expression, Program, Question};
+
+const CORPUS: &str = include_str!("corpus/quick.txt");
+
+/// Whether a rule asks or checks a question of a later stage (1, 4),
+/// one that asks itself (2), or every contribution (3, which asks 2):
+/// a program outside `ends_alike_plain`.
+fn plain(program: &Program) -> bool {
+    let later = |kind: &u32| matches!(kind, 1..=4);
+    match program {
+        Program::Answer(_) | Program::Refused | Program::Refuse(_) => true,
+        Program::Ask(question, then, otherwise) => {
+            !matches!(question, Question::Ruled(kind) | Question::RuledOnSlot(kind) if later(kind))
+                && plain(then)
+                && plain(otherwise)
+        }
+        Program::Tell(_, _, then) => plain(then),
+        Program::Check(kind, _, then) | Program::CheckOnSlot(kind, _, then) => {
+            !later(kind) && plain(then)
+        }
+        Program::Attempt(body, then, otherwise) => plain(body) && plain(then) && plain(otherwise),
+        Program::Define(_, body, then) | Program::Put(_, body, then) => plain(body) && plain(then),
+    }
+}
+
+fn cases() -> impl Iterator<Item = (usize, &'static str, Case)> {
+    CORPUS.lines().enumerate().map(|(number, line)| {
+        (
+            number + 1,
+            line,
+            Case::read(line).unwrap_or_else(|error| panic!("line {}: {error}", number + 1)),
+        )
+    })
+}
+
+#[test]
+fn every_case_reads_and_prints_back_as_it_was() {
+    let mut count = 0;
+    for (number, line, case) in cases() {
+        assert_eq!(case.expression().to_string(), line, "line {number}");
+        count += 1;
+    }
+    assert_eq!(count, 4469);
+}
+
+fn tagged(head: &str, items: Vec<Expression>) -> String {
+    Expression::List(
+        std::iter::once(Expression::Word(head.to_string()))
+            .chain(items)
+            .collect(),
+    )
+    .to_string()
+}
+
+/// Runs the cases `chosen` takes, and gives how many ran and how each that
+/// differs from Machine.v differs.
+fn compare(chosen: impl Fn(&Case) -> bool, remembers: bool) -> (usize, Vec<String>, u64) {
+    let mut taken = 0;
+    let mut ran = 0;
+    let mut differ = Vec::new();
+    for (number, _, case) in cases() {
+        if !chosen(&case) {
+            continue;
+        }
+        ran += 1;
+        let system: &'static [(u32, Program)] = Box::leak(case.rules.clone().into_boxed_slice());
+        let mut machine = Machine::conduct(
+            language::language(system),
+            &[asked(FIRST_BLOCK), asked(FIRST_BLOCK + 1)],
+        );
+        machine.remembers(remembers);
+        let written = language::run(&mut machine);
+        taken += machine.answers_taken();
+        let mut wrong = Vec::new();
+        if tagged("verdicts", written.verdicts.clone())
+            != tagged("verdicts", case.verdicts_expression())
+        {
+            wrong.push("verdicts");
+        }
+        if tagged("owned", written.owned.clone()) != tagged("owned", case.owned.clone()) {
+            wrong.push("owned");
+        }
+        if let Some(waited) = &case.waited
+            && tagged("waited", written.waited.clone()) != tagged("waited", waited.clone())
+        {
+            wrong.push("waited");
+        }
+        if let Some(met) = &case.met
+            && tagged("met", written.met.clone()) != tagged("met", met.clone())
+        {
+            wrong.push("met");
+        }
+        if !wrong.is_empty() {
+            differ.push(format!(
+                "line {number}: {}\n  machine: {} {} {} {}",
+                wrong.join(", "),
+                tagged("verdicts", written.verdicts),
+                tagged("owned", written.owned),
+                tagged("waited", written.waited),
+                tagged("met", written.met)
+            ));
+        }
+    }
+    (ran, differ, taken)
+}
+
+#[test]
+fn the_plain_cases_end_as_machine_v_ends_them() {
+    let (ran, differ, _) = compare(
+        |case| case.rules.iter().all(|(_, program)| plain(program)),
+        false,
+    );
+    println!("{ran} plain cases, {} differ", differ.len());
+    for line in differ.iter().take(8) {
+        println!("{line}");
+    }
+    assert!(differ.is_empty());
+}
+
+#[test]
+fn every_case_ends_as_machine_v_ends_it() {
+    let (ran, differ, _) = compare(|_| true, false);
+    println!("{ran} cases, {} differ", differ.len());
+    for line in differ.iter().take(6) {
+        println!("{line}");
+    }
+    assert!(differ.is_empty());
+}
+
+/// Taking an answer again is doing its run again: every case ends as it
+/// does with no answer kept.
+#[test]
+fn every_case_ends_alike_with_answers_kept() {
+    let (ran, differ, taken) = compare(|_| true, true);
+    println!(
+        "{ran} cases with answers kept, {taken} answers taken, {} differ",
+        differ.len()
+    );
+    for line in differ.iter().take(6) {
+        println!("{line}");
+    }
+    assert!(taken > 0, "the corpus takes answers again");
+    assert!(differ.is_empty());
+}

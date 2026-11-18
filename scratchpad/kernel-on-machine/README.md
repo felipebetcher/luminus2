@@ -1,7 +1,7 @@
 # The kernel on the machine
 
-The round moves the rules of the kernel onto the machine of
-`scratchpad/proof/machine/` (`RUST.md`): each rule of typing becomes a
+The round moves the rules of the kernel onto the machine
+(`compiler/crates/luminus_machine`): each rule of typing becomes a
 rule of the machine, written in the machine's model, and the suite of
 `tests/` judges each step. It answers whether the machine's design holds
 the real language, before its speed is worked on.

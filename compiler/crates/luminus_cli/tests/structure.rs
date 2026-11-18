@@ -80,6 +80,18 @@ const RECURSIONS: &[(&str, &str)] = &[
         "luminus_structures/src/persistent.rs inserted",
         "one level for each five bits of a hash of 64, and one split at each",
     ),
+    (
+        "luminus_structures/src/persistent_maps.rs insert_at",
+        "one level for each five bits of a hash of 64, and one split at each",
+    ),
+    (
+        "luminus_structures/src/persistent_maps.rs replace_in_list",
+        "one level for each key of the map whose 64 bits of hash are equal to another's",
+    ),
+    (
+        "luminus_rule/src/lib.rs awaits",
+        "one level for each group of tokens nested in the body of a rule, as written",
+    ),
 ];
 
 /// The patterns that decide a question, the crates they are looked for
@@ -1066,6 +1078,23 @@ const DECIDERS: &[Decider] = &[
 /// whether it bounds a check: what it refuses at, or why no answer
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
+    (
+        "luminus_machine/src/lib.rs",
+        &["QUANTUM"],
+        "how many steps a task takes before the others have a turn: the order of the \
+         steps, and no ending depends on it where every order ends alike",
+    ),
+    (
+        "luminus_rules/src/listing.rs",
+        &["PRECISION", "RULES"],
+        "the precision of a pattern, which orders the rules of a question, and how many \
+         rules a listing holds, the number of the next: no bound",
+    ),
+    (
+        "luminus_structures/src/persistent_maps.rs",
+        &["BITS"],
+        "the bits of a hash read at each level of a trie: its shape, not what it holds",
+    ),
     (
         "luminus_elaborator/src/extension.rs",
         &["WRITERS"],

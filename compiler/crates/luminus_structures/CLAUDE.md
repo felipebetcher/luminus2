@@ -14,6 +14,18 @@ uses it. Nothing here knows a term or a rule.
   each goes when the kept ones slide down; `Table::keep` slides them.
 - `PersistentMap<K, V>`: a map that is never changed; adding a key gives
   another map that shares all but one path with the first.
+- `PersistentMaps<K, V>`: maps that are never changed, in one arena, each
+  a `MapRoot` handle of a word; read only through the arena that made
+  them. The machine's contexts hold them.
+- `Chains<T>`: lists that share their tails, each a handle to its first
+  link; `Chains::interned` makes equal lists one handle.
+- `Slots<T>`: a table whose values can be taken out, the place freed
+  last taken next.
+- `Column<K, V>`: values beside some of the handles of a table, read by
+  the handle with no hash.
+- `Interner<T>`: values made one id each, held in a table and found by
+  an `InternTable`.
+- `Queue<T>`: first in, first out.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is

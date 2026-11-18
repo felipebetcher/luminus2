@@ -640,7 +640,7 @@ let check_invariants ?l name (m : machine) =
 
 (* `./wide dump FILE` writes, for each system of the quick check whose
    every order ends alike, the system and how it ends, for another
-   engine to run and compare (../machine/RUST.md, "What checks it").
+   engine to run and compare (compiler/crates/luminus_machine/CLAUDE.md, "How it is checked").
    A value is written as the tree of Cantor pairs it codes, `(p A B)`, and
    one more than a code as `(s A)`, so it reads the same whatever number
    the table gave it. *)

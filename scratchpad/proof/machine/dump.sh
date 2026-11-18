@@ -11,5 +11,5 @@ trap 'rm -rf "$build"' EXIT
 cp "$here"/../search/codes.ml "$here"/../search/lang.ml "$here"/../search/designs.ml "$here"/../search/wide.ml "$build/"
 (cd "$build" && opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -package unix -linkpkg -o wide \
    codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml)
-mkdir -p "$here/rust/machine/tests/corpus"
-(cd "$build" && ./wide dump "$here/rust/machine/tests/corpus/quick.txt") | tail -12
+mkdir -p "$here/../../../compiler/crates/luminus_machine/tests/corpus"
+(cd "$build" && ./wide dump "$here/../../../compiler/crates/luminus_machine/tests/corpus/quick.txt") | tail -12

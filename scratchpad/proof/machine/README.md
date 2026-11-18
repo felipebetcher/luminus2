@@ -14,8 +14,8 @@ only where the pin or the catalogue changes; a later run builds Machine.v
 and the cases, in about ten seconds. `quick.sh` runs it with the search's
 quick check (`../search/README.md`). `dump.sh` writes the quick check's
 systems whose every order ends alike, with how they end, to
-`rust/machine/tests/corpus/quick.txt`: what the Rust machine is
-compared against (`RUST.md`).
+`compiler/crates/luminus_machine/tests/corpus/quick.txt`: what the
+machine in Rust is compared against.
 
 `Library.v` holds the harness:
 - `on_design` runs a case as the catalogue does.

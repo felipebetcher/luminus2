@@ -1,0 +1,449 @@
+//! The engine: it runs any listing of rules, and knows no feature.
+//!
+//! It follows `scratchpad/proof/Machine.v` definition by definition: a task is a
+//! rule running, with the frames it returns to; a space (Machine.v's
+//! group) is a part of the run with its own layer of the store; a space
+//! takes a step of its own only where nothing inside it can move.
+//!
+//! A task that can step is on a queue; one that cannot waits on the fact
+//! it read or told, and a tell of that fact puts it back on the queue
+//! (`scratchpad/proof/machine/ALGORITHM.md`, "waking"), as LVars wake a threshold read. What
+//! Machine.v finds by looking at everything and this does not yet replace,
+//! it finds the same way: the result of every step is the machine's, and
+//! `audit` checks the replacements against Machine.v's scans.
+
+#![feature(coroutine_trait)]
+
+mod choosing;
+mod ending;
+mod memory;
+mod names;
+mod spaces;
+mod task;
+mod trail;
+
+pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
+pub use spaces::{Fact, Failure, SpaceKind, Start};
+
+use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb};
+use luminus_structures::{Id, Map, Queue, Slots};
+
+use names::Names;
+use spaces::Space;
+use task::{Bottom, State, Task, Wait};
+
+pub type SpaceId = Id<Space>;
+
+/// How many steps a task takes in a row before the others have a turn.
+const QUANTUM: u32 = 256;
+pub type TaskId = Id<Task>;
+
+pub struct Machine<R: Rules> {
+    rules: R,
+    frames: R::Frames,
+    names: Names,
+    tasks: Slots<Task>,
+    spaces: Slots<Space>,
+    root: SpaceId,
+    /// Each block's answer: a block with one has left.
+    verdicts: Vec<(Asked, Answer)>,
+    /// What each block's try met: no step reads it.
+    failures: Vec<(Key, Failure)>,
+    /// Each block's question, and the key its facts are owned by.
+    block_keys: Vec<(Asked, Key)>,
+    /// The rules of each question type about each kind of subject, in the
+    /// order they are tried.
+    candidates: luminus_structures::Table<Vec<luminus_rules::Candidate>>,
+    dispatches:
+        luminus_structures::Map<(std::any::TypeId, Option<std::any::TypeId>), task::Candidates>,
+    /// The tasks that may step.
+    runnable: Queue<TaskId>,
+    /// The tasks blocked on each fact; a block's facts also by the block,
+    /// for when it leaves.
+    waiting: Map<Fact, Vec<TaskId>>,
+    waiting_by_block: Map<Key, Vec<TaskId>>,
+    /// The blocks' questions that have answered and wait for the rest of
+    /// their work.
+    answering: Vec<TaskId>,
+    /// The task of each choice, by its number: what is chosen is a copy, so
+    /// a choice set aside by a trial is still there to give back.
+    choices: Map<u64, Task>,
+    choices_made: u64,
+    /// How each open trial gives its frame back, where it fails.
+    trails: Vec<trail::Trail>,
+    /// How many tasks were made: each is born with the count.
+    tasks_born: u64,
+    memory: memory::Memory,
+    /// The space each hole was made in, each block's try, and each block's
+    /// space: an index of what the spaces hold (`made`, their kinds).
+    makers: Map<luminus_rules::Cell, SpaceId>,
+    /// The spaces whose count of active tasks came to zero, as it came:
+    /// one counted again since is passed over where they are read.
+    stable_spaces: Vec<SpaceId>,
+    tries: Map<Key, SpaceId>,
+    block_spaces: Map<Key, SpaceId>,
+    /// How many spaces were made: each is born with the count.
+    born: u64,
+    steps: u64,
+}
+
+/// How a run ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ending {
+    /// No step is left.
+    Done,
+    /// The limit of steps was reached: nothing is answered for it.
+    Stopped,
+}
+
+impl<R: Rules> Machine<R> {
+    /// The conductor (Machine.v `conductor`): each block's question asked
+    /// once, in the order given, by a task in a space of the block's own.
+    pub fn conduct(rules: R, blocks: &[Asked]) -> Self {
+        let mut names = Names::new();
+        let mut spaces = Slots::new();
+        let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root));
+        let mut tasks = Slots::new();
+        let block_keys = blocks
+            .iter()
+            .map(|block| (*block, names.key(*block, None)))
+            .collect();
+        for (index, block) in blocks.iter().enumerate() {
+            let place = names.place(&[index as u32]);
+            let space = spaces.insert(Space::new(place, Some(root), SpaceKind::Block(*block)));
+            let context = Context {
+                scope: None,
+                forces: None,
+                open: Open::NONE,
+                place,
+                stage: Stage::PROPAGATION,
+            };
+            tasks.insert(Task::asking(
+                Verb::Ask(luminus_rules::Asking::Ruled(*block, Uses::NONE)),
+                Bottom::Block(*block),
+                context,
+                space,
+            ));
+        }
+        let mut machine = Machine {
+            rules,
+            frames: R::Frames::default(),
+            names,
+            tasks,
+            spaces,
+            root,
+            verdicts: Vec::new(),
+            failures: Vec::new(),
+            block_keys,
+            candidates: luminus_structures::Table::new(),
+            dispatches: luminus_structures::Map::new(),
+            runnable: Queue::new(),
+            waiting: Map::new(),
+            waiting_by_block: Map::new(),
+            answering: Vec::new(),
+            choices: Map::new(),
+            choices_made: 0,
+            trails: Vec::new(),
+            tasks_born: 0,
+            memory: memory::Memory::new(),
+            makers: Map::new(),
+            stable_spaces: Vec::new(),
+            tries: Map::new(),
+            block_spaces: Map::new(),
+            born: 0,
+            steps: 0,
+        };
+        let ids: Vec<TaskId> = machine.tasks.ids().collect();
+        for id in ids {
+            machine.ready(id);
+        }
+        let spaces: Vec<SpaceId> = machine.spaces.ids().collect();
+        machine.stable_spaces = spaces.clone();
+        for space in spaces {
+            machine.index_space(space);
+            if space != root {
+                machine.space_mut(root).children.push(space);
+            }
+        }
+        let ids: Vec<TaskId> = machine.tasks.ids().collect();
+        for id in ids {
+            machine.enlist(id);
+        }
+        machine
+    }
+
+    /// Takes steps until none is left, or `limit` steps were taken.
+    pub fn run(&mut self, limit: u64) -> Ending {
+        self.run_checking(limit, |_| Ok(()))
+            .expect("nothing is checked")
+    }
+
+    /// `run`, with `check` after every step: what a test audits.
+    pub fn run_checking(
+        &mut self,
+        limit: u64,
+        check: impl Fn(&Self) -> Result<(), String>,
+    ) -> Result<Ending, String> {
+        loop {
+            if self.steps >= limit {
+                return Ok(Ending::Stopped);
+            }
+            let stepped = match self.runnable.pop() {
+                Some(id) => self.take_up(id),
+                None => self.step_any_space(),
+            };
+            if !stepped && self.runnable.is_empty() {
+                return Ok(Ending::Done);
+            }
+            check(self)?;
+        }
+    }
+
+    /// A task off the queue steps while it can, up to `QUANTUM` steps, and
+    /// then waits on what it cannot go on without; true where it stepped.
+    /// A task that goes on is stepped in place, so an ask and its answer do
+    /// not pass through the queue. Where it stops, the spaces it counts as
+    /// active in are counted again.
+    fn take_up(&mut self, id: TaskId) -> bool {
+        let Some(task) = self.tasks.get_mut(id) else {
+            return true;
+        };
+        task.queued = false;
+        for _ in 0..QUANTUM {
+            match self.waits(id) {
+                None => {
+                    self.steps += 1;
+                    self.step(id);
+                    match self.tasks.get(id) {
+                        None => return true,
+                        Some(task) if matches!(task.state, State::Waiting(_)) => break,
+                        Some(_) => continue,
+                    }
+                }
+                Some(Wait::Fact(fact)) => {
+                    self.waiting.entry(fact).or_default().push(id);
+                    if let Fact::Owned { block, .. } = fact {
+                        self.waiting_by_block.entry(block).or_default().push(id);
+                    }
+                    break;
+                }
+                Some(Wait::Answering) => {
+                    self.answering.push(id);
+                    break;
+                }
+                Some(Wait::Waiter | Wait::Opener) => break,
+            }
+        }
+        if let Some(task) = self.tasks.get(id)
+            && !task.queued
+            && self.waits(id).is_none()
+            && !matches!(task.state, State::Waiting(_))
+        {
+            self.ready(id);
+        }
+        self.recount(id);
+        true
+    }
+
+    /// The task may step: it goes on the queue. What it waited on may have
+    /// changed under it (a fact told, its maker moved, its block left), so
+    /// it is counted anew when it is next taken up.
+    pub(crate) fn ready(&mut self, id: TaskId) {
+        let Some(task) = self.tasks.get_mut(id) else {
+            return;
+        };
+        task.counted_for = None;
+        if !task.queued {
+            task.queued = true;
+            self.runnable.push(id);
+        }
+    }
+
+    /// A fact changed: the tasks blocked on it look again.
+    pub(crate) fn wake(&mut self, fact: Fact) {
+        for id in self.waiting.remove(&fact).unwrap_or_default() {
+            self.ready(id);
+        }
+    }
+
+    /// A block left: the tasks blocked on its facts look again.
+    pub(crate) fn wake_block(&mut self, block: Key) {
+        for id in self.waiting_by_block.remove(&block).unwrap_or_default() {
+            self.ready(id);
+        }
+    }
+
+    /// Something of a block ended: its question, waiting for the rest of
+    /// its work, looks again.
+    pub(crate) fn wake_answering(&mut self) {
+        for id in std::mem::take(&mut self.answering) {
+            self.ready(id);
+        }
+    }
+
+    /// A step of a settled space: only a stable space may have one, and the
+    /// innermost first.
+    fn step_any_space(&mut self) -> bool {
+        let mut seen = luminus_structures::Set::new();
+        let mut stable: Vec<(usize, SpaceId)> = std::mem::take(&mut self.stable_spaces)
+            .into_iter()
+            .filter(|id| {
+                *id != self.root
+                    && self.spaces.get(*id).is_some_and(|space| space.active == 0)
+                    && seen.insert(*id)
+            })
+            .map(|id| (self.chain(id).len(), id))
+            .collect();
+        stable.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let stable: Vec<SpaceId> = stable.into_iter().map(|(_, id)| id).collect();
+        self.stable_spaces = stable.clone();
+        for id in stable.iter().copied() {
+            if self.spaces.get(id).is_some() && self.step_space(id, &stable) {
+                self.steps += 1;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The replacements against Machine.v's scans: no task that can step
+    /// is off the queue; the index of makers is what the spaces hold; and,
+    /// where the queue is empty, a space with no active task is stable.
+    pub fn audit(&self) -> Result<(), String> {
+        for id in self.tasks.ids() {
+            if !self.members_of(self.task(id).space).contains(&id) {
+                return Err(format!("task {id:?} is not listed in its space"));
+            }
+        }
+        for space in self.spaces.ids() {
+            if let Some(around) = self.space(space).around
+                && !self.children_of(around).contains(&space)
+            {
+                return Err(format!(
+                    "space {space:?} is not listed in the space around it"
+                ));
+            }
+        }
+        if self.runnable.is_empty() {
+            for space in self.spaces.ids() {
+                if space != self.root
+                    && self.space(space).active == 0
+                    && !self.stable_spaces.contains(&space)
+                {
+                    return Err(format!(
+                        "stable space {space:?} is not among the stable spaces"
+                    ));
+                }
+            }
+            for space in self.spaces.ids() {
+                if (self.space(space).active == 0) != self.stable_by_scan(space) {
+                    return Err(format!(
+                        "space {space:?} counts {} active tasks, and is stable: {}",
+                        self.space(space).active,
+                        self.stable_by_scan(space)
+                    ));
+                }
+            }
+        }
+        let mut holes = 0;
+        for space in self.spaces.ids() {
+            for cell in &self.space(space).made {
+                holes += 1;
+                if self.makers.get(cell) != Some(&space) {
+                    return Err(format!(
+                        "the index has hole {cell:?} made elsewhere than {space:?}"
+                    ));
+                }
+            }
+            match self.space(space).kind {
+                SpaceKind::Try(block) if self.tries.get(&block) != Some(&space) => {
+                    return Err(format!("the index misses try {space:?}"));
+                }
+                SpaceKind::Block(question)
+                    if self.block_spaces.get(&self.block_key_of(question)) != Some(&space) =>
+                {
+                    return Err(format!("the index misses block {space:?}"));
+                }
+                _ => {}
+            }
+        }
+        if holes != self.makers.len() {
+            return Err(format!(
+                "the index holds {} holes, the spaces {holes}",
+                self.makers.len()
+            ));
+        }
+        for id in self.tasks.ids() {
+            let task = self.task(id);
+            if !task.queued && !matches!(task.state, State::Waiting(_)) && self.waits(id).is_none()
+            {
+                return Err(format!("task {id:?} can step and is not on the queue"));
+            }
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ what a test reads
+
+    /// How many steps were taken.
+    pub fn steps_taken(&self) -> u64 {
+        self.steps
+    }
+
+    /// The block's verdict, where it has left.
+    pub fn verdict(&self, block: Asked) -> Option<Answer> {
+        self.verdicts
+            .iter()
+            .find(|(asked, _)| *asked == block)
+            .map(|(_, answer)| *answer)
+    }
+
+    /// What Root holds of each fact.
+    pub fn root_facts(&self) -> Vec<(Fact, luminus_rules::ValueId)> {
+        self.spaces
+            .get(self.root)
+            .expect("Root stands")
+            .layer
+            .entries()
+    }
+
+    pub fn failures(&self) -> &[(Key, Failure)] {
+        &self.failures
+    }
+
+    pub fn key_name(&self, key: Key) -> &KeyName {
+        self.names.key_name(key)
+    }
+
+    /// The bindings of a key's view, outermost first.
+    pub fn key_view(&self, key: Key) -> Vec<Binding> {
+        self.names.bindings(self.names.key_name(key).view)
+    }
+
+    pub fn cell_name(&self, cell: luminus_rules::Cell) -> CellName {
+        self.names.cell_name(cell)
+    }
+
+    pub fn steps(&self, place: Place) -> Vec<u32> {
+        self.names.steps(place)
+    }
+
+    /// The steps of a hole's place, innermost first.
+    pub fn named_steps(&self, place: NamedPlace) -> Vec<u32> {
+        self.names.named_steps(place)
+    }
+
+    /// The key a conducted block's facts are owned by: its question with
+    /// no view.
+    pub fn block_key_of(&self, block: Asked) -> Key {
+        self.block_keys
+            .iter()
+            .find(|(asked, _)| *asked == block)
+            .map(|(_, key)| *key)
+            .expect("a block that was conducted")
+    }
+
+    fn refused(reason: Reason) -> Answer {
+        Err(Refusal::Reason(reason))
+    }
+}
