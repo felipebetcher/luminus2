@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on: every one is closed
    under the global context. *)
-From Proof Require Import Order Verdict Optimism Determinism Threads Cells Frozen Kernel Change Index Reports.
+From Proof Require Import Order Verdict Optimism Determinism Threads Cells Frozen Kernel Change Index Reports Locality.
 
 Print Assumptions every_conductor_ends_alike.
 Print Assumptions done_iff_grounded.
@@ -37,3 +37,4 @@ Print Assumptions block_check_never_refuses.
 Print Assumptions waking_blocks_never_refuses.
 Print Assumptions refusal_over_a_kept_check_waits.
 Print Assumptions deterministic.
+Print Assumptions more_facts_same_run.

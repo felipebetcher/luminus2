@@ -35,14 +35,11 @@
    which passes and joins with itself; they assume 0 where they meet
    themselves, and nothing else is open for them. *)
 From Stdlib Require Import List Arith.
-From Proof Require Import Design.
+From Proof Require Import Design Verdict.
 Import ListNotations.
 
-(* The verdict of a block, as the fact it is told to. *)
-Definition verdict (r : result) := match r with Ok _ => 1 | Refused d => 2 + d end.
-
 (* What the conductor's rule does once the block is tried. *)
-Definition tells (f : nat) (r : result) : prog := Tell f (verdict r) (fun _ => Ret (Ok 0)).
+Definition tells (f : nat) (r : result) : prog := Tell f (verdict_code r) (fun _ => Ret (Ok 0)).
 
 Section Reports.
 Variable improve : nat -> nat -> nat -> option nat.
@@ -58,8 +55,8 @@ Local Abbreviation wake := (wake improve final rule declare).
 
 (* The conductor's questions: one for each block. *)
 Variable conducts : nat -> Prop.
-Variable verdict_of : nat -> nat.
-Hypothesis tries_and_tells : forall g q, conducts q -> exists body, rule g q = Attempt body (tells (verdict_of q)).
+Variable verdict_fact : nat -> nat.
+Hypothesis tries_and_tells : forall g q, conducts q -> exists body, rule g q = Attempt body (tells (verdict_fact q)).
 Hypothesis declared_holding : forall q, conducts q ->
   join_of (declare q) 0 0 = Some 0 /\ passes (declare q) 0 = true /\ assumed (declare q) = Some 0.
 

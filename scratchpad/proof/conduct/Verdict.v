@@ -145,7 +145,7 @@ Qed.
 
 (* The verdict of a block, as the fact it is told to: 1 admitted, 2 + d
    refused with d. *)
-Definition verdict (r : result) := match r with Ok _ => 1 | Refused d => 2 + d end.
+Definition verdict_code (r : result) := match r with Ok _ => 1 | Refused d => 2 + d end.
 
 (* Question 1 admits A, question 2 admits B, each by trying the block and
    telling its verdict as fact 100 + the block. B asks question 0 and
@@ -153,9 +153,9 @@ Definition verdict (r : result) := match r with Ok _ => 1 | Refused d => 2 + d e
 Definition admit : (nat -> option nat) -> nat -> prog := fun _ q =>
   match q with
   | 0 => Ask (Final 0) (fun _ => Ret (Ok 7))
-  | 1 => Attempt (Tell 0 1 Ret) (fun r => Tell 101 (verdict r) (fun _ => Ret (Ok 0)))
+  | 1 => Attempt (Tell 0 1 Ret) (fun r => Tell 101 (verdict_code r) (fun _ => Ret (Ok 0)))
   | _ => Attempt (Ask (Ruled 0) (fun r => match r with Ok v => if Nat.eqb v 5 then Ret (Ok 0) else Ret (Refused 3) | e => Ret e end))
-                 (fun r => Tell 102 (verdict r) (fun _ => Ret (Ok 0)))
+                 (fun r => Tell 102 (verdict_code r) (fun _ => Ret (Ok 0)))
   end.
 
 (* The conductor: one check of each block's question, in either order. *)

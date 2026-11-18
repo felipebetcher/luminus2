@@ -1,0 +1,515 @@
+(* A block's run, given more of other blocks' facts, does the same.
+
+   Over the design. The facts split into those the block owns (only it
+   tells them), those fixed before the run (what a guard may see), and the
+   rest: facts other blocks tell, which the block may only read. Take two
+   stores where the second has every fact of the first, and the same
+   owned and fixed facts, frame and kept checks (`grows`).
+
+   - `more_facts_same_run`: a run from the first store, of a program that
+     keeps the discipline below, is a run from the second with the same
+     outcome, ending at a store again related by `grows`, provided that,
+     where the run stops on a wait, the fact waited on is fixed or among
+     those the second store lacks too (`gone`). In particular a run that
+     gives an answer gives the same answer, telling the same facts, from
+     any store that has more of other blocks' facts. #1039 is proving the
+     general case, with checks of any question (`DPersists.v`), of which
+     this is the case with no check kept on another block's fact.
+
+   The discipline, on what a question's rule may do:
+   - every rule tells only facts the block owns;
+   - a check is made only of a local question: one whose rule, and every
+     rule it reaches, reads only owned and fixed facts.
+   A rule may read any fact by asking it; a wait on a fact of another
+   block then stops the run, which no check catches. A check that caught
+   such a wait would keep it and let the program go on as if it held: the
+   run would depend on whether the other block had told it yet. The design
+   makes that harmless at the end (a run that keeps a check does not
+   settle, `refusal_over_a_kept_check_waits`), and the general statement,
+   with checks of any question, is argued in the README; this file proves
+   the case the discipline describes.
+
+   What a guard sees is fixed before the run (Design.v: a guard reads only
+   facts sealed before they can be read). *)
+From Stdlib Require Import List Arith.
+From Proof Require Import Design DCore DSimulate.
+Import ListNotations.
+
+Section Locality.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable rule : (nat -> option nat) -> nat -> prog.
+Variable declare : nat -> declared.
+
+Local Abbreviation run := (run improve final rule declare).
+Local Abbreviation asked := (asked improve final rule declare).
+Local Abbreviation rounds := (rounds improve final rule declare).
+Local Abbreviation checked := (checked improve final rule declare).
+Local Abbreviation wake := (wake improve final rule declare).
+
+(* The facts the block owns, and those fixed before the run. *)
+Variable owned before : nat -> Prop.
+Definition fixed f := owned f \/ before f.
+(* The questions whose rules read only owned and fixed facts. *)
+Variable local : nat -> Prop.
+
+Definition reads_any (st : step) : Prop :=
+  match st with STell f => owned f | SCheck q => local q | _ => True end.
+Definition reads_fixed (st : step) : Prop :=
+  match st with
+  | SAsk (AtLeast f _) | SAsk (Final f) => fixed f
+  | STell f => owned f
+  | SAsk (Ruled q) | SCheck q => local q
+  | _ => True
+  end.
+
+Hypothesis rules_read_any : forall g q, only reads_any (rule g q).
+Hypothesis local_rules_read_fixed : forall g q, local q -> only reads_fixed (rule g q).
+Hypothesis guards_fixed : forall g g' q, (forall f, fixed f -> g f = g' f) -> rule g q = rule g' q.
+
+(* Facts of other blocks the second store lacks too. *)
+Variable gone : nat -> Prop.
+Hypothesis gone_unowned : forall g, gone g -> ~ owned g.
+
+Definition grows (s t : state) :=
+  (forall f v, find (facts s) f = Some v -> find (facts t) f = Some v) /\
+  (forall f, fixed f -> find (facts s) f = find (facts t) f) /\
+  cells s = cells t /\ scope s = scope t /\ forces s = forces t /\ open s = open t /\ waiting s = waiting t /\
+  (forall g, gone g -> find (facts t) g = None).
+
+(* A run that stops waits on a fixed fact, or on one the second store
+   lacks too. *)
+Definition stays_absent (o : outcome) := forall g, o = Stops (Waits g) -> fixed g \/ gone g.
+
+Definition stops_fixed (o : outcome) := forall g, o = Stops (Waits g) -> fixed g.
+
+(* Every check kept is of a local question and waits on a fixed fact. *)
+Definition kept_fixed (s : state) := forall c, In c (waiting s) -> local (of_question c) /\ fixed (on c).
+
+Lemma reads_fixed_any st : reads_fixed st -> reads_any st.
+Proof. destruct st as [q| | | |]; simpl; auto; destruct q; simpl; auto. Qed.
+
+Lemma only_weaken p : only reads_fixed p -> only reads_any p.
+Proof.
+  induction 1; constructor; auto using reads_fixed_any.
+Qed.
+
+(* ------------------------------------------------------ the store ops *)
+
+Ltac gr := unfold grows in *;
+  repeat match goal with H : _ /\ _ |- _ => destruct H end.
+
+Ltac open_grows A := let X := fresh "X" in
+  pose proof A as X; unfold grows in X; destruct X as (Gf & Gx & Gc & Gs & Gfo & Go & Gw & Gg).
+Ltac open_grows' A := let X := fresh "X" in
+  pose proof A as X; unfold grows in X; destruct X as (Hf & Hx & Hc & Hs & Hfo & Ho & Hw & Hg).
+
+Lemma grows_fixed_sealed s t f : grows s t -> fixed f -> sealed_facts final s f = sealed_facts final t f.
+Proof. intros A F. open_grows A. unfold sealed_facts. rewrite (Gx f F); auto. Qed.
+
+Lemma grows_restore s t s1 t1 : grows s t -> grows s1 t1 -> grows (restore s s1) (restore t t1).
+Proof. intros A B. unfold restore. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_with_cells s t n : grows s t -> grows (with_cells s n) (with_cells t n).
+Proof. intros A. unfold with_cells. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_opened s t q a : grows s t -> grows (opened q a s) (opened q a t).
+Proof. intros A. unfold opened. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_closed s t s1 t1 : grows s t -> grows s1 t1 -> grows (closed s s1) (closed t t1).
+Proof. intros A B. unfold closed. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_set_aside s t : grows s t -> grows (set_aside s) (set_aside t).
+Proof. intros A. unfold set_aside. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_rejoined s t s1 t1 : grows s t -> grows s1 t1 -> grows (rejoined s s1) (rejoined t t1).
+Proof. intros A B. unfold rejoined. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_rescope s t c : grows s t -> grows (rescope s c) (rescope t c).
+Proof. intros A. unfold rescope. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_keep s t c : grows s t -> grows (keep s c) (keep t c).
+Proof. intros A. unfold keep. gr. repeat split; simpl; auto; congruence. Qed.
+
+Lemma grows_tell s t f v : grows s t -> owned f ->
+  match tell_fact improve s f v, tell_fact improve t f v with
+  | Some s1, Some t1 => grows s1 t1 | None, None => True | _, _ => False end.
+Proof.
+  intros A O. pose proof A as A'. open_grows A. assert (E : find (facts s) f = find (facts t) f) by (apply Gx; left; auto).
+  unfold tell_fact. rewrite <- E.
+  destruct (find (facts s) f) as [w|] eqn:Fs;
+    [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
+  first [ exact A' | exact I
+        | unfold grows; simpl; split; [intros g x0; destruct (Nat.eqb g f); auto
+                                    | split; [intros g Fg; destruct (Nat.eqb g f); auto | repeat split; auto]];
+          intros g Gn; destruct (Nat.eqb g f) eqn:Eg; [apply Nat.eqb_eq in Eg; subst; exfalso; apply (gone_unowned f Gn O) | auto] ].
+Qed.
+
+Lemma grows_enter s t p : grows s t ->
+  match enter p s, enter p t with Some s1, Some t1 => grows s1 t1 | None, None => True | _, _ => False end.
+Proof.
+  intros A. open_grows A. destruct p; simpl.
+  - unfold grows, with_scope; simpl. repeat split; auto; congruence.
+  - unfold grows, with_scope; simpl. repeat split; auto; congruence.
+  - rewrite Gs. destruct (nth_error (scope t) level) as [[ty d [k|]]|]; auto.
+    unfold grows, with_scope; simpl. repeat split; auto; congruence.
+  - unfold grows; simpl. repeat split; auto; congruence.
+Qed.
+
+Lemma grows_reading s t q o s1 :
+  grows s t -> stays_absent o -> reading improve final s q = Some (o, s1) ->
+  exists t1, reading improve final t q = Some (o, t1) /\ grows s1 t1.
+Proof.
+  intros A Sa e. pose proof A as A'. open_grows A.
+  destruct q; simpl in e |- *.
+  - destruct (find (facts s) f) as [w|] eqn:Fs.
+    + rewrite (Gf f w Fs). injection e as e1 e2. subst o s1. eexists. split; [reflexivity | exact A'].
+    + injection e as e1 e2. subst o s1.
+      assert (E : find (facts t) f = None)
+        by (destruct (Sa f eq_refl) as [F|F]; [rewrite <- (Gx f F); auto | apply Gg; auto]).
+      rewrite E. eexists. split; [reflexivity | exact A'].
+  - destruct (find (facts s) f) as [w|] eqn:Fs.
+    + rewrite (Gf f w Fs). injection e as e1 e2. subst o s1. eexists. split; [reflexivity | exact A'].
+    + injection e as e1 e2. subst o s1.
+      assert (E : find (facts t) f = None)
+        by (destruct (Sa f eq_refl) as [F|F]; [rewrite <- (Gx f F); auto | apply Gg; auto]).
+      rewrite E. eexists. split; [reflexivity | exact A'].
+  - discriminate.
+  - injection e as e1 e2. subst o s1. rewrite Gs. eexists. split; [reflexivity | exact A'].
+  - injection e as e1 e2. subst o s1. unfold entry. rewrite Gs. eexists. split; [reflexivity | exact A'].
+  - injection e as e1 e2. subst o s1. unfold entry. rewrite Gs. eexists. split; [reflexivity | exact A'].
+  - injection e as e1 e2. subst o s1. unfold entry. rewrite Gs. eexists. split; [reflexivity | exact A'].
+  - injection e as e1 e2. subst o s1. rewrite Gfo. eexists. split; [reflexivity | exact A'].
+  - injection e as e1 e2. subst o s1. unfold maker. rewrite Gc, Go. eexists. split; [reflexivity |].
+    apply grows_with_cells. exact A'.
+Qed.
+
+
+
+(* ------------------------------------------------ the checks kept *)
+
+Lemma in_remove_one x c l : In x (remove_one c l) -> In x l.
+Proof.
+  induction l as [|y l IH]; simpl; auto.
+  destruct (andb _ _); [intros H; right; auto | intros [H|H]; [left | right]; auto].
+Qed.
+
+Lemma kept_inside_in q o l c : kept_inside q o l = Some c -> In c l.
+Proof.
+  induction l as [|y l IH]; simpl; [discriminate |].
+  destruct (inside q o y); [intros e; inversion e; subst; left; auto | intros e; right; auto].
+Qed.
+
+Lemma woken_in s f c : In c (woken s f) -> In c (waiting s).
+Proof. unfold woken. intros H. apply filter_In in H. destruct H; auto. Qed.
+
+Lemma reading_stops s q g s1 :
+  reading improve final s q = Some (Stops (Waits g), s1) -> reads_fixed (SAsk q) -> fixed g.
+Proof.
+  destruct q; simpl; try (intros e; inversion e; fail).
+  - destruct (find (facts s) f) as [w|]; [destruct (at_least improve f v w)|]; intros e; inversion e; subst; auto.
+  - destruct (find (facts s) f) as [w|]; [destruct (final f w)|]; intros e; inversion e; subst; auto.
+Qed.
+
+Lemma reading_waiting s q o s1 : reading improve final s q = Some (o, s1) -> waiting s1 = waiting s.
+Proof.
+  destruct q; simpl; intros e; try discriminate; inversion e; subst; auto.
+Qed.
+
+Lemma checked_stops s q a t0 s1 : checked s q a (Stops t0) s1 -> t0 = Bounded.
+Proof. intros H. inversion H; auto. Qed.
+
+(* -------------------------------------------------- the simulation *)
+
+Lemma set_aside_kept s : kept_fixed (set_aside s).
+Proof. intros c H. destruct H. Qed.
+
+Theorem more_facts_same_run :
+  forall s p o s1, run s p o s1 -> kept_fixed s -> only reads_any p ->
+  kept_fixed s1 /\ (only reads_fixed p -> stops_fixed o) /\
+  (forall t, grows s t -> stays_absent o -> exists t1, run t p o t1 /\ grows s1 t1).
+Proof.
+  apply (run_ind5 improve final rule declare
+    (fun s p o s1 _ => kept_fixed s -> only reads_any p ->
+       kept_fixed s1 /\ (only reads_fixed p -> stops_fixed o) /\
+       (forall t, grows s t -> stays_absent o -> exists t1, run t p o t1 /\ grows s1 t1))
+    (fun s q o s1 _ => kept_fixed s ->
+       kept_fixed s1 /\ (reads_fixed (SAsk q) -> stops_fixed o) /\
+       (forall t, grows s t -> stays_absent o -> exists t1, asked t q o t1 /\ grows s1 t1))
+    (fun s q a o s1 _ => kept_fixed s ->
+       kept_fixed s1 /\ (local q -> stops_fixed o) /\
+       (forall t, grows s t -> stays_absent o -> exists t1, rounds t q a o t1 /\ grows s1 t1))
+    (fun s q a o s1 _ => kept_fixed s -> local q ->
+       kept_fixed s1 /\ (forall t, grows s t -> exists t1, checked t q a o t1 /\ grows s1 t1))
+    (fun s cs o s1 _ => kept_fixed s -> (forall c, In c cs -> local (of_question c) /\ fixed (on c)) ->
+       kept_fixed s1 /\ (forall t, grows s t -> exists t1, wake t cs o t1 /\ grows s1 t1))).
+
+  (* Ret *)
+  - intros s r K O. split; [auto | split; [intros _ g e; discriminate |]].
+    intros t A _. exists t. split; [constructor | auto].
+  (* Ask *)
+  - intros s q k r s1 o s2 Ha IHa Hr IHr K O. inversion O as [| q' k' P Ok | | | |]; subst.
+    destruct (IHa K) as [K1 [F1 S1]]. destruct (IHr K1 (Ok r)) as [K2 [F2 S2]].
+    split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 t A) as [t1 [R1 G1]]; [intros g e; discriminate |].
+      destruct (S2 t1 G1 Sa) as [t2 [R2 G2]]. exists t2. split; [eapply run_ask; eauto | auto].
+  (* Ask, stops *)
+  - intros s q k t0 s1 Ha IHa K O. inversion O as [| q' k' P Ok | | | |]; subst.
+    destruct (IHa K) as [K1 [F1 S1]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 t A Sa) as [t1 [R1 G1]]. exists t1. split; [eapply run_ask_stops; eauto | auto].
+  (* Tell *)
+  - intros s f v k s1 s2 o s3 e Hw IHw Hr IHr K O. inversion O as [| | f' v' k' P Ok | | |]; subst. simpl in P.
+    destruct (tell_frame improve s f v s1 e) as [_ W1].
+    assert (K1 : kept_fixed s1) by (unfold kept_fixed; rewrite W1; auto).
+    destruct (IHw K1) as [K2 S2]; [intros c Hc; apply K1; eapply woken_in; eauto |].
+    destruct (IHr K2 (Ok _)) as [K3 [F3 S3]].
+    split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. pose proof (grows_tell s t f v A P) as T. rewrite e in T.
+      destruct (tell_fact improve t f v) as [t1|] eqn:et; [| contradiction].
+      destruct (S2 t1 T) as [t2 [R2 G2]].
+      assert (Wk : woken t1 f = woken s1 f) by (unfold woken; open_grows T; rewrite Gw; auto).
+      destruct (S3 t2 G2 Sa) as [t3 [R3 G3]]. exists t3. split; [eapply run_tell; eauto; rewrite Wk; eauto | auto].
+  (* Tell, woken checks refuse *)
+  - intros s f v k s1 r s2 o s3 e Hw IHw Rr Hr IHr K O. inversion O as [| | f' v' k' P Ok | | |]; subst. simpl in P.
+    destruct (tell_frame improve s f v s1 e) as [_ W1].
+    assert (K1 : kept_fixed s1) by (unfold kept_fixed; rewrite W1; auto).
+    destruct (IHw K1) as [K2 S2]; [intros c Hc; apply K1; eapply woken_in; eauto |].
+    destruct (IHr K2 (Ok _)) as [K3 [F3 S3]].
+    split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. pose proof (grows_tell s t f v A P) as T. rewrite e in T.
+      destruct (tell_fact improve t f v) as [t1|] eqn:et; [| contradiction].
+      destruct (S2 t1 T) as [t2 [R2 G2]].
+      assert (Wk : woken t1 f = woken s1 f) by (unfold woken; open_grows T; rewrite Gw; auto).
+      destruct (S3 t2 G2 Sa) as [t3 [R3 G3]]. exists t3. split; [eapply run_tell_wakes_refused; eauto; rewrite Wk; eauto | auto].
+  (* Tell, refused *)
+  - intros s f v k o s2 e Hr IHr K O. inversion O as [| | f' v' k' P Ok | | |]; subst. simpl in P.
+    destruct (IHr K (Ok _)) as [K2 [F2 S2]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. pose proof (grows_tell s t f v A P) as T. rewrite e in T.
+      destruct (tell_fact improve t f v) as [t1|] eqn:et; [contradiction |].
+      destruct (S2 t A Sa) as [t2 [R2 G2]]. exists t2. split; [eapply run_tell_refused; eauto | auto].
+  (* Check *)
+  - intros s q a k s1 o s2 Hc IHc Hr IHr K O. inversion O as [| | | q' a' k' P Ok | |]; subst. simpl in P.
+    destruct (IHc K P) as [K1 S1]. destruct (IHr K1 (Ok _)) as [K2 [F2 S2]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 t A) as [t1 [R1 G1]]. destruct (S2 t1 G1 Sa) as [t2 [R2 G2]].
+      exists t2. split; [eapply run_check; eauto | auto].
+  (* Check, refused *)
+  - intros s q a k r s1 o s2 Hc IHc Rr Hr IHr K O. inversion O as [| | | q' a' k' P Ok | |]; subst. simpl in P.
+    destruct (IHc K P) as [K1 S1]. destruct (IHr K1 (Ok _)) as [K2 [F2 S2]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 t A) as [t1 [R1 G1]]. destruct (S2 t1 G1 Sa) as [t2 [R2 G2]].
+      exists t2. split; [eapply run_check_refused; eauto | auto].
+  (* Check, stops *)
+  - intros s q a k t0 s1 Hc IHc K O. inversion O as [| | | q' a' k' P Ok | |]; subst. simpl in P.
+    destruct (IHc K P) as [K1 S1]. pose proof (checked_stops _ _ _ _ _ Hc) as B; subst. split; [auto | split].
+    + intros _ g e; discriminate.
+    + intros t A Sa. destruct (S1 t A) as [t1 [R1 G1]]. exists t1. split; [eapply run_check_stops; eauto | auto].
+  (* Put *)
+  - intros s p body k s0 r s1 o s2 e Hb IHb Hr IHr K O. inversion O as [| | | | p' b' k' P Ob Ok |]; subst.
+    destruct (enter_open p s s0 e) as [_ [_ [_ W0]]].
+    assert (K0 : kept_fixed s0) by (unfold kept_fixed; rewrite W0; auto).
+    destruct (IHb K0 Ob) as [K1 [F1 S1]].
+    assert (Kr : kept_fixed (restore s s1)) by (unfold kept_fixed, restore; simpl; auto).
+    destruct (IHr Kr (Ok _)) as [K2 [F2 S2]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. pose proof (grows_enter s t p A) as T. rewrite e in T.
+      destruct (enter p t) as [t0|] eqn:et; [| contradiction].
+      destruct (S1 t0 T) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      destruct (S2 _ (grows_restore _ _ _ _ A G1) Sa) as [t2 [R2 G2]].
+      exists t2. split; [eapply run_put; eauto | auto].
+  (* Put, stops *)
+  - intros s p body k s0 t0 s1 e Hb IHb K O. inversion O as [| | | | p' b' k' P Ob Ok |]; subst.
+    destruct (enter_open p s s0 e) as [_ [_ [_ W0]]].
+    assert (K0 : kept_fixed s0) by (unfold kept_fixed; rewrite W0; auto).
+    destruct (IHb K0 Ob) as [K1 [F1 S1]]. split; [unfold kept_fixed, restore; simpl; auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. pose proof (grows_enter s t p A) as T. rewrite e in T.
+      destruct (enter p t) as [t2|] eqn:et; [| contradiction].
+      destruct (S1 t2 T Sa) as [t1 [R1 G1]].
+      exists (restore t t1). split; [eapply run_put_stops; eauto | apply grows_restore; auto].
+  (* Put, refused *)
+  - intros s p body k o s2 e Hr IHr K O. inversion O as [| | | | p' b' k' P Ob Ok |]; subst.
+    destruct (IHr K (Ok _)) as [K2 [F2 S2]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. pose proof (grows_enter s t p A) as T. rewrite e in T.
+      destruct (enter p t) as [t0|] eqn:et; [contradiction |].
+      destruct (S2 t A Sa) as [t2 [R2 G2]]. exists t2. split; [eapply run_put_refused; eauto | auto].
+  (* Attempt, ok *)
+  - intros s body k v s1 s2 o s3 Hb IHb W Hw IHw Hr IHr K O. inversion O as [| | | | | b' k' P Ob Ok]; subst.
+    destruct (IHb (set_aside_kept s) Ob) as [K1 [F1 S1]].
+    destruct (IHw ltac:(unfold kept_fixed, rejoined; simpl; auto) K) as [K2 S2].
+    destruct (IHr K2 (Ok _)) as [K3 [F3 S3]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 _ (grows_set_aside _ _ A)) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      assert (Wt : waiting t1 = []) by (open_grows G1; rewrite <- Gw; auto).
+      assert (Ws : waiting t = waiting s) by (open_grows A; auto).
+      destruct (S2 _ (grows_rejoined _ _ _ _ A G1)) as [t2 [R2 G2]].
+      destruct (S3 t2 G2 Sa) as [t3 [R3 G3]].
+      exists t3. split; [eapply run_attempt_ok; eauto; rewrite Ws; eauto | auto].
+  (* Attempt, a check kept before it refuses *)
+  - intros s body k v s1 d s2 o s3 Hb IHb W Hw IHw Hr IHr K O. inversion O as [| | | | | b' k' P Ob Ok]; subst.
+    destruct (IHb (set_aside_kept s) Ob) as [K1 [F1 S1]].
+    destruct (IHw ltac:(unfold kept_fixed, rejoined; simpl; auto) K) as [K2 S2].
+    destruct (IHr K2 (Ok _)) as [K3 [F3 S3]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 _ (grows_set_aside _ _ A)) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      assert (Wt : waiting t1 = []) by (open_grows G1; rewrite <- Gw; auto).
+      assert (Ws : waiting t = waiting s) by (open_grows A; auto).
+      destruct (S2 _ (grows_rejoined _ _ _ _ A G1)) as [t2 [R2 G2]].
+      destruct (S3 t2 G2 Sa) as [t3 [R3 G3]].
+      exists t3. split; [eapply run_attempt_kept_refused; eauto; rewrite Ws; eauto | auto].
+  (* Attempt, unsettled *)
+  - intros s body k r s1 c cs Hb IHb W K O. inversion O as [| | | | | b' k' P Ob Ok]; subst.
+    destruct (IHb (set_aside_kept s) Ob) as [K1 [F1 S1]].
+    split; [unfold kept_fixed, undo; simpl; auto | split].
+    + intros _ g e. inversion e; subst. apply (K1 c). rewrite W. left. auto.
+    + intros t A Sa. destruct (S1 _ (grows_set_aside _ _ A)) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      assert (Wt : waiting t1 = c :: cs) by (open_grows G1; rewrite <- Gw; auto).
+      exists (undo t (rejoined t t1)). split; [eapply run_attempt_unsettled; eauto |].
+      rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
+      open_grows G1. rewrite Gc. apply grows_with_cells. auto.
+  (* Attempt, refused *)
+  - intros s body k d s1 o s2 Hb IHb W Hr IHr K O. inversion O as [| | | | | b' k' P Ob Ok]; subst.
+    destruct (IHb (set_aside_kept s) Ob) as [K1 [F1 S1]].
+    assert (Ku : kept_fixed (undo s (rejoined s s1))) by (unfold kept_fixed, undo; simpl; auto).
+    destruct (IHr Ku (Ok _)) as [K2 [F2 S2]]. split; [auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 _ (grows_set_aside _ _ A)) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      assert (Wt : waiting t1 = []) by (open_grows G1; rewrite <- Gw; auto).
+      assert (U : grows (undo s (rejoined s s1)) (undo t (rejoined t t1))).
+      { rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
+        open_grows G1. rewrite Gc. apply grows_with_cells. auto. }
+      destruct (S2 _ U Sa) as [t2 [R2 G2]].
+      exists t2. split; [eapply run_attempt_refused; eauto | auto].
+  (* Attempt, stops *)
+  - intros s body k t0 s1 Hb IHb K O. inversion O as [| | | | | b' k' P Ob Ok]; subst.
+    destruct (IHb (set_aside_kept s) Ob) as [K1 [F1 S1]].
+    split; [unfold kept_fixed, undo; simpl; auto | split].
+    + intros Of. inversion Of; subst. auto.
+    + intros t A Sa. destruct (S1 _ (grows_set_aside _ _ A) Sa) as [t1 [R1 G1]].
+      exists (undo t (rejoined t t1)). split; [eapply run_attempt_stops; eauto |].
+      rewrite (undo_set_aside improve final rule declare _ _ _ _ Hb), (undo_set_aside improve final rule declare _ _ _ _ R1).
+      open_grows G1. rewrite Gc. apply grows_with_cells. auto.
+  (* asked: a reading *)
+  - intros s q o s1 e K. split; [unfold kept_fixed; rewrite (reading_waiting _ _ _ _ e); auto | split].
+    + intros P g eo. subst. eapply reading_stops; eauto.
+    + intros t A Sa. destruct (grows_reading s t q o s1 A Sa e) as [t1 [e1 G1]].
+      exists t1. split; [apply asked_here; auto | auto].
+  (* asked: a rule's answer *)
+  - intros s q r s1 n Hr IHr Ks K. destruct (IHr K) as [K1 [F1 S1]].
+    split; [destruct (refused r); unfold kept_fixed, undo, closed; simpl; auto | split].
+    + intros _ g e. destruct r as [v|]; [destruct (passes (declare q) v)|]; discriminate.
+    + intros t A Sa. open_grows A.
+      destruct (S1 t A) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      exists (if refused r then undo t (closed t t1) else closed t t1). split.
+      * apply asked_ruled; [rewrite <- Go; auto | auto |].
+        intros Rr. open_grows' G1. rewrite <- Go, <- Hw. auto.
+      * destruct (refused r); [| apply grows_closed; auto].
+        rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ R1). auto.
+  (* asked: refused with a check kept *)
+  - intros s q d s1 c n Hr IHr Kc K. destruct (IHr K) as [K1 [F1 S1]].
+    split; [unfold kept_fixed, undo; simpl; auto | split].
+    + intros _ g e. inversion e; subst. apply (K1 c). eapply kept_inside_in; eauto.
+    + intros t A Sa. open_grows A.
+      destruct (S1 t A) as [t1 [R1 G1]]; [intros g x; discriminate |].
+      exists (undo t (closed t t1)). split.
+      * eapply asked_ruled_unsettled; [rewrite <- Go; auto | eauto |].
+        open_grows' G1. rewrite <- Go, <- Hw. eauto.
+      * rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ R1). auto.
+  (* asked: the rule stops *)
+  - intros s q t0 s1 n Hr IHr K. destruct (IHr K) as [K1 [F1 S1]].
+    split; [unfold kept_fixed, undo; simpl; auto | split].
+    + intros P. apply F1. exact P.
+    + intros t A Sa. open_grows A.
+      destruct (S1 t A Sa) as [t1 [R1 G1]].
+      exists (undo t (closed t t1)). split; [apply asked_ruled_stops; [rewrite <- Go; auto | auto] |].
+      rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ R1). auto.
+  (* asked: a cycle *)
+  - intros s q a e K. split; [auto | split; [intros _ g x; discriminate |]].
+    intros t A _. open_grows A. exists t. split; [apply asked_cycle; rewrite <- Go; auto | auto].
+  - intros s q e K. split; [auto | split; [intros _ g x; discriminate |]].
+    intros t A _. open_grows A. exists t. split; [apply asked_cycle_refused; rewrite <- Go; auto | auto].
+  (* rounds: found *)
+  - intros s q a r s1 H IH M K.
+    destruct (IH ltac:(unfold kept_fixed, opened; simpl; auto) (rules_read_any _ _)) as [K1 [F1 S1]].
+    split; [auto | split; [intros _ g x; discriminate |]].
+    intros t A _.
+    rewrite (guards_fixed (sealed_facts final s) (sealed_facts final t) q (fun f F => grows_fixed_sealed s t f A F)) in S1.
+    destruct (S1 _ (grows_opened _ _ q a A)) as [t1 [R1 G1]]; [intros g x; discriminate |].
+    exists t1. split; [apply rounds_found; auto | auto].
+  (* rounds: again *)
+  - intros s q x v s1 y o s2 H IH J N Ks _ IH2 K.
+    destruct (IH ltac:(unfold kept_fixed, opened; simpl; auto) (rules_read_any _ _)) as [K1 [F1 S1]].
+    destruct (IH2 K) as [K2 [F2 S2]]. split; [auto | split; [auto |]].
+    intros t A Sa.
+    rewrite (guards_fixed (sealed_facts final s) (sealed_facts final t) q (fun f F => grows_fixed_sealed s t f A F)) in S1.
+    destruct (S1 _ (grows_opened _ _ q (Some x) A)) as [t1 [R1 G1]]; [intros g z; discriminate |].
+    destruct (S2 t A Sa) as [t2 [R2 G2]].
+    exists t2. split; [| auto]. eapply rounds_again; eauto.
+    open_grows A. open_grows' G1. rewrite <- Go, <- Hw. auto.
+  (* rounds: unsettled *)
+  - intros s q x v s1 y c H IH J N Kc K.
+    destruct (IH ltac:(unfold kept_fixed, opened; simpl; auto) (rules_read_any _ _)) as [K1 [F1 S1]].
+    split; [auto | split].
+    + intros _ g e. inversion e; subst. apply (K1 c). eapply kept_inside_in; eauto.
+    + intros t A Sa.
+      rewrite (guards_fixed (sealed_facts final s) (sealed_facts final t) q (fun f F => grows_fixed_sealed s t f A F)) in S1.
+      destruct (S1 _ (grows_opened _ _ q (Some x) A)) as [t1 [R1 G1]]; [intros g z; discriminate |].
+      exists t1. split; [| auto]. eapply rounds_unsettled; eauto.
+      open_grows A. open_grows' G1. rewrite <- Go, <- Hw. auto.
+  (* rounds: stops *)
+  - intros s q a t0 s1 H IH K.
+    destruct (IH ltac:(unfold kept_fixed, opened; simpl; auto) (rules_read_any _ _)) as [K1 [F1 S1]].
+    split; [auto | split].
+    + intros L. apply F1. apply local_rules_read_fixed. auto.
+    + intros t A Sa.
+      rewrite (guards_fixed (sealed_facts final s) (sealed_facts final t) q (fun f F => grows_fixed_sealed s t f A F)) in S1.
+      destruct (S1 _ (grows_opened _ _ q a A) Sa) as [t1 [R1 G1]].
+      exists t1. split; [apply rounds_stops; auto | auto].
+  (* checked: now *)
+  - intros s q a b s1 Ha IHa K L. destruct (IHa K) as [K1 [F1 S1]]. split; [auto |].
+    intros t A. destruct (S1 t A) as [t1 [R1 G1]]; [intros g x; discriminate |].
+    exists t1. split; [apply checked_now; auto | auto].
+  (* checked: refused *)
+  - intros s q a d s1 Ha IHa K L. destruct (IHa K) as [K1 [F1 S1]]. split; [auto |].
+    intros t A. destruct (S1 t A) as [t1 [R1 G1]]; [intros g x; discriminate |].
+    exists t1. split; [apply checked_refused; auto | auto].
+  (* checked: kept *)
+  - intros s q a f s1 Ha IHa K L. destruct (IHa K) as [K1 [F1 S1]].
+    assert (Ff : fixed f) by (apply (F1 L); auto).
+    split; [unfold kept_fixed, keep; simpl; intros c [e|H]; [subst; simpl; auto | apply K; auto] |].
+    intros t A. destruct (S1 t A) as [t1 [R1 G1]]; [intros g e; inversion e; subst; left; auto |].
+    exists (keep t (Pending q a f (scope t) (forces t) (open t))). split; [eapply checked_kept; eauto |].
+    open_grows A. rewrite <- Gs, <- Gfo, <- Go. apply grows_keep. auto.
+  (* checked: bounded *)
+  - intros s q a s1 Ha IHa K L. destruct (IHa K) as [K1 [F1 S1]]. split; [auto |].
+    intros t A. destruct (S1 t A) as [t1 [R1 G1]]; [intros g e; discriminate |].
+    exists t1. split; [eapply checked_bounded; eauto | auto].
+  (* wake: none *)
+  - intros s K L. split; [auto |]. intros t A. exists t. split; [constructor | auto].
+  (* wake: a check holds *)
+  - intros s c cs s1 o s2 Hc IHc Hw IHw K L.
+    destruct (L c (or_introl eq_refl)) as [Lc Fc].
+    destruct (IHc ltac:(unfold kept_fixed, rescope; simpl; intros x H; apply K; eapply in_remove_one; eauto) Lc) as [K1 S1].
+    destruct (IHw ltac:(unfold kept_fixed, restore; simpl; auto) (fun x H => L x (or_intror H))) as [K2 S2].
+    split; [auto |]. intros t A.
+    destruct (S1 _ (grows_rescope _ _ c A)) as [t1 [R1 G1]].
+    destruct (S2 _ (grows_restore _ _ _ _ A G1)) as [t2 [R2 G2]].
+    exists t2. split; [eapply wake_some; eauto | auto].
+  (* wake: a check refuses *)
+  - intros s c cs d s1 o s2 Hc IHc Hw IHw K L.
+    destruct (L c (or_introl eq_refl)) as [Lc Fc].
+    destruct (IHc ltac:(unfold kept_fixed, rescope; simpl; intros x H; apply K; eapply in_remove_one; eauto) Lc) as [K1 S1].
+    destruct (IHw ltac:(unfold kept_fixed, restore; simpl; auto) (fun x H => L x (or_intror H))) as [K2 S2].
+    split; [auto |]. intros t A.
+    destruct (S1 _ (grows_rescope _ _ c A)) as [t1 [R1 G1]].
+    destruct (S2 _ (grows_restore _ _ _ _ A G1)) as [t2 [R2 G2]].
+    exists t2. split; [eapply wake_refused; eauto | auto].
+Qed.
+
+End Locality.

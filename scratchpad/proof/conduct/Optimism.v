@@ -26,9 +26,9 @@ Import ListNotations.
 Definition optimist : (nat -> option nat) -> nat -> prog := fun _ q =>
   match q with
   | 0 => Ask (Final 0) (fun _ => Ret (Ok 7))
-  | 1 => Attempt (Tell 0 1 Ret) (fun r => Tell 101 (verdict r) (fun _ => Ret (Ok 0)))
+  | 1 => Attempt (Tell 0 1 Ret) (fun r => Tell 101 (verdict_code r) (fun _ => Ret (Ok 0)))
   | _ => Attempt (Check 0 5 (fun r => if refused r then Ret (Ok 0) else Ret (Refused 1)))
-                 (fun r => Tell 102 (verdict r) (fun _ => Ret (Ok 0)))
+                 (fun r => Tell 102 (verdict_code r) (fun _ => Ret (Ok 0)))
   end.
 
 Theorem refusal_over_a_kept_check_waits :
