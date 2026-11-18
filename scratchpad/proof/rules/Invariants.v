@@ -6,6 +6,12 @@
    on. They are stated here, admitted until proved, each by induction on
    the steps from the conductor; Axioms.v does not print them.
 
+   - `tree`: the groups form a tree under Root: Root is a group, its own
+     up, every other group's up is a group, and following ups from any
+     group comes to Root.
+   - `chain_same`: a group's chain is the same in two trees that give
+     each group on it the same up; so a step that adds or takes away
+     groups off that chain leaves it alone.
    - `names_once`: no two groups have one name.
    - `one_maker`: no hole is made by two groups.
    - `no_block_after_verdict`: a block's group is not open once the block
@@ -38,6 +44,19 @@ Inductive reaches : machine -> machine -> Prop :=
 (* A machine a conductor's run comes to; a conductor asks each block
    once. *)
 Definition reached (m : machine) := exists blocks given answered, reaches (conductor blocks given answered) m.
+
+Definition tree (m : machine) :=
+  find_group m [] <> None /\ up_of m [] = [] /\
+  (forall h, In h (groups m) -> gid h <> [] -> find_group m (up h) <> None /\ up h <> gid h) /\
+  (forall h, In h (groups m) -> In [] (chain m (gid h))).
+
+(* The chain of [g] in a tree is read off the ups along it, whatever the
+   other groups are. *)
+Lemma chain_same m m' g :
+  tree m -> tree m' -> find_group m g <> None ->
+  (forall x, In x (chain m g) -> up_of m' x = up_of m x /\ (find_group m' x <> None)) ->
+  chain m' g = chain m g.
+Admitted.
 
 Definition names_once (m : machine) := NoDup (map gid (groups m)).
 
@@ -77,7 +96,8 @@ Definition consistent (m : machine) := forall g f, join_all f (on_groups m (upto
 
 Theorem reached_invariants m :
   reached m ->
-  names_once m /\ one_maker m /\ no_block_after_verdict m /\ trial_holds_frame m /\ waiter_in_parent m /\ consistent m.
+  tree m /\ names_once m /\ one_maker m /\ no_block_after_verdict m /\ trial_holds_frame m /\ waiter_in_parent m /\
+  consistent m.
 Admitted.
 
 End Invariants.
