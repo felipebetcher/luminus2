@@ -51,6 +51,10 @@ pub struct Machine<R: Rules> {
     failures: Vec<(Key, Failure)>,
     /// Each block's question, and the key its facts are owned by.
     block_keys: Vec<(Asked, Key)>,
+    /// The rules of each question type about each kind of subject, in the
+    /// order they are tried.
+    candidates: structures::Table<Vec<rules::Candidate>>,
+    dispatches: structures::Map<(std::any::TypeId, Option<std::any::TypeId>), task::Candidates>,
     /// The tasks that may step.
     runnable: Queue<TaskId>,
     /// The tasks blocked on each fact; a block's facts also by the block,
@@ -130,6 +134,8 @@ impl<R: Rules> Machine<R> {
             verdicts: Vec::new(),
             failures: Vec::new(),
             block_keys,
+            candidates: structures::Table::new(),
+            dispatches: structures::Map::new(),
             runnable: Queue::new(),
             waiting: Map::new(),
             waiting_by_block: Map::new(),

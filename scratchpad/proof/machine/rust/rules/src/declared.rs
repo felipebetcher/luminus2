@@ -76,6 +76,8 @@ pub trait Fact: Value {
 /// What the engine reads of a question's declaration.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Declared {
+    /// The kind of its subject (`Question::subject`).
+    pub subject: Option<std::any::TypeId>,
     pub law: Law,
     pub stage: Stage,
     pub assumption: Option<crate::ValueId>,

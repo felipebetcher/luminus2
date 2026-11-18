@@ -39,9 +39,12 @@ pub struct Frame {
 /// those left to try, by rank under `Override`, all of them under
 /// `Contribution`; whether the one at `at` is running its guard; and what
 /// the contributions have given, joined.
-#[derive(Clone, Debug)]
+/// The rules of a question, in the order they are tried.
+pub type Candidates = structures::Id<Vec<rules::Candidate>>;
+
+#[derive(Clone, Copy, Debug)]
 pub struct Dispatch {
-    pub candidates: Vec<rules::Candidate>,
+    pub candidates: Candidates,
     pub at: usize,
     pub guarding: bool,
     pub law: rules::Law,
@@ -181,7 +184,7 @@ impl Task {
                 .frames
                 .iter()
                 .map(|frame| Frame {
-                    dispatch: frame.dispatch.clone(),
+                    dispatch: frame.dispatch,
                     key: frame.key,
                     recording: frame.recording,
                     rule: frame.rule,
@@ -371,17 +374,14 @@ impl<R: Rules> Machine<R> {
 
     /// The rules that name a question, and the first started: its guard
     /// where it has one. `None` where no rule names it.
-    pub(crate) fn first_rule(&mut self, question: Asked) -> Option<(FrameRef, Dispatch)> {
-        let mut candidates = Vec::new();
-        self.rules.candidates(question, &mut candidates);
-        let law = self
-            .rules
-            .declared(question)
-            .map_or(rules::Law::Override, |declared| declared.law);
-        if law == rules::Law::Override {
-            candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.rank));
-        }
-        let first = *candidates.first()?;
+    pub(crate) fn first_rule(
+        &mut self,
+        question: Asked,
+        declared: rules::Declared,
+    ) -> Option<(FrameRef, Dispatch)> {
+        let law = declared.law;
+        let candidates = self.candidates_of(question.question, declared.subject, law);
+        let first = *self.candidates.get(candidates).first()?;
         let frame = self.start_candidate(first, question);
         Some((
             frame,
@@ -393,6 +393,28 @@ impl<R: Rules> Machine<R> {
                 joined: None,
             },
         ))
+    }
+
+    /// The rules that name questions of a type about subjects of a kind,
+    /// in the order they are tried: found once for each pair, as they
+    /// depend on the listing alone.
+    fn candidates_of(
+        &mut self,
+        question: std::any::TypeId,
+        subject: Option<std::any::TypeId>,
+        law: rules::Law,
+    ) -> Candidates {
+        if let Some(found) = self.dispatches.get(&(question, subject)) {
+            return *found;
+        }
+        let mut candidates = Vec::new();
+        self.rules.candidates(question, subject, &mut candidates);
+        if law == rules::Law::Override {
+            candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.rank));
+        }
+        let found = self.candidates.push(candidates);
+        self.dispatches.insert((question, subject), found);
+        found
     }
 
     fn start_candidate(&mut self, candidate: rules::Candidate, question: Asked) -> FrameRef {
@@ -408,8 +430,8 @@ impl<R: Rules> Machine<R> {
     /// answer, or `None` where another rule of it was started in the frame.
     fn dispatched(&mut self, id: TaskId, answer: Answer) -> Option<Answer> {
         let frame = self.task(id).frames.last().expect("a frame returned");
-        let (question, mut dispatch, old) = (frame.question, frame.dispatch.clone(), frame.rule);
-        let candidate = dispatch.candidates[dispatch.at];
+        let (question, mut dispatch, old) = (frame.question, frame.dispatch, frame.rule);
+        let candidate = self.candidates.get(dispatch.candidates)[dispatch.at];
         if dispatch.guarding {
             match answer {
                 Ok(applies) if <bool as rules::Value>::of(applies) => {
@@ -437,7 +459,12 @@ impl<R: Rules> Machine<R> {
             }
         }
         dispatch.at += 1;
-        let Some(next) = dispatch.candidates.get(dispatch.at).copied() else {
+        let Some(next) = self
+            .candidates
+            .get(dispatch.candidates)
+            .get(dispatch.at)
+            .copied()
+        else {
             return Some(match dispatch.joined {
                 Some(joined) => Ok(joined),
                 None => Self::refused(Reason::NoEntry),
@@ -799,7 +826,9 @@ impl<R: Rules> Machine<R> {
         if self.take(id, question, key) {
             return;
         }
-        let Some((rule, dispatch)) = self.first_rule(question) else {
+        let Some((rule, dispatch)) =
+            declared.and_then(|declared| self.first_rule(question, declared))
+        else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
         let open = self.names.open(context.open, key, None);
@@ -834,8 +863,12 @@ impl<R: Rules> Machine<R> {
         else {
             unreachable!("a round starts its rule")
         };
+        let declared = self
+            .rules
+            .declared(question)
+            .expect("a question that runs in a round is declared");
         let (rule, dispatch) = self
-            .first_rule(question)
+            .first_rule(question, declared)
             .expect("a question that runs in a round has a rule");
         let open = self.names.open(start.around, key, Some(assumed));
         let context = Context {

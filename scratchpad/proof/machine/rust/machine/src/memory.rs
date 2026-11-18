@@ -23,17 +23,19 @@
 //! The readings of the view (its depth, its types and values) are fixed by
 //! the key, which holds the view.
 //!
-//! Each run being recorded is a `Recording` in one table, by number: a
-//! frame names the one of its rule's run, and a requirement's task the ones
-//! it belongs to, so a requirement that ends after its asker has returned
-//! still finds them.
+//! Each run being recorded is a `Recording` in one table of slots: a frame
+//! names the one of its rule's run, and a requirement's task the ones it
+//! belongs to, so a requirement that ends after its asker has returned
+//! still finds them. A handle holds the number the run was made with, so a
+//! copy of a task that names a run already ended finds nothing, even where
+//! its slot holds a later run.
 //!
 //! Time: a record is checked in O(what it holds, times the depth of the
 //! spaces read through), and taken in O(its tells); a requirement that
 //! ends adds what its run did to each run it belongs to.
 
 use rules::{Answer, Asked, Rules, ValueId};
-use structures::Map;
+use structures::{Id, Map, Slots};
 
 use crate::names::Key;
 use crate::spaces::Fact;
@@ -42,6 +44,8 @@ use crate::{Machine, SpaceId, TaskId};
 /// What a run has depended on and done so far.
 #[derive(Clone, Default)]
 pub struct Recording {
+    /// The number it was made with: its handle's.
+    made: u64,
     reads: Vec<(Fact, SpaceId, u64)>,
     forces: Vec<(u32, Option<ValueId>)>,
     open: Vec<(Key, Option<ValueId>)>,
@@ -107,14 +111,18 @@ impl Records {
     }
 }
 
-/// A run being recorded, by number.
-pub type RecordingId = u64;
+/// A run being recorded: its slot, and the number it was made with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct RecordingId {
+    slot: Id<Recording>,
+    made: u64,
+}
 
 pub struct Memory {
     pub remembers: bool,
     records: Map<Key, Records>,
-    recordings: Map<RecordingId, Recording>,
-    made: RecordingId,
+    recordings: Slots<Recording>,
+    made: u64,
     pub taken: u64,
 }
 
@@ -123,7 +131,7 @@ impl Memory {
         Memory {
             remembers: true,
             records: Map::new(),
-            recordings: Map::new(),
+            recordings: Slots::new(),
             made: 0,
             taken: 0,
         }
@@ -132,12 +140,41 @@ impl Memory {
     /// A run starts being recorded.
     pub fn start(&mut self) -> RecordingId {
         self.made += 1;
-        self.recordings.insert(self.made, Recording::default());
-        self.made
+        let slot = self.recordings.insert(Recording {
+            made: self.made,
+            ..Recording::default()
+        });
+        RecordingId {
+            slot,
+            made: self.made,
+        }
     }
 
     fn get(&mut self, id: RecordingId) -> Option<&mut Recording> {
-        self.recordings.get_mut(&id)
+        self.recordings
+            .get_mut(id.slot)
+            .filter(|recording| recording.made == id.made)
+    }
+
+    fn remove(&mut self, id: RecordingId) -> Option<Recording> {
+        self.get(id)?;
+        self.recordings.remove(id.slot)
+    }
+
+    /// What the run `from` did becomes part of the run `into`.
+    fn absorb(&mut self, from: RecordingId, into: RecordingId) {
+        let Some(child) = self.get(from) else {
+            return;
+        };
+        let child = std::mem::take(child);
+        if let Some(into) = self.get(into) {
+            into.absorb(&child);
+        }
+        let slot = self
+            .recordings
+            .get_mut(from.slot)
+            .expect("the run just read");
+        *slot = child;
     }
 }
 
@@ -212,7 +249,7 @@ impl<R: Rules> Machine<R> {
         own: Option<RecordingId>,
         belongs_to: &[RecordingId],
     ) {
-        let done = own.and_then(|own| self.memory.recordings.remove(&own));
+        let done = own.and_then(|own| self.memory.remove(own));
         for run in belongs_to {
             let Some(recording) = self.memory.get(*run) else {
                 continue;
@@ -244,11 +281,8 @@ impl<R: Rules> Machine<R> {
             }
             return;
         };
-        let Some(recording) = self.memory.recordings.get(&run).cloned() else {
-            return;
-        };
-        if let Some(asker) = asker.and_then(|asker| self.memory.get(asker)) {
-            asker.absorb(&recording);
+        if let Some(asker) = asker {
+            self.memory.absorb(run, asker);
         }
         if let Some(recording) = self.memory.get(run) {
             recording.finished = Some((key, answer));
@@ -261,7 +295,7 @@ impl<R: Rules> Machine<R> {
     /// A run that finished whole: kept, unless it did what a record does
     /// not hold.
     fn finalize(&mut self, run: RecordingId) {
-        let Some(recording) = self.memory.recordings.remove(&run) else {
+        let Some(recording) = self.memory.remove(run) else {
             return;
         };
         let Some((key, answer)) = recording.finished else {

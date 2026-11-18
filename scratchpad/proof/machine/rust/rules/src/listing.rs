@@ -258,8 +258,9 @@ pub trait Rules {
     fn declared(&self, question: Asked) -> Option<Declared>;
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
     fn admits(&self, question: Asked, answer: ValueId) -> bool;
-    /// The rules that name the question, in the listing's order.
-    fn candidates(&self, question: Asked, found: &mut Vec<Candidate>);
+    /// The rules that name a question of type `question` about a subject
+    /// of kind `subject`, in the listing's order.
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>);
     /// A rule started on the question.
     fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
     /// A rule's guard started on the question.
@@ -590,7 +591,7 @@ impl Rules for Nothing {
     fn admits(&self, _: Asked, _: ValueId) -> bool {
         true
     }
-    fn candidates(&self, _: Asked, _: &mut Vec<Candidate>) {}
+    fn candidates(&self, _: TypeId, _: Option<TypeId>, _: &mut Vec<Candidate>) {}
     fn start(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
         unreachable!("no rule {rule}")
     }
@@ -641,7 +642,7 @@ impl Rules for Nothing {
 /// fn two(_: Size) -> Result<u32, Refusal> { Ok(2) }
 /// let language = rules::Nothing.rule(one).rule(two);
 /// let mut found = Vec::new();
-/// language.candidates(asked(Size(0)), &mut found);
+/// language.candidates(std::any::TypeId::of::<Size>(), None, &mut found);
 /// ```
 pub struct RuleOf<Q, P, Gd, F, R, Rest> {
     function: F,
@@ -788,6 +789,7 @@ impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, R
         }
         let asked = Q::of(question.value);
         Some(Declared {
+            subject: asked.subject(),
             law: Q::LAW,
             stage: asked.stage(),
             assumption: asked.assumption().map(Value::id),
@@ -810,10 +812,10 @@ impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, R
         Q::of(question.value).admits(Q::Answer::of(answer))
     }
 
-    fn candidates(&self, question: Asked, found: &mut Vec<Candidate>) {
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
         let () = Self::SOUND;
-        self.rest.candidates(question, found);
-        if Self::mine(question) && P::names(Q::of(question.value).subject()) {
+        self.rest.candidates(question, subject, found);
+        if question == TypeId::of::<Q>() && P::names(subject) {
             found.push(Candidate {
                 rule: Rest::RULES,
                 rank: 2 * P::PRECISION + u8::from(Gd::GUARDED),
@@ -937,8 +939,8 @@ impl<F: Fact, Rest: Rules> Rules for FactOf<F, Rest> {
     fn admits(&self, question: Asked, answer: ValueId) -> bool {
         self.rest.admits(question, answer)
     }
-    fn candidates(&self, question: Asked, found: &mut Vec<Candidate>) {
-        self.rest.candidates(question, found)
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
+        self.rest.candidates(question, subject, found)
     }
     fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
         self.rest.start(frames, rule, question)
