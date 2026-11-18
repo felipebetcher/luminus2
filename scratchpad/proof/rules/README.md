@@ -115,7 +115,9 @@ way on a "no".
 - A guard that asks a question (`guard_question_total`) is total, but
   its ask is a step: the base's rule runs one step later, and the cells
   it makes have other names than without the feature. That the verdict is
-  the same up to those names is not proved.
+  the same up to those names follows from runs alike up to a renaming of
+  the holes they make, the theorem of kept answers taken with fresh holes
+  (`../`), not yet proved.
 
 ## The model and the Rust code
 
