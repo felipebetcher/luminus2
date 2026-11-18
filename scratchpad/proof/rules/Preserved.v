@@ -2833,10 +2833,452 @@ Proof.
     + exfalso. apply (Nb _ Bu).
 Qed.
 
-Definition fresh (m : machine) := fresh_core m /\ bodied m.
+(* ------------------------------------------------------------ what the steps that clear a group rest on *)
+
+(* The induction carries these beside the place discipline: the steps
+   that clear, keep or resume a group rest on them. *)
+
+(* The claimants outside [g], [g]'s own waiter left out. *)
+Definition outside_triples (m : machine) (g : list nat) : list triple :=
+  map (trip m) (filter (fun t => negb (within m (group_of t) g)) (tasks m)) ++
+  map (wtrip m) (filter (fun e => negb (same_path (fst (fst e)) g || within m (group_of (snd e)) g)) (awaiting m)) ++
+  map (fun e => trip m (snd e)) (filter (fun e => negb (within m (group_of (snd e)) g)) (items m)).
+
+(* The task whose keys name the holes of a group's places: a round's
+   start, else the waiter's task. *)
+Definition region_task (m : machine) (w : waiter) : task :=
+  match kind_of m (fst (fst w)) with Round _ _ _ s => s | _ => snd w end.
+
+(* An open frame, try or round keeps the places from its name on for what
+   runs inside it, even those its body has gone past: no claimant
+   outside it claims there, names a hole there, or is named there. A
+   waiter refused goes on at the place after the frame, and a round
+   started again at its name, so these places must still be free. *)
+Definition regions_fresh (m : machine) :=
+  forall w, In w (awaiting m) ->
+  match kind_of m (fst (fst w)) with Frame | Try _ | Round _ _ _ _ => True | _ => False end ->
+  fresh_list ((region_task m w, from (fst (fst w)), beyond (fst (fst w))) :: outside_triples m (fst (fst w)))
+             (filter (fun h => negb (within m (gid h) (fst (fst w)))) (groups m))
+             (filter (fun e => negb (within m (group_of (snd e)) (fst (fst w)))) (items m)).
+
+(* A group's body that a task, waiting or not, returns to is around it:
+   clearing a group then leaves no frame naming a group gone. *)
+Definition mains_around (m : machine) :=
+  forall t g, in_machine m t -> In (MainOf g) (stack t) -> within m (group_of t) g = true.
+
+(* Where a waiter goes on: after the frame, try or trial, or at the place
+   its round was asked from. *)
+Definition waiter_place (m : machine) :=
+  forall g k u, In (g, k, u) (awaiting m) ->
+  match kind_of m g with
+  | Frame | Try _ | Trial => place_of u = advance g
+  | Round _ _ _ _ => g = 0 :: place_of u
+  | _ => True
+  end.
+
+(* A frame's or a try's body ends on the level it started on, at or after
+   its start. *)
+Definition ends_level (m : machine) :=
+  forall h, In h (groups m) -> match kind h with Frame | Try _ => True | _ => False end -> main h <> None ->
+  exists j, hd 0 (gid h) <= j /\ ends h = j :: tl (gid h).
+
+(* No group of a block is waited for: a block's question answers it. *)
+Definition no_block_waiter (m : machine) :=
+  forall w q, In w (awaiting m) -> kind_of m (fst (fst w)) <> Block q.
+
+(* A round keeps the task its rule starts as: in the round, at its name,
+   on the round's body, of the shape a live task has. A round started
+   again starts from it. *)
+Definition round_starts (m : machine) :=
+  forall h q key x s, In h (groups m) -> kind h = Round q key x s ->
+  stack s = [MainOf (gid h)] /\ place_of s = gid h /\ group_of s = gid h /\
+  (exists o, open_of s = (key, Some x) :: o) /\ task_fit s.
+
+Definition extra (m : machine) :=
+  regions_fresh m /\ mains_around m /\ waiter_place m /\ no_block_waiter m /\ round_starts m.
+
+Definition fresh (m : machine) := fresh_core m /\ bodied m /\ extra m.
 
 
 Definition full (m : machine) := inv m /\ fresh m.
+
+(* ------------------------------------------------------------ the regions of a step *)
+
+Lemma within_chain m m1 : (forall g, chain m1 g = chain m g) -> forall x a, within m1 x a = within m x a.
+Proof. intros C x a. unfold within. rewrite C. reflexivity. Qed.
+
+Lemma filter_all {A} (p : A -> bool) l : (forall x, In x l -> p x = true) -> filter p l = l.
+Proof. induction l as [| x l IH]; intro H; simpl; [reflexivity |]. rewrite (H x (or_introl eq_refl)), IH; [reflexivity |]. intros y Hy. apply H. right. exact Hy. Qed.
+
+(* Fewer groups, holes and items than the discipline was stated of. *)
+Lemma fresh_list_shrink L G G1 I I1 :
+  (forall h1, In h1 G1 -> exists h, In h G /\ gid h = gid h1) ->
+  (forall h1 c, In h1 G1 -> In c (made h1) -> exists h, In h G /\ In c (made h)) ->
+  incl I1 I -> fresh_list L G I -> fresh_list L G1 I1.
+Proof.
+  intros HG HM S (A & B & C & D & E). split; [exact A |]. split.
+  - intros x h1 Hx Hh1. destruct (HG h1 Hh1) as (h & Hh & Eg). rewrite <- Eg. apply (B x h Hx Hh).
+  - split; [| split; [exact D |]].
+    + intros x q h1 Hx Xq Hh1 Hc. destruct (HM h1 _ Hh1 Hc) as (h & Hh & Hc'). apply (C x q h Hx Xq Hh Hc').
+    + intros x e Hx He. apply E; [exact Hx | apply S, He].
+Qed.
+
+(* The claimants outside [g] after a task is replaced by tasks and items
+   of its group: those before, the task's replaced where it was outside. *)
+Lemma outside_replace m m1 i t ts its g :
+  same_env m m1 -> tasks m1 = ts ++ without i (tasks m) -> awaiting m1 = awaiting m -> items m1 = its ++ items m ->
+  (forall x, within m1 x g = within m x g) -> nth_error (tasks m) i = Some t ->
+  (forall t', In t' (ts ++ map snd its) -> group_of t' = group_of t) ->
+  exists L Q, Forall2 triple_equiv L (outside_triples m1 g) /\ (forall x, In x Q -> In x (triples m)) /\
+    (within m (group_of t) g = false -> Permutation (outside_triples m g) (trip m t :: Q) /\
+                                        Permutation L (map (trip m) (ts ++ map snd its) ++ Q)) /\
+    (within m (group_of t) g = true -> Permutation L (outside_triples m g)).
+Proof.
+  intros E T Aw It W Hi Gr.
+  set (P := fun u => negb (within m (group_of u) g)).
+  set (PW := fun e : waiter => negb (same_path (fst (fst e)) g || within m (group_of (snd e)) g)).
+  set (PI := fun e : item => negb (within m (group_of (snd e)) g)).
+  exists (map (trip m) (filter P (ts ++ without i (tasks m))) ++ map (wtrip m) (filter PW (awaiting m)) ++
+          map (fun e => trip m (snd e)) (filter PI (its ++ items m))).
+  exists (map (trip m) (filter P (without i (tasks m))) ++ map (wtrip m) (filter PW (awaiting m)) ++
+          map (fun e => trip m (snd e)) (filter PI (items m))).
+  assert (Pp : Permutation (filter P (tasks m)) (filter P (t :: without i (tasks m)))) by (apply Permutation_filter, without_perm, Hi).
+  assert (Gts : forall u, In u ts -> group_of u = group_of t) by (intros u Hu; apply Gr, in_or_app; left; exact Hu).
+  assert (Gits : forall e, In e its -> group_of (snd e) = group_of t) by (intros e He; apply Gr, in_or_app; right; apply in_map, He).
+  split; [| split; [| split]].
+  - unfold outside_triples. rewrite T, Aw, It.
+    rewrite (filter_ext (fun t => negb (within m1 (group_of t) g)) P) by (intro; unfold P; rewrite W; reflexivity).
+    rewrite (filter_ext (fun e => negb (same_path (fst (fst e)) g || within m1 (group_of (snd e)) g)) PW) by (intro; unfold PW; rewrite W; reflexivity).
+    rewrite (filter_ext (fun e => negb (within m1 (group_of (snd e)) g)) PI) by (intro; unfold PI; rewrite W; reflexivity).
+    repeat apply Forall2_app.
+    all: apply forall2_map_same; intros x _; unfold triple_equiv; split; [reflexivity | split; intro q]; unfold tfrom, tbeyond, trip, wtrip; simpl.
+    all: first [symmetry; apply (task_env _ m m1); assumption | symmetry; apply (waiter_env _ m m1); assumption].
+  - intros x Hx. rewrite triples_eq. apply in_app_iff in Hx as [Hx | Hx]; [| apply in_app_iff in Hx as [Hx | Hx]].
+    + apply in_or_app. left. apply in_map_iff in Hx as (u & <- & Hu). apply filter_In in Hu as [Hu _]. apply in_map, (in_without _ i), Hu.
+    + apply in_or_app. right. apply in_or_app. left. apply in_map_iff in Hx as (u & <- & Hu). apply filter_In in Hu as [Hu _]. apply in_map, Hu.
+    + apply in_or_app. right. apply in_or_app. right. apply in_map_iff in Hx as (u & <- & Hu). apply filter_In in Hu as [Hu _].
+      apply (in_map (fun e => trip m (snd e))), Hu.
+  - intro Out. assert (Pt : P t = true) by (unfold P; rewrite Out; reflexivity).
+    split.
+    + unfold outside_triples. fold P PW PI. simpl in Pp. rewrite Pt in Pp.
+      rewrite app_comm_cons. apply Permutation_app_tail. change (trip m t :: map (trip m) (filter P (without i (tasks m))))
+        with (map (trip m) (t :: filter P (without i (tasks m)))). apply Permutation_map, Pp.
+    + rewrite !filter_app, (filter_all P ts), (filter_all PI its).
+      2: { intros e He. unfold PI. rewrite (Gits e He), Out. reflexivity. }
+      2: { intros u Hu. unfold P. rewrite (Gts u Hu), Out. reflexivity. }
+      rewrite !map_app, map_map, <- !app_assoc. apply Permutation_app_head.
+      rewrite !(app_assoc (map (trip m) (filter P (without i (tasks m))))). apply Permutation_app_swap_app.
+  - intro Inn. assert (Pt : P t = false) by (unfold P; rewrite Inn; reflexivity).
+    rewrite !filter_app, (filter_none P ts), (filter_none PI its).
+    2: { intros e He. unfold PI. rewrite (Gits e He), Inn. reflexivity. }
+    2: { intros u Hu. unfold P. rewrite (Gts u Hu), Inn. reflexivity. }
+    simpl. unfold outside_triples. fold P PW PI. simpl in Pp. rewrite Pt in Pp.
+    apply Permutation_app_tail. apply Permutation_map, Permutation_sym, Pp.
+Qed.
+
+(* A task replaced by tasks and items of its group, claiming inside its
+   claim, apart, in an unchanged frame of groups: what the regions keep
+   free stays free, the waiters and rounds are as they were, and a body
+   returned to is one the task returned to. *)
+Lemma extra_step m m1 i t ts its :
+  fresh m -> nth_error (tasks m) i = Some t ->
+  same_env m m1 -> tasks m1 = ts ++ without i (tasks m) -> awaiting m1 = awaiting m -> items m1 = its ++ items m ->
+  (forall h1, In h1 (groups m1) -> exists h, In h (groups m) /\ gid h = gid h1 /\ kind h = kind h1) ->
+  (forall g, chain m1 g = chain m g) ->
+  (forall t', In t' (ts ++ map snd its) -> group_of t' = group_of t) ->
+  (forall h1 c, In h1 (groups m1) -> In c (made h1) ->
+     (exists h, In h (groups m) /\ gid h = gid h1 /\ In c (made h)) \/
+     (gid h1 = group_of t /\ exists q0, task_claim from m t q0 /\ (forall t', In t' (ts ++ map snd its) -> ~ task_claim from m t' q0) /\
+                                       c = hole_at t q0)) ->
+  (forall t', In t' (ts ++ map snd its) ->
+     (forall q, task_claim from m t' q -> task_claim from m t q) /\
+     (forall q, task_claim beyond m t' q -> task_claim beyond m t q) /\
+     (forall q, task_claim from m t' q -> hole_at t' q = hole_at t q)) ->
+  apart (map (task_claim from m) (ts ++ map snd its)) ->
+  (forall e, In e its -> task_claim from m t (place_of (snd e)) /\
+                         forall t', In t' (ts ++ map snd its) -> ~ task_claim from m t' (place_of (snd e))) ->
+  (forall t', In t' (ts ++ map snd its) -> forall g, In (MainOf g) (stack t') -> In (MainOf g) (stack t)) ->
+  extra m1.
+Proof.
+  intros (_ & Bd & RF & MA & WP & NB & RS) Hi E T Aw It Gk Ch Gr HM HN AN HI Mn.
+  pose proof (nth_error_In _ _ Hi) as Ht. pose proof (within_chain m m1 Ch) as W.
+  assert (K : forall g, kind_of m1 g = kind_of m g) by apply E.
+  split; [| split; [| split; [| split]]].
+  - intros w Hw Kw. rewrite Aw in Hw. rewrite K in Kw. set (g := fst (fst w)) in *.
+    assert (Rt : region_task m1 w = region_task m w) by (unfold region_task; rewrite K; reflexivity). rewrite Rt.
+    pose proof (RF w Hw Kw) as F0. fold g in F0.
+    set (R := (region_task m w, from g, beyond g)) in *.
+    set (G1 := filter (fun h => negb (within m1 (gid h) g)) (groups m1)).
+    set (I1 := filter (fun e => negb (within m1 (group_of (snd e)) g)) (items m1)).
+    set (Gm := filter (fun h => negb (within m (gid h) g)) (groups m)) in F0.
+    set (Im := filter (fun e => negb (within m (group_of (snd e)) g)) (items m)) in F0.
+    destruct (outside_replace m m1 i t ts its g E T Aw It (fun x => W x g) Hi Gr) as (L & Q & EL & QI & Hout & Hin).
+    assert (Fe : forall L', Permutation L' L -> fresh_list (R :: L') G1 I1 -> fresh_list (R :: outside_triples m1 g) G1 I1).
+    { intros L' P F1. apply (fresh_list_equiv (R :: L)); [constructor; [apply triple_equiv_refl | exact EL] |].
+      apply (fresh_list_perm (R :: L')); [apply perm_skip, P | exact F1]. }
+    assert (G1o : forall h1, In h1 G1 -> exists h, In h Gm /\ gid h = gid h1).
+    { intros h1 H. apply filter_In in H as [H Nw]. destruct (Gk h1 H) as (h & Hh & Eg & _). exists h. split; [| exact Eg].
+      apply filter_In. split; [exact Hh |]. rewrite Eg, <- W. exact Nw. }
+    destruct (within m (group_of t) g) eqn:Wt.
+    + apply (Fe (outside_triples m g)); [apply Permutation_sym, Hin; reflexivity |].
+      apply (fresh_list_shrink _ Gm _ Im); [exact G1o | | | exact F0].
+      * intros h1 c H Hc. pose proof H as H'. apply filter_In in H' as [H' Nw].
+        destruct (HM h1 c H' Hc) as [(h & Hh & Eg & Hc') | (Eg & _)].
+        -- exists h. split; [| exact Hc']. apply filter_In. split; [exact Hh |]. rewrite Eg, <- W. exact Nw.
+        -- rewrite Eg, W, Wt in Nw. discriminate.
+      * intros e He. pose proof He as He'. apply filter_In in He' as [He' Nw]. rewrite It in He'. apply in_app_iff in He' as [He' | He'].
+        -- rewrite W, (Gr (snd e) (in_or_app _ _ _ (or_intror (in_map snd _ _ He')))), Wt in Nw. discriminate.
+        -- apply filter_In. split; [exact He' |]. rewrite <- W. exact Nw.
+    + destruct (Hout eq_refl) as (P0 & P1).
+      apply (Fe (map (trip m) (ts ++ map snd its) ++ Q)); [apply Permutation_sym, P1 |].
+      apply (fresh_list_perm (map (trip m) (ts ++ map snd its) ++ R :: Q)); [apply Permutation_sym, Permutation_middle |].
+      apply (fresh_refine t (task_claim from m t) (task_claim beyond m t) (R :: Q) _ Gm Im).
+      * apply (fresh_list_perm (R :: outside_triples m g)); [| exact F0].
+        apply (Permutation_trans (perm_skip R P0)). apply perm_swap.
+      * intros x [<- | Hx]; [intro q; apply beyond_from | apply (triples_beyond_from m), QI, Hx].
+      * intro q. apply task_beyond_from.
+      * intros n Hn. apply in_map_iff in Hn as (u & <- & Hu). apply (HN u Hu).
+      * rewrite map_map. exact AN.
+      * intros h1 H. left. apply (G1o h1 H).
+      * intros h1 c H Hc. pose proof H as H'. apply filter_In in H' as [H' Nw].
+        destruct (HM h1 c H' Hc) as [(h & Hh & Eg & Hc') | (_ & q0 & C0 & N0 & Ec)].
+        -- left. exists h. split; [| exact Hc']. apply filter_In. split; [exact Hh |]. rewrite Eg, <- W. exact Nw.
+        -- right. exists q0. split; [exact C0 | split; [| exact Ec]]. intros n Hn. apply in_map_iff in Hn as (u & <- & Hu). apply N0, Hu.
+      * intros e He. apply filter_In in He as [He Nw]. rewrite It in He. apply in_app_iff in He as [He | He].
+        -- right. destruct (HI e He) as [C0 N0]. split; [exact C0 |]. intros n Hn. apply in_map_iff in Hn as (u & <- & Hu). apply N0, Hu.
+        -- left. exists e. split; [| reflexivity]. apply filter_In. split; [exact He |]. rewrite <- W. exact Nw.
+  - intros u g Hu Mu. rewrite W. destruct Hu as [Hu | [Hu | Hu]].
+    + rewrite T in Hu. apply in_app_iff in Hu as [Hu | Hu].
+      * rewrite (Gr u (in_or_app _ _ _ (or_introl Hu))). apply (MA t g (or_introl Ht)), (Mn u (in_or_app _ _ _ (or_introl Hu))), Mu.
+      * apply (MA u g (or_introl (in_without _ i _ Hu)) Mu).
+    + rewrite Aw in Hu. apply (MA u g (or_intror (or_introl Hu)) Mu).
+    + rewrite It, map_app in Hu. apply in_app_iff in Hu as [Hu | Hu].
+      * rewrite (Gr u (in_or_app _ _ _ (or_intror Hu))). apply (MA t g (or_introl Ht)), (Mn u (in_or_app _ _ _ (or_intror Hu))), Mu.
+      * apply (MA u g (or_intror (or_intror Hu)) Mu).
+  - intros g k u Hw. rewrite K. rewrite Aw in Hw. apply (WP g k u Hw).
+  - intros w q Hw. rewrite K. rewrite Aw in Hw. apply (NB w q Hw).
+  - intros h1 q key x s H1 Kh. destruct (Gk h1 H1) as (h & Hh & Eg & Ek). rewrite <- Eg. apply (RS h q key x s Hh). rewrite Ek. exact Kh.
+Qed.
+
+(* A waiter's task is in an open group: the one around the group it
+   waits for. *)
+Lemma waiter_group_found m w : inv m -> In w (awaiting m) -> find_group m (group_of (snd w)) <> None.
+Proof.
+  intros ((T & N & _ & _ & _ & W1 & _ & W3 & _) & _) Hw. destruct w as [[g k] u]. cbn [snd].
+  pose proof (W3 _ Hw) as Fg. cbn [fst] in Fg. destruct (find_group m g) as [h |] eqn:F; [| contradiction].
+  rewrite (W1 g k u h Hw F). apply find_group_some in F as [Hh Eh].
+  destruct (list_eq_dec Nat.eq_dec (gid h) []) as [E0 | E0].
+  - rewrite <- (up_of_gid m h N Hh), E0, (proj1 (proj2 T)). apply T.
+  - apply (proj1 (proj1 (proj2 (proj2 T)) h Hh E0)).
+Qed.
+
+(* Every task, waiting or not, is in an open group. *)
+Lemma machine_group_found m u : inv m -> in_machine m u -> find_group m (group_of u) <> None.
+Proof.
+  intros I [Hu | [Hu | Hu]].
+  - apply (task_group_found m u I Hu).
+  - apply in_map_iff in Hu as (w & <- & Hw). apply (waiter_group_found m w I Hw).
+  - apply in_map_iff in Hu as (e & <- & He). pose proof I as ((_ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & I2) & _) & _). apply (I2 e He).
+Qed.
+
+(* The claimants outside [g] after a task opens a group: its body and its
+   waiter are where the task was, inside or outside [g]. *)
+Lemma outside_open m M i t s wn g :
+  tasks M = s :: without i (tasks m) -> awaiting M = wn :: awaiting m -> items M = items m -> nth_error (tasks m) i = Some t ->
+  (forall u q, in_machine m u ->
+     (task_claim from M u q <-> task_claim from m u q) /\ (task_claim beyond M u q <-> task_claim beyond m u q)) ->
+  (forall w q, In w (awaiting m) ->
+     (waiter_claim from M w q <-> waiter_claim from m w q) /\ (waiter_claim beyond M w q <-> waiter_claim beyond m w q)) ->
+  (forall u, in_machine m u -> within M (group_of u) g = within m (group_of u) g) ->
+  within M (group_of s) g = within m (group_of t) g -> within M (group_of (snd wn)) g = within m (group_of t) g ->
+  fst (fst wn) <> g ->
+  exists L Q, Forall2 triple_equiv L (outside_triples M g) /\ (forall x, In x Q -> In x (triples m)) /\
+    (within m (group_of t) g = false -> Permutation (outside_triples m g) (trip m t :: Q) /\
+                                        Permutation L (trip M s :: wtrip M wn :: Q)) /\
+    (within m (group_of t) g = true -> Permutation L (outside_triples m g)).
+Proof.
+  intros T Aw It Hi Et Ew Wo Ws Ww Nw.
+  set (P := fun u => negb (within m (group_of u) g)).
+  set (PW := fun e : waiter => negb (same_path (fst (fst e)) g || within m (group_of (snd e)) g)).
+  set (PI := fun e : item => negb (within m (group_of (snd e)) g)).
+  set (Q := map (trip m) (filter P (without i (tasks m))) ++ map (wtrip m) (filter PW (awaiting m)) ++
+            map (fun e => trip m (snd e)) (filter PI (items m))).
+  assert (Pp : Permutation (filter P (tasks m)) (filter P (t :: without i (tasks m)))) by (apply Permutation_filter, without_perm, Hi).
+  assert (F1 : filter (fun u => negb (within M (group_of u) g)) (without i (tasks m)) = filter P (without i (tasks m))).
+  { apply filter_ext_in. intros u Hu. unfold P. rewrite Wo; [reflexivity | left; apply (in_without _ i), Hu]. }
+  assert (F2 : filter (fun e => negb (same_path (fst (fst e)) g || within M (group_of (snd e)) g)) (awaiting m) = filter PW (awaiting m)).
+  { apply filter_ext_in. intros e He. unfold PW. rewrite Wo; [reflexivity | right; left; apply in_map, He]. }
+  assert (F3 : filter (fun e => negb (within M (group_of (snd e)) g)) (items m) = filter PI (items m)).
+  { apply filter_ext_in. intros e He. unfold PI. rewrite Wo; [reflexivity | right; right; apply in_map, He]. }
+  assert (Sp : same_path (fst (fst wn)) g = false) by (destruct (same_path _ g) eqn:E; [apply same_path_true in E; contradiction | reflexivity]).
+  assert (EqT : forall l, (forall u, In u l -> in_machine m u) -> Forall2 triple_equiv (map (trip m) l) (map (trip M) l)).
+  { intros l Hl. apply forall2_map_same. intros x Hx. split; [reflexivity | split; intro q; symmetry; apply (Et x q (Hl x Hx))]. }
+  assert (EqW : forall l, incl l (awaiting m) -> Forall2 triple_equiv (map (wtrip m) l) (map (wtrip M) l)).
+  { intros l Hl. apply forall2_map_same. intros x Hx. split; [reflexivity | split; intro q; symmetry; apply (Ew x q (Hl x Hx))]. }
+  assert (EqI : forall l, incl l (items m) -> Forall2 triple_equiv (map (fun e => trip m (snd e)) l) (map (fun e => trip M (snd e)) l)).
+  { intros l Hl. apply forall2_map_same. intros x Hx. split; [reflexivity | split; intro q; symmetry; apply (Et _ q); right; right; apply in_map, Hl, Hx]. }
+  assert (O1 : Forall2 triple_equiv (map (trip m) (filter P (without i (tasks m)))) (map (trip M) (filter P (without i (tasks m))))).
+  { apply EqT. intros u Hu. apply filter_In in Hu as [Hu _]. left. apply (in_without _ i), Hu. }
+  assert (O2 : Forall2 triple_equiv (map (wtrip m) (filter PW (awaiting m))) (map (wtrip M) (filter PW (awaiting m)))).
+  { apply EqW. intros e He. apply filter_In in He as [He _]. exact He. }
+  assert (O3 : Forall2 triple_equiv (map (fun e => trip m (snd e)) (filter PI (items m))) (map (fun e => trip M (snd e)) (filter PI (items m)))).
+  { apply EqI. intros e He. apply filter_In in He as [He _]. exact He. }
+  assert (QI : forall x, In x Q -> In x (triples m)).
+  { intros x Hx. rewrite triples_eq. apply in_app_iff in Hx as [Hx | Hx]; [| apply in_app_iff in Hx as [Hx | Hx]].
+    + apply in_or_app. left. apply in_map_iff in Hx as (u & <- & Hu). apply filter_In in Hu as [Hu _]. apply in_map, (in_without _ i), Hu.
+    + apply in_or_app. right. apply in_or_app. left. apply in_map_iff in Hx as (u & <- & Hu). apply filter_In in Hu as [Hu _]. apply in_map, Hu.
+    + apply in_or_app. right. apply in_or_app. right. apply in_map_iff in Hx as (u & <- & Hu). apply filter_In in Hu as [Hu _].
+      apply (in_map (fun e => trip m (snd e))), Hu. }
+  destruct (within m (group_of t) g) eqn:Wt.
+  - exists Q, []. split; [| split; [intros x [] | split; [intro D; discriminate | intros _]]].
+    + unfold outside_triples. rewrite T, Aw, It. cbn [filter]. rewrite Ws, Ww, Sp. cbn [negb orb]. rewrite F1, F2, F3.
+      repeat apply Forall2_app; assumption.
+    + unfold outside_triples, Q. fold P PW PI. apply Permutation_app_tail. apply Permutation_map.
+      simpl in Pp. unfold P at 2 in Pp. rewrite Wt in Pp. cbn [negb] in Pp. apply Permutation_sym, Pp.
+  - exists (trip M s :: map (trip m) (filter P (without i (tasks m))) ++ wtrip M wn :: map (wtrip m) (filter PW (awaiting m)) ++
+            map (fun e => trip m (snd e)) (filter PI (items m))), Q.
+    split; [| split; [exact QI | split; [intros _; split | intro D; discriminate]]].
+    + unfold outside_triples. rewrite T, Aw, It. cbn [filter]. rewrite Ws, Ww, Sp. cbn [negb orb map]. rewrite F1, F2, F3.
+      apply Forall2_cons; [apply triple_equiv_refl |]. apply Forall2_app; [exact O1 |].
+      apply Forall2_cons; [apply triple_equiv_refl | apply Forall2_app; assumption].
+    + unfold outside_triples, Q. fold P PW PI. simpl in Pp. unfold P at 2 in Pp. rewrite Wt in Pp. cbn [negb] in Pp.
+      rewrite app_comm_cons. apply Permutation_app_tail.
+      change (trip m t :: map (trip m) (filter P (without i (tasks m)))) with (map (trip m) (t :: filter P (without i (tasks m)))).
+      apply Permutation_map, Pp.
+    + apply perm_skip. unfold Q. apply Permutation_sym, Permutation_middle.
+Qed.
+
+(* A task opens a group [n] under its own, its body inside [n] and its
+   waiter where the task was: the regions around keep what they kept,
+   the new region is inside the task's claim, and the new waiter and
+   round are of the shapes the invariants give them. *)
+Lemma extra_open m M i t s n k w kd :
+  fresh m -> nth_error (tasks m) i = Some t ->
+  tasks M = s :: without i (tasks m) -> awaiting M = (n, k, w) :: awaiting m -> items M = items m ->
+  groups M = Group n (group_of t) kd [] [] None [] :: groups m ->
+  (forall x, x <> n -> chain M x = chain m x) -> chain M n = n :: chain m (group_of t) ->
+  (forall x, x <> n -> within M x n = false) ->
+  (forall x, x <> n -> kind_of M x = kind_of m x) -> kind_of M n = kd ->
+  (forall h, In h (groups m) -> gid h <> n) -> (forall u, in_machine m u -> group_of u <> n) ->
+  (forall w0, In w0 (awaiting m) -> fst (fst w0) <> n) ->
+  group_of s = n -> group_of w = group_of t ->
+  (forall g', In (MainOf g') (stack s) -> g' = n) -> (forall g', In (MainOf g') (stack w) -> In (MainOf g') (stack t)) ->
+  (forall u q, in_machine m u ->
+     (task_claim from M u q <-> task_claim from m u q) /\ (task_claim beyond M u q <-> task_claim beyond m u q)) ->
+  (forall w0 q, In w0 (awaiting m) ->
+     (waiter_claim from M w0 q <-> waiter_claim from m w0 q) /\ (waiter_claim beyond M w0 q <-> waiter_claim beyond m w0 q)) ->
+  (forall x, In x [trip M s; wtrip M (n, k, w)] ->
+     (forall q, tfrom x q -> task_claim from m t q) /\ (forall q, tbeyond x q -> task_claim beyond m t q) /\
+     (forall q, tfrom x q -> hole_at (ttask x) q = hole_at t q)) ->
+  apart (map tfrom [trip M s; wtrip M (n, k, w)]) ->
+  task_claim beyond m t n -> (forall x, In x [trip M s; wtrip M (n, k, w)] -> ~ tbeyond x n) ->
+  (forall q, from n q -> task_claim from m t q) -> (forall q, beyond n q -> task_claim beyond m t q) ->
+  (forall q, hole_at (region_task M (n, k, w)) q = hole_at t q) ->
+  match kd with Frame | Try _ | Trial => place_of w = advance n | Round _ _ _ _ => n = 0 :: place_of w | _ => True end ->
+  (forall q, kd <> Block q) ->
+  (forall q key x s', kd = Round q key x s' ->
+     stack s' = [MainOf n] /\ place_of s' = n /\ group_of s' = n /\ (exists o, open_of s' = (key, Some x) :: o) /\ task_fit s') ->
+  extra M.
+Proof.
+  intros ((PF & _) & Bd & RF & MA & WP & NB & RS) Hi T Aw It G Cho Chn Avd Ko Kn Gn Un Wn Gs Gw Ms Mw Et Ew HN AN Cb NCb Rf Rb Rh Wpl Nbk Rsk.
+  pose proof (nth_error_In _ _ Hi) as Ht. pose proof (proj1 (places_fresh_list m) PF) as (FL & _).
+  assert (Gt : group_of t <> n) by (apply Un; left; exact Ht).
+  assert (Wo : forall x a, x <> n -> within M x a = within m x a) by (intros x a Hx; unfold within; rewrite Cho by exact Hx; reflexivity).
+  assert (Wn' : forall a, a <> n -> within M n a = within m (group_of t) a).
+  { intros a Ha. unfold within. rewrite Chn. cbn [existsb]. destruct (same_path a n) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
+  set (N := [trip M s; wtrip M (n, k, w)]) in *.
+  split; [| split; [| split; [| split]]].
+  - intros w0 Hw0 Kw0. rewrite Aw in Hw0. destruct Hw0 as [<- | Hw0].
+    + (* the new region: inside the task's claim *)
+      cbn [fst] in Kw0 |- *.
+      set (Q0 := map (trip m) (without i (tasks m)) ++ map (wtrip m) (awaiting m) ++ map (fun e => trip m (snd e)) (items m)).
+      assert (P0 : Permutation (triples m) (trip m t :: Q0)).
+      { rewrite triples_eq. unfold Q0. rewrite app_comm_cons. apply Permutation_app_tail.
+        change (trip m t :: map (trip m) (without i (tasks m))) with (map (trip m) (t :: without i (tasks m))).
+        apply Permutation_map, without_perm, Hi. }
+      set (R := (region_task M (n, k, w), from n, beyond n)).
+      assert (F0 : fresh_list ([R] ++ Q0) (groups m) (items m)).
+      { apply (fresh_refine t (task_claim from m t) (task_claim beyond m t) Q0 [R] (groups m) (items m)).
+        - apply (fresh_list_perm (triples m)); assumption.
+        - intros x Hx. apply (triples_beyond_from m). apply (Permutation_in x (Permutation_sym P0)). right. exact Hx.
+        - intro q. apply task_beyond_from.
+        - intros x [<- | []]. split; [exact Rf | split; [exact Rb | intros q _; apply Rh]].
+        - cbn. split; [intros b [] | exact Logic.I].
+        - intros h1 H. left. exists h1. auto.
+        - intros h1 c H Hc. left. exists h1. auto.
+        - intros e1 He1. left. exists e1. auto. }
+      assert (OT : Forall2 triple_equiv Q0 (outside_triples M n)).
+      { unfold outside_triples. rewrite T, Aw, It. cbn [filter fst]. rewrite Gs.
+        assert (Wnn : within M n n = true) by (unfold within; rewrite Chn; cbn [existsb]; rewrite same_path_refl; reflexivity).
+        rewrite Wnn, ?same_path_refl. cbn [orb negb].
+        rewrite filter_all; [rewrite filter_all; [rewrite filter_all |] |].
+        - unfold Q0. repeat apply Forall2_app; apply forall2_map_same; intros x Hx; split; try reflexivity; split; intro q; symmetry.
+          all: first [ apply (Et x q); left; apply (in_without _ i), Hx | apply (Et x q); right; left; apply in_map, Hx
+                     | apply (Ew x q Hx) | apply (Et _ q); right; right; apply in_map, Hx ].
+        - intros e He. rewrite Avd; [reflexivity | apply Un; right; right; apply in_map, He].
+        - intros e He. rewrite Avd; [| apply Un; right; left; apply in_map, He].
+          destruct (same_path (fst (fst e)) n) eqn:E; [apply same_path_true in E; exfalso; apply (Wn e He E) | reflexivity].
+        - intros u Hu. rewrite Avd; [reflexivity | apply Un; left; apply (in_without _ i), Hu]. }
+      apply (fresh_list_equiv (R :: Q0)); [constructor; [apply triple_equiv_refl | exact OT] |].
+      rewrite G. cbn [filter gid].
+      assert (Wnn : within M n n = true) by (unfold within; rewrite Chn; cbn [existsb]; rewrite same_path_refl; reflexivity).
+      rewrite Wnn. cbn [negb].
+      rewrite filter_all; [rewrite It, filter_all; [exact F0 |] |].
+      * intros e He. rewrite Avd; [reflexivity | apply Un; right; right; apply in_map, He].
+      * intros h1 H1. rewrite Avd; [reflexivity | apply Gn, H1].
+    + (* a region around: as for any step *)
+      pose proof (Wn w0 Hw0) as Ng. set (g := fst (fst w0)) in *.
+      rewrite Ko in Kw0 by exact Ng.
+      assert (Rt : region_task M w0 = region_task m w0) by (unfold region_task; rewrite Ko by exact Ng; reflexivity). rewrite Rt.
+      pose proof (RF w0 Hw0 Kw0) as F0. fold g in F0.
+      set (R := (region_task m w0, from g, beyond g)) in *.
+      destruct (outside_open m M i t s (n, k, w) g T Aw It Hi Et Ew) as (L & Q & EL & QI & Hout & Hin).
+      { intros u Hu. apply Wo, Un, Hu. }
+      { rewrite Gs. apply Wn', Ng. }
+      { cbn [snd]. rewrite Gw. apply Wo, Gt. }
+      { cbn [fst]. intro E. apply Ng. symmetry. exact E. }
+      assert (Fe : forall L', Permutation L' L -> forall G1 I1, fresh_list (R :: L') G1 I1 -> fresh_list (R :: outside_triples M g) G1 I1).
+      { intros L' P G1 I1 F1. apply (fresh_list_equiv (R :: L)); [constructor; [apply triple_equiv_refl | exact EL] |].
+        apply (fresh_list_perm (R :: L')); [apply perm_skip, P | exact F1]. }
+      assert (Iq : filter (fun e => negb (within M (group_of (snd e)) g)) (items M) = filter (fun e => negb (within m (group_of (snd e)) g)) (items m)).
+      { rewrite It. apply filter_ext_in. intros e He. rewrite Wo; [reflexivity | apply Un; right; right; apply in_map, He]. }
+      assert (Go : forall h1, In h1 (groups m) -> within M (gid h1) g = within m (gid h1) g) by (intros h1 H1; apply Wo, Gn, H1).
+      rewrite Iq. rewrite G. cbn [filter gid]. rewrite (Wn' g Ng).
+      rewrite (filter_ext_in (fun h => negb (within M (gid h) g)) (fun h => negb (within m (gid h) g))) by (intros h1 H1; rewrite Go by exact H1; reflexivity).
+      destruct (within m (group_of t) g) eqn:Wt; cbn [negb].
+      * apply (Fe (outside_triples m g)); [apply Permutation_sym, Hin; reflexivity | exact F0].
+      * destruct (Hout eq_refl) as (P0 & P1).
+        apply (Fe (N ++ Q)); [apply Permutation_sym, P1 |].
+        apply (fresh_list_perm (N ++ R :: Q)); [apply Permutation_sym, Permutation_middle |].
+        apply (fresh_refine t (task_claim from m t) (task_claim beyond m t) (R :: Q) N (filter (fun h => negb (within m (gid h) g)) (groups m))
+                 (filter (fun e => negb (within m (group_of (snd e)) g)) (items m))).
+        -- apply (fresh_list_perm (R :: outside_triples m g)); [| exact F0].
+           apply (Permutation_trans (perm_skip R P0)). apply perm_swap.
+        -- intros x [<- | Hx]; [intro q; apply beyond_from | apply (triples_beyond_from m), QI, Hx].
+        -- intro q. apply task_beyond_from.
+        -- exact HN.
+        -- exact AN.
+        -- intros h1 [<- | H]; [right; split; [exact Cb | exact NCb] | left; exists h1; auto].
+        -- intros h1 c [<- | H] Hc; [destruct Hc | left; exists h1; auto].
+        -- intros e He. left. exists e. auto.
+  - intros u g' Hu Mu. destruct Hu as [Hu | [Hu | Hu]].
+    + rewrite T in Hu. destruct Hu as [<- | Hu].
+      * rewrite Gs, (Ms g' Mu). unfold within. rewrite Chn. cbn [existsb]. rewrite same_path_refl. reflexivity.
+      * rewrite Wo by (apply Un; left; apply (in_without _ i), Hu). apply (MA u g' (or_introl (in_without _ i _ Hu)) Mu).
+    + rewrite Aw in Hu. cbn [map snd] in Hu. destruct Hu as [<- | Hu].
+      * rewrite Gw, Wo by exact Gt. apply (MA t g' (or_introl Ht)), Mw, Mu.
+      * rewrite Wo by (apply Un; right; left; exact Hu). apply (MA u g' (or_intror (or_introl Hu)) Mu).
+    + rewrite It in Hu. rewrite Wo by (apply Un; right; right; exact Hu). apply (MA u g' (or_intror (or_intror Hu)) Mu).
+  - intros g' k' u Hw. rewrite Aw in Hw. destruct Hw as [E | Hw].
+    + injection E as <- <- <-. rewrite Kn. exact Wpl.
+    + rewrite Ko by (apply (Wn _ Hw)). apply (WP g' k' u Hw).
+  - intros w0 q Hw. rewrite Aw in Hw. destruct Hw as [<- | Hw].
+    + cbn [fst]. rewrite Kn. apply Nbk.
+    + rewrite Ko by (apply (Wn _ Hw)). apply (NB w0 q Hw).
+  - intros h1 q key x s' H1 Kh. rewrite G in H1. destruct H1 as [<- | H1].
+    + cbn [gid]. cbn [kind] in Kh. apply (Rsk q key x s' Kh).
+    + apply (RS h1 q key x s' H1 Kh).
+Qed.
 
 (* A task replaced by tasks in its group, the groups as they were. *)
 Lemma full_replace m i t ts :
@@ -2860,7 +3302,7 @@ Lemma full_replace m i t ts :
   (forall t', In t' ts -> forall g, In (MainOf g) (stack t') -> outermost (hole_keys t') = outermost (hole_keys t)) ->
   full (replace m i ts).
 Proof.
-  intros (I & F & Bd) Hi Gr HN AN Op Bl Sk Cn HK.
+  intros (I & F & Bd & X) Hi Gr HN AN Op Bl Sk Cn HK.
   assert (G : groups (replace m i ts) = groups m) by reflexivity.
   assert (F1 : fresh_core (replace m i ts)).
   { apply (fresh_step m _ i t ts []); try assumption; try reflexivity.
@@ -2871,10 +3313,19 @@ Proof.
     - intros t' Ht'. rewrite app_nil_r in Ht'. apply HN, Ht'.
     - rewrite app_nil_r. exact AN.
     - intros e []. }
-  split; [apply (inv_replace m i t); try assumption; apply openers_fresh, F1 |]. split; [exact F1 |].
-  apply (bodied_step m (replace m i ts) i t ts Bd Hi eq_refl); [intro g; reflexivity | | exact Cn | intros e He; left; exact He | reflexivity |
-    intros g H; exact H | intro g; reflexivity | exact HK].
-  intros t' Ht'. split; [apply Gr, Ht' | apply Sk, Ht'].
+  split; [apply (inv_replace m i t); try assumption; apply openers_fresh, F1 |]. split; [exact F1 |]. split.
+  { apply (bodied_step m (replace m i ts) i t ts Bd Hi eq_refl); [intro g; reflexivity | | exact Cn | intros e He; left; exact He | reflexivity |
+      intros g H; exact H | intro g; reflexivity | exact HK].
+    intros t' Ht'. split; [apply Gr, Ht' | apply Sk, Ht']. }
+  apply (extra_step m _ i t ts []); try reflexivity; try (rewrite app_nil_r); try assumption.
+  - split; [exact F | split; assumption].
+  - split; [| split]; intro g; reflexivity.
+  - intros h1 Hh1. exists h1. auto.
+  - intro g. apply (sg_chain m _ G).
+  - intros h1 c Hh1 Hc. left. exists h1. auto.
+  - intros t' Ht'. destruct (HN t' Ht') as (H1 & H2 & H3 & _). auto.
+  - intros e [].
+  - intros t' Ht' g. apply (main_from t t' g), Sk, Ht'.
 Qed.
 
 (* A task gone on in place or to the next place. *)
@@ -2886,11 +3337,11 @@ Lemma full_moved m i t t' :
   full (replace m i [t']).
 Proof.
   intros Fm Hi NR S O Gr St Pl TR. pose proof (nth_error_In _ _ Hi) as Ht.
-  destruct Fm as (I & (PF & TS & Fit & Un) & Bd).
+  destruct Fm as (I & (PF & TS & Fit & Un) & Bd & X).
   destruct (TS t (or_introl Ht)) as (Sh & _). pose proof (Fit t (or_introl Ht)) as Ft. pose proof Ft as (Np & _).
   assert (Rf : forall q, from (place_of t') q -> from (place_of t) q) by (destruct Pl as [-> | ->]; [auto | intro q; apply from_advance, Np]).
   assert (Rb : forall q, beyond (place_of t') q -> beyond (place_of t) q) by (destruct Pl as [-> | ->]; [auto | intro q; apply beyond_advance, Np]).
-  apply (full_replace m i t [t']); [split; [assumption | split; [split; [| split; [| split]]; assumption | assumption]] | assumption | | | | | | | |].
+  apply (full_replace m i t [t']); [split; [assumption | split; [split; [| split; [| split]]; assumption | split; assumption]] | assumption | | | | | | | |].
   - intros u [<- | []]. assumption.
   - intros u [<- | []]. split; [| split; [| split; [| split]]].
     + intro q. apply (claim_moved from m t t' q); assumption.
@@ -3353,7 +3804,7 @@ Proof.
     apply (claim_after m t (goes_on t k) Q); try reflexivity; try assumption.
     all: first [apply fit_nested, Ft | apply F2 | apply under_before_at; assumption].
   }
-  pose proof Fm as ((W & _) & ((PF & _) & Bd)). pose proof W as (_ & N & O & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & IA & OT & _).
+  pose proof Fm as ((W & _) & ((PF & _) & Bd & X)). pose proof W as (_ & N & O & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & IA & OT & _).
   assert (F2c : fresh_core m1).
   { apply (fresh_step m m1 i t [goes_on t k] [e]); try reflexivity; try assumption.
     - apply Fm.
@@ -3370,7 +3821,18 @@ Proof.
     - intros u [<- | []]. split; [reflexivity | left; exists []; split; [intros fr [] | reflexivity]].
     - intro g. apply count_one. reflexivity.
     - intros e1 [<- | He1]; [right | left; exact He1]. split; [exact (proj1 Bd t Ht) | exists q, a; reflexivity]. }
-  split; [split; assumption |].
+  assert (X1 : extra m1).
+  { apply (extra_step m m1 i t [goes_on t k] [e]); try reflexivity; try assumption.
+    - apply Fm.
+    - split; [| split]; intro g; reflexivity.
+    - intros h1 Hh1. exists h1. auto.
+    - intro g. apply (sg_chain m m1 eq_refl).
+    - intros u [<- | [<- | []]]; reflexivity.
+    - intros h1 c Hh1 Hc. left. exists h1. auto.
+    - intros u Hu. destruct (HN u Hu) as (H1 & H2 & H3 & _). auto.
+    - intros e1 [<- | []]. split; [exact Pt |]. simpl. intros u [<- | [<- | []]]; assumption.
+    - intros u [<- | [<- | []]] g' Mg; [exact Mg | destruct Mg as [Mg | []]; discriminate]. }
+  split; [split; [assumption | split; assumption] |].
   split; [exact N | split; [exact O | split; [apply openers_fresh, F2c | split; [| exact OT]]]].
   unfold items_apart. cbn [items m1 with_items map]. constructor; [| exact IA].
   intro Hin. apply in_map_iff in Hin as (e1 & E1 & He1). cbn [snd fst e it place_of] in E1. injection E1 as _ E1.
@@ -3378,55 +3840,6 @@ Proof.
   unfold claimants. apply in_or_app. left. apply (in_map (fun t => (t, task_claim from m t))), Ht.
 Qed.
 
-
-(* ------------------------------------------------------------ for the steps that clear a group (to be checked) *)
-
-(* Not yet used: stated for the search to check before the steps that
-   clear, keep or resume a group rest on them. *)
-
-(* The claimants outside [g], [g]'s own waiter left out. *)
-Definition outside_triples (m : machine) (g : list nat) : list triple :=
-  map (trip m) (filter (fun t => negb (within m (group_of t) g)) (tasks m)) ++
-  map (wtrip m) (filter (fun e => negb (same_path (fst (fst e)) g || within m (group_of (snd e)) g)) (awaiting m)) ++
-  map (fun e => trip m (snd e)) (filter (fun e => negb (within m (group_of (snd e)) g)) (items m)).
-
-(* The task whose keys name the holes of a group's places: a round's
-   start, else the waiter's task. *)
-Definition region_task (m : machine) (w : waiter) : task :=
-  match kind_of m (fst (fst w)) with Round _ _ _ s => s | _ => snd w end.
-
-(* An open frame, try or round keeps the places from its name on for what
-   runs inside it, even those its body has gone past: no claimant
-   outside it claims there, names a hole there, or is named there. A
-   waiter refused goes on at the place after the frame, and a round
-   started again at its name, so these places must still be free. *)
-Definition regions_fresh (m : machine) :=
-  forall w, In w (awaiting m) ->
-  match kind_of m (fst (fst w)) with Frame | Try _ | Round _ _ _ _ => True | _ => False end ->
-  fresh_list ((region_task m w, from (fst (fst w)), beyond (fst (fst w))) :: outside_triples m (fst (fst w)))
-             (filter (fun h => negb (within m (gid h) (fst (fst w)))) (groups m))
-             (filter (fun e => negb (within m (group_of (snd e)) (fst (fst w)))) (items m)).
-
-(* A group's body that a task, waiting or not, returns to is around it:
-   clearing a group then leaves no frame naming a group gone. *)
-Definition mains_around (m : machine) :=
-  forall t g, in_machine m t -> In (MainOf g) (stack t) -> within m (group_of t) g = true.
-
-(* Where a waiter goes on: after the frame, try or trial, or at the place
-   its round was asked from. *)
-Definition waiter_place (m : machine) :=
-  forall g k u, In (g, k, u) (awaiting m) ->
-  match kind_of m g with
-  | Frame | Try _ | Trial => place_of u = advance g
-  | Round _ _ _ _ => g = 0 :: place_of u
-  | _ => True
-  end.
-
-(* A frame's or a try's body ends on the level it started on, at or after
-   its start. *)
-Definition ends_level (m : machine) :=
-  forall h, In h (groups m) -> match kind h with Frame | Try _ => True | _ => False end -> main h <> None ->
-  exists j, hd 0 (gid h) <= j /\ ends h = j :: tl (gid h).
 
 (* ------------------------------------------------------------ the induction *)
 
@@ -3501,14 +3914,14 @@ Lemma step_round_opens m i t q us k v x :
   full (enter_rule rule declare m i t q us k).
 Proof.
   intros _ Fm Hi P V Fd As. pose proof (nth_error_In _ _ Hi) as Ht. destruct (task_facts m t Fm Ht) as (Sh & Ft).
-  pose proof Ft as (F1 & F2 & F3 & F4 & F5 & F6 & F7 & L1 & L2 & L3).
+  pose proof Fm as (_ & Fx). pose proof Ft as (F1 & F2 & F3 & F4 & F5 & F6 & F7 & L1 & L2 & L3).
   assert (NR : forall r, prog_of t <> Ret r) by (intros r E; rewrite P in E; discriminate).
   pose proof (tight_of t Ft NR) as Ti.
   assert (Blk : open_of t = [] -> exists b, stack t = [BlockOf b] /\ q = b /\ us = [] /\ v = []).
   { intro O0. destruct (F3 O0) as [(b & S) | (r & _ & _ & E & _)]; [| exfalso; apply (NR r E)].
     destruct Sh as (_ & S2 & _). destruct (S2 b S) as [E | (r & E)]; rewrite P in E; [| discriminate].
     injection E as -> -> _. exists b. split; [exact S | split; [reflexivity | split; [reflexivity |]]]. simpl in V. injection V as <-. reflexivity. }
-  destruct Fm as (I & Fc & Bd). pose proof Fc as (PF & TS & Fit & Un).
+  destruct Fm as (I & Fc & Bd & _). pose proof Fc as (PF & TS & Fit & Un).
   pose proof I as ((T & N & O & B & F & W1 & W2 & W3 & W4 & (I1 & I2) & A1 & A2 & A3 & OA & IA & OT & C) & Lw & Xr & Xi & Xb).
   destruct Bd as (B1 & B2 & B3 & B4 & B5 & B6 & B7).
   assert (Tt : try_fresh m) by (apply places_fresh_list in PF; apply PF).
@@ -3695,7 +4108,34 @@ Proof.
     + apply openers_fresh, Fc1.
     + exact IA.
     + exact OT. }
-  split; [exact I' | split; [exact Fc1 | exact Bd1]].
+  assert (X1 : extra M).
+  { assert (Gu : forall u, in_machine m u -> group_of u <> n) by (intros u Hu; apply Old, (machine_group_found m u I Hu)).
+    assert (Cho : forall x0, x0 <> n -> chain M x0 = chain m x0) by (intros x0 Hx; eapply ag_chain_old; eassumption).
+    assert (Chn : chain M n = n :: chain m g) by (eapply ag_chain_new; eassumption).
+    assert (Avd : forall x0, x0 <> n -> within M x0 n = false).
+    { intros x0 Hx. unfold within. rewrite Cho by exact Hx.
+      destruct (existsb _ _) eqn:E0; [| reflexivity]. apply existsb_exists in E0 as (y & Hy & Ey). apply same_path_true in Ey. subst y.
+      exfalso. unfold chain in Hy. apply (ag_climb_avoids m M n g kd T Fn G _ x0 Hx n Hy). reflexivity. }
+    assert (Gn : forall h0, In h0 (groups m) -> gid h0 <> n) by (intros h0 Hh0 E0; apply (Old (gid h0)); [apply found_in_gids, in_map, Hh0 | exact E0]).
+    assert (Wn : forall w0, In w0 (awaiting m) -> fst (fst w0) <> n) by (intros w0 Hw0; apply Old, W3, Hw0).
+    assert (Ms : forall g', In (MainOf g') (stack s) -> g' = n) by (intros g' [E0 | []]; injection E0 as <-; reflexivity).
+    assert (Mw : forall g', In (MainOf g') (stack w) -> In (MainOf g') (stack t)) by (intros g' [E0 | H0]; [discriminate | exact H0]).
+    assert (NCb : forall y, In y [trip M s; wtrip M (n, fun r => Ret r, w)] -> ~ tbeyond y n).
+    { destruct (HG _ (or_introl eq_refl)) as [(h0 & Hh0 & E0) | (_ & H0)]; [| exact H0].
+      exfalso. apply (Gn h0 Hh0 E0). }
+    assert (Rf : forall q0, from n q0 -> task_claim from m t q0)
+      by (intros q0 H0; apply Ut; [intros q1 U; apply under_from; assumption | apply from_first_under, H0]).
+    assert (Rb : forall q0, beyond n q0 -> task_claim beyond m t q0)
+      by (intros q0 H0; apply Ut; [intros q1 U; apply under_beyond; assumption | apply from_first_under, beyond_from, H0]).
+    assert (Rh : forall q0, hole_at (region_task M (n, fun r => Ret r, w)) q0 = hole_at t q0)
+      by (intro q0; unfold region_task; cbn [fst]; rewrite Kn; apply Hole).
+    assert (Rsk : forall q0 key0 x0 s0, kd = Round q0 key0 x0 s0 ->
+              stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0).
+    { intros q0 key0 x0 s0 E0. injection E0 as <- <- <- <-. split; [reflexivity | split; [reflexivity | split; [reflexivity |]]].
+      split; [exists (open_of t); reflexivity |]. apply (HF s (or_introl eq_refl)). }
+    exact (extra_open m M i t s n (fun r => Ret r) w kd Fx Hi eq_refl eq_refl eq_refl G Cho Chn Avd Ko Kn Gn Gu Wn eq_refl eq_refl Ms Mw
+             Et Ew HN AN Cb NCb Rf Rb Rh eq_refl (fun q0 E0 => ltac:(discriminate)) Rsk). }
+  split; [exact I' | split; [exact Fc1 | split; [exact Bd1 | exact X1]]].
 Qed.
 
 
@@ -3715,7 +4155,7 @@ Proof.
   assert (NR : forall r, prog_of t <> Ret r) by (intros r E; rewrite P in E; discriminate).
   assert (Ts : terminal_stack (stack t) = false) by (apply live_stack; [exact Sh | intros q us k' E; rewrite P in E; discriminate | exact NR]).
   pose proof (tight_of t Ft NR) as Ti.
-  destruct Fm as (I & Fc & Bd). pose proof Fc as (PF & TS & Fit & Un).
+  pose proof Fm as (_ & Fx). destruct Fm as (I & Fc & Bd & _). pose proof Fc as (PF & TS & Fit & Un).
   pose proof I as ((T & N & O & B & F & W1 & W2 & W3 & W4 & (I1 & I2) & A1 & A2 & A3 & OA & IA & OT & C) & Lw & Xr & Xi & Xb).
   destruct Bd as (B1 & B2 & B3 & B4 & B5 & B6 & B7).
   assert (Tt : try_fresh m) by (apply places_fresh_list in PF; apply PF).
@@ -3891,7 +4331,36 @@ Proof.
       + cbn [groups M flat_map kind]. destruct Kd as [-> | [-> Ot]]; [exact OT |]. split; [| exact (proj2 OT)].
         constructor; [| exact (proj1 OT)]. intro H. apply in_flat_map in H as (h & Hh & Hb).
         destruct (kind h) eqn:Kh; try (destruct Hb; fail). destruct Hb as [Eb | []]. apply (Tt t h Ht Ot Hh). rewrite Kh, Eb. reflexivity. }
-  split; [exact I' | split; [exact Fc1 | exact Bd1]].
+  assert (X1 : extra M).
+  { assert (Gu : forall u, in_machine m u -> group_of u <> n) by (intros u Hu; apply Old, (machine_group_found m u I Hu)).
+    assert (Cho : forall x0, x0 <> n -> chain M x0 = chain m x0) by (intros x0 Hx; eapply ag_chain_old; eassumption).
+    assert (Chn : chain M n = n :: chain m g) by (eapply ag_chain_new; eassumption).
+    assert (Avd : forall x0, x0 <> n -> within M x0 n = false).
+    { intros x0 Hx. unfold within. rewrite Cho by exact Hx.
+      destruct (existsb _ _) eqn:E0; [| reflexivity]. apply existsb_exists in E0 as (y & Hy & Ey). apply same_path_true in Ey. subst y.
+      exfalso. unfold chain in Hy. apply (ag_climb_avoids m M n g kd T Fn G _ x0 Hx n Hy). reflexivity. }
+    assert (Gn : forall h0, In h0 (groups m) -> gid h0 <> n) by (intros h0 Hh0 E0; apply (Old (gid h0)); [apply found_in_gids, in_map, Hh0 | exact E0]).
+    assert (Wn : forall w0, In w0 (awaiting m) -> fst (fst w0) <> n) by (intros w0 Hw0; apply Old, W3, Hw0).
+    assert (Ms : forall g', In (MainOf g') (stack s) -> g' = n) by (intros g' [E0 | []]; injection E0 as <-; reflexivity).
+    assert (Mw : forall g', In (MainOf g') (stack w) -> In (MainOf g') (stack t)) by (intros g' H0; exact H0).
+    assert (NCb : forall y, In y [trip M s; wtrip M (n, k, w)] -> ~ tbeyond y n).
+    { destruct (HG _ (or_introl eq_refl)) as [(h0 & Hh0 & E0) | (_ & H0)]; [| exact H0].
+      exfalso. apply (Gn h0 Hh0 E0). }
+    assert (Rf : forall q0, from n q0 -> task_claim from m t q0)
+      by (intros q0 H0; unfold task_claim; rewrite Ts, P; left; apply from_advance; [exact F1 | exact H0]).
+    assert (Rb : forall q0, beyond n q0 -> task_claim beyond m t q0)
+      by (intros q0 H0; unfold task_claim; rewrite Ts, P; left; apply beyond_advance; [exact F1 | exact H0]).
+    assert (Rh : forall q0, hole_at (region_task M (n, k, w)) q0 = hole_at t q0)
+      by (intro q0; unfold region_task; cbn [fst]; rewrite Kn; destruct Kd as [-> | [-> _]]; apply hole_same; reflexivity).
+    assert (Wpl : match kd with Frame | Try _ | Trial => place_of w = advance n | Round _ _ _ _ => n = 0 :: place_of w | _ => True end)
+      by (destruct Kd as [-> | [-> _]]; reflexivity).
+    assert (Nbk : forall q0, kd <> Block q0) by (intros q0; destruct Kd as [-> | [-> _]]; discriminate).
+    assert (Rsk : forall q0 key0 x0 s0, kd = Round q0 key0 x0 s0 ->
+              stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0)
+      by (intros q0 key0 x0 s0 E0; destruct Kd as [-> | [-> _]]; discriminate).
+    exact (extra_open m M i t s n k w kd Fx Hi eq_refl eq_refl eq_refl G Cho Chn Avd Ko Kn Gn Gu Wn eq_refl eq_refl Ms Mw
+             Et Ew HN AN Cb NCb Rf Rb Rh Wpl Nbk Rsk). }
+  split; [exact I' | split; [exact Fc1 | split; [exact Bd1 | exact X1]]].
 Qed.
 
 
@@ -4004,7 +4473,7 @@ Lemma step_main_set m i t r g h :
   full (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))).
 Proof.
   intros _ Fm Hi P Hd Fh. pose proof (nth_error_In _ _ Hi) as Ht.
-  destruct Fm as (I & Fc & Bd). pose proof Fc as (PF & TS & Fit & Un).
+  destruct Fm as (I & Fc & Bd & (RF & MA & WP & NB & RS)). pose proof Fc as (PF & TS & Fit & Un).
   pose proof I as ((T & N & O & B & F & W1 & W2 & W3 & W4 & (I1 & I2) & A1 & A2 & A3 & OA & IA & OT & C) & Lw & Xr & Xi & Xb).
   destruct Bd as (B1 & B2 & B3 & B4 & B5 & B6 & B7).
   pose proof (proj1 (places_fresh_list m) PF) as (FL & Tt).
@@ -4130,7 +4599,131 @@ Proof.
   assert (I' : inv M).
   { apply (inv_set_group m0 h h' I0 Hin eq_refl eq_refl eq_refl (incl_refl _) eq_refl).
     apply (one_maker_set m0 h h' N O Hin eq_refl). intros c Hc. left. exact Hc. }
-  split; [exact I' | split; [exact Fc1 | exact Bd1]].
+  assert (ChM : forall x, chain M x = chain m x).
+  { intro x. unfold chain. replace (length (groups M)) with (length (groups m)) by (unfold M, set_group, with_groups; cbn [groups]; rewrite length_map; reflexivity).
+    apply climb_agree. intros y _. apply UM. }
+  pose proof (within_chain m M ChM) as WM.
+  assert (Gt : group_of t = g) by (apply B2; [exact Ht | apply has_main_in; exact Mt]).
+  assert (Ng : g <> []) by (rewrite <- Gt; apply B1, Ht).
+  assert (Wup : forall g0, g0 <> g -> within m (up h) g0 = within m g g0).
+  { intros g0 N0. unfold within. rewrite <- Hg, (chain_climb_nonroot m h T N Hin) by (rewrite Hg; exact Ng). cbn [existsb].
+    destruct (same_path g0 (gid h)) eqn:E; [apply same_path_true in E; rewrite Hg in E; contradiction | reflexivity]. }
+  assert (X1 : extra M).
+  { split; [| split; [| split; [| split]]].
+    - intros w0 Hw0 Kw0. change (awaiting M) with (awaiting m) in Hw0. rewrite KM in Kw0. set (g0 := fst (fst w0)) in *.
+      assert (Rt : region_task M w0 = region_task m w0) by (unfold region_task; rewrite KM; reflexivity). rewrite Rt.
+      pose proof (RF w0 Hw0 Kw0) as F0. fold g0 in F0.
+      set (R := (region_task m w0, from g0, beyond g0)) in *.
+      set (PT := fun u => negb (within m (group_of u) g0)) in *.
+      set (PW := fun e : waiter => negb (same_path (fst (fst e)) g0 || within m (group_of (snd e)) g0)) in *.
+      set (PI := fun e : item => negb (within m (group_of (snd e)) g0)) in *.
+      apply (fresh_list_shrink _ (filter (fun h => negb (within m (gid h) g0)) (groups m)) _ (filter PI (items m))).
+      { intros h1 H1. apply filter_In in H1 as [H1 W1']. destruct (GM h1 H1) as (x & Hx & E1 & _). exists x. split; [| exact E1].
+        apply filter_In. split; [exact Hx |]. rewrite E1, <- WM. exact W1'. }
+      { intros h1 c H1 Hc. apply filter_In in H1 as [H1 W1']. destruct (GM h1 H1) as (x & Hx & E1 & _ & E3). exists x.
+        split; [apply filter_In; split; [exact Hx | rewrite E1, <- WM; exact W1'] | rewrite E3; exact Hc]. }
+      { intros e He. apply filter_In in He as [He W1']. apply filter_In. split; [exact He |]. unfold PI. rewrite <- WM. exact W1'. }
+      assert (OM0 : outside_triples M g0 = map (trip M) (filter PT (without i (tasks m))) ++ map (wtrip M) (filter PW (awaiting m)) ++
+                                          map (fun e => trip M (snd e)) (filter PI (items m))).
+      { unfold outside_triples. change (tasks M) with (without i (tasks m)). change (awaiting M) with (awaiting m). change (items M) with (items m).
+        rewrite (filter_ext (fun t => negb (within M (group_of t) g0)) PT) by (intro; unfold PT; rewrite WM; reflexivity).
+        rewrite (filter_ext (fun e => negb (same_path (fst (fst e)) g0 || within M (group_of (snd e)) g0)) PW) by (intro; unfold PW; rewrite WM; reflexivity).
+        rewrite (filter_ext (fun e => negb (within M (group_of (snd e)) g0)) PI) by (intro; unfold PI; rewrite WM; reflexivity). reflexivity. }
+      assert (EqT0 : forall l, Forall2 triple_equiv (map (trip m) l) (map (trip M) l)).
+      { intro l. apply forall2_map_same. intros x _. split; [reflexivity | split; intro q; symmetry; apply OldT]. }
+      assert (EqW0 : forall l, (forall w', In w' l -> fst (fst w') <> g) -> Forall2 triple_equiv (map (wtrip m) l) (map (wtrip M) l)).
+      { intros l Hl. apply forall2_map_same. intros x Hx. split; [reflexivity | split; intro q; symmetry; apply OldW, Hl, Hx]. }
+      assert (EqI0 : Forall2 triple_equiv (map (fun e => trip m (snd e)) (filter PI (items m))) (map (fun e => trip M (snd e)) (filter PI (items m)))).
+      { apply forall2_map_same. intros x _. split; [reflexivity | split; intro q; symmetry; apply OldT]. }
+      assert (Pp0 : Permutation (filter PT (tasks m)) (filter PT (t :: without i (tasks m)))) by (apply Permutation_filter, without_perm, Hi).
+      assert (OTm : outside_triples m g0 = map (trip m) (filter PT (tasks m)) ++ map (wtrip m) (filter PW (awaiting m)) ++
+                                           map (fun e => trip m (snd e)) (filter PI (items m))) by reflexivity.
+      destruct (within m g g0) eqn:Wt0.
+      + (* [t] inside: nothing outside changes *)
+        assert (Nw : forall w', In w' (filter PW (awaiting m)) -> fst (fst w') <> g).
+        { intros [[g1 k1] u1] Hw' E. cbn [fst] in E. subst g1. apply filter_In in Hw' as [Hw' Pw]. unfold PW in Pw. cbn [fst snd] in Pw.
+          destruct (same_path g g0) eqn:E0; [discriminate |]. assert (N0 : g <> g0) by (intro E1; rewrite E1, same_path_refl in E0; discriminate).
+          rewrite (W1 g k1 u1 h Hw' Fh), (Wup g0 (fun E1 => N0 (eq_sym E1))), Wt0 in Pw. discriminate. }
+        apply (fresh_list_equiv (R :: map (trip m) (filter PT (without i (tasks m))) ++ map (wtrip m) (filter PW (awaiting m)) ++
+                                     map (fun e => trip m (snd e)) (filter PI (items m)))).
+        { rewrite OM0. constructor; [apply triple_equiv_refl |]. apply Forall2_app; [apply EqT0 | apply Forall2_app; [apply EqW0, Nw | exact EqI0]]. }
+        apply (fresh_list_perm (R :: outside_triples m g0)); [| exact F0].
+        apply perm_skip. unfold outside_triples. fold PT PW PI. apply Permutation_app_tail. apply Permutation_map.
+        simpl in Pp0. unfold PT at 2 in Pp0. rewrite Gt, Wt0 in Pp0. exact Pp0.
+      + (* [t] outside, and with it its group's waiter *)
+        assert (N0 : g <> g0).
+        { intro E1. rewrite <- E1 in Wt0. unfold within in Wt0. rewrite (proj2 (existsb_exists _ _)) in Wt0; [discriminate |].
+          exists g. split; [apply chain_head | apply same_path_refl]. }
+        assert (Pt : PT t = true) by (unfold PT; rewrite Gt, Wt0; reflexivity).
+        destruct (List.find (fun e => same_path (fst (fst e)) g) (awaiting m)) as [[[g1 kg] u] |] eqn:Fw0.
+        * apply find_some in Fw0 as [HwG Ew]. apply same_path_true in Ew. cbn [fst] in Ew. subst g1.
+          destruct (in_split _ _ HwG) as (l1 & l2 & Eaw0).
+          assert (Nl0 : forall w', In w' (l1 ++ l2) -> fst (fst w') <> g).
+          { intros w' Hw' E. unfold waiters_once in W2. rewrite Eaw0, map_app in W2. simpl in W2. apply NoDup_remove_2 in W2.
+            apply W2. rewrite <- map_app, <- E. apply (in_map (fun e => fst (fst e))), Hw'. }
+          assert (Pe0 : PW (g, kg, u) = true).
+          { unfold PW. cbn [fst snd]. rewrite (W1 g kg u h HwG Fh), (Wup g0 (fun E1 => N0 (eq_sym E1))), Wt0.
+            destruct (same_path g g0) eqn:E0; [apply same_path_true in E0; contradiction | reflexivity]. }
+          assert (Wc0 : forall reg q, waiter_claim reg M (g, kg, u) q -> (at_end m g = true /\ reg (place_of t) q) \/ waiter_claim reg m (g, kg, u) q).
+          { intros reg q H. unfold waiter_claim in H |- *. rewrite KM, MMg, EMg in H.
+            assert (Fu : forall cur, frames_claim reg M (stack u) cur q -> frames_claim reg m (stack u) cur q)
+              by (intros cur H0; apply (frames_env_on reg m M (stack u) cur q (fun g' _ => KM g')), H0).
+            unfold at_end. destruct (kind_of m g); cbn beta iota in H |- *.
+            all: first [ (destruct H as [H | H]; [left; split; [reflexivity | exact H] |];
+                          apply Fu, frames_split in H as [H | H]; [left; split; [reflexivity | exact H] |];
+                          right; right; apply (frames_mono reg reg m (stack u) (fun _ => False)); [auto | intros ? [] | exact H])
+                       | (right; destruct H as [H | H]; [left; exact H | right; apply Fu, H]) ]. }
+          set (Q0 := map (trip m) (filter PT (without i (tasks m))) ++ map (wtrip m) (filter PW (l1 ++ l2)) ++
+                    map (fun e => trip m (snd e)) (filter PI (items m))).
+          assert (P10 : Permutation (R :: outside_triples m g0) (trip m t :: wtrip m (g, kg, u) :: R :: Q0)).
+          { rewrite OTm, Eaw0, !filter_app. cbn [filter]. rewrite Pe0. unfold Q0. rewrite filter_app.
+            simpl in Pp0. rewrite Pt in Pp0.
+            apply (Permutation_trans (l' := R :: (trip m t :: map (trip m) (filter PT (without i (tasks m)))) ++
+                                            (wtrip m (g, kg, u) :: map (wtrip m) (filter PW l1 ++ filter PW l2)) ++
+                                            map (fun e => trip m (snd e)) (filter PI (items m)))).
+            - apply perm_skip. apply Permutation_app.
+              + change (trip m t :: map (trip m) (filter PT (without i (tasks m)))) with (map (trip m) (t :: filter PT (without i (tasks m)))).
+                apply Permutation_map, Pp0.
+              + apply Permutation_app_tail. rewrite !map_app. simpl. apply Permutation_sym, Permutation_middle.
+            - simpl. apply (Permutation_trans (perm_swap _ _ _)). apply perm_skip.
+              apply (Permutation_trans (perm_skip _ (Permutation_sym (Permutation_middle _ _ _)))).
+              apply (Permutation_trans (perm_swap _ _ _)). apply perm_skip. rewrite !map_app. reflexivity. }
+          pose proof (fresh_merge (trip m t) (wtrip m (g, kg, u)) (wtrip M (g, kg, u)) (R :: Q0) _ _
+                       (fresh_list_perm _ _ _ _ P10 F0)) as FM10.
+          assert (FQ0 : fresh_list (wtrip M (g, kg, u) :: R :: Q0) (filter (fun h => negb (within m (gid h) g0)) (groups m)) (filter PI (items m))).
+          { apply FM10.
+            - intros q H. cbn [tbeyond trip wtrip snd] in H |- *. destruct (Wc0 beyond q H) as [(Ae & R0) | H']; [left; apply Tc | right]; assumption.
+            - intros q H. cbn [tfrom ttask trip wtrip snd fst] in H |- *. destruct (Wc0 from q H) as [(Ae & R0) | H']; [left | right; split; [exact H' | reflexivity]].
+              split; [apply Tc; assumption |]. apply hole_at_outer. symmetry. apply (B7 g kg u t HwG Ae (or_introl Ht) Mt). }
+          set (L0 := map (trip m) (filter PT (without i (tasks m))) ++ map (wtrip m) (filter PW l1) ++ wtrip M (g, kg, u) ::
+                     map (wtrip m) (filter PW l2) ++ map (fun e => trip m (snd e)) (filter PI (items m))).
+          apply (fresh_list_equiv (R :: L0)).
+          { rewrite OM0, Eaw0, filter_app. cbn [filter]. rewrite Pe0. unfold L0. rewrite !map_app. cbn [map]. rewrite <- !app_assoc. cbn [app].
+            constructor; [apply triple_equiv_refl |]. apply Forall2_app; [apply EqT0 |]. apply Forall2_app.
+            - apply EqW0. intros w' Hw'. apply Nl0, in_or_app. left. apply filter_In in Hw' as [Hw' _]. exact Hw'.
+            - apply Forall2_cons; [apply triple_equiv_refl |]. apply Forall2_app; [| exact EqI0].
+              apply EqW0. intros w' Hw'. apply Nl0, in_or_app. right. apply filter_In in Hw' as [Hw' _]. exact Hw'. }
+          apply (fresh_list_perm (wtrip M (g, kg, u) :: R :: Q0)); [| exact FQ0].
+          apply (Permutation_trans (perm_swap _ _ _)). apply perm_skip. unfold L0, Q0. rewrite filter_app, map_app.
+          apply (Permutation_trans (Permutation_middle _ _ _)). apply Permutation_app_head.
+          rewrite <- app_assoc. apply Permutation_middle.
+        * set (Q0 := map (trip m) (filter PT (without i (tasks m))) ++ map (wtrip m) (filter PW (awaiting m)) ++
+                    map (fun e => trip m (snd e)) (filter PI (items m))).
+          assert (P10 : Permutation (R :: outside_triples m g0) (trip m t :: R :: Q0)).
+          { apply (Permutation_trans (l' := R :: trip m t :: Q0)); [| apply perm_swap]. apply perm_skip.
+            unfold outside_triples, Q0. fold PT PW PI. rewrite app_comm_cons. apply Permutation_app_tail.
+            simpl in Pp0. rewrite Pt in Pp0.
+            change (trip m t :: map (trip m) (filter PT (without i (tasks m)))) with (map (trip m) (t :: filter PT (without i (tasks m)))).
+            apply Permutation_map, Pp0. }
+          apply (fresh_list_equiv (R :: Q0)); [| apply (fresh_list_tail (trip m t)), (fresh_list_perm _ _ _ _ P10 F0)].
+          rewrite OM0. constructor; [apply triple_equiv_refl |]. apply Forall2_app; [apply EqT0 | apply Forall2_app; [| exact EqI0]].
+          apply EqW0. intros w' Hw' E. apply filter_In in Hw' as [Hw' _].
+          apply (find_none _ _ Fw0) in Hw'. rewrite E, same_path_refl in Hw'. discriminate.
+    - intros u g' Hu Mu. rewrite WM. apply (MA u g' (InM u Hu) Mu).
+    - intros g' k' u HwG. rewrite KM. apply (WP g' k' u HwG).
+    - intros w0 q HwG. rewrite KM. apply (NB w0 q HwG).
+    - intros h1 q key x s H1 Kh. destruct (GM h1 H1) as (x0 & Hx & E1 & E2 & _). rewrite <- E1. apply (RS x0 q key x s Hx). rewrite E2. exact Kh. }
+  split; [exact I' | split; [exact Fc1 | split; [exact Bd1 | exact X1]]].
 Qed.
 
 Lemma fresh_regroup m i t h h' ts :
@@ -4138,6 +4731,7 @@ Lemma fresh_regroup m i t h h' ts :
   gid h' = gid h -> up h' = up h -> kind h' = kind h -> main h' = main h -> ends h' = ends h ->
   (forall c, In c (made h') -> In c (made h) \/
      (exists q0, task_claim from m t q0 /\ (forall t', In t' ts -> ~ task_claim from m t' q0) /\ c = hole_at t q0)) ->
+  gid h = group_of t \/ made h' = made h ->
   (forall t', In t' ts -> group_of t' = group_of t) ->
   (forall t', In t' ts ->
      (forall q, task_claim from m t' q -> task_claim from m t q) /\
@@ -4155,8 +4749,8 @@ Lemma fresh_regroup m i t h h' ts :
   (forall t', In t' ts -> forall g, In (MainOf g) (stack t') -> outermost (hole_keys t') = outermost (hole_keys t)) ->
   fresh (replace (set_group m h') i ts) /\ placed (replace (set_group m h') i ts).
 Proof.
-  intros Fm Hi Hin Hg Hu Hk Hm He Hmade Gr HN AN Op Bl Sk Cn HK. pose proof (nth_error_In _ _ Hi) as Ht.
-  pose proof Fm as ((W & _) & ((PF & _) & Bd)). pose proof W as (_ & N & O & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & IA & OT & _).
+  intros Fm Hi Hin Hg Hu Hk Hm He Hmade Hwh Gr HN AN Op Bl Sk Cn HK. pose proof (nth_error_In _ _ Hi) as Ht.
+  pose proof Fm as ((W & _) & ((PF & _) & Bd & X)). pose proof W as (_ & N & O & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & IA & OT & _).
   destruct (set_group_facts m h h' N Hin Hg Hu Hk Hm He) as (E & Fo & Up & Gi & Gk).
   set (m1 := replace (set_group m h') i ts).
   assert (F1 : fresh_core m1).
@@ -4174,7 +4768,26 @@ Proof.
   { apply (bodied_step m m1 i t ts Bd Hi eq_refl); [exact Up | | exact Cn | intros e He0; left; exact He0 | reflexivity | | | exact HK].
     3: { intro g. change (kind_of (set_group m h') g = kind_of m g). apply (proj1 E). }
     2: { intros g H. apply found_in_gids. change (In g (map gid (groups (set_group m h')))). rewrite Gi. apply found_in_gids, H. } intros t' Ht'. split; [apply Gr, Ht' | apply Sk, Ht']. }
-  split; [split; assumption |].
+  assert (X1 : extra m1).
+  { assert (Ch : forall g, chain m1 g = chain m g).
+    { intro g. rewrite (sg_chain (set_group m h') m1 eq_refl). unfold chain.
+      replace (length (groups (set_group m h'))) with (length (groups m)) by (rewrite <- !(length_map gid), Gi; reflexivity).
+      apply climb_agree. intros y _. apply Up. }
+    assert (HM : forall h1 c, In h1 (groups m1) -> In c (made h1) ->
+       (exists h0, In h0 (groups m) /\ gid h0 = gid h1 /\ In c (made h0)) \/
+       (gid h1 = group_of t /\ exists q0, task_claim from m t q0 /\ (forall t', In t' ts -> ~ task_claim from m t' q0) /\
+                                         c = hole_at t q0)).
+    { intros h1 c Hh1 Hc. destruct (proj1 (Gk h1 Hh1)) as [-> | H1]; [| left; exists h1; auto].
+      destruct (Hmade c Hc) as [D | D]; [left; exists h; auto |].
+      destruct Hwh as [Ew | Ew]; [right; split; [rewrite Hg; exact Ew | exact D] | left; exists h; rewrite <- Ew; auto]. }
+    apply (extra_step m m1 i t ts [] (proj2 Fm) Hi E eq_refl eq_refl eq_refl (fun h1 Hh1 => proj2 (Gk h1 Hh1)) Ch); rewrite ?app_nil_r.
+    - exact Gr.
+    - exact HM.
+    - intros t' Ht'. destruct (HN t' Ht') as (H1 & H2 & H3 & _). auto.
+    - exact AN.
+    - intros e [].
+    - intros t' Ht' g. apply (main_from t t' g), Sk, Ht'. }
+  split; [split; [assumption | split; assumption] |].
   split; [unfold names_once; change (NoDup (map gid (groups (set_group m h')))); rewrite Gi; exact N |].
   split.
   { change (one_maker (set_group m h')). apply (one_maker_set m h h'); try assumption.
@@ -4207,6 +4820,7 @@ Proof.
     split.
     + intros u [<- | []]. apply (claim_after m t); try reflexivity; [rewrite Ts; discriminate | apply fit_nested, Ft | exact F2 | apply before_at_refl, F1].
     + unfold n, hole_at. rewrite (hole_keys_live t Ts). reflexivity.
+  - left. exact Hid.
   - intros u [<- | []]. reflexivity.
   - intros u [<- | []]. apply moved_ok; try assumption; try reflexivity; [right; reflexivity | rewrite Ts; discriminate].
   - simpl. split; [intros b [] | exact Logic.I].
@@ -4246,6 +4860,7 @@ Proof.
       assert (Et : tell_in m g c x = set_group m (told_group h c x)) by (unfold tell_in; rewrite F; reflexivity).
       destruct (fresh_regroup m i t h (told_group h c x) [stays t k]) as (Fr & Pl); try assumption; try reflexivity.
       - intros c' Hc. left. exact Hc.
+      - right. reflexivity.
       - intros u [<- | []]. reflexivity.
       - intros u [<- | []]. apply moved_ok; try assumption; try reflexivity; [left; reflexivity | rewrite Ts; discriminate].
       - simpl. split; [intros b [] | exact Logic.I].
@@ -4426,7 +5041,7 @@ Lemma gstep_choose j a s t :
   nth_error (items m) j = Some (a, s, t) -> m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m)) -> full m1.
 Proof.
   intros Hj E. subst m1. pose proof (nth_error_In _ _ Hj) as He.
-  destruct Fm as (I & ((PF & TS & Fit & Un) & Bd)).
+  destruct Fm as (I & ((PF & TS & Fit & Un) & Bd & (RF & MA & WP & NB & RS))).
   pose proof I as ((_ & _ & _ & _ & F & _ & _ & _ & _ & (I1 & I2) & _ & _ & _ & _ & IA & _) & _ & _ & Xi & _).
   set (m1 := with_items (with_tasks m (t :: tasks m)) (without j (items m))).
   pose proof (without_perm (items m) j _ Hj) as Pi.
@@ -4456,7 +5071,56 @@ Proof.
         apply (try_opener_env m m1); [exact Env | intro; apply (sg_frame_of m m1 eq_refl) | exact Ou].
     - intros u b h1 [<- | Hu] Su; [rewrite St in Su; discriminate | apply Un; assumption]. }
   assert (Hm : forall g, has_main g t = false) by (intro g; unfold has_main; rewrite St; reflexivity).
-  split; [| split; [exact Fc |]].
+  assert (W1 : forall x g0, within m1 x g0 = within m x g0) by (intros x g0; apply (sg_within m m1 eq_refl)).
+  assert (K1 : forall x, kind_of m1 x = kind_of m x) by (intro x; apply (sg_kind_of m m1 eq_refl)).
+  assert (X1 : extra m1).
+  { split; [| split; [| split; [| split]]].
+    - intros w0 Hw0 Kw0. change (awaiting m1) with (awaiting m) in Hw0. rewrite K1 in Kw0. set (g0 := fst (fst w0)) in *.
+      assert (Rt : region_task m1 w0 = region_task m w0) by (unfold region_task; rewrite K1; reflexivity). rewrite Rt.
+      pose proof (RF w0 Hw0 Kw0) as F0. fold g0 in F0.
+      set (Rg := (region_task m w0, from g0, beyond g0)) in *.
+      set (PT := fun u => negb (within m (group_of u) g0)).
+      set (PW := fun e : waiter => negb (same_path (fst (fst e)) g0 || within m (group_of (snd e)) g0)).
+      set (PI := fun e : item => negb (within m (group_of (snd e)) g0)).
+      assert (OTm : outside_triples m g0 = map (trip m) (filter PT (tasks m)) ++ map (wtrip m) (filter PW (awaiting m)) ++
+                                           map (fun e => trip m (snd e)) (filter PI (items m))) by reflexivity.
+      assert (OT1 : outside_triples m1 g0 = map (trip m1) (filter PT (t :: tasks m)) ++ map (wtrip m1) (filter PW (awaiting m)) ++
+                                           map (fun e => trip m1 (snd e)) (filter PI (without j (items m)))).
+      { unfold outside_triples. change (tasks m1) with (t :: tasks m). change (awaiting m1) with (awaiting m). change (items m1) with (without j (items m)).
+        rewrite (filter_ext (fun t => negb (within m1 (group_of t) g0)) PT) by (intro; unfold PT; rewrite W1; reflexivity).
+        rewrite (filter_ext (fun e => negb (same_path (fst (fst e)) g0 || within m1 (group_of (snd e)) g0)) PW) by (intro; unfold PW; rewrite W1; reflexivity).
+        rewrite (filter_ext (fun e => negb (within m1 (group_of (snd e)) g0)) PI) by (intro; unfold PI; rewrite W1; reflexivity). reflexivity. }
+      set (Lg := map (trip m) (filter PT (t :: tasks m)) ++ map (wtrip m) (filter PW (awaiting m)) ++
+                map (fun e => trip m (snd e)) (filter PI (without j (items m)))).
+      apply (fresh_list_equiv (Rg :: Lg)).
+      { rewrite OT1. constructor; [apply triple_equiv_refl |]. unfold Lg. repeat apply Forall2_app.
+        all: apply forall2_map_same; intros x _; unfold triple_equiv; split; [reflexivity | split; intro q']; unfold tfrom, tbeyond, trip, wtrip; simpl.
+        all: first [symmetry; apply (task_env _ m m1); assumption | symmetry; apply (waiter_env _ m m1); assumption]. }
+      assert (Ii : incl (filter (fun e => negb (within m1 (group_of (snd e)) g0)) (items m1)) (filter PI (items m))).
+      { intros e0 H0. apply filter_In in H0 as [H0 P0]. apply filter_In. split; [apply (in_without _ j), H0 | unfold PI; rewrite <- W1; exact P0]. }
+      apply (fresh_list_items _ _ _ _ Ii).
+      rewrite (filter_ext (fun h => negb (within m1 (gid h) g0)) (fun h => negb (within m (gid h) g0))) by (intro; rewrite W1; reflexivity).
+      change (groups m1) with (groups m).
+      apply (fresh_list_perm (Rg :: outside_triples m g0)); [| exact F0]. apply perm_skip. rewrite OTm. unfold Lg.
+      apply Permutation_sym.
+      pose proof (Permutation_filter PI _ _ Pi) as Pf. cbn [filter] in Pf |- *.
+      assert (E0 : PI (a, s, t) = PT t) by reflexivity. rewrite E0 in Pf. change (filter (fun e : item => negb (within m (group_of (snd e)) g0)) (items m)) with (filter PI (items m)) in Pf.
+      destruct (PT t).
+      + cbn [map]. apply (Permutation_trans (l' := (map (trip m) (filter PT (tasks m)) ++ map (wtrip m) (filter PW (awaiting m))) ++
+          trip m t :: map (fun e => trip m (snd e)) (filter PI (without j (items m))))).
+        * cbn [app]. rewrite (app_assoc (map (trip m) (filter PT (tasks m)))). apply Permutation_middle.
+        * rewrite <- app_assoc. apply Permutation_app_head, Permutation_app_head.
+          pose proof (Permutation_map (fun e => trip m (snd e)) Pf) as Pm. cbn [map snd] in Pm. exact (Permutation_sym Pm).
+      + apply Permutation_app_head, Permutation_app_head.
+        pose proof (Permutation_map (fun e => trip m (snd e)) Pf) as Pm. cbn [map snd] in Pm. exact (Permutation_sym Pm).
+    - intros u g' Hu Mu. rewrite W1. destruct Hu as [[<- | Hu] | Hu].
+      + rewrite St in Mu. destruct Mu as [Mu | []]. discriminate.
+      + apply (MA u g' (or_introl Hu) Mu).
+      + apply (MA u g' (Old u (or_intror Hu)) Mu).
+    - intros g' k' u Hw. rewrite K1. apply (WP g' k' u Hw).
+    - intros w0 q0 Hw. rewrite K1. apply (NB w0 q0 Hw).
+    - exact RS. }
+  split; [| split; [exact Fc | split; [| exact X1]]].
   - apply (inv_tasks_items m); try reflexivity; try assumption.
     + intros t' [<- | Ht'].
       * split; [apply (proj2 (I2 _ He)) |]. intros h' Hin' Hk. pose proof (Xi _ He) as Ea. simpl in Ea. rewrite <- Ea.
@@ -4521,7 +5185,10 @@ Proof.
       split; [intros fs k q sc fo pl st rest E; symmetry in E; apply app_cons_single in E as (_ & E & _); discriminate |].
       split; [exact Logic.I |]. split; [exact Logic.I | split; [reflexivity | constructor; [exact Logic.I | constructor]]].
     + intros t b h Ht _ _ _ Hh. destruct (conductor_group_cases blocks given answered h Hh) as [-> | (i & q & -> & _)]; discriminate.
-    + split; [| split; [| split; [| split]]].
+    + split; [split; [| split; [| split; [| split]]] |
+              split; [intros w [] | split; [| split; [intros g k u [] | split; [intros w q [] |]]]]].
+      6: { intros t g H Mt. destruct (Tc t (Mc t H)) as ([i b] & ->). destruct Mt as [Mt | []]. discriminate. }
+      6: { intros h q key x s Hh Kh. destruct (conductor_group_cases blocks given answered h Hh) as [-> | (i & q' & -> & _)]; discriminate. }
       * intros t Ht. destruct (Tc t Ht) as ([i b] & ->). discriminate.
       * intros t g Ht Mt. destruct (Tc t Ht) as ([i b] & ->). discriminate.
       * intro g. rewrite filter_none; [simpl; lia |]. intros t Ht. destruct (Tc t Ht) as ([i b] & ->). reflexivity.
