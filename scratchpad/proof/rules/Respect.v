@@ -1519,19 +1519,6 @@ Proof.
   intro Hin. apply Hx. apply in_map_iff in Hin as [y [Ey Hy]]. apply filter_In in Hy as [Hy _]. rewrite <- Ey. apply in_map. assumption.
 Qed.
 
-Lemma openers_in_group (l : list task) g :
-  NoDup (map (fun t => (group_of t, place_of t)) (filter opener l)) ->
-  NoDup (map place_of (filter (fun t => same_path (group_of t) g && opener t) l)).
-Proof.
-  induction l as [| t l IH]; intro N; simpl in *; [constructor |].
-  destruct (opener t) eqn:Ot; rewrite ?andb_true_r, ?andb_false_r; simpl in N.
-  - inversion N as [| ? ? Ht N1]; subst. destruct (same_path (group_of t) g) eqn:Eg; simpl; [| apply IH; assumption].
-    constructor; [| apply IH; assumption]. intro Hin. apply Ht. apply in_map_iff in Hin as [u [Eu Hu]].
-    apply filter_In in Hu as [Hu Ou]. apply andb_prop in Ou as [Gu Ou]. apply in_map_iff. exists u. split; [| apply filter_In; split; assumption].
-    apply same_path_true in Eg, Gu. rewrite Eu, Gu, Eg. reflexivity.
-  - apply IH. assumption.
-Qed.
-
 Lemma attempted_trial_alike m m' i i' t body k :
   machines_alike m m' -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
   alike (attempted m i t body k Trial) (attempted m' i' t body k Trial).
@@ -1613,6 +1600,50 @@ Proof. intro H. unfold least_at. f_equal. f_equal. apply filter_ext. intro e. ap
 Lemma machines_alike_said m m' sa sa' : machines_alike m m' -> machines_alike (with_said m sa) (with_said m' sa').
 Proof. intros [H N]. split; [apply alike_said; assumption | exact N]. Qed.
 
+(* Openers are chosen by place, then group: a strict total order on the
+   pairs, which openers_apart keeps distinct. *)
+Definition opener_key (t : task) := (place_of t, group_of t).
+Definition opener_lt (a b : list nat * list nat) := earlier (fst a) (fst b) || (same_path (fst a) (fst b) && earlier (snd a) (snd b)).
+
+Lemma opener_lt_strict : strict (list nat * list nat) opener_lt.
+Proof.
+  pose proof earlier_strict as [EA ET ETr]. unfold opener_lt. constructor.
+  - intros [p g] [p' g'] H; simpl in *. apply orb_true_iff in H as [H | H].
+    + rewrite (EA _ _ H). simpl. destruct (same_path p' p) eqn:E; [| reflexivity].
+      apply same_path_true in E. subst p'. exfalso. pose proof (EA _ _ H). congruence.
+    + apply andb_prop in H as [E H]. apply same_path_true in E. subst p'.
+      assert (Ep : earlier p p = false) by (destruct (earlier p p) eqn:Q; [pose proof (EA _ _ Q); congruence | reflexivity]).
+      rewrite Ep, same_path_refl. simpl. apply EA. assumption.
+  - intros [p g] [p' g'] H; simpl. destruct (list_eq_dec Nat.eq_dec p p') as [-> | Np].
+    + rewrite same_path_refl. simpl.
+      assert (Ep : earlier p' p' = false) by (destruct (earlier p' p') eqn:Q; [pose proof (EA _ _ Q); congruence | reflexivity]).
+      rewrite Ep. simpl. apply ET. intro E. apply H. congruence.
+    + destruct (ET p p' Np) as [L | L]; [left | right]; rewrite L; reflexivity.
+  - intros [p g] [p' g'] [p'' g''] H1 H2; simpl in *. apply orb_true_iff in H1, H2. apply orb_true_iff.
+    destruct H1 as [H1 | H1], H2 as [H2 | H2].
+    + left. eapply ETr; eassumption.
+    + left. apply andb_prop in H2 as [E _]. apply same_path_true in E. subst. assumption.
+    + left. apply andb_prop in H1 as [E _]. apply same_path_true in E. subst. assumption.
+    + right. apply andb_prop in H1 as [E1 H1], H2 as [E2 H2]. apply same_path_true in E1, E2. subst.
+      rewrite same_path_refl. simpl. eapply ETr; eassumption.
+Qed.
+
+Lemma pair_lists_dec : forall a b : list nat * list nat, {a = b} + {a <> b}.
+Proof. decide equality; apply list_eq_dec, Nat.eq_dec. Qed.
+
+Lemma openers_keys (p : task -> bool) l :
+  (forall t, p t = true -> opener t = true) ->
+  NoDup (map (fun t => (group_of t, place_of t)) (filter opener l)) -> NoDup (map opener_key (filter p l)).
+Proof.
+  intro Hp. induction l as [| x l IH]; intro N; simpl in *; [constructor |].
+  destruct (p x) eqn:Px.
+  - rewrite (Hp x Px) in N. simpl in N. inversion N as [| ? ? Hx N1]; subst. simpl. constructor; [| apply IH; assumption].
+    intro Hin. apply in_map_iff in Hin as [y [Ey Hy]]. apply filter_In in Hy as [Hy Py]. apply Hx.
+    apply in_map_iff. exists y. split; [unfold opener_key in Ey; injection Ey as -> ->; reflexivity |].
+    apply filter_In. split; [assumption | apply Hp; assumption].
+  - apply IH. destruct (opener x); simpl in N; [inversion N; assumption | assumption].
+Qed.
+
 Theorem group_step_alike m m' g :
   machines_alike m m' -> ready m -> openers_apart m -> items_apart m ->
   ostep_alike (group_step improve final cells_of rule declare m g) (group_step improve final cells_of rule declare m' g).
@@ -1623,9 +1654,13 @@ Proof.
   destruct (find_group m g) as [h |], (find_group m' g) as [h' |]; simpl in F; try contradiction; [| exact Logic.I].
   rewrite (deferring_alike m m' h h' H R F). destruct (deferring _ _ _ _ _ m' h'); [exact Logic.I |].
   cbv zeta.
-  pose proof (least_at_alike task (list nat) place_of earlier earlier_strict (list_eq_dec Nat.eq_dec)
-                (fun t => same_path (group_of t) g && opener t) (tasks m) (tasks m') (up_to_eq _ _ A)
-                (openers_in_group _ g Op)) as LA.
+  rewrite (least_at_ok_ext (fun t => same_path (attempt_of m (group_of t)) g && opener t)
+                           (fun t => same_path (attempt_of m' (group_of t)) g && opener t))
+    by (intro; rewrite (attempt_of_alike m m' _ H); reflexivity).
+  rewrite !(least_at_ext _ before_opener (fun a b => opener_lt (opener_key a) (opener_key b))) by reflexivity.
+  pose proof (least_at_alike task (list nat * list nat) opener_key opener_lt opener_lt_strict pair_lists_dec
+                (fun t => same_path (attempt_of m' (group_of t)) g && opener t) (tasks m) (tasks m') (up_to_eq _ _ A)
+                (openers_keys _ (tasks m) (fun t E => proj2 (andb_prop _ _ E)) Op)) as LA.
   destruct (least_at _ _ (tasks m)) as [i |], (least_at _ _ (tasks m')) as [i' |]; try contradiction.
   - destruct LA as [x [Ex Ex']]. rewrite Ex, Ex'. destruct (prog_of x); try exact Logic.I.
     apply attempted_trial_alike; assumption.

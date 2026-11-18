@@ -410,11 +410,6 @@ a set-aside trial gives back. `rules/check.sh` builds the proofs.
   clauses about hole names (`places_fresh` clauses 3 and 4,
   `holes_apart`) and those about a task's continuation (`terminal_shape`,
   `waiters_shaped`), which compare cell codes and closures.
-- **A trial opened inside a round whose rule has not answered.** Such a
-  round defers, and a deferring group opens no trial, so the trial never
-  opens and the round is refused as stuck. Not a question of order: the
-  machine may accept less than it should there. No search program
-  reaches it.
 - **Which conflict a refused block's log names first** follows the
   order the machine runs in; the verdict does not.
 - **That a run ends.**

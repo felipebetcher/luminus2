@@ -79,7 +79,9 @@
      groups take a step of their own, so those steps are taken innermost
      first and two of them are never inside one another. A settled group,
      in this order:
-     1. opens the trial a task of it waits to open;
+     1. opens the trial a task of it waits to open, its own or one in a
+        round of it, as it chooses items: the trial opens where the task
+        is, and takes what is there;
      2. where its body answered `Refused d`, gives it;
      3. a trial whose body answered is kept, and a round whose answer
         moved starts again;
@@ -98,7 +100,9 @@
      answers in Design.v; then its group is kept into Root, so the other
      blocks read its facts from then on.
    - A trial is an attempt made by a task of a later stage: the way an
-     item searches. It opens only as a step of its frame, settled, so
+     item searches. It opens only as a step of its attempt, settled (a
+     round, which is no attempt, has its trials opened by the attempt
+     around it, as its items are chosen), so
      everything in the frame is blocked when it opens. What is inside the
      frame, its items too, moves into the trial (Oz's search runs a
      clone), and is set aside as it was. A trial whose body waits goes on
@@ -750,6 +754,10 @@ Definition least {A} (lt : A -> A -> bool) (l : list A) : option A :=
 Definition least_at {A} (ok : A -> bool) (lt : A -> A -> bool) (l : list A) : option nat :=
   option_map fst (least (fun a b => lt (snd a) (snd b)) (filter (fun e => ok (snd e)) (indexed l))).
 
+(* Which opener first: the earliest place, then the earliest group. *)
+Definition before_opener (a b : task) :=
+  earlier (place_of a) (place_of b) || (same_path (place_of a) (place_of b) && earlier (group_of a) (group_of b)).
+
 (* The groups a stuck [g] may refuse: those inside it with nothing open
    inside, a trial counted whole; or [g] itself, and a trial always
    itself: a search that cannot finish is a failed alternative. *)
@@ -774,7 +782,7 @@ Definition group_step (m : machine) g : option machine :=
       let mine e := same_path (attempt_of m (fst (fst e))) g in
       let blocked := existsb (fun t => within m (group_of t) g) (tasks m) in
       let open := existsb (fun x => strictly m (gid x) g) (groups m) in
-      match least_at (fun t => same_path (group_of t) g && opener t) (fun a b => earlier (place_of a) (place_of b)) (tasks m) with
+      match least_at (fun t => same_path (attempt_of m (group_of t)) g && opener t) before_opener (tasks m) with
       | Some i =>
           match nth_error (tasks m) i with
           | Some t => match prog_of t with Attempt body k => Some (attempted m i t body k Trial) | _ => None end

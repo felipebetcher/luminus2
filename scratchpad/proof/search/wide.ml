@@ -931,7 +931,16 @@ let witnesses : (string * lang * bool) list =
     make (fun q -> match q with
         | 10 -> Attempt (body, fun r -> Ret r) | 2 -> Tell (Made in_try, 1, Ret (Ok 0))
         | 3 -> Ask (Ruled (3, []), fun r -> match r with Ok 0 -> Tell (Made in_try, 2, Ret (Ok 1)) | _ -> Ret (Ok 1))
-        | _ -> Ret (Ok 0)), true ]
+        | _ -> Ret (Ok 0)), true;
+    (* a question of a later stage that asks itself, checked by a try: its
+       rule runs in a round and searches, so the round's trial opens inside
+       it, by the try around it *)
+    "a searching question that asks itself: its trial opens inside its round",
+    { (make (fun q -> match q with
+          | 10 -> Attempt (Check (5, [], 1, Ret (Ok 1)), fun r -> Ret r)
+          | 5 -> Attempt (Ret (Ok 1), fun r -> Ret r)
+          | _ -> Ret (Ok 0)))
+      with declare = (fun q -> if q = 5 then { round with stage = 1 } else plain) }, false ]
 
 (* One program in its own language, in every order: one ending, no block
    undecided, and Design.v's answer, or its answer by the text where
@@ -940,6 +949,7 @@ let check_custom name (l : lang) order by_text =
   let ends, was_cut, n = explore_with l (lazy name) [] [0] order [] in
   states := !states + n; if was_cut then incr cut;
   let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
+  if Sys.getenv_opt "SHOW" <> None then Printf.printf "%s\n%!" (Lazy.force all);
   note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> true) all;
   note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   let a = match Engine.go l.improve l.final cells_of l.rule l.declare false 300 (TRun (Ask (Ruled (block_kind 0, []), fun r -> Ret r))) at_start with
