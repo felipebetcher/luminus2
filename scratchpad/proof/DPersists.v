@@ -24,17 +24,18 @@
    `persistence` is the statement the settled theorems (rules/) need,
    and the one a check of the design needs to be a monotone check of
    Wakes.v; it is stated here, not proved. What it needs of rules besides
-   the engine's readings is that a rule's choice does not change as more
-   facts become final (`choice_stable`), which is what a guard reading
-   only facts sealed before they can be read gives. Two things stand
-   between the two lemmas above and it:
+   the engine's readings is nothing: a rule's choice cannot change as more
+   facts become final, since a guard is a `Final` read, which waits until
+   its fact is final. Two things stand between the two lemmas above and
+   it:
    - a check kept where it waits in the first store may be decided at
      once in the store above, so the two runs keep different checks, and
      agree only once the checks kept have run (simulation up to the
      checks kept);
    - a tell refused in the store above but not in the first: what follows
-     the refusal is the same only where a refusal ends the rule (strict
-     rules), and then the run above ends refused. *)
+     the refusal is the same only where no attempt sees it (a refusal is a
+     stop in conflict, which an attempt makes a refusal), and then the run
+     above stops in conflict. *)
 From Stdlib Require Import List Arith.
 From Proof Require Import Design DCore.
 Import ListNotations.
@@ -42,7 +43,8 @@ Import ListNotations.
 Section Later.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable rule : (nat -> option nat) -> nat -> prog.
+Variable cells_of : nat -> list nat.
+Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
 (* How far up its join a fact is: `a` is below `b` where joining `b` into
@@ -61,7 +63,7 @@ Hypothesis at_least_up : forall f v w, at_least improve f v w = true <-> up f v 
 
 Definition below (s t : state) :=
   improved up (facts s) (facts t) /\ place s = place t /\ scope s = scope t /\
-  forces s = forces t /\ open s = open t /\ waiting s = waiting t.
+  forces s = forces t /\ open s = open t /\ waiting s = waiting t /\ mark s = mark t.
 
 Lemma below_refl s : below s s.
 Proof. repeat split; auto. apply improved_refl. auto. Qed.
@@ -73,7 +75,7 @@ Theorem reading_later s t q o s1 :
   (forall f, o <> Stops (Waits f)) ->
   exists t1, reading improve final t q = Some (o, t1) /\ below s1 t1.
 Proof.
-  intros B R NW. pose proof B as [F (C & S & X & O & W)].
+  intros B R NW. pose proof B as [F (C & S & X & O & W & M)].
   destruct q as [f v|f|qq| |l|l|l|c|]; simpl in R |- *.
   - destruct (find (facts s) (fact_code f)) as [w|] eqn:E; [destruct (at_least improve (fact_code f) v w) eqn:A |];
       injection R as <- <-; try (exfalso; eapply NW; reflexivity).
@@ -125,7 +127,7 @@ Theorem tell_later s t f v s1 :
   below s t -> tell_fact improve s f v = Some s1 ->
   tell_fact improve t f v = None \/ exists t1, tell_fact improve t f v = Some t1 /\ below s1 t1.
 Proof.
-  intros [F (C & S & X & O & W)] T. unfold tell_fact in *.
+  intros [F (C & S & X & O & W & M)] T. unfold tell_fact in *.
   assert (Fs : forall w u, find (facts s) f = Some w -> improve f w v = Some u ->
                  forall w', find (facts t) f = Some w' -> forall u', improve f w' v = Some u' -> up f u u').
   { intros w u Ew J w' Ew' u' J'. destruct (F f w Ew) as [w2 [E2 U2]]. rewrite Ew' in E2. inversion E2; subst.
@@ -155,17 +157,13 @@ Qed.
 
 (* --------------------------------------------------------- the statement *)
 
-(* A rule's choice does not change as more facts become final. *)
-Definition choice_stable :=
-  forall g g' q, (forall f v, g f = Some v -> g' f = Some v) -> rule g q = rule g' q.
-
 (* What a run that settles with an answer does, it does again from a store
-   above, or a tell of it is refused there. *)
+   above, or it stops there in a conflict. *)
 Definition persistence :=
-  forall s p v s1, run improve final rule declare s p (Gives (Ok v)) s1 -> waiting s1 = [] ->
+  forall s p v s1, run improve final cells_of rule declare s p (Gives (Ok v)) s1 -> waiting s1 = [] ->
   forall t, below s t ->
-  (exists t1, run improve final rule declare t p (Gives (Ok v)) t1 /\ below s1 t1 /\ waiting t1 = []) \/
-  (exists t1, run improve final rule declare t p (Gives (Refused tell_refused)) t1).
+  (exists t1, run improve final cells_of rule declare t p (Gives (Ok v)) t1 /\ below s1 t1 /\ waiting t1 = []) \/
+  (exists a b c t1, run improve final cells_of rule declare t p (Stops (Conflict a b c)) t1).
 
 (* --------------------------------------------------------- the bridge *)
 
@@ -181,13 +179,13 @@ Definition persistence :=
    - conduct/'s blocks, whose `Locality.v` is the case where no check is
      kept. *)
 Definition check_monotone :=
-  forall s q us a s1, checked improve final rule declare s q us a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
+  forall s q us a s1, checked improve final cells_of rule declare s q us a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
   forall t, below s t ->
-  (exists t1, checked improve final rule declare t q us a (Gives (Ok 0)) t1 /\ below s1 t1) \/
-  (exists d t1, checked improve final rule declare t q us a (Gives (Refused d)) t1).
+  (exists t1, checked improve final cells_of rule declare t q us a (Gives (Ok 0)) t1 /\ below s1 t1) \/
+  (exists a' b c t1, checked improve final cells_of rule declare t q us a (Stops (Conflict a' b c)) t1).
 
 Definition check_again_changes_nothing :=
-  forall s q us a s1, checked improve final rule declare s q us a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
-  checked improve final rule declare s1 q us a (Gives (Ok 0)) s1.
+  forall s q us a s1, checked improve final cells_of rule declare s q us a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
+  checked improve final cells_of rule declare s1 q us a (Gives (Ok 0)) s1.
 
 End Later.

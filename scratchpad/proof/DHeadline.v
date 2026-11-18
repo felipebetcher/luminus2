@@ -25,7 +25,8 @@ Inductive pure_reads : behaviour -> Prop :=
 Section Headline.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable rule : (nat -> option nat) -> nat -> prog.
+Variable cells_of : nat -> list nat.
+Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
 Inductive ends := Stopped (t : stop) | Finished (a : result) (ws : list (fact * nat)) (n : nat).
@@ -53,48 +54,50 @@ Fixpoint told_all (s : state) (ws : list (fact * nat)) : option state :=
   match ws with
   | [] => Some s
   | (f, v) :: rest =>
-      if may_tell s f then match tell_fact improve s (fact_code f) v with Some s1 => told_all s1 rest | None => None end else None
+      match told improve cells_of s f v with Some s1 => told_all s1 rest | None => None end
   end.
+
+Lemma pure_asked_now q : pure q -> asked_now declare q = true.
+Proof. destruct q; simpl; intros P; try contradiction; reflexivity. Qed.
 
 Lemma pure_reading s q o s1 : pure q -> reading improve final s q = Some (o, s1) -> s1 = s.
 Proof. destruct q; simpl; intros P e; try contradiction; inversion e; auto. Qed.
 
 Lemma tells_run ws : forall s s1 k o s2,
-  waiting s = [] -> told_all s ws = Some s1 -> run improve final rule declare s1 k o s2 ->
-  run improve final rule declare s (tells ws k) o s2.
+  waiting s = [] -> told_all s ws = Some s1 -> run improve final cells_of rule declare s1 k o s2 ->
+  run improve final cells_of rule declare s (tells ws k) o s2.
 Proof.
   induction ws as [|[f v] ws IH]; simpl; intros s s1 k o s2 W T R.
   - inversion T; subst; auto.
-  - destruct (may_tell s f) eqn:M; [| discriminate].
-    destruct (tell_fact improve s (fact_code f) v) as [s'|] eqn:e; [| discriminate].
-    destruct (tell_frame improve s (fact_code f) v s' e) as [_ Ws].
-    eapply run_tell; [eauto | eauto | replace (woken s' (fact_code f)) with (@nil pending) by (unfold woken; rewrite Ws, W; auto); apply wake_none |].
+  - destruct (told improve cells_of s f v) as [s'|] eqn:e; [| discriminate].
+    destruct (tell_frame improve s (fact_code f) v s' (told_tell improve cells_of s f v s' e)) as [_ [Ws _]].
+    eapply run_tell; [eauto | replace (woken s' (fact_code f)) with (@nil pending) by (unfold woken; rewrite Ws, W; auto); apply wake_none |].
     eapply IH; eauto. congruence.
 Qed.
 
 Lemma news_run n : forall s k o s2,
-  run improve final rule declare (with_place s (Nat.iter n advance (place s))) k o s2 -> run improve final rule declare s (news n k) o s2.
+  run improve final cells_of rule declare (with_place s (Nat.iter n advance (place s))) k o s2 -> run improve final cells_of rule declare s (news n k) o s2.
 Proof.
   induction n as [|n IH]; simpl; intros s k o s2 H.
   - destruct s; exact H.
-  - eapply run_ask; [apply asked_here; reflexivity |]. apply IH. simpl. rewrite <- Nat.iter_succ_r. exact H.
+  - eapply run_ask; [reflexivity | apply asked_here; reflexivity |]. apply IH. simpl. rewrite <- Nat.iter_succ_r. exact H.
 Qed.
 
 Theorem every_behaviour_is_a_program b s :
   pure_reads b -> waiting s = [] ->
   match ending b s with
-  | Stopped t => run improve final rule declare s (program b) (Stops t) s
+  | Stopped t => run improve final cells_of rule declare s (program b) (Stops t) s
   | Finished a ws n => forall s1, told_all s ws = Some s1 ->
-      run improve final rule declare s (program b) (Gives a) (with_place s1 (Nat.iter n advance (place s1)))
+      run improve final cells_of rule declare s (program b) (Gives a) (with_place s1 (Nat.iter n advance (place s1)))
   end.
 Proof.
   intros P W. induction P as [q next Q _ IH | a ws n]; simpl.
   - destruct (reading improve final s q) as [[o s1]|] eqn:e.
     + pose proof (pure_reading s q o s1 Q e) as E. subst s1.
       destruct o as [r|t].
-      * specialize (IH r). destruct (ending (next r) s); [eapply run_ask; [apply asked_here; eauto | auto] |].
-        intros s1 T. eapply run_ask; [apply asked_here; eauto | apply IH; auto].
-      * apply run_ask_stops. apply asked_here. auto.
+      * specialize (IH r). destruct (ending (next r) s); [eapply run_ask; [apply pure_asked_now; exact Q | apply asked_here; eauto | auto] |].
+        intros s1 T. eapply run_ask; [apply pure_asked_now; exact Q | apply asked_here; eauto | apply IH; auto].
+      * apply run_ask_stops; [apply pure_asked_now; exact Q | apply asked_here; auto].
     + destruct q; simpl in Q, e; try contradiction; discriminate.
   - intros s1 T. eapply tells_run; eauto. apply news_run. destruct s1; constructor.
 Qed.
