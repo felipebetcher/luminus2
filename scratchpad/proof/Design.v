@@ -244,7 +244,10 @@ Definition with_place s p := State (facts s) p (scope s) (forces s) (open s) (wa
    - A name is one per question: named by the questions open above it
      (their keys) and its step in the innermost rule. Two asks of one
      question run the rule again, make the same names and tell the same
-     told-once facts of them, which is no conflict.
+     told-once facts of them, which is no conflict. So a name is fixed by
+     its question's key: where two occurrences need two names (a site per
+     mention), the questions that make them must differ in their keys,
+     for instance by the mention each is about.
    - A hole is fresh at every ask: named by its whole place. Two asks of
      one question share no hole, so one asker's filling decides nothing
      of the other's (terms/Kept.v, `askers_share_no_hole`).
