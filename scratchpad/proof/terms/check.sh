@@ -10,7 +10,7 @@ trap 'rm -rf "$build"' EXIT
 git -C "$here" show "HEAD:./../Canonical.v" > "$build/Canonical.v"
 cp "$here"/*.v "$build/"
 cd "$build"
-for file in Canonical.v Terms.v Least.v Shape.v Own.v Forms.v Axioms.v; do
+for file in Canonical.v Terms.v Least.v Shape.v Own.v Forms.v Kept.v Steps.v Axioms.v; do
   [ -f "$file" ] || continue
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
 done

@@ -984,3 +984,5 @@ Arguments eval {outline} slots env t.
 Arguments quote {outline} slots content d v.
 Arguments inst {outline} slots content n s t.
 Arguments ids {outline} d.
+Arguments rewrite {outline} slots content t.
+Arguments unfilled {outline} content t.

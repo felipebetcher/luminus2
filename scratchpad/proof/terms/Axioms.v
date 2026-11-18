@@ -38,3 +38,13 @@ Print Assumptions indices_in_values_move.
 From Proof Require Import Forms.
 Print Assumptions canonical_pays_the_body.
 Print Assumptions closures_are_not_canonical.
+From Proof Require Import Kept.
+Print Assumptions kept_is_the_template.
+Print Assumptions taken_again_is_answered_again.
+Print Assumptions askers_share_no_hole.
+Print Assumptions taking_again_is_reading_through.
+From Proof Require Import Steps.
+Print Assumptions made_eagerly_never_answers.
+Print Assumptions asked_answers.
+Print Assumptions made_eagerly_pays_the_unread_part.
+Print Assumptions each_step_asked_is_needed.
