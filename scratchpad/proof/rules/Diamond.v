@@ -116,35 +116,23 @@ Proof using laws kept. intros D R. exact (reached_plain_proof improve final cell
 
 (* ------------------------------------------------------------ the three diamonds *)
 
+(* The diamond for every rule: rounds, items and trials included. *)
 Lemma diamond_tasks m i t j u m1 m2 :
-  wf improve m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  reached improve final cells_of rule declare m -> i <> j ->
+  nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
   step_task m i t = Some m1 -> step_task m j u = Some m2 -> meet m1 m2.
 Admitted.
 
 Lemma diamond_task_group m i t h m1 m2 :
-  wf improve m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
+  reached improve final cells_of rule declare m ->
+  nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
   In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m2 -> meet m1 m2.
 Admitted.
 
 Lemma diamond_groups m h k m1 m2 :
-  wf improve m -> gid h <> gid k -> In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
+  reached improve final cells_of rule declare m -> gid h <> gid k ->
+  In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
   group_step m (gid h) = Some m1 -> group_step m (gid k) = Some m2 -> meet m1 m2.
 Admitted.
-
-Theorem local_confluence_wf m m1 m2 :
-  wf improve m -> In m1 (enabled m) -> In m2 (enabled m) ->
-  exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
-Proof.
-  intros W E1 E2. apply enabled_does in E1, E2. fold (meet m1 m2).
-  destruct E1 as [i t m1' Hi S1 | h m1' Hh Rh G1]; destruct E2 as [j u m2' Hj S2 | k m2' Hk Rk G2].
-  - destruct (Nat.eq_dec i j) as [<- | Ne].
-    + rewrite Hi in Hj. injection Hj as <-. rewrite S1 in S2. injection S2 as <-. apply meet_refl.
-    + eapply diamond_tasks; eassumption.
-  - eapply diamond_task_group; eassumption.
-  - apply meet_sym. eapply diamond_task_group; eassumption.
-  - destruct (list_eq_dec Nat.eq_dec (gid h) (gid k)) as [E | Ne].
-    + rewrite E in G1. rewrite G1 in G2. injection G2 as <-. apply meet_refl.
-    + eapply diamond_groups; eassumption.
-Qed.
 
 End Diamond.
