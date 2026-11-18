@@ -225,11 +225,13 @@ Proof.
     rewrite (undo_closed_rounds improve final rule declare _ _ _ _ _ _ Hr), (undo_closed_rounds improve final rule declare _ _ _ _ _ _ Run1).
     exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A Rel1)).
   - intros s q us v a Vs e P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
-    exists t. split; [eapply asked_cycle; eauto; rewrite <- (R_open s t q us v A P Vs); auto | auto].
+    exists (with_place t (advance (place t))).
+    split; [eapply asked_cycle; eauto; rewrite <- (R_open s t q us v A P Vs); auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros s q us v Vs e P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
-    exists t. split; [eapply asked_cycle_refused; eauto; rewrite <- (R_open s t q us v A P Vs); auto | auto].
+    exists (with_place t (advance (place t))).
+    split; [eapply asked_cycle_refused; eauto; rewrite <- (R_open s t q us v A P Vs); auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros s q us Vs P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
-    exists t. split; [apply asked_no_view; auto | auto].
+    exists (with_place t (advance (place t))). split; [apply asked_no_view; auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros s q a r s1 H IH M t A Sc.
     rewrite (rule_ext (sealed_facts final s) (sealed_facts final t) q (fun f => R_guard s t f A)) in IH.
     destruct (IH (rules_only _ _) _ (R_opened _ _ _ a A Sc)) as [t1 [Run1 Rel1]].

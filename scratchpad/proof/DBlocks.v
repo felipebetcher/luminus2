@@ -174,9 +174,9 @@ Proof.
     destruct (H Ov) as [O1 S1].
     split; [destruct H0, O1; split; unfold undo, closed; simpl; auto |].
     apply undo_same. eapply grew_closed; eassumption.
-  - split; [auto | apply same_refl].
-  - split; [auto | apply same_refl].
-  - split; [auto | apply same_refl].
+  - split; [destruct H; split; unfold with_place; simpl; auto | apply same_facts; reflexivity].
+  - split; [destruct H; split; unfold with_place; simpl; auto | apply same_facts; reflexivity].
+  - split; [destruct H; split; unfold with_place; simpl; auto | apply same_facts; reflexivity].
   (* rounds *)
   - assert (Oo : outside c (opened (key_of q (scope s)) a s)) by (destruct H0; split; unfold opened; simpl; auto; apply away_push; auto).
     exact (H Oo).

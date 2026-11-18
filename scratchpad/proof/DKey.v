@@ -51,18 +51,18 @@ Proof.
 Qed.
 
 (* Two asks of one question from one rule run its rule from two places,
-   `h :: p` and `h :: p'`, under the same questions open. At each step of
-   that rule they make the same name, and two different holes: so the
-   second ask tells the same told-once facts of the same names, which is
-   no conflict, and shares no hole with the first. *)
+   `h :: p` and `h :: p'`, under the same questions open; inside the
+   block they differ in the asker's step. At each step of that rule they
+   make the same name, and two different holes: so the second ask makes
+   the same names and shares no hole with the first. *)
 Theorem asked_twice_names_alike_holes_apart keys h p p' :
-  p <> p' ->
+  firstn (length keys) (h :: p) <> firstn (length keys) (h :: p') ->
   cell_name Name keys (h :: p) = cell_name Name keys (h :: p') /\
   cell_name Hole keys (h :: p) <> cell_name Hole keys (h :: p').
 Proof.
   intros N. split; [reflexivity |]. unfold cell_name. intros E.
   apply to_nat_injective in E. destruct E as [_ E]. apply to_nat_injective in E. destruct E as [_ E].
-  apply path_code_injective in E. injection E as E. contradiction.
+  apply path_code_injective in E. contradiction.
 Qed.
 
 Section Found.
@@ -100,11 +100,11 @@ Proof.
     eexists. split; [eapply asked_ruled_stops; eauto; rewrite <- O; eauto |].
     unfold elsewhere, undo, closed; simpl; repeat split; congruence.
   - match goal with V : view_of _ us = Some _ |- _ => rewrite Vw in V end.
-    exists t. split; [eapply asked_cycle; eauto; rewrite <- O; eauto | repeat split; auto].
+    eexists. split; [eapply asked_cycle; eauto; rewrite <- O; eauto | unfold elsewhere, with_place; simpl; repeat split; congruence].
   - match goal with V : view_of _ us = Some _ |- _ => rewrite Vw in V end.
-    exists t. split; [eapply asked_cycle_refused; eauto; rewrite <- O; eauto | repeat split; auto].
+    eexists. split; [eapply asked_cycle_refused; eauto; rewrite <- O; eauto | unfold elsewhere, with_place; simpl; repeat split; congruence].
   - match goal with V : view_of _ us = None |- _ => rewrite Vw in V end.
-    exists t. split; [apply asked_no_view; auto | repeat split; auto].
+    eexists. split; [apply asked_no_view; auto | unfold elsewhere, with_place; simpl; repeat split; congruence].
 Qed.
 
 End Found.

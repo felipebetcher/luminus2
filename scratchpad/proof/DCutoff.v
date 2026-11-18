@@ -178,11 +178,13 @@ Proof.
   - intros s q us v t0 s1 Vs n Hr _ P t A.
     exact (found_again s t q us _ _ A P (asked_ruled_stops improve final rule declare s q us v t0 s1 Vs n Hr)).
   - intros s q us v a Vs e P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
-    exists t. split; [eapply asked_cycle; eauto; rewrite <- (R_open s t q us v A P Vs); auto | auto].
+    exists (with_place t (advance (place t))).
+    split; [eapply asked_cycle; eauto; rewrite <- (R_open s t q us v A P Vs); auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros s q us v Vs e P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
-    exists t. split; [eapply asked_cycle_refused; eauto; rewrite <- (R_open s t q us v A P Vs); auto | auto].
+    exists (with_place t (advance (place t))).
+    split; [eapply asked_cycle_refused; eauto; rewrite <- (R_open s t q us v A P Vs); auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros s q us Vs P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
-    exists t. split; [apply asked_no_view; auto | auto].
+    exists (with_place t (advance (place t))). split; [apply asked_no_view; auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros; exact Logic.I.
   - intros; exact Logic.I.
   - intros; exact Logic.I.

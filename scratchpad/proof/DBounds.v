@@ -96,11 +96,11 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           end
       | TAsk (Ruled q us) =>
           match view_of (scope s) us with
-          | None => Some (Gives (Refused no_entry), s)
+          | None => Some (Gives (Refused no_entry), with_place s (advance (place s)))
           | Some v =>
               match find (open s) (key_of q v) with
-              | Some (Some a) => Some (Gives (Ok a), s)
-              | Some None => Some (Gives (Refused asks_itself), s)
+              | Some (Some a) => Some (Gives (Ok a), with_place s (advance (place s)))
+              | Some None => Some (Gives (Refused asks_itself), with_place s (advance (place s)))
               | None =>
                   match go n (TRounds q (assumed (declare q))) (viewed s v) with
                   | Some (Gives r, s1) =>

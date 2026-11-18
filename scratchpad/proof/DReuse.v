@@ -295,6 +295,9 @@ Proof.
     exact (conj Ff (conj Fg (conj (fun P => conj (proj1 (Fc' P)) (proj2 (Fc P))) (conj Fsc (conj Fx (conj Fo Fw)))))).
   - intros a b q us [_ [_ [_ [[Fl Fs] _]]]] [_ U]. apply view_agrees. rewrite Forall_forall in U. intros l I. apply Fs, U, I.
   - intros a b q us v [_ [_ [_ [_ [_ [Fo _]]]]]] _ _. rewrite Fo. auto.
+  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
+    unfold closed, agrees, sealed_facts in *; simpl.
+    exact (conj Ff' (conj Fg' (conj (fun P => conj (f_equal advance (proj1 (Fc P))) (proj2 (Fc P))) (conj Fsc (conj Fx' (conj Fo Fw')))))).
   - intros a b q us a0 f [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [_ U].
     unfold keep, with_place, agrees, sealed_facts in *; simpl.
     refine (conj Ff (conj Fg (conj (fun P => conj (f_equal advance (proj1 (Fc P))) (proj2 (Fc P))) (conj Fsc (conj Fx (conj Fo _)))))).

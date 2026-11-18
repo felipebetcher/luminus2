@@ -26,8 +26,14 @@ Definition indistinct (s t : state) :=
 
 Definition inforce (s : state) c := match find (forces s) c with Some o => o | None => None end.
 
+(* What a reading sees of where a run is: the questions open (through a
+   name's key), the step in the innermost rule, and the place inside the
+   block (through a hole). The steps outside the block, where the
+   conductor asked it, are seen by no reading. *)
+Definition seen_place (s : state) := (maker s, here (place s), firstn (length (maker s)) (place s)).
+
 Definition alike_seen (s t : state) :=
-  (forall f, find (facts s) f = find (facts t) f) /\ place s = place t /\ scope s = scope t /\
+  (forall f, find (facts s) f = find (facts t) f) /\ seen_place s = seen_place t /\ scope s = scope t /\
   (forall c, inforce s c = inforce t c) /\ (forall q, find (open s) q = find (open t) q).
 
 Definition plain (q : question) := match q with Ruled _ _ => False | _ => True end.
@@ -119,17 +125,20 @@ Proof. destruct a, b; simpl; congruence. Qed.
 
 Theorem readings_separate_store s t :
   indistinct s t -> indistinct t s ->
-  (forall f, find (facts s) f = find (facts t) f) /\ place s = place t /\ scope s = scope t /\
+  (forall f, find (facts s) f = find (facts t) f) /\ seen_place s = seen_place t /\ scope s = scope t /\
   (forall c, inforce s c = inforce t c).
 Proof.
   intros I J. split; [intros f; apply facts_alike; auto |].
   assert (R : forall q v w s1 t1, plain q -> reading improve final s q = Some (Gives v, s1) ->
               reading improve final t q = Some (Gives w, t1) -> v = w) by (intros; eapply reading_value; eauto).
   split; [| split].
-  - specialize (R (NewCell Hole)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
-    injection R as R. unfold cell_name in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R.
-    apply (f_equal snd) in R. cbn [snd] in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R.
-    apply (f_equal snd) in R. cbn [snd] in R. apply path_code_injective. exact R.
+  - pose proof (R (NewCell Name)) as RN. simpl in RN. specialize (RN _ _ _ _ Logic.I eq_refl eq_refl).
+    pose proof (R (NewCell Hole)) as RH. simpl in RH. specialize (RH _ _ _ _ Logic.I eq_refl eq_refl).
+    injection RN as RN. injection RH as RH. unfold cell_name in RN, RH.
+    apply to_nat_injective in RN. destruct RN as [_ RN]. apply to_nat_injective in RN. destruct RN as [_ RN].
+    apply to_nat_injective in RN. destruct RN as [K H]. apply path_code_injective in K.
+    apply to_nat_injective in RH. destruct RH as [_ RH]. apply to_nat_injective in RH. destruct RH as [_ RH].
+    apply path_code_injective in RH. unfold seen_place. rewrite K in *. rewrite H, RH. reflexivity.
   - apply bindings_equal.
     + specialize (R Depth). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
     + intros i. specialize (R (TypeAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
@@ -171,7 +180,7 @@ Definition meets : Prop :=
 
 Theorem state_is_forced :
   meets -> forall a s1 s2, reached a s1 -> reached a s2 ->
-  (forall f, find (facts s1) f = find (facts s2) f) /\ place s1 = place s2 /\ scope s1 = scope s2 /\
+  (forall f, find (facts s1) f = find (facts s2) f) /\ seen_place s1 = seen_place s2 /\ scope s1 = scope s2 /\
   (forall c, inforce s1 c = inforce s2 c).
 Proof.
   intros M a s1 s2 R1 R2. apply (readings_separate_store improve final holds_itself antisymmetric).

@@ -248,9 +248,11 @@ Definition with_place s p := State (facts s) p (scope s) (forces s) (open s) (wa
      its question's key: where two occurrences need two names (a site per
      mention), the questions that make them must differ in their keys,
      for instance by the mention each is about.
-   - A hole is fresh at every ask: named by its whole place. Two asks of
-     one question share no hole, so one asker's filling decides nothing
-     of the other's (terms/Kept.v, `askers_share_no_hole`).
+   - A hole is fresh at every ask: named by its place inside its block's
+     question (the steps outside it, where the conductor asked the block,
+     follow the order of blocks and are left out). Two asks of one
+     question share no hole, so one asker's filling decides nothing of the
+     other's (terms/Kept.v, `askers_share_no_hole`).
    No count of the whole run is in a name, so a cell has one name in
    every order of waking and on every thread. A cell an answer made and
    left open is a parameter of the answer when it is kept (`kept`).
@@ -281,7 +283,7 @@ Definition cell_name (kind : cell_kind) (keys place : list nat) : nat :=
   Cantor.to_nat (code (outermost keys),
     match kind with
     | Name => Cantor.to_nat (0, Cantor.to_nat (path_code keys, here place))
-    | Hole => Cantor.to_nat (1, path_code place)
+    | Hole => Cantor.to_nat (1, path_code (firstn (length keys) place))
     end).
 Definition block_of_name (n : nat) : nat := fst (Cantor.of_nat n).
 (* A cell is its block's: a tell of a cell made under another block is a
@@ -530,12 +532,15 @@ with asked : state -> question -> outcome -> state -> Prop :=
   | asked_ruled_stops s q us v t s1 :
       view_of (scope s) us = Some v -> find (open s) (key_of q v) = None ->
       rounds (viewed s v) q (assumed (declare q)) (Stops t) s1 -> asked s (Ruled q us) (Stops t) (undo s (closed s s1))
+  (* Every ask is a step, however it is answered. *)
   | asked_cycle s q us v a :
-      view_of (scope s) us = Some v -> find (open s) (key_of q v) = Some (Some a) -> asked s (Ruled q us) (Gives (Ok a)) s
+      view_of (scope s) us = Some v -> find (open s) (key_of q v) = Some (Some a) ->
+      asked s (Ruled q us) (Gives (Ok a)) (with_place s (advance (place s)))
   | asked_cycle_refused s q us v :
       view_of (scope s) us = Some v -> find (open s) (key_of q v) = Some None ->
-      asked s (Ruled q us) (Gives (Refused asks_itself)) s
-  | asked_no_view s q us : view_of (scope s) us = None -> asked s (Ruled q us) (Gives (Refused no_entry)) s
+      asked s (Ruled q us) (Gives (Refused asks_itself)) (with_place s (advance (place s)))
+  | asked_no_view s q us :
+      view_of (scope s) us = None -> asked s (Ruled q us) (Gives (Refused no_entry)) (with_place s (advance (place s)))
 
 (* Rounds of a question that may ask itself: run its rule assuming `a`;
    where the answer, joined with `a`, is `a`, it is found; otherwise the
