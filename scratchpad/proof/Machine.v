@@ -47,11 +47,13 @@
      is dropped. So no read sees less after a step than before.
    - A tell stands on a fact made in the frame (C1): a hole made in it,
      or, in a block's try, the block's facts. A name is never told.
-     A tell of a hole made outside the frame, in any frame, or of the
-     block's own fact inside an attempt, is an ask: it
-     steps where the fact holds the value already, fails where the join
-     refuses, and is blocked otherwise. Another block's fact has one
-     teller: a tell of it fails.
+     A tell of a hole made around the frame, or of the block's own fact
+     inside an attempt, is an ask: it steps where the fact holds the
+     value already, fails where the join refuses, and is blocked
+     otherwise. A tell of a hole made nowhere around the task waits until
+     it is: a hole made around a frame never moves into it, so whether a
+     tell is a tell or an ask does not follow the order. Another block's
+     fact has one teller: a tell of it fails.
    - A conflict is permanent the moment it is met, whether a tell, a
      check or the join of a kept group meets it (`conflict`): the attempt
      it is in fails at once, dropped with what is inside it, and gets one
@@ -304,6 +306,15 @@ Definition made_inside (m : machine) g (f : nat) : bool :=
                                    | Block q => Nat.eqb b (key_of q []) && within m (gid h) g
                                    | _ => false end) (groups m)
   | Made c => existsb (fun h => within m (gid h) g && existsb (Nat.eqb c) (made h)) (groups m)
+  end.
+
+(* Made in a group around [g], up to Root: a hole made there stays
+   there or moves further out, never into [g]'s frame. A block's facts
+   are made with its group, around every task of the block. *)
+Definition made_around (m : machine) g (f : nat) : bool :=
+  match fact_of_code f with
+  | Owned _ _ => true
+  | Made c => existsb (fun h => existsb (Nat.eqb c) (made_of m h)) (chain m g)
   end.
 
 (* ------------------------------------------------------------ editing the machine *)
@@ -631,11 +642,12 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       else
         (* made outside the frame: another block's fact fails, and so does
            the block's own fact outside its try; the block's own fact inside
-           an attempt, or a hole in any frame, is asked: a hole the frame did
-           not make waits until it is the frame's or holds the value *)
+           an attempt, or a hole made around the frame, is asked; a hole
+           made nowhere around the task waits until it is *)
         let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made c => is_hole c end in
         let outside_try := match f with Owned _ _ => is_block m (frame_of m g) | Made _ => false end in
         if negb own || outside_try then fails
+        else if negb (made_around m g c) then None
         else match held m g c with
              | Some w => match improve c w v with
                          | None => fails

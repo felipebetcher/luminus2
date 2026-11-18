@@ -203,6 +203,12 @@ Proof.
     rewrite Hg, (within_alike m m' _ g H). f_equal. apply existsb_in_iff. assumption.
 Qed.
 
+Lemma made_around_alike m m' g f : machines_alike m m' -> made_around m g f = made_around m' g f.
+Proof.
+  intro H. unfold made_around. destruct (fact_of_code f); [reflexivity |]. rewrite (chain_alike m m' g H).
+  apply existsb_ext_in. intros x _. apply existsb_in_iff. intro c. apply made_of_alike. assumption.
+Qed.
+
 (* ------------------------------------------------------------ edits *)
 
 Lemma without_perm {A} (l : list A) i x : nth_error l i = Some x -> Permutation l (x :: without i l).
@@ -1282,8 +1288,9 @@ Proof.
       destruct (told_in improve m g (fact_code f) v) as [m1 |] eqn:E1, (told_in improve m' g (fact_code f) v) as [m1' |] eqn:E1';
         simpl in T; try contradiction; [| exact Hf].
       apply (machines_alike_replace m1 m1' i i' t _ T); [rewrite (tasks_told_in _ _ _ _ _ E1) | rewrite (tasks_told_in _ _ _ _ _ E1')]; assumption.
-    + rewrite (is_block_alike m m' _ H), (frame_of_alike m m' g H), (held_alike m m' g _ H).
-      destruct (_ || _); [exact Hf |]. destruct (held improve m' g (fact_code f)); [| exact Logic.I].
+    + rewrite (is_block_alike m m' _ H), (frame_of_alike m m' g H), (held_alike m m' g _ H), (made_around_alike m m' g _ H).
+      destruct (_ || _); [exact Hf |]. destruct (negb (made_around m' g (fact_code f))); [exact Logic.I |].
+      destruct (held improve m' g (fact_code f)); [| exact Logic.I].
       destruct (improve (fact_code f) n v); [| exact Hf]. destruct (Nat.eqb n0 n); [apply Hr | exact Logic.I].
   - (* Check *)
     destruct (Nat.eqb (stage (declare q)) 0); [apply Hr |].
