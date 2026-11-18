@@ -41,10 +41,10 @@ Definition driver : prog :=
     end).
 
 Theorem refusal_is_data :
-  Runs comparing empty driver (Gives (Ok 0)) (State [(reported, 478)] 0 [] [] [] []) /\
+  Runs comparing empty driver (Gives (Ok 0)) (State [(named reported, 478)] [0] [] [] [] []) /\
   Runs comparing empty (Ask (TypeAt 0) Ret) (Gives (Refused no_entry)) empty /\
   Runs (fun _ q => Ask (Ruled q []) Ret) empty (Ask (Ruled 5 []) Ret) (Gives (Refused asks_itself)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ 12.2 *)
 
@@ -56,7 +56,7 @@ Definition reporting (_ : nat -> option nat) (q : nat) : prog :=
 Theorem reported_once :
   Runs reporting empty
     (Put (Bind 0) (Ask (Ruled the_part []) Ret) (fun _ => Put (Bind 1) (Ask (Ruled the_part []) Ret) (fun _ => Ask (Ruled the_part []) Ret)))
-    (Gives (Ok 0)) (State [(diagnostics, member 3)] 0 [] [] [] []).
+    (Gives (Ok 0)) (State [(named diagnostics, member 3)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 12.3 *)
@@ -75,8 +75,8 @@ Definition hole_fails (parked_by : nat) : prog :=
   tell blamed (if Nat.eqb parked_by literal_code then literal_code else cannot_infer) (give 0).
 
 Theorem blame_by_phase :
-  Runs (fun _ _ => refuse) empty blame_stuck (Gives (Ok 0)) (State [(blamed, fault)] 0 [] [] [] []) /\
+  Runs (fun _ _ => refuse) empty blame_stuck (Gives (Ok 0)) (State [(named blamed, fault)] [0] [] [] [] []) /\
   Runs (fun _ _ => refuse) empty (Put (Context phase (Some finishing)) blame_stuck Ret) (Gives (Ok 0))
-    (State [(blamed, cannot_infer)] 0 [] [] [] []) /\
-  Runs (fun _ _ => refuse) empty (hole_fails literal_code) (Gives (Ok 0)) (State [(blamed, literal_code)] 0 [] [] [] []).
-Proof. repeat split; runs. Qed.
+    (State [(named blamed, cannot_infer)] [0] [] [] [] []) /\
+  Runs (fun _ _ => refuse) empty (hole_fails literal_code) (Gives (Ok 0)) (State [(named blamed, literal_code)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.

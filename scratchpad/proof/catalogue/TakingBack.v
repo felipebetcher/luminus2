@@ -57,12 +57,12 @@ Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
 
 Definition everything_then_fail : prog :=
   Check comparison [] nat_type (
-    Attempt (tell fact_a 1 (tell unknown_u nat_type (tell used_x 1 (ask NewCell (fun _ => refuse)))))
+    Attempt (tell fact_a 1 (tell unknown_u nat_type (tell used_x 1 (ask (NewCell Hole) (fun _ => refuse)))))
       (fun _ => give 0)).
 
 Theorem attempt_over_everything :
   Runs comparing empty everything_then_fail (Gives (Ok 0))
-    (State [] 1 [] [] [] [Pending comparison nat_type unknown_u [] [] [] []]).
+    (State [] [0] [] [] [] [Pending comparison nat_type (named unknown_u) [] [] [] [] [0]]).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.2 *)
@@ -77,11 +77,11 @@ Definition leaving (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem what_a_failure_leaves :
-  Runs leaving empty (Ask (Ruled reads_in_attempt []) Ret) (Stops (Waits unknown_k)) empty /\
-  Runs leaving (State [(unknown_k, 0)] 0 [] [] [] []) (Ask (Ruled reads_in_attempt []) Ret) (Gives (Ok 1))
-    (State [(unknown_k, 0)] 0 [] [] [] []) /\
-  Runs leaving empty (Attempt (tell diagnostic 1 (give 9)) Ret) (Gives (Ok 9)) (State [(diagnostic, 1)] 0 [] [] [] []).
-Proof. repeat split; runs. Qed.
+  Runs leaving empty (Ask (Ruled reads_in_attempt []) Ret) (Stops (Waits (named unknown_k))) empty /\
+  Runs leaving (State [(named unknown_k, 0)] [0] [] [] [] []) (Ask (Ruled reads_in_attempt []) Ret) (Gives (Ok 1))
+    (State [(named unknown_k, 0)] [0] [] [] [] []) /\
+  Runs leaving empty (Attempt (tell diagnostic 1 (give 9)) Ret) (Gives (Ok 9)) (State [(named diagnostic, 1)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 4.3 *)
 
@@ -106,7 +106,7 @@ Fixpoint probing (cs found : list nat) : prog :=
   end.
 
 Theorem probe :
-  Runs heads empty (probing [1; 2; 3] []) (Gives (Ok 1)) (State [(unknown_u, 1)] 0 [] [] [] []).
+  Runs heads empty (probing [1; 2; 3] []) (Gives (Ok 1)) (State [(named unknown_u, 1)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.4 *)
@@ -115,7 +115,7 @@ Theorem trial :
   Improving.Runs Improving.comparing empty
     (Attempt (ask (Ruled (compare name_d (number 3)) []) (fun _ => refuse))
        (fun _ => Ask (Ruled (compare name_d (number 3)) []) Ret))
-    (Gives (Ok 1)) (State [(opened_d, rising 2); (opened_d, rising 1)] 0 [] [] [] []).
+    (Gives (Ok 1)) (State [(named opened_d, rising 2); (named opened_d, rising 1)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.5 *)
@@ -131,7 +131,7 @@ Definition second_hole : prog :=
 Definition both_holes : prog := first_of [h1; h2] (fun c => tell hole_1 c second_hole).
 
 Theorem backtracking :
-  Runs no_rule empty both_holes (Gives (Ok 0)) (State [(hole_2, h2); (hole_1, h2)] 0 [] [] [] []).
+  Runs no_rule empty both_holes (Gives (Ok 0)) (State [(named hole_2, h2); (named hole_1, h2)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.6 *)
@@ -154,7 +154,7 @@ Definition tentative : prog :=
 
 Theorem tentative_fact :
   run improve_46 (fun f v => true) no_rule plain empty tentative (Gives (Ok 0))
-    (State [(blamed, 5); (b_minus_a, interval 51 99)] 0 [] [] [] []).
+    (State [(named blamed, 5); (named b_minus_a, interval 51 99)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 14.2 *)
@@ -162,7 +162,7 @@ Proof. runs. Qed.
 (* The oracle: a mutant is walked from the state where the original was
    first reached; the state is given back whole, and the mutant's verdict
    is carried out on the refusal. *)
-Definition reached := State [(860, 1)] 0 [] [] [] [].
+Definition reached := State [(named 860, 1)] [0] [] [] [] [].
 
 Definition mutant : prog := tell 861 2 (final_of 860 (fun v => Ret (Refused (S v)))).
 
@@ -184,16 +184,16 @@ Definition block := 1.
 Definition comparison_of (m : nat) := 100 + m.
 
 Definition holes (_ : nat -> option nat) (q : nat) : prog :=
-  if Nat.leb 100 q then tell (q - 100) 4 (give 0)
+  if Nat.leb 100 q then tell_cell (q - 100) 4 (give 0)
   else if Nat.eqb q block then
-    ask NewCell (fun m => first_of [3; 4] (fun v => tell m v (Check (comparison_of m) [] 0 (give v))))
-  else if Nat.eqb q 2 then
-    ask NewCell (fun m => Check (comparison_of m) [] 0 (first_of [3; 4] (fun v => tell m v (give v))))
+    ask (NewCell Hole) (fun m => first_of [3; 4] (fun v => tell_cell m v (Check (comparison_of m) [] 0 (give v))))
+  else if Nat.eqb q 0 then
+    ask (NewCell Hole) (fun m => Check (comparison_of m) [] 0 (first_of [3; 4] (fun v => tell_cell m v (give v))))
   else refuse.
 
 Theorem hole_tried_in_either_order :
-  let m := cell_name [key_of block []] 0 in
-  let m' := cell_name [key_of 2 []] 0 in
-  Runs holes empty (Ask (Ruled block []) Ret) (Gives (Ok 4)) (State [(m, 4)] 0 [] [] [] []) /\
-  Runs holes empty (Ask (Ruled 2 []) Ret) (Gives (Ok 4)) (State [(m', 4)] 0 [] [] [] []).
+  let m := cell_name Hole [key_of block []] [0; 0] in
+  let m' := cell_name Hole [key_of 0 []] [0; 0] in
+  Runs holes empty (Ask (Ruled block []) Ret) (Gives (Ok 4)) (State [(made m, 4)] [0] [] [] [] []) /\
+  Runs holes empty (Ask (Ruled 0 []) Ret) (Gives (Ok 4)) (State [(made m', 4)] [0] [] [] [] []).
 Proof. intros m m'. split; runs. Qed.

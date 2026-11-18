@@ -39,14 +39,17 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
-Variable admitted : nat.
+Variable admitted : fact.
 
 Definition tells_not (st : step) : Prop := st <> STell admitted.
 Hypothesis rules_tell_not : forall g q, only tells_not (rule g q).
 
-Definition kept (s s1 : state) := find (facts s1) admitted = find (facts s) admitted.
+Definition kept (s s1 : state) := find (facts s1) (fact_code admitted) = find (facts s) (fact_code admitted).
 
-Lemma tell_keeps s f v s1 : tell_fact improve s f v = Some s1 -> f <> admitted -> kept s s1.
+Lemma fact_code_injective a b : fact_code a = fact_code b -> a = b.
+Proof. destruct a, b; simpl; intros e; f_equal; lia. Qed.
+
+Lemma tell_keeps s f v s1 : tell_fact improve s f v = Some s1 -> f <> fact_code admitted -> kept s s1.
 Proof.
   unfold tell_fact, kept. intros e n. apply Nat.eqb_neq in n. rewrite Nat.eqb_sym in n.
   destruct (find (facts s) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
@@ -56,8 +59,8 @@ Qed.
 Lemma reading_keeps s q o s1 : reading improve final s q = Some (o, s1) -> kept s s1.
 Proof. unfold kept. destruct q; simpl; intros e; inversion e; subst; auto. Qed.
 
-Lemma told_other f : tells_not (STell f) -> f <> admitted.
-Proof. intros T e. subst. apply T. reflexivity. Qed.
+Lemma told_other f : tells_not (STell f) -> fact_code f <> fact_code admitted.
+Proof. intros T e. apply fact_code_injective in e. subst. apply T. reflexivity. Qed.
 
 Theorem untold_stays_untold :
   forall s p o s1, run improve final rule declare s p o s1 -> only tells_not p -> kept s s1.
@@ -72,10 +75,11 @@ Proof.
   - auto.
   - intros s q k r s1 o s2 _ IH1 _ IH2 O. inversion O; subst. rewrite IH2; auto.
   - auto.
-  - intros s f v k s1 s2 o s3 e _ IHw _ IHr O. inversion O; subst.
+  - intros s f v k s1 s2 o s3 _ e _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
-  - intros s f v k s1 d s2 e _ IHw O. inversion O; subst.
+  - intros s f v k s1 d s2 _ e _ IHw O. inversion O; subst.
     rewrite IHw. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
+  - auto.
   - auto.
   - intros s q us a k s1 o s2 _ IHc _ IHr O. inversion O; subst. rewrite IHr; auto.
   - auto.
@@ -87,8 +91,8 @@ Proof.
   - intros s p body k o s2 _ _ IHr O. inversion O; subst. auto.
   - intros s body k v s1 s2 o s3 _ IHb _ _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
-  - intros s body k v s1 d s2 o s3 B _ _ _ _ _ IHr O. inversion O; subst.
-    rewrite IHr by auto. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
+  - intros s body k v s1 d s2 _ IHb _ _ IHw O. inversion O; subst.
+    rewrite IHw. simpl. rewrite IHb by auto. auto.
   - intros s body k r s1 c cs B _ _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s body k d s1 o s2 B _ _ _ IHr O. inversion O; subst. rewrite IHr by auto.
     rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
@@ -160,36 +164,36 @@ Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
 Ltac onlies :=
   repeat match goal with
   | |- only _ (Ret _) => apply only_ret
-  | |- only _ (Tell _ _ _) => apply only_tell; [unfold tells_not; discriminate |]
+  | |- only _ (Tell (Named _) _ _) => apply only_tell; [unfold tells_not; discriminate |]
   end.
 
-Lemma elaborator_tells_not g q : only (tells_not admitted_b) (elaborator g q).
+Lemma elaborator_tells_not g q : only (tells_not (Named admitted_b)) (elaborator g q).
 Proof. unfold elaborator, tell, give, refuse, on_ok. destruct q as [|[|q]]; onlies. Qed.
 
 Theorem only_the_kernel_admits :
-  Runs kernel (State [(body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled admit []) Ret) (Gives (Ok 0))
-    (State [(admitted_b, 1); (body_b, 4); (type_b, 1)] 0 [] [] [] []) /\
-  (forall s p o s1, Runs elaborator s p o s1 -> only (tells_not admitted_b) p ->
-     find (facts s1) admitted_b = find (facts s) admitted_b).
+  Runs kernel (State [(named body_b, 4); (named type_b, 1)] [0] [] [] [] []) (Ask (Ruled admit []) Ret) (Gives (Ok 0))
+    (State [(named admitted_b, 1); (named body_b, 4); (named type_b, 1)] [0] [] [] [] []) /\
+  (forall s p o s1, run (improve_by laws) (final_by laws) elaborator plain s p o s1 -> only (tells_not (Named admitted_b)) p ->
+     find (facts s1) (named admitted_b) = find (facts s) (named admitted_b)).
 Proof.
   split; [runs |]. intros s p o s1 H O.
-  exact (untold_stays_untold _ _ elaborator plain admitted_b elaborator_tells_not s p o s1 H O).
+  exact (untold_stays_untold _ _ elaborator plain (Named admitted_b) elaborator_tells_not s p o s1 H O).
 Qed.
 
-Definition leaves (t v r : nat) := State [(rank_b, r); (body_b, v); (type_b, t)] 0 [] [] [] [].
+Definition leaves (t v r : nat) := State [(named rank_b, r); (named body_b, v); (named type_b, t)] [0] [] [] [] [].
 
 Theorem what_leaves_is_read :
   Runs kernel (leaves 1 4 2) (Ask (Ruled later []) Ret) (Gives (Ok 142)) (leaves 1 4 2) /\
   Runs kernel (leaves 2 4 2) (Ask (Ruled later []) Ret) (Gives (Ok 242)) (leaves 2 4 2) /\
   Runs kernel (leaves 1 5 2) (Ask (Ruled later []) Ret) (Gives (Ok 152)) (leaves 1 5 2) /\
   Runs kernel (leaves 1 4 3) (Ask (Ruled later []) Ret) (Gives (Ok 143)) (leaves 1 4 3) /\
-  Runs kernel (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled later []) Ret)
-    (Gives (Ok 142)) (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []).
-Proof. repeat split; runs. Qed.
+  Runs kernel (State [(named 950, 7); (named rank_b, 2); (named body_b, 4); (named type_b, 1)] [0] [] [] [] []) (Ask (Ruled later []) Ret)
+    (Gives (Ok 142)) (State [(named 950, 7); (named rank_b, 2); (named body_b, 4); (named type_b, 1)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 Theorem the_way_leaves :
-  Runs kernel (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) (Ask (Ruled again []) Ret) (Gives (Ok 0))
-    (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) /\
-  Runs kernel (State [(body_b, 4)] 0 [] [] [] []) (Ask (Ruled again []) Ret) (Stops (Waits way_b))
-    (State [(body_b, 4)] 0 [] [] [] []).
-Proof. split; runs. Qed.
+  Runs kernel (State [(named way_b, 4); (named body_b, 4)] [0] [] [] [] []) (Ask (Ruled again []) Ret) (Gives (Ok 0))
+    (State [(named way_b, 4); (named body_b, 4)] [0] [] [] [] []) /\
+  Runs kernel (State [(named body_b, 4)] [0] [] [] [] []) (Ask (Ruled again []) Ret) (Stops (Waits (named way_b)))
+    (State [(named body_b, 4)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.

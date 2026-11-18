@@ -121,7 +121,7 @@ Theorem place_of_a_shared_part :
   Runs parts empty (Ask (Ruled bad_unplaced []) Ret) (Gives (Refused 100)) empty /\
   Runs parts empty (call_of bad_unplaced good) (Gives (Refused 100)) empty /\
   Runs parts empty (call_of good bad_unplaced) (Gives (Refused 100)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 Theorem place_in_force :
   Runs parts empty (at_ 1 good give) (Gives (Ok 7)) empty /\
@@ -130,11 +130,11 @@ Theorem place_in_force :
   Runs parts empty (call_of bad good) (Gives (Refused (100 + S 1))) empty /\
   Runs parts empty (call_of good bad) (Gives (Refused (100 + S 2))) empty /\
   Runs parts empty (call_of bad bad) (Gives (Refused (100 + S 1))) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 Theorem kept_check_keeps_its_place :
   Runs parts empty
     (Put (Context place (Some 3)) (Check comparison [] 0 (give 0)) (fun _ =>
-     Put (Context place (Some 9)) (Tell unknown_a 2 (give 0)) Ret))
-    (Stops (Conflict (200 + S 3))) (State [(unknown_a, 2)] 0 [] [] [] []).
+     Put (Context place (Some 9)) (Tell (Named unknown_a) 2 (give 0)) Ret))
+    (Stops (Conflict (200 + S 3))) (State [(named unknown_a, 2)] [0] [] [] [] []).
 Proof. runs. Qed.

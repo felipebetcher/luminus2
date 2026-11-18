@@ -5,7 +5,7 @@
 # reports stands on that commit, and it moves forward only on purpose.
 set -e
 cd "$(dirname "$0")"
-design=8b11b8bc
+design=5d8cb4f0
 echo "design as of $design"
 model="Design DBounds DCore Wakes DSimulate DCoverage DNeeded DCutoff DReuse"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }

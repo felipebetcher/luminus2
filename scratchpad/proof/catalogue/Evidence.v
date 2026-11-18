@@ -38,11 +38,11 @@ Definition check_table : prog :=
     if Nat.leb (ra + n) rb then give 0 else refuse))).
 
 Theorem certificate_checked :
-  Runs no_rule (State [(a_below_b, 1); (rank_b, 0); (rank_a, 0)] 0 [] [] [] []) check_table (Gives (Refused 0))
-    (State [(a_below_b, 1); (rank_b, 0); (rank_a, 0)] 0 [] [] [] []) /\
-  Runs no_rule (State [(a_below_b, 1); (rank_b, 1); (rank_a, 0)] 0 [] [] [] []) check_table (Gives (Ok 0))
-    (State [(a_below_b, 1); (rank_b, 1); (rank_a, 0)] 0 [] [] [] []).
-Proof. split; runs. Qed.
+  Runs no_rule (State [(named a_below_b, 1); (named rank_b, 0); (named rank_a, 0)] [0] [] [] [] []) check_table (Gives (Refused 0))
+    (State [(named a_below_b, 1); (named rank_b, 0); (named rank_a, 0)] [0] [] [] [] []) /\
+  Runs no_rule (State [(named a_below_b, 1); (named rank_b, 1); (named rank_a, 0)] [0] [] [] [] []) check_table (Gives (Ok 0))
+    (State [(named a_below_b, 1); (named rank_b, 1); (named rank_a, 0)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.2 *)
 
@@ -58,7 +58,7 @@ Fixpoint proof (used : list nat) (read_so_far : nat) : prog :=
 Theorem every_part_read :
   Runs hypotheses empty (proof [1; 2] 0) (Gives (Refused 3)) empty /\
   Runs hypotheses empty (proof [1; 2; 3] 0) (Gives (Ok 0)) empty.
-Proof. split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.3 *)
 
@@ -79,11 +79,11 @@ Definition kernel (_ : nat -> option nat) (q : nat) : prog :=
 Theorem same_reading :
   Runs elaborator empty (Ask (Ruled reading []) Ret) (Gives (Ok 5)) empty /\
   Runs kernel empty (Ask (Ruled reading []) Ret) (Gives (Ok 5)) empty /\
-  Runs kernel (State [(definition_m, 6)] 0 [] [] [] [])
+  Runs kernel (State [(named definition_m, 6)] [0] [] [] [] [])
     (Put (Context excluded (Some statement_m)) (Ask (Ruled reading []) Ret) Ret) (Gives (Ok 6))
-    (State [(definition_m, 6)] 0 [] [] [] []) /\
+    (State [(named definition_m, 6)] [0] [] [] [] []) /\
   Runs kernel empty (Ask (Ruled find_ []) Ret) (Gives (Refused 0)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.4 *)
 
@@ -96,11 +96,11 @@ Definition answer_requests (n : nat) : prog :=
     else each (seq 1 n) (fun r next => tell (taken r) 1 next) (give 0)).
 
 Theorem tokens_split :
-  Runs no_rule (State [(whole_token, 2)] 0 [] [] [] []) (answer_requests 2) (Gives (Ok 0))
-    (State [(taken 2, 1); (taken 1, 1); (whole_token, 2)] 0 [] [] [] []) /\
-  Runs no_rule (State [(whole_token, 2)] 0 [] [] [] []) (answer_requests 3) (Gives (Refused 0))
-    (State [(whole_token, 2)] 0 [] [] [] []).
-Proof. split; runs. Qed.
+  Runs no_rule (State [(named whole_token, 2)] [0] [] [] [] []) (answer_requests 2) (Gives (Ok 0))
+    (State [(named (taken 2), 1); (named (taken 1), 1); (named whole_token, 2)] [0] [] [] [] []) /\
+  Runs no_rule (State [(named whole_token, 2)] [0] [] [] [] []) (answer_requests 3) (Gives (Refused 0))
+    (State [(named whole_token, 2)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.5 *)
 

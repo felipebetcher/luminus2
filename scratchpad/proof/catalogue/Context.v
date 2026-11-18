@@ -35,7 +35,7 @@ Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
 Definition position := 0.
 Definition counted := 1.
 Definition erased := 2.
-Definition made (part : nat) := 100 + part.
+Definition made_at (part : nat) := 100 + part.
 Definition stands (part : nat) := 200 + part.
 Definition used (x place : nat) := 300 + 10 * x + place.
 
@@ -43,13 +43,13 @@ Definition used (x place : nat) := 300 + 10 * x + place.
    its variable at its place is logged; where erased, nothing is. *)
 Definition child (part x place : nat) (k : prog) : prog :=
   in_force position (fun at_ =>
-    tell (made part) at_ (if Nat.eqb at_ (S counted) then tell (used x place) 1 k else k)).
+    tell (made_at part) at_ (if Nat.eqb at_ (S counted) then tell (used x place) 1 k else k)).
 
 (* A part is taken where it was made, or refused; taken where counted, it
    stands at one place. *)
 Definition take (part place : nat) (k : prog) : prog :=
   in_force position (fun at_ =>
-    final_of (made part) (fun m =>
+    final_of (made_at part) (fun m =>
       if Nat.eqb m at_ then (if Nat.eqb at_ (S erased) then k else tell (stands part) place k) else refuse)).
 
 Definition misplaced : prog :=
@@ -64,7 +64,7 @@ Definition counted_twice : prog :=
 
 Theorem positions :
   (exists s1, Runs no_rule empty misplaced (Gives (Refused 0)) s1) /\
-  Runs no_rule empty erased_twice (Gives (Ok 0)) (State [(made 2, S erased)] 0 [] [] [] []) /\
+  Runs no_rule empty erased_twice (Gives (Ok 0)) (State [(named (made_at 2), S erased)] [0] [] [] [] []) /\
   (exists s1, Runs no_rule empty counted_twice (Stops (Conflict tell_refused)) s1).
 Proof. split; [eexists | split; [| eexists]]; runs. Qed.
 
@@ -82,14 +82,14 @@ Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem modes :
-  Runs comparing empty (Ask (Ruled equal_u_3 []) Ret) (Stops (Waits unknown_u)) empty /\
+  Runs comparing empty (Ask (Ruled equal_u_3 []) Ret) (Stops (Waits (named unknown_u))) empty /\
   Runs comparing empty (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3 []) Ret) Ret)
-    (Gives (Ok 1)) (State [(unknown_u, 3)] 0 [] [] [] []) /\
-  Runs comparing (State [(unknown_u, 4)] 0 [] [] [] []) (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3 []) Ret) Ret)
-    (Stops (Conflict tell_refused)) (State [(unknown_u, 4)] 0 [] [] [] []) /\
+    (Gives (Ok 1)) (State [(named unknown_u, 3)] [0] [] [] [] []) /\
+  Runs comparing (State [(named unknown_u, 4)] [0] [] [] [] []) (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3 []) Ret) Ret)
+    (Stops (Conflict tell_refused)) (State [(named unknown_u, 4)] [0] [] [] [] []) /\
   Runs comparing empty
     (Attempt (Put (Context solving (Some 1)) refuse Ret) (fun _ => Ask (InForce solving) Ret)) (Gives (Ok 0)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 1.3 *)
 
@@ -110,7 +110,7 @@ Theorem frames :
   Runs no_rule empty (Put (Context loop (Some 1)) (Put (Context loop (Some 2)) break Ret) Ret) (Gives (Ok 2)) empty /\
   Runs no_rule empty (Put (Context loop (Some 1)) (Put (Context loop None) break Ret) Ret) (Gives (Refused 0)) empty /\
   Runs no_rule empty declaration (Gives (Ok 1)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* --------------------------------------------------- 1.4, 1.5, 1.6 *)
 
@@ -136,11 +136,11 @@ Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
 Definition type_pair : prog := ask (Ruled write_pair []) give.
 
 Theorem languages :
-  Runs kernel (State [(table, 0)] 0 [] [] [] []) (Ask (Ruled hook []) Ret) (Gives (Ok 0)) (State [(table, 0)] 0 [] [] [] []) /\
+  Runs kernel (State [(named table, 0)] [0] [] [] [] []) (Ask (Ruled hook []) Ret) (Gives (Ok 0)) (State [(named table, 0)] [0] [] [] [] []) /\
   Runs elaborator empty (Ask (Ruled hook []) Ret) (Gives (Ok 1)) empty /\
-  Runs elaborator empty type_pair (Gives (Ok 0)) (State [(node, pair_shape)] 0 [] [] [] []) /\
-  Runs kernel (State [(node, other_shape)] 0 [] [] [] []) type_pair (Gives (Refused 0)) (State [(node, other_shape)] 0 [] [] [] []) /\
-  Runs kernel (State [(node, pair_shape)] 0 [] [] [] []) type_pair (Gives (Ok 0)) (State [(node, pair_shape)] 0 [] [] [] []) /\
+  Runs elaborator empty type_pair (Gives (Ok 0)) (State [(named node, pair_shape)] [0] [] [] [] []) /\
+  Runs kernel (State [(named node, other_shape)] [0] [] [] [] []) type_pair (Gives (Refused 0)) (State [(named node, other_shape)] [0] [] [] [] []) /\
+  Runs kernel (State [(named node, pair_shape)] [0] [] [] [] []) type_pair (Gives (Ok 0)) (State [(named node, pair_shape)] [0] [] [] [] []) /\
   Runs kernel empty (Ask (Ruled find_ []) Ret) (Gives (Refused 0)) empty /\
   Runs elaborator empty (Ask (Ruled find_ []) Ret) (Gives (Ok 7)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.

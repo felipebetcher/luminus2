@@ -7,7 +7,7 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in about seven seconds. It takes the
-design's files as of the commit it names and prints (8b11b8bc), copies
+design's files as of the commit it names and prints (5d8cb4f0), copies
 them into `build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
@@ -30,8 +30,8 @@ nothing a real checker does. An entry has one of three outcomes:
 
 | Outcome | Entries |
 |---|---|
-| 1, written | 70 |
-| 2, not sayable in Design.v | 1 (6.4) |
+| 1, written | 71 |
+| 2, not sayable in Design.v | 0 |
 | 3, implementation | 3 (5.3, 8.12, 8.13) |
 
 ## Group 1: context that flows down a walk (`Context.v`)
@@ -94,7 +94,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 6.1 wait on an unknown, asked again when told | 1 | `wait_and_wake` |
 | 6.2 a walk taken up where it stopped | 1 | `taken_up_later` |
 | 6.3 the order of waking changes no answer | 1 | `order_of_waking`, `every_order_ends_alike` (Wakes.v) |
-| 6.4 an attempt settles only its own waits | 2 | `outside_check_takes_the_attempt_back` shows what differs |
+| 6.4 an attempt settles only its own waits | 1 | `attempt_settles_its_own`; under the rule that took the attempt back, `undone_follows_the_order` (AttemptUndone.v) |
 | 6.5 ordered stages at a statement's end | 1 | `stages` |
 | 6.6 a wait keeps its context | 1 | `kept_context` |
 | 6.7 lean now, settle at the block's end | 1 | `lean_then_settle` |
@@ -175,15 +175,15 @@ nothing a real checker does. An entry has one of three outcomes:
 
 ## What writing the entries shows of the design
 
-- **An attempt does not answer for its own work (6.4).** A tell inside
-  an attempt wakes none of the checks kept before it; they are taken up
-  as it ends. Where one refuses there, the design takes the attempt back
-  and gives its continuation the refusal
-  (`outside_check_takes_the_attempt_back`). The real elaborator keeps
-  the attempt and reports the comparison; here a search gives up a
-  candidate a comparison outside it refuses. The least change: a
-  refusal of a check kept before the attempt is the run's conflict,
-  reported, and the attempt is kept.
+- **An attempt answers for its own work (6.4).** A tell inside an
+  attempt wakes none of the checks kept before it; they are taken up as
+  it ends, and where one refuses, the attempt is kept and the run stops
+  in conflict with the check's place. The verdict is the same whether the
+  check was kept before the attempt or made after it
+  (`attempt_settles_its_own`). Under the rule that took the attempt back
+  instead, the two orders give two verdicts: the search goes on to
+  another answer in one, and stops in conflict in the other
+  (`undone_follows_the_order`, a variant built by `undone_rule.py`).
 - **A cell is named by what made it (11.1, 2.7).** Its name is the
   path of questions open where it was made and its place among that
   rule's cells, with no

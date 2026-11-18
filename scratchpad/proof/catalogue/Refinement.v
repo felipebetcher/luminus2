@@ -49,7 +49,7 @@ Definition match_n : prog :=
     Ret.
 
 Theorem branch_reentered :
-  Runs branch_check empty match_n (Gives (Ok 20)) (State [(passed, 1); (unknown_k, 1)] 0 [] [] [] []).
+  Runs branch_check empty match_n (Gives (Ok 20)) (State [(named passed, 1); (named unknown_k, 1)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 5.2 *)
@@ -73,8 +73,8 @@ Definition make_x (k : prog) : prog := ask (KnownAt variable_n) (fun now => tell
 Theorem outside_unknown :
   Runs solving empty
     (Put (Bind 0) (make_x (Put (Refine variable_n zero_) (Ask (Ruled x_is_n [variable_n]) Ret) Ret)) Ret)
-    (Gives (Ok 0)) (State [(unknown_x, term_n); (born_x, 0)] 0 [] [] [] []) /\
+    (Gives (Ok 0)) (State [(named unknown_x, term_n); (named born_x, 0)] [0] [] [] [] []) /\
   Runs solving empty
     (Put (Bind 0) (Put (Refine variable_n zero_) (make_x (Ask (Ruled x_is_n [variable_n]) Ret)) Ret) Ret)
-    (Gives (Ok 0)) (State [(unknown_x, term_zero); (born_x, S zero_)] 0 [] [] [] []).
-Proof. split; runs. Qed.
+    (Gives (Ok 0)) (State [(named unknown_x, term_zero); (named born_x, S zero_)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.

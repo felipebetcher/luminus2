@@ -49,7 +49,7 @@ Print Assumptions Catalogue.Refinement.outside_unknown.
 Print Assumptions Catalogue.Waking.wait_and_wake.
 Print Assumptions Catalogue.Waking.taken_up_later.
 Print Assumptions Catalogue.Waking.order_of_waking.
-Print Assumptions Catalogue.Waking.outside_check_takes_the_attempt_back.
+Print Assumptions Catalogue.Waking.attempt_settles_its_own.
 Print Assumptions Catalogue.Waking.stages.
 Print Assumptions Catalogue.Waking.kept_context.
 Print Assumptions Catalogue.Waking.lean_then_settle.

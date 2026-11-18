@@ -43,12 +43,12 @@ Definition block_of (shape : nat) := 500 + shape.
 Definition shape_a_b := 1.
 
 Definition admitting (_ : nat -> option nat) (shape : nat) : prog :=
-  ask NewCell (fun c => tell (block_of shape) c (give c)).
+  ask (NewCell Name) (fun c => tell (block_of shape) c (give c)).
 
 Theorem one_block_per_shape :
   Runs admitting empty
     (ask (Ruled shape_a_b []) (fun first => ask (Ruled shape_a_b []) (fun second => give (if Nat.eqb first second then 1 else 0))))
-    (Gives (Ok 1)) (State [(block_of shape_a_b, cell_name [key_of shape_a_b []] 0)] 0 [] [] [] []).
+    (Gives (Ok 1)) (State [(named (block_of shape_a_b), cell_name Name [key_of shape_a_b []] [0])] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 11.1 *)
@@ -62,18 +62,18 @@ Proof. runs. Qed.
 Definition made_by (q : nat) := 540 + q.
 
 Definition cell_making (_ : nat -> option nat) (q : nat) : prog :=
-  ask NewCell (fun c => tell (made_by q) c (give c)).
+  ask (NewCell Name) (fun c => tell (made_by q) c (give c)).
 
-Definition frozen := State [(1, 1)] 0 [] [] [] [].
+Definition frozen := State [(named 1, 1)] [0] [] [] [] [].
 
 Theorem threads_name_cells_alike :
-  let c7 := cell_name [key_of 1 []] 0 in
-  let c8 := cell_name [key_of 2 []] 0 in
-  Runs cell_making frozen (Ask (Ruled 1 []) Ret) (Gives (Ok c7)) (State [(made_by 1, c7); (1, 1)] 0 [] [] [] []) /\
-  Runs cell_making frozen (Ask (Ruled 2 []) Ret) (Gives (Ok c8)) (State [(made_by 2, c8); (1, 1)] 0 [] [] [] []) /\
-  Runs cell_making frozen (ask (Ruled 1 []) (fun _ => Ask (Ruled 2 []) Ret)) (Gives (Ok c8))
-    (State [(made_by 2, c8); (made_by 1, c7); (1, 1)] 0 [] [] [] []) /\
-  Runs cell_making frozen (ask (Ruled 2 []) (fun _ => Ask (Ruled 1 []) Ret)) (Gives (Ok c7))
-    (State [(made_by 1, c7); (made_by 2, c8); (1, 1)] 0 [] [] [] []) /\
-  c7 <> c8.
-Proof. intros c7 c8. repeat split; try runs. vm_compute. discriminate. Qed.
+  let c1 := cell_name Name [key_of 1 []] [0] in
+  let c0 := cell_name Name [key_of 0 []] [0] in
+  Runs cell_making frozen (Ask (Ruled 1 []) Ret) (Gives (Ok c1)) (State [(named (made_by 1), c1); (named 1, 1)] [0] [] [] [] []) /\
+  Runs cell_making frozen (Ask (Ruled 0 []) Ret) (Gives (Ok c0)) (State [(named (made_by 0), c0); (named 1, 1)] [0] [] [] [] []) /\
+  Runs cell_making frozen (ask (Ruled 1 []) (fun _ => Ask (Ruled 0 []) Ret)) (Gives (Ok c0))
+    (State [(named (made_by 0), c0); (named (made_by 1), c1); (named 1, 1)] [0] [] [] [] []) /\
+  Runs cell_making frozen (ask (Ruled 0 []) (fun _ => Ask (Ruled 1 []) Ret)) (Gives (Ok c1))
+    (State [(named (made_by 1), c1); (named (made_by 0), c0); (named 1, 1)] [0] [] [] [] []) /\
+  c1 <> c0.
+Proof. conj_split; try runs. vm_compute. discriminate. Qed.

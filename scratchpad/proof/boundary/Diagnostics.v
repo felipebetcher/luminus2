@@ -24,6 +24,12 @@
      left names the tell that stood (what it told beside its value), and
      which one stood follows the order. To name both, the conflict must
      carry the data of the tell refused: the engine's, since no rule can.
+   - `attempted_tell_names_both`: or a rule attempts a tell that may
+     disagree. The attempt is given the refusal, reads the value that
+     stands and the place told beside it, both final by then, and refuses
+     with both places. In either order of waking the run stops in
+     conflict carrying both: the place blamed no longer follows the
+     order. The convention: a tell that may disagree is attempted.
 
    What the design owes, beyond "a refusal carries data": the place in
    force (a convention of the walk, no new part); the data of the
@@ -69,7 +75,7 @@ Theorem warning_is_not_a_refusal :
   Runs (fun _ _ => refuse) empty (Attempt part_warns_then_fails (fun _ => give 0)) (Gives (Ok 0)) empty /\
   Runs (fun _ _ => refuse) empty (Attempt part_warns_in_answer (fun r => match r with Ok w => give w | _ => give 0 end))
     (Gives (Ok 1)) empty.
-Proof. split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ waking *)
 
@@ -84,10 +90,10 @@ Definition two_comparisons (_ : nat -> option nat) (q : nat) : prog :=
 Definition kept_at_two_places : prog :=
   Put (Context place (Some 3)) (Check 1 [] 0 (give 0)) (fun _ =>
   Put (Context place (Some 5)) (Check 2 [] 0 (give 0)) (fun _ =>
-  Tell unknown_a 2 (give 0))).
+  Tell (Named unknown_a) 2 (give 0))).
 
 Theorem waking_keeps_every_refusal :
-  Runs two_comparisons empty kept_at_two_places (Stops (Conflict (2 ^ 3 + 2 ^ 5))) (State [(unknown_a, 2)] 0 [] [] [] []).
+  Runs two_comparisons empty kept_at_two_places (Stops (Conflict (2 ^ 3 + 2 ^ 5))) (State [(named unknown_a, 2)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------- blame and the order *)
@@ -104,18 +110,39 @@ Definition told_at (v : nat) := 630 + v.
 
 Definition conflicting (_ : nat -> option nat) (q : nat) : prog :=
   match q with
-  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p => tell (told_at q) p (Tell g q (give 0))))
+  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p => tell (told_at q) p (Tell (Named g) q (give 0))))
   | _ => refuse
   end.
 
 Definition kept_in_order (first second : nat * nat) : prog :=
   Put (Context place (Some (snd first))) (Check (fst first) [] 0 (give 0)) (fun _ =>
   Put (Context place (Some (snd second))) (Check (fst second) [] 0 (give 0)) (fun _ =>
-  Tell unknown_a 1 (give 0))).
+  Tell (Named unknown_a) 1 (give 0))).
 
 Theorem conflict_names_one_tell_by_order :
   (exists s1, Runs conflicting empty (kept_in_order (1, 3) (2, 5)) (Stops (Conflict tell_refused)) s1 /\
-     find (facts s1) (told_at 2) = Some (S 5) /\ find (facts s1) (told_at 1) = None) /\
+     find (facts s1) (named (told_at 2)) = Some (S 5) /\ find (facts s1) (named (told_at 1)) = None) /\
   (exists s2, Runs conflicting empty (kept_in_order (2, 5) (1, 3)) (Stops (Conflict tell_refused)) s2 /\
-     find (facts s2) (told_at 1) = Some (S 3) /\ find (facts s2) (told_at 2) = None).
+     find (facts s2) (named (told_at 1)) = Some (S 3) /\ find (facts s2) (named (told_at 2)) = None).
 Proof. split; (eexists; split; [runs | split; reflexivity]). Qed.
+
+(* The least way to name both: a tell that may disagree is attempted. Each
+   check tells, beside its value, the place it stands at, then attempts
+   its tell of g. Where that tell conflicts, the attempt is given the
+   refusal, reads the value of g that stands and the place told beside
+   it, both final by then, and refuses with both places. In either order
+   of waking the run stops in conflict carrying both places. *)
+Definition attempting (_ : nat -> option nat) (q : nat) : prog :=
+  match q with
+  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p =>
+      tell (told_at q) p (Attempt (Tell (Named g) q (give 0)) (fun r => match r with
+        | Ok _ => give 0
+        | Refused _ => final_of g (fun v => final_of (told_at v) (fun p' => Ret (Refused (2 ^ pred p + 2 ^ pred p'))))
+        end))))
+  | _ => refuse
+  end.
+
+Theorem attempted_tell_names_both :
+  (exists s1, Runs attempting empty (kept_in_order (1, 3) (2, 5)) (Stops (Conflict (2 ^ 3 + 2 ^ 5))) s1) /\
+  (exists s2, Runs attempting empty (kept_in_order (2, 5) (1, 3)) (Stops (Conflict (2 ^ 3 + 2 ^ 5))) s2).
+Proof. split; eexists; runs. Qed.

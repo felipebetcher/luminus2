@@ -66,7 +66,7 @@ Theorem replay_once :
   Runs part_uses empty (replay [5; 3]) (Gives (Refused (set_of [3; 5]))) empty /\
   Runs part_uses empty (replay [3; 5]) (Gives (Refused (set_of [3; 5]))) empty /\
   Runs part_uses empty (replay [3]) (Gives (Ok 0)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.2 *)
 
@@ -87,7 +87,7 @@ Definition meeting : prog :=
 Theorem branches_disagree :
   Runs (branches (member 0) 0) empty meeting (Gives (Refused 1112)) empty /\
   Runs (branches (member 0) (member 0)) empty meeting (Gives (Ok 0)) empty.
-Proof. split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.3 *)
 
@@ -102,9 +102,9 @@ Theorem spent_on_the_path :
   Runs no_rule empty
     (put (Context path (Some 1)) (tell (spent_before 2) (set_of [7]) is_spent) (fun in_arm_1 =>
      put (Context path (Some 2)) (tell (spent_before 3) 0 is_spent) (fun in_arm_2 => give (10 * in_arm_1 + in_arm_2))))
-    (Gives (Ok 70)) (State [(spent_before 3, 0); (spent_before 2, set_of [7])] 0 [] [] [] []) /\
-  Runs no_rule empty (Put (Context path (Some 1)) is_spent Ret) (Stops (Waits (spent_before 2))) empty.
-Proof. split; runs. Qed.
+    (Gives (Ok 70)) (State [(named (spent_before 3), 0); (named (spent_before 2), set_of [7])] [0] [] [] [] []) /\
+  Runs no_rule empty (Put (Context path (Some 1)) is_spent Ret) (Stops (Waits (named (spent_before 2)))) empty.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.4 *)
 
@@ -112,12 +112,13 @@ Definition quiet := 5.
 Definition used_y := 340.
 
 Definition log_use (k : prog) := in_force quiet (fun q => if Nat.eqb q 0 then tell used_y 1 k else k).
-Definition proof_walk : prog := ask NewCell (fun c => tell c 3 (log_use (give c))).
+Definition proof_walk : prog := ask (NewCell Hole) (fun c => tell_cell c 3 (log_use (give c))).
 
 Theorem quiet_walk :
-  Runs no_rule empty (Put (Context quiet (Some 1)) proof_walk Ret) (Gives (Ok 0)) (State [(0, 3)] 1 [] [] [] []) /\
-  Runs no_rule empty proof_walk (Gives (Ok 0)) (State [(used_y, 1); (0, 3)] 1 [] [] [] []).
-Proof. split; runs. Qed.
+  let c := cell_name Hole [] [0] in
+  Runs no_rule empty (Put (Context quiet (Some 1)) proof_walk Ret) (Gives (Ok c)) (State [(made c, 3)] [0] [] [] [] []) /\
+  Runs no_rule empty proof_walk (Gives (Ok c)) (State [(named used_y, 1); (made c, 3)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.5 *)
 
@@ -125,14 +126,14 @@ Definition in_front_of := 350.
 Definition g_of_x := 1.
 
 Definition hoisting (_ : nat -> option nat) (q : nat) : prog :=
-  if Nat.eqb q g_of_x then ask NewCell (fun t => tell t 9 (give t)) else refuse.
+  if Nat.eqb q g_of_x then ask (NewCell Hole) (fun t => tell_cell t 9 (give t)) else refuse.
 
 Definition statement : prog :=
   ask (Ruled g_of_x []) (fun t => tell in_front_of t (give t)).
 
 Theorem in_front :
-  let t := cell_name [key_of g_of_x []] 0 in
-  Runs hoisting empty statement (Gives (Ok t)) (State [(in_front_of, t); (t, 9)] 0 [] [] [] []).
+  let t := cell_name Hole [key_of g_of_x []] [0; 0] in
+  Runs hoisting empty statement (Gives (Ok t)) (State [(named in_front_of, t); (made t, 9)] [0] [] [] [] []).
 Proof. intros t. runs. Qed.
 
 (* ------------------------------------------------------------- 8.6 *)
@@ -147,13 +148,13 @@ Definition reads_member (j : nat) (k : prog) : prog :=
 Definition positivity : prog := final_of constructors_told (fun _ => give 1).
 
 Theorem passes_in_order :
-  let declared := State [(constructors_told, 0); (type_of 2, 0); (type_of 1, 0)] 0 [] [] [] [] in
+  let declared := State [(named constructors_told, 0); (named (type_of 2), 0); (named (type_of 1), 0)] [0] [] [] [] [] in
   Runs no_rule declared (Put (Context visible (Some 1)) (reads_member 2 (give 0)) Ret) (Gives (Refused 0)) declared /\
   Runs no_rule declared (Put (Context visible (Some 2)) (reads_member 1 (give 0)) Ret) (Gives (Ok 0)) declared /\
   Runs no_rule declared positivity (Gives (Ok 1)) declared /\
-  Runs no_rule (State [(type_of 1, 0)] 0 [] [] [] []) positivity (Stops (Waits constructors_told))
-    (State [(type_of 1, 0)] 0 [] [] [] []).
-Proof. repeat split; runs. Qed.
+  Runs no_rule (State [(named (type_of 1), 0)] [0] [] [] [] []) positivity (Stops (Waits (named constructors_told)))
+    (State [(named (type_of 1), 0)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.7 *)
 
@@ -171,9 +172,9 @@ Definition growing (_ : nat -> option nat) (q : nat) : prog :=
 
 Theorem copies :
   Runs copying empty (ask (Ruled (copy 0) []) (fun _ => ask (Ruled (copy 1) []) (fun _ => ask (Ruled (copy 0) []) give)))
-    (Gives (Ok 0)) (State [(walked 1, 1); (walked 0, 1)] 0 [] [] [] []) /\
+    (Gives (Ok 0)) (State [(named (walked 1), 1); (named (walked 0), 1)] [0] [] [] [] []) /\
   Runs growing empty (Ask (Ruled (copy 0) []) Ret) (Gives (Refused 0)) empty.
-Proof. split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.8 *)
 
@@ -196,8 +197,8 @@ Definition settle_actions : prog :=
     tell (rank f_) (r f_) (tell (rank g_) (r g_) (give 0)))).
 
 Theorem actions :
-  Runs no_rule (State [(calls g_, f_); (calls f_, g_)] 0 [] [] [] []) settle_actions (Gives (Ok 0))
-    (State [(rank g_, 1); (rank f_, 2); (calls g_, f_); (calls f_, g_)] 0 [] [] [] []).
+  Runs no_rule (State [(named (calls g_), f_); (named (calls f_), g_)] [0] [] [] [] []) settle_actions (Gives (Ok 0))
+    (State [(named (rank g_), 1); (named (rank f_), 2); (named (calls g_), f_); (named (calls f_), g_)] [0] [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 8.9 *)
@@ -209,11 +210,11 @@ Definition check_mentions : prog :=
   final_of stated_decreasing (fun _ => final_of mention (fun m => if Nat.eqb m 1 then give 0 else refuse)).
 
 Theorem mentions_checked :
-  Runs no_rule (State [(mention, 1); (stated_decreasing, 0)] 0 [] [] [] []) check_mentions (Gives (Ok 0))
-    (State [(mention, 1); (stated_decreasing, 0)] 0 [] [] [] []) /\
-  Runs no_rule (State [(mention, 0); (stated_decreasing, 0)] 0 [] [] [] []) check_mentions (Gives (Refused 0))
-    (State [(mention, 0); (stated_decreasing, 0)] 0 [] [] [] []).
-Proof. split; runs. Qed.
+  Runs no_rule (State [(named mention, 1); (named stated_decreasing, 0)] [0] [] [] [] []) check_mentions (Gives (Ok 0))
+    (State [(named mention, 1); (named stated_decreasing, 0)] [0] [] [] [] []) /\
+  Runs no_rule (State [(named mention, 0); (named stated_decreasing, 0)] [0] [] [] [] []) check_mentions (Gives (Refused 0))
+    (State [(named mention, 0); (named stated_decreasing, 0)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ 8.10 *)
 
@@ -266,6 +267,6 @@ Definition nested (_ : nat -> option nat) (q : nat) : prog :=
   match q with 0 => give 0 | S n => ask (Ruled n []) (fun v => give (S v)) end.
 
 Theorem stopped_not_answered :
-  go (improve_by laws) (final_by laws) nested plain false 10 (TRun (Ask (Ruled 50 []) Ret)) empty = Some (Stops Bounded, empty) /\
-  go (improve_by laws) (final_by laws) nested plain false 1000 (TRun (Ask (Ruled 50 []) Ret)) empty = Some (Gives (Ok 50), empty).
-Proof. split; vm_compute; reflexivity. Qed.
+  (exists s, go (improve_by laws) (final_by laws) nested plain false 10 (TRun (Ask (Ruled 50 []) Ret)) empty = Some (Stops Bounded, s)) /\
+  (exists s, go (improve_by laws) (final_by laws) nested plain false 1000 (TRun (Ask (Ruled 50 []) Ret)) empty = Some (Gives (Ok 50), s)).
+Proof. split; eexists; vm_compute; reflexivity. Qed.

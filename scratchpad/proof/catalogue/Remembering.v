@@ -58,13 +58,13 @@ Definition memo_rule (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q reads_a then final_of fact_a (fun v => give (S v)) else refuse.
 
 Theorem kept_while_read_same :
-  let s := State [(fact_b, 1); (fact_a, 1)] 0 [] [] [] [] in
-  let t := State [(fact_b, 2); (fact_a, 1)] 0 [] [] [] [] in
-  let u := State [(fact_b, 1); (fact_a, 2)] 0 [] [] [] [] in
+  let s := State [(named fact_b, 1); (named fact_a, 1)] [0] [] [] [] [] in
+  let t := State [(named fact_b, 2); (named fact_a, 1)] [0] [] [] [] [] in
+  let u := State [(named fact_b, 1); (named fact_a, 2)] [0] [] [] [] [] in
   Runs memo_rule s (Ask (Ruled reads_a []) Ret) (Gives (Ok 2)) s /\
   Runs memo_rule t (Ask (Ruled reads_a []) Ret) (Gives (Ok 2)) t /\
   Runs memo_rule u (Ask (Ruled reads_a []) Ret) (Gives (Ok 3)) u.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.3 *)
 
@@ -75,12 +75,12 @@ Definition stuck_rule (_ : nat -> option nat) (q : nat) : prog :=
   match q with 0 => final_of opaque_x give | S n => ask (Ruled n []) (fun v => give (S v)) end.
 
 Theorem stuck_until_told :
-  Runs stuck_rule empty (Ask (Ruled 3 []) Ret) (Stops (Waits opaque_x)) empty /\
-  Runs stuck_rule (State [(unrelated, 0)] 0 [] [] [] []) (Ask (Ruled 3 []) Ret) (Stops (Waits opaque_x))
-    (State [(unrelated, 0)] 0 [] [] [] []) /\
-  Runs stuck_rule (State [(opaque_x, 5)] 0 [] [] [] []) (Ask (Ruled 3 []) Ret) (Gives (Ok 8))
-    (State [(opaque_x, 5)] 0 [] [] [] []).
-Proof. repeat split; runs. Qed.
+  Runs stuck_rule empty (Ask (Ruled 3 []) Ret) (Stops (Waits (named opaque_x))) empty /\
+  Runs stuck_rule (State [(named unrelated, 0)] [0] [] [] [] []) (Ask (Ruled 3 []) Ret) (Stops (Waits (named opaque_x)))
+    (State [(named unrelated, 0)] [0] [] [] [] []) /\
+  Runs stuck_rule (State [(named opaque_x, 5)] [0] [] [] [] []) (Ask (Ruled 3 []) Ret) (Gives (Ok 8))
+    (State [(named opaque_x, 5)] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.4 *)
 
@@ -103,7 +103,7 @@ Theorem refinement_read :
   Runs refined_rule empty (after_match f_of_x) (Gives (Ok 0)) empty /\
   Runs refined_rule empty (in_branch g_alone) (Gives (Ok 5)) empty /\
   Runs refined_rule empty (after_match g_alone) (Gives (Ok 5)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.5 *)
 
@@ -130,9 +130,9 @@ Theorem cycles :
   Cycles building empty (Ask (Ruled (can_be_built type_l) []) Ret) (Gives (Ok 0)) empty /\
   Cycles building empty (Ask (Ruled (can_be_built type_a) []) Ret) (Gives (Ok 1)) empty /\
   Cycles building empty (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 1)) empty /\
-  Cycles building (State [] 0 [] [] [(key_of (can_be_built type_a) [], Some 0)] [])
-    (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 0)) (State [] 0 [] [] [(key_of (can_be_built type_a) [], Some 0)] []).
-Proof. repeat split; runs. Qed.
+  Cycles building (State [] [0] [] [] [(key_of (can_be_built type_a) [], Some 0)] [])
+    (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 0)) (State [] [0] [] [] [(key_of (can_be_built type_a) [], Some 0)] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.6 *)
 
@@ -152,22 +152,22 @@ Theorem position_moves :
   Runs unfolding empty (Put (Context cycle_in_work (Some cycle_of_f)) (Ask (Ruled f_at_0 []) Ret) Ret) (Gives (Ok 0)) empty /\
   Runs unfolding empty (Ask (Ruled f_at_0 []) Ret) (Gives (Ok 1)) empty /\
   Runs unfolding empty (Put (Context phase (Some of_types)) (Ask (Ruled f_at_0 []) Ret) Ret) (Gives (Ok 0)) empty.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.7 *)
 
 Definition made_for (key : nat) := 730 + key.
 
 Definition making (_ : nat -> option nat) (q : nat) : prog :=
-  ask NewCell (fun c => tell (made_for q) c (give c)).
+  ask (NewCell Name) (fun c => tell (made_for q) c (give c)).
 
 Theorem made_once :
   Runs making empty
     (ask (Ruled 1 []) (fun c1 => ask (Ruled 1 []) (fun c2 => give (if Nat.eqb c1 c2 then 1 else 0))))
-    (Gives (Ok 1)) (State [(made_for 1, cell_name [key_of 1 []] 0)] 0 [] [] [] []) /\
-  Runs making empty (Attempt (ask (Ruled 2 []) (fun _ => refuse)) (fun _ => ask (Ruled 2 []) give))
-    (Gives (Ok (cell_name [key_of 2 []] 0))) (State [(made_for 2, cell_name [key_of 2 []] 0)] 0 [] [] [] []).
-Proof. split; runs. Qed.
+    (Gives (Ok 1)) (State [(named (made_for 1), cell_name Name [key_of 1 []] [0])] [0] [] [] [] []) /\
+  Runs making empty (Attempt (ask (Ruled 0 []) (fun _ => refuse)) (fun _ => ask (Ruled 0 []) give))
+    (Gives (Ok (cell_name Name [key_of 0 []] [0]))) (State [(named (made_for 0), cell_name Name [key_of 0 []] [0])] [0] [] [] [] []).
+Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.8 *)
 
@@ -185,12 +185,12 @@ Definition checking (_ : nat -> option nat) (q : nat) : prog :=
 Theorem reads_by_part :
   let names_without := sealed (set_of [1]) in
   let names_with := sealed (set_of [1; name_n]) in
-  let before := State [(names_of_module, names_without); (body_of_m, 1); (type_of_m, 1)] 0 [] [] [] [] in
-  let body_changed := State [(names_of_module, names_without); (body_of_m, 2); (type_of_m, 1)] 0 [] [] [] [] in
-  let type_changed := State [(names_of_module, names_without); (body_of_m, 1); (type_of_m, 2)] 0 [] [] [] [] in
-  let name_added := State [(names_of_module, names_with); (body_of_m, 1); (type_of_m, 1)] 0 [] [] [] [] in
+  let before := State [(named names_of_module, names_without); (named body_of_m, 1); (named type_of_m, 1)] [0] [] [] [] [] in
+  let body_changed := State [(named names_of_module, names_without); (named body_of_m, 2); (named type_of_m, 1)] [0] [] [] [] [] in
+  let type_changed := State [(named names_of_module, names_without); (named body_of_m, 1); (named type_of_m, 2)] [0] [] [] [] [] in
+  let name_added := State [(named names_of_module, names_with); (named body_of_m, 1); (named type_of_m, 1)] [0] [] [] [] [] in
   Runs checking before (Ask (Ruled block_check []) Ret) (Gives (Ok 2)) before /\
   Runs checking body_changed (Ask (Ruled block_check []) Ret) (Gives (Ok 2)) body_changed /\
   Runs checking type_changed (Ask (Ruled block_check []) Ret) (Gives (Ok 3)) type_changed /\
   Runs checking name_added (Ask (Ruled block_check []) Ret) (Gives (Ok 0)) name_added.
-Proof. repeat split; runs. Qed.
+Proof. conj_split; runs. Qed.
