@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on. Each prints "Closed
    under the global context": no axiom, nothing admitted. *)
-From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction Relaxation Settled Stages Reached DRules Trials.
+From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction Relaxation Settled Stages Reached DRules Guarded Trials.
 
 Print Assumptions runs_agree.
 Print Assumptions extension.
@@ -38,3 +38,10 @@ Print Assumptions one_listing_free_design.
 Print Assumptions more_precise_is_chosen.
 Print Assumptions stages_end_alike.
 Print Assumptions trial_refusal_waits_on_outside.
+Print Assumptions runs_agree_where.
+Print Assumptions guard_no_passes.
+Print Assumptions guarded_extension.
+Print Assumptions guard_not_final_waits.
+Print Assumptions guard_question_no_passes.
+Print Assumptions guard_question_total.
+Print Assumptions anything_answers_no.

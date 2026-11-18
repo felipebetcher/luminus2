@@ -3,10 +3,10 @@
    Design.v leaves `rule` abstract: the program that answers a question.
    Here it is made from a listing of features, once (`rule_of`). Under
    `One` the rules that name the question are tried by rank (precision,
-   then a guarded rule above an unguarded one, Listing.v): a guard is a
-   `Final` read of a fact, so it waits until the fact is final, and only
-   a final "no" (0) passes to the next rule; where none is left the
-   question is refused. Under `Every` the engine runs every rule that
+   then a guarded rule above an unguarded one, Listing.v): a guard reads
+   a fact's final answer, or asks a question of stage 0, so it waits
+   until it can answer, and only a "no" by its test passes to the next
+   rule; where none is left the question is refused (Guarded.v). Under `Every` the engine runs every rule that
    names the question (`every`): a veto as a check of a question its
    feature owns, a contribution checked with the join's unit and then
    asked and joined, as Design.v says; a rule whose guard says "no" gives
@@ -36,7 +36,17 @@ Variable declare : nat -> declared.
 Variable every : nat -> list prog -> prog.
 Variable skip : nat -> prog.
 
-Record drule := DRule { answers : nat; pattern_of : Laws.pattern; guard : option (nat -> fact); body : nat -> prog }.
+(* A guard reads a fact's final answer, or asks a question of stage 0,
+   and says yes or no of what it got by the feature's own test. *)
+Inductive guard_by :=
+  | ByFact (h : nat -> fact) (yes : nat -> bool)
+  | ByQuestion (k : nat -> nat) (us : nat -> list nat) (yes : nat -> bool).
+Definition guard_ask (g : guard_by) (q : nat) : question :=
+  match g with ByFact h _ => Final (h q) | ByQuestion k us _ => Ruled (k q) (us q) end.
+Definition guard_yes (g : guard_by) : nat -> bool :=
+  match g with ByFact _ yes => yes | ByQuestion _ _ yes => yes end.
+
+Record drule := DRule { answers : nat; pattern_of : Laws.pattern; guard : option guard_by; body : nat -> prog }.
 
 Definition names_question (r : drule) (q : nat) : bool :=
   Nat.eqb (answers r) (name_of q) && names (pattern_of r) (shape_of q).
@@ -46,11 +56,15 @@ Definition rank (r : drule) : nat :=
 
 Definition by_rank (l : list drule) := flat_map (fun n => filter (fun r => Nat.eqb (rank r) n) l) [7; 6; 5; 4; 3; 2; 1; 0].
 
-(* A rule for `q`, or where its guard reads a final "no", `next`. *)
+(* A rule for `q`, or where its guard says "no", `next`; a guard that is
+   refused refuses the question. *)
 Definition guarded (r : drule) (q : nat) (next : prog) : prog :=
   match guard r with
   | None => body r q
-  | Some h => Ask (Final (h q)) (fun v => match v with Ok 0 => next | _ => body r q end)
+  | Some g => Ask (guard_ask g q) (fun v => match v with
+                                            | Ok w => if guard_yes g w then body r q else next
+                                            | Refused d => Ret (Refused d)
+                                            end)
   end.
 
 Fixpoint chain (l : list drule) (q : nat) : prog :=

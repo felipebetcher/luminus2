@@ -7,12 +7,17 @@
    of it is woken or chosen, so every check kept is of a reachable
    question.
 
-   - `runs_agree_design`: where `rule1` and `rule2` agree on every
-     reachable question, the rules of reachable questions make only
-     allowed steps, and a step that asks or checks a question is allowed
-     only where the question is reachable, a run under `rule1` of a
-     program making only allowed steps, from a state whose kept checks are
-     of reachable questions, is a run under `rule2`. *)
+   - `runs_agree_where`: where a run under `rule2` of the rule of `rule1`
+     for each reachable question is a run of the rule of `rule2`, from
+     every state that holds the final facts `held`, the rules of
+     reachable questions make only allowed steps, and a step that asks or
+     checks a question is allowed only where the question is reachable, a
+     run under `rule1` of a program making only allowed steps, from a
+     state that holds those facts and whose kept checks are of reachable
+     questions, is a run under `rule2`. Facts final stay as they are, so
+     every state the run passes through holds them too.
+   - `runs_agree_design`: the same where the two maps agree on every
+     reachable question. *)
 From Stdlib Require Import List Arith.
 From Proof Require Import Design DCore DSimulate.
 Import ListNotations.
@@ -25,7 +30,13 @@ Variables rule1 rule2 : nat -> prog.
 Variable declare : nat -> declared.
 Variable reachable : nat -> Prop.
 Variable allowed : step -> Prop.
-Hypothesis agree : forall q, reachable q -> rule1 q = rule2 q.
+(* Facts held final throughout. *)
+Variable held : list (nat * nat).
+(* Their join takes nothing above them: they are final. *)
+Hypothesis held_kept : forall f v, In (f, v) held -> forall w u, improve f v w = Some u -> u = v.
+Definition holds (F : list (nat * nat)) := forall f v, In (f, v) held -> find F f = Some v.
+Hypothesis agree_where : forall q, reachable q -> forall s o s1, holds (facts s) ->
+  run improve final cells_of rule2 declare s (rule1 q) o s1 -> run improve final cells_of rule2 declare s (rule2 q) o s1.
 Hypothesis rules_only : forall q, reachable q -> only allowed (rule1 q).
 Hypothesis ask_reachable : forall q us, allowed (SAsk (Ruled q us)) -> reachable q.
 Hypothesis check_reachable : forall q us, allowed (SCheck q us) -> reachable q.
@@ -92,6 +103,18 @@ Proof. intros e. apply (enter_open _ _ _ e). Qed.
 Lemma reach_reading s q o s1 : reading improve final s q = Some (o, s1) -> waiting s1 = waiting s.
 Proof. destruct q; simpl; intros e; inversion e; subst; auto. Qed.
 
+Lemma holds_told s f v s1 : told improve cells_of s f v = Some s1 -> holds (facts s) -> holds (facts s1).
+Proof.
+  intros e H g w I. pose proof (told_tell _ _ _ _ _ _ e) as T. specialize (H g w I). unfold tell_fact in T.
+  destruct (find (facts s) (fact_code f)) as [x|] eqn:E.
+  - destruct (improve (fact_code f) x v) as [u|] eqn:J; [| discriminate].
+    destruct (Nat.eqb u x) eqn:U; inversion T; subst; simpl; auto.
+    destruct (Nat.eqb g (fact_code f)) eqn:G; auto. apply Nat.eqb_eq in G. subst.
+    rewrite E in H. inversion H; subst. rewrite (held_kept _ _ I _ _ J), Nat.eqb_refl in U. discriminate.
+  - inversion T; subst; simpl. destruct (Nat.eqb g (fact_code f)) eqn:G; auto.
+    apply Nat.eqb_eq in G. subst. rewrite E in H. discriminate.
+Qed.
+
 Ltac only_inv :=
   repeat match goal with O : only _ (_ _) |- _ => inversion O; subst; clear O end.
 
@@ -112,9 +135,22 @@ Ltac reach :=
     | progress (unfold restore, undo, closed, opened, viewed, keep, with_place, framed, rejoined, back, rescope in *; simpl in *)
     | match goal with |- reachable _ => solve [eapply check_reachable; eauto | eapply ask_reachable; eauto] end ].
 
+Ltac held_facts :=
+  repeat first
+    [ assumption
+    | match goal with e : told _ _ _ _ _ = Some ?s1 |- holds (facts ?s1) => eapply holds_told; [exact e |] end
+    | match goal with e : enter _ _ = Some ?s0 |- holds (facts ?s0) => rewrite (proj1 (proj2 (enter_open _ _ _ e))) end
+    | match goal with e : reading _ _ _ ?qq = Some (_, ?s1) |- holds (facts ?s1) => destruct qq; simpl in e; inversion e; subst; clear e end
+    | match goal with H : tried _ _ _ _ _ ?a _ _ ?b |- holds (facts (undo ?a ?b)) => rewrite (undo_tried _ _ _ _ _ _ _ _ _ H) end
+    | match goal with H : rounds _ _ _ _ _ (viewed ?a _) _ _ _ ?b |- holds (facts (undo ?a (closed ?a ?b))) =>
+        rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ _ H) end
+    | match goal with |- holds (facts (if ?c then _ else _)) => destruct c end
+    | progress (unfold restore, closed, opened, viewed, keep, with_place, framed, rejoined, back, rescope, readied in *; simpl in *) ].
+
 Ltac pre :=
   first
     [ assumption
+    | solve [held_facts]
     | solve [auto]
     | solve [reach]
     | match goal with |- only _ (rule1 ?q) => apply rules_only; solve [auto | eapply ask_reachable; eauto | eapply check_reachable; eauto] end
@@ -132,44 +168,55 @@ Ltac pre :=
 
 Ltac use_ih :=
   match goal with
-  | IH : ?A -> ?B -> _ /\ _ |- _ =>
-      let R := fresh "R" in let W := fresh "W" in
-      destruct IH as [R W]; [pre | pre |]; clear IH
-  | IH : ?A -> _ /\ _ |- _ =>
-      let R := fresh "R" in let W := fresh "W" in
-      destruct IH as [R W]; [pre |]; clear IH
+  | IH : ?A -> ?B -> ?C -> _ /\ _ /\ _ |- _ =>
+      let R := fresh "R" in let W := fresh "W" in let F := fresh "F" in
+      destruct IH as [R [W F]]; [pre | pre | pre |]; clear IH
+  | IH : ?A -> ?B -> _ /\ _ /\ _ |- _ =>
+      let R := fresh "R" in let W := fresh "W" in let F := fresh "F" in
+      destruct IH as [R [W F]]; [pre | pre |]; clear IH
   end.
 
-Theorem runs_agree_design :
+Theorem runs_agree_where :
   forall s p o s1, run improve final cells_of rule1 declare s p o s1 ->
-  only allowed p -> all_reachable (waiting s) -> run2 s p o s1 /\ all_reachable (waiting s1).
+  only allowed p -> all_reachable (waiting s) -> holds (facts s) ->
+  run2 s p o s1 /\ all_reachable (waiting s1) /\ holds (facts s1).
 Proof.
   apply (run_induction improve final cells_of rule1 declare
-    (fun s p o s1 _ => only allowed p -> all_reachable (waiting s) -> run2 s p o s1 /\ all_reachable (waiting s1))
-    (fun s p o s1 _ => only allowed p -> all_reachable (waiting s) -> tried2 s p o s1 /\ all_reachable (waiting s1))
-    (fun s o s1 _ => all_reachable (waiting s) -> labels2 s o s1 /\ all_reachable (waiting s1))
-    (fun s q o s1 _ => (forall k us, q = Ruled k us -> reachable k) -> all_reachable (waiting s) ->
-                       asked2 s q o s1 /\ all_reachable (waiting s1))
-    (fun s q a o s1 _ => reachable q -> all_reachable (waiting s) -> rounds2 s q a o s1 /\ all_reachable (waiting s1))
-    (fun s q us a o s1 _ => reachable q -> all_reachable (waiting s) -> checked2 s q us a o s1 /\ all_reachable (waiting s1))
-    (fun s cs o s1 _ => all_reachable (waiting s) -> all_reachable cs -> wake2 s cs o s1 /\ all_reachable (waiting s1)));
+    (fun s p o s1 _ => only allowed p -> all_reachable (waiting s) -> holds (facts s) -> run2 s p o s1 /\ all_reachable (waiting s1) /\ holds (facts s1))
+    (fun s p o s1 _ => only allowed p -> all_reachable (waiting s) -> holds (facts s) -> tried2 s p o s1 /\ all_reachable (waiting s1) /\ holds (facts s1))
+    (fun s o s1 _ => all_reachable (waiting s) -> holds (facts s) -> labels2 s o s1 /\ all_reachable (waiting s1) /\ holds (facts s1))
+    (fun s q o s1 _ => (forall k us, q = Ruled k us -> reachable k) -> all_reachable (waiting s) -> holds (facts s) ->
+                       asked2 s q o s1 /\ all_reachable (waiting s1) /\ holds (facts s1))
+    (fun s q a o s1 _ => reachable q -> all_reachable (waiting s) -> holds (facts s) -> rounds2 s q a o s1 /\ all_reachable (waiting s1) /\ holds (facts s1))
+    (fun s q us a o s1 _ => reachable q -> all_reachable (waiting s) -> holds (facts s) -> checked2 s q us a o s1 /\ all_reachable (waiting s1) /\ holds (facts s1))
+    (fun s cs o s1 _ => all_reachable (waiting s) -> all_reachable cs -> holds (facts s) -> wake2 s cs o s1 /\ all_reachable (waiting s1) /\ holds (facts s1)));
   intros; only_inv;
   repeat match goal with A : all_reachable (_ :: _) |- _ => destruct (reach_tail _ _ A); clear A end;
   repeat use_ih;
-  try (match goal with R : context [rule1 ?q] |- _ => rewrite (agree q) in R; [| pre] end);
-  try solve [split; [econstructor; eauto | reach]].
-  all: first
-    [ solve [edestruct H as [R W]; [auto | reach |]; split; [eapply run_check_later; eauto | auto]]
-    | solve [split; [apply asked_here; auto | rewrite (reach_reading _ _ _ _ e); auto]]
-    | solve [edestruct H as [R W]; [reach |]; split; [apply asked_ruled; auto | destruct (refused r); reach]]
-    | solve [edestruct H as [R W]; [reach |]; split; [eapply asked_ruled_unsettled; eauto | reach]]
-    | solve [edestruct H as [R W]; [reach |]; split; [eapply asked_ruled_stops; eauto | reach]]
-    | solve [edestruct H as [R W]; [apply reach_readied; auto | auto |]; split; [eapply wake_ready; eauto | auto]]
-    | idtac ].
-  - edestruct H as [R W]; [auto | |].
+  try (match goal with R : run2 ?s0 (rule1 ?q) _ _ |- _ => apply (agree_where q) in R; [| pre | held_facts] end);
+  try solve [split; [econstructor; eauto | split; [reach | held_facts]]].
+  - edestruct H as [R [W F]]; [auto | | held_facts |].
     + apply reach_keep; [simpl; eapply check_reachable; eauto | auto].
     + split; [eapply run_check_later; eauto | auto].
-  - split; [eapply asked_ruled; eauto |]. destruct (refused r); reach.
+  - split; [apply asked_here; auto |]. split; [rewrite (reach_reading _ _ _ _ e); auto | held_facts].
+  - split; [eapply asked_ruled; eauto |]. split; [destruct (refused r); reach | held_facts].
 Qed.
 
 End Reached.
+
+(* Two maps that agree on every reachable question. *)
+Theorem runs_agree_design improve final cells_of (rule1 rule2 : nat -> prog) declare (reachable : nat -> Prop) allowed :
+  (forall q, reachable q -> rule1 q = rule2 q) ->
+  (forall q, reachable q -> only allowed (rule1 q)) ->
+  (forall q us, allowed (SAsk (Ruled q us)) -> reachable q) ->
+  (forall q us, allowed (SCheck q us) -> reachable q) ->
+  forall s p o s1, run improve final cells_of rule1 declare s p o s1 ->
+  only allowed p -> all_reachable reachable (waiting s) ->
+  run improve final cells_of rule2 declare s p o s1 /\ all_reachable reachable (waiting s1).
+Proof.
+  intros A O Ra Rc s p o s1 R Op W.
+  destruct (runs_agree_where improve final cells_of rule1 rule2 declare reachable allowed []
+    (fun f v I => match I with end) (fun q Q s0 o0 s2 _ R0 => eq_rect _ (fun x => run improve final cells_of rule2 declare s0 x o0 s2) R0 _ (A q Q))
+    O Ra Rc s p o s1 R Op W (fun f v I => match I with end)) as [R2 [W2 _]].
+  auto.
+Qed.

@@ -3,8 +3,8 @@
 What sits on top of the engine: how a rule is chosen for a question, how
 a feature adds rules, how one rule text serves the kernel and the
 elaborator, and what a rule's form must be. Most files are over the
-engine of `../Model.v`; `Reached.v`, `DRules.v` and `Trials.v` are over
-the final design, `../Design.v`. `./check.sh` builds every file in a directory of
+engine of `../Model.v`; `Reached.v`, `DRules.v`, `Guarded.v` and
+`Trials.v` are over the final design, `../Design.v`. `./check.sh` builds every file in a directory of
 its own, in a few seconds, with Rocq 9.2 in the opam switch
 `luminus-model`. `Axioms.v` prints what each theorem rests on: every one
 is closed under the global context, with no axiom and nothing admitted.
@@ -16,7 +16,8 @@ do to the base's answers, it is one of these.
 
 | Kind | What it keeps | Theorem | Condition | Who makes the condition true | In the prototype |
 |---|---|---|---|---|---|
-| Extension | no run of a program that does not use it changes | `extension` (Features.v), `extension_design` and `extension_design_back` (DRules.v) | *confined*: each rule answers a question the feature owns or names a kind it owns (over `../Model.v` also: is guarded by a fact it owns); the program and the base's rules ask and check only questions the feature names no rule for | the engine, when the language is built, from what each feature declares it owns | `generative`; the rules of `levels` for the universe, once the base asserts no universe |
+| Extension | no run of a program that does not use it changes | `extension` (Features.v), `extension_design` and `extension_design_back` (DRules.v) | *confined*: each rule answers a question the feature owns or names a kind it owns; the program and the base's rules ask and check only questions the feature names no rule for | the engine, when the language is built, from what each feature declares it owns | `generative`; the rules of `levels` for the universe, once the base asserts no universe |
+| Guarded extension | no run of a program that does not use it changes | `guarded_extension`, `guard_no_passes`, `guard_not_final_waits` (Guarded.v) | each of its rules for a base question, under `One`, is guarded by a fact final where its test says no; where the fact is not final the question waits, never another answer | safety: nothing; liveness: the fact is told for every subject, which a guard holds by reading what the base already tells of every subject (a declaration's attributes) with its own test | `opacity`, `equations`, `records` |
 | Restriction | no answer changes; it only refuses | of the settled verdict, `restriction_settles` (Settled.v); step by step, `restriction_only_refuses` (Restriction.v) | the base is strict (a refusal or a wait of what a rule asked ends the rule) and blind to the feature's facts; each veto answers the unit of its question's join, refuses or waits, and changes only facts the feature owns | blind: types (a rule generic over the language cannot name the feature's facts); strict: the language, a kernel that follows the way each comparison took; the veto's run: its author | `classes` (`count_block`); `levels` (`check_levels`) |
 | Relaxation | no answer changes; it only admits | of the settled verdict, `relaxation_settles` (Settled.v); step by step, `relaxation_only_admits` (Relaxation.v) | the base is strict; the feature's rules are the base's except where the base refuses; the question it relaxes is one whose "no" is a refusal, never an answer the base goes another way on | its author, for its rules; the language, for strictness and for using the question only as a check | none today; cumulativity, eta, proof irrelevance, coercions would be |
 | Both | no answer both languages give changes, only whether there is one | of the settled verdict, `both_settle` (Settled.v); step by step, `common_answers_agree` (Relaxation.v) | both strict; the two languages' rules differ only where one of them refuses | its author | none today |
@@ -34,7 +35,7 @@ way on a "no".
 | Property | Theorem | Condition | What the prototype would change |
 |---|---|---|---|
 | A run depends on a language only through the rules it reaches | `runs_agree` (Runs.v); over the design, `runs_agree_design` (Reached.v) | the two languages choose the same rule at every choice the run makes; over the design, the two rule maps agree on every question the program and the rules of such questions ask or check | — |
-| The choice of rule, over the design | `rule_of`, `dispatch_equal`, `more_precise_is_chosen` (DRules.v): a rule that checks what it answers is passed over by a narrower one, so what every answer passes is the question's | under `One` the rules that name a question are tried by rank; a guard is a `Final` read, which waits until its fact is final, and only a final "no" passes to the next rule; under `Every` all run as checks | a rule may be guarded by a fact and decline; a guard waits where its fact is not final |
+| The choice of rule, over the design | `rule_of`, `dispatch_equal`, `more_precise_is_chosen` (DRules.v): a rule that checks what it answers is passed over by a narrower one, so what every answer passes is the question's | under `One` the rules that name a question are tried by rank; a guard reads a fact's final answer or asks a question of stage 0, and only a "no" by its test passes to the next rule; under `Every` all run as checks | a rule may be guarded and decline; a guard waits where its fact is not final |
 | A feature is an extension | see the table above | confined | a plugin declares what it owns, checked when the language is built |
 | Confinement is exact | `unconfined_changes_answers` (Features.v) | a rule that does none of the three changes an answer about a question its feature does not own, for some body | — |
 | Under `One`, the listing's order changes nothing | `one_listing_free` (Listing.v); over the design, `one_never_ambiguous_design`, `one_listing_free_design` (DRules.v) | the build refuses two rules of `One` with one question, pattern and guard; precision decides, a guarded rule above an unguarded one | the key of `SOUND` gains the guard |
@@ -63,6 +64,12 @@ way on a "no".
   once its checks are such functions, which is the persistence of a
   question, not yet proved over it.
 
+- Which guard an author should write: one that reads a fact the base
+  already tells of every subject, with the feature's own test. It is the
+  base's run exactly, and live with no one's help. A guard on a fact the
+  feature tells only where its answer is yes waits for ever where it is
+  no. A guard that asks a question is live by construction, at the cost
+  of a step.
 - Confinement is exact relative to judging a feature by its rules'
   shapes alone (names, patterns, guards), without their bodies and
   without the other features.
@@ -105,11 +112,10 @@ way on a "no".
   a frame ends alike in every order of waking, and that every order of
   blocks ends alike; with them, the restriction, the relaxation and
   "both" over the design.
-- A feature whose rule for a base question is guarded by a fact the base
-  tells final (`opacity`, `equations`, `records`): where the guard reads
-  "no" it passes to the base's rule, but its rule names the question, so
-  `extension_design`, which asks the two rule maps to agree, does not
-  cover it.
+- A guard that asks a question (`guard_question_total`) is total, but
+  its ask is a step: the base's rule runs one step later, and the cells
+  it makes have other names than without the feature. That the verdict is
+  the same up to those names is not proved.
 
 ## The model and the Rust code
 
