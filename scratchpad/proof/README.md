@@ -517,32 +517,48 @@ runs the design. Nothing is ported yet. Kinds:
 
 Counts: 107 printed; 57 stand, 25 are restated, 12 go, 13 are reuse.
 
-**The memory over the machine.** An answer is what a question's task
-returns to its `Back` frame; a record is what that task read and what
-it told. On the machine the memory's theorem is stronger than on
-`Design.v`, and simpler:
+**The memory over the machine.** The rule an implementation follows to
+reuse an answer. Nothing checks it yet but the argument below; the
+implementation's test against the machine (the same programs, with
+reuse and without) is what will.
+
+An answer is what a question's task returns to its `Back` frame. A
+record of it holds:
+- the key: the question's kind and view;
+- each read the run made, with what it answered and the group whose
+  chain it was read through;
+- the contexts in force it read;
+- each question it asked whose key was open, with the value assumed:
+  the answer depends on those, and on nothing else of the stack;
+- what it told, each tell with its fact and value; and the cells it
+  made, named relative to the place the question was asked at.
+
+When a record is made: once the question's run has finished whole, its
+answer returned and every task it spawned ended (its checks passed, its
+attempts closed, no item of it left to choose). Before that, the answer
+is not the whole of what the question does: a check still running may
+yet fail. A question that asks itself is recorded once its round is
+kept.
+
+Where a record is taken: where the same key is asked, in a group whose
+chain contains the group each read was read through, with the same open
+keys holding the same assumed values, and none of the record's groups
+dropped. It is not taken where its key is itself open: there the
+question answers from what it assumes.
+
+Why it is sound:
 - Every read the machine answers is a threshold read (`AtLeast`,
-  `Final`, the scope, the contexts, the questions open), and a group's
-  view of a fact only goes up while the group stands. So a recorded
-  answer stays the answer in every later machine where the group it was
-  read in still stands: no read needs checking again, and only dropping
-  that group (or one around it) ends the record. This is what "a
-  monotone rule run again replays" rests on: run again, each read gives
-  what it gave, so the run takes the same steps.
-- A record holds: each fact read with the value it answered and the
-  group whose chain it was read through; the key (kind and view); the
-  contexts in force it read; for each question it asked, whether that
-  key was open (a cycle); and what it told, with the layer it told into.
-  It holds no place and no stack. It is taken again in any group whose
-  chain contains the group it was read in.
-- What it needs of the run: the question's task spawned no task that
-  outlives its answer (its checks ended, its attempts closed, no item
-  left). A question that leaves a check running or an item to choose
-  has an answer that is not yet the whole of what it did.
-- With holes, a cell made by the task is named by its place, and a take
-  in another place is DFresh's renaming; on the machine no check is run
-  again, so the renaming meets no woken check from outside the
-  question's subtree, which is what broke DFresh's place laws.
+  `Final`, the scope, the contexts, the questions open), and what a
+  group reads of a fact only goes up while the group stands, also inside
+  a round, where a read leaves out the round's provisional tells. A
+  group whose chain contains the reading group reads at least as much.
+  So each recorded read answers alike where the record is taken, and the
+  run, done again, would take the same steps: taking the record is doing
+  it again.
+- Taking it does its tells again, by the machine's tell, in the asking
+  group, with its cells renamed to the new place; a conflict met there
+  is met as it would be by running it.
+- Dropping a group ends every record read through it.
 
 ## The design and the Rust code
 
