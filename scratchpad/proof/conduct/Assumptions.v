@@ -43,3 +43,6 @@ Print Assumptions completes_more.
 Print Assumptions stops_more.
 Print Assumptions not_both.
 Print Assumptions ended_alike.
+Print Assumptions conductor_all.
+Print Assumptions conduct_ends.
+Print Assumptions ends_alike.

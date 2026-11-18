@@ -26,8 +26,10 @@ Two kinds of file:
   order (`done_iff_grounded`). An order bought from the mentions only
   saves the runs of blocks that wait (`ordered_never_waits`). It is a
   policy over cost, like which records to keep.
-- **Three things had to hold for that to be true of the design.** All
-  three are in `Design.v` since bb532b42.
+- **Over the design, for every program of the stated kind: any two
+  orders of blocks end at the same facts** (`ends_alike`, Ends.v, at
+  e5ab5325). Three things had to hold for it, all in `Design.v` since
+  bb532b42:
   - An attempt settles: it does not end with a check of its own still
     kept. Without it the verdict read when a block's question returns
     depends on the order (`verdict_on_return_depends_on_order`,
@@ -89,6 +91,8 @@ by construction, a feature's author, or whoever conducts the run.
 | A refusal decided while a check of the block is still kept waits, so both orders end with the same verdicts | `refusal_over_a_kept_check_waits` (Optimism.v, over the design) | a refusal settles | engine (bb532b42) | — |
 | The conductor's check of a block holds or stops whatever the block's verdict; waking such checks refuses nothing | `block_check_never_refuses`, `waking_blocks_never_refuses` (Reports.v, over the design) | the check's rule tries the block and tells its verdict; its answer 0 passes and joins with itself; it assumes 0 where it meets itself | whoever conducts | — |
 | A run of the design is a function of where it starts | `deterministic` (Determinism.v) | — | engine | — |
+| A block's run from more of other blocks' facts does the same, with the same tells; everything a run adds is the block's own | `more_facts_same_run`, `adds_all` (Locality.v) | a check only of questions whose rules read the block's own facts; tells only of its own facts | feature's author; engine for made cells once #1037's rule is in | — |
+| Any two orders of the blocks that end, end at the same facts: every verdict and every fact told | `ends_alike`, `conduct_ends`, `ended_alike` (Ends.v) | as above; facts told once; a fact told by one block; the conductor's question reads the verdict through its guard and tells it inside its attempt | whoever conducts (the question's rule); feature's author | prototype: the conductor's question per block as in `admit` |
 
 **There is no part for ordering work.** The least conductor:
 1. tells the inputs (the text of each file);
@@ -359,29 +363,19 @@ fact it waits on), kept across runs.
 
 ## Not proved
 
-- **That any order of blocks ends alike over the design, for every
-  program.** The design has the three changes it needed (bb532b42). Proved
-  over it:
-  - `deterministic`: a block's run is one thing wherever it is woken;
-  - `more_facts_same_run` (Locality.v): a block whose run completes does
-    the same, with the same tells, from any store with more of other
-    blocks' facts; a run that stops on a fact still absent stops alike.
-    This holds where a check is made only of a question whose rules read
-    the block's own and fixed facts; #1039 is proving the case with
-    checks of any question (`DPersists.v`).
-
-  Left: putting the blocks together. The argument: in any two orders,
-  each fact of one end store was told by a block that completed there
-  from facts already in the other end store, so by locality it completes
-  identically in the other; and a block still kept at the end of a run
-  would complete there (every attempt's end wakes every check kept
-  before it), which determinism refutes. What it needs and the design
-  does not yet state is that a block tells only its own facts: for
-  facts named in a rule that can be checked from the rule, but a rule
-  tells a cell by the name `NewCell` gave it, which no static check can
-  confine. The rule proposed to #1037: a tell of a cell is refused
-  unless the cell's path extends the path of the question telling it, so
-  only the question that made a hole, or one that asked it, fills it.
+- **Several threads over the design.** `sound_stores_end_alike` is over
+  the model of `Wakes.v`; over the design, the join of two threads' stores
+  and the waking after it are not modelled. With `ends_alike` the parts
+  are there: blocks are monotone and deterministic over the design, and
+  `Threads.v` composes such checks.
+- **Facts several blocks tell.** `ends_alike` assumes each fact is told
+  once and by one block. A fact several blocks tell with a join that
+  never refuses (#1036: external symbols, shapes, the admitted set) is
+  outside it; the model's theorem covers it (`every_order_ends_alike`).
+- **The design after e5ab5325.** #1037 has since changed readings
+  (8b11b8bc: views, `Check` with no result, conflicts as stops) and is
+  changing cells to places and fact keys to `Named | Made`. conduct/ is
+  pinned to e5ab5325 and will be ported once, to the result.
 
 ## Settled with the other parts
 
