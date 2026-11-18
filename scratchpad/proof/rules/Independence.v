@@ -1,0 +1,130 @@
+(* The order theorems over the machine: the statements.
+
+   `../Machine.v` runs the design with nothing run again: a task blocked
+   has no step, a group has its own layer of the store, and a group steps
+   only where it is settled. Its order theorems follow LVars' (Kuper,
+   Turon, Krishnaswami, Newton, POPL 2014, section 5): Independence, then
+   two steps from one machine meet again within one step each, then any
+   two runs that end, end alike. This file states them, admitted, so that
+   they can be read and searched before the proof; Axioms.v does not
+   print them.
+
+   - `alike`: two machines are alike where their lists hold the same
+     things in any order, each layer holds the same value of every fact,
+     and the blocks that have left are the same. The log of what blocks
+     met (`said`) and the count of steps are not compared: which conflict
+     is logged first follows the order the machine runs in.
+   - `independence`: a task's step from a machine is the same step from
+     the machine with more told, where what more is told is what C1
+     lets some group tell, and names no hole the step makes; or, there,
+     the step's tell is refused and its group fails.
+   - `settled_stays`: a step outside a settled group leaves it settled,
+     and it still has a step.
+   - `local_confluence`: two steps from one machine meet again within one
+     step each, up to `alike`.
+   - `ends_alike`: two runs from one machine that end, end alike.
+   Not stated here: that a run ends, and that a block is left waiting
+   only on what nothing provides (`refuse_stuck`'s criterion), which are
+   apart from the order. *)
+From Stdlib Require Import List Arith Permutation.
+From Proof Require Import Design Machine.
+Import ListNotations.
+
+(* A list up to the order of its elements, each related by [R]. *)
+Definition up_to {A} (R : A -> A -> Prop) (l l' : list A) := exists l1, Permutation l l1 /\ Forall2 R l1 l'.
+
+Definition layer_alike (l l' : list (nat * nat)) := forall f, find l f = find l' f.
+
+Definition group_alike (h h' : group) :=
+  gid h = gid h' /\ up h = up h' /\ kind h = kind h' /\ main h = main h' /\
+  layer_alike (layer h) (layer h') /\ (forall c, In c (made h) <-> In c (made h')).
+
+Inductive saved_alike : saved -> saved -> Prop :=
+  | saved_alike_parts ts ts' gs gs' ws ws' its its' xs xs' :
+      up_to eq ts ts' -> up_to group_alike gs gs' -> up_to eq ws ws' -> up_to eq its its' ->
+      up_to aside_alike xs xs' -> saved_alike (Saved ts gs ws its xs) (Saved ts' gs' ws' its' xs')
+with aside_alike : set_aside -> set_aside -> Prop :=
+  | aside_alike_parts x s s' : saved_alike s s' -> aside_alike (Aside x s) (Aside x s').
+
+Definition alike (m m' : machine) :=
+  up_to eq (tasks m) (tasks m') /\ up_to group_alike (groups m) (groups m') /\
+  up_to eq (awaiting m) (awaiting m') /\ up_to eq (items m) (items m') /\
+  up_to aside_alike (aside m) (aside m') /\ (forall b, In b (left m) <-> In b (left m')) /\
+  up_to eq (verdicts m) (verdicts m').
+
+Section Order.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable cells_of : nat -> list nat.
+Variable rule : nat -> prog.
+Variable declare : nat -> declared.
+Hypothesis laws : join_laws improve.
+Hypothesis kept : final_is_kept improve final.
+
+Local Abbreviation step_task := (step_task improve final cells_of rule declare).
+Local Abbreviation group_step := (group_step improve final cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final cells_of rule declare).
+Local Abbreviation settled := (settled improve final cells_of rule declare).
+
+(* More told: each fact of [d] joined into its group's layer, each block
+   of [l] left. None where a join refuses. *)
+Fixpoint told_more (m : machine) (d : list (list nat * nat * nat)) : option machine :=
+  match d with
+  | [] => Some m
+  | (g, f, v) :: rest =>
+      match told_more m rest with
+      | None => None
+      | Some m' => join_into improve m' g [(f, v)]
+      end
+  end.
+Definition more (m : machine) (d : list (list nat * nat * nat)) (l : list nat) : option machine :=
+  option_map (fun m' => with_left m' (l ++ left m')) (told_more m d).
+
+(* What more is told is what C1 lets some group tell; where [t] reads
+   through that group, no layer between hides it; and it names no hole
+   the step of [t] makes. *)
+Definition apart (m : machine) (t : task) (d : list (list nat * nat * nat)) :=
+  (forall g f v, In (g, f, v) d -> made_here m g f = true) /\
+  (forall g f v, In (g, f, v) d -> within m (group_of t) g = true -> held m (group_of t) f = held m g f) /\
+  (forall g f v kd, In (g, f, v) d -> f <> fact_code (Made (cell_name kd (map fst (open_of t)) (place_of t)))).
+
+Theorem independence m i t m' d l mp :
+  nth_error (tasks m) i = Some t -> step_task m i t = Some m' ->
+  apart m t d -> more m d l = Some mp ->
+  (exists mp', step_task mp i t = Some mp' /\ more m' d l = Some mp') \/
+  (exists c v k, prog_of t = Tell c v k /\
+                 step_task mp i t = Some (drop mp (group_of t) (Some (Clash (fact_code c) v)))).
+Admitted.
+
+(* A step of a task not inside a settled group, or of a group neither
+   inside it nor around it, leaves it settled, and it still has a step. *)
+Theorem settled_stays m g m1 :
+  settled m g = true ->
+  ((exists i t, nth_error (tasks m) i = Some t /\ within m (group_of t) g = false /\ step_task m i t = Some m1) \/
+   (exists h, within m h g = false /\ within m g h = false /\ group_step m h = Some m1)) ->
+  settled m1 g = true /\
+  match group_step m g, group_step m1 g with
+  | Some a, Some b => True
+  | None, None => True
+  | _, _ => False
+  end.
+Admitted.
+
+(* One step, or none. *)
+Definition at_most_one (m m' : machine) := m' = m \/ In m' (enabled m).
+
+Theorem local_confluence m m1 m2 :
+  In m1 (enabled m) -> In m2 (enabled m) ->
+  exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
+Admitted.
+
+(* Steps taken in any order. *)
+Inductive reaches : machine -> machine -> Prop :=
+  | reaches_here m : reaches m m
+  | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
+
+Theorem ends_alike m m1 m2 :
+  reaches m m1 -> reaches m m2 -> enabled m1 = [] -> enabled m2 = [] -> alike m1 m2.
+Admitted.
+
+End Order.

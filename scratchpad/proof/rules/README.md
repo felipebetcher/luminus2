@@ -116,7 +116,11 @@ way on a "no".
   that keep no check, `Fragment.v` proves `lockstep` (two stores alike
   but for some facts run alike, or the second conflicts) and
   `nothing_woken`; its two persistence theorems are admitted. The route
-  for every program is `ROUTE.md`. With
+  for every program is `ROUTE.md`.
+- Over `../Machine.v`, the design run with nothing run again, the order
+  theorems by LVars' route (`independence`, `settled_stays`,
+  `local_confluence`, `ends_alike`): stated, and admitted, in
+  `Independence.v`; `Axioms.v` does not print them. With
   them: every order of blocks ends alike (`../conduct/`), and the
   restriction, the relaxation and "both" over the design.
 - A guard that asks a question (`guard_question_total`) is total, but
