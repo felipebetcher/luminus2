@@ -1390,4 +1390,61 @@ Proof.
   rewrite Hg, (strictly_alike m m' _ g H), (stable_alike m m' _ H R), (deferring_alike m m' h h' H R Hh). reflexivity.
 Qed.
 
+(* ------------------------------------------------------------ choosing *)
+
+Section LeastAt.
+Variable T K : Type.
+Variable key : T -> K.
+Variable ltk : K -> K -> bool.
+Hypothesis S : strict K ltk.
+Hypothesis key_dec : forall a b : K, {a = b} + {a <> b}.
+
+Lemma filter_indexed_nil (ok : T -> bool) l :
+  filter (fun e => ok (snd e)) (indexed l) = [] -> forall x, In x l -> ok x = false.
+Proof.
+  intros E x Hx. apply In_nth_error in Hx as [i Ei]. destruct (ok x) eqn:Ox; [| reflexivity].
+  assert (In (i, x) (filter (fun e => ok (snd e)) (indexed l))) by (apply filter_In; split; [apply nth_in_indexed; assumption | assumption]).
+  rewrite E in H. contradiction.
+Qed.
+
+Lemma least_at_alike (ok : T -> bool) l l' :
+  Permutation l l' -> NoDup (map key (filter ok l)) ->
+  match least_at ok (fun a b => ltk (key a) (key b)) l, least_at ok (fun a b => ltk (key a) (key b)) l' with
+  | Some i, Some i' => exists x, nth_error l i = Some x /\ nth_error l' i' = Some x
+  | None, None => True | _, _ => False end.
+Proof.
+  intros P N. pose proof S as [Asym Tot Tr]. unfold least_at, least.
+  set (key2 := fun e : nat * T => key (snd e)).
+  change (fun acc x => match acc with Some y => if ltk (key (snd x)) (key (snd y)) then Some x else acc | None => Some x end)
+    with (least_step (nat * T) K key2 ltk).
+  destruct (fold_left (least_step _ _ key2 ltk) (filter (fun e => ok (snd e)) (indexed l)) None) as [[i x] |] eqn:E,
+           (fold_left (least_step _ _ key2 ltk) (filter (fun e => ok (snd e)) (indexed l')) None) as [[i' x'] |] eqn:E'; simpl.
+  - destruct (least_low _ _ key2 ltk S (fun a b => key_dec a b) _ None _ E) as [Low [D | Mx]]; [discriminate |].
+    destruct (least_low _ _ key2 ltk S (fun a b => key_dec a b) _ None _ E') as [Low' [D' | Mx']]; [discriminate |].
+    apply filter_In in Mx as [Mx Ox], Mx' as [Mx' Ox']. simpl in Ox, Ox'.
+    apply in_indexed in Mx, Mx'.
+    assert (Hx' : In x' l) by (apply Permutation_in with l'; [apply Permutation_sym; assumption | eapply nth_error_In; eassumption]).
+    assert (Hx : In x l') by (apply Permutation_in with l; [assumption | eapply nth_error_In; eassumption]).
+    assert (Ek : key x = key x').
+    { destruct (key_dec (key x) (key x')) as [Ek | Nk]; [assumption | exfalso].
+      apply In_nth_error in Hx' as [j Ej]. apply In_nth_error in Hx as [j' Ej'].
+      pose proof (Low (j, x') (or_intror (proj2 (filter_In _ _ _) (conj (nth_in_indexed _ _ _ Ej) Ox'))) (fun e => Nk (eq_sym e))) as L1.
+      pose proof (Low' (j', x) (or_intror (proj2 (filter_In _ _ _) (conj (nth_in_indexed _ _ _ Ej') Ox))) Nk) as L2.
+      unfold key2 in L1, L2; simpl in L1, L2. rewrite (Asym _ _ L1) in L2. discriminate. }
+    assert (x = x').
+    { apply (key_inj _ _ key (filter ok l)); [assumption | apply filter_In; split; [eapply nth_error_In; eassumption | assumption]
+                                                       | apply filter_In; split; assumption | assumption]. }
+    subst x'. exists x. split; assumption.
+  - apply least_none in E' as [_ E']. destruct (least_low _ _ key2 ltk S (fun a b => key_dec a b) _ None _ E) as [_ [D | Mx]]; [discriminate |].
+    apply filter_In in Mx as [Mx Ox]. simpl in Ox. apply in_indexed in Mx.
+    assert (Hx : In x l') by (apply Permutation_in with l; [assumption | eapply nth_error_In; eassumption]).
+    rewrite (filter_indexed_nil ok l' E' x Hx) in Ox. discriminate.
+  - apply least_none in E as [_ E]. destruct (least_low _ _ key2 ltk S (fun a b => key_dec a b) _ None _ E') as [_ [D | Mx]]; [discriminate |].
+    apply filter_In in Mx as [Mx Ox]. simpl in Ox. apply in_indexed in Mx.
+    assert (Hx : In x' l) by (apply Permutation_in with l'; [apply Permutation_sym; assumption | eapply nth_error_In; eassumption]).
+    rewrite (filter_indexed_nil ok l E x' Hx) in Ox. discriminate.
+  - exact Logic.I.
+Qed.
+End LeastAt.
+
 End Respect.
