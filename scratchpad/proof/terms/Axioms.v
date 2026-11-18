@@ -28,3 +28,10 @@ Print Assumptions data_hides_it.
 Print Assumptions as_a_part_it_is_found.
 Print Assumptions kept_once_has_no_occurrence.
 Print Assumptions beside_loses_nothing.
+From Proof Require Import Own.
+Print Assumptions one_kind_cannot.
+Print Assumptions two_kinds_can.
+Print Assumptions names_are_stable.
+Print Assumptions terms_stay_where_moved.
+Print Assumptions levels_in_terms_move.
+Print Assumptions indices_in_values_move.
