@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on: every one is closed
    under the global context. *)
-From Proof Require Import Order Verdict Threads Cells Frozen Kernel Change Index.
+From Proof Require Import Order Verdict Threads Cells Frozen Kernel Change Index Reports.
 
 Print Assumptions every_conductor_ends_alike.
 Print Assumptions done_iff_grounded.
@@ -32,3 +32,5 @@ Print Assumptions redone_is_caused.
 Print Assumptions judging_reads_every_entry.
 Print Assumptions index_finds_exactly_the_redone.
 Print Assumptions redone_cannot_be_reused.
+Print Assumptions block_check_never_refuses.
+Print Assumptions waking_blocks_never_refuses.

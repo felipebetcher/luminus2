@@ -92,15 +92,12 @@ by its name.
 
 **What the design lacks for this.** Two things.
 
-1. **An attempt that settles.** The design lets an attempt return while
-   a check told inside it is still kept. That check's refusal later
-   reaches whoever's tell wakes it, or, since 5d0112f2, whichever
-   attempt ends next. So a block's verdict, read when its question
-   returns, is not final. The prototype has the rule that settles it
-   (`settled` in `engine.rs`): what an attempt told that still waits when
-   it ends stops the attempt with that wait. With it, a block that waits
-   stops whole, is kept by the conductor's check, and runs again when
-   woken. Its first run's answers are found in its records.
+1. **An attempt that settles.** In the design since 42a8a8e7, as in the
+   prototype (`settled` in `engine.rs`): an attempt does not end with a
+   check of its own still kept; it stops with that check's wait
+   (`run_attempt_unsettled`). A block that waits stops whole, is kept by
+   the conductor's check, and runs again when woken. Its first run's
+   answers are found in its records.
 2. **A verdict that is the block's own.** The conductor's check of a
    block must hold whatever the block's verdict is. The verdict is a
    fact the block's own question tells, so no refusal is delivered to a

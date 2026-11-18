@@ -5,7 +5,7 @@
 # second or two; the last prints what every theorem rests on.
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
-design=5d0112f2
+design=42a8a8e7
 echo "design as of $design"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
@@ -14,6 +14,6 @@ for model in Wakes Records Design DCore; do
 done
 cp "$here"/*.v "$build/"
 cd "$build"
-for file in Wakes Records Design DCore Order Verdict Threads Cells Frozen Kernel Change Index Assumptions; do
+for file in Wakes Records Design DCore Order Verdict Threads Cells Frozen Kernel Change Index Reports Assumptions; do
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file.v"
 done

@@ -12,7 +12,9 @@
      block's program received, is B in one order and A in the other.
    - `attempt_end_receives_the_refusal`: the same where A is tried in an
      attempt: the design reports the refusal of a check kept before an
-     attempt as that attempt ends, so A's attempt receives it.
+     attempt as that attempt ends, so A's attempt receives it. An attempt
+     that settles does not change this: B's check here is not A's, it was
+     kept before A's attempt began.
    - `settled_verdicts_are_order_free`: a conductor that runs each block
      as a check of a question whose rule tries the block and tells its
      verdict as a fact (`admit`) ends, in both orders, with the same
@@ -23,12 +25,10 @@
 
    What makes the second hold:
    - the block's question does not return while a check of its own is
-     kept: B asks question 0 and stops where it waits, rather than
-     checking it and going on. The design lets an attempt end with a check
-     told inside it still kept; the prototype refuses that (`settled` in
-     `engine.rs`: what an attempt told that still waits when it ends
-     refuses it, with the wait). Where a block's own program keeps a check
-     that outlives it, its verdict is not final when its question returns.
+     kept: B asks question 0 and stops where it waits. Since 42a8a8e7 the
+     design makes every attempt so: it does not end with a check of its
+     own still kept (`run_attempt_unsettled`), as the prototype's
+     `settled` in `engine.rs`.
    - a refusal is never delivered to another block: the conductor's check
      of a block holds whatever the block's verdict, and the verdict is a
      fact the block's own question tells. A refusal that wakes up in
@@ -124,6 +124,7 @@ Proof.
   eexists _, _. split.
   - eapply run_attempt_ok.
     + eapply run_tell; [reflexivity | apply wake_none |]. apply run_ret.
+    + reflexivity.
     + apply wake_none.
     + simpl. eapply run_check_refused.
       * eapply checked_now. apply ask_ok; [reflexivity |].
@@ -136,6 +137,7 @@ Proof.
       apply rounds_stops. apply run_ask_stops. apply asked_here. reflexivity.
     + simpl. eapply run_attempt_kept_refused with (d := check_failed).
       * eapply run_tell; [reflexivity | apply wake_none |]. apply run_ret.
+      * reflexivity.
       * change (Gives (Refused check_failed)) with (worse check_failed (Gives (Ok 0))).
         eapply wake_refused.
         -- eapply check_fails with (b := 7); [apply ask_ok; [reflexivity |] | reflexivity].
@@ -188,6 +190,7 @@ Proof.
     + apply check_holds. apply ask_ok; [reflexivity |]. apply rounds_found; [| exact I].
       eapply run_attempt_ok.
       * eapply run_tell; [reflexivity | apply wake_none |]. apply run_ret.
+      * reflexivity.
       * apply wake_none.
       * simpl. eapply run_tell; [reflexivity | apply wake_none |]. apply run_ret.
     + simpl. eapply run_check; [b_refused | apply run_ret].
@@ -200,6 +203,7 @@ Proof.
       apply check_holds. apply ask_ok; [reflexivity |]. apply rounds_found; [| exact I].
       eapply run_attempt_ok.
       * eapply run_tell; [reflexivity | apply wake_none |]. apply run_ret.
+      * reflexivity.
       * eapply wake_some; [b_refused | apply wake_none].
       * simpl. eapply run_tell; [reflexivity | apply wake_none |]. apply run_ret.
   - repeat split; reflexivity.
