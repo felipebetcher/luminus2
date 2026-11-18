@@ -131,7 +131,7 @@ Definition statement : prog :=
   ask (Ruled g_of_x) (fun t => tell in_front_of t (give t)).
 
 Theorem in_front :
-  let t := cell_name (Some g_of_x) 0 in
+  let t := cell_name [g_of_x] 0 in
   Runs hoisting empty statement (Gives (Ok t)) (State [(in_front_of, t); (t, 9)] 0 [] [] [] []).
 Proof. intros t. runs. Qed.
 
@@ -228,7 +228,7 @@ Proof. reflexivity. Qed.
 Lemma restore_after improve final rule declare s p o s1 :
   run improve final rule declare s p o s1 -> restore s s1 = s1.
 Proof.
-  intros H. destruct (extent improve final rule declare _ _ _ _ H) as [e1 [e2 _]].
+  intros H. destruct (extent improve final rule declare _ _ _ _ H) as [e1 [e2 e3]].
   destruct s, s1; unfold restore; simpl in *; subst; reflexivity.
 Qed.
 

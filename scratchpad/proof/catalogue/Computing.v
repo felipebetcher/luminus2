@@ -47,7 +47,7 @@ Proof.
   - assert (R : rounds improve final (by_definition a) plain s 0 None (Gives (Ok a)) (opened 0 None s))
       by (apply rounds_found; [constructor | exact I]).
     pose proof (asked_ruled improve final (by_definition a) plain s 0 (Ok a) _ (H 0 (le_n 0)) R) as A.
-    simpl in A. rewrite closed_opened in A. rewrite Nat.add_0_r. exact A.
+    simpl in A. rewrite closed_opened in A. rewrite Nat.add_0_r. apply A. discriminate.
   - assert (Rb : run improve final (by_definition a) plain (opened (S b) None s)
                    (by_definition a (sealed_facts final s) (S b)) (Gives (Ok (S (a + b)))) (opened (S b) None s)).
     { simpl. eapply run_ask; [apply IH | constructor].
@@ -55,7 +55,7 @@ Proof.
     assert (R : rounds improve final (by_definition a) plain s (S b) None (Gives (Ok (S (a + b)))) (opened (S b) None s))
       by (apply rounds_found; [exact Rb | exact I]).
     pose proof (asked_ruled improve final (by_definition a) plain s (S b) _ _ (H (S b) (le_n _)) R) as A.
-    simpl in A. rewrite closed_opened in A. rewrite Nat.add_succ_r. exact A.
+    simpl in A. rewrite closed_opened in A. rewrite Nat.add_succ_r. apply A. discriminate.
 Qed.
 
 Theorem shortcut_changes_nothing improve final a b :
@@ -67,7 +67,7 @@ Proof.
   - eapply run_ask; [| constructor].
     assert (R : rounds improve final (by_shortcut a) plain empty b None (Gives (Ok (a + b))) (opened b None empty))
       by (apply rounds_found; [constructor | exact I]).
-    exact (asked_ruled improve final (by_shortcut a) plain empty b _ _ eq_refl R).
+    apply (asked_ruled improve final (by_shortcut a) plain empty b _ _ eq_refl R). discriminate.
 Qed.
 
 (* ------------------------------------------------------------ 13.2 *)
@@ -81,9 +81,9 @@ Theorem generative_call :
   Runs allocating empty
     (ask (Ruled 0) (fun a => ask (Ruled 1) (fun b => ask (Ruled 0) (fun a' =>
        give (10 * (if Nat.eqb a b then 1 else 0) + (if Nat.eqb a a' then 1 else 0))))))
-    (Gives (Ok 1)) (State [(allocated 1, cell_name (Some 1) 0); (allocated 0, cell_name (Some 0) 0)] 0 [] [] [] []) /\
+    (Gives (Ok 1)) (State [(allocated 1, cell_name [1] 0); (allocated 0, cell_name [0] 0)] 0 [] [] [] []) /\
   Runs allocating empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
-    (Gives (Ok (cell_name (Some 2) 0))) (State [(allocated 2, cell_name (Some 2) 0)] 0 [] [] [] []).
+    (Gives (Ok (cell_name [2] 0))) (State [(allocated 2, cell_name [2] 0)] 0 [] [] [] []).
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.3 *)

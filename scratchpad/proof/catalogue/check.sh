@@ -5,7 +5,7 @@
 # it moves forward only on purpose.
 set -e
 cd "$(dirname "$0")"
-design=845efcf1
+design=bb532b42
 echo "design as of $design"
 model="Design DBounds DCore Wakes DSimulate DCoverage DExact DPuts DNeeded DReuse Records"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }

@@ -48,7 +48,7 @@ Definition admitting (_ : nat -> option nat) (shape : nat) : prog :=
 Theorem one_block_per_shape :
   Runs admitting empty
     (ask (Ruled shape_a_b) (fun first => ask (Ruled shape_a_b) (fun second => give (if Nat.eqb first second then 1 else 0))))
-    (Gives (Ok 1)) (State [(block_of shape_a_b, cell_name (Some shape_a_b) 0)] 0 [] [] [] []).
+    (Gives (Ok 1)) (State [(block_of shape_a_b, cell_name [shape_a_b] 0)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 11.1 *)
@@ -66,8 +66,8 @@ Definition cell_making (_ : nat -> option nat) (q : nat) : prog :=
 Definition frozen := State [(1, 1)] 0 [] [] [] [].
 
 Theorem threads_name_cells_alike :
-  let c7 := cell_name (Some 7) 0 in
-  let c8 := cell_name (Some 8) 0 in
+  let c7 := cell_name [7] 0 in
+  let c8 := cell_name [8] 0 in
   Runs cell_making frozen (Ask (Ruled 7) Ret) (Gives (Ok c7)) (State [(made_by 7, c7); (1, 1)] 0 [] [] [] []) /\
   Runs cell_making frozen (Ask (Ruled 8) Ret) (Gives (Ok c8)) (State [(made_by 8, c8); (1, 1)] 0 [] [] [] []) /\
   Runs cell_making frozen (ask (Ruled 7) (fun _ => Ask (Ruled 8) Ret)) (Gives (Ok c8))

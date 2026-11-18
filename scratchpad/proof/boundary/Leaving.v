@@ -88,19 +88,21 @@ Proof.
     rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
   - intros s body k v s1 d s2 o s3 _ IHb _ _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
-  - intros s body k v s1 c cs B _ _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
-  - intros s body k d s1 o s2 B _ _ IHr O. inversion O; subst. rewrite IHr by auto.
+  - intros s body k r s1 c cs B _ _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
+  - intros s body k d s1 o s2 B _ _ _ IHr O. inversion O; subst. rewrite IHr by auto.
     rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s body k t s1 B _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s q o s1 e. apply (reading_keeps _ _ _ _ e).
-  - intros s q r s1 _ R IH. destruct (refused r).
+  - intros s q r s1 _ R IH _. destruct (refused r).
     + rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
     + simpl. auto.
+  - intros s q d s1 c _ R _ _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
   - intros s q t s1 _ R _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
   - auto.
   - auto.
   - intros s q a r s1 _ IH _. rewrite IH by apply rules_tell_not. auto.
-  - intros s q x v s1 y o s2 _ _ _ _ _ IH. auto.
+  - intros s q x v s1 y o s2 _ _ _ _ _ _ IH. auto.
+  - intros s q x v s1 y c _ IH _ _ _. rewrite IH by apply rules_tell_not. auto.
   - intros s q a t s1 _ IH. rewrite IH by apply rules_tell_not. auto.
   - auto.
   - auto.

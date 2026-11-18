@@ -7,7 +7,7 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in about seven seconds. It takes the
-design's files as of the commit it names and prints (845efcf1), copies
+design's files as of the commit it names and prints (bb532b42), copies
 them into `build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
@@ -182,7 +182,8 @@ nothing a real checker does. An entry has one of three outcomes:
   would refuse the attempt, and a search would give up a candidate that
   the real elaborator keeps.
 - **A cell is named by what made it (11.1, 2.7).** Its name is the
-  question that made it and its place among that rule's cells, with no
+  path of questions open where it was made and its place among that
+  rule's cells, with no
   count of the run in it. So two threads name a cell alike and their
   stores join (`threads_name_cells_alike`), a thing made once per key is
   one cell however often it is asked, and a cell made again after an

@@ -26,8 +26,8 @@
      waits on the cycle closing, which would never come for f(0) in f's
      own body.
    - 2.7 `made_once`: a thing made for a key is one cell however often it
-     is asked: a cell is named by the question that made it and its place
-     among that rule's cells, so asking again makes the cell of the same
+     is asked: a cell is named by the path of questions open where it was
+     made and its place among that rule's cells, so asking again makes the cell of the same
      name, and the tell of it changes nothing. A cell made in a failed
      attempt and made again is the cell of the same name: a name says
      what made it, not when, so nothing that refers to it can mean
@@ -160,9 +160,9 @@ Definition making (_ : nat -> option nat) (q : nat) : prog :=
 Theorem made_once :
   Runs making empty
     (ask (Ruled 1) (fun c1 => ask (Ruled 1) (fun c2 => give (if Nat.eqb c1 c2 then 1 else 0))))
-    (Gives (Ok 1)) (State [(made_for 1, cell_name (Some 1) 0)] 0 [] [] [] []) /\
+    (Gives (Ok 1)) (State [(made_for 1, cell_name [1] 0)] 0 [] [] [] []) /\
   Runs making empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
-    (Gives (Ok (cell_name (Some 2) 0))) (State [(made_for 2, cell_name (Some 2) 0)] 0 [] [] [] []).
+    (Gives (Ok (cell_name [2] 0))) (State [(made_for 2, cell_name [2] 0)] 0 [] [] [] []).
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.8 *)

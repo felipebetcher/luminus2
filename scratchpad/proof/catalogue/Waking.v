@@ -68,11 +68,11 @@ Definition kept_then_solved (q v : nat) : prog := Check q 0 (fun _ => Check 2 0 
 
 Theorem wait_and_wake :
   Runs checks_61 empty (kept_then_solved 1 nat_type) (Gives (Ok 0))
-    (State [(unknown_a, nat_type)] 0 [] [] [] [Pending 2 0 unknown_b [] []]) /\
+    (State [(unknown_a, nat_type)] 0 [] [] [] [Pending 2 0 unknown_b [] [] []]) /\
   Runs checks_61 empty (kept_then_solved 1 bool_type) (Gives (Refused place_1))
-    (State [(unknown_a, bool_type)] 0 [] [] [] [Pending 2 0 unknown_b [] []]) /\
+    (State [(unknown_a, bool_type)] 0 [] [] [] [Pending 2 0 unknown_b [] [] []]) /\
   (exists s1, Runs checks_61 empty (kept_then_solved 3 nat_type) (Gives (Ok 0)) s1 /\
-     waiting s1 = [Pending 3 0 unknown_b [] []; Pending 2 0 unknown_b [] []]).
+     waiting s1 = [Pending 3 0 unknown_b [] [] []; Pending 2 0 unknown_b [] [] []]).
 Proof. split; [runs | split; [runs | eexists; split; [runs | reflexivity]]]. Qed.
 
 (* ------------------------------------------------------------- 6.2 *)

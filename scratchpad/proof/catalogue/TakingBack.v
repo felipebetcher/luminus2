@@ -56,7 +56,7 @@ Definition everything_then_fail : prog :=
 
 Theorem attempt_over_everything :
   Runs comparing empty everything_then_fail (Gives (Ok 0))
-    (State [] 1 [] [] [] [Pending comparison nat_type unknown_u [] []]).
+    (State [] 1 [] [] [] [Pending comparison nat_type unknown_u [] [] []]).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 4.2 *)
