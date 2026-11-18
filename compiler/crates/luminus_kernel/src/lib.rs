@@ -1,5 +1,10 @@
 //! The rules of the language, once, and the check of a finished definition.
 
+#![feature(coroutines, coroutine_clone, coroutine_trait)]
+// The walk of the typing, under the machine's step, nests deeper than the
+// default bound of the instances the compiler makes of generic code.
+#![recursion_limit = "256"]
+
 mod oracle;
 mod rules;
 mod writer;

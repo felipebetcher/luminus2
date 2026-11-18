@@ -3,5 +3,6 @@
 //! reaches the rules and nothing of the writer (`crate::writer`).
 
 pub(crate) mod admit;
+pub(crate) mod conductor;
 pub(crate) mod facts;
 pub(crate) mod tries;

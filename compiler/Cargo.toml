@@ -21,6 +21,7 @@ luminus_decide = { path = "crates/luminus_decide" }
 luminus_elaborator = { path = "crates/luminus_elaborator" }
 luminus_rule = { path = "crates/luminus_rule" }
 luminus_rules = { path = "crates/luminus_rules" }
+luminus_machine = { path = "crates/luminus_machine" }
 
 # The tests run the checker, and unoptimized it is several times slower
 # than it takes to optimize it lightly: the suite after a change to the

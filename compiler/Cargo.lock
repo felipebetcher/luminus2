@@ -55,6 +55,8 @@ dependencies = [
 name = "luminus_kernel"
 version = "0.0.0"
 dependencies = [
+ "luminus_machine",
+ "luminus_rules",
  "luminus_structures",
  "luminus_terms",
 ]

@@ -1023,6 +1023,12 @@ impl Kernel {
     /// Time: the typing of the terms, what the ranks cost, and O(depth)
     /// lookups for each fact kept.
     pub fn admit(&mut self, block: Block, ranks: impl Ranks + 'static) -> Shown {
+        self.admit_ranked(block, Box::new(ranks))
+    }
+
+    /// `admit`, with the ranks boxed: the walk is made here once, not in
+    /// each crate that admits.
+    fn admit_ranked(&mut self, block: Block, ranks: Box<dyn Ranks>) -> Shown {
         self.admit_reading(block, ranks, Plain).0
     }
 
@@ -1040,11 +1046,21 @@ impl Kernel {
         ranks: impl Ranks + 'static,
         tries: &[(Term, Term)],
     ) -> (Shown, Vec<Tried>) {
-        let (shown, answers) = self.admit_reading(block, ranks, Tries(tries));
+        let (shown, answers) = self.admit_tried(block, Box::new(ranks), tries);
         (
             shown,
             answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
         )
+    }
+
+    /// `admit_trying`, with the ranks boxed: the walk is made here once.
+    fn admit_tried(
+        &mut self,
+        block: Block,
+        ranks: Box<dyn Ranks>,
+        tries: &[(Term, Term)],
+    ) -> (Shown, Option<Vec<Tried>>) {
+        self.admit_reading(block, ranks, Tries(tries))
     }
 
     /// The admission, with who reads the block: what it gives back once
@@ -1052,7 +1068,7 @@ impl Kernel {
     fn admit_reading<M: MakeReading>(
         &mut self,
         mut block: Block,
-        ranks: impl Ranks + 'static,
+        ranks: Box<dyn Ranks>,
         reading: M,
     ) -> (Shown, Option<M::Answers>) {
         let refused = |reason| Refused {
@@ -1091,10 +1107,9 @@ impl Kernel {
                 }
             };
             let facts = Facts::new(&block, self.limits);
-            let run = Admission::new(&block, reading.make(&block), facts, Box::new(ranks))
-                .reading(&stated);
-            let mut check = Check::new(run, std::mem::take(&mut self.region), self.limits);
-            let walked = Self::check_members(&mut check, &block);
+            let run = Admission::new(&block, reading.make(&block), facts, ranks).reading(&stated);
+            let check = Check::new(run, std::mem::take(&mut self.region), self.limits);
+            let (check, walked) = crate::oracle::conductor::walk(check, &block);
             let (mut run, region) = check.finish();
             self.region = region;
             let blamed = run.levels.blamed;
