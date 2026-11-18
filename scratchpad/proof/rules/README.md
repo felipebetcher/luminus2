@@ -6,8 +6,11 @@ elaborator, and what a rule's form must be. Most files are over the
 engine of `../Model.v`; `Reached.v`, `DRules.v`, `Guarded.v` and
 `Trials.v` are over the final design, `../Design.v`. `./check.sh` builds every file in a directory of
 its own, in a few seconds, with Rocq 9.2 in the opam switch
-`luminus-model`. `Axioms.v` prints what each theorem rests on: every one
-is closed under the global context, with no axiom and nothing admitted.
+`luminus-model`. `Axioms.v` prints what each theorem of the rules rests
+on: every one is closed under the global context. The order theorems over
+`../Machine.v` (Invariants, Independence, Alike, Respect, Preserved,
+Tiling, Plain, Diamond, DiamondTasks, DiamondGroups, Closing) rest on
+what `../README.md` says under "The machine".
 
 ## The kinds of feature
 
@@ -117,14 +120,12 @@ way on a "no".
   but for some facts run alike, or the second conflicts) and
   `nothing_woken`; its two persistence theorems are admitted. The route
   for every program is `ROUTE.md`.
-- Over `../Machine.v`, the design run with nothing run again, the order
-  theorems by LVars' route (`independence`, `settled_stays`,
-  `local_confluence`, `ends_alike`): stated, and admitted, in
-  `Independence.v`, resting on what a reached machine keeps true,
-  stated and admitted in `Invariants.v`; `Axioms.v` does not print
-  them. With
-  them: every order of blocks ends alike (`../conduct/`), and the
-  restriction, the relaxation and "both" over the design.
+- Over `../Machine.v`, two runs that end, end alike for every rule:
+  local confluence with rounds, items and trials is stated in
+  `Diamond.v` and admitted; for plain rules it is proved
+  (`Closing.v`). With it: every order of blocks ends alike
+  (`../conduct/`), and the restriction, the relaxation and "both" over
+  the design.
 - A guard that asks a question (`guard_question_total`) is total, but
   its ask is a step: the base's rule runs one step later, and the cells
   it makes have other names than without the feature. That the verdict is

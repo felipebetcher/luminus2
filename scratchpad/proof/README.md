@@ -370,7 +370,54 @@ item names the theorem that asks for it.
   contribution. A third order-free law, such as "the most precise rules,
   joined", is needed by no criterion.
 
+## The machine: the design run in any order
+
+`Machine.v` runs the design's surface (the verbs, questions, puts and
+declarations of `Design.v`) with nothing run again: a task that cannot
+go on is blocked where it stands, each attempt, trial, round and block
+is a group with its own layer of the store, and a group takes a step of
+its own only where nothing inside it can move. A choice is the least
+stage, then the earliest place. Inside a round, what is told of a fact
+made outside it stays the round's until the round is kept, and no read
+sees it before, so no read sees less after a step than before.
+
+`machine/quick.sh` checks it in about a minute: every case of the
+catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and
+the machine refuses the block and names what it waited on; 2
+explained), every counterexample found so far in every order, about
+4,000 systems of the search's families and a random search, each in
+every order, comparing verdicts with `Design.v` and checking every
+invariant below on each state, about 800 thousand, and on every machine
+a set-aside trial gives back. `rules/check.sh` builds the proofs.
+
+| What | Theorem (file) | Rests on |
+|---|---|---|
+| alike machines step alike, for every rule | `alike_step` (rules/Respect.v) | nothing: closed |
+| two runs that end, end alike, for rules where no question assumes anything of itself and every question is of stage 0 (no round, item or trial) | `ends_alike_plain` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
+| such rules reach only such machines | `reached_plain` (rules/Plain.v) | nothing: closed |
+| the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back |
+
 ## Not proved
+
+- **Runs end alike with rounds, items and trials.** Local confluence for
+  every rule is stated in rules/Diamond.v and admitted. Each attempt at
+  its task case so far found a defect of the machine, now fixed (a
+  round's reads could shrink, then a trial's in a round). The search
+  checks it on its programs.
+- **The invariants of a reached machine, in seven steps.** rules/Preserved.v
+  proves them but for clearing, keeping and resuming a group and for
+  trials. The search checks every invariant on every state, but for the
+  clauses about hole names (`places_fresh` clauses 3 and 4,
+  `holes_apart`) and those about a task's continuation (`terminal_shape`,
+  `waiters_shaped`), which compare cell codes and closures.
+- **A trial opened inside a round whose rule has not answered.** Such a
+  round defers, and a deferring group opens no trial, so the trial never
+  opens and the round is refused as stuck. Not a question of order: the
+  machine may accept less than it should there. No search program
+  reaches it.
+- **Which conflict a refused block's log names first** follows the
+  order the machine runs in; the verdict does not.
+- **That a run ends.**
 
 - **A refused block does not say what conflicted.** A block's rule is its
   try, an attempt, and an attempt gives its continuation one fixed
@@ -416,8 +463,7 @@ item names the theorem that asks for it.
   Closing it relates places only on the subtree the question's run
   reaches.
 - **Restriction and relaxation over the settled verdict.** Proved over
-  the design before settling (845efcf1); over `settled_verdict`, #1039's
-  work in rules/.
+  the design before settling (845efcf1), not over `settled_verdict`.
 
 ## The root's theorems over the machine
 
@@ -435,7 +481,7 @@ runs the design. Nothing is ported yet. Kinds:
 |---|---|---|---|
 | Records, Cutoff, Persist, Lower, DCost, Canonical | `record_is_forced`, `absorbing_implies_cutoff`, `chain_space`, `cutoff_is_forced`, `cutoff_reuses_more`, `answer_read_is_maximal`, `handle_is_not_a_read`, `keeping_is_a_policy`, `key_is_forced`, `merged_reads_miss_reuse`, `check_reads_every_item`, `restoring_writes_every_change`, `cutoff_finds_every_inner_answer`, `key_reads_every_used_variable`, `positions_miss_it`, `translated_back` | stands (16) | records and keys over small models |
 | Joins, Laws, Declares, Parts, Monotone | `cycle_answer_is_least`, `cycle_rounds_are_forced`, `order_free_iff`, `told_twice_iff`, the six of Laws.v, `answered_is_forced`, `otherwise_is_a_rule`, the five of Parts.v, the four of Monotone.v | stands (21) | joins, listings, parts, reads over small models |
-| Waiting, Wakes | the seven of Waiting.v, the four of Wakes.v | stands (11) | models of waiting and waking; over the machine they are #1039's `independence` and `ends_alike` (rules/Independence.v) |
+| Waiting, Wakes | the seven of Waiting.v, the four of Wakes.v | stands (11) | models of waiting and waking; over the machine, `ends_alike_plain` (rules/Closing.v) |
 | Design, DCore | `at_least_reads_up`, `fact_of_code_code`, `conflict_stays`, `improve_least` | stands (4) | the joins and the codes |
 | DKey | `key_of_injective`, `path_of_code_code`, `asked_twice_names_alike_holes_apart` | stands (3) | the machine names cells by `cell_name` |
 | DNeeded, DPuts | `each_put_is_the_one`, `puts_exact` | stands (2) | a put's edit; the machine's `entered_put` is `enter` written again, and should call it |
@@ -443,8 +489,8 @@ runs the design. Nothing is ported yet. Kinds:
 | DCore | `grows`, `told_stays_told` | restated | along a step that drops no group, what each group sees of a fact (`held`) only goes up its join |
 | DCore | `undo_restores` | restated | a dropped group leaves every layer outside it as it was |
 | DWork | `tell_writes_one`, `undo_takes_back_what_was_written` | restated | a tell adds at most one entry to one layer; a dropped group's layer goes whole |
-| DPersists | `reading_later`, `tell_later` | restated | a read that answered answers alike from any machine whose groups see more (`independence`) |
-| DCoverage | `readings_decide` | restated | machines `alike` (#1039) take alike steps |
+| DPersists | `reading_later`, `tell_later` | restated | a read that answered answers alike from any machine whose groups see more (rules/DiamondTasks.v) |
+| DCoverage | `readings_decide` | restated | machines `alike` take alike steps (`alike_step`, rules/Respect.v) |
 | DExact | `at_least_is_needed`, `only_final_gives_values` | restated | without `AtLeast`, no task tells a fact absent from one not final: `Final` is blocked on both |
 | DNeeded | `needed_look`, `needed_tell`, `needed_new_cell` | restated | a task that never makes a reading cannot tell apart machines that differ only in what it sees; without a tell no layer changes; a step that makes no name keeps the place |
 | DKey | `found_wherever_it_stands` | restated | a question's task (`entered`) depends on its key, its view and the questions open, not on the asker's place |
@@ -454,7 +500,7 @@ runs the design. Nothing is ported yet. Kinds:
 | DChoosing | `a_default_needs_its_stage`, `a_default_told_where_written_conflicts`, `the_stage_orders_what_the_text_does_not` | restated | the same programs on `run`: items are chosen by stage, then place |
 | DEffects | `answer_alone_is_not_enough` | restated | the same program on `run` |
 | DChoosing | `mark_is_read` | goes | no mark: a tell is judged by its frame's group (`made_here`) |
-| DSimulate, DCutoff | `simulate`, `simulate_found` | goes | the induction over the seven relations; `independence` is the machine's tool |
+| DSimulate, DCutoff | `simulate`, `simulate_found` | goes | the induction over the seven relations; the machine's tool is the diamond (rules/Diamond.v) |
 | DBounds | `budget_only_refuses`, `caught_bound_changes_an_answer` | goes | `run` is itself the evaluator with fuel, and no attempt catches a bound |
 | DWaiting | `never_bounded`, `waiting_is_in_place` | goes | no bound stop; a blocked task is its continuation, so waiting is in place by construction |
 | DKept | `every_part_of_a_kept_check_is_read` | goes | no check is kept and run again: a check is a task |
