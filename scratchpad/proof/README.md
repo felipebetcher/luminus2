@@ -160,9 +160,14 @@ what a run does to the state (`extent`, `grows`, `undo_restores`,
 
 **What "order-free" guarantees.** For a run whose woken checks run in any
 order, attempts holding some back included, these are the same in every
-order: the store at the end, with each cell under the same name, whether
-a tell is refused, and the data of the refusal (the union of what the
-refusals met carry).
+order: the store at the end, with each cell under the same name, and
+that the run is refused. Which tell is refused is not: of two tells that
+conflict through a fact's join, the one told second is refused, and the
+order of waking decides which that is (`blame_follows_the_order`,
+boundary/). The blame is the same in every order where a tell says where
+it was made beside what it tells (a fact keyed by the value, told once):
+the refused tell then names both places (`blame_naming_both_is_order_free`).
+That is a convention of the rules, beside the union of data in `worse`.
 
 ## What the prototype must change to be `Design.v`
 

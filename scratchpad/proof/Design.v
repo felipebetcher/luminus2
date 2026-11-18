@@ -331,8 +331,11 @@ Fixpoint kept_inside (q : nat) (o : list (nat * option nat)) (l : list pending) 
 
 (* Waking goes on past a refusal; the tell is refused with the union of
    the data its waking met (each refusal's datum is a set of bits), so no
-   refusal is lost and the one reported is the same in every order of
-   waking. *)
+   refusal it meets is lost. Which tell meets a conflict follows the order
+   of waking: of two that conflict, the second is refused. A tell that
+   says where it was made beside what it tells makes the refused one name
+   both places, the same in every order (boundary/,
+   `blame_naming_both_is_order_free`). *)
 Definition worse (d : nat) (o : outcome) : outcome :=
   match o with
   | Gives (Ok _) => Gives (Refused d)
