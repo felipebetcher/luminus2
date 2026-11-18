@@ -1330,8 +1330,10 @@ Qed.
 Lemma reached_step m m1 : reached m -> In m1 (enabled m) -> reached m1.
 Proof. intros (b & g & a & H) E. exists b, g, a. apply (reaches_snoc _ m); assumption. Qed.
 
-(* What [placed] says of a step: admitted, see the report on the place
-   discipline these need. *)
+(* What [placed] says of a step. Admitted: each needs an invariant on
+   places that `wf` does not state, that what a step names (a group, a
+   hole, an opener's or an item's place, a block's try) is named by
+   nothing live. *)
 Lemma names_step m m1 : reached m -> In m1 (enabled m) -> names_once m1.
 Admitted.
 Lemma one_maker_step m m1 : reached m -> In m1 (enabled m) -> one_maker m1.
@@ -1371,12 +1373,18 @@ Proof.
   apply (Permutation_NoDup Pm) in OA. simpl in OA. destruct (opener t); [inversion OA; assumption | assumption].
 Qed.
 
-(* A conflict met by a step: the attempt it is in fails. *)
+(* A conflict met by a step: the attempt it is in fails. Admitted: it
+   needs `cleared`, the restoring of what a trial set aside, and `resume`;
+   restoring needs an invariant on what is set aside that `wf` does not
+   state, and clearing one that a layer's facts are made on its own way
+   to its frame (`layers_home` lets them be made anywhere inside it). *)
 Lemma step_conflict m g why :
   reached m -> inv m -> In (conflict m g why) (enabled m) -> inv (conflict m g why).
 Admitted.
 
-(* A round whose rule answered what it assumed is kept as it answers. *)
+(* A round whose rule answered what it assumed is kept as it answers.
+   Admitted with `keep`: a join into the group around, `rehomed`, and
+   `resume`. *)
 Lemma step_round_kept m i t r g h v :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (MainOf g) ->
   find_group m g = Some h ->
@@ -1385,7 +1393,8 @@ Lemma step_round_kept m i t r g h v :
   inv (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))) g v).
 Admitted.
 
-(* A block's question answers: the block leaves, its group kept into Root. *)
+(* A block's question answers: the block leaves, its group kept into
+   Root. Admitted with `keep`. *)
 Lemma step_block_leaves m i t r b :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (BlockOf b) ->
   In (keep improve (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0) (enabled m) ->
@@ -1580,6 +1589,10 @@ Proof.
                                     destruct (Hr _ C) as [c ->]; right; right; right; right; right; exists c; reflexivity]) ]) ].
 Qed.
 
+(* The steps of a settled group. Choosing an item is proved; opening a
+   trial (`rehomed` and setting aside), ending refused, keeping, and
+   starting a round again (`cleared`) are admitted, for the reasons given
+   at `step_conflict`. *)
 Section GroupStep.
 Variables (m : machine) (h : group) (m1 : machine).
 Hypotheses (R : reached m) (I : inv m) (Hin : In h (groups m)) (Hne : gid h <> [])
