@@ -1844,6 +1844,147 @@ Proof.
     + apply in_app_iff in Hx as [Hx | Hx]; [apply (Np x Hx Xp) | apply (Ap x _ Hx Cp Xp)].
 Qed.
 
+(* ------------------------------------------------------------ claims of a step *)
+
+(* At or before [p] on its level, or under such a place. *)
+Definition before_at (p q : list nat) : Prop :=
+  match p with [] => False | h :: rest => exists x h', h' <= h /\ q = x ++ h' :: rest end.
+
+Lemma before_at_not_from_advance p q : before_at p q -> ~ from (advance p) q.
+Proof.
+  destruct p as [| h r]; [contradiction |]. intros (x & h' & L & ->) (y & h'' & L' & E). simpl in L'.
+  apply app_same_suffix in E as [_ E]. lia.
+Qed.
+
+Lemma before_at_advance p q : before_at p q -> before_at (advance p) q.
+Proof. destruct p as [| h r]; [contradiction |]. intros (x & h' & L & ->). exists x, h'. simpl. split; [lia | reflexivity]. Qed.
+
+Lemma before_at_refl p : p <> [] -> before_at p p.
+Proof. intro N. destruct p as [| h r]; [contradiction |]. exists [], h. auto. Qed.
+
+Lemma under_before_at p q : p <> [] -> under p q -> before_at p q.
+Proof.
+  intro N. destruct p as [| h r]; [contradiction |]. intros (x & Nx & ->).
+  destruct (exists_last Nx) as (x' & a & ->). exists (x' ++ [a]), h. split; [lia | reflexivity].
+Qed.
+
+(* Before a place inside [pl]'s, is before [pl]. *)
+Lemma before_at_up p0 pl q : pl <> [] -> (p0 = pl \/ under pl p0) -> before_at p0 q -> before_at pl q.
+Proof.
+  intros Npl [-> | (y & Ny & ->)] B; [assumption |]. destruct pl as [| hp rp]; [contradiction |].
+  destruct y as [| y0 y]; [contradiction |]. simpl in B. destruct B as (x & h' & L & ->).
+  exists (x ++ h' :: y), hp. split; [lia | rewrite <- app_assoc; reflexivity].
+Qed.
+
+Definition backs_placed (fs : list frame) := forall k q sc fo op pl st, In (Back k q sc fo op pl st) fs -> pl <> [].
+
+(* Nothing before a task's place is claimed by its frames beyond what
+   its place claims. *)
+Lemma frames_avoid m fs : forall p0 cur q,
+  nested p0 fs -> backs_placed fs -> before_at p0 q -> ~ cur q -> ~ frames_claim from m fs cur q.
+Proof.
+  induction fs as [| fr fs IH]; intros p0 cur q Ns Bp B Nc H; simpl in H; [assumption |].
+  destruct fr as [k [qq |] sc fo op pl st | g | qq a | b]; simpl in Ns.
+  - destruct (terminal_stack fs); [assumption |]. destruct Ns as [U Ns].
+    assert (Npl : pl <> []) by (apply (Bp k (Some qq) sc fo op pl st); left; reflexivity).
+    pose proof (before_at_up p0 pl q Npl U B) as Bpl.
+    destruct H as [H | H]; [apply (before_at_not_from_advance pl q Bpl H) |].
+    apply (IH (advance pl) (from (advance pl)) q Ns); [| apply before_at_advance, Bpl | apply before_at_not_from_advance, Bpl | assumption].
+    intros k' q' sc' fo' op' pl' st' Hin. apply (Bp k' q' sc' fo' op' pl' st'). right. assumption.
+  - destruct H as [H | H]; [contradiction |]. apply (IH p0 cur q Ns); try assumption.
+    intros k' q' sc' fo' op' pl' st' Hin. apply (Bp k' q' sc' fo' op' pl' st'). right. assumption.
+  - destruct (at_end m g); contradiction.
+  - contradiction.
+  - contradiction.
+Qed.
+
+Lemma frames_mono (r1 r2 : list nat -> list nat -> Prop) m fs : forall (c1 c2 : list nat -> Prop) q,
+  (forall p q, r1 p q -> r2 p q) -> (forall q, c1 q -> c2 q) -> frames_claim r1 m fs c1 q -> frames_claim r2 m fs c2 q.
+Proof.
+  induction fs as [| fr fs IH]; intros c1 c2 q R C H; simpl in *; [assumption |].
+  destruct fr as [k [qq |] sc fo op pl st | g | qq a | b]; try assumption.
+  - destruct (terminal_stack fs); [assumption |]. destruct H as [H | H]; [left; apply R, H | right; apply (IH (r1 (advance pl))); auto].
+  - destruct H as [H | H]; [left; apply C, H | right; apply (IH c1); auto].
+  - destruct (at_end m g); [apply C, H | assumption].
+Qed.
+
+Lemma beyond_from p q : beyond p q -> from p q.
+Proof. intros [H _]. assumption. Qed.
+
+Lemma task_beyond_from m t q : task_claim beyond m t q -> task_claim from m t q.
+Proof.
+  unfold task_claim. destruct (terminal_stack (stack t)); [auto |].
+  intros [H | H]; [left | right]; [destruct (prog_of t); auto; apply beyond_from, H |].
+  apply (frames_mono beyond from m (stack t) (beyond (place_of t))); [apply beyond_from | apply beyond_from | assumption].
+Qed.
+
+Lemma waiter_beyond_from m w q : waiter_claim beyond m w q -> waiter_claim from m w q.
+Proof.
+  destruct w as [[n k] t]. unfold waiter_claim.
+  set (c1 := match kind_of m n with Trial => beyond (place_of t) | Frame | Try _ => match main_of m n with Some _ => beyond (ends_of m n) | None => fun _ => False end | _ => fun _ => False end).
+  set (c2 := match kind_of m n with Trial => from (place_of t) | Frame | Try _ => match main_of m n with Some _ => from (ends_of m n) | None => fun _ => False end | _ => fun _ => False end).
+  assert (C : forall q, c1 q -> c2 q) by (intro q'; unfold c1, c2; destruct (kind_of m n); auto; try apply beyond_from; destruct (main_of m n); auto; apply beyond_from).
+  intros [H | H]; [left; apply C, H | right; apply (frames_mono beyond from m (stack t) c1 c2); [apply beyond_from | apply C | apply H]].
+Qed.
+
+Lemma triples_beyond_from m x : In x (triples m) -> forall q, tbeyond x q -> tfrom x q.
+Proof.
+  unfold triples. intro H. apply in_app_iff in H as [H | H]; [| apply in_app_iff in H as [H | H]];
+    apply in_map_iff in H as (y & <- & _); unfold tbeyond, tfrom; simpl; intro q;
+    [apply task_beyond_from | apply waiter_beyond_from | apply task_beyond_from].
+Qed.
+
+(* The places the groups give a claim: same where kinds, answers and ends
+   are. *)
+Definition same_env (m m' : machine) :=
+  (forall g, kind_of m' g = kind_of m g) /\ (forall g, main_of m' g = main_of m g) /\ (forall g, ends_of m' g = ends_of m g).
+
+Lemma frames_env reg m m' fs : forall cur q, same_env m m' -> (frames_claim reg m' fs cur q <-> frames_claim reg m fs cur q).
+Proof.
+  induction fs as [| fr fs IH]; intros cur q E; simpl; [tauto |].
+  destruct fr as [k [qq |] sc fo op pl st | g | qq a | b]; try tauto.
+  - destruct (terminal_stack fs); [tauto |]. rewrite (IH _ q E). tauto.
+  - rewrite (IH _ q E). tauto.
+  - unfold at_end. rewrite (proj1 E). tauto.
+Qed.
+
+Lemma task_env reg m m' t q : same_env m m' -> (task_claim reg m' t q <-> task_claim reg m t q).
+Proof. intro E. unfold task_claim. destruct (terminal_stack (stack t)); [tauto |]. rewrite (frames_env reg m m' (stack t) _ q E). tauto. Qed.
+
+Lemma waiter_env reg m m' w q : same_env m m' -> (waiter_claim reg m' w q <-> waiter_claim reg m w q).
+Proof.
+  intros (K & Mn & En). destruct w as [[n k] t]. unfold waiter_claim. rewrite K, Mn, En.
+  rewrite (frames_env reg m m' (stack t)) by (split; [| split]; assumption). tauto.
+Qed.
+
+Lemma forall2_map_same {A B} (R : B -> B -> Prop) (f g : A -> B) l : (forall x, In x l -> R (f x) (g x)) -> Forall2 R (map f l) (map g l).
+Proof. induction l as [| x l IH]; intro H; simpl; constructor; [apply H; left; reflexivity | apply IH; intros y Hy; apply H; right; assumption]. Qed.
+
+Definition trip (m : machine) (t : task) : triple := (t, task_claim from m t, task_claim beyond m t).
+
+(* A task replaced by tasks, in an unchanged frame of groups. *)
+Lemma triples_replace m m1 i t ts :
+  same_env m m1 -> tasks m1 = ts ++ without i (tasks m) -> awaiting m1 = awaiting m -> items m1 = items m ->
+  nth_error (tasks m) i = Some t ->
+  exists Q, Permutation (triples m) (trip m t :: Q) /\ Forall2 triple_equiv (map (trip m) ts ++ Q) (triples m1) /\
+            (forall x, In x Q -> In x (triples m)).
+Proof.
+  intros E T Aw It Hi.
+  exists (map (trip m) (without i (tasks m)) ++
+          map (fun w => (snd w, waiter_claim from m w, waiter_claim beyond m w)) (awaiting m) ++
+          map (fun e => (snd e, task_claim from m (snd e), task_claim beyond m (snd e))) (items m)).
+  split; [| split].
+  - unfold triples. rewrite app_comm_cons. apply Permutation_app_tail.
+    change (trip m t :: map (trip m) (without i (tasks m))) with (map (trip m) (t :: without i (tasks m))).
+    apply Permutation_map, without_perm, Hi.
+  - unfold triples. rewrite T, Aw, It, map_app, <- app_assoc. unfold trip.
+    repeat apply Forall2_app.
+    all: apply forall2_map_same; intros x _; unfold triple_equiv; split; [reflexivity | split; intro q]; unfold tfrom, tbeyond; simpl.
+    all: first [symmetry; apply (task_env _ m m1); assumption | symmetry; apply (waiter_env _ m m1); assumption].
+  - intros x Hx. unfold triples. apply in_app_iff in Hx as [Hx | Hx]; [| apply in_or_app; right; assumption]. apply in_or_app. left.
+    apply in_map_iff in Hx as (u & <- & Hu). apply (in_map (trip m)), (in_without _ i), Hu.
+Qed.
+
 (* ------------------------------------------------------------ the induction *)
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
