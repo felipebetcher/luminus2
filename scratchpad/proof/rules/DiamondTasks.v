@@ -74,7 +74,7 @@ Definition extra (m : machine) :=
                            stack t = MainOf g :: r1 -> stack u = MainOf g :: r2 -> False).
 
 Lemma reached_extra m : simple_decl -> reached m -> extra m.
-Admitted.
+Proof. intros _ R. exact (reached_bodies improve final cells_of rule declare m R). Qed.
 
 (* ------------------------------------------------------------ the plain machine *)
 

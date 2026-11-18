@@ -7,7 +7,7 @@
    later stage opens one), so nothing is set aside. Every task stays of
    stage 0, and so does every frame a task will return to. *)
 From Stdlib Require Import List Arith Bool Lia.
-From Proof Require Import Design Machine Invariants Independence Alike Respect Diamond.
+From Proof Require Import Design Machine Invariants Independence Alike Respect.
 Import ListNotations.
 
 Section Plain.
@@ -16,7 +16,18 @@ Variable final : nat -> nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
-Hypothesis D : simple_decl declare.
+(* Rules where no question assumes anything of itself and every question
+   is of stage 0: no round, no item, no trial. The diamond is proved for
+   these first. *)
+Definition simple_decl := (forall q, assumed (declare q) = None) /\ (forall q, stage (declare q) = 0).
+
+(* What such rules leave out of every machine they reach. *)
+Definition plain (m : machine) :=
+  items m = [] /\ aside m = [] /\
+  (forall h, In h (groups m) -> match kind h with Trial | Round _ _ _ _ => False | _ => True end) /\
+  (forall t, In t (tasks m) -> stage_of t = 0) /\ (forall e, In e (awaiting m) -> stage_of (snd e) = 0).
+
+Hypothesis D : simple_decl.
 
 Definition low (t : task) :=
   stage_of t = 0 /\ forall k q sc fo op pl st, In (Back k q sc fo op pl st) (stack t) -> st = 0.

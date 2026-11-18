@@ -15,6 +15,6 @@ done
 git -C "$here" show "$machine:./../Machine.v" > "$build/Machine.v"
 cp "$here"/*.v "$build/"
 cd "$build"
-for file in Model.v Laws.v Wakes.v Design.v DCore.v DSimulate.v Lists.v Runs.v Features.v Listing.v Readers.v Handing.v Trying.v Form.v Restriction.v Relaxation.v Settled.v Stages.v Reached.v DRules.v Guarded.v Trials.v Persistence.v Fragment.v Machine.v Invariants.v Independence.v Alike.v Respect.v Diamond.v Plain.v Ends.v Stays.v Drops.v Tiling.v Confluence.v Axioms.v; do
+for file in Model.v Laws.v Wakes.v Design.v DCore.v DSimulate.v Lists.v Runs.v Features.v Listing.v Readers.v Handing.v Trying.v Form.v Restriction.v Relaxation.v Settled.v Stages.v Reached.v DRules.v Guarded.v Trials.v Persistence.v Fragment.v Machine.v Invariants.v Independence.v Alike.v Respect.v Tiling.v Plain.v Diamond.v DiamondTasks.v DiamondGroups.v Closing.v Stays.v Drops.v Confluence.v Axioms.v; do
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
 done

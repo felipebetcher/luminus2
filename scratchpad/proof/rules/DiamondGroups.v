@@ -69,7 +69,7 @@ Definition tries_shape (m : machine) :=
      exists hb q, In hb (groups m) /\ kind hb = Block q /\ key_of q [] = b /\ within m (gid h) (gid hb) = true).
 
 Lemma reached_tries_shape m : simple_decl declare -> reached m -> tries_shape m.
-Admitted.
+Proof. intros _ R. exact (reached_tries improve final cells_of rule declare m R). Qed.
 
 (* Everything this file reads of a reached machine's shape. *)
 Definition plain_shape (m : machine) :=

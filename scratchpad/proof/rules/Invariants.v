@@ -248,4 +248,16 @@ Definition bodies (m : machine) :=
 Theorem reached_bodies m : reached m -> bodies m.
 Admitted.
 
+(* Cells and tries: a cell made is a hole, and a block's try is open
+   only before the block has left, inside the block's group. The search
+   checks it on every state reached. *)
+Definition tries (m : machine) :=
+  (forall h c, In h (groups m) -> In c (made h) -> is_hole c = true) /\
+  (forall h b, In h (groups m) -> kind h = Try b -> gone m b = false) /\
+  (forall h b, In h (groups m) -> kind h = Try b ->
+     exists hb q, In hb (groups m) /\ kind hb = Block q /\ key_of q [] = b /\ within m (gid h) (gid hb) = true).
+
+Theorem reached_tries m : reached m -> tries m.
+Admitted.
+
 End Invariants.
