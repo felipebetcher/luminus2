@@ -12,16 +12,14 @@
    - `warning_is_not_a_refusal`: a warning told by a part that is then
      taken back is gone with it; carried in the part's answer, it reaches
      the end. A warning is part of an answer, never a refusal.
-   - `waking_keeps_one_refusal`: one tell wakes two checks kept at two
-     places, and both refuse; the tell is refused with the least of their
-     data alone (`worse`), so one of the two diagnostics is lost. The
-     variant where the data of refusals met by one waking are joined by
-     union keeps both (DiagnosticsUnion.v).
+   - `waking_keeps_every_refusal`: one tell wakes two checks kept at two
+     places, and both refuse; the tell is refused with the data of both,
+     joined by union (`worse`), so no diagnostic is lost.
 
    What the design owes, beyond "a refusal carries data": the place in
-   force (a convention of the walk, no new part); a join of the data of
-   the refusals met by one waking that loses none of them, in place of
-   the least; and, in the typed design, a refusal type a question
+   force (a convention of the walk, no new part); the data of the
+   refusals one waking meets joined so that none is lost (union, in the
+   design); and, in the typed design, a refusal type a question
    declares, rich enough for a reason, its data, and its places. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design Library.
@@ -75,6 +73,6 @@ Definition kept_at_two_places : prog :=
   Put (Context place (Some 5)) (Check 2 0 Ret) (fun _ =>
   Tell unknown_a 2 Ret)).
 
-Theorem waking_keeps_one_refusal :
-  Runs two_comparisons empty kept_at_two_places (Gives (Refused (2 ^ 3))) (State [(unknown_a, 2)] 0 [] [] [] []).
+Theorem waking_keeps_every_refusal :
+  Runs two_comparisons empty kept_at_two_places (Gives (Refused (2 ^ 3 + 2 ^ 5))) (State [(unknown_a, 2)] 0 [] [] [] []).
 Proof. runs. Qed.

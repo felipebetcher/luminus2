@@ -7,7 +7,7 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in about seven seconds. It takes the
-design's files as of the commit it names and prints (6464fbb0), copies
+design's files as of the commit it names and prints (5d0112f2), copies
 them into `build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
@@ -30,8 +30,8 @@ nothing a real checker does. An entry has one of three outcomes:
 
 | Outcome | Entries |
 |---|---|
-| 1, written | 69 |
-| 2, not sayable in Design.v | 1 (6.4) |
+| 1, written | 70 |
+| 2, not sayable in Design.v | 0 |
 | 3, implementation | 4 (5.3, 8.12, 8.13, 11.1) |
 
 ## Group 1: context that flows down a walk (`Context.v`)
@@ -94,7 +94,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 6.1 wait on an unknown, asked again when told | 1 | `wait_and_wake` |
 | 6.2 a walk taken up where it stopped | 1 | `taken_up_later` |
 | 6.3 the order of waking changes no answer | 1 | `order_of_waking`, `every_order_ends_alike` (Wakes.v) |
-| 6.4 an attempt settles only its own waits | 2 | `outside_check_decides_attempt` shows what differs |
+| 6.4 an attempt settles only its own waits | 1 | `attempt_settles_its_own` |
 | 6.5 ordered stages at a statement's end | 1 | `stages` |
 | 6.6 a wait keeps its context | 1 | `kept_context` |
 | 6.7 lean now, settle at the block's end | 1 | `lean_then_settle` |
@@ -175,19 +175,12 @@ nothing a real checker does. An entry has one of three outcomes:
 
 ## What writing the entries shows of the design
 
-- **An attempt wakes the checks kept before it (6.4).** In Design.v a
-  tell wakes every check kept on its fact. Inside an attempt, that
-  includes checks kept before the attempt began, and their refusal
-  refuses the tell, and with it the attempt
-  (`outside_check_decides_attempt`). The real elaborator wakes inside an
-  attempt only the checks kept inside it. It keeps the attempt, and takes
-  the outside check up after it ends, where it is refused. The two
-  differ in what they accept: a search in the design gives up a
-  candidate that a comparison outside it refuses; the real elaborator
-  keeps the candidate and reports the comparison. The least extension:
-  a wake inside an attempt skips the checks kept before the attempt
-  began, and the attempt, if kept, wakes them as it ends; if refused, the
-  checks kept come back as they were, as now.
+- **An attempt answers for its own work (6.4).** A tell inside an
+  attempt wakes only the checks kept inside it; the checks kept before
+  it are taken up as it ends, and a refusal of theirs is reported, the
+  attempt kept (`attempt_settles_its_own`). Before the design had this
+  floor, an outside check's refusal refused the attempt, and a search
+  gave up a candidate that the real elaborator keeps.
 - **A set many rules add to reaches its sealer in answers.** Sealing is
   telling the final answer, so whoever seals must know it, and it cannot
   read a value before it is final. The uses of a variable, what is owed

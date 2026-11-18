@@ -6,8 +6,7 @@ the diagnostics of a block refused, and anything else a run takes or
 gives.
 
 `./check.sh` builds every file in seconds against the design as of the
-commit it names and prints (6464fbb0), and builds apart the one variant
-proposed here. `Assumptions.v` prints what each theorem cited rests on;
+commit it names and prints (5d0112f2). `Assumptions.v` prints what each theorem cited rests on;
 each prints "Closed under the global context".
 
 ## What enters (`Intake.v`)
@@ -36,15 +35,14 @@ from which the name's text and the place are both derived.
 Nothing of the elaborator's store leaves: its unknowns, logs, memos and
 checks kept.
 
-## What leaves a refused block (`Diagnostics.v`, `DiagnosticsUnion.v`)
+## What leaves a refused block (`Diagnostics.v`)
 
 | Property | Theorem | Condition | Made true by |
 |---|---|---|---|
 | A refusal names its part, its reason and data | `place_in_force` | as above | the walk |
 | A second place: where a variable was bound | `second_place` | the walk puts each binder's place in a slot of its level | the walk |
 | A warning is not a refusal | `warning_is_not_a_refusal` | a warning rides on an answer | the rules |
-| One waking keeps only the least of the refusals it meets | `waking_keeps_one_refusal` | `worse` takes the least | Design.v |
-| Joined by union, it keeps them all | `waking_keeps_every_refusal` (the variant) | `worse` joins by union | the variant: one substitution |
+| One waking keeps every refusal it meets | `waking_keeps_every_refusal` | `worse` joins by union | the design |
 
 ## What else enters or leaves (`Inputs.v`)
 

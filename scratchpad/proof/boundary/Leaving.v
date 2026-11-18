@@ -67,7 +67,7 @@ Proof.
     (fun s q o s1 _ => kept s s1)
     (fun s q a o s1 _ => kept s s1)
     (fun s q a o s1 _ => kept s s1)
-    (fun s f o s1 _ => kept s s1)); unfold kept.
+    (fun s cs o s1 _ => kept s s1)); unfold kept.
   - auto.
   - intros s q k r s1 o s2 _ IH1 _ IH2 O. inversion O; subst. rewrite IH2; auto.
   - auto.
@@ -84,10 +84,13 @@ Proof.
   - intros s p body k s0 t s1 e _ IHb O. inversion O; subst.
     simpl. rewrite IHb by auto. destruct (enter_open _ _ _ e) as [_ [F _]]. rewrite F. auto.
   - intros s p body k o s2 _ _ IHr O. inversion O; subst. auto.
-  - intros s body k v s1 o s2 _ IHb _ IHr O. inversion O; subst. rewrite IHr, IHb; auto.
+  - intros s body k v s1 s2 o s3 _ IHb _ IHw _ IHr O. inversion O; subst.
+    rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
+  - intros s body k v s1 d s2 o s3 _ IHb _ IHw _ IHr O. inversion O; subst.
+    rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
   - intros s body k d s1 o s2 B _ _ IHr O. inversion O; subst. rewrite IHr by auto.
-    rewrite (grew_undo _ _ (grows _ _ _ _ _ _ _ _ B)). auto.
-  - intros s body k t s1 B _ O. rewrite (grew_undo _ _ (grows _ _ _ _ _ _ _ _ B)). auto.
+    rewrite (undo_floored _ _ _ _ _ _ _ _ B). auto.
+  - intros s body k t s1 B _ O. rewrite (undo_floored _ _ _ _ _ _ _ _ B). auto.
   - intros s q o s1 e. apply (reading_keeps _ _ _ _ e).
   - intros s q r s1 _ R IH. destruct (refused r).
     + rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
@@ -103,8 +106,8 @@ Proof.
   - auto.
   - auto.
   - auto.
-  - intros s f c s1 o s2 _ _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
-  - intros s f c d s1 o s2 _ _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
+  - intros s c cs s1 o s2 _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
+  - intros s c cs d s1 o s2 _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
 Qed.
 
 End Untold.

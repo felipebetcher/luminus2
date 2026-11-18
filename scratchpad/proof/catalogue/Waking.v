@@ -16,12 +16,11 @@
    - 6.3 `order_of_waking`: two checks woken by one fact, kept in either
      order, leave stores that give the same answer for every fact. In
      general: `every_order_ends_alike` (Wakes.v).
-   - 6.4 `outside_check_decides_attempt`: a check kept before an attempt
-     is woken inside it, and its refusal refuses the attempt, which is
-     taken back, the check kept again. The real elaborator wakes inside
-     an attempt only what was kept inside it, keeps the attempt, and
-     takes the outside check up after it, where it is refused. See the
-     README: what the design lacks for this entry.
+   - 6.4 `attempt_settles_its_own`: a tell inside an attempt wakes only
+     the checks kept inside it; a check kept before the attempt is not
+     woken there, so its refusal does not refuse the attempt; the attempt
+     is kept, and as it ends the check kept before it is taken up, and
+     refused at its own place.
    - 6.5 `stages`: at a statement's end the deciders run before the
      defaults; ?b's decider waits on ?a, ?a's default solves it, and ?b
      is decided.
@@ -137,9 +136,8 @@ Definition with_attempt : prog :=
   Check outside 0 (fun _ =>
     Attempt (Tell unknown_a nat_type Ret) (fun r => match r with Ok _ => give 1 | Refused d => give (100 + d) end)).
 
-Theorem outside_check_decides_attempt :
-  Runs outside_rule empty with_attempt (Gives (Ok (100 + place_1)))
-    (State [] 0 [] [] [] [Pending outside 0 unknown_a [] []]).
+Theorem attempt_settles_its_own :
+  Runs outside_rule empty with_attempt (Gives (Ok (100 + place_1))) (State [(unknown_a, nat_type)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 6.5 *)
