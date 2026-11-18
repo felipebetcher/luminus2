@@ -15,7 +15,8 @@
    - `every_order_ends_alike`: every run that ends, in any order, ends at
      the least quiescent store above where it began. So the order the
      engine wakes checks in changes no fact, and refused in one order is
-     refused in every order.
+     refused in every order. `held_back_ends_alike`: the same where
+     attempts hold some checks back for a while.
    - `every_order_ends`: where the store has no strictly rising chain
      without end (each fact improves finitely often, and finitely many
      facts are told), every order of steps ends. That is what the
@@ -90,6 +91,33 @@ Qed.
 Theorem the_end_is_least s0 s1 :
   runs s0 s1 -> quiescent s1 -> forall q, below s0 q -> quiescent q -> below s1 q.
 Proof. intros R Q q B Q'. apply (reached_below s0); auto. Qed.
+
+(* Across attempts. Inside an attempt a tell wakes only the checks kept
+   since the attempt began; the checks kept before it are held back, and
+   a kept attempt wakes them as it ends. A step taken while some checks
+   are held back is a step of a check, at any depth of attempts, so a run
+   that holds checks back and ends where no check changes the store ends
+   at the same store as every other order (`held_back_ends_alike`). A
+   refused attempt takes back its steps and leaves the store where it
+   began. A tell of the program itself is a check that tells a constant,
+   which is monotone, so the tells and the checks they wake may be
+   ordered in any way the attempts allow. *)
+Inductive step_among (some : list (store -> store)) : store -> store -> Prop :=
+  | step_among_check c s : In c some -> In c checks -> join s (c s) <> s -> step_among some s (join s (c s)).
+
+Definition held_back := clos_refl_trans store (fun a b => exists some, step_among some a b).
+
+Lemma held_back_runs s0 s1 : held_back s0 s1 -> runs s0 s1.
+Proof.
+  induction 1 as [a b [some S] | a | a b c _ IH1 _ IH2].
+  - apply rt_step. inversion S; subst. constructor; auto.
+  - apply rt_refl.
+  - eapply rt_trans; eauto.
+Qed.
+
+Theorem held_back_ends_alike s0 s1 s2 :
+  held_back s0 s1 -> quiescent s1 -> runs s0 s2 -> quiescent s2 -> s1 = s2.
+Proof. intros H Q1 R Q2. apply (every_order_ends_alike s0); auto. apply held_back_runs. auto. Qed.
 
 (* Where no strictly rising chain goes on without end, no order of steps
    goes on without end. *)

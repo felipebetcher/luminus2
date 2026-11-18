@@ -63,7 +63,7 @@ Proof.
   - inversion T; subst; auto.
   - destruct (tell_fact improve s f v) as [s'|] eqn:e; [| discriminate].
     destruct (tell_frame improve s f v s' e) as [_ Ws].
-    eapply run_tell; [eauto | replace (woken s' f) with (@nil pending) by (unfold woken, visible; rewrite Ws, W; auto); apply wake_none |].
+    eapply run_tell; [eauto | replace (woken s' f) with (@nil pending) by (unfold woken; rewrite Ws, W; auto); apply wake_none |].
     eapply IH; eauto. congruence.
 Qed.
 

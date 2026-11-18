@@ -87,6 +87,13 @@ Inductive question :=
   | InForce (slot : nat)
   | NewCell.
 
+(* "Is the fact told yet?" is no reading. Its "no" is not final: a rule
+   that went on from it would answer by the order things ran in. Waiting
+   for a "yes" is `AtLeast` with the join's unit. Doing a thing once, such
+   as making the one cell of a fact, is a question whose rule does it:
+   `Ruled` is answered once and its answer found again, so the cell is
+   made once, by the one rule that owns the fact. *)
+
 Inductive put :=
   | Bind (type_ : nat)
   | Define (type_ value : nat)
@@ -110,9 +117,13 @@ Inductive prog :=
    - a veto (its answer is the join's unit or a refusal, as `Valid`) runs
      as a check of a question its own feature owns, kept where it waits and
      woken with the rest (`every_order_ends_alike`);
-   - a contribution is asked, and the answers are joined, a refusal over a
-     wait over the joined answers (rules/Listing.v, `outcomes_order_free`);
-     a wait stops the whole question, which the check around it takes up.
+   - a contribution: first every contribution's question is checked with
+     the join's unit as the answer told, so each one that waits is kept
+     and none is lost behind another's wait; then each is asked and the
+     answers joined, a refusal over a wait over the joined answers
+     (rules/Listing.v, `outcomes_order_free`). This asks of the join that
+     its unit change nothing (`join_of b unit = Some b`). A wait stops the
+     whole question, which the check around it takes up.
    Run in sequence, the answer would depend on the order
    (`every_depends_on_order`). The dispatch from a listing is
    rules/DRules.v, `rule_of`. *)
@@ -131,6 +142,12 @@ Fixpoint find {A} (l : list (nat * A)) (k : nat) : option A :=
   match l with [] => None | (k', v) :: rest => if Nat.eqb k k' then Some v else find rest k end.
 
 Definition code (o : option nat) : nat := match o with None => 0 | Some v => S v end.
+
+(* What a fact's join and its final answers must satisfy: the join takes
+   nothing above a final answer. The author of each fact makes it true;
+   a theorem that needs it names it. *)
+Definition final_is_kept (improve : nat -> nat -> nat -> option nat) (final : nat -> nat -> bool) :=
+  forall f v w u, final f v = true -> improve f v w = Some u -> u = v.
 
 Section Design.
 Variable improve : nat -> nat -> nat -> option nat.  (* each fact's own join; None refuses *)
@@ -233,23 +250,21 @@ Fixpoint remove_one (c : pending) (l : list pending) : list pending :=
 Definition keep (s : state) (c : pending) :=
   State (facts s) (cells s) (scope s) (forces s) (open s) (c :: waiting s).
 
-(* An attempt answers for its own work: the checks kept before it began
-   are not woken inside it; if it is kept, they are run again as it ends.
-   How many checks were kept outside the innermost attempt is put in force
-   for its body, on a slot that is the engine's. *)
-Definition floor_slot := 0.
-Definition floor (s : state) : nat :=
-  match find (forces s) floor_slot with Some (Some n) => n | _ => 0 end.
-Definition floored (s : state) :=
-  State (facts s) (cells s) (scope s) ((floor_slot, Some (length (waiting s))) :: forces s) (open s) (waiting s).
-Definition unfloored (s s1 : state) :=
-  State (facts s1) (cells s1) (scope s1) (forces s) (open s1) (waiting s1).
-(* The checks a wake may run: those kept since the innermost attempt
-   began (a check kept is put first). *)
-Definition visible (s : state) := firstn (length (waiting s) - floor s) (waiting s).
+(* An attempt answers for its own work. Its body runs with the checks
+   kept before it set aside, so no tell of the body wakes them, and the
+   body must settle: where a check it kept still waits, the attempt stops
+   with that wait, and a refusal of that check can reach no other block.
+   A kept attempt runs those set aside again as it ends; a refused one is
+   taken back whole. The checks set aside are held by the attempt, as the
+   scope is by a bracket: no count and no slot, so what one feature keeps
+   changes nothing another's attempt sees. *)
+Definition set_aside (s : state) :=
+  State (facts s) (cells s) (scope s) (forces s) (open s) [].
+Definition rejoined (s s1 : state) :=
+  State (facts s1) (cells s1) (scope s1) (forces s) (open s1) (waiting s).
 
 (* The checks waiting on a fact, taken out to be run again. *)
-Definition woken (s : state) (f : nat) := filter (fun c => Nat.eqb (on c) f) (visible s).
+Definition woken (s : state) (f : nat) := filter (fun c => Nat.eqb (on c) f) (waiting s).
 Definition rest (s : state) (f : nat) :=
   State (facts s) (cells s) (scope s) (forces s) (open s)
         (filter (fun c => negb (Nat.eqb (on c) f)) (waiting s)).
@@ -302,16 +317,19 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
   | run_put_refused s p body k o s2 :
       enter p s = None -> run s (k (Refused put_refused)) o s2 -> run s (Put p body k) o s2
   | run_attempt_ok s body k v s1 s2 o s3 :
-      run (floored s) body (Gives (Ok v)) s1 -> wake (unfloored s s1) (visible s) (Gives (Ok 0)) s2 ->
+      run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = [] -> wake (rejoined s s1) (waiting s) (Gives (Ok 0)) s2 ->
       run s2 (k (Ok v)) o s3 -> run s (Attempt body k) o s3
   | run_attempt_kept_refused s body k v s1 d s2 o s3 :
-      run (floored s) body (Gives (Ok v)) s1 -> wake (unfloored s s1) (visible s) (Gives (Refused d)) s2 ->
+      run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = [] -> wake (rejoined s s1) (waiting s) (Gives (Refused d)) s2 ->
       run s2 (k (Refused d)) o s3 -> run s (Attempt body k) o s3
+  | run_attempt_unsettled s body k v s1 c cs :
+      run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = c :: cs ->
+      run s (Attempt body k) (Stops (Waits (on c))) (undo s (rejoined s s1))
   | run_attempt_refused s body k d s1 o s2 :
-      run (floored s) body (Gives (Refused d)) s1 -> run (undo s (unfloored s s1)) (k (Refused d)) o s2 ->
+      run (set_aside s) body (Gives (Refused d)) s1 -> run (undo s (rejoined s s1)) (k (Refused d)) o s2 ->
       run s (Attempt body k) o s2
   | run_attempt_stops s body k t s1 :
-      run (floored s) body (Stops t) s1 -> run s (Attempt body k) (Stops t) (undo s (unfloored s s1))
+      run (set_aside s) body (Stops t) s1 -> run s (Attempt body k) (Stops t) (undo s (rejoined s s1))
 
 (* Asking: the engine's readings; a question a rule answers, found by
    its rule and passed by what every answer must pass; a question that
@@ -358,8 +376,9 @@ with checked : state -> nat -> nat -> outcome -> state -> Prop :=
 
 (* Waking: each check of the list taken out is run again, in its own
    scope and contexts; any order gives the same store
-   (`every_order_ends_alike`). The tell is refused with the least datum
-   of the refusals met. *)
+   (`every_order_ends_alike`), also where attempts hold some back
+   (`held_back_ends_alike`). The tell is refused with the union of the
+   data of the refusals met. *)
 with wake : state -> list pending -> outcome -> state -> Prop :=
   | wake_none s : wake s [] (Gives (Ok 0)) s
   | wake_some s c cs s1 o s2 :

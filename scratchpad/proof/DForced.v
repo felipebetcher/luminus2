@@ -2,7 +2,7 @@
    system that behaves as the design keeps at least what the design's
    readings see.
 
-   - `readings_separate`: two stores that every program, under every rule
+   - `readings_separate_store`: two stores that every program, under every rule
      and declaration, treats alike in both directions give every fact the
      same answer and have the same cells, scope, contexts in force and
      questions open. A fact's answer is told apart by `AtLeast`, which

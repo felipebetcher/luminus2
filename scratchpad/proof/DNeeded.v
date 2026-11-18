@@ -14,17 +14,14 @@ Definition alike_binding (x : look) (b b' : binding) : Prop :=
   (x = LType \/ type_ b = type_ b') /\ (x = LValue \/ value b = value b') /\
   (x = LKnown \/ known b = known b') /\ (known b = None <-> known b' = None).
 
-Definition floor_of (x : list (nat * option nat)) := match find x floor_slot with Some (Some n) => n | _ => 0 end.
-
 Definition pending_alike (x : look) (c c' : pending) : Prop :=
   of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
-  Forall2 (alike_binding x) (at_scope c) (at_scope c') /\ (x = LForce \/ at_forces c = at_forces c') /\
-  floor_of (at_forces c) = floor_of (at_forces c').
+  Forall2 (alike_binding x) (at_scope c) (at_scope c') /\ (x = LForce \/ at_forces c = at_forces c').
 
 Definition hidden (x : look) (s t : state) : Prop :=
   facts s = facts t /\ open s = open t /\ (x = LCell \/ cells s = cells t) /\
   (x = LForce \/ forces s = forces t) /\ Forall2 (alike_binding x) (scope s) (scope t) /\
-  Forall2 (pending_alike x) (waiting s) (waiting t) /\ floor s = floor t.
+  Forall2 (pending_alike x) (waiting s) (waiting t).
 
 Definition looks_not (x : look) (st : step) : Prop :=
   match x, st with
@@ -76,7 +73,7 @@ Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g' q.
 
-Ltac hs := split; [|split; [|split; [|split; [|split; [|split]]]]].
+Ltac hs := split; [|split; [|split; [|split; [|split]]]].
 
 Theorem needed_look x s t p o s1 :
   (forall g q, only (looks_not x) (rule g q)) -> only (looks_not x) p ->
@@ -85,7 +82,7 @@ Proof.
   intros Ru O D H.
   destruct (simulate improve final rule declare (looks_not x) Ru rule_ext (hidden x) (pending_alike x))
     with (s := s) (p := p) (o := o) (s1 := s1) (t := t) as [t1 [H1 _]]; eauto.
-  - intros a b q o0 a1 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] P e.
+  - intros a b q o0 a1 [Ef [Eo [Ec [Ex [Es Ew]]]]] P e.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e.
     + exists b. simpl. rewrite Ef. hs; auto.
     + exists b. simpl. rewrite Ef. hs; auto.
@@ -102,10 +99,10 @@ Proof.
     + exists b. destruct x; simpl in P; try contradiction; destruct Ex as [?|Ex]; try discriminate; simpl; rewrite Ex; hs; auto.
     + exists (with_cells b (S (cells b))). destruct x; simpl in P; try contradiction;
         destruct Ec as [?|Ec]; try discriminate; simpl; rewrite Ec; unfold with_cells; hs; simpl; auto.
-  - intros a b f v [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] _. unfold tell_fact. rewrite Ef.
+  - intros a b f v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold tell_fact. rewrite Ef.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
       simpl; auto; hs; simpl; auto.
-  - intros a b p0 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] _. destruct p0; simpl.
+  - intros a b p0 [Ef [Eo [Ec [Ex [Es Ew]]]]] _. destruct p0; simpl.
     + unfold with_scope; hs; simpl; auto. apply Forall2_app; auto. constructor; [apply alike_binding_refl | auto].
     + unfold with_scope; hs; simpl; auto. apply Forall2_app; auto. constructor; [apply alike_binding_refl | auto].
     + pose proof (Forall2_nth _ _ _ level Es) as N.
@@ -117,27 +114,23 @@ Proof.
       unfold with_scope; hs; simpl; auto. apply Forall2_set; auto.
       unfold alike_binding; simpl. repeat split; auto; destruct N1, N2; auto.
     + hs; simpl; auto.
-      * destruct Ex as [?|Ex]; auto. right. congruence.
-      * unfold floor in *. simpl. destruct slot; simpl; auto.
-  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] [Ef' [Eo' [Ec' [Ex' [Es' [Ew' Fl']]]]]]. unfold restore. hs; simpl; auto.
-  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] [Ef' [Eo' [Ec' [Ex' [Es' [Ew' Fl']]]]]]. unfold with_cells. hs; simpl; auto.
+      destruct Ex as [?|Ex]; auto. right. congruence.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold restore. hs; simpl; auto.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold with_cells. hs; simpl; auto.
   - intros a b q [Ef [Eo _]] _. rewrite Eo. auto.
-  - intros a b q a0 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]]. unfold opened. hs; simpl; auto. congruence.
-  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] [Ef' [Eo' [Ec' [Ex' [Es' [Ew' Fl']]]]]]. unfold closed. hs; simpl; auto.
+  - intros a b q a0 [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold opened. hs; simpl; auto. congruence.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold closed. hs; simpl; auto.
   - intros a b f [Ef _]. unfold sealed_facts. rewrite Ef. auto.
-  - intros a b q a0 f [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] _. unfold keep. hs; simpl; auto.
+  - intros a b q a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold keep. hs; simpl; auto.
     constructor; auto. unfold pending_alike; simpl. repeat split; auto.
-  - intros a b f [_ [_ [_ [_ [_ [Ew Fl]]]]]]. unfold woken, visible.
-    rewrite (Forall2_length Ew), Fl. apply Forall2_filter. apply Forall2_firstn. auto.
-  - intros a b [_ [_ [_ [_ [_ [Ew Fl]]]]]]. unfold visible.
-    rewrite (Forall2_length Ew), Fl. apply Forall2_firstn. auto.
-  - intros a b c c' [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] P. pose proof P as [Q [T [On [Sc [Fo Ff]]]]].
+  - intros a b f [_ [_ [_ [_ [_ Ew]]]]]. unfold woken. apply Forall2_filter. auto.
+  - intros a b [_ [_ [_ [_ [_ Ew]]]]]. auto.
+  - intros a b c c' [Ef [Eo [Ec [Ex [Es Ew]]]]] P. pose proof P as [Q [T [On [Sc Fo]]]].
     split; [| split; [auto | split; [auto | destruct x; simpl; auto]]].
     unfold rescope. hs; simpl; auto. apply Forall2_remove; auto.
-  - intros a b [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]]. unfold floored. hs; simpl; auto.
-    + destruct Ex as [?|Ex]; auto. right. rewrite Ex, (Forall2_length Ew). auto.
-    + unfold floor. simpl. rewrite (Forall2_length Ew). auto.
-  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es [Ew Fl]]]]]] [Ef' [Eo' [Ec' [Ex' [Es' [Ew' Fl']]]]]]. unfold unfloored. hs; simpl; auto.
+  - intros a b [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold set_aside. hs; simpl; auto.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold rejoined. hs; simpl; auto.
+  - intros c c' [_ [_ [On _]]]. auto.
 Qed.
 
 End Needed.

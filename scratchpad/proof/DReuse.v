@@ -44,8 +44,7 @@ Definition scope_agrees (a b : list binding) :=
 Definition pending_agrees (c c' : pending) :=
   of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
   scope_agrees (at_scope c) (at_scope c') /\
-  (forall k, record (IForce k) -> inforce_of (at_forces c) k = inforce_of (at_forces c') k) /\
-  find (at_forces c) floor_slot = find (at_forces c') floor_slot.
+  (forall k, record (IForce k) -> inforce_of (at_forces c) k = inforce_of (at_forces c') k).
 
 Definition agrees (s t : state) :=
   (forall f, record (IFact f) -> find (facts s) f = find (facts t) f) /\
@@ -53,7 +52,7 @@ Definition agrees (s t : state) :=
   (record ICells -> cells s = cells t) /\ scope_agrees (scope s) (scope t) /\
   (forall c, record (IForce c) -> inforce_of (forces s) c = inforce_of (forces t) c) /\
   (forall q, record (IOpen q) -> find (open s) q = find (open t) q) /\
-  Forall2 pending_agrees (waiting s) (waiting t) /\ find (forces s) floor_slot = find (forces t) floor_slot.
+  Forall2 pending_agrees (waiting s) (waiting t).
 
 Lemma Forall2_firstn' {A B} (F : A -> B -> Prop) n l m : Forall2 F l m -> Forall2 F (firstn n l) (firstn n m).
 Proof. intros H. revert n. induction H; intros [|n]; simpl; constructor; auto. Qed.
@@ -98,7 +97,7 @@ Qed.
 Lemma nth_set_here {A} (l : list A) i x y : nth_error l i = Some x -> nth_error (set_nth l i y) i = Some y.
 Proof. revert i. induction l; intros [|i] e; simpl in *; try discriminate; auto. Qed.
 
-Ltac ag := split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]].
+Ltac ag := split; [|split; [|split; [|split; [|split; [|split]]]]].
 
 Hypothesis frame_recorded : forall q, record (IOpen q).
 
@@ -109,7 +108,7 @@ Proof.
   intros Ru O A H.
   destruct (simulate improve final rule declare recorded Ru rule_ext agrees pending_agrees) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
     as [t1 [H1 _]]; eauto.
-  - intros a b q o0 a1 Ag P e. pose proof Ag as [Ff [Fg [Fc [[Fd [Fl Fs]] [Fx [Fo [Fw Ffl]]]]]]].
+  - intros a b q o0 a1 Ag P e. pose proof Ag as [Ff [Fg [Fc [[Fd [Fl Fs]] [Fx [Fo Fw]]]]]].
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl in P.
     + exists b. simpl. rewrite (Ff f P). auto.
     + exists b. simpl. rewrite (Ff f P). auto.
@@ -122,7 +121,7 @@ Proof.
       destruct (find (forces a1) slot) as [[]|], (find (forces b) slot) as [[]|]; simpl in *; subst; congruence.
     + exists (with_cells b (S (cells b))). simpl. rewrite (Fc P). split; auto.
       unfold agrees, with_cells; simpl. ag; auto. exact (conj Fd (conj Fl Fs)).
-  - intros a b f v Ag P. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]]. simpl in P.
+  - intros a b f v Ag P. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
     pose proof (Ff f P) as E.
     destruct (tell_fact improve a f v) as [a1|] eqn:ea, (tell_fact improve b f v) as [b1|] eqn:eb; auto.
     + assert (S1 : find (facts a1) f = find (facts b1) f).
@@ -143,12 +142,11 @@ Proof.
       * intros c R'. unfold inforce_of. rewrite x2, y2. apply Fx. auto.
       * intros q R'. rewrite x3, y3. apply Fo. auto.
       * rewrite x4, y4. auto.
-      * rewrite x2, y2. auto.
     + exfalso. revert ea eb. unfold tell_fact. rewrite E. intros ea eb.
       destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|]; congruence.
     + exfalso. revert ea eb. unfold tell_fact. rewrite E. intros ea eb.
       destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|]; congruence.
-  - intros a b p0 Ag P. pose proof Ag as [Ff [Fg [Fc [[Fd [Fl Fs]] [Fx [Fo [Fw Ffl]]]]]]].
+  - intros a b p0 Ag P. pose proof Ag as [Ff [Fg [Fc [[Fd [Fl Fs]] [Fx [Fo Fw]]]]]].
     destruct p0; simpl in *.
     + unfold agrees, with_scope; simpl. ag; auto. unfold scope_agrees. rewrite !length_app. simpl. split; [lia | split; [lia |]].
       intros l R'. destruct (Nat.lt_ge_cases l (length (scope a))).
@@ -163,40 +161,36 @@ Proof.
       intros l R'. destruct (Nat.eq_dec l level); [subst |].
       * rewrite (nth_set_here _ _ _ _ n), (nth_set_here _ _ (Binding t' d None)); auto; congruence.
       * rewrite !nth_set_other by auto. auto.
-    + refine (conj Ff (conj Fg (conj Fc (conj (conj Fd (conj Fl Fs)) (conj _ (conj Fo (conj Fw _))))))).
-      * intros c R'. unfold inforce_of. simpl. destruct (Nat.eqb c slot); auto. apply Fx. auto.
-      * simpl. destruct slot; simpl; auto.
-  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' [Fw' Ffl']]]]]]].
-    unfold restore, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc (conj Fx (conj Fo' (conj Fw' Ffl))))))).
-  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' [Fw' Ffl']]]]]]].
-    unfold with_cells, agrees, sealed_facts in *; simpl. exact (conj Ff (conj Fg (conj Fc' (conj Fsc (conj Fx (conj Fo (conj Fw Ffl))))))).
+    + refine (conj Ff (conj Fg (conj Fc (conj (conj Fd (conj Fl Fs)) (conj _ (conj Fo Fw)))))).
+      intros c R'. unfold inforce_of. simpl. destruct (Nat.eqb c slot); auto. apply Fx. auto.
+  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
+    unfold restore, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc (conj Fx (conj Fo' Fw')))))).
+  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
+    unfold with_cells, agrees, sealed_facts in *; simpl. exact (conj Ff (conj Fg (conj Fc' (conj Fsc (conj Fx (conj Fo Fw)))))).
   - intros a b q [_ [_ [_ [_ [_ [Fo _]]]]]] R'. apply Fo. auto.
-  - intros a b q a0 [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]].
+  - intros a b q a0 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]].
     unfold opened, agrees, sealed_facts in *; simpl.
-    refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj _ (conj Fw Ffl))))))).
+    refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj _ Fw)))))).
     intros q' R'. destruct (Nat.eqb q' q); auto.
-  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' [Fw' Ffl']]]]]]].
-    unfold closed, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc' (conj Fx' (conj Fo (conj Fw' Ffl'))))))).
+  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
+    unfold closed, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc' (conj Fx' (conj Fo Fw')))))).
   - intros a b f [_ [Fg _]]. apply Fg.
-  - intros a b q a0 f [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]] _.
+  - intros a b q a0 f [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] _.
     unfold keep, agrees, sealed_facts in *; simpl.
-    refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj Fo (conj _ Ffl))))))).
+    refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj Fo _)))))).
     constructor; auto. unfold pending_agrees; simpl. destruct Fsc as [Fd [Fl Fs]]. repeat split; auto.
-  - intros a b f [_ [_ [_ [_ [_ [_ [Fw Ffl]]]]]]]. unfold woken, visible, floor.
-    rewrite (Forall2_length Fw), Ffl. apply agrees_filter. apply Forall2_firstn'. auto.
-  - intros a b [_ [_ [_ [_ [_ [_ [Fw Ffl]]]]]]]. unfold visible, floor.
-    rewrite (Forall2_length Fw), Ffl. apply Forall2_firstn'. auto.
-  - intros a b c c' [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]] P'. pose proof P' as [Q [T [On [Sc [Fo' Ffc]]]]].
+  - intros a b f [_ [_ [_ [_ [_ [_ Fw]]]]]]. unfold woken. apply agrees_filter. auto.
+  - intros a b [_ [_ [_ [_ [_ [_ Fw]]]]]]. auto.
+  - intros a b c c' [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] P'. pose proof P' as [Q [T [On [Sc Fo']]]].
     split; [| split; [auto | split; [auto | simpl; apply frame_recorded]]].
     unfold rescope, agrees, sealed_facts in *; simpl.
-    exact (conj Ff (conj Fg (conj Fc (conj Sc (conj Fo' (conj Fo (conj (agrees_remove _ _ _ _ P' Fw) Ffc))))))).
-  - intros a b [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]].
-    unfold floored, agrees, sealed_facts in *; simpl.
-    refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj _ (conj Fo (conj Fw _))))))).
-    + intros c R'. unfold inforce_of. simpl. destruct (Nat.eqb c floor_slot); [rewrite (Forall2_length Fw); auto | apply Fx; auto].
-    + simpl. rewrite (Forall2_length Fw). auto.
-  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo [Fw Ffl]]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' [Fw' Ffl']]]]]]].
-    unfold unfloored, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc' (conj Fx (conj Fo' (conj Fw' Ffl))))))).
+    exact (conj Ff (conj Fg (conj Fc (conj Sc (conj Fo' (conj Fo (agrees_remove _ _ _ _ P' Fw))))))).
+  - intros a b [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]].
+    unfold set_aside, agrees, sealed_facts in *; simpl.
+    exact (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj Fo (Forall2_nil _))))))).
+  - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
+    unfold rejoined, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc' (conj Fx (conj Fo' Fw)))))).
+  - intros c c' [_ [_ [On _]]]. auto.
 Qed.
 
 End Reuse.

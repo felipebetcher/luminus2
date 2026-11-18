@@ -72,19 +72,23 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
               end
           end
       | TRun (Attempt body k) =>
-          match go n (TRun body) (floored s) with
+          match go n (TRun body) (set_aside s) with
           | Some (Gives (Ok v), s1) =>
-              match go n (TWake (visible s)) (unfloored s s1) with
-              | Some (Gives (Ok 0), s2) => go n (TRun (k (Ok v))) s2
-              | Some (Gives (Ok _), _) => None
-              | Some (Gives (Refused d), s2) => go n (TRun (k (Refused d))) s2
-              | Some (Stops _, s2) => bounded s2
-              | None => None
+              match waiting s1 with
+              | c :: _ => Some (Stops (Waits (on c)), undo s (rejoined s s1))
+              | [] =>
+                  match go n (TWake (waiting s)) (rejoined s s1) with
+                  | Some (Gives (Ok 0), s2) => go n (TRun (k (Ok v))) s2
+                  | Some (Gives (Ok _), _) => None
+                  | Some (Gives (Refused d), s2) => go n (TRun (k (Refused d))) s2
+                  | Some (Stops _, s2) => bounded s2
+                  | None => None
+                  end
               end
-          | Some (Gives (Refused d), s1) => go n (TRun (k (Refused d))) (undo s (unfloored s s1))
+          | Some (Gives (Refused d), s1) => go n (TRun (k (Refused d))) (undo s (rejoined s s1))
           | Some (Stops Bounded, s1) =>
-              if catches then go n (TRun (k (Refused 0))) (undo s (unfloored s s1)) else Some (Stops Bounded, undo s (unfloored s s1))
-          | Some (Stops x, s1) => Some (Stops x, undo s (unfloored s s1))
+              if catches then go n (TRun (k (Refused 0))) (undo s (rejoined s s1)) else Some (Stops Bounded, undo s (rejoined s s1))
+          | Some (Stops x, s1) => Some (Stops x, undo s (rejoined s s1))
           | None => None
           end
       | TAsk (Ruled q) =>
@@ -181,11 +185,13 @@ Proof.
            ++ eapply run_put; eauto; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
            ++ inversion E; subst. eapply run_put_stops; eauto. apply (IH _ _ _ _ e). auto.
         -- eapply run_put_refused; eauto. apply (IH _ _ _ _ E B).
-      * destruct (go n (TRun body) (floored s)) as [[[[w|d]|x] s2]|] eqn:e2; try discriminate.
-        -- destruct (go n (TWake (visible s)) (unfloored s s2)) as [[[[[|u]|d]|x] s3]|] eqn:e3; try discriminate.
-           ++ eapply run_attempt_ok; [apply (IH _ _ _ _ e2); discriminate | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
-           ++ eapply run_attempt_kept_refused; [apply (IH _ _ _ _ e2); discriminate | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
-           ++ inversion E; subst. contradiction.
+      * destruct (go n (TRun body) (set_aside s)) as [[[[w|d]|x] s2]|] eqn:e2; try discriminate.
+        -- destruct (waiting s2) as [|c cs] eqn:W2.
+           ++ destruct (go n (TWake (waiting s)) (rejoined s s2)) as [[[[[|u]|d]|x] s3]|] eqn:e3; try discriminate.
+              ** eapply run_attempt_ok; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
+              ** eapply run_attempt_kept_refused; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
+              ** inversion E; subst. contradiction.
+           ++ inversion E; subst. eapply run_attempt_unsettled; [apply (IH _ _ _ _ e2); discriminate | exact W2].
         -- eapply run_attempt_refused; [apply (IH _ _ _ _ e2); discriminate | apply (IH _ _ _ _ E B)].
         -- destruct x as [f|].
            ++ inversion E; subst. apply run_attempt_stops. apply (IH _ _ _ _ e2). discriminate.
@@ -238,10 +244,10 @@ Theorem caught_bound_changes_an_answer :
   exists s', run (fun _ _ _ => None) (fun _ _ => true) answers_zero plain (State [] 0 [] [] [] []) tries_question (Gives (Ok 0)) s'.
 Proof.
   split; [eexists; reflexivity |].
-  set (s0 := floored (State [] 0 [] [] [] [])).
+  set (s0 := set_aside (State [] 0 [] [] [] [])).
   assert (Rd : rounds (fun _ _ _ => None) (fun _ _ => true) answers_zero plain s0 0
                   (assumed (plain 0)) (Gives (Ok 0)) (opened 0 None s0))
     by (apply rounds_found; [constructor | simpl; auto]).
   pose proof (asked_ruled _ _ _ _ s0 0 (Ok 0) _ eq_refl Rd) as Q. simpl in Q.
-  eexists. eapply run_attempt_ok; [eapply run_ask; [exact Q | constructor] | apply wake_none | constructor].
+  eexists. eapply run_attempt_ok; [eapply run_ask; [exact Q | constructor] | reflexivity | apply wake_none | constructor].
 Qed.

@@ -47,13 +47,14 @@ Proof.
     unfold closed. alike_split; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. rewrite Ff. auto.
   - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
-  - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken, visible, floor. rewrite Fw, Fx. apply Forall2_same.
-  - intros a b [_ [_ [_ [Fx [_ Fw]]]]]. unfold visible, floor. rewrite Fw, Fx. apply Forall2_same.
+  - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken. rewrite Fw. apply Forall2_same.
+  - intros a b [_ [_ [_ [_ [_ Fw]]]]]. rewrite Fw. apply Forall2_same.
   - intros a b c c' [Ff [Fc [Fs [Fx [Fo Fw]]]]] E. subst.
     split; [| split; [auto | split; [auto | exact Logic.I]]].
     unfold rescope. rewrite Fw. alike_split; simpl; auto.
-  - intros a b [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold floored. rewrite Fw, Fx. alike_split; simpl; auto.
-  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold unfloored. alike_split; simpl; auto.
+  - intros a b [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold set_aside. alike_split; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold rejoined. alike_split; simpl; auto; congruence.
+  - intros c c' E. subst. auto.
 Qed.
 
 End Coverage.

@@ -52,6 +52,7 @@ Print Assumptions woken_once_depends_on_order.
 Print Assumptions monotone_check_order_free.
 Print Assumptions check_not_monotone_depends_on_order.
 Print Assumptions every_order_ends_alike.
+Print Assumptions held_back_ends_alike.
 Print Assumptions the_end_is_least.
 Print Assumptions every_order_ends.
 Print Assumptions need_is_monotone.

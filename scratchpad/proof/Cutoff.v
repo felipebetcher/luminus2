@@ -16,7 +16,7 @@
      reuses.
    - `cutoff_reuses_more`: and strictly more: an inner question whose
      reads changed and whose answer did not.
-   - `cutoff_keeps_less`: the record with cutoff keeps one entry for each
+   - the record with cutoff keeps one entry for each
      thing the asker looked at; the absorbing one keeps, for each inner
      question, everything it read. Along a chain of questions each asking
      the next, the absorbing records together keep a number of entries
