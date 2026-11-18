@@ -4,8 +4,9 @@
 
    - `readings_separate_store`: two stores that every program, under every rule
      and declaration, treats alike in both directions give every fact the
-     same answer and have the same cells, scope, contexts in force and
-     questions open. A fact's answer is told apart by `AtLeast`, which
+     same answer and have the same place (what a cell is named by: the
+     innermost and outermost questions open, the step, and the place
+     inside the block), scope and contexts in force. A fact's answer is told apart by `AtLeast`, which
      needs of each fact's join that it holds what it holds
      (`improve f a a = Some a`) and that two answers each at least the
      other are one. The checks kept are not read by a reading; what any
@@ -18,19 +19,21 @@ Import ListNotations.
 Section Separate.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable cells_of : nat -> list nat.
 Hypothesis holds_itself : forall f a, improve f a a = Some a.
 Hypothesis antisymmetric : forall f a b, improve f a b = Some b -> improve f b a = Some a -> a = b.
 
 Definition indistinct (s t : state) :=
-  forall rule declare p o s1, run improve final rule declare s p o s1 -> exists t1, run improve final rule declare t p o t1.
+  forall rule declare p o s1, run improve final cells_of rule declare s p o s1 -> exists t1, run improve final cells_of rule declare t p o t1.
 
 Definition inforce (s : state) c := match find (forces s) c with Some o => o | None => None end.
 
-(* What a reading sees of where a run is: the questions open (through a
-   name's key), the step in the innermost rule, and the place inside the
-   block (through a hole). The steps outside the block, where the
-   conductor asked it, are seen by no reading. *)
-Definition seen_place (s : state) := (maker s, here (place s), firstn (length (maker s)) (place s)).
+(* What a reading sees of where a run is: the innermost question open and
+   the step in its rule (through a name), the outermost question open and
+   the place inside the block (through a hole). The steps outside the
+   block, where the conductor asked it, are seen by no reading. *)
+Definition seen_place (s : state) :=
+  (hd_error (maker s), here (place s), outermost (maker s), block_place (place s)).
 
 Definition alike_seen (s t : state) :=
   (forall f, find (facts s) f = find (facts t) f) /\ seen_place s = seen_place t /\ scope s = scope t /\
@@ -39,20 +42,22 @@ Definition alike_seen (s t : state) :=
 Definition plain (q : question) := match q with Ruled _ _ => False | _ => True end.
 
 Lemma ask_ret rule declare s q o s1 :
-  reading improve final s q = Some (o, s1) -> run improve final rule declare s (Ask q Ret) o s1.
+  reading improve final s q = Some (o, s1) -> run improve final cells_of rule declare s (Ask q Ret) o s1.
 Proof.
-  intros e. destruct o as [r|x].
-  - eapply run_ask; [apply asked_here; eauto | constructor].
-  - apply run_ask_stops. apply asked_here. auto.
+  intros e. assert (N : asked_now declare q = true) by (destruct q; simpl in *; congruence).
+  destruct o as [r|x].
+  - eapply run_ask; [auto | apply asked_here; eauto | constructor].
+  - apply run_ask_stops; [auto |]. apply asked_here. auto.
 Qed.
 
 Lemma ask_ret_inv rule declare s q o s1 :
-  plain q -> run improve final rule declare s (Ask q Ret) o s1 -> exists s2, reading improve final s q = Some (o, s2).
+  plain q -> run improve final cells_of rule declare s (Ask q Ret) o s1 -> exists s2, reading improve final s q = Some (o, s2).
 Proof.
-  intros P H. inversion H; subst;
-    match goal with A : asked _ _ _ _ _ _ _ _ |- _ => inversion A; subst end;
+  intros P H. assert (N : asked_now declare q = true) by (destruct q; simpl in *; auto; contradiction).
+  inversion H; subst; try congruence;
+    match goal with A : asked _ _ _ _ _ _ _ _ _ |- _ => inversion A; subst end;
     try (simpl in P; contradiction);
-    try (match goal with K : run _ _ _ _ _ (Ret _) _ _ |- _ => inversion K; subst end); eauto.
+    try (match goal with K : run _ _ _ _ _ _ (Ret _) _ _ |- _ => inversion K; subst end); eauto.
 Qed.
 
 (* What a plain question gives on one store, it gives on the other. *)
@@ -60,7 +65,7 @@ Lemma same_reading s t q o s1 :
   indistinct s t -> plain q -> reading improve final s q = Some (o, s1) ->
   exists t1, reading improve final t q = Some (o, t1).
 Proof.
-  intros I P e. destruct (I (fun _ _ => Ret (Ok 0)) (fun _ => Declared One (fun _ _ => None) (fun _ => true) None)
+  intros I P e. destruct (I (fun _ => Ret (Ok 0)) (fun _ => Declared One (fun _ _ => None) (fun _ => true) None 0)
                             (Ask q Ret) o s1 (ask_ret _ _ _ _ _ _ e)) as [t1 H].
   eapply ask_ret_inv; eauto.
 Qed.
@@ -91,9 +96,6 @@ Proof.
   - destruct (D t s w' J et) as [u [eu _]]. congruence.
   - auto.
 Qed.
-
-Lemma code_injective a b : code a = code b -> a = b.
-Proof. destruct a, b; simpl; congruence. Qed.
 
 Lemma reading_value s t q v w s1 t1 :
   reading improve final s q = Some (Gives v, s1) -> reading improve final t q = Some (Gives w, t1) ->
@@ -135,10 +137,10 @@ Proof.
   - pose proof (R (NewCell Name)) as RN. simpl in RN. specialize (RN _ _ _ _ Logic.I eq_refl eq_refl).
     pose proof (R (NewCell Hole)) as RH. simpl in RH. specialize (RH _ _ _ _ Logic.I eq_refl eq_refl).
     injection RN as RN. injection RH as RH. unfold cell_name in RN, RH.
-    apply to_nat_injective in RN. destruct RN as [_ RN]. apply to_nat_injective in RN. destruct RN as [_ RN].
-    apply to_nat_injective in RN. destruct RN as [K H]. apply path_code_injective in K.
-    apply to_nat_injective in RH. destruct RH as [_ RH]. apply to_nat_injective in RH. destruct RH as [_ RH].
-    apply path_code_injective in RH. unfold seen_place. rewrite K in *. rewrite H, RH. reflexivity.
+    apply to_nat_injective in RN. destruct RN as [_ RN]. apply to_nat_injective in RN. destruct RN as [K H].
+    apply code_injective in K.
+    apply to_nat_injective in RH. destruct RH as [RH RB]. injection RH as RH. apply code_injective in RH.
+    apply path_code_injective in RB. unfold seen_place. rewrite K, H, RH, RB. reflexivity.
   - apply bindings_equal.
     + specialize (R Depth). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
     + intros i. specialize (R (TypeAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
@@ -159,31 +161,32 @@ End Separate.
 Record system := System {
   inner : Type;
   start : inner;
-  runs : ((nat -> option nat) -> nat -> prog) -> (nat -> declared) -> inner -> prog -> outcome -> inner -> Prop;
+  runs : (nat -> prog) -> (nat -> declared) -> inner -> prog -> outcome -> inner -> Prop;
 }.
 
 Section Forced.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable cells_of : nat -> list nat.
 Hypothesis holds_itself : forall f a, improve f a a = Some a.
 Hypothesis antisymmetric : forall f a b, improve f a b = Some b -> improve f b a = Some a -> a = b.
 Variable S : system.
 
 Inductive reached : inner S -> state -> Prop :=
-  | reached_start : reached (start S) (State [] [0] [] [] [] [])
+  | reached_start : reached (start S) (State [] [0] [] [] [] [] [])
   | reached_step rule declare p o a s a1 s1 :
-      reached a s -> runs S rule declare a p o a1 -> run improve final rule declare s p o s1 -> reached a1 s1.
+      reached a s -> runs S rule declare a p o a1 -> run improve final cells_of rule declare s p o s1 -> reached a1 s1.
 
 Definition meets : Prop :=
   forall a s, reached a s -> forall rule declare p o,
-  (exists a1, runs S rule declare a p o a1) <-> (exists s1, run improve final rule declare s p o s1).
+  (exists a1, runs S rule declare a p o a1) <-> (exists s1, run improve final cells_of rule declare s p o s1).
 
 Theorem state_is_forced :
   meets -> forall a s1 s2, reached a s1 -> reached a s2 ->
   (forall f, find (facts s1) f = find (facts s2) f) /\ seen_place s1 = seen_place s2 /\ scope s1 = scope s2 /\
   (forall c, inforce s1 c = inforce s2 c).
 Proof.
-  intros M a s1 s2 R1 R2. apply (readings_separate_store improve final holds_itself antisymmetric).
+  intros M a s1 s2 R1 R2. apply (readings_separate_store improve final cells_of holds_itself antisymmetric).
   - intros rule declare p o t1 H.
     destruct (proj2 (M a s1 R1 rule declare p o) (ex_intro _ t1 H)) as [a1 Ha].
     exact (proj1 (M a s2 R2 rule declare p o) (ex_intro _ a1 Ha)).
