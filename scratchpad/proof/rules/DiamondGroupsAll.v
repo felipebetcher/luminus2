@@ -15,7 +15,12 @@
    the trial's opener from an item its frame chose, settled, and since
    then only the round's own work has run, whose tells stay in the round.
    So the other step of a diamond is never in the home of a stepping
-   trial (`actor_outside_trial_frame`). *)
+   trial (`task_outside_trial_frame`, `group_outside_trial_frame`).
+
+   A round with a step has answered and has settled on itself
+   (`round_step_alone`), since a round whose answer moves nothing is
+   kept at once (`rounds_throw`): what its tasks wait on is made inside
+   it, and its siblings' steps cannot take its step away. *)
 From Stdlib Require Import List Arith Bool Permutation Lia.
 From Proof Require Import Design Machine Invariants Independence Alike Respect Diamond DiamondGroups.
 Import ListNotations.
