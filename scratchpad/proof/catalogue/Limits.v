@@ -54,8 +54,9 @@ Proof. runs. Qed.
 (* ------------------------------------------------------------ 11.1 *)
 
 (* Two threads over one frozen store, each asking a question that makes
-   a cell and tells what it made. A cell is named by the question that
-   made it and its place among that rule's cells, so the two threads name
+   a cell and tells what it made. A cell is named by the path of
+   questions open where it was made and its place among that rule's
+   cells, so the two threads name
    the cell of one question alike, and the cells of two questions apart:
    their stores join, and the join is what one thread doing both gives. *)
 Definition made_by (q : nat) := 540 + q.
