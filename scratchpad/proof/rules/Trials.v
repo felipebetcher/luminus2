@@ -51,9 +51,30 @@ Proof. intros S R L. exact (tried_frame _ _ _ _ _ s body v s1 (Gives r) s2 S R L
 
 Lemma frame_stops s body v s1 t s2 :
   staged declare s = false -> run (framed s) body (Gives (Ok v)) s1 ->
-  labels once always no_cells rules declare s1 (Stops t) s2 ->
+  labels once always no_cells rules declare s1 (Stops t) s2 -> settles s2 (Stops t) = None ->
   tried once always no_cells rules declare s body (Stops t) (rejoined s s2).
-Proof. intros S R L. exact (tried_frame _ _ _ _ _ s body v s1 (Stops t) s2 S R L). Qed.
+Proof.
+  intros S R L N. pose proof (tried_frame _ _ _ _ _ s body v s1 (Stops t) s2 S R L) as T.
+  unfold settled in T. rewrite N in T. exact T.
+Qed.
+
+(* A refused trial with a check kept on a fact outside the frame waits. *)
+Lemma trial_waits s body d s1 f :
+  staged declare s = true -> run s body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = Some f ->
+  tried once always no_cells rules declare s body (Stops (Waits f)) s1.
+Proof.
+  intros S R W. pose proof (tried_trial _ _ _ _ _ s body _ s1 S R) as T.
+  unfold settled, settles in T. rewrite W in T. exact T.
+Qed.
+
+(* A trial's outcome, where it settles to itself. *)
+Lemma trial_as_is s body o s1 :
+  staged declare s = true -> run s body o s1 -> settles s1 o = None ->
+  tried once always no_cells rules declare s body o s1.
+Proof.
+  intros S R N. pose proof (tried_trial _ _ _ _ _ s body o s1 S R) as T.
+  unfold settled in T. rewrite N in T. exact T.
+Qed.
 
 Lemma ask_ok s q r s1 :
   find (open s) (key_of q []) = None ->
@@ -70,12 +91,12 @@ Theorem trial_refusal_waits_on_outside :
 Proof.
   split.
   - eexists. apply run_attempt_stops; [| intros a b p; discriminate].
-    eapply frame_stops; [reflexivity | |].
+    eapply frame_stops; [reflexivity | | | ].
     + eapply run_check_later; [simpl; auto |]. apply run_ret.
     + eapply labels_next; [reflexivity | reflexivity | |].
       * eapply checked_kept. apply asked_ruled_stops with (v := []); [reflexivity | reflexivity |].
         apply rounds_stops. simpl rules. apply run_attempt_stops; [| intros a b p; discriminate].
-        eapply tried_trial_unsettled.
+        eapply trial_waits.
         -- reflexivity.
         -- eapply run_check; [reflexivity | |].
            ++ eapply checked_kept. apply asked_ruled_stops with (v := []); [reflexivity | reflexivity |].
@@ -83,18 +104,21 @@ Proof.
            ++ apply run_ret.
         -- reflexivity.
       * apply labels_waits. reflexivity.
+    + reflexivity.
   - eexists. eapply run_attempt_conflict.
-    + eapply frame_stops; [reflexivity | |].
+    + eapply frame_stops; [reflexivity | | | ].
       * eapply run_check_later; [simpl; auto |]. apply run_ret.
       * eapply labels_stops; [reflexivity | reflexivity |].
         eapply checked_fails with (r := Ok 2); [| reflexivity].
         apply ask_ok; [reflexivity |]. apply rounds_found; [| exact I].
         simpl rules. eapply run_attempt_conflict.
-        -- apply tried_trial; [reflexivity | | intros d; discriminate].
-           eapply run_check_stops; [reflexivity |].
-           eapply checked_fails with (r := Ok 7); [| reflexivity].
-           apply ask_ok; [reflexivity |]. apply rounds_found; [| exact I].
-           eapply run_ask; [reflexivity | apply asked_here; reflexivity |]. apply run_ret.
+        -- eapply trial_as_is; [reflexivity | | ].
+           ++ eapply run_check_stops; [reflexivity |].
+              eapply checked_fails with (r := Ok 7); [| reflexivity].
+              apply ask_ok; [reflexivity |]. apply rounds_found; [| exact I].
+              eapply run_ask; [reflexivity | apply asked_here; reflexivity |]. apply run_ret.
+           ++ reflexivity.
         -- apply run_ret.
+      * reflexivity.
     + apply run_ret.
 Qed.
