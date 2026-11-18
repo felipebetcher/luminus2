@@ -20,7 +20,8 @@
    - `block_check_never_refuses`: such a check holds or stops, whatever
      the block's verdict;
    - `waking_blocks_never_refuses`: so waking any of them gives no
-     refusal to the tell or the attempt that woke them.
+     refusal to the tell or the attempt that woke them. A kept check runs
+     again under the questions open when it was kept (`at_open`).
 
    Together: every refusal of a check is received inside the block whose
    program made the check, in every order of blocks. Its place is the
@@ -82,22 +83,25 @@ Proof. intros C R. destruct (tries_and_tells g q C) as [body e]. rewrite e in R.
 Lemma rounds_ends q s o s1 : conducts q -> rounds s q (Some 0) o s1 -> holds_or_stops o.
 Proof.
   intros C H. destruct (declared_holding q C) as [J _].
-  inversion H as [s' q' a r s1' R M | s' q' x v s1' y o' s2 R Jv N R2 | s' q' a t s1' R]; subst.
+  inversion H as [s' q' a r s1' R M | s' q' x v s1' y o' s2 R Jv N K R2 | s' q' x v s1' y c R Jv N K | s' q' a t s1' R]; subst.
   - destruct (rule_ends _ _ _ _ _ C R) as [e|[t e]]; inversion e; subst. left. auto.
   - destruct (rule_ends _ _ _ _ _ C R) as [e|[t e]]; inversion e; subst.
     rewrite J in Jv. inversion Jv; subst. contradiction.
   - right. eauto.
+  - right. eauto.
 Qed.
 
-Definition open_holding (s : state) := forall q, conducts q -> find (open s) q = None \/ find (open s) q = Some (Some 0).
+Definition holding (o : list (nat * option nat)) := forall q, conducts q -> find o q = None \/ find o q = Some (Some 0).
+Definition open_holding (s : state) := holding (open s).
 
 Lemma asked_ends q s o s1 : conducts q -> open_holding s -> asked s (Ruled q) o s1 -> holds_or_stops o.
 Proof.
   intros C O H. destruct (declared_holding q C) as [J [P A]].
-  inversion H as [s' q' o' s1' E | s' q' r s1' N R | s' q' t s1' N R | s' q' a F | s' q' F]; subst.
+  inversion H as [s' q' o' s1' E | s' q' r s1' N R K | s' q' d s1' c N R K | s' q' t s1' N R | s' q' a F | s' q' F]; subst.
   - discriminate.
   - rewrite A in R. destruct (rounds_ends _ _ _ _ C R) as [e|[t e]]; inversion e; subst.
     rewrite P. left. auto.
+  - right. eauto.
   - right. eauto.
   - destruct (O q C) as [e|e]; rewrite e in F; inversion F; subst. left. auto.
   - destruct (O q C) as [e|e]; rewrite e in F; discriminate.
@@ -117,17 +121,10 @@ Proof.
   - right. auto.
 Qed.
 
-Lemma asked_open s q o s1 : asked s q o s1 -> open s1 = open s.
-Proof.
-  intros H. inversion H as [s' q' o' s1' E | s' q' r s1' N R | s' q' t s1' N R | s' q' a F | s' q' F]; subst; auto.
-  - destruct q; simpl in E; inversion E; subst; auto.
-  - destruct (refused r); auto.
-Qed.
-
-Lemma checked_open s q a o s1 : checked s q a o s1 -> open s1 = open s.
-Proof. intros H. inversion H; subst; eauto using asked_open. Qed.
-
-Definition blocks_kept (cs : list pending) := Forall (fun c => conducts (of_question c) /\ told_answer c = 0) cs.
+(* The checks of whole blocks, each kept where the questions open hold
+   nothing but the conductor's own assumption. *)
+Definition blocks_kept (cs : list pending) :=
+  Forall (fun c => conducts (of_question c) /\ told_answer c = 0 /\ holding (at_open c)) cs.
 
 (* Waking the conductor's checks gives no refusal to whoever woke them. *)
 Theorem waking_blocks_never_refuses cs : forall s o s1,
@@ -135,10 +132,9 @@ Theorem waking_blocks_never_refuses cs : forall s o s1,
 Proof.
   induction cs as [|c cs IH]; intros s o s1 B O H;
     inversion H as [s' | s' c' cs' s2 o' s3 K W | s' c' cs' d s2 o' s3 K W]; subst; auto;
-    inversion B as [|x y [C T] B']; subst;
-    assert (O' : open_holding (rescope s c)) by (unfold open_holding, rescope; simpl; apply O).
+    inversion B as [|x y [C [T Hc]] B']; subst;
+    assert (O' : open_holding (rescope s c)) by (unfold open_holding, rescope; simpl; apply Hc).
   - apply (IH (restore s s2) o s1); auto.
-    unfold open_holding, restore. simpl. rewrite (checked_open _ _ _ _ _ K). apply O'.
   - exfalso. rewrite T in K.
     destruct (block_check_never_refuses _ _ _ _ C O' K) as [e|e]; discriminate.
 Qed.

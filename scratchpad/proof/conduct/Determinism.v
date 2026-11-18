@@ -45,6 +45,8 @@ Ltac same :=
   | H : Waits _ = Waits _ |- _ => injection H as H; subst
   | H : ?x <> ?x |- _ => exfalso; apply H; reflexivity
   | H : reading _ _ _ (Ruled _) = _ |- _ => simpl in H; discriminate
+  | H : refused (Refused _) = true -> ?a = None, H' : ?a = Some _ |- _ =>
+      rewrite (H eq_refl) in H'; discriminate
   | H : Gives _ = Stops _ |- _ => discriminate
   | H : Stops _ = Gives _ |- _ => discriminate
   | H : Ok _ = Refused _ |- _ => discriminate

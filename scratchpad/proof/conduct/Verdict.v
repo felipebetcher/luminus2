@@ -49,13 +49,7 @@ Lemma ask_ok rule s q v s1 :
   find (open s) q = None ->
   rounds once always rule plain s q None (Gives (Ok v)) s1 ->
   asked once always rule plain s (Ruled q) (Gives (Ok v)) (closed s s1).
-Proof. intros N R. exact (asked_ruled once always rule plain s q (Ok v) s1 N R). Qed.
-
-Lemma ask_refused rule s q d s1 :
-  find (open s) q = None ->
-  rounds once always rule plain s q None (Gives (Refused d)) s1 ->
-  asked once always rule plain s (Ruled q) (Gives (Refused d)) (undo s (closed s s1)).
-Proof. intros N R. exact (asked_ruled once always rule plain s q (Refused d) s1 N R). Qed.
+Proof. intros N R. apply (asked_ruled once always rule plain s q (Ok v) s1 N R). discriminate. Qed.
 
 Lemma check_fails rule s q a b s1 :
   asked once always rule plain s (Ruled q) (Gives (Ok b)) s1 -> Nat.eqb b a = false ->
@@ -184,6 +178,7 @@ Proof.
       [ apply ask_ok; [reflexivity |]; apply rounds_found; [| exact I];
         eapply run_ask; [apply asked_here; reflexivity |]; apply run_ret
       | simpl; apply run_ret ]
+    | reflexivity
     | simpl; eapply run_tell; [reflexivity | apply wake_none |]; apply run_ret ].
   eexists _, _. split; [| split].
   - eapply run_check.

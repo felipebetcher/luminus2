@@ -16,8 +16,9 @@ Print Assumptions conflict_in_every_order.
 Print Assumptions identity_is_what_made_it.
 Print Assumptions shape_is_not_enough.
 Print Assumptions counting_is_not_schedule_free.
-Print Assumptions woken_cells_depend_on_order.
-Print Assumptions numbering_on_threads_aliases.
+Print Assumptions woken_cells_are_named_by_their_maker.
+Print Assumptions cells_of_two_questions_join.
+Print Assumptions top_level_cells_alias.
 Print Assumptions final_is_frozen.
 Print Assumptions guards_see_alike.
 Print Assumptions frame_is_given_back.
@@ -34,5 +35,5 @@ Print Assumptions index_finds_exactly_the_redone.
 Print Assumptions redone_cannot_be_reused.
 Print Assumptions block_check_never_refuses.
 Print Assumptions waking_blocks_never_refuses.
-Print Assumptions refusal_over_a_kept_check_depends_on_order.
+Print Assumptions refusal_over_a_kept_check_waits.
 Print Assumptions deterministic.

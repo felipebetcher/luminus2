@@ -5,7 +5,7 @@
 # second or two; the last prints what every theorem rests on.
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
-design=42a8a8e7
+design=bb532b42
 echo "design as of $design"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
