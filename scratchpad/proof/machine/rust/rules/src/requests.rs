@@ -121,9 +121,36 @@ pub fn final_value<V: Value>(fact: FactRef) -> Once<V> {
     })
 }
 
-/// Tells the fact a value.
-pub fn tell<V: Value>(fact: FactRef, value: V) -> Once<()> {
+fn tell<V: Value>(fact: FactRef, value: V) -> Once<()> {
     once(Verb::Tell(fact, value.id()), |_| ())
+}
+
+/// What a rule tells facts of the kind `Fa` with: only the feature that
+/// owns `Fa` is given one (`Within::tells`), or anyone where no feature
+/// does (`tells`).
+pub struct Tells<Fa>(PhantomData<fn() -> Fa>);
+
+impl<Fa> Clone for Tells<Fa> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<Fa> Copy for Tells<Fa> {}
+
+impl<Fa: Fact> Tells<Fa> {
+    pub(crate) fn given() -> Tells<Fa> {
+        Tells(PhantomData)
+    }
+
+    /// Tells the block's fact `form` a value.
+    pub fn tell<B: Question>(self, block: B, form: Fa, value: Fa::Holds) -> Once<()> {
+        tell(owned(block, form), value)
+    }
+}
+
+/// What tells a fact no feature owns.
+pub fn tells<Fa: Fact<Owner = crate::Unowned>>() -> Tells<Fa> {
+    Tells::given()
 }
 
 /// A hole, to fill once.

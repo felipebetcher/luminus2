@@ -27,7 +27,8 @@ use std::pin::Pin;
 
 use structures::{Id, Slots};
 
-use crate::declared::{Declared, Fact, Law, Question};
+use crate::declared::{Declared, Fact, Feature, Kind, Law, Question, Unowned};
+use crate::requests::Tells;
 use crate::values::{Answer, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Reply, Rule, Verb};
 
@@ -161,41 +162,34 @@ pub trait Rules {
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
-    /// The language with a rule of the question it takes, for any subject.
-    fn rule<Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+    /// The language with a rule of a question no feature owns, for any
+    /// subject.
+    fn rule<Q: Question<Owner = Unowned>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
         self,
         function: F,
     ) -> RuleOf<Q, Any, Unguarded, F, R, Self>
     where
         Self: Sized,
     {
-        RuleOf {
-            function,
-            guard: Unguarded,
-            rest: self,
-            marker: PhantomData,
-        }
+        RuleOf::new(function, Unguarded, self)
     }
 
-    /// The language with a rule for subjects of the kind `K`.
-    fn rule_for<K: 'static, Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+    /// The language with a rule for subjects of the kind `K`, which no
+    /// feature owns.
+    fn rule_for<K: Kind<Owner = Unowned>, Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
         self,
         function: F,
     ) -> RuleOf<Q, Of<K>, Unguarded, F, R, Self>
     where
         Self: Sized,
     {
-        RuleOf {
-            function,
-            guard: Unguarded,
-            rest: self,
-            marker: PhantomData,
-        }
+        RuleOf::new(function, Unguarded, self)
     }
 
-    /// The language with a rule that applies where its guard says so.
+    /// The language with a rule, of a question no feature owns, that
+    /// applies where its guard says so.
     fn guarded<
-        Q: Question,
+        Q: Question<Owner = Unowned>,
         GR: Rule<bool>,
         G: Fn(Q) -> GR + 'static,
         R: Rule<Q::Answer>,
@@ -208,22 +202,276 @@ pub trait Rules {
     where
         Self: Sized,
     {
-        RuleOf {
-            function,
-            guard: Guarded(guard),
-            rest: self,
-            marker: PhantomData,
-        }
+        RuleOf::new(function, Guarded(guard), self)
     }
 
-    /// The language with one more kind of fact.
-    fn fact<F: Fact>(self) -> FactOf<F, Self>
+    /// The language with one more kind of fact, which no feature owns.
+    fn fact<F: Fact<Owner = Unowned>>(self) -> FactOf<F, Self>
     where
         Self: Sized,
     {
-        FactOf {
-            rest: self,
-            fact: PhantomData,
+        FactOf::new(self)
+    }
+
+    /// The language with what the feature `Ft` adds: `add` is given the
+    /// listing as the feature sees it, which takes only what the feature
+    /// owns.
+    fn feature<Ft: Feature, Out: Rules>(
+        self,
+        add: impl FnOnce(Within<Ft, Self>) -> Within<Ft, Out>,
+    ) -> Out
+    where
+        Self: Sized,
+    {
+        add(Within {
+            rules: self,
+            feature: PhantomData,
+        })
+        .rules
+    }
+}
+
+/// A rule for subjects of the kind `K`.
+pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
+
+/// A rule that applies where its guard `G` says so.
+pub type GuardedRule<Q, G, F, R, Rest> = RuleOf<Q, Any, Guarded<G>, F, R, Rest>;
+
+/// The listing as the feature `Ft` sees it. It takes a rule for any
+/// subject only of the feature's questions, a rule for a kind only of the
+/// feature's kinds, and a kind of fact only of the feature's facts; it
+/// gives the means to tell only the feature's facts. A feature that names
+/// what another owns does not compile. A rule of another's question:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Theirs;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Unowned; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.feature::<Mine, _>(|mine| mine.rule(size));
+/// ```
+///
+/// A rule for another's kind:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Theirs; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.feature::<Mine, _>(|mine| mine.rule_for::<Leaf, _, _, _>(size));
+/// ```
+///
+/// The telling of another's fact:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Unowned; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Theirs;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.feature::<Mine, _>(|mine| {
+///     let _ = mine.tells::<Seen>();
+///     mine
+/// });
+/// ```
+///
+/// And the language outside every feature takes none of a feature's own:
+///
+/// ```compile_fail,E0271
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use rules::*;
+/// # struct Mine;
+/// # impl Feature for Mine {}
+/// # struct Theirs;
+/// # impl Feature for Theirs {}
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     type Owner = Theirs;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # struct Leaf;
+/// # impl Kind for Leaf { type Owner = Unowned; }
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Seen;
+/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Fact for Seen {
+/// #     type Holds = bool;
+/// #     type Owner = Unowned;
+/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.rule(size);
+/// ```
+pub struct Within<Ft, R> {
+    rules: R,
+    feature: PhantomData<fn() -> Ft>,
+}
+
+impl<Ft: Feature, Rs: Rules> Within<Ft, Rs> {
+    /// A rule of one of the feature's questions, for any subject.
+    pub fn rule<Q: Question<Owner = Ft>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> Within<Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
+        Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// A rule of a question of any owner whose law joins the answer of
+    /// every rule: the feature adds to it and overrides nothing.
+    ///
+    /// ```compile_fail,E0080
+    /// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+    /// # use rules::*;
+    /// # struct Mine;
+    /// # impl Feature for Mine {}
+    /// # struct Theirs;
+    /// # impl Feature for Theirs {}
+    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    /// # struct Size;
+    /// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+    /// # impl Question for Size {
+    /// #     type Answer = u32;
+    /// #     type Owner = Unowned;
+    /// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+    /// # }
+    /// # struct Leaf;
+    /// # impl Kind for Leaf { type Owner = Unowned; }
+    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    /// # struct Seen;
+    /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+    /// # impl Fact for Seen {
+    /// #     type Holds = bool;
+    /// #     type Owner = Unowned;
+    /// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
+    /// #     fn is_final(self, _: bool) -> bool { false }
+    /// # }
+    /// # #[rule]
+    /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+    /// let _ = Nothing.feature::<Mine, _>(|mine| mine.contribute(size));
+    /// ```
+    pub fn contribute<Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> Within<Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
+        const {
+            assert!(
+                matches!(Q::LAW, Law::Contribution),
+                "a feature contributes only to a question whose law is Contribution"
+            )
+        };
+        Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// A rule of any question, for subjects of one of the feature's kinds.
+    pub fn rule_for<K: Kind<Owner = Ft>, Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> Within<Ft, RuleFor<Q, K, F, R, Rs>> {
+        Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// A guarded rule of one of the feature's questions.
+    pub fn guarded<
+        Q: Question<Owner = Ft>,
+        GR: Rule<bool>,
+        G: Fn(Q) -> GR + 'static,
+        R: Rule<Q::Answer>,
+        F: Fn(Q) -> R,
+    >(
+        self,
+        guard: G,
+        function: F,
+    ) -> Within<Ft, GuardedRule<Q, G, F, R, Rs>> {
+        Within::of(RuleOf::new(function, Guarded(guard), self.rules))
+    }
+
+    /// One of the feature's kinds of fact.
+    pub fn fact<Fa: Fact<Owner = Ft>>(self) -> Within<Ft, FactOf<Fa, Rs>> {
+        Within::of(FactOf::new(self.rules))
+    }
+
+    /// What tells one of the feature's facts, for its rules to hold.
+    pub fn tells<Fa: Fact<Owner = Ft>>(&self) -> Tells<Fa> {
+        Tells::given()
+    }
+
+    fn of(rules: Rs) -> Self {
+        Within {
+            rules,
+            feature: PhantomData,
         }
     }
 }
@@ -303,6 +551,17 @@ pub struct RuleOf<Q, P, Gd, F, R, Rest> {
     guard: Gd,
     rest: Rest,
     marker: PhantomData<fn(Q, P) -> R>,
+}
+
+impl<Q, P, Gd, F, R, Rest> RuleOf<Q, P, Gd, F, R, Rest> {
+    fn new(function: F, guard: Gd, rest: Rest) -> Self {
+        RuleOf {
+            function,
+            guard,
+            rest,
+            marker: PhantomData,
+        }
+    }
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -550,6 +809,15 @@ impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, R
 pub struct FactOf<F, Rest> {
     rest: Rest,
     fact: PhantomData<fn() -> F>,
+}
+
+impl<F, Rest> FactOf<F, Rest> {
+    fn new(rest: Rest) -> Self {
+        FactOf {
+            rest,
+            fact: PhantomData,
+        }
+    }
 }
 
 impl<F: Fact, Rest: Rules> FactOf<F, Rest> {

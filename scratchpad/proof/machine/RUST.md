@@ -166,28 +166,34 @@ The law's two names are the two capabilities it gives (README, "How far
 least holds"): one rule overrides the less precise ones, or every rule
 contributes.
 
-A feature is a function that adds its rules. The rule's question and
-pattern come from its signature, as the old prototype's `Node` does:
+A feature is a type that implements `Feature`, and the function that
+adds what it owns. Each question, fact and kind names its owner
+(`type Owner`, `Unowned` by default: the language's own). The function
+is given the listing as the feature sees it, `Within<Ft, _>`:
 
 ```rust
-pub fn typing(rules: impl Rules) -> impl Rules {
-    rules.rule(type_of_call).rule(type_of_field)
-}
-
-impl Language for Kernel {
-    fn rules() -> impl Rules {
-        Rules::new().feature(typing).feature(levels).feature(classes)
-    }
+pub fn pairs(rules: impl Rules) -> impl Rules {
+    rules.feature::<Pairs, _>(|pairs| {
+        pairs
+            .rule_for::<Pair, _, _, _>(pair_size)   // any question, for its own kind
+            .contribute(pair_notes)                  // a question whose law is Contribution
+    })
 }
 ```
 
-`Language::rules` makes the checks of README "What is checked when a
-language is built": one precision per pattern, a feature names rules
-only for its own questions and tells only its own facts, and the unit of
-a contribution's join changes nothing. `rule_of` of `rules/DRules.v`
-(rank, guards, contributions as requirements) is written once, over
-`Rules`. A feature that names no rule for a question changes no run of
-it (`extension_design`).
+`Within` takes:
+- `rule` and `guarded` for its own questions;
+- `rule_for` for any question, about its own kinds;
+- `contribute` for any question whose law is `Contribution`;
+- `fact` for its own facts;
+- `tells`, the capability to tell one of its own facts.
+
+`Rules` outside every feature takes only what is `Unowned`.
+`rules/src/listing.rs` holds a `compile_fail` doctest for each refusal.
+`rule_of` of `rules/DRules.v` (rank, guards, contributions as
+requirements) is written once, over `Rules`. A feature that names no
+rule for a question changes no run of it (`extension_design`,
+`machine/tests/features.rs`).
 
 ## What is refused when the language is compiled
 
@@ -245,7 +251,7 @@ What applies, by what the design asks to be checked:
 | The design asks | Refused how |
 |---|---|
 | a rule answers what its question answers, about a subject of the right kind | its signature: the question, the pattern and the return type are types; `Rules::rule` binds them (`F: RuleFunction<Marker>`, as Axum's `Handler`) |
-| a rule names only its feature's kinds and tells only its feature's facts (README 20) | each kind and each fact names its feature (`type Feature`). A rule gets the capability to tell a fact as a parameter, as Bevy's `ResMut<T>`: `tells: Tells<Width>`. `Feature::rule` bounds the pattern's kinds and each capability's fact by `Feature = Self`. Bevy checks access at run time because its world is dynamic. Here ownership is a static relation, so it is a trait bound |
+| a rule names only its feature's kinds and tells only its feature's facts (README 20) | each question, kind and fact names its owner (`type Owner`). `Within<Ft, _>` bounds what a feature adds by `Owner = Ft`, and gives `Tells<Fa>`, the capability to tell a fact, only for its own facts (as Bevy's `ResMut<T>`). Bevy checks access at run time because its world is dynamic. Here ownership is a static relation, so it is a trait bound (`E0271`). A contribution to another's question is a const assertion on its law (`E0080`) |
 | a question of a later stage is chosen, never asked (`not_yet`) | the stage is a type: `ask` takes only `Q: Question<Stage = Propagation>`, and `require` takes any |
 | a fact told by more than one block has a join that never refuses (README 23) | a fact shared between blocks is a `SharedFact`, whose `join` returns a value, not an `Option` |
 | a guard reads only final facts or questions of the first stage | a guard's parameter is `Final<F>` or a question of `Stage = Propagation` |

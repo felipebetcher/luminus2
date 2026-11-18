@@ -21,9 +21,27 @@ impl Stage {
     pub const PROPAGATION: Stage = Stage(0);
 }
 
+/// A feature: what owns questions, kinds of piece and facts. A feature
+/// gives rules only for its own questions, or for its own kinds of piece,
+/// and tells only its own facts (README, "What is checked when a language
+/// is built"): `Within` and `Tells` hold it to that when it is compiled.
+pub trait Feature: 'static {}
+
+/// What belongs to no feature: any feature may give it rules and tell it.
+pub struct Unowned;
+
+impl Feature for Unowned {}
+
+/// A kind of piece, which a rule's pattern names.
+pub trait Kind: 'static {
+    type Owner: Feature = Unowned;
+}
+
 /// A question: a plain type, whose value is what is asked.
 pub trait Question: Value {
     type Answer: Value;
+    /// The feature it belongs to.
+    type Owner: Feature = Unowned;
     /// How the rules that name it answer.
     const LAW: Law = Law::Override;
     /// What it is about: the kind a rule's pattern names, where it has one.
@@ -48,6 +66,8 @@ pub trait Question: Value {
 /// A fact a block owns, by its form.
 pub trait Fact: Value {
     type Holds: Value;
+    /// The feature that tells it.
+    type Owner: Feature = Unowned;
     /// The fact told `old`, then `new`; `None` refuses.
     fn join(self, old: Self::Holds, new: Self::Holds) -> Option<Self::Holds>;
     fn is_final(self, value: Self::Holds) -> bool;

@@ -1,4 +1,4 @@
-//! Features that extend one another's questions: the choice of a rule
+//! A feature that extends the language's questions: the choice of a rule
 //! (`rules/DRules.v`, `rule_of`) by pattern, guard and law.
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
@@ -6,7 +6,7 @@
 use std::any::TypeId;
 
 use machine::{Ending, Machine};
-use rules::{Law, Question, Refusal, Rules, Value, ValueId, asked, rule};
+use rules::{Feature, Kind, Law, Question, Refusal, Rules, Value, ValueId, asked, rule};
 
 /// A piece of one of two kinds, and its number.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -17,6 +17,15 @@ enum Piece {
 
 struct Leaf;
 struct Pair;
+
+/// The feature that adds pairs: it owns their kind.
+struct Pairs;
+
+impl Feature for Pairs {}
+impl Kind for Leaf {}
+impl Kind for Pair {
+    type Owner = Pairs;
+}
 
 impl Value for Piece {
     fn id(self) -> ValueId {
@@ -95,7 +104,7 @@ fn base(rules: impl Rules) -> impl Rules {
     rules.rule(any_size).rule(base_notes)
 }
 
-// Pairs: a pair is of size 2 times its number, and notes bit 2.
+// Pairs, a feature: a pair is of size 2 times its number, and notes bit 2.
 #[rule]
 fn pair_size(question: Size) -> Result<u32, Refusal> {
     let Piece::Pair(n) = question.0 else {
@@ -108,7 +117,11 @@ fn pair_notes(_: Notes) -> Result<u32, Refusal> {
     Ok(2)
 }
 fn pairs(rules: impl Rules) -> impl Rules {
-    rules.rule_for::<Pair, _, _, _>(pair_size).rule(pair_notes)
+    rules.feature::<Pairs, _>(|pairs| {
+        pairs
+            .rule_for::<Pair, _, _, _>(pair_size)
+            .contribute(pair_notes)
+    })
 }
 
 // Even leaves: a guarded rule, above the base for leaves whose number is

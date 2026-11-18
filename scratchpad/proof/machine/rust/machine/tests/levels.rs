@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use machine::{Ending, Machine};
 use rules::{
     Fact, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked, attempt, final_value, owned,
-    require, rule, tell,
+    require, rule, tells,
 };
 use structures::{Id, Intern};
 
@@ -275,7 +275,9 @@ impl Question for One {
 /// the facts with their equalities, in a trial.
 #[rule]
 fn joined_then_ranked(question: One) -> Result<bool, Refusal> {
-    tell(owned(question.block, Joined(question.at)), true).await;
+    tells::<Joined>()
+        .tell(question.block, Joined(question.at), true)
+        .await;
     let mut joined = vec![false; question.block.comparisons() as usize];
     joined[question.at as usize] = true;
     ask(LeastRanks::new(
@@ -292,7 +294,9 @@ fn one(question: One) -> Result<bool, Refusal> {
         return Ok(true);
     }
     // A cycle: the calls are told apart, and unfold.
-    tell(owned(question.block, Joined(question.at)), false).await;
+    tells::<Joined>()
+        .tell(question.block, Joined(question.at), false)
+        .await;
     Ok(false)
 }
 
@@ -376,7 +380,7 @@ fn settle(question: Settle) -> Result<bool, Refusal> {
         joined.push(held);
     }
     let ranks = ask(LeastRanks::new(block.facts(&joined), block.levels)).await?;
-    tell(owned(block, RanksOf), ranks).await;
+    tells::<RanksOf>().tell(block, RanksOf, ranks).await;
     Ok(true)
 }
 
