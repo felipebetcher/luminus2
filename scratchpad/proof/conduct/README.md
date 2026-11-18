@@ -52,9 +52,10 @@ Two kinds of file:
   the inputs and asks the same questions, and the records answer
   (`again_is_exact`). The rules run again are those reached from what
   changed, and the walk stops where an answer comes out the same
-  (`redone_is_caused`). Judging the records still costs the program
-  unless the store keeps, for each item, the answers that read it. That
-  is argued, not proved.
+  (`redone_is_caused`). Judging costs the change, not the program, exactly
+  where the store holds the records turned around: for each input, the
+  answers that read it (`judging_reads_every_entry`,
+  `index_finds_exactly_the_redone`).
 
 In the tables below, "who" says who makes a condition true: the engine
 by construction, a feature's author, or whoever conducts the run.
@@ -272,17 +273,29 @@ it, and the walk stops where an answer comes out the same. Part 5 adds
 to the store, not to the conductor: records kept from one run to the
 next.
 
-**What is not bounded by the change: judging.** To know that a record
-holds, each thing it read is looked at, and no sound check looks at
-fewer (`../Lower.v`, `check_reads_every_item`). A run that asks every
-question again therefore looks at every record of the program, even
-where nothing changed. For the cost to follow the change, a run must
-start from what changed. That needs, for each input, the answers that
-read it: the records turned around. It would judge only those, and go on
-to their readers only where an answer came out different. This is the
-index the kept checks already have (each check by the fact it waits
-on), kept across runs. It is a structure of cost only, written from the
-records. It is argued, not proved here; see "Not proved".
+**Judging, and the index of readers** (Index.v).
+
+| Property | Theorem | Condition | Who | What would change |
+|---|---|---|---|---|
+| A judge given the changed inputs and the records, and nothing else, reads every entry of every record it lets stand | `judging_reads_every_entry` | the judge is sound for any records | — | — |
+| Given, for each look, the questions whose record has it, the questions found from the looks that changed are exactly those redone | `index_finds_exactly_the_redone` | — | engine: the index, written with the records | prototype and design: the records turned around, kept across runs |
+| None of those can be given again soundly | `redone_cannot_be_reused` (`record_is_forced`) | — | — | — |
+
+So with the index, the work of a run after a change is the questions that
+read something that changed, and those that read their answers while an
+answer comes out different, which is the least any sound scheme runs
+again. Without it, the work is every record of the program: an entry not
+read could name the input that changed.
+
+The index holds no information the records do not: it is the records
+turned around, one entry for each entry of a record, so writing it costs
+what writing the records costs. Derived where it is read, it would cost
+the whole program at every run (`judging_reads_every_entry`), so it is
+held from one run to the next beside the records. In meaning it is cost
+only: the answers are the same without it (`again_is_exact`). For "a
+change of one line redoes almost nothing" it is a part the store must
+hold, and it is the index the kept checks already have (each check by the
+fact it waits on), kept across runs.
 
 ## What this adds to the design's table (sent to #1037)
 
@@ -295,7 +308,7 @@ records. It is argued, not proved here; see "Not proved".
 | a cell named by what made it (its occurrence), not by a count | the store at the end is the same in every order, on any number of threads | over every naming, given that criterion | `identity_is_what_made_it`, `woken_cells_depend_on_order`, `numbering_on_threads_aliases` |
 | the join of two stores over one frozen store | threads | over the model of `Wakes.v` | `sound_stores_end_alike` |
 | what crosses frozen is what is final | what is finished does not change | over the design (if); by example (only if) | `final_is_frozen`, `unfinished_snapshot_waits` |
-| for each input, the answers that read it | the cost follows the change | cost only; argued | — |
+| for each look, the answers whose record has it (the records turned around), kept across runs | a change of one line redoes almost nothing, at a cost that follows the change | cost only in meaning; held, since derived when read it costs the program | `judging_reads_every_entry`, `index_finds_exactly_the_redone`, `redone_cannot_be_reused` |
 
 ## Not proved
 
@@ -310,9 +323,6 @@ records. It is argued, not proved here; see "Not proved".
   nothing less does. That the occurrence is the same in every schedule
   rests on a rule being deterministic in what it read, which is the
   design's one assumption on rules.
-- **The lower bound on judging without the index of readers.** It
-  follows from `check_reads_every_item` for one record. That no scheme
-  without the index judges fewer records over a whole run is argued.
 - **A cell that escapes the question that made it.** If a question's
   answer holds a hole that its asker decides, two askers of one key
   would share it. #1040's answer (`../terms/`, argued there too): a hole
