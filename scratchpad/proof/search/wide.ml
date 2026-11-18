@@ -574,7 +574,24 @@ let rec checks_of ?l (m : machine) =
       | None -> false
       | Some b -> List.exists (fun hb -> (match hb.kind with Block q -> key_of q [] = b | _ -> false)
                                           && within_ t.group_of hb.gid n_) m.groups) all_tasks in
-  let checks = places_fresh m @ [ ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
+  (* still_beside_trials and rounds_throw (rules/DiamondGroupsAll.v) *)
+  let beside_still = match l with
+    | None -> true
+    | Some l ->
+        List.for_all (fun h -> h.kind <> Trial ||
+          (let f = Engine.frame_of m h.gid in
+           let beside g = within_ g f n_ && not (within_ g h.up n_) in
+           List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
+               not (beside t.group_of) || Engine.step_task l.improve l.final cells_of l.rule l.declare m i t = None) m.tasks)
+           && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
+                Engine.group_step l.improve l.final cells_of l.rule l.declare m x.gid = None) m.groups)) m.groups in
+  let rounds_throw = match l with
+    | None -> true
+    | Some l ->
+        List.for_all (fun h -> match h.kind, h.main with
+          | Round (q, _, x, _), Some (Ok v) -> (match (l.declare q).join_of x v with Some y -> y <> x | None -> true)
+          | _ -> true) m.groups in
+  let checks = places_fresh m @ [ ("nothing beside a trial steps", beside_still); ("a round with an answer throws", rounds_throw); ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
     ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
