@@ -238,9 +238,21 @@ Proof.
     exists (Stops t0), (undo t t1). split; [eapply run_attempt_stops; eauto | split; [auto |]].
     rewrite (undo_tried improve final cells_of rule declare _ _ _ _ Hb), (undo_tried improve final cells_of rule declare _ _ _ _ Run1). apply R_undo; auto.
   (* tried *)
-  - intros s body o s1 St _ IH O t A.
+  - intros s body o s1 St _ IH Nr O t A.
     destruct (IH O t A) as [o1 [t1 [Run1 [RO1 Rel1]]]].
-    exists o1, t1. split; [apply tried_trial; [rewrite <- (R_staged _ _ A); auto | auto] | auto].
+    exists o1, t1. split; [apply tried_trial; [rewrite <- (R_staged _ _ A); auto | auto |] | auto].
+    intros d e. subst. apply (Nr d). destruct o as [r|t']; [| destruct (RO_stops _ _ RO1) as [? [E _]]; discriminate].
+    rewrite (RO_gives _ _ RO1) in *. congruence.
+  - intros s body d s1 St _ IH W O t A.
+    pose proof (IH O t A) as I1. sim_gives I1.
+    exists (Gives (Refused d)), t1.
+    split; [eapply tried_trial_refused; [rewrite <- (R_staged _ _ A); auto | eauto | rewrite <- (R_waits_outside _ _ Rel1); auto] |].
+    split; auto.
+  - intros s body d s1 f St _ IH W O t A.
+    pose proof (IH O t A) as I1. sim_gives I1.
+    exists (Stops (Waits f)), t1.
+    split; [eapply tried_trial_unsettled; [rewrite <- (R_staged _ _ A); auto | eauto | rewrite <- (R_waits_outside _ _ Rel1); auto] |].
+    split; auto.
   - intros s body v s1 o s2 St _ IH1 _ IH2 O t A.
     pose proof (IH1 O _ (R_framed _ _ A)) as I1. sim_gives I1.
     destruct (IH2 _ Rel1) as [o2 [t2 [Run2 [RO2 Rel2]]]].
