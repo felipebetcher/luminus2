@@ -1,0 +1,170 @@
+//! A space ends (Machine.v "a group ends"): it fails, or is refused, or
+//! it commits into the space around it.
+//!
+//! Time, for now as Machine.v: O(every task and space) to clear a space
+//! or to move what is inside it.
+
+use rules::{Answer, Reason, Reply, Rules, ValueId};
+
+use crate::names::Place;
+use crate::spaces::{Failure, SpaceKind};
+use crate::task::{Opening, State};
+use crate::{Machine, SpaceId, TaskId};
+
+impl<R: Rules> Machine<R> {
+    /// The task waiting for `space` goes on with `answer`: at `at`, where
+    /// a committed attempt's body ended, or where it waited (Machine.v
+    /// `resume`). It goes on from the frame as it was when it opened the
+    /// attempt.
+    fn resume_waiter(&mut self, waiter: TaskId, space: SpaceId, answer: Answer, at: Option<Place>) {
+        let Some(Opening::Attempt {
+            space: opened,
+            snapshot,
+            waiter: context,
+            around,
+            caller,
+        }) = self.task_mut(waiter).openings.pop()
+        else {
+            unreachable!("the waiter's last opening is the attempt it waits for")
+        };
+        assert_eq!(opened, space, "the waiter waits for this space");
+        let live = self.task(waiter).frames[caller].rule;
+        self.rules.remove(&mut self.frames, live);
+        let task = self.task_mut(waiter);
+        task.frames.truncate(caller + 1);
+        task.frames[caller].rule = snapshot;
+        task.context = context;
+        if let Some(place) = at {
+            task.context.place = place;
+        }
+        task.space = around;
+        task.state = State::Resume(Reply::Ended(answer));
+    }
+
+    /// `space` and everything inside it gone; the task waiting for `space`
+    /// stays (Machine.v `cleared`).
+    fn clear(&mut self, space: SpaceId) {
+        let tasks: Vec<TaskId> = self.tasks.ids().collect();
+        for id in tasks {
+            if !self.within(self.task(id).space, space) {
+                continue;
+            }
+            // The task that opened `space` stays as its waiter; what it ran
+            // inside goes.
+            let waits_here = self.task(id).openings.iter().position(|opening| matches!(opening, Opening::Attempt { space: opened, .. } if *opened == space));
+            match waits_here {
+                Some(index) => {
+                    let task = self.task_mut(id);
+                    let dropped: Vec<Opening> = task.openings.drain(index + 1..).collect();
+                    let Opening::Attempt { caller, .. } = task.openings[index] else {
+                        unreachable!()
+                    };
+                    let frames: Vec<_> = task
+                        .frames
+                        .drain(caller + 1..)
+                        .map(|frame| frame.rule)
+                        .collect();
+                    task.state = State::Waiting(space);
+                    for frame in frames {
+                        self.rules.remove(&mut self.frames, frame);
+                    }
+                    for opening in dropped {
+                        if let Opening::Attempt { snapshot, .. } = opening {
+                            self.rules.remove(&mut self.frames, snapshot);
+                        }
+                    }
+                    let Opening::Attempt { around, .. } = self.task(id).openings[index] else {
+                        unreachable!()
+                    };
+                    self.task_mut(id).space = around;
+                }
+                None => self.remove_task(id),
+            }
+        }
+        let spaces: Vec<SpaceId> = self.spaces.ids().collect();
+        let inside: Vec<SpaceId> = spaces
+            .into_iter()
+            .filter(|inner| self.within(*inner, space))
+            .collect();
+        for inner in inside {
+            self.spaces.remove(inner);
+        }
+    }
+
+    /// A space ends refused: it is cleared, and the attempt gets `answer`.
+    /// What a block's try met goes to the log (Machine.v `ended`).
+    pub(crate) fn end(&mut self, space: SpaceId, why: Option<Failure>, answer: Answer) {
+        let (kind, waiter) = (self.space(space).kind, self.space(space).waiter);
+        self.clear(space);
+        match (kind, why) {
+            (SpaceKind::Try(block), Some(why)) => self.failures.push((block, why)),
+            (SpaceKind::Block(question), why) => {
+                self.verdicts.push((question, answer));
+                if let Some(why) = why {
+                    let block = self.block_key_of(question);
+                    self.failures.push((block, why));
+                }
+            }
+            _ => {}
+        }
+        if let Some(waiter) = waiter {
+            self.resume_waiter(waiter, space, answer, None);
+        }
+    }
+
+    /// A space fails, or is refused as stuck: the attempt gets the one
+    /// fixed refusal (Machine.v `drop`).
+    pub(crate) fn fail(&mut self, space: SpaceId, why: Option<Failure>) {
+        self.end(space, why, Self::refused(Reason::Conflicted));
+    }
+
+    /// A conflict, met in `space`: the attempt it is in fails (Machine.v
+    /// `conflict`).
+    pub(crate) fn conflict(&mut self, space: SpaceId, why: Failure) {
+        let attempt = self.attempt_of(space);
+        self.fail(attempt, Some(why));
+    }
+
+    /// A space committed: its layer joined into the space around, fact by
+    /// fact; its holes and what is still inside it go there (Machine.v
+    /// `keep`). Where a join refuses, the space around fails.
+    pub(crate) fn keep(&mut self, space: SpaceId, value: ValueId) {
+        let around = self.space(space).around.expect("Root never commits");
+        for (fact, told) in self.space(space).layer.entries() {
+            if !self.told_in(around, fact, told) {
+                return self.conflict(around, Failure::Conflict(fact, told));
+            }
+        }
+        let made = std::mem::take(&mut self.space_mut(space).made);
+        self.space_mut(around).made.extend(made);
+        let tasks: Vec<TaskId> = self.tasks.ids().collect();
+        for id in tasks {
+            let task = self.task_mut(id);
+            if task.space == space {
+                task.space = around;
+            }
+            for opening in &mut task.openings {
+                if let Opening::Attempt {
+                    around: waiter_space,
+                    ..
+                } = opening
+                    && *waiter_space == space
+                {
+                    *waiter_space = around;
+                }
+            }
+        }
+        let spaces: Vec<SpaceId> = self.spaces.ids().collect();
+        for inner in spaces {
+            if self.space(inner).around == Some(space) {
+                self.space_mut(inner).around = Some(around);
+            }
+        }
+        let committed = self.spaces.remove(space).expect("a live space");
+        let at = matches!(committed.kind, SpaceKind::Attempt | SpaceKind::Try(_))
+            .then_some(committed.ended_at);
+        if let Some(waiter) = committed.waiter {
+            self.resume_waiter(waiter, space, Ok(value), at);
+        }
+    }
+}

@@ -238,6 +238,21 @@ impl Case {
         })
     }
 
+    /// The verdicts, as the corpus writes them.
+    pub fn verdicts_expression(&self) -> Vec<Expression> {
+        let word = |text: &str| Expression::Word(text.to_string());
+        self.verdicts
+            .iter()
+            .map(|(block, verdict)| match verdict {
+                Verdict::Answer(value) => {
+                    Expression::List(vec![number(*block), word("answer"), number(*value)])
+                }
+                Verdict::Refused => Expression::List(vec![number(*block), word("refused")]),
+                Verdict::Open => Expression::List(vec![number(*block), word("open")]),
+            })
+            .collect()
+    }
+
     /// The case written back as the corpus writes it.
     pub fn expression(&self) -> Expression {
         let word = |text: &str| Expression::Word(text.to_string());

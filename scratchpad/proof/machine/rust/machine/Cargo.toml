@@ -10,3 +10,7 @@ workspace = true
 [dependencies]
 structures.workspace = true
 rules.workspace = true
+
+[dev-dependencies]
+rules.workspace = true
+structures.workspace = true

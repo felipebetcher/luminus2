@@ -183,6 +183,14 @@ impl<T> Slots<T> {
         self.live
     }
 
+    /// The handles of the values in, in the order of their places.
+    pub fn ids(&self) -> impl Iterator<Item = Id<T>> + '_ {
+        self.values
+            .ids()
+            .filter(|id| self.values.get(*id).is_some())
+            .map(|id| Id::new(id.index()))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.live == 0
     }

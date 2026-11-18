@@ -1,8 +1,12 @@
 //! The machine against Machine.v, on the corpus of the search.
 
+#![feature(coroutine_trait)]
+
 mod search;
 
-use search::read::{Case, Program, Question};
+use machine::Machine;
+use search::language::{self, FIRST_BLOCK, asked};
+use search::read::{Case, Expression, Program, Question};
 
 const CORPUS: &str = include_str!("corpus/quick.txt");
 
@@ -27,18 +31,81 @@ fn plain(program: &Program) -> bool {
     }
 }
 
+fn cases() -> impl Iterator<Item = (usize, &'static str, Case)> {
+    CORPUS.lines().enumerate().map(|(number, line)| {
+        (
+            number + 1,
+            line,
+            Case::read(line).unwrap_or_else(|error| panic!("line {}: {error}", number + 1)),
+        )
+    })
+}
+
 #[test]
 fn every_case_reads_and_prints_back_as_it_was() {
-    let mut plain_cases = 0;
-    let mut cases = 0;
-    for (number, line) in CORPUS.lines().enumerate() {
-        let case = Case::read(line).unwrap_or_else(|error| panic!("line {}: {error}", number + 1));
-        assert_eq!(case.expression().to_string(), line, "line {}", number + 1);
-        cases += 1;
-        if case.rules.iter().all(|(_, program)| plain(program)) {
-            plain_cases += 1;
+    let mut count = 0;
+    for (number, line, case) in cases() {
+        assert_eq!(case.expression().to_string(), line, "line {number}");
+        count += 1;
+    }
+    assert_eq!(count, 4469);
+}
+
+fn tagged(head: &str, items: Vec<Expression>) -> String {
+    Expression::List(
+        std::iter::once(Expression::Word(head.to_string()))
+            .chain(items)
+            .collect(),
+    )
+    .to_string()
+}
+
+#[test]
+fn the_plain_cases_end_as_machine_v_ends_them() {
+    let mut ran = 0;
+    let mut differ = Vec::new();
+    for (number, _, case) in cases() {
+        if !case.rules.iter().all(|(_, program)| plain(program)) {
+            continue;
+        }
+        ran += 1;
+        let system: &'static [(u32, Program)] = Box::leak(case.rules.clone().into_boxed_slice());
+        let mut machine = Machine::conduct(
+            language::language(system),
+            &[asked(FIRST_BLOCK), asked(FIRST_BLOCK + 1)],
+        );
+        let written = language::run(&mut machine);
+        let mut wrong = Vec::new();
+        let expected_verdicts = tagged("verdicts", case.verdicts_expression());
+        if tagged("verdicts", written.verdicts) != expected_verdicts {
+            wrong.push("verdicts");
+        }
+        if tagged("owned", written.owned.clone()) != tagged("owned", case.owned.clone()) {
+            wrong.push("owned");
+        }
+        if let Some(waited) = &case.waited
+            && tagged("waited", written.waited.clone()) != tagged("waited", waited.clone())
+        {
+            wrong.push("waited");
+        }
+        if let Some(met) = &case.met
+            && tagged("met", written.met.clone()) != tagged("met", met.clone())
+        {
+            wrong.push("met");
+        }
+        if !wrong.is_empty() {
+            differ.push(format!(
+                "line {number}: {}\n  machine: owned {} waited {} met {}",
+                wrong.join(", "),
+                tagged("owned", written.owned),
+                tagged("waited", written.waited),
+                tagged("met", written.met)
+            ));
         }
     }
-    assert_eq!(cases, 4469);
-    println!("{cases} cases, {plain_cases} plain");
+    println!("{ran} plain cases, {} differ", differ.len());
+    for line in differ.iter().take(8) {
+        println!("{line}");
+    }
+    assert!(differ.is_empty());
 }
