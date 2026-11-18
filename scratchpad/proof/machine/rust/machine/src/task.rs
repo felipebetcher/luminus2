@@ -575,6 +575,7 @@ impl<R: Rules> Machine<R> {
                 if kind == CellKind::Hole {
                     let space = self.task(id).space;
                     self.space_mut(space).made.push(cell);
+                    self.makers.insert(cell, space);
                 }
                 self.goes_on(id, Reply::Answer(Ok(rules::Value::id(cell))));
             }
@@ -824,6 +825,7 @@ impl<R: Rules> Machine<R> {
             SpaceKind::Attempt
         };
         let space = self.add_space(Space::new(name, Some(around), kind));
+        self.index_space(space);
         let caller = self.task(id).frames.len() - 1;
         let live = self.task(id).frames[caller].rule;
         let snapshot = self.rules.copy(&mut self.frames, live);

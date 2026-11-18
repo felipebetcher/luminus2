@@ -102,6 +102,7 @@ impl<R: Rules> Machine<R> {
             .filter(|inner| self.within(*inner, space))
             .collect();
         for inner in &inside {
+            self.unindex_space(*inner);
             self.spaces.remove(*inner);
         }
         self.items.retain(|item| !inside.contains(&item.space));
@@ -208,6 +209,9 @@ impl<R: Rules> Machine<R> {
         }
         let made = std::mem::take(&mut self.space_mut(space).made);
         self.space_mut(around).made.extend(made.iter().copied());
+        for cell in &made {
+            self.makers.insert(*cell, around);
+        }
         for cell in made {
             self.wake(crate::Fact::Made(cell));
         }
@@ -240,6 +244,7 @@ impl<R: Rules> Machine<R> {
                 item.task.space = around;
             }
         }
+        self.unindex_space(space);
         let committed = self.spaces.remove(space).expect("a live space");
         // A kept trial's frame forgets what was set aside.
         if let Some(at) = self.asides.iter().position(|(trial, _)| *trial == space) {

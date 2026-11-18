@@ -439,6 +439,7 @@ impl<R: Rules> Machine<R> {
     pub(crate) fn give_back(&mut self, saved: Saved) {
         for (id, space) in saved.spaces {
             self.spaces.restore(id, space);
+            self.index_space(id);
         }
         for (id, task) in saved.tasks {
             self.tasks.restore(id, task);

@@ -362,28 +362,25 @@ impl<R: Rules> Machine<R> {
                 matches!(self.space(self.frame_of(id)).kind, SpaceKind::Try(of) if of == block)
             }
             Fact::Made(cell) => self
-                .to_frame(id)
-                .iter()
-                .any(|space| self.space(*space).made.contains(&cell)),
+                .makers
+                .get(&cell)
+                .is_some_and(|maker| self.to_frame(id).contains(maker)),
             Fact::Unmade(_) => false,
         }
     }
 
-    /// Made anywhere inside `id`.
+    /// Made anywhere inside `id`: the hole's maker, or the block's try or
+    /// space, is inside it.
     pub(crate) fn made_inside(&self, id: SpaceId, fact: Fact) -> bool {
         match fact {
-            Fact::Owned { block, .. } => self.spaces.ids().any(|space| {
-                self.within(space, id)
-                    && match self.space(space).kind {
-                        SpaceKind::Try(of) => of == block,
-                        SpaceKind::Block(question) => self.block_key_of(question) == block,
-                        _ => false,
-                    }
-            }),
+            Fact::Owned { block, .. } => [self.tries.get(&block), self.block_spaces.get(&block)]
+                .into_iter()
+                .flatten()
+                .any(|maker| self.within(*maker, id)),
             Fact::Made(cell) => self
-                .spaces
-                .ids()
-                .any(|space| self.within(space, id) && self.space(space).made.contains(&cell)),
+                .makers
+                .get(&cell)
+                .is_some_and(|maker| self.within(*maker, id)),
             Fact::Unmade(_) => false,
         }
     }
@@ -394,10 +391,51 @@ impl<R: Rules> Machine<R> {
         match fact {
             Fact::Owned { .. } => true,
             Fact::Made(cell) => self
-                .chain(id)
-                .iter()
-                .any(|space| self.space(*space).made.contains(&cell)),
+                .makers
+                .get(&cell)
+                .is_some_and(|maker| self.within(id, *maker)),
             Fact::Unmade(_) => false,
+        }
+    }
+
+    /// What the index of makers holds, from the spaces as they stand: a
+    /// space's holes, its try, its block.
+    pub(crate) fn index_space(&mut self, id: SpaceId) {
+        let made = self.space(id).made.clone();
+        for cell in made {
+            self.makers.insert(cell, id);
+        }
+        match self.space(id).kind {
+            SpaceKind::Try(block) => {
+                self.tries.insert(block, id);
+            }
+            SpaceKind::Block(question) => {
+                let block = self.block_key_of(question);
+                self.block_spaces.insert(block, id);
+            }
+            _ => {}
+        }
+    }
+
+    /// A space gone from the index of makers.
+    pub(crate) fn unindex_space(&mut self, id: SpaceId) {
+        let made = self.space(id).made.clone();
+        for cell in made {
+            if self.makers.get(&cell) == Some(&id) {
+                self.makers.remove(&cell);
+            }
+        }
+        match self.space(id).kind {
+            SpaceKind::Try(block) if self.tries.get(&block) == Some(&id) => {
+                self.tries.remove(&block);
+            }
+            SpaceKind::Block(question) => {
+                let block = self.block_key_of(question);
+                if self.block_spaces.get(&block) == Some(&id) {
+                    self.block_spaces.remove(&block);
+                }
+            }
+            _ => {}
         }
     }
 

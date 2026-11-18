@@ -65,6 +65,11 @@ pub struct Machine<R: Rules> {
     /// fails.
     asides: Vec<(SpaceId, choosing::Saved)>,
     memory: memory::Memory,
+    /// The space each hole was made in, each block's try, and each block's
+    /// space: an index of what the spaces hold (`made`, their kinds).
+    makers: Map<rules::Cell, SpaceId>,
+    tries: Map<Key, SpaceId>,
+    block_spaces: Map<Key, SpaceId>,
     /// How many spaces were made: each is born with the count.
     born: u64,
     steps: u64,
@@ -125,12 +130,19 @@ impl<R: Rules> Machine<R> {
             items: Vec::new(),
             asides: Vec::new(),
             memory: memory::Memory::new(),
+            makers: Map::new(),
+            tries: Map::new(),
+            block_spaces: Map::new(),
             born: 0,
             steps: 0,
         };
         let ids: Vec<TaskId> = machine.tasks.ids().collect();
         for id in ids {
             machine.ready(id);
+        }
+        let spaces: Vec<SpaceId> = machine.spaces.ids().collect();
+        for space in spaces {
+            machine.index_space(space);
         }
         machine
     }
@@ -249,6 +261,34 @@ impl<R: Rules> Machine<R> {
     /// The replacements against Machine.v's scans: no task that can step
     /// is off the queue.
     pub fn audit(&self) -> Result<(), String> {
+        let mut holes = 0;
+        for space in self.spaces.ids() {
+            for cell in &self.space(space).made {
+                holes += 1;
+                if self.makers.get(cell) != Some(&space) {
+                    return Err(format!(
+                        "the index has hole {cell:?} made elsewhere than {space:?}"
+                    ));
+                }
+            }
+            match self.space(space).kind {
+                SpaceKind::Try(block) if self.tries.get(&block) != Some(&space) => {
+                    return Err(format!("the index misses try {space:?}"));
+                }
+                SpaceKind::Block(question)
+                    if self.block_spaces.get(&self.block_key_of(question)) != Some(&space) =>
+                {
+                    return Err(format!("the index misses block {space:?}"));
+                }
+                _ => {}
+            }
+        }
+        if holes != self.makers.len() {
+            return Err(format!(
+                "the index holds {} holes, the spaces {holes}",
+                self.makers.len()
+            ));
+        }
         for id in self.tasks.ids() {
             let task = self.task(id);
             if !task.queued && !matches!(task.state, State::Waiting(_)) && self.waits(id).is_none()
