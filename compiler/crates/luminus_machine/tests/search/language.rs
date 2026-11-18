@@ -632,10 +632,10 @@ impl Interpreter {
 // ------------------------------------------------------------ a case run
 
 /// The language of a system.
-pub fn language(system: System) -> impl Rules {
+pub fn language<'w>(system: System) -> impl Rules<'w, ()> {
     luminus_rules::Nothing
         .fact::<Numbered>()
-        .rule(move |kind: Kind| Interpreter::new(system, kind))
+        .rule(move |kind: Kind, _: &luminus_rules::World<()>| Interpreter::new(system, kind))
 }
 
 /// How the machine ends a system, written as the corpus writes it.
@@ -658,7 +658,7 @@ fn list(items: Vec<Expression>) -> Expression {
     Expression::List(items)
 }
 
-pub fn run<R: Rules>(machine: &mut Machine<R>) -> Written {
+pub fn run<'w, W: 'w, R: Rules<'w, W>>(machine: &mut Machine<'w, W, R>) -> Written {
     machine
         .run_checking(200_000, Machine::audit)
         .unwrap_or_else(|error| panic!("{error}"));
@@ -690,7 +690,7 @@ pub fn run<R: Rules>(machine: &mut Machine<R>) -> Written {
         })
         .collect();
     sort(&mut owned);
-    let block_of = |machine: &Machine<R>, key: Key| {
+    let block_of = |machine: &Machine<'w, W, R>, key: Key| {
         blocks
             .iter()
             .copied()
@@ -744,7 +744,10 @@ fn sort(items: &mut [Expression]) {
     items.sort_by_key(|item| item.to_string());
 }
 
-fn fact_expression<R: Rules>(machine: &Machine<R>, fact: Fact) -> Expression {
+fn fact_expression<'w, W: 'w, R: Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    fact: Fact,
+) -> Expression {
     match fact {
         Fact::Owned { block, form, .. } => {
             let index = [0u32, 1, 2, 3]
@@ -762,7 +765,7 @@ fn fact_expression<R: Rules>(machine: &Machine<R>, fact: Fact) -> Expression {
 }
 
 /// A code as the corpus writes it.
-fn tree<R: Rules>(machine: &Machine<R>, code: Code) -> Expression {
+fn tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, code: Code) -> Expression {
     match code.tree() {
         Tree::Number(n) => number(n),
         Tree::After(code) => list(vec![word("s"), tree(machine, code)]),
@@ -772,8 +775,8 @@ fn tree<R: Rules>(machine: &Machine<R>, code: Code) -> Expression {
 }
 
 /// A cell's code, as Design.v's `cell_name` makes it.
-fn cell_tree<R: Rules>(machine: &Machine<R>, cell: Cell) -> Expression {
-    let code = |machine: &Machine<R>, key: Option<Key>| match key {
+fn cell_tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, cell: Cell) -> Expression {
+    let code = |machine: &Machine<'w, W, R>, key: Option<Key>| match key {
         None => number(0),
         Some(key) => list(vec![word("s"), key_tree(machine, key)]),
     };
@@ -818,7 +821,7 @@ fn path(items: Vec<Expression>) -> Expression {
     })
 }
 
-fn key_tree<R: Rules>(machine: &Machine<R>, key: Key) -> Expression {
+fn key_tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, key: Key) -> Expression {
     let name = machine.key_name(key);
     let option = |value: Option<ValueId>| match value {
         None => number(0),

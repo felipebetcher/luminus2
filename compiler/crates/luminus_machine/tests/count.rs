@@ -18,7 +18,7 @@
 use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Question, Refusal, Rules, Value, ValueId, ask, asked, refusal, rule};
+use luminus_rules::{Question, Refusal, Rules, Value, ValueId, World, ask, asked, refusal, rule};
 use luminus_structures::{Id, Interner};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -250,7 +250,12 @@ fn verdict(of: TermId, remembers: bool) -> (Result<KindId, Refusal>, u64) {
         term: of,
         context: context(Vec::new()),
     };
-    let mut machine = Machine::conduct(luminus_rules::Nothing.rule(infer), &[asked(question)]);
+    let world = World::new(());
+    let mut machine = Machine::conduct(
+        luminus_rules::Nothing.rule(infer),
+        &world,
+        &[asked(question)],
+    );
     machine.remembers(remembers);
     assert_eq!(
         machine.run_checking(1_000_000, Machine::audit),

@@ -11,7 +11,7 @@ use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State};
 use crate::{Machine, SpaceId, TaskId};
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The task waiting for `space` goes on with `answer` (Machine.v
     /// `resume`). After an attempt it goes on from the frame as it was when
     /// it opened it, at `at`, where a committed attempt's body ended, or

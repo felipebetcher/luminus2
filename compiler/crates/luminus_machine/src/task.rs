@@ -232,7 +232,7 @@ pub enum Wait {
     Opener,
 }
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn task(&self, id: TaskId) -> &Task {
         self.tasks.get(id).expect("a live task")
     }
@@ -426,7 +426,8 @@ impl<R: Rules> Machine<R> {
             self.rules
                 .start_guard(&mut self.frames, candidate.rule, question)
         } else {
-            self.rules.start(&mut self.frames, candidate.rule, question)
+            self.rules
+                .start(&mut self.frames, candidate.rule, question, self.world)
         }
     }
 
@@ -440,7 +441,9 @@ impl<R: Rules> Machine<R> {
             match answer {
                 Ok(applies) if <bool as luminus_rules::Value>::of(applies) => {
                     dispatch.guarding = false;
-                    let body = self.rules.start(&mut self.frames, candidate.rule, question);
+                    let body =
+                        self.rules
+                            .start(&mut self.frames, candidate.rule, question, self.world);
                     return self.restart_frame(id, old, body, dispatch);
                 }
                 Ok(_) => {}

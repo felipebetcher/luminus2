@@ -7,8 +7,8 @@ use std::any::TypeId;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Feature, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked, attempt,
-    by_fact, by_question, rule, tells,
+    Fact, Feature, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, World, ask, asked,
+    attempt, by_fact, by_question, rule, tells,
 };
 
 /// A piece of one of two kinds, and its number.
@@ -103,7 +103,7 @@ fn any_size(_: Size) -> Result<u32, Refusal> {
 fn base_notes(_: Notes) -> Result<u32, Refusal> {
     Ok(1)
 }
-fn base(rules: impl Rules) -> impl Rules {
+fn base<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
     rules.rule(any_size).rule(base_notes)
 }
 
@@ -119,7 +119,7 @@ fn pair_size(question: Size) -> Result<u32, Refusal> {
 fn pair_notes(_: Notes) -> Result<u32, Refusal> {
     Ok(2)
 }
-fn pairs(rules: impl Rules) -> impl Rules {
+fn pairs<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
     rules.feature::<Pairs, _>(|pairs| {
         pairs
             .rule_for::<Pair, _, _, _>(pair_size)
@@ -160,7 +160,7 @@ fn even_size(_: Size) -> Result<u32, Refusal> {
 fn even_notes(_: Notes) -> Result<u32, Refusal> {
     Ok(4)
 }
-fn evens(rules: impl Rules) -> impl Rules {
+fn evens<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
     rules
         .rule(even)
         .guarded(
@@ -170,9 +170,13 @@ fn evens(rules: impl Rules) -> impl Rules {
         .rule(even_notes)
 }
 
-fn answers(language: impl Rules, question: impl Question) -> Option<Result<ValueId, Refusal>> {
+fn answers<'w>(
+    world: &'w World<()>,
+    language: impl Rules<'w, ()>,
+    question: impl Question,
+) -> Option<Result<ValueId, Refusal>> {
     let block = asked(question);
-    let mut machine = Machine::conduct(language, &[block]);
+    let mut machine = Machine::conduct(language, world, &[block]);
     assert_eq!(
         machine.run_checking(10_000, Machine::audit),
         Ok(Ending::Done)
@@ -182,19 +186,20 @@ fn answers(language: impl Rules, question: impl Question) -> Option<Result<Value
 
 #[test]
 fn the_most_precise_rule_answers() {
+    let world = World::new(());
     let all = || evens(pairs(base(luminus_rules::Nothing)));
     assert_eq!(
-        answers(all(), Size(Piece::Pair(7))),
+        answers(&world, all(), Size(Piece::Pair(7))),
         Some(Ok(ValueId(14))),
         "the rule for pairs is more precise than the base"
     );
     assert_eq!(
-        answers(all(), Size(Piece::Leaf(4))),
+        answers(&world, all(), Size(Piece::Leaf(4))),
         Some(Ok(ValueId(100))),
         "the guarded rule is above the base where its guard says yes"
     );
     assert_eq!(
-        answers(all(), Size(Piece::Leaf(3))),
+        answers(&world, all(), Size(Piece::Leaf(3))),
         Some(Ok(ValueId(1))),
         "where it says no, the base answers"
     );
@@ -203,10 +208,12 @@ fn the_most_precise_rule_answers() {
 #[test]
 fn every_contribution_is_joined_in_any_order_of_the_features() {
     let a = answers(
+        &World::new(()),
         evens(pairs(base(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
     let b = answers(
+        &World::new(()),
         base(pairs(evens(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
@@ -218,8 +225,13 @@ fn every_contribution_is_joined_in_any_order_of_the_features() {
 fn a_feature_that_names_no_rule_of_a_question_changes_nothing_of_it() {
     // `evens` names `Size` only for even leaves: pairs answer as without it.
     assert_eq!(
-        answers(pairs(base(luminus_rules::Nothing)), Size(Piece::Pair(3))),
         answers(
+            &World::new(()),
+            pairs(base(luminus_rules::Nothing)),
+            Size(Piece::Pair(3))
+        ),
+        answers(
+            &World::new(()),
             evens(pairs(base(luminus_rules::Nothing))),
             Size(Piece::Pair(3))
         )
@@ -282,11 +294,11 @@ fn telling(large: bool) -> Result<u32, Refusal> {
 }
 #[rule]
 fn large_run(_: Run) -> Result<u32, Refusal> {
-    attempt(telling(true)).await
+    attempt(telling(true, world)).await
 }
 #[rule]
 fn small_run(_: Run) -> Result<u32, Refusal> {
-    attempt(telling(false)).await
+    attempt(telling(false, world)).await
 }
 
 fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
@@ -295,9 +307,9 @@ fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
         .fact::<Large>()
         .guarded(guard, large_size);
     if large {
-        answers(language.rule(large_run), Run)
+        answers(&World::new(()), language.rule(large_run), Run)
     } else {
-        answers(language.rule(small_run), Run)
+        answers(&World::new(()), language.rule(small_run), Run)
     }
 }
 

@@ -25,7 +25,7 @@ mod trail;
 pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
-use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb};
+use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb, World};
 use luminus_structures::{Id, Map, Queue, Slots};
 
 use names::Names;
@@ -38,8 +38,10 @@ pub type SpaceId = Id<Space>;
 const QUANTUM: u32 = 256;
 pub type TaskId = Id<Task>;
 
-pub struct Machine<R: Rules> {
+pub struct Machine<'w, W: 'w, R: Rules<'w, W>> {
     rules: R,
+    /// The world the rules run in.
+    world: &'w World<W>,
     frames: R::Frames,
     names: Names,
     tasks: Slots<Task>,
@@ -96,10 +98,11 @@ pub enum Ending {
     Stopped,
 }
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The conductor (Machine.v `conductor`): each block's question asked
-    /// once, in the order given, by a task in a space of the block's own.
-    pub fn conduct(rules: R, blocks: &[Asked]) -> Self {
+    /// once, in the order given, by a task in a space of the block's own,
+    /// with the rules run in `world`.
+    pub fn conduct(rules: R, world: &'w World<W>, blocks: &[Asked]) -> Self {
         let mut names = Names::new();
         let mut spaces = Slots::new();
         let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root));
@@ -127,6 +130,7 @@ impl<R: Rules> Machine<R> {
         }
         let mut machine = Machine {
             rules,
+            world,
             frames: R::Frames::default(),
             names,
             tasks,

@@ -1,12 +1,14 @@
 //! A tour of the engine: a question and its rule, a rule that asks
 //! another, a feature that owns what it adds, a block that keeps a fact,
-//! and the machine that runs them. `cargo run --example tour`.
+//! the world the rules share, and the machine that runs them.
+//! `cargo run --example tour`.
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
 use luminus_machine::{Ending, Fact as Held, Machine};
 use luminus_rules::{
-    Fact, Feature, Question, Refusal, Rules, Value, ValueId, ask, asked, attempt, rule,
+    Fact, Feature, NothingIn, Question, Refusal, Rules, Value, ValueId, World, ask, asked, attempt,
+    rule,
 };
 
 // ------------------------------------------------------------ values
@@ -62,9 +64,14 @@ impl Question for SumOfDoubles {
 // the reply; the macro makes the function a coroutine, so a rule that
 // waits keeps its place.
 
-/// The simplest rule: answers at once.
+/// The simplest rule: answers at once. It also counts, in the world of
+/// the language, how many times a number was doubled. A rule names the
+/// world as a parameter where it reads it, and reaches it only inside
+/// `with`, which cannot hold an `.await`; a rule that names none runs in
+/// any world.
 #[rule]
-fn double(question: Double) -> Result<u32, Refusal> {
+fn double(question: Double, world: &World<u32>) -> Result<u32, Refusal> {
+    world.with(|doubled| *doubled += 1);
     Ok(2 * question.0)
 }
 
@@ -86,7 +93,7 @@ fn sum_of_doubles(question: SumOfDoubles) -> Result<u32, Refusal> {
 struct Doubling;
 impl Feature for Doubling {}
 
-fn doubling(rules: impl Rules) -> impl Rules {
+fn doubling<'w>(rules: impl Rules<'w, u32>) -> impl Rules<'w, u32> {
     rules.feature::<Doubling, _>(|doubling| doubling.rule(double))
 }
 
@@ -155,23 +162,26 @@ fn computed(program: Program) -> Result<u32, Refusal> {
 
 #[rule]
 fn program(program: Program) -> Result<u32, Refusal> {
-    attempt(computed(program)).await
+    attempt(computed(program, world)).await
 }
 
 // ------------------------------------------------------------ the machine
 
 fn main() {
+    // The world first: the language's rules hold it while they run.
+    let world = World::new(0u32);
+
     // The language: a list of rules and facts built by type. Each rule
     // keeps its frames in a table of its own coroutine type; nothing is
     // boxed and nothing is looked up by name.
-    let language = doubling(luminus_rules::Nothing)
+    let language = doubling(NothingIn::<u32>::new())
         .rule(sum_of_doubles)
         .fact::<Total>()
         .rule(program);
 
     // The conductor asks each block; the machine runs until nothing moves.
     let block = asked(Program(3, 4));
-    let mut machine = Machine::conduct(language, &[block]);
+    let mut machine = Machine::conduct(language, &world, &[block]);
     let ending = machine.run(10_000);
     assert_eq!(ending, Ending::Done);
 
@@ -188,4 +198,6 @@ fn main() {
         }
     }
     println!("steps: {}", machine.steps_taken());
+    drop(machine);
+    println!("numbers doubled: {}", world.into_inner());
 }

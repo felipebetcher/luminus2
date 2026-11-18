@@ -52,7 +52,7 @@ pub struct Trail {
     trails: Vec<Trail>,
 }
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The trails of the trials `space` stands in, the innermost first.
     fn trails_around(&self, space: SpaceId) -> Vec<usize> {
         if self.trails.is_empty() {

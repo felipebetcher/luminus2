@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Rules, asked};
+use luminus_rules::{Rules, World, asked};
 
 trait Builds {
     type Term: Clone;
@@ -160,10 +160,12 @@ fn rules_only() {
             expected,
         };
         let block = asked(question);
+        let world = World::new(());
         let mut machine = Machine::conduct(
             luminus_rules::Nothing
                 .rule(lambda::infer)
                 .rule(lambda::check),
+            &world,
             &[block],
         );
         assert_eq!(machine.run(u64::MAX), Ending::Done);
@@ -195,10 +197,12 @@ fn main() {
             context: lambda::empty(),
             expected: lambda::natural(),
         };
+        let world = World::new(());
         let mut machine = Machine::conduct(
             luminus_rules::Nothing
                 .rule(lambda::infer)
                 .rule(lambda::check),
+            &world,
             &[asked(zero_question)],
         );
         assert_eq!(machine.run(1000), Ending::Done);
@@ -220,7 +224,8 @@ fn main() {
                 .rule(lambda::infer)
                 .rule(lambda::check);
             let block = asked(question);
-            let mut machine = Machine::conduct(language, &[block]);
+            let world = World::new(());
+            let mut machine = Machine::conduct(language, &world, &[block]);
             assert_eq!(machine.run(u64::MAX), Ending::Done);
             assert!(
                 matches!(machine.verdict(block), Some(Ok(_))),
@@ -270,10 +275,12 @@ fn main() {
                 expected,
             };
             let block = asked(question);
+            let world = World::new(());
             let mut machine = Machine::conduct(
                 luminus_rules::Nothing
                     .rule(lambda::infer)
                     .rule(lambda::check),
+                &world,
                 &[block],
             );
             assert_eq!(machine.run(u64::MAX), Ending::Done);

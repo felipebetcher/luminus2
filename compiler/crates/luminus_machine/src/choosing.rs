@@ -22,7 +22,7 @@ use crate::spaces::{Failure, Space, SpaceKind};
 use crate::task::{Opening, State, Task, Wait};
 use crate::{Machine, SpaceId, TaskId};
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Nothing inside `space` can step, and every task blocked inside it
     /// waits on what nothing outside `home` can tell, or to open a trial.
     fn stable_in(&self, space: SpaceId, home: SpaceId) -> bool {

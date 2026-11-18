@@ -187,7 +187,7 @@ impl Memory {
     }
 }
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The recording the task's next event goes to: its top frame's, or,
     /// with no frame, the run of the requirement it is.
     fn current_recording(&self, id: TaskId) -> Option<RecordingId> {

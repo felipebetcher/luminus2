@@ -24,8 +24,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked, attempt, final_value, owned,
-    require, rule, tells,
+    Fact, Question, Refusal, Rules, Stage, Value, ValueId, World, ask, asked, attempt, final_value,
+    owned, require, rule, tells,
 };
 use luminus_structures::{Id, Interner};
 
@@ -290,7 +290,7 @@ fn joined_then_ranked(question: One) -> Result<bool, Refusal> {
 
 #[rule]
 fn one(question: One) -> Result<bool, Refusal> {
-    if attempt(joined_then_ranked(question)).await.is_ok() {
+    if attempt(joined_then_ranked(question, world)).await.is_ok() {
         return Ok(true);
     }
     // A cycle: the calls are told apart, and unfold.
@@ -304,7 +304,7 @@ fn one(question: One) -> Result<bool, Refusal> {
 /// once its body has answered.
 #[rule]
 fn block(question: Block) -> Result<bool, Refusal> {
-    attempt(choices(question)).await
+    attempt(choices(question, world)).await
 }
 
 #[rule]
@@ -394,7 +394,8 @@ fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>
         .rule(one)
         .rule(settle)
         .rule(block);
-    let mut machine = Machine::conduct(language, &[asked(question)]);
+    let world = World::new(());
+    let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(1_000_000, Machine::audit),
         Ok(Ending::Done)
@@ -574,7 +575,8 @@ fn check(
         joined: LISTS.with_borrow_mut(|lists| lists.intern(joined)),
     };
     let language = luminus_rules::Nothing.rule(holds).rule(stated);
-    let mut machine = Machine::conduct(language, &[asked(question)]);
+    let world = World::new(());
+    let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(100_000, Machine::audit),
         Ok(Ending::Done)

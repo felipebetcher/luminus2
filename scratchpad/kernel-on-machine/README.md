@@ -17,15 +17,12 @@ the real language, before its speed is worked on.
   it on the machine. A driver not moved yet (the elaborator's) runs the
   same coroutine inline: it resumes it and answers each request at once,
   by its closures. So no rule has two texts while the drivers move.
-- **The kernel's state reaches a rule by value.** A coroutine cannot be
-  resumed with a borrow of a new lifetime each time (tried on
-  `nightly-2026-11-17`: `for<'a> Coroutine<&'a mut World>` is not
-  implemented). So the language's world (the block in work, the imports,
-  the arenas of values) is a `Box` handed to the rule at each resume and
-  handed back at each yield. `#[rule]` threads it: a rule reads it as a
-  local between two awaits, and the borrow checker refuses a borrow of it
-  held across an await. The engine is generic over the world and knows
-  nothing of it.
+- **The kernel's state is the language's world** (`luminus_rules::World`):
+  a rule holds a shared handle and reaches the state only in
+  `World::with`, which cannot hold an `.await`. Handing it by value at
+  each resume was tried: the world is lost where a rule returns by `?`.
+  A borrow handed at each resume needs a coroutine resumed with a new
+  lifetime each time, which `nightly-2026-11-17` does not implement.
 - **The world only grows while a check runs.** Its arenas are appended
   to and never rolled back: a value made in a trial that fails is
   unreachable, not undone. What the kernel memoized by hand (the types of
@@ -37,14 +34,9 @@ the real language, before its speed is worked on.
 
 ## Phases
 
-0. The ground. The compiler builds on the nightly. The machine's crates
-   move into `compiler/crates` (`luminus_machine`, `luminus_rules`,
-   `luminus_rule`); their structures join `luminus_structures`, one of
-   each. The prototype's tests come along: the corpus against Machine.v.
-   Check: the compiler's `check.sh`, whole, once; the machine's tests.
-1. The world through `#[rule]`: `Rules::World`, resumes that hand it in
-   and out, and the inline driver. Check: the machine's tests, and a
-   kernel rule that moves with nothing else.
+Done: the compiler on the nightly; the machine's crates in
+`compiler/crates`, their structures in `luminus_structures`; the world.
+
 2. The kernel's driver on the machine: `Infer` and `Check` are questions,
    and `Kernel::admit` conducts the members of a block. Rules not moved
    yet run inline inside one step. Check: `tests/levels`, then the suite.
@@ -65,4 +57,8 @@ the real language, before its speed is worked on.
   `frame_taken`, `given_last`, `walking`, `recursion`): each becomes a
   local of a rule, a question, or a fact.
 - Whether the elaborator's driver moves in this round, or only reads the
-  rules inline.
+  rules inline (a driver that resumes a rule and answers each verb at
+  once).
+- The kernel collects its arenas (`Collection`), which moves values a
+  waiting rule holds by handle: on the machine it runs with no
+  collection, as `tunings=all` already does.

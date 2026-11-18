@@ -168,7 +168,7 @@ impl Space {
     }
 }
 
-impl<R: Rules> Machine<R> {
+impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A space made: it is born with the count of spaces made.
     pub(crate) fn add_space(&mut self, mut space: Space) -> SpaceId {
         self.born += 1;
