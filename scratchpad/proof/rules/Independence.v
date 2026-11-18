@@ -25,6 +25,13 @@
    - `settled_stays`: a group that has a step keeps it under a step
      outside it, or that step took away a group around it (a conflict
      failed an attempt around it).
+   - `drop_absorbs`, `drops_nest`: a failure that drops an attempt takes
+     with it any step inside that attempt, and a drop of an attempt and
+     one of an attempt around it come to the outer drop. With
+     `independence` and `settled_stays` they are the cases of
+     `local_confluence`: two steps that do not fail meet within one step
+     each; a failure and a step inside what it drops meet in one step on
+     one side; two failures meet at once.
    - `local_confluence`: two steps from one machine meet again within one
      step each, up to `alike`.
    - `ends_alike`: two runs from one machine that end, end alike.
@@ -158,6 +165,27 @@ Theorem settled_stays m g m1 :
   ((exists i t, nth_error (tasks m) i = Some t /\ within m (group_of t) g = false /\ step_task m i t = Some m1) \/
    (exists h, within m h g = false /\ within m g h = false /\ group_step m h = Some m1)) ->
   (exists a, within m g a = true /\ find_group m1 a = None) \/ group_step m1 g <> None.
+Admitted.
+
+(* A step whose work lies inside attempt [a]: a task within it, or a
+   group step of a group within it. *)
+Definition inside_step (m : machine) (a : list nat) (m2 : machine) :=
+  (exists j u, nth_error (tasks m) j = Some u /\ within m (group_of u) a = true /\ step_task m j u = Some m2) \/
+  (exists h, within m h a = true /\ group_step m h = Some m2).
+
+(* A failure that drops an attempt takes with it any step whose work
+   lies inside that attempt: dropping it after that step is dropping it
+   alone. *)
+Theorem drop_absorbs m a w m2 :
+  reached m -> find_group m a <> None -> inside_step m a m2 ->
+  alike (drop m2 a w) (drop m a w).
+Admitted.
+
+(* Two drops, of an attempt and of one around it, come to the outer
+   drop. *)
+Theorem drops_nest m a b w1 w2 :
+  reached m -> find_group m a <> None -> within m a b = true ->
+  alike (drop (drop m a w1) b w2) (drop m b w2).
 Admitted.
 
 (* One step, or none. *)
