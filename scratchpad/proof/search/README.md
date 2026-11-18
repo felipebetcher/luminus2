@@ -143,3 +143,95 @@ variant decides every block A leaves undecided, by refusing it.
 The smallest program that fails criterion 5 under A and C is a block that
 waits on its own fact, which nothing will tell. Within these bounds no
 program tells the variants of B apart.
+
+## The design against the machine (`wide.ml`)
+
+`./run.sh wide SWEEP` runs the design (A) and the machine
+(`../Machine.v`, M) over a wider alphabet. `./run.sh wide named` runs
+the programs written by hand.
+
+The alphabet adds these to the one above:
+- puts: a variable bound, a context in force;
+- the readings `Depth` and `InForce`;
+- refusals that carry data, pushed for the continuation to read;
+- question 2, which asks itself, assumes 0 and joins by the greatest;
+- question 3, every contribution of questions 0 and 2, joined;
+- a block's fact 1, which joins by the union of bits and is final at 3;
+- trials inside trials.
+
+M is run in every order of its steps. Each state reached is kept by a
+fingerprint (its parts as bytes, each list sorted, each layer read as the
+facts it holds), so an order that meets a state already seen stops
+there. With `CONFLUENCE=1`, two more checks run from every state reached
+(rules/Independence.v):
+- `local_confluence`: two enabled steps meet again within one step each,
+  the log left out;
+- `settled_stays`: a step apart from a settled group leaves it settled
+  and with a step.
+
+The sweeps:
+
+| Sweep | What varies | Systems |
+|---|---|---|
+| verbs | block 0 up to 3 nodes, block 1 one | 18,150 |
+| blocks | both blocks up to 2 nodes | 15,625 |
+| pairs | block 0 up to 2, block 1 one | 625 |
+| trials | block 0 asks or checks q1 (stage 1); q1 up to 3 | 26,325 |
+| nested | q1's attempt holds an attempt, beside a waiting check | 3,250 |
+| rounds | block 0 asks or checks q2 or q3; q2 up to 3 | 10,530 |
+
+### What was found
+
+Machine.v at 5abf4e5c. These hold in every sweep, with 0 failures:
+- criterion 3: every order of M gives the same verdicts and facts;
+- criterion 4: another block's facts, given final, change no answer;
+- criterion 5: no block is left undecided;
+- criterion 7 for stuck groups: what a stuck group waited on is logged
+  alike in every order.
+
+Where A and M both decide, they agree: 139,000 verdicts, 0 differ. M
+decides every block A leaves undecided: 7,180 in all.
+
+| Sweep | States | Local confluence (pairs) | Settled stays (steps) | Seconds |
+|---|---|---|---|---|
+| verbs | 34.2M | not run | not run | 585 |
+| blocks | 14.4M | not run | not run | 210 |
+| pairs | 133k | 552,905 | 46,095 | 5 |
+| trials | 1.8M | 1,665,144 | 431,199 | 23 |
+| nested | 405k | 334,250 | 163,125 | 9 |
+| rounds | 5.0M | 60,022,715 | 2,892,309 | 469 |
+
+Every pair met and every settled group stayed settled. In rounds, two
+systems reached the cap of 200,000 states. Each has a question that
+checks itself as it asks, so every round makes another check. They are
+counted with what was reached.
+
+Criterion 7 for conflicts does not hold. In 4,748 systems a block's try
+meets two conflicts, and the log names the first that runs. The verdict
+is the same in every order; which conflict is named follows the order.
+A conflict fails its group at once, so the other one is never met.
+Naming the same one in every order would mean waiting for stability
+before failing. The smallest case: `check q0 1` fails, and so does a
+tell of block 1's fact beside it.
+
+### The programs by hand
+
+Each runs on A and on M in every order. M ends alike in every order.
+
+| Program | A | M |
+|---|---|---|
+| a body refuses with data 1, a check waits outside (B1) | the data reaches the continuation | the same |
+| a tell of the block's fact inside an attempt, told the same value beside it (B2) | refused (C1): answer 2 | an ask, answered: answer 1 |
+| two later items fill one hole; the one first in the text is kept later (B3) | answer | the same |
+| the same, the other item first in the text | refused | the same |
+| the two items made by two tasks side by side | answer | the same |
+| a trial reaches an attempt open in its frame, whose continuation conflicts | undecided | the trial fails; the inner attempt is refused as stuck; answer |
+| a block waits on a block that failed | undecided | refused, its wait in the log |
+| a trial beside an unrelated check that waits | answer | the same |
+| a trial inside a trial | answer | the same |
+| a block reads another's fact through an attempt, before that block leaves | answer | the same: it waits, and is not refused |
+
+The orders of items are where B3 shows. M takes items by the text, so
+the first and second B3 programs differ only by the text: answer, then
+refused. Under B3 the order would be the order the checks were kept. In
+the third program that follows the schedule, so the verdict would too.

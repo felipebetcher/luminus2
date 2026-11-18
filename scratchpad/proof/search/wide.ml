@@ -351,6 +351,8 @@ let sweeps = [
   "verbs", (fun () -> [ (block_kind 0, up_to wide 3); (block_kind 1, up_to wide 1) ]);
   (* two blocks, each up to two nodes *)
   "blocks", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 2) ]);
+  (* the same, block 1 one node: small enough to check every pair of steps *)
+  "pairs", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 1) ]);
   (* a later stage: block 0 checks or asks q1, q1 up to three nodes *)
   "trials", (fun () -> [ (block_kind 0, List.filter (mentions 1) (up_to wide 2));
                          (1, up_to { wide with kinds = [0] } 3) ]);
