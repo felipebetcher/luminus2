@@ -80,6 +80,9 @@ let run_a sys blocks order start : ending option =
                                           | Owned (k, _) -> k <> block_key b | Made _ -> false) e.facts in
         match Engine.go improve final cells_of l.rule declare false 300 (TRun (Ask (Ruled (block_kind b, []), fun r -> Ret r)))
                 { at_start with facts = start @ others } with
+          (* as Design.v's verdict_of: an answer with a check still kept is
+             undecided *)
+          | Some (Gives _, s') when s'.waiting <> [] -> Open
           | Some (Gives (Ok v), _) -> if v >= 1 then Answer (v - 1) else Refusal
           | Some (Gives (Refused _), _) -> Refusal
           (* a conflict stops the block, which ends refused *)
@@ -337,7 +340,52 @@ let places_fresh (m : machine) =
   let main_home = List.for_all (fun (t : task0) -> match t.stack with MainOf g :: _ -> t.group_of = g | _ -> true) m.tasks in
   let mains = List.filter_map (fun (t : task0) -> match t.stack with MainOf g :: _ -> Some g | _ -> None) m.tasks in
   let main_once = List.length (List.sort_uniq compare mains) = List.length mains in
-  [ ("no task in Root", no_root_task); ("a block's question alone on its frame, under Root", block_alone);
+  (* the shape of every task (rules/Preserved.v, task_fit, unopened, bodied) *)
+  let under_ pl p = List.length p > List.length pl && ends_with p pl in
+  let rec tight p = function
+    | Back (_, Some _, _, _, _, pl, _) :: rest -> under_ pl p && tight (Engine.advance pl) rest
+    | Back (_, None, _, _, _, _, _) :: rest -> tight p rest
+    | _ -> true in
+  let rec outermost_ = function [] -> None | [ h ] -> Some h | _ :: t -> outermost_ t in
+  let rec follows o = function
+    | Back (_, Some _, _, _, op, _, _) :: rest ->
+        (op = [] || outermost_ (List.map fst o) = outermost_ (List.map fst op)) && follows op rest
+    | Back (_, None, _, _, op, _, _) :: rest -> op = o && follows o rest
+    | _ -> true in
+  let rec no_put_on_end = function
+    | Back (_, None, _, _, _, _, _) :: rest -> not (terminal_stack rest) && no_put_on_end rest
+    | _ :: rest -> no_put_on_end rest
+    | [] -> true in
+  let rec empty_open_on_block = function
+    | Back (_, Some _, _, _, [], _, _) :: rest -> (match rest with [ BlockOf _ ] -> true | _ -> false) && empty_open_on_block rest
+    | _ :: rest -> empty_open_on_block rest
+    | [] -> true in
+  let task_fit (t : task0) =
+    (t.open_of <> [] || (match t.stack, t.prog_of with [ BlockOf _ ], _ -> true | [ _; BlockOf _ ], Ret _ -> true | _ -> false))
+    && (tight t.place_of t.stack
+        || (match t.prog_of, t.stack with
+            | Ret _, Back (_, Some _, _, _, _, pl, _) :: rest -> pl = t.place_of && tight (Engine.advance t.place_of) rest
+            | _ -> false))
+    && no_put_on_end t.stack && empty_open_on_block t.stack && follows t.open_of t.stack in
+  let fit = List.for_all task_fit all_tasks in
+  let unopened_ = List.for_all (fun (t : task0) -> match t.stack, t.open_of, t.prog_of with
+      | [ BlockOf b ], [], (Ask _ | Tell _ | Check _ | Put _ | Attempt _) ->
+          not (List.exists (fun h -> h.kind = Try (key_of b [])) m.groups)
+      | _ -> true) m.tasks in
+  let has_main g (t : task0) = List.exists (function MainOf g' -> g' = g | _ -> false) t.stack in
+  let main_deep = List.for_all (fun (t : task0) -> List.for_all (function MainOf g -> t.group_of = g | _ -> true) t.stack) m.tasks in
+  let main_one = List.for_all (fun h -> List.length (List.filter (has_main h.gid) m.tasks) <= 1) m.groups in
+  let rec backs_then_block = function
+    | [ BlockOf _ ] -> true | Back _ :: rest -> backs_then_block rest | _ -> false in
+  let block_deep = List.for_all (fun (t : task0) ->
+      not (List.exists (function BlockOf _ -> true | _ -> false) t.stack)
+      || (backs_then_block t.stack && (match List.find_opt (fun h -> h.gid = t.group_of) m.groups with
+                                       | Some h -> h.up = [] | None -> false))) m.tasks in
+  let items_checks = List.for_all (fun (_, (t : task0)) -> t.group_of <> [] && (match t.stack with [ CheckOf _ ] -> true | _ -> false)) m.items in
+  [ ("task fit", fit); ("unopened", unopened_); ("a body's frames in its group", main_deep);
+    ("one body thread per group", main_one); ("a block's frames: returns, then the block", block_deep);
+    ("an item is a check outside Root", items_checks);
+    ("no task in Root", no_root_task); ("a block's question alone on its frame, under Root", block_alone);
     ("a body in its group", main_home); ("one body per group", main_once);
     ("places nonempty", places_nonempty); ("a task with nothing open is its block's", unopened);
     ("claims apart", !apart); ("no name in a claim", names_free); ("no item in a claim", items_free);

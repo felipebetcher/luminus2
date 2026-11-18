@@ -1263,7 +1263,10 @@ Proof.
       by (intro; apply within_alike; assumption).
     rewrite (existsb_groups_alike m m' (fun h => strictly m (gid h) g) (fun h => strictly m' (gid h) g) H)
       by (intros h h' (Hg & _); rewrite Hg; apply strictly_alike; assumption).
-    destruct (_ || _); simpl; [exact Logic.I | exact Hb].
+    rewrite (existsb_ext_in (fun e => within m (fst (fst e)) g) (fun e => within m' (fst (fst e)) g))
+      by (intros; apply within_alike; assumption).
+    rewrite (existsb_perm _ (items m) (items m')) by (apply up_to_eq, H).
+    destruct (_ || _ || _); simpl; [exact Logic.I | exact Hb].
   - (* Ask *)
     destruct q as [f v | f | q us | | l | l | l | c | kd]; simpl; try (apply Hr).
     + rewrite (seen_alike m m' t (fact_code f) H). destruct (seen improve m' t (fact_code f)); [| exact Logic.I].

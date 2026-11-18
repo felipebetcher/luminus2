@@ -601,10 +601,12 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
   let g := group_of t in
   match prog_of t with
   | Ret r =>
-      (* a block's question answers once nothing else of the block runs *)
+      (* a block's question answers once nothing else of the block runs
+         and no item of it is left to choose *)
       match stack t with
       | [BlockOf _] => if existsb (fun e => negb (Nat.eqb (fst e) i) && within m (group_of (snd e)) g) (indexed (tasks m))
                           || existsb (fun h => strictly m (gid h) g) (groups m)
+                          || existsb (fun e => within m (fst (fst e)) g) (items m)
                        then None else Some (back_to m i t r)
       | _ => Some (back_to m i t r)
       end
@@ -791,6 +793,9 @@ Definition group_step (m : machine) g : option machine :=
               end
           | _, Trial => or_else choose refuse
           | _, Round _ _ _ _ => None
+          (* a block's group is the frame of a block without a try: it
+             chooses its items, and its question answers once none is left *)
+          | None, Block _ => or_else choose refuse
           | Some (Ok v), _ =>
               or_else choose (if negb (blocked || open) then Some (keep m g v) else refuse)
           | _, _ => refuse

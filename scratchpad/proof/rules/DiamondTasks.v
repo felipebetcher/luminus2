@@ -484,7 +484,8 @@ Proof.
     rewrite !Back. clear Back.
     destruct (stack t) as [| [k q sc fo op pl st | g' | q a | b] [| fr rest]]; simpl; try reflexivity.
     all: try (destruct (agrees declare _ _ r); reflexivity).
-    unfold block_alone. destruct (_ || _); reflexivity.
+    assert (Ei : existsb (fun e => within m (fst (fst e)) (group_of t)) (items m) = false) by (rewrite (proj1 P); reflexivity).
+    rewrite Ei, orb_false_r. unfold block_alone. destruct (_ || _); reflexivity.
   - (* Ask *)
     destruct q as [f v | f | q us | | l | l | l | c | kd]; try (rewrite replace_simple; reflexivity).
     + destruct (seen improve m t (fact_code f)); [| reflexivity]. destruct (at_least improve (fact_code f) v n); [| reflexivity].
