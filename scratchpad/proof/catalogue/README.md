@@ -31,8 +31,8 @@ nothing a real checker does. An entry has one of three outcomes:
 | Outcome | Entries |
 |---|---|
 | 1, written | 70 |
-| 2, not sayable in Design.v | 0 |
-| 3, implementation | 4 (5.3, 8.12, 8.13, 11.1) |
+| 2, not sayable in Design.v | 1 (11.1) |
+| 3, implementation | 3 (5.3, 8.12, 8.13) |
 
 ## Group 1: context that flows down a walk (`Context.v`)
 
@@ -145,7 +145,7 @@ nothing a real checker does. An entry has one of three outcomes:
 |---|---|---|
 | 10.1 budgets that only refuse | 1 | `loop_stops`, `budget_only_refuses` (DBounds.v) |
 | 10.2 a stopped answer is not kept | 1 | `stopped_not_answered` (Walks.v): a stop is no answer |
-| 11.1 frozen blocks shared across threads | 3 | what is finished is immutable, so it is read with no lock |
+| 11.1 frozen blocks shared across threads | 2 | what crosses frozen is what is final (`final_is_frozen`), but two threads over one frozen store make the same numbered cell, and their stores cannot be joined (`numbering_on_threads_aliases`, both in `../conduct/`, proved by its session): a cell needs an identity by occurrence, not a run's counter |
 | 11.2 equal by shape across modules | 1 | `one_block_per_shape` |
 
 ## Group 12: reporting (`Reporting.v`)
