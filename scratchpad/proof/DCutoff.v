@@ -52,6 +52,7 @@ Hypothesis R_view : forall s t q us, R s t -> allowed (SAsk (Ruled q us)) -> vie
 Hypothesis R_open : forall s t q us v, R s t -> allowed (SAsk (Ruled q us)) -> view_of (scope s) us = Some v ->
   find (open s) (key_of q v) = find (open t) (key_of q v).
 Hypothesis R_closed : forall s t s1 t1, R s t -> R s1 t1 -> R (closed s s1) (closed t t1).
+Hypothesis R_rule : forall s t q, R s t -> rule (sealed_facts final s) q = rule (sealed_facts final t) q.
 Hypothesis R_keep : forall s t q us a f,
   R s t -> allowed (SCheck q us) ->
   R (keep (with_place s (advance (place s))) (Pending q a f (scope s) (forces s) (open s) us (place s)))

@@ -116,7 +116,7 @@ Theorem reuse_is_sound s p o s1 t :
   agrees s t -> run improve final rule declare s p o s1 -> exists t1, run improve final rule declare t p o t1.
 Proof.
   intros Ru O A H.
-  destruct (simulate improve final rule declare recorded Ru rule_ext agrees pending_agrees) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
+  destruct (simulate improve final rule declare recorded Ru agrees pending_agrees) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
     as [t1 [H1 _]]; eauto.
   - intros a b q o0 a1 Ag P e. pose proof Ag as [Ff [Fg [Fc [[Fl Fs] [Fx [Fo Fw]]]]]].
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl in P.
@@ -193,7 +193,7 @@ Proof.
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
     unfold closed, agrees, sealed_facts in *; simpl.
     exact (conj Ff' (conj Fg' (conj (fun P => conj (f_equal advance (proj1 (Fc P))) (proj2 (Fc P))) (conj Fsc (conj Fx' (conj Fo Fw')))))).
-  - intros a b f [_ [Fg _]]. apply Fg.
+  - intros a b q0 Ar. apply rule_ext. intros f. pose proof Ar as [_ [Fg _]]. apply Fg.
   - intros a b q us a0 f [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [_ U].
     unfold keep, with_place, agrees, sealed_facts in *; simpl.
     refine (conj Ff (conj Fg (conj (fun P => conj (f_equal advance (proj1 (Fc P))) (proj2 (Fc P))) (conj Fsc (conj Fx (conj Fo _)))))).

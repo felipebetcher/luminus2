@@ -270,8 +270,8 @@ Definition with_place s p := State (facts s) p (scope s) (forces s) (open s) (wa
 
    The engine runs a program only as the rule of a question asked, so
    every cell has a question on its path. A conductor's own program is
-   checks of its blocks' questions and makes no cell (conduct/Reports.v,
-   `tries_and_tells`); a cell made with no question open would be named
+   checks of its blocks' questions and makes no cell (conduct/Ends.v,
+   `admit`, `block_check_never_refuses`); a cell made with no question open would be named
    alike on two threads (`top_level_cells_alias`). *)
 Fixpoint path_code (path : list nat) : nat :=
   match path with [] => 0 | q :: rest => S (Cantor.to_nat (q, path_code rest)) end.

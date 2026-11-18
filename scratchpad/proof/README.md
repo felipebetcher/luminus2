@@ -55,7 +55,7 @@ the design too.
 | each reading, the tell and `NewCell` | every case can be written | relative | `needed_look`, `needed_tell`, `needed_new_cell` (DNeeded) |
 | a cell is named by the questions open where it was made and its place among the innermost rule's cells; a kept check runs again in the questions open when it was kept | the same store in every order of waking and on every thread, with no renaming; two askers share no hole | over every design | `identity_is_what_made_it`, `woken_cells_are_named_by_their_maker`, `top_level_cells_alias`, `counting_is_not_schedule_free` (conduct/); `threads_name_cells_alike` (catalogue/); `cell_name`, `maker`, `at_open` in Design.v |
 | hole and name are one kind of cell; what may be filled is a fact told when the cell is made | a refusal is not overturned; no endless wait | over every design | `one_cell_cannot`, `told_at_making_can` (terms/Own.v) |
-| what a run throws away has settled: a refused attempt or question, and a round run again, keep no check that still waits; otherwise the outcome is that wait | no refusal is taken over a check given `Ok 0` while it waited | over every design | `refusal_over_a_kept_check_waits` (conduct/); `run_attempt_unsettled`, `asked_ruled_unsettled`, `rounds_unsettled` in Design.v |
+| what a run throws away has settled: a refused attempt or question, and a round run again, keep no check that still waits; otherwise the outcome is that wait | no refusal is taken over a check given `Ok 0` while it waited | over every design | `run_attempt_unsettled`, `asked_ruled_unsettled`, `rounds_unsettled` in Design.v; `attempt_settles_its_own` (catalogue/) |
 | `AtLeast` beside `Final` | a fact that improves is read before it is final | relative | `at_least_is_needed`, `at_least_sees_it`, `only_final_gives_values` (DExact) |
 | each put | what is put holds for an extent | relative | `each_put_is_the_one` (DNeeded), `puts_exact` (DPuts), `extent` (DCore) |
 | a failed try is taken back | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) |
@@ -67,7 +67,7 @@ the design too.
 | waking in any order, also where attempts hold checks back | order of waking changes nothing | relative (checks monotone; abstract) | `every_order_ends_alike`, `held_back_ends_alike`, `the_end_is_least` (Wakes) |
 | that waking ends | a run ends | assumption on each fact's join | `every_order_ends` (Wakes) |
 | refusals met in waking join by union | the refusal reported is the same in every order | relative | `worse` in Design.v, with `every_order_ends_alike` |
-| an attempt sets aside the checks kept before it, and settles before it is kept | an attempt answers for its own work: no refusal of its checks reaches another block | relative | `run_attempt_unsettled` in Design.v; `verdict_on_return_depends_on_order` (conduct/) |
+| an attempt sets aside the checks kept before it, and settles before it is kept | an attempt answers for its own work: no refusal of its checks reaches another block | relative | `run_attempt_unsettled` in Design.v; `attempt_settles_its_own` (catalogue/) |
 | `assumed`, and rounds until nothing changes | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) |
 | law `One`: the most precise rule | a narrower rule decides, in no order | relative (abstract) | `one_is_order_free`, `one_never_ambiguous`, `every_cannot_override` (Laws) |
 | law `Every`: a veto as a check; contributions checked with the unit, then asked and joined | features add to one question | relative (abstract) | `every_is_order_free`, `one_refuses_contributions` (Laws); rules/Listing.v `outcomes_order_free` |
@@ -238,13 +238,13 @@ item names the theorem that asks for it.
    refusal, with the attempt taken back. A check kept outside it that
    refuses as it ends is a conflict of the work around it: the attempt
    is kept, and the attempt around it sees the conflict.
-   `verdict_on_return_depends_on_order` (conduct); `held_back_ends_alike`
+   `attempt_settles_its_own` (catalogue); `held_back_ends_alike`
    (Wakes); `run_attempt_conflict` in Design.v.
 10. **What is thrown away settles.** A refused attempt, a refused question
    and a round run again keep no check that still waits; otherwise the
    outcome is that check's wait. An answered question may leave checks
    kept.
-   `refusal_over_a_kept_check_waits` (conduct).
+   `run_attempt_unsettled` in Design.v.
 11. **Cells.** A rule makes a hole (`NewCell Hole`) or a name (`NewCell
    Name`). A name is named by the questions open above it and its step in
    the innermost rule: one per question, the same at every ask. A hole is

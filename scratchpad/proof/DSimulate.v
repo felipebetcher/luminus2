@@ -37,8 +37,6 @@ Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 Variable allowed : step -> Prop.
 Hypothesis rules_only : forall g q, only allowed (rule g q).
-(* A rule depends on what its guard sees only through its values. *)
-Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g' q.
 
 Local Abbreviation run := (run improve final rule declare).
 Local Abbreviation asked := (asked improve final rule declare).
@@ -69,7 +67,8 @@ Hypothesis R_open : forall s t q us v, R s t -> allowed (SAsk (Ruled q us)) -> v
   find (open s) (key_of q v) = find (open t) (key_of q v).
 Hypothesis R_opened : forall s t k a, R s t -> scope s = scope t -> R (opened k a s) (opened k a t).
 Hypothesis R_closed : forall s t s1 t1, R s t -> R s1 t1 -> R (closed s s1) (closed t t1).
-Hypothesis R_guard : forall s t f, R s t -> sealed_facts final s f = sealed_facts final t f.
+(* Related states choose the same rule for a question. *)
+Hypothesis R_rule : forall s t q, R s t -> rule (sealed_facts final s) q = rule (sealed_facts final t) q.
 Hypothesis R_keep : forall s t q us a f,
   R s t -> allowed (SCheck q us) ->
   R (keep (with_place s (advance (place s))) (Pending q a f (scope s) (forces s) (open s) us (place s)))
@@ -233,24 +232,24 @@ Proof.
   - intros s q us Vs P t A. pose proof (R_view s t q us A P) as Vt. rewrite Vs in Vt. symmetry in Vt.
     exists (with_place t (advance (place t))). split; [apply asked_no_view; auto | exact (R_undo _ _ _ _ A (R_closed _ _ _ _ A A))].
   - intros s q a r s1 H IH M t A Sc.
-    rewrite (rule_ext (sealed_facts final s) (sealed_facts final t) q (fun f => R_guard s t f A)) in IH.
+    rewrite (R_rule s t q A) in IH.
     destruct (IH (rules_only _ _) _ (R_opened _ _ _ a A Sc)) as [t1 [Run1 Rel1]].
     exists t1. split; [rewrite Sc in *; apply rounds_found; auto |]; auto.
   - intros s q x v s1 y o s2 H IH J N Ks _ IH2 t A Sc.
-    rewrite (rule_ext (sealed_facts final s) (sealed_facts final t) q (fun f => R_guard s t f A)) in IH.
+    rewrite (R_rule s t q A) in IH.
     destruct (IH (rules_only _ _) _ (R_opened _ _ _ (Some x) A Sc)) as [t1 [Run1 Rel1]].
     pose proof (R_kept_inside _ _ _ _ (key_of q (scope s)) A Rel1) as K. rewrite Ks in K.
     destruct (kept_inside (key_of q (scope s)) (open t) (waiting t1)) eqn:Kt; [contradiction |].
     destruct (IH2 t A Sc) as [t2 [Run2 Rel2]].
     exists t2. split; [rewrite Sc in *; eapply rounds_again; eauto | auto].
   - intros s q x v s1 y c H IH J N Kc t A Sc.
-    rewrite (rule_ext (sealed_facts final s) (sealed_facts final t) q (fun f => R_guard s t f A)) in IH.
+    rewrite (R_rule s t q A) in IH.
     destruct (IH (rules_only _ _) _ (R_opened _ _ _ (Some x) A Sc)) as [t1 [Run1 Rel1]].
     pose proof (R_kept_inside _ _ _ _ (key_of q (scope s)) A Rel1) as K. rewrite Kc in K.
     destruct (kept_inside (key_of q (scope s)) (open t) (waiting t1)) as [c'|] eqn:Kt; [| contradiction].
     exists t1. rewrite <- (RP_on _ _ K). split; [rewrite Sc in *; eapply rounds_unsettled; eauto | auto].
   - intros s q a t0 s1 H IH t A Sc.
-    rewrite (rule_ext (sealed_facts final s) (sealed_facts final t) q (fun f => R_guard s t f A)) in IH.
+    rewrite (R_rule s t q A) in IH.
     destruct (IH (rules_only _ _) _ (R_opened _ _ _ a A Sc)) as [t1 [Run1 Rel1]].
     exists t1. split; [rewrite Sc in *; apply rounds_stops; auto | auto].
   - intros s q us a b s1 _ IH P t A. destruct (IH (check_asks _ _ P) t A) as [t1 [Run1 Rel1]].

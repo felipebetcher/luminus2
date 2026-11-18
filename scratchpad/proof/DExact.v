@@ -37,7 +37,7 @@ Theorem at_least_is_needed s p o s1 t :
   exists t1, run improve final rule declare t p o t1.
 Proof.
   intros Ru O U H.
-  destruct (simulate improve final rule declare no_at_least_no_tell Ru rule_ext unfinished eq) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
+  destruct (simulate improve final rule declare no_at_least_no_tell Ru unfinished eq) with (s := s) (p := p) (o := o) (s1 := s1) (t := t)
     as [t1 [H1 _]]; eauto.
   - intros a b q o0 a1 Un P e. pose proof Un as [Ff [Fc [Fs [Fx [Fo Fw]]]]].
     destruct q; simpl in P; try contradiction; simpl in e; try discriminate; inversion e; subst; clear e.
@@ -57,7 +57,7 @@ Proof.
   - intros a b q us v [_ [_ [_ [_ [Fo _]]]]] _ _. rewrite Fo. auto.
   - intros a b k x [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold opened. us; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto; congruence.
-  - intros a b f [Ff _]. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
+  - intros a b q0 Ar. apply rule_ext. pose proof Ar as [Ff _]. intros f. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
   - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep, with_place. rewrite Fs, Fx. us; simpl; auto; congruence.
   - intros a b a1 b1 k [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
     destruct (kept_inside k (open b) (waiting b1)); auto.

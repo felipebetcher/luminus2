@@ -26,7 +26,7 @@ Theorem readings_decide s p o s1 t :
   run improve final rule declare s p o s1 -> alike s t ->
   exists t1, run improve final rule declare t p o t1 /\ alike s1 t1.
 Proof.
-  intros H A. eapply (simulate improve final rule declare (fun _ => True) (fun g q => only_all _) rule_ext alike eq); eauto using only_all.
+  intros H A. eapply (simulate improve final rule declare (fun _ => True) (fun g q => only_all _) alike eq); eauto using only_all.
   - intros a b q o0 a1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _ e.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl;
       unfold entry, maker; rewrite ?Ff, ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]);
@@ -50,7 +50,7 @@ Proof.
   - intros a b k x [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold opened. alike_split; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]].
     unfold closed. alike_split; simpl; auto; congruence.
-  - intros a b f [Ff _]. unfold sealed_facts. rewrite Ff. auto.
+  - intros a b q0 Ar. apply rule_ext. intros f. pose proof Ar as [Ff _]. unfold sealed_facts. rewrite Ff. auto.
   - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep, with_place. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
   - intros a b a1 b1 k [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
     destruct (kept_inside k (open b) (waiting b1)); auto.

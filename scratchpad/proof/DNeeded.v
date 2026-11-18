@@ -98,7 +98,7 @@ Theorem needed_look x s t p o s1 :
   hidden x s t -> run improve final rule declare s p o s1 -> exists t1, run improve final rule declare t p o t1.
 Proof.
   intros Ru O D H.
-  destruct (simulate improve final rule declare (looks_not x) Ru rule_ext (hidden x) (pending_alike x))
+  destruct (simulate improve final rule declare (looks_not x) Ru (hidden x) (pending_alike x))
     with (s := s) (p := p) (o := o) (s1 := s1) (t := t) as [t1 [H1 _]]; eauto.
   - intros a b q o0 a1 [Ef [Eo [Ec [Ex [Es Ew]]]]] P e.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e.
@@ -143,7 +143,7 @@ Proof.
   - intros a b q us v [Ef [Eo _]] _ _. rewrite Eo. auto.
   - intros a b k a0 [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold opened. hs; simpl; auto; try congruence; try (destruct Ec as [?|Ec]; [left; auto | right; rewrite Ec; reflexivity]).
   - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold closed. hs; simpl; auto; try (destruct Ec as [?|Ec]; [left; auto | right; rewrite Ec; reflexivity]).
-  - intros a b f [Ef _]. unfold sealed_facts. rewrite Ef. auto.
+  - intros a b q0 Ar. apply rule_ext. intros f. pose proof Ar as [Ef _]. unfold sealed_facts. rewrite Ef. auto.
   - intros a b q us a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]] P. unfold keep, with_place. hs; simpl; auto; try try (destruct Ec as [?|Ec]; [left; auto | right; rewrite Ec; reflexivity]).
     constructor; auto. unfold pending_alike; simpl. repeat split; auto.
   - intros a b a1 b1 k [_ [Eo _]] [_ [_ [_ [_ [_ Ew']]]]]. rewrite Eo.
