@@ -12,7 +12,7 @@ for model in Model.v Laws.v Wakes.v Design.v DCore.v DSimulate.v DPersists.v; do
 done
 cp "$here"/*.v "$build/"
 cd "$build"
-for file in Model.v Laws.v Wakes.v Design.v DCore.v DSimulate.v DPersists.v Lists.v Runs.v Features.v Listing.v Readers.v Handing.v Trying.v Form.v Restriction.v Relaxation.v Settled.v DTwo.v DRules.v Searching.v; do
+for file in Model.v Laws.v Wakes.v Design.v DCore.v DSimulate.v DPersists.v Lists.v Runs.v Features.v Listing.v Readers.v Handing.v Trying.v Form.v Restriction.v Relaxation.v Settled.v DTwo.v DRules.v Searching.v Stages.v; do
   [ -f "$file" ] || continue
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file"
 done
