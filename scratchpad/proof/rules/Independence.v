@@ -20,11 +20,11 @@
    - `independence`: a task's step from a machine is the same step from
      the machine with more told, where what more is told is what C1 lets
      some group tell, names no hole the step makes, and leaves every
-     chain's join defined; or, there, the step's tell is refused and its
-     group fails.
+     chain's join defined; or, there, the step's tell is refused and
+     fails its attempt (`failed`).
    - `settled_stays`: a step outside a settled group leaves it settled,
-     and it still has a step, or took it away with a group around it
-     (a conflict fails an attempt around it).
+     and it still has a step, or took away a group around it (a conflict
+     failed an attempt around it).
    - `local_confluence`: two steps from one machine meet again within one
      step each, up to `alike`.
    - `ends_alike`: two runs from one machine that end, end alike.
@@ -143,17 +143,19 @@ Theorem independence m i t m' d l mp :
   apart m t d -> more m d l = Some mp -> consistent mp ->
   (exists mp' mq, step_task mp i t = Some mp' /\ more m' d l = Some mq /\ same_but_layers mp' mq) \/
   (exists c v k, prog_of t = Tell c v k /\
-                 step_task mp i t = Some (drop mp (group_of t) (Some (Clash (fact_code c) v)))).
+                 step_task mp i t = Some (failed mp i t (Clash (fact_code c) v))).
 Admitted.
 
 (* A step of a task not inside a settled group, or of a group neither
    inside it nor around it, leaves it settled, and it still has a step;
-   or the step took it away, with a group around it. *)
+   or the step took away a group around it (a conflict failed an
+   attempt around it), and with it the group, or, where that was a
+   trial, the group as it was in the trial. *)
 Theorem settled_stays m g m1 :
   reached m -> settled m g = true ->
   ((exists i t, nth_error (tasks m) i = Some t /\ within m (group_of t) g = false /\ step_task m i t = Some m1) \/
    (exists h, within m h g = false /\ within m g h = false /\ group_step m h = Some m1)) ->
-  find_group m1 g = None \/
+  (exists a, within m g a = true /\ find_group m1 a = None) \/
   (settled m1 g = true /\
    match group_step m g, group_step m1 g with
    | Some a, Some b => True
