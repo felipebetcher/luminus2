@@ -590,8 +590,11 @@ Record key := Key { kind : nat; form : list nat; uses : list (option nat) }.
    those cells taken out, how many there are, and what each was told when
    made (its type, over the question's scope and the cells before it).
    Whoever takes it makes that many cells at its own place and gives them
-   to the template, which is reading a cell through (terms/Kept.v). This
-   rests on a rule seeing a cell's name only by identity. *)
+   to the template, which is reading a cell through (terms/Kept.v): every
+   take gets fresh cells, and only the first answering keeps the rule's
+   own names, so two askers of one key share no hole
+   (`askers_share_no_hole`). This rests on a rule seeing a cell's name
+   only by identity. *)
 Record kept := Kept {
   reads : list read;
   asked_questions : list (key * result * list (nat * nat) * nat);

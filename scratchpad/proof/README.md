@@ -356,6 +356,12 @@ item names the theorem that asks for it.
 - **That `Design.v` is a model of each part proved over a small model.**
   See "Proved for a model of a part": records and the key are proved
   over the design; the others are argued.
+- **Two asks of one key from one place, in `run`.** `run` answers a
+  question again rather than taking it from the store, and a cell's path
+  names the asks above it by key, not by occurrence; so two asks of one
+  key from one rule make cells of one name, where every take should get
+  fresh cells (terms/Kept.v). Naming an ask by its place among its
+  asker's steps, as a cell is, closes it.
 - **A block tells only its own cells, by the engine.** It needs fact keys
   that tell a made cell from a named fact (`Named n | Made name`); until
   then it is an argument (a cell a block can name is its block's).
