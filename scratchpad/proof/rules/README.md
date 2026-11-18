@@ -57,12 +57,16 @@ way on a "no".
   not end, not on every branch its program has.
 - `two_readers` quantifies over every text the interface allows; each
   of its hypotheses is an obligation of one operation of the
-  elaborator's own part. Values are compared after the elaborator's
-  cells are filled, as the engine reads a value through its filled
-  cells.
+  elaborator's own part. A value there is a value up to its read-back,
+  which `../terms/` shows sound (`quote_eval_quote`, `alike_quote`); a
+  text must not compare handles. `postponed_confirmed` is, for terms,
+  the argument with its filled cells written in place
+  (`quote_eval_identity`), in an identity environment, and in every
+  environment once a mention carries its context (`contextual_commutes`).
 - The positions a pattern names are forced relative to a feature
-  bringing a kind at that position. That depth one suffices (the engine
-  computes a used part to its head before any rule sees it) is argued.
+  bringing a kind at that position. A pattern of any depth is a test of
+  depth one on the head and the same question of each part
+  (`deep_is_shallow`, `../terms/Least.v`).
 - That no second form of rule is needed rests on
   `every_operation_is_a_program` (Coverage.v).
 - A veto may ask questions of the base and of its own and tell facts of
@@ -72,10 +76,7 @@ way on a "no".
   both models; "both" over `../Model.v`. Over `../Design.v` a veto is a
   check of a question the restriction owns, as `Every` runs there, and
   must be decided when it runs: a veto kept where it waits, inside an
-  attempt, leaves the attempt unsettled where the base's settles. Over `../Design.v` a veto is a
-  check of a question the restriction owns, as `Every` runs there, and
-  each check of a veto passes or refuses and leaves the store as it
-  found it but for the restriction's facts and checks.
+  attempt, leaves the attempt unsettled where the base's settles.
 - A veto's question of the base that tells a fact of the base earlier
   than the base would cannot change an answer over `../Design.v`. There
   no rule sees that a fact is absent (`AtLeast` and `Final` wait), so a
@@ -84,23 +85,12 @@ way on a "no".
   the fact after it; inside a check, the check is kept and woken, and
   every order of telling and waking ends at the same store
   (`every_order_ends_alike`, Wakes.v).
-- Patterns of depth one suffice where, in the compiler's rules, every
-  choice that depends on the kind of a part deeper than the part a
-  subject uses is made by asking a question about that part, whose rule
-  is chosen by that part's kind. A rule that must tell apart two
-  subjects by the kind of a part of a part, other than through the part
-  it uses once computed to its head, is a counterexample. That is what
-  to check against the catalogue.
-- `Trying.v`'s counterexample is in the real compiler: a block admitted
-  or refused by where one statement stands.
 
 ## Not proved
 
 - "Both" over `../Design.v`.
 - A restriction whose vetoes wait: there the two runs part step by step
   and could meet again only at the end, by waking.
-- Patterns deeper than the part a subject uses (see above for what
-  would make depth one enough).
 
 ## The model and the Rust code
 
