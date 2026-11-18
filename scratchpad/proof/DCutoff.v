@@ -37,9 +37,9 @@ Variable R : state -> state -> Prop.
 Variable RP : pending -> pending -> Prop.
 Hypothesis R_reading : forall s t q o s1,
   R s t -> allowed (SAsk q) -> reading improve final s q = Some (o, s1) -> exists t1, reading improve final t q = Some (o, t1) /\ R s1 t1.
-Hypothesis R_may_tell : forall s t f, R s t -> allowed (STell f) -> may_tell s f = may_tell t f.
+Hypothesis R_may_tell : forall s t f v, R s t -> allowed (STell f v) -> may_tell s f = may_tell t f.
 Hypothesis R_tell : forall s t f v,
-  R s t -> allowed (STell f) ->
+  R s t -> allowed (STell f v) ->
   match tell_fact improve s (fact_code f) v, tell_fact improve t (fact_code f) v with
   | Some s1, Some t1 => R s1 t1 | None, None => True | _, _ => False end.
 Hypothesis R_enter : forall s t p,
@@ -93,24 +93,24 @@ Proof.
   - intros s q k t0 s1 _ IH O t A. inversion O; subst.
     destruct (IH ltac:(auto) t A) as [t1 [Run1 Rel1]]. exists t1. split; [eapply run_ask_stops; eauto | auto].
   - intros s f v k s1 s2 o s3 M e _ IH1 _ IH2 O t A. inversion O; subst.
-    pose proof (R_may_tell s t f A ltac:(auto)) as Mt. rewrite M in Mt.
+    pose proof (R_may_tell s t f v A ltac:(auto)) as Mt. rewrite M in Mt.
     pose proof (R_tell s t f v A ltac:(auto)) as T. rewrite e in T.
     destruct (tell_fact improve t (fact_code f) v) as [t1|] eqn:et; [|contradiction].
     destruct (IH1 t1 _ T (R_woken _ _ (fact_code f) T)) as [t2 [Run2 Rel2]]. destruct (IH2 ltac:(auto) t2 Rel2) as [t3 [Run3 Rel3]].
     exists t3. split; [eapply run_tell; eauto | auto].
   - intros s f v k s1 d s2 M e _ IH1 O t A. inversion O; subst.
-    pose proof (R_may_tell s t f A ltac:(auto)) as Mt. rewrite M in Mt.
+    pose proof (R_may_tell s t f v A ltac:(auto)) as Mt. rewrite M in Mt.
     pose proof (R_tell s t f v A ltac:(auto)) as T. rewrite e in T.
     destruct (tell_fact improve t (fact_code f) v) as [t1|] eqn:et; [|contradiction].
     destruct (IH1 t1 _ T (R_woken _ _ (fact_code f) T)) as [t2 [Run2 Rel2]].
     exists t2. split; [eapply run_tell_wakes_refused; eauto | auto].
   - intros s f v k M e O t A. inversion O; subst.
-    pose proof (R_may_tell s t f A ltac:(auto)) as Mt. rewrite M in Mt.
+    pose proof (R_may_tell s t f v A ltac:(auto)) as Mt. rewrite M in Mt.
     pose proof (R_tell s t f v A ltac:(auto)) as T. rewrite e in T.
     destruct (tell_fact improve t (fact_code f) v) as [t1|] eqn:et; [contradiction|].
     exists t. split; [eapply run_tell_refused; eauto | auto].
   - intros s f v k M O t A. inversion O; subst.
-    pose proof (R_may_tell s t f A ltac:(auto)) as Mt. rewrite M in Mt.
+    pose proof (R_may_tell s t f v A ltac:(auto)) as Mt. rewrite M in Mt.
     exists t. split; [eapply run_tell_not_its_block; eauto | auto].
   - intros s q us a k s1 o s2 _ IH1 _ IH2 O t A. inversion O; subst.
     destruct (IH1 ltac:(auto) t A) as [t1 [Run1 Rel1]]. destruct (IH2 ltac:(auto) t1 Rel1) as [t2 [Run2 Rel2]].

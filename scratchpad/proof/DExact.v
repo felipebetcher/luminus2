@@ -20,7 +20,7 @@ Variable declare : nat -> declared.
 Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g' q.
 
 Definition no_at_least_no_tell (st : step) :=
-  match st with SAsk (AtLeast _ _) | STell _ => False | _ => True end.
+  match st with SAsk (AtLeast _ _) | STell _ _ => False | _ => True end.
 
 (* The two stores: in one a fact is not told, in the other it holds an
    answer that is not final; all else alike. *)
@@ -44,7 +44,7 @@ Proof.
     { exists b. split; [| auto]. simpl. f_equal. f_equal.
       destruct (Ff (fact_code f)) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto. }
     all: unfold entry, maker; rewrite ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]); unfold with_place; us; simpl; auto.
-  - intros a b f _ P. contradiction.
+  - intros a b f v _ P. contradiction.
   - intros a b f0 v _ P. set (f := fact_code f0) in *. contradiction.
   - intros a b p0 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. destruct p0; simpl; rewrite ?Fs;
       [| | destruct (nth_error (scope b) level) as [[? ? []]|] |]; auto;

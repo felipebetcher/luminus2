@@ -117,7 +117,7 @@ Proof.
     + exists b. destruct x; simpl in P; try contradiction; destruct Ex as [?|Ex]; try discriminate; simpl; rewrite Ex; hs; auto.
     + exists (with_place b (advance (place b))). destruct x; simpl in P; try contradiction;
         destruct Ec as [?|Ec]; try discriminate; simpl; unfold maker; rewrite Ec, Eo; unfold with_place; hs; simpl; auto.
-  - intros a b f [_ [Eo _]] _. unfold may_tell, maker. rewrite Eo. auto.
+  - intros a b f v [_ [Eo _]] _. unfold may_tell, maker. rewrite Eo. auto.
   - intros a b f0 v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. set (f := fact_code f0) in *. unfold tell_fact. rewrite Ef.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
       simpl; auto; hs; simpl; auto.
@@ -168,7 +168,7 @@ Variable final : nat -> nat -> bool.
 Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 
-Definition no_tell (st : step) := match st with STell _ => False | _ => True end.
+Definition no_tell (st : step) := match st with STell _ _ => False | _ => True end.
 (* A step that takes no place: it makes no cell and asks no question. *)
 Definition no_new_cell (st : step) :=
   match st with SAsk (NewCell _) | SAsk (Ruled _ _) | SCheck _ _ => False | _ => True end.
@@ -187,7 +187,7 @@ Proof.
     (fun s q us a o s1 _ => facts s1 = facts s)
     (fun s f o s1 _ => facts s1 = facts s)); intros;
     try match goal with O : only _ _ |- _ => inversion O; subst end;
-    try match goal with N : no_tell (STell _) |- _ => destruct N end;
+    try match goal with N : no_tell (STell _ _) |- _ => destruct N end;
     unfold restore, closed, opened, viewed, keep, rescope, with_place, undo in *; simpl in *.
   all: try congruence.
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end; congruence).

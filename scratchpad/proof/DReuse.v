@@ -28,7 +28,7 @@ Definition level_read l := depth0 <= l \/ record (IEntry l).
 
 Definition recorded (st : step) : Prop :=
   match st with
-  | SAsk (AtLeast f _) | SAsk (Final f) | STell f => record (IFact (fact_code f))
+  | SAsk (AtLeast f _) | SAsk (Final f) | STell f _ => record (IFact (fact_code f))
   | SAsk (TypeAt l) | SAsk (ValueAt l) | SAsk (KnownAt l) | SPut (Refine l _) => level_read l
   | SAsk (InForce c) => record (IForce c)
   | SAsk (NewCell _) => record ICells
@@ -131,7 +131,7 @@ Proof.
       destruct (find (forces a1) slot) as [[]|], (find (forces b) slot) as [[]|]; simpl in *; subst; congruence.
     + destruct (Fc P) as [C M]. exists (with_place b (advance (place b))). simpl. rewrite C, M. split; auto.
       unfold agrees, with_place, maker in *; simpl. ag; auto. exact (conj Fl Fs).
-  - intros a b f [_ [_ [_ [_ [_ [Fo _]]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
+  - intros a b f v [_ [_ [_ [_ [_ [Fo _]]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
   - intros a b f0 v Ag P. set (f := fact_code f0) in *. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
     pose proof (Ff f P) as E.
     destruct (tell_fact improve a f v) as [a1|] eqn:ea, (tell_fact improve b f v) as [b1|] eqn:eb; auto.
@@ -241,7 +241,7 @@ Proof.
       destruct (find (forces a1) slot) as [[]|], (find (forces b) slot) as [[]|]; simpl in *; subst; congruence.
     + destruct (Fc P) as [C M]. exists (with_place b (advance (place b))). simpl. rewrite C, M. split; auto.
       unfold agrees, with_place, maker in *; simpl. ag; auto. exact (conj Fl Fs).
-  - intros a b f [_ [_ [_ [_ [_ [Fo _]]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
+  - intros a b f v [_ [_ [_ [_ [_ [Fo _]]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
   - intros a b f0 v Ag P. set (f := fact_code f0) in *. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
     pose proof (Ff f P) as E.
     destruct (tell_fact improve a f v) as [a1|] eqn:ea, (tell_fact improve b f v) as [b1|] eqn:eb; auto.
@@ -317,4 +317,11 @@ Proof.
   - intros c c' [_ [_ [On _]]]. auto.
 Qed.
 
+(* A record that holds a fact its run told does not agree with the store
+   that run left, where the tell changed that fact: a sound memory runs
+   the question again. So a second ask that would tell a told-once fact
+   another value refuses, with memory as without. *)
+Theorem memory_asks_again s s1 k :
+  record (IFact k) -> find (facts s1) k <> find (facts s) k -> ~ agrees s s1.
+Proof. intros R N [Ff _]. apply N. symmetry. apply Ff. exact R. Qed.
 End Reuse.

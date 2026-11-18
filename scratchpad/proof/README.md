@@ -82,6 +82,7 @@ the design too.
 | the key: kind, canonical form, types of the variables used | the same shape is found wherever it stands, in any run | over every design (abstract) | `key_is_forced`, `run_numbering_is_excluded` (Persist); `found_wherever_it_stands`, `translated_back`, `positions_miss_it` (Canonical) |
 | which records are kept | cost | a policy: changes no answer | `keeping_is_a_policy` (Persist) |
 | a tell writes one entry; taking back costs what was written | cost | relative | `tell_writes_one`, `undo_takes_back_what_was_written` (DWork) |
+| a question asked again is answered once, by its record: what it read as it was, what it told untold or already told that value | a made-once thing is made once, and `run` keeps no memory | over the design, for a rule that makes names and no hole | `answered_once` (DOnce); `memory_asks_again` (DReuse) |
 | a check reads each item once; the key reads each variable used; cutoff finds each inner answer once | cost | over every design (lower bound) | `check_reads_every_item` (Lower); `key_reads_every_used_variable`, `cutoff_finds_every_inner_answer` (DCost) |
 | `Depth` | every case can be written | relative: a question does not know where it stands, so no chain of questions can count its asker's variables, and a program is a finite tree | argued (the chain that counted by absolute levels is gone with them) |
 | `Attempt` | a language that searches can back out of a conflict | relative: the one place a conflict is seen; a question passes it through | `run_attempt_conflict` in Design.v; the case of two alternatives over a block's hole (#1038, catalogue) |
@@ -371,6 +372,17 @@ item names the theorem that asks for it.
   key from one rule make cells of one name, where every take should get
   fresh cells (terms/Kept.v). Naming an ask by its place among its
   asker's steps, as a cell is, closes it.
+- **A rule that tells of a name a value mentioning a hole of its own
+  run is refused at its second ask, not unwritable.** The second ask
+  makes the same name and another hole, and the told-once fact refuses
+  the other value (`asked_twice_names_alike_holes_apart`); a sound memory
+  runs it again too (`memory_asks_again`). Refusing it at its first ask
+  needs the engine to read which cells a value mentions: one function,
+  a parameter of the design like `improve` and `final`, and one premise
+  of a tell. The parameter changes the signature of every relation and
+  every theorem over them, so it is left out; the real elaborator keeps
+  the condition by its order (a member's type is told whole, after its
+  unknowns are settled, #1036).
 - **Every effect with checks kept.** `every_behaviour_is_a_program` and
   `every_keeping_change_is_made` hold on a store with no check kept; with
   checks kept, a tell also wakes them, which the waking rows describe.
