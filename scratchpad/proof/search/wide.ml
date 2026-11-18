@@ -329,7 +329,17 @@ let places_fresh (m : machine) =
       List.for_all (function Back (_, _, _, _, _, pl, _) -> pl <> [] | _ -> true) t.stack) all_tasks in
   let unopened = List.for_all (fun (t : task0) -> t.open_of <> [] ||
       (match t.stack, t.prog_of with [ BlockOf _ ], _ -> true | [ _; BlockOf _ ], Ret _ -> true | _ -> false)) all_tasks in
-  [ ("places nonempty", places_nonempty); ("a task with nothing open is its block's", unopened);
+  let no_root_task = List.for_all (fun (t : task0) -> t.group_of <> []) m.tasks in
+  let block_alone = List.for_all (fun (t : task0) -> match t.stack with
+      | BlockOf _ :: rest -> rest = [] && (match List.find_opt (fun h -> h.gid = t.group_of) m.groups with
+                                           | Some h -> h.up = [] | None -> false)
+      | _ -> true) m.tasks in
+  let main_home = List.for_all (fun (t : task0) -> match t.stack with MainOf g :: _ -> t.group_of = g | _ -> true) m.tasks in
+  let mains = List.filter_map (fun (t : task0) -> match t.stack with MainOf g :: _ -> Some g | _ -> None) m.tasks in
+  let main_once = List.length (List.sort_uniq compare mains) = List.length mains in
+  [ ("no task in Root", no_root_task); ("a block's question alone on its frame, under Root", block_alone);
+    ("a body in its group", main_home); ("one body per group", main_once);
+    ("places nonempty", places_nonempty); ("a task with nothing open is its block's", unopened);
     ("claims apart", !apart); ("no name in a claim", names_free); ("no item in a claim", items_free);
     ("no try while a task may open it", opener_ok); ("frames nested", nest) ]
 

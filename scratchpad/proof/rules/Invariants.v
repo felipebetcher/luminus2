@@ -234,4 +234,18 @@ Admitted.
 Theorem reached_layers_on_way m : reached m -> layers_on_way m.
 Admitted.
 
+(* Where tasks run and what they answer: no task runs in Root; a block's
+   question answers alone on its frame, in a group right under Root; a
+   group's body runs in it, and only one task answers a group. The
+   search checks it on every state reached. *)
+Definition bodies (m : machine) :=
+  (forall t, In t (tasks m) -> group_of t <> []) /\
+  (forall t b rest, In t (tasks m) -> stack t = BlockOf b :: rest -> rest = [] /\ up_of m (group_of t) = []) /\
+  (forall t g rest, In t (tasks m) -> stack t = MainOf g :: rest -> group_of t = g) /\
+  (forall i j t u g r1 r2, i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+                           stack t = MainOf g :: r1 -> stack u = MainOf g :: r2 -> False).
+
+Theorem reached_bodies m : reached m -> bodies m.
+Admitted.
+
 End Invariants.
