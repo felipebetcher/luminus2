@@ -419,6 +419,82 @@ item names the theorem that asks for it.
   the design before settling (845efcf1); over `settled_verdict`, #1039's
   work in rules/.
 
+## The root's theorems over the machine
+
+What each theorem printed by `Assumptions.v` becomes where `Machine.v`
+runs the design. Nothing is ported yet. Kinds:
+- **stands**: about the surface, the store, the joins, the records or a
+  small model, with no run of `Design.v` in it;
+- **restated**: about running, and true of the machine; the line gives
+  it in the machine's terms;
+- **goes**: about something the machine does not do; the line names
+  what takes its place, if anything;
+- **reuse**: a theorem of the memory, treated after the table.
+
+| File | Theorem | Kind | Over the machine |
+|---|---|---|---|
+| Records, Cutoff, Persist, Lower, DCost, Canonical | `record_is_forced`, `absorbing_implies_cutoff`, `chain_space`, `cutoff_is_forced`, `cutoff_reuses_more`, `answer_read_is_maximal`, `handle_is_not_a_read`, `keeping_is_a_policy`, `key_is_forced`, `merged_reads_miss_reuse`, `check_reads_every_item`, `restoring_writes_every_change`, `cutoff_finds_every_inner_answer`, `key_reads_every_used_variable`, `positions_miss_it`, `translated_back` | stands (16) | records and keys over small models |
+| Joins, Laws, Declares, Parts, Monotone | `cycle_answer_is_least`, `cycle_rounds_are_forced`, `order_free_iff`, `told_twice_iff`, the six of Laws.v, `answered_is_forced`, `otherwise_is_a_rule`, the five of Parts.v, the four of Monotone.v | stands (21) | joins, listings, parts, reads over small models |
+| Waiting, Wakes | the seven of Waiting.v, the four of Wakes.v | stands (11) | models of waiting and waking; over the machine they are #1039's `independence` and `ends_alike` (rules/Independence.v) |
+| Design, DCore | `at_least_reads_up`, `fact_of_code_code`, `conflict_stays`, `improve_least` | stands (4) | the joins and the codes |
+| DKey | `key_of_injective`, `path_of_code_code`, `asked_twice_names_alike_holes_apart` | stands (3) | the machine names cells by `cell_name` |
+| DNeeded, DPuts | `each_put_is_the_one`, `puts_exact` | stands (2) | a put's edit; the machine's `entered_put` is `enter` written again, and should call it |
+| DCore | `extent` | restated | a put's or a question's `Back` frame gives back the scope, contexts and questions open it held |
+| DCore | `grows`, `told_stays_told` | restated | along a step that drops no group, what each group sees of a fact (`held`) only goes up its join |
+| DCore | `undo_restores` | restated | a dropped group leaves every layer outside it as it was |
+| DWork | `tell_writes_one`, `undo_takes_back_what_was_written` | restated | a tell adds at most one entry to one layer; a dropped group's layer goes whole |
+| DPersists | `reading_later`, `tell_later` | restated | a read that answered answers alike from any machine whose groups see more (`independence`) |
+| DCoverage | `readings_decide` | restated | machines `alike` (#1039) take alike steps |
+| DExact | `at_least_is_needed`, `only_final_gives_values` | restated | without `AtLeast`, no task tells a fact absent from one not final: `Final` is blocked on both |
+| DNeeded | `needed_look`, `needed_tell`, `needed_new_cell` | restated | a task that never makes a reading cannot tell apart machines that differ only in what it sees; without a tell no layer changes; a step that makes no name keeps the place |
+| DKey | `found_wherever_it_stands` | restated | a question's task (`entered`) depends on its key, its view and the questions open, not on the asker's place |
+| DBlocks | `blocks_keep_to_themselves` | restated | a task changes no layer outside its frame's chain, and a tell of another block's fact fails |
+| DHeadline, DNet | `every_behaviour_is_a_program`, `runs_keep`, `every_keeping_change_is_made` | restated | over tasks: each change of the store a task makes is a tell it was allowed (`made_here`) |
+| DForced | `readings_separate_store`, `state_is_forced` | restated | each part of a task and of a group is read by some step; to be proved, not only restated |
+| DChoosing | `a_default_needs_its_stage`, `a_default_told_where_written_conflicts`, `the_stage_orders_what_the_text_does_not` | restated | the same programs on `run`: items are chosen by stage, then place |
+| DEffects | `answer_alone_is_not_enough` | restated | the same program on `run` |
+| DChoosing | `mark_is_read` | goes | no mark: a tell is judged by its frame's group (`made_here`) |
+| DSimulate, DCutoff | `simulate`, `simulate_found` | goes | the induction over the seven relations; `independence` is the machine's tool |
+| DBounds | `budget_only_refuses`, `caught_bound_changes_an_answer` | goes | `run` is itself the evaluator with fuel, and no attempt catches a bound |
+| DWaiting | `never_bounded`, `waiting_is_in_place` | goes | no bound stop; a blocked task is its continuation, so waiting is in place by construction |
+| DKept | `every_part_of_a_kept_check_is_read` | goes | no check is kept and run again: a check is a task |
+| DUnique | `kept_apart`, `start_apart`, `settled_apart` | goes | owed in its place: no two groups share a name (`gid`), groups being named by place |
+| DFreshInstance | `moved_is_identity` | goes | with DFresh's place laws |
+| DReuse | `reuse_is_sound`, `cutoff_is_sound`, `memory_asks_again` | reuse | below |
+| DOnce | `answered_once`, `answered_once_asking` | reuse | below |
+| DMemory | `asked_alike`, `answered_once_by_key`, `cutoff_by_key` | reuse | below |
+| DFresh | `asked_again`, `renamed_runs_alike`, `taken_again` | reuse | below |
+| DEffects, DKept | `answer_and_change_suffice`, `told_is_not_in_the_store` | reuse | below |
+
+Counts: 107 printed; 57 stand, 25 are restated, 12 go, 13 are reuse.
+
+**The memory over the machine.** An answer is what a question's task
+returns to its `Back` frame; a record is what that task read and what
+it told. On the machine the memory's theorem is stronger than on
+`Design.v`, and simpler:
+- Every read the machine answers is a threshold read (`AtLeast`,
+  `Final`, the scope, the contexts, the questions open), and a group's
+  view of a fact only goes up while the group stands. So a recorded
+  answer stays the answer in every later machine where the group it was
+  read in still stands: no read needs checking again, and only dropping
+  that group (or one around it) ends the record. This is what "a
+  monotone rule run again replays" rests on: run again, each read gives
+  what it gave, so the run takes the same steps.
+- A record holds: each fact read with the value it answered and the
+  group whose chain it was read through; the key (kind and view); the
+  contexts in force it read; for each question it asked, whether that
+  key was open (a cycle); and what it told, with the layer it told into.
+  It holds no place and no stack. It is taken again in any group whose
+  chain contains the group it was read in.
+- What it needs of the run: the question's task spawned no task that
+  outlives its answer (its checks ended, its attempts closed, no item
+  left). A question that leaves a check running or an item to choose
+  has an answer that is not yet the whole of what it did.
+- With holes, a cell made by the task is named by its place, and a take
+  in another place is DFresh's renaming; on the machine no check is run
+  again, so the renaming meets no woken check from outside the
+  question's subtree, which is what broke DFresh's place laws.
+
 ## The design and the Rust code
 
 | Rust (`engine.rs`, `derived.rs`) | Design.v |
