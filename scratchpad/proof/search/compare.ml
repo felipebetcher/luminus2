@@ -48,6 +48,7 @@ let variant = function
   | "B1" -> { B.plain with b1 = true } | "B2" -> { B.plain with b2 = true } | "B3" -> { B.plain with b3 = true } | _ -> B.plain
 let conduct_b ?pick ?(d = "B") sys blocks order start = Some (B.conduct ?pick ~v:(variant d) (lang sys) blocks order start)
 let conduct_c sys blocks order start = Some (C.conduct (lang sys) blocks order start)
+let conduct_m ?pick sys blocks order start = Some (M.conduct ?pick (lang sys) cells_of blocks order start)
 
 (* ------------------------------------------------------------ the criteria *)
 
@@ -64,8 +65,8 @@ let show_ended e =
   Printf.sprintf "%s; facts %s" (String.concat ", " (List.map (fun (b, v) -> Printf.sprintf "block%d %s" b (show_said (said v))) e.verdicts))
     (show_facts e.owned)
 
-let designs = [ "A"; "B"; "B1"; "B2"; "B3"; "C" ]
-let is_b d = String.length d >= 1 && d.[0] = 'B'
+let designs = [ "A"; "M"; "B"; "B1"; "B2"; "B3"; "C" ]
+let is_b d = d = "M" || (String.length d >= 1 && d.[0] = 'B')
 let criteria = [ "2 blocks in any order"; "3 ready work in any order"; "4 more facts change no answer";
                  "5 nothing waits on what nothing provides"; "7 a refusal says what, alike" ]
 let table = Hashtbl.create 16
@@ -82,7 +83,8 @@ let vs d = match Hashtbl.find_opt versus d with
             Hashtbl.replace versus d x; x
 
 let run_design d sys blocks order start =
-  match d with "A" -> conduct_a sys blocks order start | "C" -> conduct_c sys blocks order start | d -> conduct_b ~d sys blocks order start
+  match d with "A" -> conduct_a sys blocks order start | "C" -> conduct_c sys blocks order start
+  | "M" -> conduct_m sys blocks order start | d -> conduct_b ~d sys blocks order start
 
 let check_system sys =
   let blocks = [0; 1] in
@@ -110,11 +112,12 @@ let check_system sys =
       | _ -> ()) results;
   (* 3, for each B: the ready work in other orders *)
   List.iter (fun d -> if is_b d then
-  (match conduct_b ~d sys blocks [0; 1] [] with
+  let conduct ?pick () = if d = "M" then conduct_m ?pick sys blocks [0; 1] [] else conduct_b ~d ?pick sys blocks [0; 1] [] in
+  (match conduct () with
    | Some e ->
        List.iter (fun pick ->
            let c3 = t d (List.nth criteria 1) in c3.runs <- c3.runs + 1;
-           match conduct_b ~d ~pick sys blocks [0; 1] [] with
+           match conduct ~pick () with
            | Some e' -> if List.map (fun (b, v) -> (b, said v)) e.verdicts <> List.map (fun (b, v) -> (b, said v)) e'.verdicts || e.owned <> e'.owned
                then fail c3 (Printf.sprintf "%s\n      first ready first: %s\n      other: %s" (show_sys sys) (show_ended e) (show_ended e'))
            | None -> ()) [ (fun n -> n - 1); (fun n -> if n > 1 then 1 else 0) ]

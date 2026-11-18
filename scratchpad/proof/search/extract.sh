@@ -10,9 +10,9 @@ trap 'rm -rf "$build"' EXIT
 for model in Design.v DBounds.v; do
   git -C "$here" show "HEAD:scratchpad/proof/$model" > "$build/$model"
 done
-cp "$here/Extract.v" "$build/"
+cp "$here/Extract.v" "$here/../Machine.v" "$build/"
 cd "$build"
-for file in Design.v DBounds.v Extract.v; do
+for file in Design.v DBounds.v Machine.v Extract.v; do
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file" > /dev/null 2>&1
 done
 sed -i.bak 's/^let rec go improve final cells_of rule declare catches n t s =$/let rec go improve final cells_of rule declare catches n t s = Codes.tick ();/' engine.ml

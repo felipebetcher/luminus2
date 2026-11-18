@@ -370,3 +370,17 @@ module B = struct
       report = List.map (fun b -> (b, match Hashtbl.find_opt report b with Some r -> Some r | None -> Hashtbl.find_opt st.clashes (block_key b))) blocks;
       steps = st.steps; waits = st.waits }
 end
+
+(* ------------------------------------------------------------ M *)
+
+(* The machine of ../Machine.v, extracted: B written in Rocq. *)
+module M = struct
+  let conduct ?(pick = fun _ -> 0) (l : lang) cells_of blocks order start : ended =
+    let m0 = Engine.conductor (List.map block_kind order) start (List.filter_map (fun (f, _) -> owner f) start) in
+    let m = Engine.run l.improve l.final cells_of l.rule l.declare 100000 pick m0 in
+    { verdicts = List.map (fun b -> (b, match List.assoc_opt (block_kind b) m.verdicts with
+                                       | Some (Ok v) -> Decided v | Some (Refused _) -> Decided (-1) | None -> Undecided)) blocks;
+      owned = owned_only (match List.find_opt (fun g -> g.gid = 0) m.groups with Some g -> g.layer | None -> []);
+      report = List.map (fun b -> (b, List.assoc_opt (block_key b) m.said)) blocks;
+      steps = m.steps; waits = 0 }
+end
