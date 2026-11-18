@@ -199,7 +199,13 @@ Definition with_cells s n := State (facts s) n (scope s) (forces s) (open s) (wa
    which waits; a name's filling is a fact whose join refuses every tell,
    so two names are told apart at once by their names. The scope of a
    hole and the type of a cell are facts the feature tells of it
-   (terms/). *)
+   (terms/).
+
+   The engine runs a program only as the rule of a question asked, so
+   every cell has a question on its path. A conductor's own program is
+   checks of its blocks' questions and makes no cell (conduct/Reports.v,
+   `tries_and_tells`); a cell made with no question open would be named
+   alike on two threads (`top_level_cells_alias`). *)
 Fixpoint path_code (path : list nat) : nat :=
   match path with [] => 0 | q :: rest => S (Cantor.to_nat (q, path_code rest)) end.
 Definition maker (s : state) : list nat := map fst (open s).
@@ -446,6 +452,36 @@ with wake : state -> list pending -> outcome -> state -> Prop :=
   | wake_refused s c cs d s1 o s2 :
       checked (rescope s c) (of_question c) (told_answer c) (Gives (Refused d)) s1 ->
       wake (restore s s1) cs o s2 -> wake s (c :: cs) (worse d o) s2.
+
+(* ------------------------------------------------- the settled verdict *)
+
+(* What a run says, once what it can decide is decided. A run's answer
+   is final only where no check it kept still waits: a kept check gave
+   its rule `Ok 0` while it waited and may still refuse. So a run from a
+   store with no check kept, ending in outcome `o` and state `s1`, says:
+   - `Answered r`: it gave `r` and keeps no check;
+   - `Undecided fs`: it stopped on a wait, or ended keeping checks; `fs`
+     are the facts they wait on (the fact of the stop first). Telling one
+     of them takes the run up again. The kept checks are a set: which of
+     them comes first in `fs` follows the order of waking and means
+     nothing (`held_back_ends_alike`);
+   - `Stopped`: the budget ran out (DBounds.v), never an answer.
+   `Undecided` is what a run reports where nothing more is told: the
+   checks still kept, each with the fact it waits on. The design leaves
+   nothing else to report. *)
+Inductive verdict := Answered (r : result) | Undecided (waits_on : list nat) | Stopped.
+
+Definition verdict_of (o : outcome) (s1 : state) : verdict :=
+  match o, waiting s1 with
+  | Gives r, [] => Answered r
+  | Gives _, cs => Undecided (map on cs)
+  | Stops (Waits f), cs => Undecided (f :: map on cs)
+  | Stops Bounded, _ => Stopped
+  end.
+
+(* The settled verdict of asking `q` on a store with no check kept. *)
+Definition settled_verdict (s : state) (q : nat) (v : verdict) : Prop :=
+  waiting s = [] /\ exists o s1, run s (Ask (Ruled q) Ret) o s1 /\ verdict_of o s1 = v.
 
 End Design.
 
