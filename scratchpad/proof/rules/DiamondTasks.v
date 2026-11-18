@@ -2013,4 +2013,253 @@ Proof.
       pose proof (Bt t Ht) as B. rewrite Eg, within_refl in B. discriminate.
 Qed.
 
+(* ------------------------------------------------------------ a drop beside a simple step *)
+
+Lemma filter_map_swap {A B} (p : B -> bool) (f : A -> B) l : filter p (map f l) = map f (filter (fun x => p (f x)) l).
+Proof. induction l as [| x l IH]; simpl; [reflexivity |]. destruct (p (f x)); simpl; rewrite IH; reflexivity. Qed.
+
+Lemma filter_keep_one {A} (p : A -> bool) l i x :
+  nth_error l i = Some x -> p x = true -> Permutation (filter p l) (x :: filter p (without i l)).
+Proof.
+  intros H Px. eapply Permutation_trans; [apply Permutation_filter, (without_perm l i x H) |]. simpl. rewrite Px. apply Permutation_refl.
+Qed.
+
+Lemma filter_drop_one {A} (p : A -> bool) l i x :
+  nth_error l i = Some x -> p x = false -> Permutation (filter p l) (filter p (without i l)).
+Proof.
+  intros H Px. eapply Permutation_trans; [apply Permutation_filter, (without_perm l i x H) |]. simpl. rewrite Px. apply Permutation_refl.
+Qed.
+
+(* A drop of a group, and a simple step of a task outside it. *)
+Lemma drop_simple_alike m i t ts gn k ng nw g w i2 :
+  let m1 := do_edit m i (Simple ts gn k ng nw) in
+  let m2 := drop m g w in
+  plain m -> names_once m -> tree m -> tree m1 -> in_groups m -> waiters_live m -> waiter_in_parent m ->
+  nth_error (tasks m) i = Some t -> simple_from m t ts gn k ng nw -> found m g -> within m (group_of t) g = false ->
+  nth_error (tasks m2) i2 = Some t ->
+  alike (drop m1 g w) (do_edit m2 i2 (Simple ts gn k ng nw)).
+Proof.
+  intros m1 m2 P N T T1 G Wl Wp Hi Sf Fg Out Hi2.
+  pose proof P as (Pi & Px & _). pose proof (simple_fresh m t ts gn k ng nw Sf) as Fr.
+  destruct Sf as (Sts & Sng & Snw & Sk & _).
+  assert (Ft : found m (group_of t)) by (apply (tasks_found m t G); eapply nth_error_In; eassumption).
+  assert (W1 : forall x, found m x -> within m1 x g = within m x g) by (intros; subst m1; apply within_simple; assumption).
+  assert (Wn : forall h, ng = [h] -> within m1 (gid h) g = false).
+  { intros h E. subst ng. destruct Sng as [E' | [h' [E' [Hu Fh]]]]; [discriminate |]. injection E' as <-.
+    subst m1. rewrite within_new; try assumption; [| rewrite Hu; assumption].
+    rewrite Hu, Out, (not_found_ne m g (gid h) Fg Fh). reflexivity. }
+  assert (Kw : forall e, In e nw -> same_path (fst (fst e)) g = false).
+  { intros e He. destruct (Snw e He) as [_ [h [Eh Ek]]]. rewrite Ek. subst ng.
+    destruct Sng as [E' | [h' [E' [_ Fh]]]]; [discriminate |]. injection E' as <-.
+    rewrite same_path_sym. apply (not_found_ne m g (gid h) Fg Fh). }
+  assert (X1 : aside m1 = []) by exact Px.
+  destruct (drop_fields m1 g w X1) as (Dt1 & Dg1 & Dw1 & Di1 & Dx1 & Dv1).
+  destruct (drop_fields m g w Px) as (Dt & Dg & Dw & Di & Dx & Dv). fold m2 in Dt, Dg, Dw, Di, Dx, Dv.
+  unfold alike. rewrite Dt1, Dg1, Dw1, Di1, Dx1, Dv1. simpl. rewrite Dt, Dg, Dw, Di, Dx, Dv. rewrite Dt in Hi2.
+  split; [| split; [| split; [| split; [| split]]]].
+  - apply perm_up_to. rewrite woken_app by assumption. rewrite filter_app, (filter_ext_in _ (fun _ => true) ts), filter_true.
+    + rewrite (filter_ext_in _ (fun x => notin m g (group_of x)) (without i (tasks m))).
+      * assert (Pt : Permutation (woken (awaiting m) g (Refused taken_back) None ++ filter (fun x => notin m g (group_of x)) (tasks m))
+                                 (t :: (woken (awaiting m) g (Refused taken_back) None ++
+                                        filter (fun x => notin m g (group_of x)) (without i (tasks m))))).
+        { assert (Pt' : Permutation (filter (fun x => notin m g (group_of x)) (tasks m))
+                                    (t :: filter (fun x => notin m g (group_of x)) (without i (tasks m)))).
+          { apply filter_keep_one; [assumption | unfold notin; rewrite Out; reflexivity]. }
+          eapply Permutation_trans; [apply Permutation_app_head, Pt' | apply Permutation_sym, Permutation_middle]. }
+        rewrite (without_of_perm _ _ i2 t Hi2 Pt). rewrite !app_assoc. apply Permutation_app_tail. apply Permutation_app_comm.
+      * intros x Hx. unfold notin. rewrite W1; [reflexivity |]. apply (tasks_found m x G).
+        apply (Permutation_in _ (Permutation_sym (without_perm (tasks m) i t Hi))). right. assumption.
+    + intros x Hx. unfold notin. destruct (Sts x Hx) as [E | [h [Eh E]]]; rewrite E; [rewrite W1, Out by assumption | rewrite Wn by assumption]; reflexivity.
+  - rewrite filter_app, (filter_ext_in _ (fun _ => true) ng), filter_true.
+    + rewrite edit_groups_map, filter_map_swap, edit_groups_map.
+      rewrite (filter_ext_in _ (fun x => notin m g (gid x))); [apply up_to_refl; apply group_alike_refl |].
+      intros x Hx. rewrite at_name_gid. unfold notin. rewrite W1; [reflexivity |]. apply found_iff. exists x. split; [assumption | reflexivity].
+    + intros x Hx. unfold notin. destruct Sng as [-> | [h [-> _]]]; [contradiction |]. destruct Hx as [<- | []]. rewrite Wn by reflexivity. reflexivity.
+  - unfold unwaited. rewrite !filter_app, (filter_ext_in _ (fun _ => true) nw), filter_true.
+    + rewrite (filter_ext_in _ (fun _ => true) nw), filter_true.
+      * rewrite (filter_ext_in _ (fun e => same_path (fst (fst e)) g || notin m g (group_of (snd e))) (awaiting m)); [apply up_to_refl; reflexivity |].
+        intros e He. unfold notin. rewrite W1; [reflexivity |]. apply waiter_found; assumption.
+      * intros e He. rewrite Kw by assumption. reflexivity.
+    + intros e He. rewrite Kw by assumption. simpl. destruct (Snw e He) as [Eg _]. unfold notin. rewrite Eg, W1, Out by assumption. reflexivity.
+  - rewrite Pi. apply up_to_refl. reflexivity.
+  - apply up_to_refl. apply aside_alike_refl.
+  - unfold dropped_verdicts. subst m1. rewrite kind_of_simple by assumption. apply up_to_refl. reflexivity.
+Qed.
+
+Lemma not_within_chain m x g y : tree m -> found m x -> within m x g = false -> In y (chain m x) -> within m y g = false.
+Proof.
+  intros T F O Hy. apply not_true_iff_false. intro W. apply not_true_iff_false in O. apply O.
+  apply (within_trans m x y g T F); [apply within_iff; assumption | assumption].
+Qed.
+
+Lemma told_after_drop m g w g' c v :
+  plain m -> plain (drop m g w) -> names_once m -> tree m -> tree (drop m g w) -> found m g' -> within m g' g = false ->
+  told_decision (drop m g w) g' c v = told_decision m g' c v.
+Proof.
+  intros P P2 N T T2 F O. pose proof P as (_ & X & _). apply told_decision_same; try assumption; [apply chain_drop; assumption |].
+  intros x Hx. unfold layer_of. rewrite (find_group_drop m g w x X N). unfold notin.
+  rewrite (not_within_chain m g' g x T F O Hx). destruct (find_group m x); reflexivity.
+Qed.
+
+Lemma in_drop_tasks m g w t : aside m = [] -> In t (tasks m) -> within m (group_of t) g = false -> In t (tasks (drop m g w)).
+Proof.
+  intros X H O. rewrite (proj1 (drop_fields m g w X)). apply in_or_app. right. apply filter_In. split; [assumption |].
+  unfold notin. rewrite O. reflexivity.
+Qed.
+
+Lemma resolve_simple_not_leave m t e ts gn k ng nw : resolve m t e = Simple ts gn k ng nw -> forall b r, e <> eLeave b r.
+Proof. intros H b r ->. discriminate. Qed.
+
+(* A simple step, and the drop of a group the simple step is outside of. *)
+Lemma meet_simple_drop m i t j u e1 e2 ts gn k ng nw why :
+  simple_decl -> reached m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  decide m i t = Some e1 -> decide m j u = Some e2 ->
+  resolve m t e1 = Simple ts gn k ng nw -> resolve m u e2 = Drop (group_of u) why ->
+  within m (group_of t) (group_of u) = false ->
+  meet (do_edit m i (Simple ts gn k ng nw)) (do_edit m j (Drop (group_of u) why)).
+Proof.
+  intros Dl R Ne Hi Hj D1 D2 R1 R2 Out.
+  destruct (ctx m Dl R) as (W & P & X).
+  pose proof W as (T & N & O & _ & _ & Wp & Wo & Wl & _ & G & Xo & _ & Fr & _ & _ & _ & C).
+  set (m1 := do_edit m i (Simple ts gn k ng nw)). set (m2 := do_edit m j (Drop (group_of u) why)).
+  assert (Rm1 : reached m1) by (apply (reached_edit m i t e1); assumption).
+  assert (Rm2 : reached m2) by (apply (reached_edit m j u e2); assumption).
+  destruct (ctx m1 Dl Rm1) as (W1 & P1 & _). destruct (ctx m2 Dl Rm2) as (W2 & P2 & _).
+  assert (N1 : names_once m1) by apply W1. assert (N2 : names_once m2) by apply W2.
+  assert (T1 : tree m1) by apply W1. assert (T2 : tree m2) by apply W2.
+  pose proof (resolve_simple m i t e1 ts gn k ng nw P X Hi D1 R1 N1) as Sf.
+  pose proof (simple_fresh m t ts gn k ng nw Sf) as Fr1.
+  assert (Ft : found m (group_of t)) by (apply (tasks_found m t G); eapply nth_error_In; eassumption).
+  assert (Fu : found m (group_of u)) by (apply (tasks_found m u G); eapply nth_error_In; eassumption).
+  assert (Xp : aside m = []) by apply P.
+  destruct (nth_replace_other m i j ts u Ne Hj) as [j1 Hj1]. change (tasks (replace m i ts)) with (tasks m1) in Hj1.
+  assert (Ht2 : In t (tasks m2)) by (apply in_drop_tasks; [assumption | eapply nth_error_In; eassumption | assumption]).
+  apply In_nth_error in Ht2 as [i2 Hi2].
+  pose proof (decide_after_simple m i t j u e2 ts gn k ng nw j1 W W1 P P1 Ne Hi Hj Hj1 Sf D2) as D21.
+  assert (G1 : grown m m1 (group_of u)) by (apply grown_simple; try assumption; [apply W1 | apply W1 | apply Sf]).
+  assert (R21 : resolve m1 u e2 = Drop (group_of u) why) by (apply (resolve_drop_grown m m1 u e2 why G1 R2)).
+  assert (G2 : grown m m2 (group_of t)) by (apply grown_drop; try assumption; apply W2).
+  assert (D12 : decide m2 i2 t = Some e1).
+  { apply (decide_grown m m2 i i2 t e1 G2); [| assumption]. intros b r E. exfalso. apply (resolve_simple_not_leave m t e1 _ _ _ _ _ R1 b r E). }
+  assert (R12 : resolve m2 t e1 = Simple ts gn k ng nw).
+  { rewrite <- R1. destruct e1 as [| | c v ts0 | | | |]; try reflexivity. unfold resolve. cbv beta iota.
+    assert (Ed : told_decision m2 (group_of t) c v = told_decision m (group_of t) c v); [| rewrite Ed; reflexivity].
+    apply told_after_drop; assumption. }
+  apply (meet_from m1 m2 (do_edit m1 j1 (Drop (group_of u) why)) (do_edit m2 i2 (Simple ts gn k ng nw))).
+  - apply (step_from m1 j1 u e2); assumption.
+  - apply (step_from m2 i2 t e1); assumption.
+  - subst m1 m2. simpl. apply (drop_simple_alike m i t); assumption.
+Qed.
+
+(* ------------------------------------------------------------ two drops *)
+
+Lemma up_outside m g g' : tree m -> found m g -> g <> [] -> within m g g' = false -> within m (up_of m g) g' = false.
+Proof.
+  intros T F N O. apply not_true_iff_false. intro W. apply not_true_iff_false in O. apply O.
+  rewrite (within_step m g g' T F N). apply orb_true_iff. right. assumption.
+Qed.
+
+(* Two drops of groups neither inside the other, in either order. *)
+Lemma drop_drop_alike m g1 g2 w1 w2 :
+  let a := drop m g1 w1 in let b := drop m g2 w2 in
+  plain m -> names_once m -> tree m -> tree a -> tree b -> waiters_live m -> waiter_in_parent m -> in_groups m ->
+  found m g1 -> found m g2 -> g1 <> [] -> g2 <> [] -> within m g1 g2 = false -> within m g2 g1 = false ->
+  alike (drop a g2 w2) (drop b g1 w1).
+Proof.
+  intros a b P N T Ta Tb Wl Wp G F1 F2 N1 N2 O12 O21. pose proof P as (Pi & Px & _).
+  assert (Wa : forall x, found m x -> within m x g1 = false -> within a x g2 = within m x g2)
+    by (intros x Fx Ox; unfold within; subst a; rewrite chain_drop by assumption; reflexivity).
+  assert (Wb : forall x, found m x -> within m x g2 = false -> within b x g1 = within m x g1)
+    by (intros x Fx Ox; unfold within; subst b; rewrite chain_drop by assumption; reflexivity).
+  assert (Ka : forall x, found m x -> notin m g1 x && notin a g2 x = notin m g1 x && notin m g2 x).
+  { intros x Fx. unfold notin. destruct (within m x g1) eqn:E; [reflexivity |]. simpl. rewrite Wa by assumption. reflexivity. }
+  assert (Kb : forall x, found m x -> notin m g2 x && notin b g1 x = notin m g1 x && notin m g2 x).
+  { intros x Fx. unfold notin. destruct (within m x g2) eqn:E; [rewrite andb_false_r; reflexivity |]. simpl.
+    rewrite Wb by assumption. rewrite andb_true_r. reflexivity. }
+  assert (U12 : within m (up_of m g1) g2 = false) by (apply up_outside; assumption).
+  assert (U21 : within m (up_of m g2) g1 = false) by (apply up_outside; assumption).
+  assert (Fu1 : found m (up_of m g1)) by (apply found_up; assumption).
+  assert (Fu2 : found m (up_of m g2)) by (apply found_up; assumption).
+  assert (U11 : within m (up_of m g1) g1 = false) by (apply up_not_within; assumption).
+  assert (U22 : within m (up_of m g2) g2 = false) by (apply up_not_within; assumption).
+  destruct (drop_fields m g1 w1 Px) as (At & Ag & Aw & Ai & Ax & Av). fold a in At, Ag, Aw, Ai, Ax, Av.
+  destruct (drop_fields m g2 w2 Px) as (Bt & Bg & Bw & Bi & Bx & Bv). fold b in Bt, Bg, Bw, Bi, Bx, Bv.
+  destruct (drop_fields a g2 w2 Ax) as (Dt1 & Dg1 & Dw1 & Di1 & Dx1 & Dv1).
+  destruct (drop_fields b g1 w1 Bx) as (Dt2 & Dg2 & Dw2 & Di2 & Dx2 & Dv2).
+  unfold alike. rewrite Dt1, Dg1, Dw1, Di1, Dx1, Dv1, Dt2, Dg2, Dw2, Di2, Dx2, Dv2. rewrite At, Ag, Aw, Ai, Bt, Bg, Bw, Bi.
+  assert (Ew : forall gx gy, gx <> gy -> found m gx -> within m (up_of m gx) gy = false ->
+               woken (unwaited (filter (fun e => same_path (fst (fst e)) gy || notin m gy (group_of (snd e))) (awaiting m)) gy)
+                     gx (Refused taken_back) None = woken (awaiting m) gx (Refused taken_back) None).
+  { intros gx gy Nxy Fx Ux. unfold woken, unwaited. rewrite filter_filter_and, find_filter_keep_in; [reflexivity |].
+    intros e He Ek. apply same_path_true in Ek. apply andb_true_iff. split.
+    - apply orb_true_iff. right. unfold notin. rewrite (waiter_up m e gx Wp He Ek Fx), Ux. reflexivity.
+    - rewrite Ek. apply negb_true_iff. destruct (same_path gx gy) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
+  assert (N12 : g1 <> g2) by (intro E; subst; rewrite within_refl in O12; discriminate).
+  rewrite (Ew g2 g1 (not_eq_sym N12) F2 U21), (Ew g1 g2 N12 F1 U12).
+  split; [| split; [| split; [| split; [| split]]]].
+  - apply perm_up_to. rewrite !filter_app.
+    rewrite (filter_ext_in (fun t => notin a g2 (group_of t)) (fun _ => true) (woken (awaiting m) g1 (Refused taken_back) None)).
+    + rewrite (filter_ext_in (fun t => notin b g1 (group_of t)) (fun _ => true) (woken (awaiting m) g2 (Refused taken_back) None)).
+      * rewrite !filter_true, !filter_filter_and.
+        rewrite (filter_ext_in (fun x => notin m g1 (group_of x) && notin a g2 (group_of x)) (fun x => notin m g1 (group_of x) && notin m g2 (group_of x)))
+          by (intros x Hx; apply Ka; apply (tasks_found m x G Hx)).
+        rewrite (filter_ext_in (fun x => notin m g2 (group_of x) && notin b g1 (group_of x)) (fun x => notin m g1 (group_of x) && notin m g2 (group_of x)))
+          by (intros x Hx; apply Kb; apply (tasks_found m x G Hx)).
+        rewrite !app_assoc. apply Permutation_app_tail. apply Permutation_app_comm.
+      * intros x Hx. unfold notin. rewrite (woken_group m g2 _ _ x Wp Hx F2), Wb, U21 by assumption. reflexivity.
+    + intros x Hx. unfold notin. rewrite (woken_group m g1 _ _ x Wp Hx F1), Wa, U12 by assumption. reflexivity.
+  - rewrite !filter_filter_and.
+    rewrite (filter_ext_in (fun x => notin m g1 (gid x) && notin a g2 (gid x)) (fun x => notin m g1 (gid x) && notin m g2 (gid x)))
+      by (intros x Hx; apply Ka; apply found_iff; exists x; split; [assumption | reflexivity]).
+    rewrite (filter_ext_in (fun x => notin m g2 (gid x) && notin b g1 (gid x)) (fun x => notin m g1 (gid x) && notin m g2 (gid x)))
+      by (intros x Hx; apply Kb; apply found_iff; exists x; split; [assumption | reflexivity]).
+    apply up_to_refl. apply group_alike_refl.
+  - unfold unwaited. rewrite !filter_filter_and. apply perm_up_to.
+    match goal with |- Permutation (filter ?p ?l) (filter ?q ?l) =>
+      replace (filter q l) with (filter p l); [apply Permutation_refl | apply filter_ext_in] end.
+    intros e He. assert (Fx : found m (group_of (snd e))) by (apply waiter_found; assumption).
+    destruct (same_path (fst (fst e)) g1) eqn:K1, (same_path (fst (fst e)) g2) eqn:K2; simpl; rewrite ?andb_false_r; try reflexivity.
+    rewrite !andb_true_r. rewrite Ka, Kb by assumption. reflexivity.
+  - rewrite Pi. apply up_to_refl. reflexivity.
+  - apply up_to_refl. apply aside_alike_refl.
+  - apply perm_up_to. unfold dropped_verdicts. subst a b. rewrite !kind_of_drop by assumption. rewrite Av, Bv. unfold dropped_verdicts.
+    destruct (kind_of m g1), (kind_of m g2); try apply Permutation_refl; apply perm_swap.
+Qed.
+
+(* Two drops of groups neither inside the other. *)
+Lemma meet_drop_drop m i t j u e1 e2 why1 why2 :
+  simple_decl -> reached m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  decide m i t = Some e1 -> decide m j u = Some e2 ->
+  resolve m t e1 = Drop (group_of t) why1 -> resolve m u e2 = Drop (group_of u) why2 ->
+  within m (group_of u) (group_of t) = false -> within m (group_of t) (group_of u) = false ->
+  meet (do_edit m i (Drop (group_of t) why1)) (do_edit m j (Drop (group_of u) why2)).
+Proof.
+  intros Dl R Ne Hi Hj D1 D2 R1 R2 O1 O2.
+  destruct (ctx m Dl R) as (W & P & X).
+  pose proof W as (T & N & O & _ & _ & Wp & Wo & Wl & _ & G & Xo & _ & Fr & _ & _ & _ & C).
+  pose proof X as (X1 & _).
+  set (m1 := do_edit m i (Drop (group_of t) why1)). set (m2 := do_edit m j (Drop (group_of u) why2)).
+  assert (Rm1 : reached m1) by (apply (reached_edit m i t e1); assumption).
+  assert (Rm2 : reached m2) by (apply (reached_edit m j u e2); assumption).
+  destruct (ctx m1 Dl Rm1) as (W1 & P1 & _). destruct (ctx m2 Dl Rm2) as (W2 & P2 & _).
+  assert (N1 : names_once m1) by apply W1. assert (N2 : names_once m2) by apply W2.
+  assert (T1 : tree m1) by apply W1. assert (T2 : tree m2) by apply W2.
+  assert (Ft : found m (group_of t)) by (apply (tasks_found m t G); eapply nth_error_In; eassumption).
+  assert (Fu : found m (group_of u)) by (apply (tasks_found m u G); eapply nth_error_In; eassumption).
+  assert (Xp : aside m = []) by apply P.
+  assert (Hu1 : In u (tasks m1)) by (apply in_drop_tasks; [assumption | eapply nth_error_In; eassumption | assumption]).
+  assert (Ht2 : In t (tasks m2)) by (apply in_drop_tasks; [assumption | eapply nth_error_In; eassumption | assumption]).
+  apply In_nth_error in Hu1 as [j1 Hj1]. apply In_nth_error in Ht2 as [i2 Hi2].
+  assert (G1 : grown m m1 (group_of u)) by (apply grown_drop; try assumption; apply W1).
+  assert (G2 : grown m m2 (group_of t)) by (apply grown_drop; try assumption; apply W2).
+  assert (D21 : decide m1 j1 u = Some e2).
+  { apply (decide_grown m m1 j j1 u e2 G1); [| assumption]. intros b r E. exfalso. apply (resolve_not_leave m u e2 _ why2 R2 b r E). }
+  assert (D12 : decide m2 i2 t = Some e1).
+  { apply (decide_grown m m2 i i2 t e1 G2); [| assumption]. intros b r E. exfalso. apply (resolve_not_leave m t e1 _ why1 R1 b r E). }
+  apply (meet_from m1 m2 (do_edit m1 j1 (Drop (group_of u) why2)) (do_edit m2 i2 (Drop (group_of t) why1))).
+  - apply (step_from m1 j1 u e2); try assumption. apply (resolve_drop_grown m m1 u e2 why2 G1 R2).
+  - apply (step_from m2 i2 t e1); try assumption. apply (resolve_drop_grown m m2 t e1 why1 G2 R1).
+  - subst m1 m2. simpl. apply drop_drop_alike; try assumption; apply X1; eapply nth_error_In; eassumption.
+Qed.
+
 End DiamondTasks.
