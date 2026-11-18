@@ -7,10 +7,16 @@ use std::ops::Coroutine;
 
 use crate::values::{Answer, CellKind, Refusal, ValueId};
 
-/// A rule: the engine starts it, resumes it with each reply, and it
-/// answers by returning.
-pub trait Rule: Coroutine<Reply, Yield = Verb, Return = Answer> + Clone + Unpin {}
-impl<C: Coroutine<Reply, Yield = Verb, Return = Answer> + Clone + Unpin> Rule for C {}
+/// A rule of answers of type `A`: the engine starts it, resumes it with
+/// each reply, and it answers by returning.
+pub trait Rule<A>:
+    Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Clone + Unpin
+{
+}
+impl<A, C: Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Clone + Unpin> Rule<A>
+    for C
+{
+}
 
 /// A question as the engine holds it: its type, and its value.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -115,7 +121,7 @@ pub enum Verb {
     /// A put begins; the engine replies `Run` or the put's refusal.
     Enter(ScopeChange),
     /// The put's body has answered.
-    Leave(Answer),
+    Leave,
     /// An attempt begins; the engine replies `Run` to the body, and later
     /// `Ended` to the frame as it was when it opened.
     Open,

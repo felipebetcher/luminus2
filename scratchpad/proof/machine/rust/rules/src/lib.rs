@@ -6,12 +6,19 @@
 
 #![feature(coroutine_trait, const_type_name)]
 
+pub use rule::rule;
+
 mod declared;
 mod listing;
+mod requests;
 mod values;
 mod verbs;
 
 pub use declared::{Declared, Fact, Law, Question, Stage};
 pub use listing::{FactOf, FrameRef, Nothing, Questions, RuleOf, Rules, Step};
+pub use requests::{
+    Attempt, Once, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value, hole,
+    in_force, owned, refusal, refused, require, symbol, tell, under, variable_type, variable_value,
+};
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};

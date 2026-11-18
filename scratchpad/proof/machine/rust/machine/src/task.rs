@@ -333,7 +333,7 @@ impl<R: Rules> Machine<R> {
                 self.goes_on(id, Reply::Done);
             }
             Verb::Enter(change) => self.enter(id, change),
-            Verb::Leave(answer) => {
+            Verb::Leave => {
                 let Some(Opening::Put { saved }) = self.task_mut(id).openings.pop() else {
                     unreachable!("a put's body leaves the put it entered")
                 };
@@ -342,7 +342,7 @@ impl<R: Rules> Machine<R> {
                     place: task.context.place,
                     ..saved
                 };
-                task.state = State::Resume(Reply::Ended(answer));
+                task.state = State::Resume(Reply::Done);
             }
             Verb::Open => self.open(id),
             Verb::Close(answer) => self.close(id, answer),

@@ -54,7 +54,10 @@ pub trait Rules {
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
     /// The language with one more rule, of the question it takes.
-    fn rule<Q: Question, R: Rule, F: Fn(Q) -> R>(self, function: F) -> RuleOf<Q, F, R, Self>
+    fn rule<Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> RuleOf<Q, F, R, Self>
     where
         Self: Sized,
     {
@@ -118,13 +121,37 @@ impl Rules for Nothing {
 }
 
 /// A rule of the question `Q`, before the rest of the listing.
+///
+/// Two rules of one question are refused when the language is compiled:
+///
+/// ```compile_fail,E0080
+/// #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// use rules::{Question, Refusal, Rules, Value, ValueId, asked, rule};
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Size(u32);
+/// impl Value for Size {
+///     fn id(self) -> ValueId { ValueId(self.0 as u64) }
+///     fn of(id: ValueId) -> Size { Size(id.0 as u32) }
+/// }
+/// impl Question for Size {
+///     type Answer = u32;
+///     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// }
+/// #[rule]
+/// fn one(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// #[rule]
+/// fn two(_: Size) -> Result<u32, Refusal> { Ok(2) }
+/// let language = rules::Nothing.rule(one).rule(two);
+/// let mut frames = Default::default();
+/// language.start(&mut frames, asked(Size(0)));
+/// ```
 pub struct RuleOf<Q, F, R, Rest> {
     function: F,
     rest: Rest,
     question: std::marker::PhantomData<fn(Q) -> R>,
 }
 
-impl<Q: Question, F: Fn(Q) -> R, R: Rule, Rest: Rules> RuleOf<Q, F, R, Rest> {
+impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> RuleOf<Q, F, R, Rest> {
     /// Refused when the language is compiled: two rules of one question.
     const SOUND: () = {
         if names(Rest::QUESTIONS, std::any::type_name::<Q>()) {
@@ -216,7 +243,7 @@ impl Message {
     }
 }
 
-impl<Q: Question, F: Fn(Q) -> R, R: Rule, Rest: Rules> Rules for RuleOf<Q, F, R, Rest> {
+impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules for RuleOf<Q, F, R, Rest> {
     type Frames = (Slots<R>, Rest::Frames);
     const RULES: u32 = Rest::RULES + 1;
     const QUESTIONS: &'static Questions =
@@ -267,7 +294,10 @@ impl<Q: Question, F: Fn(Q) -> R, R: Rule, Rest: Rules> Rules for RuleOf<Q, F, R,
             .0
             .get_mut(Id::new(frame.index as usize))
             .expect("a live frame");
-        Pin::new(rule).resume(reply)
+        match Pin::new(rule).resume(reply) {
+            CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+            CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
+        }
     }
 
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {

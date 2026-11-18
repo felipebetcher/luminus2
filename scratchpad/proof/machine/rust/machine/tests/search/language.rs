@@ -247,6 +247,7 @@ enum Waiting {
     Left {
         next: &'static Program,
         results: Results,
+        answer: Answer,
     },
     Closed,
     BlockOpened {
@@ -357,9 +358,9 @@ fn answer_code(answer: Answer) -> Result<Code, Code> {
 
 impl Coroutine<Reply> for Interpreter {
     type Yield = Verb;
-    type Return = Answer;
+    type Return = Result<Code, Refusal>;
 
-    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Answer> {
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<Code, Refusal>> {
         let this = self.get_mut();
         if let Now::Wait(waiting) = &this.now {
             let waiting = waiting.clone();
@@ -375,14 +376,18 @@ impl Coroutine<Reply> for Interpreter {
                     }
                 }
                 Now::Give(answer) => match this.work.pop() {
-                    None => return CoroutineState::Complete(answer),
+                    None => return CoroutineState::Complete(answer.map(Code::of)),
                     Some(Work::AttemptBody) => {
                         this.now = Now::Wait(Waiting::Closed);
                         return CoroutineState::Yielded(Verb::Close(answer));
                     }
                     Some(Work::PutBody { next, results }) => {
-                        this.now = Now::Wait(Waiting::Left { next, results });
-                        return CoroutineState::Yielded(Verb::Leave(answer));
+                        this.now = Now::Wait(Waiting::Left {
+                            next,
+                            results,
+                            answer,
+                        });
+                        return CoroutineState::Yielded(Verb::Leave);
                     }
                 },
                 Now::Wait(waiting) => {
@@ -459,12 +464,16 @@ impl Interpreter {
                 ),
                 other => unreachable!("a put is answered `Run` or `Ended`: {other:?}"),
             },
-            Waiting::Left { next, results } => match reply {
-                Reply::Ended(answer) => Now::Run(
+            Waiting::Left {
+                next,
+                results,
+                answer,
+            } => match reply {
+                Reply::Done => Now::Run(
                     next,
                     with(&results, answer_code(answer).unwrap_or_else(|code| code)),
                 ),
-                other => unreachable!("a put's end is answered `Ended`: {other:?}"),
+                other => unreachable!("a put's end is answered `Done`: {other:?}"),
             },
             Waiting::Closed => unreachable!("an attempt goes on from the frame as it opened"),
             Waiting::BlockOpened { body } => match reply {
