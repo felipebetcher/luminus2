@@ -567,7 +567,7 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
                                (filter (fun h => x (gid h) g) (groups m1))
                                (filter (fun e => x (fst (fst e)) g) (awaiting m1))
                                (filter (fun e => ins (fst (fst e))) (items m1))
-                               (filter (fun e => ins (trial_of e)) (aside m1)) in
+                               (filter (fun e => x (trial_of e) g) (aside m1)) in
                 let m3 := rehomed m1 g n in
                 Machine (tasks m3) (groups m3) (awaiting m3) (items m3) (Aside n s :: aside m3) (verdicts m3) (said m3) (steps m3)
             | _ => m1

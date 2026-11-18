@@ -241,17 +241,56 @@ let check_confluence l sys m es =
       end) reached) reached;
   ignore m
 
-(* What no machine reached may hold: two groups of one name, a hole made
-   by two groups, a block's try open after the block has left. *)
+(* What no machine reached may hold, which the order theorems take as
+   invariants (rules/Invariants.v, `wf`): two groups of one name, a hole
+   made by two groups, a block's try open after the block has left; ups
+   that leave the tree; a task, waiter or item in no group; a waiter not
+   in the group around the one it waits for, or two for one group; a
+   group other than Root or a block's with no waiter; a trial set aside
+   twice or not a trial; a frame with anything beside its open trial; two
+   tasks, waiters' tasks or items at one place; two tries or two groups
+   of one block. *)
 let broken = ref (0, 0, None)
+let broken_why = Hashtbl.create 16
 let check_invariants name (m : machine) =
   let ids = List.map (fun g -> g.gid) m.groups in
   let holes = List.concat_map (fun g -> g.made) m.groups in
   let open_tries = List.filter_map (fun g -> match g.kind with Try b -> Some b | _ -> None) m.groups in
+  let blocks = List.filter_map (fun g -> match g.kind with Block q -> Some q | _ -> None) m.groups in
   let left_ = List.map (fun (q, _) -> key_of q []) m.verdicts in
-  let ok = List.length (List.sort_uniq compare ids) = List.length ids
-           && List.length (List.sort_uniq compare holes) = List.length holes
-           && not (List.exists (fun b -> List.mem b left_) open_tries) in
+  let distinct l = List.length (List.sort_uniq compare l) = List.length l in
+  let find g = List.find_opt (fun h -> h.gid = g) m.groups in
+  let is_group g = find g <> None in
+  let up_of g = match find g with Some h -> h.up | None -> [] in
+  let rec reaches_root g n = g = [] || (n > 0 && is_group g && reaches_root (up_of g) (n - 1)) in
+  let tree = is_group [] && up_of [] = []
+             && List.for_all (fun h -> h.gid = [] || (is_group h.up && h.up <> h.gid && reaches_root h.up (List.length ids))) m.groups in
+  let waiters = List.map (fun ((g, _), _) -> g) m.awaiting in
+  let waiters_ok = distinct waiters
+    && List.for_all (fun ((g, _), t) -> match find g with Some h -> t.group_of = h.up | None -> false) m.awaiting
+    && List.for_all (fun h -> match h.kind with Root | Block _ -> true | _ -> List.mem h.gid waiters) m.groups in
+  let in_groups = List.for_all (fun t -> is_group t.group_of) m.tasks
+    && List.for_all (fun ((g, _), _) -> is_group g) m.items
+    && List.for_all (fun (_, t) -> is_group t.group_of) m.items in
+  let trials = List.map (fun (Aside (x, _)) -> x) m.aside in
+  let aside_once = distinct trials in
+  let aside_live = List.for_all (fun x -> match find x with Some h -> h.kind = Trial | None -> false) trials in
+  let trial_aside = List.for_all (fun h -> h.kind <> Trial || List.mem h.gid trials) m.groups in
+  let frame_ok = List.for_all (fun h -> h.kind <> Trial ||
+      (not (List.exists (fun t -> t.group_of = h.up) m.tasks)
+       && not (List.exists (fun x -> x.up = h.up && x.gid <> h.up && x.gid <> h.gid) m.groups)
+       && not (List.exists (fun ((g, _), _) -> g = h.up) m.items))) m.groups in
+  let openers = List.filter_map (fun t -> match t.prog_of with Attempt _ when t.stage_of > 0 -> Some (t.group_of, t.place_of) | _ -> None) m.tasks in
+  let item_places = List.map (fun ((_, st), t) -> (st, t.place_of)) m.items in
+  let checks = [
+    ("names once", distinct ids); ("holes one maker", distinct holes);
+    ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));
+    ("tree", tree); ("waiters", waiters_ok); ("in groups", in_groups); ("trials set aside once", aside_once); ("set aside only for live trials", aside_live);
+    ("every trial set aside", trial_aside);
+    ("trial holds frame", frame_ok); ("openers at distinct places", distinct openers); ("items at distinct places", distinct item_places);
+    ("one try, one group per block", distinct open_tries && distinct blocks) ] in
+  let ok = List.for_all snd checks in
+  List.iter (fun (k, v) -> if not v && not (Hashtbl.mem broken_why k) then Hashtbl.add broken_why k (Lazy.force name)) checks;
   let runs, fails, first = !broken in
   broken := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (Lazy.force name)))
 
@@ -370,7 +409,8 @@ let report () =
   line "7 the conflict a refused block met, alike in every order" c7c;
   (match !broken with
    | (runs, fails, first) ->
-       Printf.printf "  %-52s %9d states, %5d failures\n" "names one group each, holes one maker, no try after leaving" runs fails;
+       Printf.printf "  %-52s %9d states, %5d failures\n" "the invariants the order theorems take" runs fails;
+      Hashtbl.iter (fun k v -> Printf.printf "    broken: %s, first in %s\n" k v) broken_why;
        match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
   (match !confluence with
    | (0, _, _) -> ()
@@ -599,7 +639,8 @@ let run_named () =
       List.iter (fun e -> Printf.printf "  M:  %s\n" (show_ending e)) ends;
       Printf.printf "      (%d states%s)\n" n (if was_cut then ", cut short" else "")) reach;
   let runs, fails, first = !broken in
-  Printf.printf "\nnames one group each, holes one maker, no try after leaving: %d states, %d failures%s\n" runs fails
+  Hashtbl.iter (fun k v -> Printf.printf "  broken: %s, first in %s\n" k v) broken_why;
+  Printf.printf "\nthe invariants the order theorems take: %d states, %d failures%s\n" runs fails
     (match first with Some m -> "; first in: " ^ m | None -> "")
 
 (* ------------------------------------------------------------ sweeps *)
@@ -811,6 +852,7 @@ let quick () =
   checking := true;
   let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 240 in
   part (Printf.sprintf "random, seed %d" seed) (fun () -> random_search seed count);
+  Hashtbl.iter (fun k v -> Printf.printf "invariant broken: %s, first in %s\n" k v) broken_why;
   match firsts () with [] -> () | l -> Printf.printf "\nfirst failures:\n  %s\n" (String.concat "\n  " l)
 
 let () =
