@@ -2879,8 +2879,32 @@ Definition waiter_place (m : machine) :=
 (* A frame's or a try's body ends on the level it started on, at or after
    its start. *)
 Definition ends_level (m : machine) :=
-  forall h, In h (groups m) -> match kind h with Frame | Try _ => True | _ => False end -> main h <> None ->
-  exists j, hd 0 (gid h) <= j /\ ends h = j :: tl (gid h).
+  forall g, match kind_of m g with Frame | Try _ => True | _ => False end -> main_of m g <> None ->
+  exists j, hd 0 g <= j /\ ends_of m g = j :: tl g.
+
+(* The place a task is at once it has returned through the frames [fs]:
+   a put's outside goes on where the task is, a question's asker after
+   its own place. *)
+Fixpoint ret_place (p : list nat) (fs : list frame) : list nat :=
+  match fs with
+  | Back _ None _ _ _ _ _ :: rest => ret_place p rest
+  | Back _ (Some _) _ _ _ pl _ :: rest => ret_place (advance pl) rest
+  | _ => p
+  end.
+
+(* Where a body of [g] may be: on [g]'s level at or after it, or, a
+   trial's, on the level under it. *)
+Definition body_level (m : machine) (g p : list nat) : Prop :=
+  match kind_of m g with
+  | Trial => exists j, p = j :: g
+  | Frame | Try _ | Round _ _ _ _ => exists j, hd 0 g <= j /\ p = j :: tl g
+  | _ => True
+  end.
+
+(* A task, waiting or not, returned down to a group's body is on the
+   body's level: so the body ends there. *)
+Definition main_levels (m : machine) :=
+  forall t fs g rest, in_machine m t -> stack t = fs ++ MainOf g :: rest -> backs fs -> body_level m g (ret_place (place_of t) fs).
 
 (* No group of a block is waited for: a block's question answers it. *)
 Definition no_block_waiter (m : machine) :=
@@ -2895,7 +2919,68 @@ Definition round_starts (m : machine) :=
   (exists o, open_of s = (key, Some x) :: o) /\ task_fit s.
 
 Definition extra (m : machine) :=
-  regions_fresh m /\ mains_around m /\ waiter_place m /\ no_block_waiter m /\ round_starts m.
+  regions_fresh m /\ mains_around m /\ waiter_place m /\ no_block_waiter m /\ round_starts m /\ ends_level m /\ main_levels m.
+
+(* A task [t'] that replaces [t] returns to the bodies [t] returns to, at
+   the place [t] returns at or the next. *)
+Definition ret_ok (t t' : task) := forall fs g rest, stack t' = fs ++ MainOf g :: rest -> backs fs ->
+  exists fs0, backs fs0 /\ stack t = fs0 ++ MainOf g :: rest /\
+    exists j, ret_place (place_of t') fs = Nat.iter j advance (ret_place (place_of t) fs0).
+
+Lemma ret_place_advance p fs : ret_place (advance p) fs = ret_place p fs \/ ret_place (advance p) fs = advance (ret_place p fs).
+Proof.
+  induction fs as [| [k [q |] sc fo op pl st | g | q a | b] fs IH]; cbn [ret_place]; auto.
+Qed.
+
+Lemma body_level_advance m g p : body_level m g p -> body_level m g (advance p).
+Proof.
+  unfold body_level. destruct (kind_of m g); auto.
+  all: first [ intros (j & L & ->); exists (S j); split; [lia | reflexivity] | intros (j & ->); exists (S j); reflexivity ].
+Qed.
+
+Lemma body_level_iter m g j p : body_level m g p -> body_level m g (Nat.iter j advance p).
+Proof. induction j as [| j IH]; intro B; [exact B | apply body_level_advance, IH, B]. Qed.
+
+Lemma body_level_ret m g t t' fs fs0 :
+  (exists j, ret_place (place_of t') fs = Nat.iter j advance (ret_place (place_of t) fs0)) ->
+  body_level m g (ret_place (place_of t) fs0) -> body_level m g (ret_place (place_of t') fs).
+Proof. intros (j & ->) B. apply body_level_iter, B. Qed.
+
+Lemma ret_place_iter j p fs : exists j', ret_place (Nat.iter j advance p) fs = Nat.iter j' advance (ret_place p fs).
+Proof.
+  induction j as [| j (j' & IH)]; [exists 0; reflexivity |]. change (Nat.iter (S j) advance p) with (advance (Nat.iter j advance p)).
+  destruct (ret_place_advance (Nat.iter j advance p) fs) as [E | E]; rewrite E, IH; [exists j' | exists (S j')]; reflexivity.
+Qed.
+
+Lemma backs_cons_inv fr fs : backs (fr :: fs) -> backs fs.
+Proof. intros B x Hx. apply B. right. exact Hx. Qed.
+
+Lemma ret_ok_moved t t' : stack t' = stack t -> (place_of t' = place_of t \/ place_of t' = advance (place_of t)) -> ret_ok t t'.
+Proof.
+  intros S P fs g rest E B. exists fs. split; [exact B | split; [rewrite <- S; exact E |]].
+  destruct P as [-> | ->]; [exists 0; reflexivity | apply (ret_place_iter 1)].
+Qed.
+
+Lemma ret_ok_nomain t t' : (forall g, ~ In (MainOf g) (stack t')) -> ret_ok t t'.
+Proof. intros N fs g rest E _. exfalso. apply (N g). rewrite E. apply in_or_app. right. left. reflexivity. Qed.
+
+Lemma ret_ok_push t t' fr :
+  stack t' = fr :: stack t -> (forall g, fr <> MainOf g) ->
+  (forall fs, exists j, ret_place (place_of t') (fr :: fs) = Nat.iter j advance (ret_place (place_of t) fs)) -> ret_ok t t'.
+Proof.
+  intros S Nm R fs g rest E B. destruct fs as [| f fs]; rewrite S in E; injection E as E1 E2; [exfalso; apply (Nm g), E1 |].
+  subst f. exists fs. split; [apply (backs_cons_inv fr), B | split; [exact E2 | apply R]].
+Qed.
+
+Lemma ret_ok_pop t t' fr :
+  stack t = fr :: stack t' -> (exists k q sc fo op pl st, fr = Back k q sc fo op pl st) ->
+  (forall fs, ret_place (place_of t') fs = ret_place (place_of t) (fr :: fs)) -> ret_ok t t'.
+Proof.
+  intros S Bf R fs g rest E B. exists (fr :: fs). split; [| split; [rewrite S, E; reflexivity |]].
+  - intros x [<- | Hx]; [exact Bf | apply B, Hx].
+  - exists 0. apply R.
+Qed.
+
 
 Definition fresh (m : machine) := fresh_core m /\ bodied m /\ extra m.
 
@@ -2998,12 +3083,25 @@ Lemma extra_step m m1 i t ts its :
   (forall e, In e its -> task_claim from m t (place_of (snd e)) /\
                          forall t', In t' (ts ++ map snd its) -> ~ task_claim from m t' (place_of (snd e))) ->
   (forall t', In t' (ts ++ map snd its) -> forall g, In (MainOf g) (stack t') -> In (MainOf g) (stack t)) ->
+  (forall t', In t' (ts ++ map snd its) -> ret_ok t t') ->
   extra m1.
 Proof.
-  intros (_ & Bd & RF & MA & WP & NB & RS) Hi E T Aw It Gk Ch Gr HM HN AN HI Mn.
+  intros (_ & Bd & RF & MA & WP & NB & RS & ELv & ML) Hi E T Aw It Gk Ch Gr HM HN AN HI Mn Rk.
   pose proof (nth_error_In _ _ Hi) as Ht. pose proof (within_chain m m1 Ch) as W.
   assert (K : forall g, kind_of m1 g = kind_of m g) by apply E.
-  split; [| split; [| split; [| split]]].
+  assert (Bl : forall g p, body_level m1 g p = body_level m g p) by (intros g p; unfold body_level; rewrite K; reflexivity).
+  split; [| split; [| split; [| split; [| split; [| split]]]]].
+  6: { intros g Kg Mg. rewrite K in Kg. destruct E as (_ & Em & Ee). rewrite Em in Mg. rewrite Ee. apply (ELv g Kg Mg). }
+  6: { intros u fs g rest Hu Su Bf. rewrite Bl. destruct Hu as [Hu | [Hu | Hu]].
+       - rewrite T in Hu. apply in_app_iff in Hu as [Hu | Hu].
+         + destruct (Rk u (in_or_app _ _ _ (or_introl Hu)) fs g rest Su Bf) as (fs0 & B0 & S0 & R0).
+           apply (body_level_ret m g t u fs fs0 R0), (ML t fs0 g rest (or_introl Ht) S0 B0).
+         + apply (ML u fs g rest (or_introl (in_without _ i _ Hu)) Su Bf).
+       - rewrite Aw in Hu. apply (ML u fs g rest (or_intror (or_introl Hu)) Su Bf).
+       - rewrite It, map_app in Hu. apply in_app_iff in Hu as [Hu | Hu].
+         + destruct (Rk u (in_or_app _ _ _ (or_intror Hu)) fs g rest Su Bf) as (fs0 & B0 & S0 & R0).
+           apply (body_level_ret m g t u fs fs0 R0), (ML t fs0 g rest (or_introl Ht) S0 B0).
+         + apply (ML u fs g rest (or_intror (or_intror Hu)) Su Bf). }
   - intros w Hw Kw. rewrite Aw in Hw. rewrite K in Kw. set (g := fst (fst w)) in *.
     assert (Rt : region_task m1 w = region_task m w) by (unfold region_task; rewrite K; reflexivity). rewrite Rt.
     pose proof (RF w Hw Kw) as F0. fold g in F0.
@@ -3178,16 +3276,38 @@ Lemma extra_open m M i t s n k w kd :
   (forall q, kd <> Block q) ->
   (forall q key x s', kd = Round q key x s' ->
      stack s' = [MainOf n] /\ place_of s' = n /\ group_of s' = n /\ (exists o, open_of s' = (key, Some x) :: o) /\ task_fit s') ->
+  (forall x, x <> n -> main_of M x = main_of m x) -> (forall x, x <> n -> ends_of M x = ends_of m x) -> main_of M n = None ->
+  (forall fs g' rest, stack s = fs ++ MainOf g' :: rest -> backs fs -> body_level M g' (ret_place (place_of s) fs)) ->
+  ret_ok t w ->
   extra M.
 Proof.
-  intros ((PF & _) & Bd & RF & MA & WP & NB & RS) Hi T Aw It G Cho Chn Avd Ko Kn Gn Un Wn Gs Gw Ms Mw Et Ew HN AN Cb NCb Rf Rb Rh Wpl Nbk Rsk.
+  intros ((PF & _) & Bd & RF & MA & WP & NB & RS & ELv & ML) Hi T Aw It G Cho Chn Avd Ko Kn Gn Un Wn Gs Gw Ms Mw Et Ew HN AN Cb NCb Rf Rb Rh Wpl Nbk Rsk
+         Mo Eo Mn Ls Rw.
+  assert (Fd : forall g', find_group m g' <> None -> g' <> n).
+  { intros g' F E. destruct (find_group m g') as [h0 |] eqn:F0; [| contradiction]. apply find_group_some in F0 as [H0 E0].
+    apply (Gn h0 H0). rewrite E0. exact E. }
+  assert (Bo : forall g' p, g' <> n -> body_level M g' p = body_level m g' p) by (intros g' p0 H0; unfold body_level; rewrite Ko by exact H0; reflexivity).
+  pose proof Bd as (_ & _ & _ & _ & _ & B6 & _).
   pose proof (nth_error_In _ _ Hi) as Ht. pose proof (proj1 (places_fresh_list m) PF) as (FL & _).
   assert (Gt : group_of t <> n) by (apply Un; left; exact Ht).
   assert (Wo : forall x a, x <> n -> within M x a = within m x a) by (intros x a Hx; unfold within; rewrite Cho by exact Hx; reflexivity).
   assert (Wn' : forall a, a <> n -> within M n a = within m (group_of t) a).
   { intros a Ha. unfold within. rewrite Chn. cbn [existsb]. destruct (same_path a n) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
   set (N := [trip M s; wtrip M (n, k, w)]) in *.
-  split; [| split; [| split; [| split]]].
+  split; [| split; [| split; [| split; [| split; [| split]]]]].
+  6: { intros g' Kg Mg. destruct (list_eq_dec Nat.eq_dec g' n) as [-> | Ng]; [rewrite Mn in Mg; contradiction |].
+       rewrite Ko in Kg by exact Ng. rewrite Mo in Mg by exact Ng. rewrite Eo by exact Ng. apply (ELv g' Kg Mg). }
+  6: { intros u fs g' rest Hu Su Bf.
+       assert (Old : forall u0 fs1, in_machine m u0 -> stack u0 = fs1 ++ MainOf g' :: rest -> g' <> n).
+       { intros u0 fs1 Hu0 S0. apply Fd, (B6 u0 g' Hu0). rewrite S0. apply in_or_app. right. left. reflexivity. }
+       destruct Hu as [Hu | [Hu | Hu]].
+       - rewrite T in Hu. destruct Hu as [<- | Hu]; [apply (Ls fs g' rest Su Bf) |].
+         rewrite Bo by (apply (Old u fs); [left; apply (in_without _ i), Hu | exact Su]). apply (ML u fs g' rest (or_introl (in_without _ i _ Hu)) Su Bf).
+       - rewrite Aw in Hu. cbn [map snd] in Hu. destruct Hu as [<- | Hu].
+         + destruct (Rw fs g' rest Su Bf) as (fs0 & B0 & S0 & R0).
+           rewrite Bo by (apply (Old t fs0 (or_introl Ht) S0)). apply (body_level_ret m g' t w fs fs0 R0), (ML t fs0 g' rest (or_introl Ht) S0 B0).
+         + rewrite Bo by (apply (Old u fs); [right; left; exact Hu | exact Su]). apply (ML u fs g' rest (or_intror (or_introl Hu)) Su Bf).
+       - rewrite It in Hu. rewrite Bo by (apply (Old u fs); [right; right; exact Hu | exact Su]). apply (ML u fs g' rest (or_intror (or_intror Hu)) Su Bf). }
   - intros w0 Hw0 Kw0. rewrite Aw in Hw0. destruct Hw0 as [<- | Hw0].
     + (* the new region: inside the task's claim *)
       cbn [fst] in Kw0 |- *.
@@ -3300,9 +3420,10 @@ Lemma full_replace m i t ts :
      (forall fr, In fr (stack t') -> nonbody fr)) ->
   (forall g, length (filter (has_main g) ts) <= length (filter (has_main g) [t])) ->
   (forall t', In t' ts -> forall g, In (MainOf g) (stack t') -> outermost (hole_keys t') = outermost (hole_keys t)) ->
+  (forall t', In t' ts -> ret_ok t t') ->
   full (replace m i ts).
 Proof.
-  intros (I & F & Bd & X) Hi Gr HN AN Op Bl Sk Cn HK.
+  intros (I & F & Bd & X) Hi Gr HN AN Op Bl Sk Cn HK Rk.
   assert (G : groups (replace m i ts) = groups m) by reflexivity.
   assert (F1 : fresh_core (replace m i ts)).
   { apply (fresh_step m _ i t ts []); try assumption; try reflexivity.
@@ -3341,7 +3462,7 @@ Proof.
   destruct (TS t (or_introl Ht)) as (Sh & _). pose proof (Fit t (or_introl Ht)) as Ft. pose proof Ft as (Np & _).
   assert (Rf : forall q, from (place_of t') q -> from (place_of t) q) by (destruct Pl as [-> | ->]; [auto | intro q; apply from_advance, Np]).
   assert (Rb : forall q, beyond (place_of t') q -> beyond (place_of t) q) by (destruct Pl as [-> | ->]; [auto | intro q; apply beyond_advance, Np]).
-  apply (full_replace m i t [t']); [split; [assumption | split; [split; [| split; [| split]]; assumption | split; assumption]] | assumption | | | | | | | |].
+  apply (full_replace m i t [t']); [split; [assumption | split; [split; [| split; [| split]]; assumption | split; assumption]] | assumption | | | | | | | | |].
   - intros u [<- | []]. assumption.
   - intros u [<- | []]. split; [| split; [| split; [| split]]].
     + intro q. apply (claim_moved from m t t' q); assumption.
@@ -3363,6 +3484,7 @@ Proof.
   - intros u [<- | []]. left. exists []. split; [intros fr [] | exact S].
   - intro g. cbn [filter]. assert (E : has_main g t' = has_main g t) by (unfold has_main; rewrite S; reflexivity). rewrite E. destruct (has_main g t); apply le_n.
   - intros u [<- | []] g' _. unfold hole_keys. rewrite S, O. reflexivity.
+  - intros u [<- | []]. apply ret_ok_moved; [exact S | exact Pl].
 Qed.
 
 (* ------------------------------------------------------------ the steps of a task *)
@@ -3504,6 +3626,8 @@ Proof.
     destruct Mg' as [Mg' | Mg']; [unfold back in Mg'; discriminate |]. rewrite (hole_keys_main t g' Mg').
     cbn [open_of t' map fst]. apply outermost_cons. intro E0. destruct (open_of t) eqn:O0; [| discriminate].
     destruct (Blk eq_refl) as (b & S & _). rewrite S in Mg'. destruct Mg' as [Mg' | []]; discriminate.
+  - intros u [<- | []]. apply (ret_ok_push t t' back); [reflexivity | intros g0; discriminate |].
+    intro fs. cbn [ret_place back place_of t']. apply (ret_place_iter 1).
 Qed.
 
 Lemma moved_ok m t t' :
@@ -3580,6 +3704,8 @@ Proof.
   - intros u [<- | []] g' Mg. pose proof Mg as Mg'. cbn [stack t'] in Mg'.
     destruct Mg' as [Mg' | Mg']; [unfold back in Mg'; discriminate |]. rewrite (hole_keys_main t' g' Mg), (hole_keys_main t g' Mg').
     reflexivity.
+  - intros u [<- | []]. apply (ret_ok_push t t' back); [reflexivity | intros g0; discriminate |].
+    intro fs. exists 0. reflexivity.
 Qed.
 
 Lemma full_pop_none m i t r k sc fo op pl st rest :
@@ -3635,6 +3761,8 @@ Proof.
   - intros u [<- | []] g' Mg. rewrite (hole_keys_main t' g' Mg).
     assert (Mg' : In (MainOf g') (stack t)) by (rewrite St; right; exact Mg). rewrite (hole_keys_main t g' Mg').
     cbn [open_of t']. rewrite Eo. reflexivity.
+  - intros u [<- | []]. apply (ret_ok_pop t t' (Back k None sc fo op pl st) St); [do 7 eexists; reflexivity |].
+    intro fs. reflexivity.
 Qed.
 
 Lemma full_pop_some m i t r k q sc fo op pl st rest :
@@ -3698,6 +3826,8 @@ Proof.
     cbn [open_of t']. destruct op as [| o os] eqn:Eop.
     + destruct (F6 [] k q sc fo pl st rest St) as [b Eb]. exfalso. cbn [stack t'] in Mg. rewrite Eb in Mg. destruct Mg as [Mg | []]; discriminate.
     + symmetry. apply Eo. discriminate.
+  - intros u [<- | []]. apply (ret_ok_pop t t' (Back k (Some q) sc fo op pl st) St); [do 7 eexists; reflexivity |].
+    intro fs. reflexivity.
 Qed.
 
 Lemma full_check_now m i t q us a k :
@@ -3747,6 +3877,8 @@ Proof.
   - intro g. cbn [filter]. replace (has_main g it) with false by reflexivity.
     replace (has_main g (goes_on t k)) with (has_main g t) by reflexivity. destruct (has_main g t); simpl; lia.
   - intros u [<- | [<- | []]] g' Mg; [reflexivity | unfold it in Mg; destruct Mg as [Mg | []]; discriminate].
+  - intros u [<- | [<- | []]]; [apply ret_ok_moved; [reflexivity | right; reflexivity] |].
+    apply ret_ok_nomain. intros g' [Mg | []]. discriminate.
 Qed.
 
 Lemma check_later_fresh m i t q us a k :
@@ -3831,7 +3963,9 @@ Proof.
     - intros h1 c Hh1 Hc. left. exists h1. auto.
     - intros u Hu. destruct (HN u Hu) as (H1 & H2 & H3 & _). auto.
     - intros e1 [<- | []]. split; [exact Pt |]. simpl. intros u [<- | [<- | []]]; assumption.
-    - intros u [<- | [<- | []]] g' Mg; [exact Mg | destruct Mg as [Mg | []]; discriminate]. }
+    - intros u [<- | [<- | []]] g' Mg; [exact Mg | destruct Mg as [Mg | []]; discriminate].
+    - intros u [<- | [<- | []]]; [apply ret_ok_moved; [reflexivity | right; reflexivity] |].
+      apply ret_ok_nomain. intros g' [Mg | []]. discriminate. }
   split; [split; [assumption | split; assumption] |].
   split; [exact N | split; [exact O | split; [apply openers_fresh, F2c | split; [| exact OT]]]].
   unfold items_apart. cbn [items m1 with_items map]. constructor; [| exact IA].
@@ -4133,8 +4267,17 @@ Proof.
               stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0).
     { intros q0 key0 x0 s0 E0. injection E0 as <- <- <- <-. split; [reflexivity | split; [reflexivity | split; [reflexivity |]]].
       split; [exists (open_of t); reflexivity |]. apply (HF s (or_introl eq_refl)). }
+    assert (Mn : main_of M n = None) by (unfold main_of; rewrite (ag_find_new m M n g kd G); reflexivity).
+    assert (Ls : forall fs g' rest, stack s = fs ++ MainOf g' :: rest -> backs fs -> body_level M g' (ret_place (place_of s) fs)).
+    { intros fs g' rest Ss _. assert (Hs : stack s = [MainOf n]) by reflexivity. rewrite Hs in Ss.
+      destruct fs as [| f fs]; cbn [app] in Ss; injection Ss as Ss Er; [| destruct fs; discriminate].
+      subst g'. replace (ret_place (place_of s) []) with n by reflexivity. unfold body_level. rewrite Kn.
+      exists 0. split; [reflexivity | reflexivity]. }
+    assert (Rw : ret_ok t w).
+    { apply (ret_ok_push t w back); [reflexivity | intros g0; discriminate |].
+      intro fs. cbn [ret_place back place_of w]. apply (ret_place_iter 1). }
     exact (extra_open m M i t s n (fun r => Ret r) w kd Fx Hi eq_refl eq_refl eq_refl G Cho Chn Avd Ko Kn Gn Gu Wn eq_refl eq_refl Ms Mw
-             Et Ew HN AN Cb NCb Rf Rb Rh eq_refl (fun q0 E0 => ltac:(discriminate)) Rsk). }
+             Et Ew HN AN Cb NCb Rf Rb Rh eq_refl (fun q0 E0 => ltac:(discriminate)) Rsk Mo Eo Mn Ls Rw). }
   split; [exact I' | split; [exact Fc1 | split; [exact Bd1 | exact X1]]].
 Qed.
 
@@ -4358,8 +4501,16 @@ Proof.
     assert (Rsk : forall q0 key0 x0 s0, kd = Round q0 key0 x0 s0 ->
               stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0)
       by (intros q0 key0 x0 s0 E0; destruct Kd as [-> | [-> _]]; discriminate).
+    assert (Ls : forall fs g' rest, stack s = fs ++ MainOf g' :: rest -> backs fs -> body_level M g' (ret_place (place_of s) fs)).
+    { intros fs g' rest Ss _. assert (Hs : stack s = [MainOf n]) by reflexivity. rewrite Hs in Ss.
+      destruct fs as [| f fs]; cbn [app] in Ss; injection Ss as Ss Er; [| destruct fs; discriminate].
+      subst g'. replace (ret_place (place_of s) []) with n by reflexivity. unfold body_level. rewrite Kn.
+      destruct n as [| h0 r0] eqn:En; [contradiction |]. destruct Kd as [-> | [-> _]]; exists h0; split; reflexivity. }
+    assert (Rw : ret_ok t w).
+    { intros fs g' rest Sw Bf. exists fs. split; [exact Bf | split; [exact Sw |]]. cbn [place_of w].
+      change (advance n) with (Nat.iter 2 advance p). apply ret_place_iter. }
     exact (extra_open m M i t s n k w kd Fx Hi eq_refl eq_refl eq_refl G Cho Chn Avd Ko Kn Gn Gu Wn eq_refl eq_refl Ms Mw
-             Et Ew HN AN Cb NCb Rf Rb Rh Wpl Nbk Rsk). }
+             Et Ew HN AN Cb NCb Rf Rb Rh Wpl Nbk Rsk Mo Eo Mn Ls Rw). }
   split; [exact I' | split; [exact Fc1 | split; [exact Bd1 | exact X1]]].
 Qed.
 
@@ -4473,7 +4624,7 @@ Lemma step_main_set m i t r g h :
   full (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))).
 Proof.
   intros _ Fm Hi P Hd Fh. pose proof (nth_error_In _ _ Hi) as Ht.
-  destruct Fm as (I & Fc & Bd & (RF & MA & WP & NB & RS)). pose proof Fc as (PF & TS & Fit & Un).
+  destruct Fm as (I & Fc & Bd & (RF & MA & WP & NB & RS & ELv & ML)). pose proof Fc as (PF & TS & Fit & Un).
   pose proof I as ((T & N & O & B & F & W1 & W2 & W3 & W4 & (I1 & I2) & A1 & A2 & A3 & OA & IA & OT & C) & Lw & Xr & Xi & Xb).
   destruct Bd as (B1 & B2 & B3 & B4 & B5 & B6 & B7).
   pose proof (proj1 (places_fresh_list m) PF) as (FL & Tt).
@@ -4609,7 +4760,12 @@ Proof.
   { intros g0 N0. unfold within. rewrite <- Hg, (chain_climb_nonroot m h T N Hin) by (rewrite Hg; exact Ng). cbn [existsb].
     destruct (same_path g0 (gid h)) eqn:E; [apply same_path_true in E; rewrite Hg in E; contradiction | reflexivity]. }
   assert (X1 : extra M).
-  { split; [| split; [| split; [| split]]].
+  { split; [| split; [| split; [| split; [| split; [| split]]]]].
+    6: { intros g' Kg Mg. destruct (list_eq_dec Nat.eq_dec g' g) as [-> | Ng'].
+         - rewrite KM in Kg. rewrite EMg. pose proof (ML t [] g rest (or_introl Ht) St (fun fr H => match H with end)) as B0.
+           unfold body_level in B0. cbn [ret_place] in B0. destruct (kind_of m g); try contradiction; exact B0.
+         - rewrite KM in Kg. unfold main_of in Mg. unfold ends_of. rewrite (Other g' Ng') in Mg |- *. apply (ELv g' Kg Mg). }
+    6: { intros u fs g' rest0 Hu Su Bf. unfold body_level. rewrite KM. apply (ML u fs g' rest0 (InM u Hu) Su Bf). }
     - intros w0 Hw0 Kw0. change (awaiting M) with (awaiting m) in Hw0. rewrite KM in Kw0. set (g0 := fst (fst w0)) in *.
       assert (Rt : region_task M w0 = region_task m w0) by (unfold region_task; rewrite KM; reflexivity). rewrite Rt.
       pose proof (RF w0 Hw0 Kw0) as F0. fold g0 in F0.
@@ -4747,9 +4903,10 @@ Lemma fresh_regroup m i t h h' ts :
      (forall fr, In fr (stack t') -> nonbody fr)) ->
   (forall g, length (filter (has_main g) ts) <= length (filter (has_main g) [t])) ->
   (forall t', In t' ts -> forall g, In (MainOf g) (stack t') -> outermost (hole_keys t') = outermost (hole_keys t)) ->
+  (forall t', In t' ts -> ret_ok t t') ->
   fresh (replace (set_group m h') i ts) /\ placed (replace (set_group m h') i ts).
 Proof.
-  intros Fm Hi Hin Hg Hu Hk Hm He Hmade Hwh Gr HN AN Op Bl Sk Cn HK. pose proof (nth_error_In _ _ Hi) as Ht.
+  intros Fm Hi Hin Hg Hu Hk Hm He Hmade Hwh Gr HN AN Op Bl Sk Cn HK Rk. pose proof (nth_error_In _ _ Hi) as Ht.
   pose proof Fm as ((W & _) & ((PF & _) & Bd & X)). pose proof W as (_ & N & O & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & IA & OT & _).
   destruct (set_group_facts m h h' N Hin Hg Hu Hk Hm He) as (E & Fo & Up & Gi & Gk).
   set (m1 := replace (set_group m h') i ts).
@@ -4786,7 +4943,8 @@ Proof.
     - intros t' Ht'. destruct (HN t' Ht') as (H1 & H2 & H3 & _). auto.
     - exact AN.
     - intros e [].
-    - intros t' Ht' g. apply (main_from t t' g), Sk, Ht'. }
+    - intros t' Ht' g. apply (main_from t t' g), Sk, Ht'.
+    - exact Rk. }
   split; [split; [assumption | split; assumption] |].
   split; [unfold names_once; change (NoDup (map gid (groups (set_group m h')))); rewrite Gi; exact N |].
   split.
@@ -4829,6 +4987,7 @@ Proof.
   - intros u [<- | []]. left. exists []. split; [intros fr [] | reflexivity].
   - intro g. apply count_one. reflexivity.
   - intros u [<- | []] g' _. reflexivity.
+  - intros u [<- | []]. apply ret_ok_moved; [reflexivity | right; reflexivity].
   - split; [| exact Fr]. apply (step_new_cell m i t Hole k _ R (proj1 Fm) Hi P S0 Pl).
 Qed.
 
@@ -4877,6 +5036,7 @@ Proof.
       - intros u [<- | []]. left. exists []. split; [intros fr [] | reflexivity].
       - intro g0. apply count_one. reflexivity.
       - intros u [<- | []] g' _. reflexivity.
+      - intros u [<- | []]. apply ret_ok_moved; [reflexivity | left; reflexivity].
       - rewrite Et. split; [| exact Fr]. apply (step_one_task (set_group m (told_group h c x)) i t); [| exact Hi | reflexivity | exact Pl].
         rewrite <- Et. apply (inv_tell m t c v x); try assumption. fold g. rewrite Et. apply Pl. }
     destruct (find (layer_of m g) c) as [o |] eqn:Fo.
@@ -5041,7 +5201,7 @@ Lemma gstep_choose j a s t :
   nth_error (items m) j = Some (a, s, t) -> m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m)) -> full m1.
 Proof.
   intros Hj E. subst m1. pose proof (nth_error_In _ _ Hj) as He.
-  destruct Fm as (I & ((PF & TS & Fit & Un) & Bd & (RF & MA & WP & NB & RS))).
+  destruct Fm as (I & ((PF & TS & Fit & Un) & Bd & (RF & MA & WP & NB & RS & ELv & ML))).
   pose proof I as ((_ & _ & _ & _ & F & _ & _ & _ & _ & (I1 & I2) & _ & _ & _ & _ & IA & _) & _ & _ & Xi & _).
   set (m1 := with_items (with_tasks m (t :: tasks m)) (without j (items m))).
   pose proof (without_perm (items m) j _ Hj) as Pi.
@@ -5074,7 +5234,12 @@ Proof.
   assert (W1 : forall x g0, within m1 x g0 = within m x g0) by (intros x g0; apply (sg_within m m1 eq_refl)).
   assert (K1 : forall x, kind_of m1 x = kind_of m x) by (intro x; apply (sg_kind_of m m1 eq_refl)).
   assert (X1 : extra m1).
-  { split; [| split; [| split; [| split]]].
+  { split; [| split; [| split; [| split; [| split; [| split]]]]].
+    6: { exact ELv. }
+    6: { intros u fs g' rest Hu Su Bf. unfold body_level. rewrite K1. destruct Hu as [[<- | Hu] | Hu].
+         - exfalso. rewrite St in Su. destruct fs as [| f fs]; cbn [app] in Su; injection Su as Su Er; [discriminate | destruct fs; discriminate].
+         - apply (ML u fs g' rest (or_introl Hu) Su Bf).
+         - apply (ML u fs g' rest (Old u (or_intror Hu)) Su Bf). }
     - intros w0 Hw0 Kw0. change (awaiting m1) with (awaiting m) in Hw0. rewrite K1 in Kw0. set (g0 := fst (fst w0)) in *.
       assert (Rt : region_task m1 w0 = region_task m w0) by (unfold region_task; rewrite K1; reflexivity). rewrite Rt.
       pose proof (RF w0 Hw0 Kw0) as F0. fold g0 in F0.
@@ -5186,9 +5351,12 @@ Proof.
       split; [exact Logic.I |]. split; [exact Logic.I | split; [reflexivity | constructor; [exact Logic.I | constructor]]].
     + intros t b h Ht _ _ _ Hh. destruct (conductor_group_cases blocks given answered h Hh) as [-> | (i & q & -> & _)]; discriminate.
     + split; [split; [| split; [| split; [| split]]] |
-              split; [intros w [] | split; [| split; [intros g k u [] | split; [intros w q [] |]]]]].
+              split; [intros w [] | split; [| split; [intros g k u [] | split; [intros w q [] | split; [| split]]]]]].
       6: { intros t g H Mt. destruct (Tc t (Mc t H)) as ([i b] & ->). destruct Mt as [Mt | []]. discriminate. }
       6: { intros h q key x s Hh Kh. destruct (conductor_group_cases blocks given answered h Hh) as [-> | (i & q' & -> & _)]; discriminate. }
+      6: { intros g Kg. destruct (conductor_kind_of blocks given answered g) as [E | (q & E)]; rewrite E in Kg; contradiction. }
+      6: { intros t fs g rest H St _. destruct (Tc t (Mc t H)) as ([i b] & ->). cbn in St.
+           destruct fs as [| f fs]; cbn [app] in St; injection St as St Er; [discriminate | destruct fs; discriminate]. }
       * intros t Ht. destruct (Tc t Ht) as ([i b] & ->). discriminate.
       * intros t g Ht Mt. destruct (Tc t Ht) as ([i b] & ->). discriminate.
       * intro g. rewrite filter_none; [simpl; lia |]. intros t Ht. destruct (Tc t Ht) as ([i b] & ->). reflexivity.
