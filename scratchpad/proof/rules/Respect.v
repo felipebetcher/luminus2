@@ -1155,4 +1155,145 @@ Qed.
 
 End Least.
 
+(* ------------------------------------------------------------ a task's step *)
+
+Definition ostep_alike (o o' : option machine) :=
+  match o, o' with Some x, Some x' => alike x x' | None, None => True | _, _ => False end.
+
+Lemma ready_same m m' : awaiting m' = awaiting m -> aside m' = aside m -> ready m -> ready m'.
+Proof. intros Ew Ex (Wo & Xo & Fr). unfold ready, waiters_once, asides_once, asides_fresh. rewrite Ew, Ex. auto. Qed.
+
+Lemma machines_alike_set_group m m' h h' : machines_alike m m' -> group_alike h h' -> machines_alike (set_group m h) (set_group m' h').
+Proof. apply set_group_alike. Qed.
+
+Lemma machines_alike_verdicts m m' e :
+  machines_alike m m' -> machines_alike (with_verdicts m (e :: verdicts m)) (with_verdicts m' (e :: verdicts m')).
+Proof.
+  intros [H N]. split; [apply alike_verdicts; [assumption | apply up_to_cons; [reflexivity | apply H]] | exact N].
+Qed.
+
+Lemma alike_items m m' its its' : alike m m' -> up_to eq its its' -> alike (with_items m its) (with_items m' its').
+Proof. intros (A & G & W & I & X & V) Hi. split; [| split; [| split; [| split; [| split]]]]; assumption. Qed.
+
+Lemma back_to_alike m m' i i' t r :
+  machines_alike m m' -> ready m -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
+  alike (back_to improve declare m i t r) (back_to improve declare m' i' t r).
+Proof.
+  intros H R Hi Hi'. pose proof (machines_alike_replace m m' i i' t [] H Hi Hi') as H0.
+  unfold back_to. destruct (stack t) as [| fr rest].
+  - exact (proj1 H0).
+  - destruct fr as [k q sc fo op pl st | g | q a | b].
+    + destruct q; exact (proj1 (machines_alike_replace m m' i i' t _ H Hi Hi')).
+    + pose proof (find_group_alike m m' g H) as F.
+      destruct (find_group m g) as [h |], (find_group m' g) as [h' |]; simpl in F; try contradiction; [| exact (proj1 H0)].
+      assert (Hh : group_alike (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))
+                               (Group (gid h') (up h') (kind h') (layer h') (made h') (Some r) (place_of t))).
+      { destruct F as (Hg & Hu & Hk & Hm & He & Hl & Hc). unfold group_alike; simpl. repeat split; first [reflexivity | assumption | apply Hc]. }
+      pose proof (machines_alike_set_group _ _ _ _ H0 Hh) as H1.
+      assert (Ek : kind h = kind h') by apply F. unfold round_kept; simpl. rewrite Ek in H1 |- *.
+      destruct r as [v | d]; [| exact (proj1 H1)].
+      destruct (match kind h' with Round q _ x _ => match join_of (declare q) x v with Some y => Nat.eqb y x | None => false end | _ => false end);
+        [| exact (proj1 H1)].
+      apply keep_alike; [assumption |]. apply (ready_same m); [reflexivity | reflexivity | assumption].
+    + destruct (agrees declare q a r); [exact (proj1 H0) |]. apply conflict_alike; assumption.
+    + apply keep_alike; [apply machines_alike_verdicts; assumption |].
+      apply (ready_same m); [reflexivity | reflexivity | assumption].
+Qed.
+
+Lemma alike_cons_task_group_waiter m m' t h e :
+  alike m m' ->
+  alike (Machine (t :: tasks m) (h :: groups m) (e :: awaiting m) (items m) (aside m) (verdicts m) (said m) (steps m))
+        (Machine (t :: tasks m') (h :: groups m') (e :: awaiting m') (items m') (aside m') (verdicts m') (said m') (steps m')).
+Proof.
+  intros (A & G & W & I & X & V). split; [| split; [| split; [| split; [| split]]]]; simpl; try assumption;
+    apply up_to_cons; try reflexivity; try apply group_alike_refl; assumption.
+Qed.
+
+Lemma enter_rule_alike m m' i i' t q us k :
+  machines_alike m m' -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
+  alike (enter_rule rule declare m i t q us k) (enter_rule rule declare m' i' t q us k).
+Proof.
+  intros H Hi Hi'. pose proof (fun ts => proj1 (machines_alike_replace m m' i i' t ts H Hi Hi')) as Hr.
+  unfold enter_rule. destruct (view_of (scope_of t) us) as [v |]; [| apply Hr].
+  destruct (find (open_of t) (key_of q v)) as [[a |] |]; try apply Hr.
+  destruct (assumed (declare q)); [| apply Hr].
+  apply alike_cons_task_group_waiter. apply Hr.
+Qed.
+
+Lemma attempted_frame_alike m m' i i' t body k kd :
+  machines_alike m m' -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t -> kd <> Trial ->
+  alike (attempted m i t body k kd) (attempted m' i' t body k kd).
+Proof.
+  intros H Hi Hi' Hk. unfold attempted. cbv zeta.
+  destruct kd; try (apply alike_cons_task_group_waiter; exact (proj1 (machines_alike_replace m m' i i' t [] H Hi Hi'))).
+  contradiction.
+Qed.
+
+Lemma tasks_told_in m u f v m1 : told_in improve m u f v = Some m1 -> tasks m1 = tasks m.
+Proof. intro T. destruct (told_in_shape m u f v m1 T) as [-> | [x ->]]; [reflexivity | apply tasks_tell_in]. Qed.
+
+Lemma awaiting_told_in m u f v m1 : told_in improve m u f v = Some m1 -> awaiting m1 = awaiting m /\ aside m1 = aside m.
+Proof. intro T. destruct (told_in_shape m u f v m1 T) as [-> | [x ->]]; [auto | rewrite awaiting_tell_in, aside_tell_in; auto]. Qed.
+
+Lemma other_tasks_alike m m' i i' t (P P' : task -> bool) :
+  alike m m' -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t -> (forall u, P u = P' u) ->
+  existsb (fun e => negb (Nat.eqb (fst e) i) && P (snd e)) (indexed (tasks m)) =
+  existsb (fun e => negb (Nat.eqb (fst e) i') && P' (snd e)) (indexed (tasks m')).
+Proof.
+  intros H Hi Hi' HP. rewrite !existsb_other_index. rewrite (existsb_ext_in P' P) by (intros; symmetry; apply HP).
+  apply existsb_perm. eapply without_alike; [apply up_to_eq, H | eassumption | eassumption].
+Qed.
+
+Theorem step_task_alike m m' i i' t :
+  machines_alike m m' -> ready m -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
+  ostep_alike (step_task improve final cells_of rule declare m i t) (step_task improve final cells_of rule declare m' i' t).
+Proof.
+  intros H R Hi Hi'. pose proof (fun ts => proj1 (machines_alike_replace m m' i i' t ts H Hi Hi')) as Hr.
+  unfold step_task. set (g := group_of t). destruct (prog_of t) as [r | q k | f v k | q us a k | p body k | body k] eqn:Ep.
+  - (* Ret *)
+    assert (Hb : alike (back_to improve declare m i t r) (back_to improve declare m' i' t r)) by (apply back_to_alike; assumption).
+    destruct (stack t) as [| [] [|]]; simpl; try exact Hb.
+    rewrite (other_tasks_alike m m' i i' t (fun u => within m (group_of u) g) (fun u => within m' (group_of u) g) (proj1 H) Hi Hi')
+      by (intro; apply within_alike; assumption).
+    rewrite (existsb_groups_alike m m' (fun h => strictly m (gid h) g) (fun h => strictly m' (gid h) g) H)
+      by (intros h h' (Hg & _); rewrite Hg; apply strictly_alike; assumption).
+    destruct (_ || _); simpl; [exact Logic.I | exact Hb].
+  - (* Ask *)
+    destruct q as [f v | f | q us | | l | l | l | c | kd]; simpl; try (apply Hr).
+    + rewrite (seen_alike m m' t (fact_code f) H). destruct (seen improve m' t (fact_code f)); [| exact Logic.I].
+      destruct (at_least improve (fact_code f) v n); [apply Hr | exact Logic.I].
+    + rewrite (seen_alike m m' t (fact_code f) H). destruct (seen improve m' t (fact_code f)); [| exact Logic.I].
+      destruct (final (fact_code f) n); [apply Hr | exact Logic.I].
+    + destruct (_ && _); [apply Hr | apply enter_rule_alike; assumption].
+    + pose proof (find_group_alike m m' g H) as F.
+      destruct kd; [| apply Hr].
+      destruct (find_group m g) as [h |], (find_group m' g) as [h' |]; simpl in F; try contradiction; [| apply Hr].
+      assert (Hh : group_alike (Group (gid h) (up h) (kind h) (layer h) (cell_name Hole (map fst (open_of t)) (place_of t) :: made h) (main h) (ends h))
+                               (Group (gid h') (up h') (kind h') (layer h') (cell_name Hole (map fst (open_of t)) (place_of t) :: made h') (main h') (ends h'))).
+      { destruct F as (Hg & Hu & Hk & Hm & He & Hl & Hc). unfold group_alike; simpl. repeat split; try assumption;
+          intros [E | Hin]; [left; assumption | right; apply Hc; assumption | left; assumption | right; apply Hc; assumption]. }
+      exact (proj1 (machines_alike_replace _ _ i i' t _ (machines_alike_set_group m m' _ _ H Hh) Hi Hi')).
+  - (* Tell *)
+    assert (Hf : alike (conflict m g (Clash (fact_code f) v)) (conflict m' g (Clash (fact_code f) v))) by (apply conflict_alike; assumption).
+    destruct (holds_no_hole cells_of f v); simpl; [| exact Hf].
+    rewrite (made_here_alike m m' g (fact_code f) H).
+    destruct (made_here m' g (fact_code f)).
+    + pose proof (told_in_alike m m' g (fact_code f) v H) as T.
+      destruct (told_in improve m g (fact_code f) v) as [m1 |] eqn:E1, (told_in improve m' g (fact_code f) v) as [m1' |] eqn:E1';
+        simpl in T; try contradiction; [| exact Hf].
+      apply (machines_alike_replace m1 m1' i i' t _ T); [rewrite (tasks_told_in _ _ _ _ _ E1) | rewrite (tasks_told_in _ _ _ _ _ E1')]; assumption.
+    + rewrite (is_block_alike m m' _ H), (frame_of_alike m m' g H), (held_alike m m' g _ H).
+      destruct (_ || _); [exact Hf |]. destruct (held improve m' g (fact_code f)); [| exact Logic.I].
+      destruct (improve (fact_code f) n v); [| exact Hf]. destruct (Nat.eqb n0 n); [apply Hr | exact Logic.I].
+  - (* Check *)
+    destruct (Nat.eqb (stage (declare q)) 0); [apply Hr |].
+    apply alike_items; [apply Hr | apply up_to_cons; [reflexivity | apply Hr]].
+  - (* Put *)
+    destruct (entered_put t p) as [[sc' fo'] |]; apply Hr.
+  - (* Attempt *)
+    destruct (Nat.ltb 0 (stage_of t)); [exact Logic.I |].
+    rewrite (is_block_alike m m' _ H), (frame_of_alike m m' g H).
+    apply attempted_frame_alike; try assumption. destruct (_ && _ && _); discriminate.
+Qed.
+
 End Respect.
