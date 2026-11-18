@@ -18,11 +18,18 @@
      with everything in it, and the next one starts at the same place
      from the joined answer: nothing is run again but a question's
      rounds, which are its meaning, and each from nothing of the last.
-     Where it does not move, the round is kept as a trial is. A round is
-     no attempt: a conflict in it fails the attempt around it. A round
-     whose rule has not answered takes no step of its own: its waits and
-     its items are its frame's, and its frame refuses it whole where it is
-     stuck.
+     Where it does not move, the round is kept as its rule answers, what
+     still runs in it going on in its frame: a round is no attempt, so
+     nothing in it can tell the two apart, and a conflict in it fails the
+     attempt around it either way. A round
+     throws its work away (to run again, or to give a refusal) only where
+     it has settled on itself: everything in it waits on a fact made in
+     the round, so nothing its frame tells can still wake that work, as
+     Design.v's rounds stop where a check they kept waits on a fact
+     made before they began. Until then, and while its rule has not
+     answered, a round takes no step of its own: its waits and its items
+     are its frame's, the frame settles around it, and refuses it whole
+     where it is stuck.
    - A check is a task of its own, beside the rule that made it. A check
      of a later stage is an item, chosen later.
    - An attempt opens a group, named by the place its body starts at. A group
@@ -59,8 +66,8 @@
      in this order:
      1. opens the trial a task of it waits to open;
      2. where its body answered `Refused d`, gives it;
-     3. a trial whose body answered is kept, and so is a round whose
-        answer moves nothing, or else it starts again;
+     3. a trial whose body answered is kept, and a round whose answer
+        moved starts again;
      4. once the frame's body has answered, chooses its least item (the
         least stage, then the earliest place in the text);
      5. is kept, where its body answered and nothing is open, blocked or
@@ -87,8 +94,10 @@
      failed trial's.
    - Places are Design.v's. A step that makes a name (a cell, a
      question's rule, a check, a frame) moves to the next place; a tell
-     or a read does not. A frame's body runs at the frame's place, and the
-     attempt goes on where its body ended, as the outside of a put does.
+     or a read does not. A frame's body runs at the frame's place; the
+     attempt goes on where its body ended where the frame is kept, as the
+     outside of a put does, and at the place after the frame where it is
+     refused, whatever its body had done.
      So a program that runs in sequence names its cells as Design.v does.
    - A cell is named by where it was made (Design.v's `cell_name`), a
      group by where its body starts, and no step does arithmetic on a
@@ -341,7 +350,17 @@ Definition ended (m : machine) g (why : option met) (r : result) :=
                         (verdicts m1) (said m1) (steps m1)
             | None => m1
             end in
-  resume m2 g r.
+  (* a frame refused goes on at the place after it, whether or not its
+     body had answered *)
+  let m3 := match kind_of m g with
+            | Frame | Try _ =>
+                with_awaiting m2 (map (fun e => let '(a, k, u) := e in
+                                         (a, k, if same_path a g then Task (prog_of u) (stack u) (scope_of u) (forces_of u)
+                                                                         (open_of u) (group_of u) (advance g) (stage_of u)
+                                                else u)) (awaiting m2))
+            | _ => m2
+            end in
+  resume m3 g r.
 
 (* A group fails, or is refused as stuck: the attempt gets the fixed
    refusal. *)
@@ -450,7 +469,13 @@ Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
           let m1 := set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r)) in
           (* a frame's attempt goes on where its body ended *)
           match kind h with
-          | Trial | Round _ _ _ _ => m1
+          | Trial => m1
+          (* a round whose answer moves nothing is kept as it answers *)
+          | Round q _ x _ =>
+              match r with
+              | Ok v => match join_of (declare q) x v with Some y => if Nat.eqb y x then keep m1 g v else m1 | None => m1 end
+              | Refused _ => m1
+              end
           | _ => with_awaiting m1 (map (fun e => let '(a, k, u) := e in
                                          (a, k, if same_path a g then Task (prog_of u) (stack u) (scope_of u) (forces_of u)
                                                                          (open_of u) (group_of u) (place_of t) (stage_of u)
@@ -603,13 +628,39 @@ Definition stable (m : machine) g : bool :=
                      (opener t || made_inside m (frame_of m g) (waits_on t) || has_left m (waits_on t))))
           (indexed (tasks m)).
 
-(* A round whose rule has not answered: its waits are its frame's. *)
-Definition unanswered_round (h : group) : bool :=
-  match kind h, main h with Round _ _ _ _, None => true | _, _ => false end.
+(* A round whose answer throws its work away: a refusal, or an answer
+   that moves what it assumes. *)
+Definition throws (h : group) : bool :=
+  match kind h, main h with
+  | Round q _ x _, Some (Ok v) => match join_of (declare q) x v with Some y => negb (Nat.eqb y x) | None => true end
+  | Round _ _ _ _, Some (Refused _) => true
+  | _, _ => false
+  end.
 
-(* Stable, with no stable group inside it but a round not answered. *)
+(* Nothing inside [g] can step, and every task blocked inside it waits
+   on a fact made inside [g] itself, or of a block that has left: no
+   fact of the frame around can wake it. *)
+Definition stable_alone (m : machine) g : bool :=
+  forallb (fun e => let '(i, t) := e in
+                    negb (within m (group_of t) g) ||
+                    (negb (can_step m i t) && (opener t || made_inside m g (waits_on t) || has_left m (waits_on t))))
+          (indexed (tasks m)).
+
+(* A round that cannot take its step yet: its rule has not answered, or
+   its answer throws its work away while a fact of its frame could still
+   wake that work. Its waits are its frame's. *)
+Definition deferring (m : machine) (h : group) : bool :=
+  match kind h, main h with
+  | Round _ _ _ _, None => true
+  | Round _ _ _ _, Some _ =>
+      throws h && negb (stable_alone m (gid h) &&
+                        forallb (fun x => negb (strictly m (gid x) (gid h)) || negb (stable m (gid x))) (groups m))
+  | _, _ => false
+  end.
+
+(* Stable, with no stable group inside it but a round that defers. *)
 Definition settled (m : machine) g : bool :=
-  stable m g && forallb (fun h => negb (strictly m (gid h) g) || negb (stable m (gid h)) || unanswered_round h) (groups m).
+  stable m g && forallb (fun h => negb (strictly m (gid h) g) || negb (stable m (gid h)) || deferring m h) (groups m).
 
 
 Fixpoint earlier_place (p p' : list nat) : bool :=
@@ -648,7 +699,7 @@ Definition group_step (m : machine) g : option machine :=
   if negb (settled m g) then None else
   match find_group m g with
   | None => None
-  | Some h =>
+  | Some h => if deferring m h then None else
       let mine e := same_path (attempt_of m (fst (fst e))) g in
       let blocked := existsb (fun t => within m (group_of t) g) (tasks m) in
       let open := existsb (fun x => strictly m (gid x) g) (groups m) in

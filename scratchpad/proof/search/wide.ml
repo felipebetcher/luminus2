@@ -24,8 +24,12 @@ let final f v = match fact_of_code f with Owned (_, 1) -> v = 3 | Owned _ -> v >
 let cells_of v = if v >= Codes.offset then [v] else []
 let decl ?assumed ?(law = One) stage = { law_of = law; join_of = (fun a b -> Some (max a b)); passes = (fun _ -> true); assumed; stage }
 (* 0 propagates; 1 and 4 are of stage 1; 2 asks itself, assuming 0; 3 is
-   every contribution of 0 and 2, joined. *)
-let declare k = match k with 1 | 4 -> decl 1 | 2 -> decl ~assumed:0 0 | 3 -> decl ~law:Every 0 | _ -> decl 0
+   every contribution of 0 and 2, joined; 5 propagates, and its answers
+   join only where equal. *)
+let declare k = match k with
+  | 1 | 4 -> decl 1 | 2 -> decl ~assumed:0 0 | 3 -> decl ~law:Every 0
+  | 5 -> { (decl 0) with join_of = (fun a b -> if a = b then Some a else None) }
+  | _ -> decl 0
 (* A contribution's question is checked with the join's unit first, then
    each is asked and the answers joined, a refusal over the answers. *)
 let every =
@@ -128,7 +132,74 @@ let check_settled l sys (m : machine) =
    steps enabled at a machine meet within one more step each, the log
    left out. *)
 let confluence = ref (0, 0, None)
+(* What a step is, for the case analysis of `local_confluence`: a task's
+   step by its verb and what it does, a group's step by which of a
+   settled group's steps it is; and the group it is a step of. *)
+let task_step (m : machine) (t : task0) (m' : machine) =
+  let lost = List.exists (fun h -> not (List.exists (fun h' -> h'.gid = h.gid) m'.groups)) m.groups in
+  let new_round = List.exists (fun h -> match h.kind with Round _ -> not (List.exists (fun h0 -> h0.gid = h.gid) m.groups) | _ -> false) m'.groups in
+  match t.prog_of with
+  | Ret _ -> (match t.stack with
+              | [] -> "a task ends"
+              | Back (_, Some _, _, _, _, _, _) :: _ -> "a rule answers its asker"
+              | Back (_, None, _, _, _, _, _) :: _ -> "a put's body ends"
+              | MainOf _ :: _ -> "a body answers its group"
+              | CheckOf _ :: _ -> if lost then "a check fails" else "a check passes"
+              | BlockOf _ :: _ -> "a block's question answers")
+  | Ask ((AtLeast _ | Final _), _) -> "a read"
+  | Ask (Ruled _, _) -> if new_round then "a question opens a round" else "a question asked"
+  | Ask (NewCell _, _) -> "a cell made"
+  | Ask (_, _) -> "a reading of the scope"
+  | Tell _ -> if lost then "a tell fails" else "a tell"
+  | Check _ -> "a check made"
+  | Put _ -> "a put entered"
+  | Attempt _ -> "an attempt opened"
+let group_step_kind (m : machine) (h : group) (m' : machine) =
+  let after = List.find_opt (fun h' -> h'.gid = h.gid) m'.groups in
+  if List.exists (fun h' -> h'.kind = Trial && h'.up = h.gid && not (List.exists (fun h0 -> h0.gid = h'.gid) m.groups)) m'.groups
+  then "open a trial"
+  else match h.main, h.kind, after with
+    | Some (Refused _), _, _ -> "give a refusal"
+    | Some (Ok _), Trial, _ -> "keep a trial"
+    | Some (Ok _), Round _, Some _ -> "start a round again"
+    | Some (Ok _), Round _, None -> "keep a round"
+    | _, _, Some _ when List.length m'.items < List.length m.items -> "choose an item"
+    | Some (Ok _), _, None when List.length m'.said = List.length m.said -> "keep a group"
+    | _ -> "refuse a stuck group"
+let labelled l (m : machine) =
+  let ts = List.concat (List.mapi (fun i t ->
+      match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with
+      | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
+  let gs = List.concat_map (fun h -> if h.gid = [] then [] else
+      match Engine.group_step l.improve l.final cells_of l.rule l.declare m h.gid with
+      | Some m' -> [ ("group: " ^ group_step_kind m h m', h.gid, m') ] | None -> []) m.groups in
+  ts @ gs
+
+(* Each class of pair: the two kinds, how their groups stand, and how
+   the two steps met: already equal, one step on one side only, one step
+   each. *)
+let classes : (string * string * string, (int array * string option array)) Hashtbl.t = Hashtbl.create 64
+let classify l sys (m : machine) =
+  let steps = labelled l m in
+  let next m' = Engine.enabled l.improve l.final cells_of l.rule l.declare m' in
+  let fp = fingerprint ~log:false in
+  let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
+  let arr = Array.of_list (List.combine steps here) in
+  Array.iteri (fun i ((ka, ga, _), (fa, na)) -> Array.iteri (fun j ((kb, gb, _), (fb, nb)) ->
+      if i < j then begin
+        let (k1, g1), (k2, g2) = if ka <= kb then (ka, ga), (kb, gb) else (kb, gb), (ka, ga) in
+        let rel = if g1 = g2 then "same group" else if Engine.within m g1 g2 then "first inside second"
+                  else if Engine.within m g2 g1 then "second inside first" else "apart" in
+        let way = if fa = fb then 0 else if List.mem fa nb || List.mem fb na then 1
+                  else if List.exists (fun x -> List.mem x nb) na then 2 else 3 in
+        let counts, first = match Hashtbl.find_opt classes (k1, k2, rel) with
+          | Some c -> c | None -> let c = (Array.make 4 0, Array.make 4 None) in Hashtbl.replace classes (k1, k2, rel) c; c in
+        counts.(way) <- counts.(way) + 1;
+        if first.(way) = None then first.(way) <- Some (show_sys sys)
+      end) arr) arr
+
 let check_confluence l sys m es =
+  if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
   let next m = Engine.enabled l.improve l.final cells_of l.rule l.declare m in
   let reach m' = fingerprint ~log:false m' :: List.map (fingerprint ~log:false) (next m') in
   let reached = List.map reach es in
@@ -257,6 +328,14 @@ let report () =
        Printf.printf "  %-52s %9d steps, %6d failures (%d dropped by a group around it failing)\n"
          "a settled group stays settled under steps apart" runs fails !dropped_around;
        match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
+  if Hashtbl.length classes > 0 then begin
+    Printf.printf "\nclasses of pairs (kind, kind, groups): equal / one side / each / not met\n";
+    let rows = Hashtbl.fold (fun k v acc -> (k, v) :: acc) classes [] in
+    List.iter (fun ((a, b, rel), (c, f)) ->
+        Printf.printf "| %s | %s | %s | %d | %d | %d | %d |\n" a b rel c.(0) c.(1) c.(2) c.(3);
+        Array.iteri (fun w p -> match p with Some p -> Printf.printf "    way %d: %s\n" w p | None -> ()) f)
+      (List.sort compare rows)
+  end;
   Printf.printf "\nA:\n";
   line "5 no block left undecided" c5a;
   Printf.printf "\nA and M: both decide %d verdicts, %d differ; M decides %d A leaves undecided, leaves %d A decides\n"
@@ -399,6 +478,23 @@ let sweeps = [
   (* two blocks, each up to two nodes *)
   "blocks", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 2) ]);
   (* the same, block 1 one node: small enough to check every pair of steps *)
+  (* #1039's witness (Reach6.v), as a family: block 0 makes a hole and
+     puts it in slot 0; a check of q0 beside tells the hole; q2 asks
+     itself on the hole and checks q5 against what it assumed; q5 reads
+     the hole, and its answers join only where equal. *)
+  "witness", (fun () ->
+      let answers = [ Var 0; Lit 0; Lit 1 ] and lits = [ 0; 1; 2 ] in
+      let q2s = List.concat_map (fun a -> List.concat_map (fun l -> List.map (fun no ->
+                    PAsk (QRuledIn 2, PCheckIn (5, a, PRet (Some l)), no)) [ PRet None; PRet (Some 0) ]) lits) answers
+                @ List.concat_map (fun a -> List.map (fun l ->
+                    PCheckIn (5, a, PAsk (QRuledIn 2, PRet (Some l), PRet None))) lits) [ Lit 0; Lit 1; Lit 2 ] in
+      let q5s = List.concat_map (fun v -> List.map (fun r ->
+                    PAsk (QValue, PAsk (QAtLeast (Coded 0, Lit v), PRet (Some r), PRet None), PRet None)) lits) [ 1; 2 ]
+                @ List.map (fun r -> PAsk (QValue, PAsk (QFinal (Coded 0), PRet (Some r), PRet None), PRet None)) lits in
+      let q0s = PRet (Some 0) :: List.map (fun v -> PAsk (QValue, PTell (Coded 0, Lit v, PRet (Some 0)), PRet None)) lits in
+      [ (block_kind 0, [ PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 0), PRet None)),
+                                               PRet (Some 0)), PRet (Some 9)) ]);
+        (0, q0s); (2, q2s); (5, q5s) ]);
   "pairs", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 1) ]);
   (* a later stage: block 0 checks or asks q1, q1 up to three nodes *)
   "trials", (fun () -> [ (block_kind 0, List.filter (mentions 1) (up_to wide 2));

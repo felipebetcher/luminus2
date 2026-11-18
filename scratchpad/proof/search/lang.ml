@@ -18,6 +18,7 @@ type question_e =
   | QDepth                              (* how many variables are open *)
   | QForce                              (* the context in force in slot 0 *)
   | QValue                              (* the value of slot 0 of the scope, as its code *)
+  | QRuledIn of int                     (* a question asked on the view of slot 0 *)
 
 (* A put: a variable opened, or a context in force. *)
 type put_e = PBind | PContext
@@ -53,6 +54,7 @@ let question env = function
   | QDepth -> Depth
   | QForce -> InForce 0
   | QValue -> ValueAt 0
+  | QRuledIn k -> Ruled (k, [0])
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
@@ -85,7 +87,7 @@ let pq = function
   | QAtLeast (f, v) -> Printf.sprintf "AtLeast %s %s" (pf f) (pv v)
   | QHole -> "NewCell Hole" | QName -> "NewCell Name"
   | QRuled k -> "q" ^ string_of_int k
-  | QDepth -> "Depth" | QForce -> "InForce 0" | QValue -> "ValueAt 0"
+  | QDepth -> "Depth" | QForce -> "InForce 0" | QValue -> "ValueAt 0" | QRuledIn k -> Printf.sprintf "q%d [slot 0]" k
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"
