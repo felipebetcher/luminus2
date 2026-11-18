@@ -81,9 +81,9 @@ Theorem generative_call :
   Runs allocating empty
     (ask (Ruled 0) (fun a => ask (Ruled 1) (fun b => ask (Ruled 0) (fun a' =>
        give (10 * (if Nat.eqb a b then 1 else 0) + (if Nat.eqb a a' then 1 else 0))))))
-    (Gives (Ok 1)) (State [(allocated 1, 1); (allocated 0, 0)] 3 [] [] [] []) /\
+    (Gives (Ok 1)) (State [(allocated 1, cell_name (Some 1) 0); (allocated 0, cell_name (Some 0) 0)] 0 [] [] [] []) /\
   Runs allocating empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
-    (Gives (Ok 1)) (State [(allocated 2, 1)] 2 [] [] [] []).
+    (Gives (Ok (cell_name (Some 2) 0))) (State [(allocated 2, cell_name (Some 2) 0)] 0 [] [] [] []).
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.3 *)

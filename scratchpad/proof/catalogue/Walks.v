@@ -131,8 +131,9 @@ Definition statement : prog :=
   ask (Ruled g_of_x) (fun t => tell in_front_of t (give t)).
 
 Theorem in_front :
-  Runs hoisting empty statement (Gives (Ok 0)) (State [(in_front_of, 0); (0, 9)] 1 [] [] [] []).
-Proof. runs. Qed.
+  let t := cell_name (Some g_of_x) 0 in
+  Runs hoisting empty statement (Gives (Ok t)) (State [(in_front_of, t); (t, 9)] 0 [] [] [] []).
+Proof. intros t. runs. Qed.
 
 (* ------------------------------------------------------------- 8.6 *)
 

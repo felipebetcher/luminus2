@@ -7,7 +7,7 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in about seven seconds. It takes the
-design's files as of the commit it names and prints (5d0112f2), copies
+design's files as of the commit it names and prints (845efcf1), copies
 them into `build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
@@ -30,8 +30,8 @@ nothing a real checker does. An entry has one of three outcomes:
 
 | Outcome | Entries |
 |---|---|
-| 1, written | 70 |
-| 2, not sayable in Design.v | 1 (11.1) |
+| 1, written | 71 |
+| 2, not sayable in Design.v | 0 |
 | 3, implementation | 3 (5.3, 8.12, 8.13) |
 
 ## Group 1: context that flows down a walk (`Context.v`)
@@ -145,7 +145,7 @@ nothing a real checker does. An entry has one of three outcomes:
 |---|---|---|
 | 10.1 budgets that only refuse | 1 | `loop_stops`, `budget_only_refuses` (DBounds.v) |
 | 10.2 a stopped answer is not kept | 1 | `stopped_not_answered` (Walks.v): a stop is no answer |
-| 11.1 frozen blocks shared across threads | 2 | what crosses frozen is what is final (`final_is_frozen`), but two threads over one frozen store make the same numbered cell, and their stores cannot be joined (`numbering_on_threads_aliases`, both in `../conduct/`, proved by its session): a cell needs an identity by occurrence, not a run's counter |
+| 11.1 frozen blocks shared across threads | 1 | `threads_name_cells_alike`: a cell is named by what made it, so two threads' stores join; what crosses frozen is what is final (`final_is_frozen`, `../conduct/`) |
 | 11.2 equal by shape across modules | 1 | `one_block_per_shape` |
 
 ## Group 12: reporting (`Reporting.v`)
@@ -176,11 +176,17 @@ nothing a real checker does. An entry has one of three outcomes:
 ## What writing the entries shows of the design
 
 - **An attempt answers for its own work (6.4).** A tell inside an
-  attempt wakes only the checks kept inside it; the checks kept before
-  it are taken up as it ends, and a refusal of theirs is reported, the
-  attempt kept (`attempt_settles_its_own`). Before the design had this
-  floor, an outside check's refusal refused the attempt, and a search
-  gave up a candidate that the real elaborator keeps.
+  attempt wakes none of the checks kept before it; they are taken up as
+  it ends, and a refusal of theirs is reported, the attempt kept
+  (`attempt_settles_its_own`). Otherwise an outside check's refusal
+  would refuse the attempt, and a search would give up a candidate that
+  the real elaborator keeps.
+- **A cell is named by what made it (11.1, 2.7).** Its name is the
+  question that made it and its place among that rule's cells, with no
+  count of the run in it. So two threads name a cell alike and their
+  stores join (`threads_name_cells_alike`), a thing made once per key is
+  one cell however often it is asked, and a cell made again after an
+  attempt was taken back is the same cell.
 - **A set many rules add to reaches its sealer in answers.** Sealing is
   telling the final answer, so whoever seals must know it, and it cannot
   read a value before it is final. The uses of a variable, what is owed
@@ -194,10 +200,6 @@ nothing a real checker does. An entry has one of three outcomes:
   contradicts (4.6, an interval). A context is in force (2.6, the cycle
   in work). A late cell is waited on (6.7). A fact is sealed per point
   of a path once every part before it is walked (7.4, 8.3).
-- **Filling where empty costs a cell per extra ask.** A rule cannot read
-  whether a fact told once is told, so a second ask makes a cell, is
-  refused, and reads the first (`made_once`: two cells made for one
-  thing). Cells are never given twice, so no answer changes.
 - **A sequence of statements is one extent.** Entering each put, running
   the body and giving back the scope once is the same run, for every
   outcome (`tail_puts_are_one_extent`), so an implementation may keep

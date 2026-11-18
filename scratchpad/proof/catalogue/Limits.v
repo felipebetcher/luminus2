@@ -10,12 +10,16 @@
    - 10.1 `loop_stops`: a question that asks a new question forever
      stops, with every budget tried, and gives no answer.
    - 11.2 `one_block_per_shape`: two modules that write the same shape of
-     type get one block: the block of a shape is told once, and the
-     second module's tell of another block refuses, so it reads the
-     first.
+     type get one block: the block is made by the question of its shape,
+     so it has one name however often and wherever it is asked.
 
-   11.1 (frozen blocks shared across threads with no lock) is about how
-   an implementation shares what is finished. *)
+   - 11.1 `threads_name_cells_alike`: two threads over one frozen store
+     each make a cell; a cell is named by what made it, so the cell of
+     one question has one name on both threads and the cells of two
+     questions have two, and either order of doing both gives the stores
+     the two threads made, joined. What crosses frozen is what is final
+     (`final_is_frozen`, conduct/); reading it with no lock is how an
+     implementation shares what does not change. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design DBounds.
 From Catalogue Require Import Library.
@@ -44,5 +48,31 @@ Definition admitting (_ : nat -> option nat) (shape : nat) : prog :=
 Theorem one_block_per_shape :
   Runs admitting empty
     (ask (Ruled shape_a_b) (fun first => ask (Ruled shape_a_b) (fun second => give (if Nat.eqb first second then 1 else 0))))
-    (Gives (Ok 1)) (State [(block_of shape_a_b, 0)] 2 [] [] [] []).
+    (Gives (Ok 1)) (State [(block_of shape_a_b, cell_name (Some shape_a_b) 0)] 0 [] [] [] []).
 Proof. runs. Qed.
+
+(* ------------------------------------------------------------ 11.1 *)
+
+(* Two threads over one frozen store, each asking a question that makes
+   a cell and tells what it made. A cell is named by the question that
+   made it and its place among that rule's cells, so the two threads name
+   the cell of one question alike, and the cells of two questions apart:
+   their stores join, and the join is what one thread doing both gives. *)
+Definition made_by (q : nat) := 540 + q.
+
+Definition cell_making (_ : nat -> option nat) (q : nat) : prog :=
+  ask NewCell (fun c => tell (made_by q) c (give c)).
+
+Definition frozen := State [(1, 1)] 0 [] [] [] [].
+
+Theorem threads_name_cells_alike :
+  let c7 := cell_name (Some 7) 0 in
+  let c8 := cell_name (Some 8) 0 in
+  Runs cell_making frozen (Ask (Ruled 7) Ret) (Gives (Ok c7)) (State [(made_by 7, c7); (1, 1)] 0 [] [] [] []) /\
+  Runs cell_making frozen (Ask (Ruled 8) Ret) (Gives (Ok c8)) (State [(made_by 8, c8); (1, 1)] 0 [] [] [] []) /\
+  Runs cell_making frozen (ask (Ruled 7) (fun _ => Ask (Ruled 8) Ret)) (Gives (Ok c8))
+    (State [(made_by 8, c8); (made_by 7, c7); (1, 1)] 0 [] [] [] []) /\
+  Runs cell_making frozen (ask (Ruled 8) (fun _ => Ask (Ruled 7) Ret)) (Gives (Ok c7))
+    (State [(made_by 7, c7); (made_by 8, c8); (1, 1)] 0 [] [] [] []) /\
+  c7 <> c8.
+Proof. intros c7 c8. repeat split; try runs. vm_compute. discriminate. Qed.

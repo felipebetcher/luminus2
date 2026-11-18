@@ -6,7 +6,7 @@ the diagnostics of a block refused, and anything else a run takes or
 gives.
 
 `./check.sh` builds every file in seconds against the design as of the
-commit it names and prints (5d0112f2). `Assumptions.v` prints what each theorem cited rests on;
+commit it names and prints (845efcf1). `Assumptions.v` prints what each theorem cited rests on;
 each prints "Closed under the global context".
 
 ## What enters (`Intake.v`)

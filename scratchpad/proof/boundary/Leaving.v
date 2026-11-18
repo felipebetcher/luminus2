@@ -84,13 +84,14 @@ Proof.
   - intros s p body k s0 t s1 e _ IHb O. inversion O; subst.
     simpl. rewrite IHb by auto. destruct (enter_open _ _ _ e) as [_ [F _]]. rewrite F. auto.
   - intros s p body k o s2 _ _ IHr O. inversion O; subst. auto.
-  - intros s body k v s1 s2 o s3 _ IHb _ IHw _ IHr O. inversion O; subst.
+  - intros s body k v s1 s2 o s3 _ IHb _ _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
-  - intros s body k v s1 d s2 o s3 _ IHb _ IHw _ IHr O. inversion O; subst.
+  - intros s body k v s1 d s2 o s3 _ IHb _ _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
+  - intros s body k v s1 c cs B _ _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s body k d s1 o s2 B _ _ IHr O. inversion O; subst. rewrite IHr by auto.
-    rewrite (undo_floored _ _ _ _ _ _ _ _ B). auto.
-  - intros s body k t s1 B _ O. rewrite (undo_floored _ _ _ _ _ _ _ _ B). auto.
+    rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
+  - intros s body k t s1 B _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s q o s1 e. apply (reading_keeps _ _ _ _ e).
   - intros s q r s1 _ R IH. destruct (refused r).
     + rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.

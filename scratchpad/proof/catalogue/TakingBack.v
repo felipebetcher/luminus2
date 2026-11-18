@@ -12,8 +12,8 @@
    - 4.2 `what_a_failure_leaves`: an attempt that waits on ?k does not
      fail: the wait passes through it, and the question around it waits
      on ?k; a diagnostic reported inside keeps the attempt, being an
-     answer that carries it. A cell made inside is never given again
-     (`made_once`); a bound passes through every attempt (DBounds.v).
+     answer that carries it. A cell made inside and made again is the
+     cell of the same name, made by the same question (`made_once`); a bound passes through every attempt (DBounds.v).
    - 4.3 `probe`: each constructor is tried and taken back, the head it
      gives carried out on the refusal; ?u is solved to the one that gives
      head h, and nothing of the trials remains.
