@@ -18,8 +18,10 @@
      cells, and they see the refusals of the work that filling wakes.
    - A block's facts leave when its try is kept. A frame sets aside the
      checks kept outside it and wakes them when it ends kept; a block's try
-     is the outermost frame, so other blocks see its facts then, and they
-     do not change after. *)
+     is the frame its question's rule opens, so other blocks see its facts
+     then, and they do not change after. A try that waits on another
+     block's fact stops; the conductor's check of the block is kept on
+     that fact, and that block's commit takes the try up again, whole. *)
 From Stdlib Require Import List Arith.
 From Stdlib Require Cantor.
 Import ListNotations.
@@ -246,8 +248,10 @@ Definition with_place s p := State (facts s) p (scope s) (forces s) (open s) (wa
    opaque handle.
    The engine runs a program only as the rule of a question asked, so
    every cell has a question on its path. A conductor's own program is
-   checks of its blocks' questions, each in an attempt, and makes no
-   cell. *)
+   checks of its blocks' questions, in no frame, and makes no cell: it
+   goes on past a block that waits, and no order of its checks is a part
+   of the design. A block's rule is its try: an attempt of the block's
+   work, whose verdict is the question's answer. *)
 Fixpoint path_code (path : list nat) : nat :=
   match path with [] => 0 | q :: rest => S (Cantor.to_nat (q, path_code rest)) end.
 (* `path_code` read back: each step takes at least one off the number,
@@ -287,14 +291,15 @@ Definition at_or_after (p m : list nat) : bool :=
   end.
 
 (* A tell stands only on a fact made inside the innermost frame. A block
-   owns its facts, made as its try begins, so they are told in the
-   block's own frame and in no frame inside it; a hole is made at its
-   place. A block's try is the outermost frame, so this is also why each
-   fact has one teller. *)
+   owns its facts, made as its try begins, so they are told in the frame
+   its question's rule opens (the mark is one step inside the block), in
+   no frame inside that one and in no frame at all outside it; a hole is
+   made at its place. So each fact has one teller, and a block's facts
+   reach the others at its commit, never at the tell. *)
 Definition made_inside (s : state) (f : fact) : bool :=
   let m := block_place (mark s) in
   match f with
-  | Owned b _ => Nat.eqb (code (outermost (maker s))) (S b) && Nat.eqb (length m) 0
+  | Owned b _ => Nat.eqb (code (outermost (maker s))) (S b) && Nat.eqb (length m) 1
   | Made n =>
       let (k, p) := Cantor.of_nat n in
       Nat.eqb k (S (code (outermost (maker s)))) && at_or_after (path_of_code p) m
