@@ -96,27 +96,17 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
       | TTried body =>
           if staged declare s then
             match go n (TRun body) s with
-            | Some (Gives (Refused d), s1) =>
-                match waits_outside s1 (waiting s1) with
-                | None => Some (Gives (Refused d), s1)
-                | Some f => Some (Stops (Waits f), s1)
-                end
-            | r => r
+            | Some (o, s1) => Some (settled s1 o, s1)
+            | None => None
             end
           else
             match go n (TRun body) (framed s) with
             | Some (Gives (Ok v), s1) =>
                 match go n TLabels s1 with
-                | Some (Gives _, s2) => Some (Gives (Ok v), rejoined s s2)
-                | Some (Stops x, s2) => Some (Stops x, rejoined s s2)
+                | Some (o, s2) => Some (settled s2 (match o with Gives _ => Gives (Ok v) | Stops x => Stops x end), rejoined s s2)
                 | None => None
                 end
-            | Some (Gives (Refused d), s1) =>
-                match waits_outside s1 (waiting s1) with
-                | None => Some (Gives (Refused d), rejoined s s1)
-                | Some f => Some (Stops (Waits f), rejoined s s1)
-                end
-            | Some (Stops x, s1) => Some (Stops x, rejoined s s1)
+            | Some (o, s1) => Some (settled s1 o, rejoined s s1)
             | None => None
             end
       | TLabels =>
@@ -254,25 +244,21 @@ Proof.
            ++ inversion E; subst. apply run_attempt_stops; [apply (IH _ _ _ _ e2); discriminate | intros a b p e; discriminate].
            ++ rewrite C in E. inversion E; subst. contradiction.
            ++ eapply run_attempt_conflict; [apply (IH _ _ _ _ e2); discriminate | apply (IH _ _ _ _ E B)].
-    + destruct (staged declare s) eqn:Sg.
-      * destruct (go n (TRun body) s) as [[[[v|d]|x] s2]|] eqn:e; try discriminate.
-        -- inversion E; subst. apply tried_trial; [exact Sg | apply (IH _ _ _ _ e); discriminate | intros d' x; discriminate].
-        -- destruct (waits_outside s2 (waiting s2)) as [f|] eqn:Wo; inversion E; subst.
-           ++ eapply tried_trial_unsettled; [exact Sg | apply (IH _ _ _ _ e); discriminate | exact Wo].
-           ++ eapply tried_trial_refused; [exact Sg | apply (IH _ _ _ _ e); discriminate | exact Wo].
-        -- inversion E; subst. apply tried_trial; [exact Sg | apply (IH _ _ _ _ e); auto | intros d' x'; discriminate].
-      * destruct (go n (TRun body) (framed s)) as [[[[v|d]|x] s2]|] eqn:e; try discriminate.
-        -- destruct (go n TLabels s2) as [[[r|x] s3]|] eqn:e3; try discriminate.
-           ++ inversion E; subst.
-              change (Gives (Ok v)) with (match Gives r with Gives _ => Gives (Ok v) | Stops t => Stops t end).
-              eapply tried_frame; [exact Sg | apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ e3); discriminate].
-           ++ inversion E; subst.
-              change (Stops x) with (match Stops x with Gives _ => Gives (Ok v) | Stops t => Stops t end).
-              eapply tried_frame; [exact Sg | apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ e3); auto].
-        -- destruct (waits_outside s2 (waiting s2)) as [f|] eqn:Wo; inversion E; subst.
-           ++ eapply tried_frame_unsettled; [exact Sg | apply (IH _ _ _ _ e); discriminate | exact Wo].
-           ++ eapply tried_frame_refused; [exact Sg | apply (IH _ _ _ _ e); discriminate | exact Wo].
-        -- inversion E; subst. apply tried_frame_stops; [exact Sg | apply (IH _ _ _ _ e); auto].
+    + assert (Sb : forall s' o', settled s' o' <> Stops Bounded -> o' <> Stops Bounded)
+        by (intros s' o' H e; subst; apply H; reflexivity).
+      destruct (staged declare s) eqn:Sg.
+      * destruct (go n (TRun body) s) as [[o' s2]|] eqn:e; [| discriminate].
+        inversion E; subst. apply tried_trial; [exact Sg | apply (IH _ _ _ _ e); eapply Sb; exact B].
+      * destruct (go n (TRun body) (framed s)) as [[o' s2]|] eqn:e; [| discriminate].
+        destruct (match o' with Gives (Ok _) => true | _ => false end) eqn:Ok'.
+        -- destruct o' as [[v|d]|x]; try discriminate.
+           destruct (go n TLabels s2) as [[o2 s3]|] eqn:e3; [| discriminate].
+           inversion E; subst. eapply tried_frame; [exact Sg | apply (IH _ _ _ _ e); discriminate |].
+           apply (IH _ _ _ _ e3). intros x; subst. apply (Sb _ _ B). reflexivity.
+        -- assert (E' : Some (settled s2 o', rejoined s s2) = Some (o, s1))
+             by (rewrite <- E; destruct o' as [[v|d]|x]; first [discriminate | reflexivity]).
+           inversion E'; subst. apply tried_frame_back; [exact Sg | apply (IH _ _ _ _ e); eapply Sb; exact B |].
+           intros v x; subst. discriminate.
     + destruct (waiting s) as [|c0 cs0] eqn:W.
       * inversion E; subst. apply labels_done; exact W.
       * rewrite <- W in E. destruct (blocked declare s) as [f|] eqn:Bl.
@@ -356,7 +342,8 @@ Proof.
   pose proof (asked_ruled _ _ _ _ _ s0 0 [] [] (Ok 0) _ eq_refl eq_refl Rd ltac:(simpl; intros e; discriminate)) as Q. simpl in Q.
   assert (Tr : tried (fun _ _ _ => None) (fun _ _ => true) (fun _ => []) answers_zero plain at_start
                   (Ask (Ruled 0 []) Ret) (Gives (Ok 0)) (rejoined at_start (closed s0 (opened (key_of 0 []) None (viewed s0 []))))).
-  { change (Gives (Ok 0)) with (match Gives (Ok 0) with Gives _ => Gives (Ok 0) | Stops t => Stops t end).
+  { change (Gives (Ok 0)) with (settled (closed s0 (opened (key_of 0 []) None (viewed s0 [])))
+                                   (match Gives (Ok 0) with Gives _ => Gives (Ok 0) | Stops t => Stops t end)).
     eapply tried_frame; [reflexivity | eapply run_ask; [reflexivity | exact Q | constructor] | apply labels_done; reflexivity]. }
   eexists. eapply run_attempt_ok; [exact Tr | apply wake_none | constructor].
 Qed.
