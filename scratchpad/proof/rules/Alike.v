@@ -108,16 +108,6 @@ Proof.
     seven; try congruence; first [intro f; rewrite F; apply F' | intro c; rewrite G, G'; tauto].
 Qed.
 
-Lemma group_shape_refl h : group_shape h h.
-Proof. unfold group_shape; six; intros; first [reflexivity | tauto]. Qed.
-Lemma group_shape_sym h h' : group_shape h h' -> group_shape h' h.
-Proof. unfold group_shape; intros (A & B & C & D & E & G); six; auto; intro c; rewrite G; tauto. Qed.
-Lemma group_shape_trans h h' h'' : group_shape h h' -> group_shape h' h'' -> group_shape h h''.
-Proof.
-  unfold group_shape; intros (A & B & C & D & E & G) (A' & B' & C' & D' & E' & G'); six; try congruence.
-  intro c; rewrite G, G'; tauto.
-Qed.
-
 (* What is set aside nests: an induction that reaches every set-aside
    inside. *)
 Section SavedInduction.
