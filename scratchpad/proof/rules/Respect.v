@@ -1539,4 +1539,172 @@ Proof.
   - apply up_to_cons; [apply group_alike_refl | assumption].
 Qed.
 
+Lemma up_to_gids (la la' : list group) : up_to group_alike la la' -> Permutation (map gid la) (map gid la').
+Proof.
+  intros [l1 [P F]]. eapply Permutation_trans; [apply Permutation_map, P |].
+  replace (map gid la') with (map gid l1); [apply Permutation_refl |]. clear P.
+  induction F as [| x y l2 l2' (Hg & _) F IH]; simpl; congruence.
+Qed.
+
+Lemma existsb_map_gid (P : list nat -> bool) (la : list group) : existsb (fun x => P (gid x)) la = existsb P (map gid la).
+Proof. induction la; simpl; congruence. Qed.
+
+Lemma stuck_inside_alike m m' g :
+  machines_alike m m' -> Permutation (stuck_inside m g) (stuck_inside m' g) /\ NoDup (stuck_inside m g).
+Proof.
+  intro H. pose proof H as [(_ & G & _) [N N']]. unfold stuck_inside. rewrite (through_alike m m' g H).
+  destruct (through m' g); [split; [apply Permutation_refl | repeat constructor; auto] |].
+  assert (Hi : up_to group_alike (filter (fun h => strictly m (gid h) g) (groups m)) (filter (fun h => strictly m' (gid h) g) (groups m'))).
+  { apply up_to_filter; [| assumption]. intros x y (Hg & _). rewrite Hg. apply strictly_alike. assumption. }
+  pose proof (up_to_gids _ _ Hi) as Pg.
+  assert (Ni : NoDup (map gid (filter (fun h => strictly m (gid h) g) (groups m)))) by (apply nodup_filter_map; assumption).
+  set (inner := filter (fun h => strictly m (gid h) g) (groups m)) in *.
+  set (inner' := filter (fun h => strictly m' (gid h) g) (groups m')) in *.
+  cbv zeta.
+  assert (E : forall P, existsb P (map gid inner) = existsb P (map gid inner')) by (intro; apply existsb_perm; assumption).
+  split.
+  - match goal with |- Permutation (match ?a with _ => _ end) (match ?b with _ => _ end) =>
+      assert (Pab : Permutation a b); [| destruct a, b; try apply Permutation_refl; try assumption;
+                                         try (apply Permutation_nil in Pab; discriminate);
+                                         try (apply Permutation_sym, Permutation_nil in Pab; discriminate)] end.
+    eapply Permutation_trans; [apply Permutation_filter, Pg |]. erewrite filter_ext; [apply Permutation_refl |].
+    intro h. rewrite (existsb_map_gid (fun x => strictly m x h)), (existsb_map_gid (fun x => strictly m' x h)),
+      (existsb_map_gid (fun x => through m x && strictly m h x)), (existsb_map_gid (fun x => through m' x && strictly m' h x)).
+    rewrite (through_alike m m' h H), !E.
+    f_equal; [f_equal; f_equal; apply existsb_ext_in; intros x _; apply strictly_alike; assumption |].
+    f_equal. apply existsb_ext_in. intros x _. rewrite (through_alike m m' x H), (strictly_alike m m' h x H). reflexivity.
+  - match goal with |- NoDup (match ?a with _ => _ end) => assert (Na : NoDup a) by (apply NoDup_filter; assumption);
+      destruct a; [repeat constructor; auto | assumption] end.
+Qed.
+
+Lemma least_at_ok_ext {A} (ok ok' : A -> bool) (lt : A -> A -> bool) l :
+  (forall x, ok x = ok' x) -> least_at ok lt l = least_at ok' lt l.
+Proof. intro H. unfold least_at. f_equal. f_equal. apply filter_ext. intro e. apply H. Qed.
+
+Lemma machines_alike_said m m' sa sa' : machines_alike m m' -> machines_alike (with_said m sa) (with_said m' sa').
+Proof. intros [H N]. split; [apply alike_said; assumption | exact N]. Qed.
+
+Theorem group_step_alike m m' g :
+  machines_alike m m' -> ready m -> openers_apart m -> items_apart m ->
+  ostep_alike (group_step improve final cells_of rule declare m g) (group_step improve final cells_of rule declare m' g).
+Proof.
+  intros H R Op It. pose proof H as [(A & G & W & I & X & V) [N N']].
+  unfold group_step. rewrite (settled_alike m m' g H R). destruct (negb (settled _ _ _ _ _ m' g)); [exact Logic.I |].
+  pose proof (find_group_alike m m' g H) as F.
+  destruct (find_group m g) as [h |], (find_group m' g) as [h' |]; simpl in F; try contradiction; [| exact Logic.I].
+  rewrite (deferring_alike m m' h h' H R F). destruct (deferring _ _ _ _ _ m' h'); [exact Logic.I |].
+  cbv zeta.
+  pose proof (least_at_alike task (list nat) place_of earlier earlier_strict (list_eq_dec Nat.eq_dec)
+                (fun t => same_path (group_of t) g && opener t) (tasks m) (tasks m') (up_to_eq _ _ A)
+                (openers_in_group _ g Op)) as LA.
+  destruct (least_at _ _ (tasks m)) as [i |], (least_at _ _ (tasks m')) as [i' |]; try contradiction.
+  - destruct LA as [x [Ex Ex']]. rewrite Ex, Ex'. destruct (prog_of x); try exact Logic.I.
+    apply attempted_trial_alike; assumption.
+  - (* what a settled group with no trial to open does *)
+    assert (Href : ostep_alike
+      (match least (fun a b => earlier a b) (stuck_inside m g) with
+       | Some c => Some (drop (with_said m (waited m c ++ said m)) c None) | None => None end)
+      (match least (fun a b => earlier a b) (stuck_inside m' g) with
+       | Some c => Some (drop (with_said m' (waited m' c ++ said m')) c None) | None => None end)).
+    { destruct (stuck_inside_alike m m' g H) as [Ps Ns].
+      unfold least. change (fun acc x => match acc with Some y => if earlier x y then Some x else acc | None => Some x end)
+        with (least_step (list nat) (list nat) (fun x => x) earlier).
+      rewrite (least_perm _ _ (fun x => x) earlier earlier_strict (list_eq_dec Nat.eq_dec) _ _ Ps) by (rewrite map_id; assumption).
+      destruct (fold_left _ (stuck_inside m' g) None); [| exact Logic.I].
+      apply drop_alike; [apply machines_alike_said; assumption | apply (ready_same m); [reflexivity | reflexivity | assumption] | tauto]. }
+    assert (Hch : ostep_alike
+      (match least_at (fun e => same_path (attempt_of m (fst (fst e))) g) before_item (items m) with
+       | Some j => match nth_error (items m) j with
+                   | Some (_, _, t) => Some (with_items (with_tasks m (t :: tasks m)) (without j (items m))) | None => None end
+       | None => None end)
+      (match least_at (fun e => same_path (attempt_of m' (fst (fst e))) g) before_item (items m') with
+       | Some j => match nth_error (items m') j with
+                   | Some (_, _, t) => Some (with_items (with_tasks m' (t :: tasks m')) (without j (items m'))) | None => None end
+       | None => None end)).
+    { rewrite (least_at_ok_ext (fun e => same_path (attempt_of m (fst (fst e))) g) (fun e => same_path (attempt_of m' (fst (fst e))) g))
+        by (intro; rewrite (attempt_of_alike m m' _ H); reflexivity).
+      rewrite !(least_at_ext _ before_item (fun a b => item_lt (item_key a) (item_key b))) by apply before_item_key.
+      pose proof (least_at_alike item (nat * list nat) item_key item_lt item_lt_strict pair_dec
+                    (fun e => same_path (attempt_of m' (fst (fst e))) g) (items m) (items m') (up_to_eq _ _ I)
+                    (nodup_filter_map _ _ _ It)) as LB.
+      destruct (least_at _ _ (items m)) as [j |], (least_at _ _ (items m')) as [j' |]; try contradiction; [| exact Logic.I].
+      destruct LB as [[[a s] t] [Ej Ej']]. rewrite Ej, Ej'.
+      apply alike_items; [apply alike_tasks; [exact (proj1 H) | apply perm_skip, up_to_eq, A] |].
+      apply perm_up_to. eapply without_alike; [apply up_to_eq, I | eassumption | eassumption]. }
+    destruct F as (Hg & Hu & Hk & Hm & He & Hl & Hc). rewrite Hm, Hk.
+    assert (Hblk : existsb (fun t => within m (group_of t) g) (tasks m) = existsb (fun t => within m' (group_of t) g) (tasks m')).
+    { rewrite (existsb_ext_in _ (fun t => within m' (group_of t) g)) by (intros; apply within_alike; assumption).
+      apply existsb_perm, up_to_eq, A. }
+    assert (Hopen : existsb (fun x => strictly m (gid x) g) (groups m) = existsb (fun x => strictly m' (gid x) g) (groups m')).
+    { apply existsb_groups_alike; [assumption |]. intros x y (Hx & _). rewrite Hx. apply strictly_alike. assumption. }
+    rewrite Hblk, Hopen.
+    destruct (main h') as [[v | d] |], (kind h'); simpl;
+      try exact Href;
+      try (apply ended_alike; try assumption; try apply nodup_filter_one; try apply R; tauto);
+      try (apply keep_alike; assumption);
+      try (destruct (join_of (declare q) x v); simpl;
+           [apply again_alike; assumption | apply ended_alike; try assumption; try apply nodup_filter_one; try apply R; tauto]).
+    all: revert Hch;
+      destruct (least_at (fun e => same_path (attempt_of m (fst (fst e))) g) before_item (items m)) as [j |];
+      destruct (least_at (fun e => same_path (attempt_of m' (fst (fst e))) g) before_item (items m')) as [j' |]; simpl;
+      try (destruct (nth_error (items m) j) as [[[? ?] ?] |]); try (destruct (nth_error (items m') j') as [[[? ?] ?] |]);
+      simpl; intro Hch; try contradiction; try exact Hch; try exact Href; try exact Logic.I;
+      try (match goal with |- context [if ?b then _ else _] => destruct b; [apply keep_alike; assumption | exact Href] end).
+Qed.
+
+(* ------------------------------------------------------------ steps *)
+
+Lemma in_enabled m m1 :
+  In m1 (enabled improve final cells_of rule declare m) ->
+  (exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of rule declare m i t = Some m1) \/
+  (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final cells_of rule declare m (gid h) = Some m1).
+Proof.
+  unfold enabled. intro H. apply in_app_iff in H as [H | H].
+  - left. apply in_flat_map in H as [[i t] [Hin H]]. simpl in H.
+    destruct (step_task _ _ _ _ _ m i t) eqn:E; [| contradiction]. destruct H as [<- | []].
+    exists i, t. split; [apply in_indexed; assumption | assumption].
+  - right. apply in_flat_map in H as [h [Hin H]]. destruct (same_path (gid h) []) eqn:Er; [contradiction |].
+    destruct (group_step _ _ _ _ _ m (gid h)) eqn:E; [| contradiction]. destruct H as [<- | []].
+    exists h. split; [assumption | split; [intro E0; rewrite E0 in Er; discriminate | assumption]].
+Qed.
+
+Lemma enabled_task m i t m1 :
+  nth_error (tasks m) i = Some t -> step_task improve final cells_of rule declare m i t = Some m1 ->
+  In m1 (enabled improve final cells_of rule declare m).
+Proof.
+  intros Hi E. unfold enabled. apply in_app_iff. left. apply in_flat_map. exists (i, t).
+  split; [apply nth_in_indexed; assumption | simpl; rewrite E; left; reflexivity].
+Qed.
+
+Lemma enabled_group m h m1 :
+  In h (groups m) -> gid h <> [] -> group_step improve final cells_of rule declare m (gid h) = Some m1 ->
+  In m1 (enabled improve final cells_of rule declare m).
+Proof.
+  intros Hin Hr E. unfold enabled. apply in_app_iff. right. apply in_flat_map. exists h. split; [assumption |].
+  destruct (same_path (gid h) []) eqn:Er; [apply same_path_true in Er; contradiction |]. rewrite E. left. reflexivity.
+Qed.
+
+Theorem alike_step m m' m1 :
+  wf m -> wf m' -> alike m m' -> In m1 (enabled improve final cells_of rule declare m) ->
+  exists m1', In m1' (enabled improve final cells_of rule declare m') /\ alike m1 m1'.
+Proof.
+  intros (_ & Nm & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & Fr & Op & It & _) (_ & Nm' & _) H E.
+  assert (Hm : machines_alike m m') by (split; [| split]; assumption).
+  assert (R : ready m) by (split; [| split]; assumption).
+  destruct (in_enabled m m1 E) as [[i [t [Hi St]]] | [h [Hin [Hr Gs]]]].
+  - assert (Ht : In t (tasks m')) by (apply Permutation_in with (tasks m); [apply up_to_eq, H | eapply nth_error_In; eassumption]).
+    apply In_nth_error in Ht as [i' Hi'].
+    pose proof (step_task_alike m m' i i' t Hm R Hi Hi') as S. rewrite St in S.
+    destruct (step_task _ _ _ _ _ m' i' t) as [m1' |] eqn:St'; [| contradiction].
+    exists m1'. split; [apply (enabled_task m' i' t); assumption | assumption].
+  - pose proof (group_step_alike m m' (gid h) Hm R Op It) as S. rewrite Gs in S.
+    destruct (group_step _ _ _ _ _ m' (gid h)) as [m1' |] eqn:Gs'; [| contradiction].
+    pose proof (find_group_alike m m' (gid h) Hm) as F.
+    assert (Fh : find_group m (gid h) <> None).
+    { unfold find_group. intro E0. pose proof (find_none _ _ E0 h Hin) as C. simpl in C. rewrite same_path_refl in C. discriminate. }
+    destruct (find_group m (gid h)) as [x |], (find_group m' (gid h)) as [x' |] eqn:Ex'; simpl in F; try contradiction.
+    apply find_group_some in Ex' as [Hin' Hg']. destruct F as (Hg & _).
+    exists m1'. split; [| assumption]. apply (enabled_group m' x'); [assumption | congruence | rewrite Hg'; assumption].
+Qed.
+
 End Respect.

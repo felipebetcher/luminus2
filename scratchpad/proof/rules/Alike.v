@@ -1,10 +1,8 @@
 (* Steps respect what is alike.
 
    - `alike_equiv`: `alike` is an equivalence.
-   - `alike_step`: two alike machines a conductor reaches step alike:
-     a step of one is a step of the other to an alike machine. A task is
-     found at its own position in each, and its step reads only what each
-     group sees and what the lists hold, in any order. *)
+   `alike_step`, that alike machines step alike, is in Respect.v, built
+   on what every read and edit of the machine gives on alike machines. *)
 From Stdlib Require Import List Arith Permutation.
 From Proof Require Import Design Machine Invariants Independence.
 Import ListNotations.
@@ -196,10 +194,5 @@ Proof.
       split; [eapply up_to_trans; eauto; congruence | split; [eapply up_to_trans; eauto; congruence |
       split; [eapply up_to_trans; [apply aside_alike_trans | eassumption | eassumption] | eapply up_to_trans; eauto; congruence]]]]].
 Qed.
-
-Theorem alike_step m m' m1 :
-  reached m -> reached m' -> alike m m' -> In m1 (enabled m) ->
-  exists m1', In m1' (enabled m') /\ alike m1 m1'.
-Admitted.
 
 End Alike.
