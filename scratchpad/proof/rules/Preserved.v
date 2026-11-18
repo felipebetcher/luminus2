@@ -1662,6 +1662,188 @@ Qed.
 
 End ConductorPlaces.
 
+(* ------------------------------------------------------------ claims, apart *)
+
+Fixpoint apart (l : list (list nat -> Prop)) : Prop :=
+  match l with [] => True | a :: r => (forall b, In b r -> forall q, a q -> b q -> False) /\ apart r end.
+
+Lemma apart_nth l : apart l -> forall i j a b q, nth_error l i = Some a -> nth_error l j = Some b -> i <> j -> a q -> b q -> False.
+Proof.
+  induction l as [| c l IH]; intros A i j a b q Ha Hb N Aq Bq; [destruct i; discriminate |]. destruct A as [A1 A2].
+  destruct i as [| i], j as [| j]; simpl in Ha, Hb; [contradiction | | |].
+  - injection Ha as <-. apply (A1 b (nth_error_In _ _ Hb) q Aq Bq).
+  - injection Hb as <-. apply (A1 a (nth_error_In _ _ Ha) q Bq Aq).
+  - apply (IH A2 i j a b q Ha Hb); [lia | assumption | assumption].
+Qed.
+
+Lemma nth_apart l : (forall i j a b q, nth_error l i = Some a -> nth_error l j = Some b -> i <> j -> a q -> b q -> False) -> apart l.
+Proof.
+  induction l as [| c l IH]; intro H; simpl; [exact Logic.I |]. split.
+  - intros b Hb q Cq Bq. destruct (In_nth_error _ _ Hb) as [j Hj]. apply (H 0 (S j) c b q eq_refl Hj); [lia | assumption | assumption].
+  - apply IH. intros i j a b q Ha Hb N. apply (H (S i) (S j) a b q Ha Hb). lia.
+Qed.
+
+Lemma apart_perm l l' : Permutation l l' -> apart l -> apart l'.
+Proof.
+  induction 1 as [| x l l' P IH | x y l | l l' l'' P1 IH1 P2 IH2]; simpl; auto.
+  - intros [A1 A2]. split; [| apply IH, A2]. intros b Hb. apply A1. apply (Permutation_in b (Permutation_sym P)), Hb.
+  - intros [A1 [A2 A3]]. split; [| split; [| assumption]].
+    + intros b [<- | Hb] q Xq Bq; [apply (A1 x (or_introl eq_refl) q Bq Xq) | apply (A2 b Hb q Xq Bq)].
+    + intros b Hb q Yq Bq. apply (A1 b (or_intror Hb) q Yq Bq).
+Qed.
+
+Lemma apart_app l1 l2 : apart (l1 ++ l2) <-> apart l1 /\ apart l2 /\ (forall a b q, In a l1 -> In b l2 -> a q -> b q -> False).
+Proof.
+  induction l1 as [| c l1 IH]; simpl; [split; [intro H; split; [exact Logic.I | split; [assumption | intros a b q []]] | intros (_ & H & _); assumption] |].
+  split.
+  - intros [A1 A2]. apply IH in A2 as (B1 & B2 & B3). split; [split; [intros b Hb; apply A1, in_or_app; left; assumption | assumption] |].
+    split; [assumption |]. intros a b q [<- | Ha] Hb Aq Bq; [apply (A1 b (in_or_app _ _ _ (or_intror Hb)) q Aq Bq) | apply (B3 a b q Ha Hb Aq Bq)].
+  - intros ([A1 A2] & B & C). split.
+    + intros b Hb. apply in_app_iff in Hb as [Hb | Hb]; [apply A1, Hb | intros q Cq Bq; apply (C c b q (or_introl eq_refl) Hb Cq Bq)].
+    + apply IH. split; [assumption | split; [assumption |]]. intros a b q Ha Hb. apply C; [right |]; assumption.
+Qed.
+
+(* One claim split into claims inside it and apart. *)
+Lemma apart_split a N Q : apart (a :: Q) -> (forall n, In n N -> forall q, n q -> a q) -> apart N -> apart (N ++ Q).
+Proof.
+  intros [A1 A2] Sub AN. apply apart_app. split; [assumption | split; [assumption |]].
+  intros n b q Hn Hb Nq Bq. apply (A1 b Hb q (Sub n Hn q Nq) Bq).
+Qed.
+
+(* ------------------------------------------------------------ claimants as triples *)
+
+Definition triple := (task * (list nat -> Prop) * (list nat -> Prop))%type.
+
+Definition triples (m : machine) : list triple :=
+  map (fun t => (t, task_claim from m t, task_claim beyond m t)) (tasks m) ++
+  map (fun w => (snd w, waiter_claim from m w, waiter_claim beyond m w)) (awaiting m) ++
+  map (fun e => (snd e, task_claim from m (snd e), task_claim beyond m (snd e))) (items m).
+
+Definition tfrom (x : triple) := snd (fst x).
+Definition tbeyond (x : triple) := snd x.
+Definition ttask (x : triple) := fst (fst x).
+
+Lemma claimants_from m : claimants from m = map (fun x => (ttask x, tfrom x)) (triples m).
+Proof. unfold claimants, triples. rewrite !map_app, !map_map. reflexivity. Qed.
+
+Lemma claimants_beyond m : claimants beyond m = map (fun x => (ttask x, tbeyond x)) (triples m).
+Proof. unfold claimants, triples. rewrite !map_app, !map_map. reflexivity. Qed.
+
+(* The first five clauses of the discipline, of claimants given as a
+   list. *)
+Definition fresh_list (L : list triple) (G : list group) (I : list item) : Prop :=
+  apart (map tfrom L) /\
+  (forall x h, In x L -> In h G -> ~ tbeyond x (gid h)) /\
+  (forall x q h, In x L -> tfrom x q -> In h G -> ~ In (hole_at (ttask x) q) (made h)) /\
+  (forall x y q q', In x L -> In y L -> tfrom x q -> tfrom y q' -> q <> q' -> hole_at (ttask x) q <> hole_at (ttask y) q') /\
+  (forall x e, In x L -> In e I -> ~ tfrom x (place_of (snd e))).
+
+Definition try_fresh (m : machine) := forall t h, In t (tasks m) -> try_opener m t -> In h (groups m) -> kind h <> Try (block_of t).
+
+Lemma places_fresh_list m : places_fresh m <-> fresh_list (triples m) (groups m) (items m) /\ try_fresh m.
+Proof.
+  unfold places_fresh, fresh_list, try_fresh. rewrite claimants_from, claimants_beyond. split.
+  - intros (A & B & C & D & E & F). split; [| exact F]. split; [| split; [| split; [| split]]].
+    + apply nth_apart. intros i j a b q Ha Hb N. rewrite <- (map_map (fun x => (ttask x, tfrom x)) snd) in Ha, Hb.
+      rewrite nth_error_map in Ha, Hb.
+      destruct (nth_error (map (fun x => (ttask x, tfrom x)) (triples m)) i) as [a' |] eqn:Ea; [| discriminate].
+      destruct (nth_error (map (fun x => (ttask x, tfrom x)) (triples m)) j) as [b' |] eqn:Eb; [| discriminate].
+      injection Ha as <-. injection Hb as <-. apply (A i j a' b' q Ea Eb N).
+    + intros x h Hx Hh. apply (B (ttask x, tbeyond x) h); [apply (in_map (fun x => (ttask x, tbeyond x))), Hx | assumption].
+    + intros x q h Hx Q Hh. apply (C (ttask x, tfrom x) q h); [apply (in_map (fun x => (ttask x, tfrom x))), Hx | assumption | assumption].
+    + intros x y q q' Hx Hy Q Q'. apply (D (ttask x, tfrom x) (ttask y, tfrom y)); [apply (in_map (fun x => (ttask x, tfrom x))), Hx | apply (in_map (fun x => (ttask x, tfrom x))), Hy | assumption | assumption].
+    + intros x e Hx He. apply (E (ttask x, tfrom x)); [apply (in_map (fun x => (ttask x, tfrom x))), Hx | assumption].
+  - intros ((A & B & C & D & E) & F). split; [| split; [| split; [| split; [| split]]]]; try exact F.
+    + intros i j a b q Ha Hb N. apply (apart_nth _ A i j (snd a) (snd b) q); try assumption.
+      * rewrite <- (map_map (fun x => (ttask x, tfrom x)) snd), nth_error_map, Ha. reflexivity.
+      * rewrite <- (map_map (fun x => (ttask x, tfrom x)) snd), nth_error_map, Hb. reflexivity.
+    + intros a h Ha Hh. apply in_map_iff in Ha as (x & <- & Hx). apply (B x h Hx Hh).
+    + intros a q h Ha Q Hh. apply in_map_iff in Ha as (x & <- & Hx). apply (C x q h Hx Q Hh).
+    + intros a b q q' Ha Hb Q Q'. apply in_map_iff in Ha as (x & <- & Hx). apply in_map_iff in Hb as (y & <- & Hy). apply (D x y); assumption.
+    + intros a e Ha He. apply in_map_iff in Ha as (x & <- & Hx). apply (E x e Hx He).
+Qed.
+
+Lemma fresh_list_perm L L' G I : Permutation L L' -> fresh_list L G I -> fresh_list L' G I.
+Proof.
+  intros P (A & B & C & D & E). pose proof (fun x H => Permutation_in x (Permutation_sym P) H) as Pi.
+  split; [apply (apart_perm _ _ (Permutation_map _ P) A) |]. split; [intros x h Hx; apply B, Pi, Hx |].
+  split; [intros x q h Hx; apply C, Pi, Hx |]. split; [intros x y q q' Hx Hy; apply D; apply Pi; assumption |].
+  intros x e Hx. apply E, Pi, Hx.
+Qed.
+
+Definition triple_equiv (x y : triple) :=
+  ttask x = ttask y /\ (forall q, tfrom x q <-> tfrom y q) /\ (forall q, tbeyond x q <-> tbeyond y q).
+
+Lemma forall2_back {A} (R : A -> A -> Prop) L L' y : Forall2 R L L' -> In y L' -> exists x, In x L /\ R x y.
+Proof.
+  induction 1 as [| x z L L' Exz F IH]; intro Hy; [contradiction |].
+  destruct Hy as [<- | Hy]; [exists x; split; [left |]; auto | destruct (IH Hy) as (w & Hw & Ew); exists w; split; [right |]; auto].
+Qed.
+
+Lemma fresh_list_equiv L L' G I : Forall2 triple_equiv L L' -> fresh_list L G I -> fresh_list L' G I.
+Proof.
+  intros F (A & B & C & D & E). pose proof (fun y => forall2_back triple_equiv L L' y F) as Back.
+  split; [| split; [| split; [| split]]].
+  - clear B C D E Back. revert A. induction F as [| x y L L' Exy F IH]; simpl; [auto |]. intros [A1 A2]. split; [| apply IH, A2].
+    intros b Hb q Yq Bq. apply in_map_iff in Hb as (y' & <- & Hy').
+    destruct (forall2_back triple_equiv L L' y' F Hy') as (x' & Hx' & (_ & E2 & _)). destruct Exy as (_ & E1 & _).
+    apply (A1 (tfrom x') (in_map _ _ _ Hx') q); [apply E1, Yq | apply E2, Bq].
+  - intros y h Hy Hh Q. destruct (Back y Hy) as (x & Hx & (_ & _ & E3)). apply (B x h Hx Hh), E3, Q.
+  - intros y q h Hy Q Hh. destruct (Back y Hy) as (x & Hx & (E1 & E2 & _)). rewrite <- E1. apply (C x q h Hx); [apply E2, Q | assumption].
+  - intros y z q q' Hy Hz Q Q'. destruct (Back y Hy) as (x & Hx & (E1 & E2 & _)). destruct (Back z Hz) as (w & Hw & (E1' & E2' & _)).
+    rewrite <- E1, <- E1'. apply (D x w); [assumption | assumption | apply E2, Q | apply E2', Q'].
+  - intros y e Hy He Q. destruct (Back y Hy) as (x & Hx & (_ & E2 & _)). apply (E x e Hx He), E2, Q.
+Qed.
+
+Lemma hole_at_outer a b q : outermost (hole_keys a) = outermost (hole_keys b) -> hole_at a q = hole_at b q.
+Proof. unfold hole_at, cell_name. intro E. rewrite E. reflexivity. Qed.
+
+(* A claim split into claims inside it, apart, and new names made inside
+   it but outside the new claims: the discipline holds still. *)
+Lemma fresh_refine t ct cb Q N G I G1 I1 :
+  fresh_list ((t, ct, cb) :: Q) G I ->
+  (forall x, In x Q -> forall q, tbeyond x q -> tfrom x q) -> (forall q, cb q -> ct q) ->
+  (forall n, In n N -> (forall q, tfrom n q -> ct q) /\ (forall q, tbeyond n q -> cb q) /\
+                       outermost (hole_keys (ttask n)) = outermost (hole_keys t)) ->
+  apart (map tfrom N) ->
+  (forall h1, In h1 G1 -> (exists h, In h G /\ gid h = gid h1) \/ (cb (gid h1) /\ forall n, In n N -> ~ tbeyond n (gid h1))) ->
+  (forall h1 c, In h1 G1 -> In c (made h1) ->
+     (exists h, In h G /\ In c (made h)) \/ (exists q0, ct q0 /\ (forall n, In n N -> ~ tfrom n q0) /\ c = hole_at t q0)) ->
+  (forall e1, In e1 I1 -> (exists e, In e I /\ place_of (snd e) = place_of (snd e1)) \/
+                         (ct (place_of (snd e1)) /\ forall n, In n N -> ~ tfrom n (place_of (snd e1)))) ->
+  fresh_list (N ++ Q) G1 I1.
+Proof.
+  intros (A & B & C & D & E) QB CB HN AN HG HM HI. simpl in A. destruct A as [A1 A2].
+  assert (Ap : forall x q, In x Q -> ct q -> tfrom x q -> False) by (intros x q Hx Cq Xq; apply (A1 (tfrom x) (in_map _ _ _ Hx) q Cq Xq)).
+  assert (T0 : In (t, ct, cb) ((t, ct, cb) :: Q)) by (left; reflexivity).
+  assert (TQ : forall x, In x Q -> In x ((t, ct, cb) :: Q)) by (intros; right; assumption).
+  (* each new claimant read as [t] *)
+  assert (Up : forall x q, In x (N ++ Q) -> tfrom x q -> exists y, In y ((t, ct, cb) :: Q) /\ tfrom y q /\ hole_at (ttask x) q = hole_at (ttask y) q).
+  { intros x q Hx Xq. apply in_app_iff in Hx as [Hx | Hx].
+    - destruct (HN x Hx) as (F1 & _ & F3). exists (t, ct, cb). split; [assumption | split; [apply F1, Xq | apply hole_at_outer, F3]].
+    - exists x. auto. }
+  split; [| split; [| split; [| split]]].
+  - rewrite map_app. apply (apart_split ct); [split; assumption | | assumption].
+    intros n Hn q Nq. apply in_map_iff in Hn as (x & <- & Hx). apply (HN x Hx), Nq.
+  - intros x h1 Hx Hh1 Xg. destruct (HG h1 Hh1) as [(h & Hh & Eg) | (Cg & Ng)].
+    + rewrite <- Eg in Xg. apply in_app_iff in Hx as [Hx | Hx].
+      * apply (B (t, ct, cb) h T0 Hh). apply (HN x Hx), Xg.
+      * apply (B x h (TQ x Hx) Hh Xg).
+    + apply in_app_iff in Hx as [Hx | Hx]; [apply (Ng x Hx Xg) | apply (Ap x (gid h1) Hx (CB _ Cg) (QB x Hx _ Xg))].
+  - intros x q h1 Hx Xq Hh1 Hc. destruct (HM h1 _ Hh1 Hc) as [(h & Hh & Hc') | (q0 & Cq0 & Nq0 & Ec)].
+    + destruct (Up x q Hx Xq) as (y & Hy & Yq & Ey). rewrite Ey in Hc'. apply (C y q h Hy Yq Hh Hc').
+    + apply in_app_iff in Hx as [Hx | Hx].
+      * destruct (HN x Hx) as (F1 & _ & F3). rewrite (hole_at_outer _ t q F3) in Ec.
+        apply (D (t, ct, cb) (t, ct, cb) q q0 T0 T0 (F1 q Xq) Cq0); [intro Eq; subst q0; apply (Nq0 x Hx Xq) | assumption].
+      * destruct (list_eq_dec Nat.eq_dec q q0) as [-> | Nqq]; [apply (Ap x q0 Hx Cq0 Xq) |].
+        apply (D x (t, ct, cb) q q0 (TQ x Hx) T0 Xq Cq0 Nqq Ec).
+  - intros x y q q' Hx Hy Xq Yq' N'. destruct (Up x q Hx Xq) as (x' & Hx' & X'q & Ex). destruct (Up y q' Hy Yq') as (y' & Hy' & Y'q & Ey).
+    rewrite Ex, Ey. apply (D x' y' q q'); assumption.
+  - intros x e1 Hx He1 Xp. destruct (HI e1 He1) as [(e & He & Ep) | (Cp & Np)].
+    + rewrite <- Ep in Xp. destruct (Up x _ Hx Xp) as (y & Hy & Yp & _). apply (E y e Hy He Yp).
+    + apply in_app_iff in Hx as [Hx | Hx]; [apply (Np x Hx Xp) | apply (Ap x _ Hx Cp Xp)].
+Qed.
+
 (* ------------------------------------------------------------ the induction *)
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
