@@ -16,11 +16,25 @@
      places, and both refuse; the tell is refused with the data of both,
      joined by union (`worse`), so no diagnostic is lost.
 
+   - `blame_follows_the_order`: two checks woken by one tell each tell a
+     fact, and their values conflict; whichever is told second is refused,
+     with its own place. In the two orders of waking the design allows,
+     the verdict is the same and the place blamed is not. A refusal of a
+     tell by its join is about two tells, so a diagnostic that names one
+     follows the order. `blame_naming_both_is_order_free`: one that names
+     both, the place of the tell that stands (told beside the fact, keyed
+     by the value told) and the place of the tell refused, is the same in
+     every order; it needs nothing new of the design, only that a tell
+     says where it was made beside what it tells.
+
    What the design owes, beyond "a refusal carries data": the place in
    force (a convention of the walk, no new part); the data of the
    refusals one waking meets joined so that none is lost (union, in the
-   design); and, in the typed design, a refusal type a question
-   declares, rich enough for a reason, its data, and its places. *)
+   design); a tell that says where it was made beside what it tells, so a
+   refusal by the join names both tells and the place blamed does not
+   follow the order of waking (a convention of the rules); and, in the
+   typed design, a refusal type a question declares, rich enough for a
+   reason, its data, and its places. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design Library.
 Import ListNotations.
@@ -76,3 +90,50 @@ Definition kept_at_two_places : prog :=
 Theorem waking_keeps_every_refusal :
   Runs two_comparisons empty kept_at_two_places (Gives (Refused (2 ^ 3 + 2 ^ 5))) (State [(unknown_a, 2)] 0 [] [] [] []).
 Proof. runs. Qed.
+
+(* ------------------------------------------------- blame and the order *)
+
+(* Two checks kept at places 3 and 5, each telling g a value of its own
+   when ?a is told. The two values conflict: whichever is told second is
+   refused, with its own place. Kept in one order or the other, which the
+   design leaves free, the verdict is the same, a refusal, and the place
+   it names is not. *)
+Definition g := 620.
+
+Definition conflicting (_ : nat -> option nat) (q : nat) : prog :=
+  match q with
+  | 1 | 2 => final_of unknown_a (fun _ =>
+      Tell g q (fun r => match r with Ok _ => give 0 | Refused _ => in_force place (fun p => Ret (Refused (2 ^ pred p))) end))
+  | _ => refuse
+  end.
+
+Definition kept_in_order (first second : nat * nat) : prog :=
+  Put (Context place (Some (snd first))) (Check (fst first) 0 Ret) (fun _ =>
+  Put (Context place (Some (snd second))) (Check (fst second) 0 Ret) (fun _ =>
+  Tell unknown_a 1 Ret)).
+
+Theorem blame_follows_the_order :
+  (exists s1, Runs conflicting empty (kept_in_order (1, 3) (2, 5)) (Gives (Refused (2 ^ 3))) s1) /\
+  (exists s2, Runs conflicting empty (kept_in_order (2, 5) (1, 3)) (Gives (Refused (2 ^ 5))) s2).
+Proof. split; eexists; runs. Qed.
+
+(* Naming both: each tell of g first tells its own place beside the value
+   it tells (a fact keyed by that value, told once); a tell refused reads
+   the value that stands and the place told beside it, and names both.
+   Then the place blamed is the same in either order. *)
+Definition told_at (v : nat) := 630 + v.
+
+Definition naming_both (_ : nat -> option nat) (q : nat) : prog :=
+  match q with
+  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p =>
+      tell (told_at q) p (Tell g q (fun r => match r with
+        | Ok _ => give 0
+        | Refused _ => final_of g (fun v => final_of (told_at v) (fun p' => Ret (Refused (2 ^ pred p + 2 ^ pred p'))))
+        end))))
+  | _ => refuse
+  end.
+
+Theorem blame_naming_both_is_order_free :
+  (exists s1, Runs naming_both empty (kept_in_order (1, 3) (2, 5)) (Gives (Refused (2 ^ 3 + 2 ^ 5))) s1) /\
+  (exists s2, Runs naming_both empty (kept_in_order (2, 5) (1, 3)) (Gives (Refused (2 ^ 3 + 2 ^ 5))) s2).
+Proof. split; eexists; runs. Qed.

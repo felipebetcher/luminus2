@@ -43,6 +43,8 @@ checks kept.
 | A second place: where a variable was bound | `second_place` | the walk puts each binder's place in a slot of its level | the walk |
 | A warning is not a refusal | `warning_is_not_a_refusal` | a warning rides on an answer | the rules |
 | One waking keeps every refusal it meets | `waking_keeps_every_refusal` | `worse` joins by union | the design |
+| A refusal by a join that names one tell follows the order of waking | `blame_follows_the_order` | — | — |
+| Naming both tells, the place blamed is the same in every order | `blame_naming_both_is_order_free` | a tell says where it was made, beside what it tells | the rules: a convention, nothing new in the design |
 
 ## What else enters or leaves (`Inputs.v`)
 
