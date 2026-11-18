@@ -7,8 +7,8 @@ use std::any::TypeId;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Feature, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, World, ask, asked,
-    attempt, by_fact, by_question, rule, tells,
+    Fact, Feature, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked, attempt,
+    by_fact, by_question, rule, tells,
 };
 
 /// A piece of one of two kinds, and its number.
@@ -171,7 +171,7 @@ fn evens<'w>(rules: impl Rules<'w, ()>) -> impl Rules<'w, ()> {
 }
 
 fn answers<'w>(
-    world: &'w World<()>,
+    world: &'w (),
     language: impl Rules<'w, ()>,
     question: impl Question,
 ) -> Option<Result<ValueId, Refusal>> {
@@ -186,7 +186,7 @@ fn answers<'w>(
 
 #[test]
 fn the_most_precise_rule_answers() {
-    let world = World::new(());
+    let world = ();
     let all = || evens(pairs(base(luminus_rules::Nothing)));
     assert_eq!(
         answers(&world, all(), Size(Piece::Pair(7))),
@@ -208,12 +208,12 @@ fn the_most_precise_rule_answers() {
 #[test]
 fn every_contribution_is_joined_in_any_order_of_the_features() {
     let a = answers(
-        &World::new(()),
+        &(),
         evens(pairs(base(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
     let b = answers(
-        &World::new(()),
+        &(),
         base(pairs(evens(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
@@ -226,12 +226,12 @@ fn a_feature_that_names_no_rule_of_a_question_changes_nothing_of_it() {
     // `evens` names `Size` only for even leaves: pairs answer as without it.
     assert_eq!(
         answers(
-            &World::new(()),
+            &(),
             pairs(base(luminus_rules::Nothing)),
             Size(Piece::Pair(3))
         ),
         answers(
-            &World::new(()),
+            &(),
             evens(pairs(base(luminus_rules::Nothing))),
             Size(Piece::Pair(3))
         )
@@ -307,9 +307,9 @@ fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
         .fact::<Large>()
         .guarded(guard, large_size);
     if large {
-        answers(&World::new(()), language.rule(large_run), Run)
+        answers(&(), language.rule(large_run), Run)
     } else {
-        answers(&World::new(()), language.rule(small_run), Run)
+        answers(&(), language.rule(small_run), Run)
     }
 }
 

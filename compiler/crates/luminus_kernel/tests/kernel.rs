@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use luminus_kernel::{
     Check, Conversion, Environment, Facts, Fresh, Kernel, LeastRanks, Limits, Node, Ranks, Refusal,
-    Refused, Region, Run, Shown, Value, Writer, Wrong,
+    Refused, Region, Run, SearchesRanks, Shown, Value, Writer, Wrong,
 };
 use luminus_structures::Map;
 use luminus_terms::{
@@ -1099,6 +1099,16 @@ struct Told {
     least: LeastRanks,
     answer: Option<bool>,
     gives_ranks: bool,
+}
+
+impl SearchesRanks for Told {
+    fn search(&self) -> Box<dyn Ranks + '_> {
+        Box::new(Told {
+            least: LeastRanks::new(Limits::default()),
+            answer: self.answer,
+            gives_ranks: self.gives_ranks,
+        })
+    }
 }
 
 impl Ranks for Told {

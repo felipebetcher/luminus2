@@ -26,6 +26,11 @@ uses it. Nothing here knows a term or a rule.
 - `Interner<T>`: values made one id each, held in a table and found by
   an `InternTable`.
 - `Queue<T>`: first in, first out.
+- `Shareable`: what rules that run interleaved may share, an auto trait
+  that nothing holding an `UnsafeCell` has; and `Arena<T>`, the one
+  shared thing that changes: values pushed through `&`, each read back by
+  the handle its push gave, with no length while shared. Its module is
+  the one place of the compiler with `unsafe`.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is

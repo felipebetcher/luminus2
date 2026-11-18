@@ -25,7 +25,7 @@ mod trail;
 pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
-use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb, World};
+use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Shareable, Stage, Uses, Verb};
 use luminus_structures::{Id, Map, Queue, Slots};
 
 use names::Names;
@@ -38,10 +38,10 @@ pub type SpaceId = Id<Space>;
 const QUANTUM: u32 = 256;
 pub type TaskId = Id<Task>;
 
-pub struct Machine<'w, W: 'w, R: Rules<'w, W>> {
+pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     rules: R,
-    /// The world the rules run in.
-    world: &'w World<W>,
+    /// What the rules share.
+    world: &'w W,
     frames: R::Frames,
     names: Names,
     tasks: Slots<Task>,
@@ -98,11 +98,11 @@ pub enum Ending {
     Stopped,
 }
 
-impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The conductor (Machine.v `conductor`): each block's question asked
     /// once, in the order given, by a task in a space of the block's own,
     /// with the rules run in `world`.
-    pub fn conduct(rules: R, world: &'w World<W>, blocks: &[Asked]) -> Self {
+    pub fn conduct(rules: R, world: &'w W, blocks: &[Asked]) -> Self {
         let mut names = Names::new();
         let mut spaces = Slots::new();
         let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root));

@@ -13,7 +13,6 @@ mod listing;
 mod requests;
 mod values;
 mod verbs;
-mod world;
 
 pub use declared::{Declared, Fact, Feature, Kind, Law, Question, Stage, Unowned};
 pub use listing::{
@@ -21,6 +20,7 @@ pub use listing::{
     Nothing, NothingIn, Of, Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded, Within,
     by_fact, by_question,
 };
+pub use luminus_structures::{Arena, Shareable};
 pub use requests::{
     Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value,
     hole, in_force, owned, refusal, refused, require, symbol, tells, under, variable_type,
@@ -28,4 +28,3 @@ pub use requests::{
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};
-pub use world::World;

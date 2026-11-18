@@ -4,7 +4,7 @@
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Cell, Question, Refusal, Rules, ScopeChange, Value, ValueId, World, ask, asked, attempt, fill,
+    Cell, Question, Refusal, Rules, ScopeChange, Value, ValueId, ask, asked, attempt, fill,
     final_value, hole, rule, under, variable_type,
 };
 
@@ -82,7 +82,7 @@ fn block(question: Block) -> Result<u32, Refusal> {
 #[test]
 fn a_language_of_rules_answers_its_block() {
     let language = luminus_rules::Nothing.rule(base).rule(double).rule(block);
-    let world = World::new(());
+    let world = ();
     let mut machine = Machine::conduct(language, &world, &[asked(Block(4))]);
     assert_eq!(
         machine.run_checking(10_000, Machine::audit),
@@ -99,7 +99,7 @@ fn a_rule_is_cloned_while_it_waits() {
     fn clone_of<T: Clone>(rule: &T) -> T {
         rule.clone()
     }
-    let world = World::new(());
+    let world = ();
     let rule = block(Block(1), &world);
     let _copy = clone_of(&rule);
 }
@@ -154,7 +154,7 @@ fn asks_again_outside(question: Block) -> Result<u32, Refusal> {
 fn an_answer_read_through_a_failed_attempt_is_not_taken() {
     for remembers in [false, true] {
         let language = luminus_rules::Nothing.rule(reads).rule(asks_again_outside);
-        let world = World::new(());
+        let world = ();
         let mut machine = Machine::conduct(language, &world, &[asked(Block(1))]);
         machine.remembers(remembers);
         assert_eq!(
@@ -183,7 +183,7 @@ fn an_answer_is_taken_where_what_it_read_holds() {
         .rule(base)
         .rule(double)
         .rule(asks_twice);
-    let world = World::new(());
+    let world = ();
     let mut machine = Machine::conduct(language, &world, &[asked(Block(2))]);
     assert_eq!(
         machine.run_checking(10_000, Machine::audit),
@@ -250,7 +250,7 @@ fn an_answer_whose_requirement_read_through_a_failed_attempt_is_not_taken() {
             .rule(reads)
             .rule(requires_five)
             .rule(requires_again_outside);
-        let world = World::new(());
+        let world = ();
         let mut machine = Machine::conduct(language, &world, &[asked(Block(3))]);
         machine.remembers(remembers);
         assert_eq!(
@@ -282,7 +282,7 @@ fn an_answer_with_a_requirement_is_taken_where_it_holds() {
         .rule(reads)
         .rule(requires_five)
         .rule(fills_and_requires_twice);
-    let world = World::new(());
+    let world = ();
     let mut machine = Machine::conduct(language, &world, &[asked(Block(4))]);
     assert_eq!(
         machine.run_checking(10_000, Machine::audit),

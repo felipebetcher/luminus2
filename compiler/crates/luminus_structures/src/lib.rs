@@ -1,5 +1,7 @@
 //! The structures every crate of the compiler uses.
 
+#![feature(auto_traits, negative_impls)]
+
 mod chains;
 mod column;
 mod graph;
@@ -17,6 +19,7 @@ pub mod natural;
 mod persistent;
 mod persistent_maps;
 mod queue;
+mod shareable;
 mod slots;
 mod stack;
 
@@ -36,5 +39,6 @@ pub use names::{Name, Names};
 pub use persistent::PersistentMap;
 pub use persistent_maps::{MapNode, MapRoot, PersistentMaps};
 pub use queue::Queue;
+pub use shareable::{Arena, Shareable};
 pub use slots::Slots;
 pub use stack::{GrowingStack, Stacks, deeper};

@@ -34,6 +34,7 @@
 //! spaces read through), and taken in O(its tells); a requirement that
 //! ends adds what its run did to each run it belongs to.
 
+use luminus_rules::Shareable;
 use luminus_rules::{Answer, Asked, Rules, ValueId};
 use luminus_structures::{Column, Id, Slots};
 
@@ -187,7 +188,7 @@ impl Memory {
     }
 }
 
-impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The recording the task's next event goes to: its top frame's, or,
     /// with no frame, the run of the requirement it is.
     fn current_recording(&self, id: TaskId) -> Option<RecordingId> {

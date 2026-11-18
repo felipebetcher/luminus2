@@ -142,6 +142,18 @@ impl LeastRanks {
     }
 }
 
+impl crate::oracle::facts::SearchesRanks for LeastRanks {
+    /// A search from no rank, within the bound this one was made with.
+    fn search(&self) -> Box<dyn Ranks + '_> {
+        Box::new(LeastRanks {
+            ranks: Vec::new(),
+            lowest: Vec::new(),
+            trail: Vec::new(),
+            budget: self.budget,
+        })
+    }
+}
+
 impl Ranks for LeastRanks {
     fn holds(
         &mut self,

@@ -635,7 +635,7 @@ impl Interpreter {
 pub fn language<'w>(system: System) -> impl Rules<'w, ()> {
     luminus_rules::Nothing
         .fact::<Numbered>()
-        .rule(move |kind: Kind, _: &luminus_rules::World<()>| Interpreter::new(system, kind))
+        .rule(move |kind: Kind, _: &()| Interpreter::new(system, kind))
 }
 
 /// How the machine ends a system, written as the corpus writes it.
@@ -658,7 +658,9 @@ fn list(items: Vec<Expression>) -> Expression {
     Expression::List(items)
 }
 
-pub fn run<'w, W: 'w, R: Rules<'w, W>>(machine: &mut Machine<'w, W, R>) -> Written {
+pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+    machine: &mut Machine<'w, W, R>,
+) -> Written {
     machine
         .run_checking(200_000, Machine::audit)
         .unwrap_or_else(|error| panic!("{error}"));
@@ -744,7 +746,7 @@ fn sort(items: &mut [Expression]) {
     items.sort_by_key(|item| item.to_string());
 }
 
-fn fact_expression<'w, W: 'w, R: Rules<'w, W>>(
+fn fact_expression<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     fact: Fact,
 ) -> Expression {
@@ -765,7 +767,10 @@ fn fact_expression<'w, W: 'w, R: Rules<'w, W>>(
 }
 
 /// A code as the corpus writes it.
-fn tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, code: Code) -> Expression {
+fn tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    code: Code,
+) -> Expression {
     match code.tree() {
         Tree::Number(n) => number(n),
         Tree::After(code) => list(vec![word("s"), tree(machine, code)]),
@@ -775,7 +780,10 @@ fn tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, code: Code) -> 
 }
 
 /// A cell's code, as Design.v's `cell_name` makes it.
-fn cell_tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, cell: Cell) -> Expression {
+fn cell_tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    cell: Cell,
+) -> Expression {
     let code = |machine: &Machine<'w, W, R>, key: Option<Key>| match key {
         None => number(0),
         Some(key) => list(vec![word("s"), key_tree(machine, key)]),
@@ -821,7 +829,10 @@ fn path(items: Vec<Expression>) -> Expression {
     })
 }
 
-fn key_tree<'w, W: 'w, R: Rules<'w, W>>(machine: &Machine<'w, W, R>, key: Key) -> Expression {
+fn key_tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    key: Key,
+) -> Expression {
     let name = machine.key_name(key);
     let option = |value: Option<ValueId>| match value {
         None => number(0),

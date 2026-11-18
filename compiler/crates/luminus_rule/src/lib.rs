@@ -9,10 +9,11 @@
 //! before `.await` is found as a path, calls, fields and methods; anything
 //! else is put in parentheses first.
 //!
-//! A rule is handed the world of its language (`luminus_rules::World`) as
-//! a parameter `world`. A rule that declares no such parameter gets one,
-//! of any world: `fn name<'world, LanguageWorld>(PARAMETERS, world:
-//! &'world World<LanguageWorld>)`, so it runs in every language.
+//! A rule is handed what its language's rules share as a parameter
+//! `world: &W`, `W` being `luminus_rules::Shareable`. A rule that declares
+//! no such parameter gets one, of any world: `fn name<'world,
+//! LanguageWorld>(PARAMETERS, world: &'world LanguageWorld)`, so it runs
+//! in every language.
 //!
 //! A crate that writes rules turns on `coroutines` (a rule is one),
 //! `coroutine_clone` (a trial copies it) and `coroutine_trait`.
@@ -31,10 +32,12 @@ pub fn rule(_: TokenStream, item: TokenStream) -> TokenStream {
     let Some(TokenTree::Group(body)) = tokens.last() else {
         panic!("a rule has a body")
     };
-    let returns: TokenStream = tokens[arrow + 2..tokens.len() - 1]
-        .iter()
-        .cloned()
-        .collect();
+    // A `where` after the return type closes it.
+    let bounds = (arrow + 2..tokens.len() - 1)
+        .find(|at| matches!(&tokens[*at], TokenTree::Ident(word) if word.to_string() == "where"))
+        .unwrap_or(tokens.len() - 1);
+    let returns: TokenStream = tokens[arrow + 2..bounds].iter().cloned().collect();
+    let clause: TokenStream = tokens[bounds..tokens.len() - 1].iter().cloned().collect();
     let head: TokenStream = with_world(&tokens[..arrow]).into_iter().collect();
     let signature: TokenStream = format!(
         "-> impl ::std::ops::Coroutine<::luminus_rules::Reply, Yield = ::luminus_rules::Verb, Return = {returns}> + ::std::clone::Clone + ::std::marker::Unpin"
@@ -57,6 +60,7 @@ pub fn rule(_: TokenStream, item: TokenStream) -> TokenStream {
         .collect();
     head.into_iter()
         .chain(signature)
+        .chain(clause)
         .chain([TokenTree::Group(Group::new(Delimiter::Brace, coroutine))])
         .collect()
 }
@@ -84,7 +88,7 @@ fn with_world(head: &[TokenTree]) -> Vec<TokenTree> {
         .expect("a rule is a function")
         + 1;
     let mut out: Vec<TokenTree> = head[..=name].to_vec();
-    let generics: TokenStream = "'world, LanguageWorld: 'world"
+    let generics: TokenStream = "'world, LanguageWorld: ::luminus_rules::Shareable + 'world"
         .parse()
         .expect("the world's generics");
     let opens = matches!(&head[name + 1], TokenTree::Punct(open) if open.as_char() == '<');
@@ -107,7 +111,7 @@ fn with_world(head: &[TokenTree]) -> Vec<TokenTree> {
     let comma = !declared.is_empty()
         && !matches!(declared.last(), Some(TokenTree::Punct(comma)) if comma.as_char() == ',');
     let world: TokenStream = format!(
-        "{}world: &'world ::luminus_rules::World<LanguageWorld>",
+        "{}world: &'world LanguageWorld",
         if comma { ", " } else { "" }
     )
     .parse()

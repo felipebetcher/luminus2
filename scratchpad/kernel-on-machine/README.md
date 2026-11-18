@@ -17,24 +17,15 @@ the real language, before its speed is worked on.
   it on the machine. A driver not moved yet (the elaborator's) runs the
   same coroutine inline: it resumes it and answers each request at once,
   by its closures. So no rule has two texts while the drivers move.
-- **Nothing mutable is shared between rules but through the engine.**
-  A shared mutable world (a `RefCell` the rules reach) was built and is
-  to go: what a rule reads there is not in the record the memory checks,
-  a trial that fails does not undo what was written there, two orders of
-  the steps may end apart, and it passes around the ownership of
-  features. What rules share instead:
-  - the frozen context of the check (the block in work, the imports),
-    by `&'w`; `Freeze` (nightly) refuses a context with interior
-    mutability, tried on `nightly-2026-11-17`;
-  - the store of values, which only grows: a value is interned by its
-    shape and never changes once in, so interning is the same in every
-    order and a value made in a trial that fails is garbage, not state.
-    Its arena hands out `&'w` references that stay valid: the one place
-    `unsafe` is needed, as `typed-arena` does;
-  - everything else through the engine: what the walk accumulates (the
-    count of uses, the mentions, the reasons) travels up in answers,
-    the facts about levels are facts, and the kernel's memos (the type
-    of a term, two values found equal) are questions the memory keeps.
+- **No rule changes what another reads, by type.** A rule is given its
+  language's shared state by `&`, and the machine asks that it be
+  `Shareable` (`luminus_structures`), an auto trait that nothing holding
+  an `UnsafeCell` has. The one shared thing that changes is an `Arena`: a
+  rule pushes to it and cannot count it. A rule's own state (the check of
+  a block, its search for ranks) is made by the rule and held by no
+  other. What one rule tells another goes through the engine: an answer,
+  a fact. The values of the kernel become a store that only grows, by
+  shape, in the same way.
 - **Tests:** while a rule moves, the programs it concerns, by filter.
   The whole suite only at a milestone. The machine is not tuned yet.
 - **The compiler moves to `nightly-2026-11-17`**, for coroutines.
@@ -43,12 +34,15 @@ the real language, before its speed is worked on.
 
 Done: the compiler on the nightly; the machine's crates in
 `compiler/crates`, their structures in `luminus_structures`; the
-admission conducted on the machine, its rule walking as the kernel did.
+admission conducted on the machine, its rule walking a block with a check
+and a search of its own; what rules share is `Shareable`. The kernel no
+longer keeps one region across blocks: each walk makes its own (to weigh
+when speed is worked on).
 
 Next, in the kernel as it is, synchronous, each step judged by the
 suite: what the walk accumulates travels in answers; `Region` becomes
 the store of values. Then the rules become coroutines given only the
-frozen context and the store, and the shared world goes.
+shared state.
 
 2. The kernel's driver on the machine: `Infer` and `Check` are questions,
    and `Kernel::admit` conducts the members of a block. Rules not moved

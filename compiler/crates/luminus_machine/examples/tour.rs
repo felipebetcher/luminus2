@@ -7,7 +7,7 @@
 
 use luminus_machine::{Ending, Fact as Held, Machine};
 use luminus_rules::{
-    Fact, Feature, NothingIn, Question, Refusal, Rules, Value, ValueId, World, ask, asked, attempt,
+    Arena, Fact, Feature, NothingIn, Question, Refusal, Rules, Value, ValueId, ask, asked, attempt,
     rule,
 };
 
@@ -64,15 +64,22 @@ impl Question for SumOfDoubles {
 // the reply; the macro makes the function a coroutine, so a rule that
 // waits keeps its place.
 
-/// The simplest rule: answers at once. It also counts, in the world of
-/// the language, how many times a number was doubled. A rule names the
-/// world as a parameter where it reads it, and reaches it only inside
-/// `with`, which cannot hold an `.await`; a rule that names none runs in
-/// any world.
+/// The simplest rule: answers at once. It also notes, in what the rules
+/// of the language share, each number it doubled. A rule names that
+/// state as a parameter `world` where it reads it, and is given it by `&`:
+/// all it can change there is an `Arena`, which it pushes to and cannot
+/// read the length of, so no rule sees what the others did. A rule that
+/// names none runs in any language.
 #[rule]
-fn double(question: Double, world: &World<u32>) -> Result<u32, Refusal> {
-    world.with(|doubled| *doubled += 1);
+fn double(question: Double, world: &Shared) -> Result<u32, Refusal> {
+    world.doubled.push(question.0);
     Ok(2 * question.0)
+}
+
+/// What the rules of this language share.
+#[derive(Default)]
+struct Shared {
+    doubled: Arena<u32>,
 }
 
 /// A rule that asks: each `ask` is answered by whatever rule the language
@@ -93,7 +100,7 @@ fn sum_of_doubles(question: SumOfDoubles) -> Result<u32, Refusal> {
 struct Doubling;
 impl Feature for Doubling {}
 
-fn doubling<'w>(rules: impl Rules<'w, u32>) -> impl Rules<'w, u32> {
+fn doubling<'w>(rules: impl Rules<'w, Shared>) -> impl Rules<'w, Shared> {
     rules.feature::<Doubling, _>(|doubling| doubling.rule(double))
 }
 
@@ -168,13 +175,13 @@ fn program(program: Program) -> Result<u32, Refusal> {
 // ------------------------------------------------------------ the machine
 
 fn main() {
-    // The world first: the language's rules hold it while they run.
-    let world = World::new(0u32);
+    // What the rules share first: they hold it while they run.
+    let world = Shared::default();
 
     // The language: a list of rules and facts built by type. Each rule
     // keeps its frames in a table of its own coroutine type; nothing is
     // boxed and nothing is looked up by name.
-    let language = doubling(NothingIn::<u32>::new())
+    let language = doubling(NothingIn::<Shared>::new())
         .rule(sum_of_doubles)
         .fact::<Total>()
         .rule(program);
@@ -199,5 +206,5 @@ fn main() {
     }
     println!("steps: {}", machine.steps_taken());
     drop(machine);
-    println!("numbers doubled: {}", world.into_inner());
+    println!("numbers doubled: {}", world.doubled.into_values().len());
 }

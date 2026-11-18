@@ -1,19 +1,26 @@
 //! The admission of a block, conducted on the machine (`luminus_machine`):
 //! the block is the question the conductor asks, and the rules that check
-//! it run as the machine's rules, sharing the check as their world.
+//! it are the machine's rules.
+//!
+//! What the rules share is what does not change while the block is
+//! checked (the block, what it states, how it is read, who searches its
+//! ranks) and the arena the rule of the block puts its walk in. The walk's
+//! own state, the check and the search for ranks, is the rule's: made by
+//! it and held by no other.
 //!
 //! The rules move onto the machine from the top of the walk down
-//! (`scratchpad/kernel-on-machine/`): the rule of the block checks its
-//! members inside one step, by the walk the kernel had.
+//! (`scratchpad/kernel-on-machine/`): the rule of the block walks its
+//! members as the kernel did, inside one step.
 //!
-//! Time: what the check costs, and a step of the machine.
+//! Time: what the walk costs, and a step of the machine.
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{NothingIn, Rules as _, Value, ValueId, World, asked, rule};
+use luminus_rules::{Arena, NothingIn, Rules as _, Value, ValueId, asked, rule};
 use luminus_terms::Block;
 
-use crate::oracle::admit::{Admission, Kernel, Reading, Refused};
-use crate::rules::check::Check;
+use crate::oracle::admit::{Kernel, MakeReading, Stated, Walk};
+use crate::oracle::facts::SearchesRanks;
+use crate::rules::run::Limits;
 
 /// The block in work, as the conductor asks it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -35,38 +42,50 @@ impl luminus_rules::Question for AdmitBlock {
     }
 }
 
-/// What the rules of an admission share: the check, the block it reads,
-/// and what the walk of its members answered.
-struct Admitting<'s, 'b, T: Reading<'s>> {
-    check: Check<'s, Admission<'s, T>>,
+/// What the rules of an admission share.
+struct Admitting<'b, M: MakeReading> {
     block: &'b Block,
-    walked: Option<Result<(), Refused>>,
+    stated: &'b Stated,
+    reading: M,
+    limits: Limits,
+    ranks: &'b dyn SearchesRanks,
+    /// Where the rule of the block puts its walk.
+    walks: Arena<Walk<M::Answers>>,
 }
 
-/// The rule of the block: its members checked.
+/// The rule of the block: its members walked, by a check and a search of
+/// its own.
 #[rule]
-fn admit_block<'s, 'b, T: Reading<'s>>(
+fn admit_block<'b, M: MakeReading>(
     _: AdmitBlock,
-    world: &World<Admitting<'s, 'b, T>>,
+    world: &Admitting<'b, M>,
 ) -> Result<(), luminus_rules::Refusal> {
-    world.with(|admitting| {
-        let walked = Kernel::check_members(&mut admitting.check, admitting.block);
-        admitting.walked = Some(walked);
-    });
+    world.walks.push(Kernel::walk_block(
+        world.block,
+        world.stated,
+        world.reading,
+        world.limits,
+        world.ranks.search(),
+    ));
     Ok(())
 }
 
-/// The members of `block` checked on the machine: the check given back,
-/// and what its walk answered.
-pub(crate) fn walk<'s, T: Reading<'s>>(
-    check: Check<'s, Admission<'s, T>>,
+/// The members of `block` walked on the machine.
+pub(crate) fn walk<M: MakeReading>(
     block: &Block,
-) -> (Check<'s, Admission<'s, T>>, Result<(), Refused>) {
-    let world = World::new(Admitting {
-        check,
+    stated: &Stated,
+    reading: M,
+    limits: Limits,
+    ranks: &dyn SearchesRanks,
+) -> Walk<M::Answers> {
+    let world = Admitting {
         block,
-        walked: None,
-    });
+        stated,
+        reading,
+        limits,
+        ranks,
+        walks: Arena::new(),
+    };
     {
         let language = NothingIn::new().rule(admit_block);
         let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
@@ -76,9 +95,7 @@ pub(crate) fn walk<'s, T: Reading<'s>>(
             "the machine runs until nothing moves"
         );
     }
-    let admitting = world.into_inner();
-    (
-        admitting.check,
-        admitting.walked.expect("the rule of the block ran"),
-    )
+    let mut walks = world.walks.into_values();
+    assert_eq!(walks.len(), 1, "the rule of the block walks it once");
+    walks.pop().expect("the rule of the block put its walk")
 }

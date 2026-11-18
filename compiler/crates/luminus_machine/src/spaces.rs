@@ -7,6 +7,7 @@
 //! Time, for now as Machine.v: O(the spaces around) to read or tell, and
 //! O(every space) to find what is made inside a space.
 
+use luminus_rules::Shareable;
 use std::any::TypeId;
 
 use luminus_rules::{Answer, Asked, Cell, Refusal, Rules, ValueId};
@@ -168,7 +169,7 @@ impl Space {
     }
 }
 
-impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A space made: it is born with the count of spaces made.
     pub(crate) fn add_space(&mut self, mut space: Space) -> SpaceId {
         self.born += 1;

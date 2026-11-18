@@ -12,7 +12,7 @@ mod writer;
 pub use luminus_structures::Stacks;
 
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
-pub use oracle::facts::{Facts, Node, Ranks};
+pub use oracle::facts::{Facts, Node, Ranks, SearchesRanks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::built::Built;

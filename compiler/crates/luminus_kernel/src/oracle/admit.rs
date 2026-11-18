@@ -50,7 +50,7 @@ use luminus_terms::{
     Stating, Tag, Target, Term,
 };
 
-use crate::oracle::facts::{Facts, Ranks};
+use crate::oracle::facts::{Facts, Ranks, SearchesRanks};
 use crate::oracle::tries::{Tried, Trying};
 use crate::rules::action::Reason;
 use crate::rules::check::Check;
@@ -569,17 +569,28 @@ impl<'s> Reading<'s> for &'s Block {
 
 /// How an admission makes who reads its block, and what it gives back
 /// of it once the walk ends.
-trait MakeReading {
+pub(crate) trait MakeReading: Copy + luminus_structures::Shareable {
     type Reading<'b>: Reading<'b>;
-    type Answers;
+    type Answers: luminus_structures::Shareable;
 
     fn make(self, block: &Block) -> Self::Reading<'_>;
 
     fn answers(reading: Self::Reading<'_>) -> Self::Answers;
 }
 
+/// What the walk of a block's members found: whether they stand, what it
+/// found of their levels and where a level is blamed, and what whoever
+/// read the block gives back.
+pub(crate) struct Walk<A> {
+    pub(crate) walked: Result<(), Refused>,
+    pub(crate) recorded: Result<crate::oracle::facts::Recorded, (Wrong, Option<Site>)>,
+    pub(crate) blamed: Option<Site>,
+    pub(crate) given: A,
+}
+
 /// The block read as it is.
-struct Plain;
+#[derive(Clone, Copy)]
+pub(crate) struct Plain;
 
 impl MakeReading for Plain {
     type Reading<'b> = &'b Block;
@@ -593,7 +604,8 @@ impl MakeReading for Plain {
 }
 
 /// The block read with tries.
-struct Tries<'t>(&'t [(Term, Term)]);
+#[derive(Clone, Copy)]
+pub(crate) struct Tries<'t>(&'t [(Term, Term)]);
 
 impl MakeReading for Tries<'_> {
     type Reading<'b> = Trying<'b>;
@@ -622,7 +634,7 @@ pub(crate) struct Admission<'s, T = &'s Block> {
     /// The facts about levels the walk asked and that can stand.
     pub(crate) levels: Facts<'s>,
     /// Who finds the ranks, handed in by whoever proposes the block.
-    pub(crate) ranks: Box<dyn Ranks>,
+    pub(crate) ranks: Box<dyn Ranks + 's>,
     /// The rules of computation the block states it reads.
     stated: Option<&'s Stated>,
     /// It writes nothing.
@@ -682,7 +694,7 @@ impl Stated {
 }
 
 impl<'s, T: Reading<'s>> Admission<'s, T> {
-    fn new(block: &'s Block, reading: T, levels: Facts<'s>, ranks: Box<dyn Ranks>) -> Self {
+    fn new(block: &'s Block, reading: T, levels: Facts<'s>, ranks: Box<dyn Ranks + 's>) -> Self {
         Self {
             block,
             reading,
@@ -926,7 +938,6 @@ pub struct Kernel {
     shapes: Arc<Mutex<Shapes>>,
     /// The blocks admitted before the run, read beneath its own.
     beneath: AdmittedBlocks,
-    region: Region<Never>,
     limits: Limits,
 }
 
@@ -945,7 +956,6 @@ impl Kernel {
             admitted: Arc::default(),
             shapes: Arc::default(),
             beneath: beneath.clone(),
-            region: Region::new(),
             limits,
         }
     }
@@ -965,7 +975,6 @@ impl Kernel {
             admitted: Arc::clone(&self.admitted),
             shapes: Arc::clone(&self.shapes),
             beneath: self.beneath.clone(),
-            region: Region::new(),
             limits,
         }
     }
@@ -1022,13 +1031,13 @@ impl Kernel {
     ///
     /// Time: the typing of the terms, what the ranks cost, and O(depth)
     /// lookups for each fact kept.
-    pub fn admit(&mut self, block: Block, ranks: impl Ranks + 'static) -> Shown {
-        self.admit_ranked(block, Box::new(ranks))
+    pub fn admit(&mut self, block: Block, ranks: impl SearchesRanks) -> Shown {
+        self.admit_ranked(block, &ranks)
     }
 
-    /// `admit`, with the ranks boxed: the walk is made here once, not in
-    /// each crate that admits.
-    fn admit_ranked(&mut self, block: Block, ranks: Box<dyn Ranks>) -> Shown {
+    /// `admit`, with who finds the ranks behind a reference: the walk is
+    /// made here once, not in each crate that admits.
+    fn admit_ranked(&mut self, block: Block, ranks: &dyn SearchesRanks) -> Shown {
         self.admit_reading(block, ranks, Plain).0
     }
 
@@ -1043,10 +1052,10 @@ impl Kernel {
     pub fn admit_trying(
         &mut self,
         block: Block,
-        ranks: impl Ranks + 'static,
+        ranks: impl SearchesRanks,
         tries: &[(Term, Term)],
     ) -> (Shown, Vec<Tried>) {
-        let (shown, answers) = self.admit_tried(block, Box::new(ranks), tries);
+        let (shown, answers) = self.admit_tried(block, &ranks, tries);
         (
             shown,
             answers.unwrap_or_else(|| vec![Tried::NotWalked; tries.len()]),
@@ -1057,7 +1066,7 @@ impl Kernel {
     fn admit_tried(
         &mut self,
         block: Block,
-        ranks: Box<dyn Ranks>,
+        ranks: &dyn SearchesRanks,
         tries: &[(Term, Term)],
     ) -> (Shown, Option<Vec<Tried>>) {
         self.admit_reading(block, ranks, Tries(tries))
@@ -1068,7 +1077,7 @@ impl Kernel {
     fn admit_reading<M: MakeReading>(
         &mut self,
         mut block: Block,
-        ranks: Box<dyn Ranks>,
+        ranks: &dyn SearchesRanks,
         reading: M,
     ) -> (Shown, Option<M::Answers>) {
         let refused = |reason| Refused {
@@ -1106,15 +1115,8 @@ impl Kernel {
                     );
                 }
             };
-            let facts = Facts::new(&block, self.limits);
-            let run = Admission::new(&block, reading.make(&block), facts, ranks).reading(&stated);
-            let check = Check::new(run, std::mem::take(&mut self.region), self.limits);
-            let (check, walked) = crate::oracle::conductor::walk(check, &block);
-            let (mut run, region) = check.finish();
-            self.region = region;
-            let blamed = run.levels.blamed;
-            let recorded = run.levels.finish(&mut *run.ranks);
-            (walked, recorded, blamed, M::answers(run.reading))
+            let walk = crate::oracle::conductor::walk(&block, &stated, reading, self.limits, ranks);
+            (walk.walked, walk.recorded, walk.blamed, walk.given)
         };
         let (stated, blamed) = match recorded {
             Ok(recorded) => {
@@ -1166,7 +1168,7 @@ impl Kernel {
         &mut self,
         block: Block,
         extra: Vec<u8>,
-        ranks: impl Ranks + 'static,
+        ranks: impl SearchesRanks,
     ) -> Shown {
         let key = (block.shape(), extra);
         let found = |block: &Arc<Block>| Shown {
@@ -1193,6 +1195,30 @@ impl Kernel {
             .entry(key)
             .or_insert_with(|| Arc::clone(&shown.block));
         found(kept)
+    }
+
+    /// The walk of a block's members, by a check of its own and a search
+    /// for its ranks of its own, and what the walk found of its levels.
+    pub(crate) fn walk_block<M: MakeReading>(
+        block: &Block,
+        stated: &Stated,
+        reading: M,
+        limits: Limits,
+        ranks: Box<dyn Ranks + '_>,
+    ) -> Walk<M::Answers> {
+        let facts = Facts::new(block, limits);
+        let run = Admission::new(block, reading.make(block), facts, ranks).reading(stated);
+        let mut check = Check::new(run, Region::new(), limits);
+        let walked = Self::check_members(&mut check, block);
+        let (mut run, _) = check.finish();
+        let blamed = run.levels.blamed;
+        let recorded = run.levels.finish(&mut *run.ranks);
+        Walk {
+            walked,
+            recorded,
+            blamed,
+            given: M::answers(run.reading),
+        }
     }
 
     /// Types every member of a block, by the rules of a declaration.

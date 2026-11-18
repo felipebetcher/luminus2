@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use luminus_machine::{Ending, Machine};
-use luminus_rules::{Rules, World, asked};
+use luminus_rules::{Rules, asked};
 
 trait Builds {
     type Term: Clone;
@@ -160,7 +160,7 @@ fn rules_only() {
             expected,
         };
         let block = asked(question);
-        let world = World::new(());
+        let world = ();
         let mut machine = Machine::conduct(
             luminus_rules::Nothing
                 .rule(lambda::infer)
@@ -197,7 +197,7 @@ fn main() {
             context: lambda::empty(),
             expected: lambda::natural(),
         };
-        let world = World::new(());
+        let world = ();
         let mut machine = Machine::conduct(
             luminus_rules::Nothing
                 .rule(lambda::infer)
@@ -224,7 +224,7 @@ fn main() {
                 .rule(lambda::infer)
                 .rule(lambda::check);
             let block = asked(question);
-            let world = World::new(());
+            let world = ();
             let mut machine = Machine::conduct(language, &world, &[block]);
             assert_eq!(machine.run(u64::MAX), Ending::Done);
             assert!(
@@ -275,7 +275,7 @@ fn main() {
                 expected,
             };
             let block = asked(question);
-            let world = World::new(());
+            let world = ();
             let mut machine = Machine::conduct(
                 luminus_rules::Nothing
                     .rule(lambda::infer)

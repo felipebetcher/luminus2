@@ -11,16 +11,20 @@ What a feature is written against, and all it sees of the engine:
   `require`, `at_least`, `final_value`, `hole`, `fill`, `symbol`,
   `under`, `attempt`, and `Tells`, the capability to tell one kind of
   fact.
-- `World<W>`: what a language's rules share beside the engine, as the
-  kernel's block and arenas of values. A rule names it as a parameter
-  `world` where it reads it, and reaches it only in `World::with`, whose
-  closure cannot hold an `.await`; a rule that names none runs in any
-  world. A rule's coroutine holds the handle, so the world is made
-  first, then the language, then the machine.
+- What a language's rules share, `W`: handed to each rule by `&` as a
+  parameter `world`, and `Shareable` (`luminus_structures`), so it holds
+  nothing that changes behind a shared reference but an `Arena`, which a
+  rule pushes to and cannot count. So no rule changes what another reads:
+  what one rule tells another goes through the engine, as an answer or a
+  fact, where the memory records it, a trial undoes it, and no order of
+  the steps changes it. A rule's own state is its own. A rule that names
+  no `world` runs in any language. A rule's coroutine holds the
+  reference, so the shared state is made first, then the language, then
+  the machine.
 - The listing (`listing.rs`): a language is a list of rules and facts
   built by type, so it is one type. `Listing` is what it holds;
-  `Rules<'w, W>` runs it in a world `W` held for `'w`. A listing starts
-  from `Nothing` (no world) or `NothingIn::<W>::new()`. The choice of a rule is
+  `Rules<'w, W>` runs it with `W` shared for `'w`. A listing starts
+  from `Nothing` (nothing shared) or `NothingIn::<W>::new()`. The choice of a rule is
   `rules/DRules.v`'s `rule_of`: a pattern of the subject, a guard, and the
   law (`Override` or `Contribution`).
 

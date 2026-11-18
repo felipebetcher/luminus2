@@ -12,6 +12,7 @@
 //!
 //! Time: a step is O(1) and the work of its verb.
 
+use luminus_rules::Shareable;
 use luminus_rules::{
     Answer, Asked, Asking, CellKind, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange, Stage,
     Step, ValueId, Verb,
@@ -232,7 +233,7 @@ pub enum Wait {
     Opener,
 }
 
-impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn task(&self, id: TaskId) -> &Task {
         self.tasks.get(id).expect("a live task")
     }

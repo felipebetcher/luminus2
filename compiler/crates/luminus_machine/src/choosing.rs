@@ -15,6 +15,7 @@
 //! Time, for now as Machine.v: O(every task and space) to tell whether a
 //! space is stable.
 
+use luminus_rules::Shareable;
 use luminus_rules::{Rules, Stage};
 
 use crate::names::Context;
@@ -22,7 +23,7 @@ use crate::spaces::{Failure, Space, SpaceKind};
 use crate::task::{Opening, State, Task, Wait};
 use crate::{Machine, SpaceId, TaskId};
 
-impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Nothing inside `space` can step, and every task blocked inside it
     /// waits on what nothing outside `home` can tell, or to open a trial.
     fn stable_in(&self, space: SpaceId, home: SpaceId) -> bool {

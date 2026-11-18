@@ -55,6 +55,13 @@ pub type Node = u32;
 /// Who finds the ranks that show the facts of a block stand together.
 /// Whoever proposes a block hands one to `Kernel::admit`. It is asked as
 /// the facts come, and what it answers is checked when the walk ends.
+/// Who finds the ranks of each block admitted: a search begun anew for
+/// each block, by the rule that walks it, which owns it. What the rules of
+/// an admission share is `Shareable`, so the one handed in is too.
+pub trait SearchesRanks: luminus_structures::Shareable {
+    fn search(&self) -> Box<dyn Ranks + '_>;
+}
+
 pub trait Ranks {
     /// Asked whether `lower + steps <= upper`, which the facts hold
     /// already, can stand with the facts before it; an end that is none

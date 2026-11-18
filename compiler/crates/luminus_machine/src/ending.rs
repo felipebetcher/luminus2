@@ -4,6 +4,7 @@
 //! Time, for now as Machine.v: O(every task and space) to clear a space
 //! or to move what is inside it.
 
+use luminus_rules::Shareable;
 use luminus_rules::{Answer, Reason, Reply, Rules, ValueId};
 
 use crate::names::{Context, Place};
@@ -11,7 +12,7 @@ use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State};
 use crate::{Machine, SpaceId, TaskId};
 
-impl<'w, W: 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The task waiting for `space` goes on with `answer` (Machine.v
     /// `resume`). After an attempt it goes on from the frame as it was when
     /// it opened it, at `at`, where a committed attempt's body ended, or

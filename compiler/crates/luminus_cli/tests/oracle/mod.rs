@@ -57,14 +57,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use luminus_kernel::{
-    Collection, Facts, Kernel, LeastRanks, Limits, Node, Ranks, Shortcuts, Stacks, Tried, Tuning,
-    Wrong,
+    Collection, Facts, Kernel, LeastRanks, Limits, Node, Ranks, SearchesRanks, Shortcuts, Stacks,
+    Tried, Tuning, Wrong,
 };
 use luminus_terms::{Block, Class, Read, Target, Term, TermBuilder};
 
 use crate::runner::{Tunings, caught, on_large_stack};
 use copy::{Change, Others, copy, copy_trying, walk};
-use luminus_structures::{Map, Set};
+use luminus_structures::{Arena, Map, Set};
 use mutants::{Mutant, MutantKind, Operator, mutants, unit_of};
 use refusals::{Reach, reached, reasons};
 
@@ -604,7 +604,7 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
     // The ranks the block is admitted with, one lowered, where one is
     // above zero.
     if options.wants(Operator::Ranks) {
-        let lowered = Arc::new(AtomicBool::new(false));
+        let lowered = Arena::new();
         let verdict = shown(
             kernel,
             block,
@@ -613,7 +613,7 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
             Limits::default(),
             Some(&lowered),
         );
-        if lowered.load(Ordering::Relaxed) {
+        if !lowered.into_values().is_empty() {
             record(found, Operator::Ranks, &[verdict]);
             if verdict.is_ok() {
                 fail(
@@ -814,22 +814,14 @@ fn shown(
     change: &Change,
     others: &Others,
     limits: Limits,
-    lower: Option<&Arc<AtomicBool>>,
+    lower: Option<&Arena<()>>,
 ) -> Result<(), Wrong> {
     let builder = copy(block, change.clone(), others);
     let frozen = builder.freeze().map_err(|_| Wrong::Malformed)?;
     let mut beside = kernel.beside_within(limits);
-    let ranks = LeastRanks::new(limits);
     let shown = match lower {
-        Some(lowered) => beside.admit(
-            frozen,
-            Lowered {
-                ranks,
-                own: Set::default(),
-                lowered: Arc::clone(lowered),
-            },
-        ),
-        None => beside.admit(frozen, ranks),
+        Some(lowered) => beside.admit(frozen, Lowered { limits, lowered }),
+        None => beside.admit(frozen, LeastRanks::new(limits)),
     };
     shown.admitted.map(|_| ()).map_err(|refused| refused.reason)
 }
@@ -839,14 +831,31 @@ fn shown(
 /// rank is forced by a fact, which the one lowered breaks. A rank of a
 /// path is not lowered: one at what the block it reads gives is not
 /// stated, and lowering it changes nothing.
-struct Lowered {
+struct Lowered<'a> {
+    limits: Limits,
+    /// Where a search notes that it lowered a rank.
+    lowered: &'a Arena<()>,
+}
+
+impl SearchesRanks for Lowered<'_> {
+    fn search(&self) -> Box<dyn Ranks + '_> {
+        Box::new(LoweredSearch {
+            ranks: LeastRanks::new(self.limits),
+            own: Set::default(),
+            lowered: self.lowered,
+        })
+    }
+}
+
+/// The search of `Lowered`.
+struct LoweredSearch<'a> {
     ranks: LeastRanks,
     /// The levels asked of that are sorts of the block.
     own: Set<Node>,
-    lowered: Arc<AtomicBool>,
+    lowered: &'a Arena<()>,
 }
 
-impl Ranks for Lowered {
+impl Ranks for LoweredSearch<'_> {
     fn holds(
         &mut self,
         facts: &mut Facts<'_>,
@@ -877,7 +886,7 @@ impl Ranks for Lowered {
             .find(|(node, rank)| *rank > 0 && self.own.contains(node))
         {
             rank.1 -= 1;
-            self.lowered.store(true, Ordering::Relaxed);
+            self.lowered.push(());
         }
         ranks
     }

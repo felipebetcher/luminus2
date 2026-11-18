@@ -31,7 +31,7 @@ use crate::declared::{Declared, Fact, Feature, Kind, Law, Question, Unowned};
 use crate::requests::{Tells, asked, owned};
 use crate::values::{Answer, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
-use crate::world::World;
+use luminus_structures::Shareable;
 
 /// What a rule did when resumed.
 pub type Step = CoroutineState<Verb, Answer>;
@@ -258,9 +258,10 @@ pub trait Listing {
     const KEYS: &'static Keys;
 }
 
-/// A listing whose rules run in the world `W`, handed to each rule as it
-/// starts and held by the run for `'w`.
-pub trait Rules<'w, W: 'w>: Listing {
+/// A listing whose rules share the state `W`, handed to each rule as it
+/// starts by `&`, for `'w`: only what is `Shareable`, so no rule changes
+/// what another reads.
+pub trait Rules<'w, W: Shareable + 'w>: Listing {
     fn declared(&self, question: Asked) -> Option<Declared>;
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
     fn admits(&self, question: Asked, answer: ValueId) -> bool;
@@ -273,7 +274,7 @@ pub trait Rules<'w, W: 'w>: Listing {
         frames: &mut Self::Frames,
         rule: u32,
         question: Asked,
-        world: &'w World<W>,
+        world: &'w W,
     ) -> FrameRef;
     /// A rule's guard started on the question.
     fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
@@ -289,7 +290,7 @@ pub trait Rules<'w, W: 'w>: Listing {
 
     /// The language with a rule of a question no feature owns, for any
     /// subject.
-    fn rule<Q: Question<Owner = Unowned>, R: Rule<Q::Answer>, F: Fn(Q, &'w World<W>) -> R>(
+    fn rule<Q: Question<Owner = Unowned>, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
         self,
         function: F,
     ) -> RuleOf<Q, Any, Unguarded, F, R, Self>
@@ -301,12 +302,7 @@ pub trait Rules<'w, W: 'w>: Listing {
 
     /// The language with a rule for subjects of the kind `K`, which no
     /// feature owns.
-    fn rule_for<
-        K: Kind<Owner = Unowned>,
-        Q: Question,
-        R: Rule<Q::Answer>,
-        F: Fn(Q, &'w World<W>) -> R,
-    >(
+    fn rule_for<K: Kind<Owner = Unowned>, Q: Question, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
         self,
         function: F,
     ) -> RuleOf<Q, Of<K>, Unguarded, F, R, Self>
@@ -322,7 +318,7 @@ pub trait Rules<'w, W: 'w>: Listing {
         Q: Question<Owner = Unowned>,
         G: Guard<Q>,
         R: Rule<Q::Answer>,
-        F: Fn(Q, &'w World<W>) -> R,
+        F: Fn(Q, &'w W) -> R,
     >(
         self,
         guard: G,
@@ -506,9 +502,9 @@ pub struct Within<'w, W, Ft, R> {
     feature: PhantomData<fn() -> (Ft, &'w W)>,
 }
 
-impl<'w, W: 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
+impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// A rule of one of the feature's questions, for any subject.
-    pub fn rule<Q: Question<Owner = Ft>, R: Rule<Q::Answer>, F: Fn(Q, &'w World<W>) -> R>(
+    pub fn rule<Q: Question<Owner = Ft>, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
         self,
         function: F,
     ) -> Within<'w, W, Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
@@ -548,7 +544,7 @@ impl<'w, W: 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
     /// let _ = Nothing.feature::<Mine, _>(|mine| mine.contribute(size));
     /// ```
-    pub fn contribute<Q: Question, R: Rule<Q::Answer>, F: Fn(Q, &'w World<W>) -> R>(
+    pub fn contribute<Q: Question, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
         self,
         function: F,
     ) -> Within<'w, W, Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
@@ -562,12 +558,7 @@ impl<'w, W: 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     }
 
     /// A rule of any question, for subjects of one of the feature's kinds.
-    pub fn rule_for<
-        K: Kind<Owner = Ft>,
-        Q: Question,
-        R: Rule<Q::Answer>,
-        F: Fn(Q, &'w World<W>) -> R,
-    >(
+    pub fn rule_for<K: Kind<Owner = Ft>, Q: Question, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
         self,
         function: F,
     ) -> Within<'w, W, Ft, RuleFor<Q, K, F, R, Rs>> {
@@ -579,7 +570,7 @@ impl<'w, W: 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         Q: Question<Owner = Ft>,
         G: Guard<Q>,
         R: Rule<Q::Answer>,
-        F: Fn(Q, &'w World<W>) -> R,
+        F: Fn(Q, &'w W) -> R,
     >(
         self,
         guard: G,
@@ -648,7 +639,7 @@ impl<'w> Rules<'w, ()> for Nothing {
         true
     }
     fn candidates(&self, _: TypeId, _: Option<TypeId>, _: &mut Vec<Candidate>) {}
-    fn start(&self, _: &mut (), rule: u32, _: Asked, _: &'w World<()>) -> FrameRef {
+    fn start(&self, _: &mut (), rule: u32, _: Asked, _: &'w ()) -> FrameRef {
         unreachable!("no rule {rule}")
     }
     fn start_guard(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
@@ -674,7 +665,7 @@ impl<'w> Rules<'w, ()> for Nothing {
     }
 }
 
-impl<'w, W: 'w> Rules<'w, W> for NothingIn<W> {
+impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
     fn declared(&self, _: Asked) -> Option<Declared> {
         None
     }
@@ -685,7 +676,7 @@ impl<'w, W: 'w> Rules<'w, W> for NothingIn<W> {
         true
     }
     fn candidates(&self, _: TypeId, _: Option<TypeId>, _: &mut Vec<Candidate>) {}
-    fn start(&self, _: &mut (), rule: u32, _: Asked, _: &'w World<W>) -> FrameRef {
+    fn start(&self, _: &mut (), rule: u32, _: Asked, _: &'w W) -> FrameRef {
         unreachable!("no rule {rule}")
     }
     fn start_guard(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
@@ -879,11 +870,11 @@ impl<Q: Question, P: Pattern, Gd: Guard<Q>, F, R: Rule<Q::Answer>, Rest: Listing
 
 impl<
     'w,
-    W: 'w,
+    W: Shareable + 'w,
     Q: Question,
     P: Pattern,
     Gd: Guard<Q>,
-    F: Fn(Q, &'w World<W>) -> R,
+    F: Fn(Q, &'w W) -> R,
     R: Rule<Q::Answer>,
     Rest: Rules<'w, W>,
 > Rules<'w, W> for RuleOf<Q, P, Gd, F, R, Rest>
@@ -934,7 +925,7 @@ impl<
         frames: &mut Self::Frames,
         rule: u32,
         question: Asked,
-        world: &'w World<W>,
+        world: &'w W,
     ) -> FrameRef {
         if rule != Rest::RULES {
             return self.rest.start(&mut frames.2, rule, question, world);
@@ -1046,7 +1037,7 @@ impl<F: Fact, Rest: Listing> Listing for FactOf<F, Rest> {
     const KEYS: &'static Keys = Rest::KEYS;
 }
 
-impl<'w, W: 'w, F: Fact, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
+impl<'w, W: Shareable + 'w, F: Fact, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
     fn declared(&self, question: Asked) -> Option<Declared> {
         self.rest.declared(question)
     }
@@ -1064,7 +1055,7 @@ impl<'w, W: 'w, F: Fact, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
         frames: &mut Self::Frames,
         rule: u32,
         question: Asked,
-        world: &'w World<W>,
+        world: &'w W,
     ) -> FrameRef {
         self.rest.start(frames, rule, question, world)
     }

@@ -24,8 +24,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Question, Refusal, Rules, Stage, Value, ValueId, World, ask, asked, attempt, final_value,
-    owned, require, rule, tells,
+    Fact, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked, attempt, final_value, owned,
+    require, rule, tells,
 };
 use luminus_structures::{Id, Interner};
 
@@ -394,7 +394,7 @@ fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>
         .rule(one)
         .rule(settle)
         .rule(block);
-    let world = World::new(());
+    let world = ();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(1_000_000, Machine::audit),
@@ -575,7 +575,7 @@ fn check(
         joined: LISTS.with_borrow_mut(|lists| lists.intern(joined)),
     };
     let language = luminus_rules::Nothing.rule(holds).rule(stated);
-    let world = World::new(());
+    let world = ();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(100_000, Machine::audit),

@@ -1091,6 +1091,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          rules a listing holds, the number of the next: no bound",
     ),
     (
+        "luminus_structures/src/shareable.rs",
+        &["BLOCK"],
+        "how many values a block of an arena holds: where a new block starts, not what \
+         the arena holds",
+    ),
+    (
         "luminus_structures/src/persistent_maps.rs",
         &["BITS"],
         "the bits of a hash read at each level of a trie: its shape, not what it holds",
