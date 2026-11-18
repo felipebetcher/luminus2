@@ -4,7 +4,7 @@
 # its own that is removed after, so nothing is left beside the sources.
 # Each file takes a second or two.
 set -e
-design=7d63115f
+design=e3dcb9ea
 here="$(cd "$(dirname "$0")" && pwd)"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
