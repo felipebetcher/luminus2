@@ -604,7 +604,21 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
    runs it set apart, then chooses what it kept, and puts back what it
    set aside. *)
 with tried : state -> prog -> outcome -> state -> Prop :=
-  | tried_trial s body o s1 : staged s = true -> run s body o s1 -> tried s body o s1
+  | tried_trial s body o s1 :
+      staged s = true -> run s body o s1 -> (forall d, o <> Gives (Refused d)) -> tried s body o s1
+  (* A trial that refuses is taken back, and the checks it kept with it.
+     Its refusal is final only where none of them waits on a fact made
+     outside the frame: with that fact told sooner the check would have
+     run, and could have turned the refusal into a conflict. Choosing
+     starts with nothing waiting outside, so any such wait is the
+     trial's. A wait on the frame's own cells does not stop it: a later
+     item may fill them, in the order of the text. *)
+  | tried_trial_refused s body d s1 :
+      staged s = true -> run s body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = None ->
+      tried s body (Gives (Refused d)) s1
+  | tried_trial_unsettled s body d s1 f :
+      staged s = true -> run s body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = Some f ->
+      tried s body (Stops (Waits f)) s1
   | tried_frame s body v s1 o s2 :
       staged s = false -> run (framed s) body (Gives (Ok v)) s1 -> labels s1 o s2 ->
       tried s body (match o with Gives _ => Gives (Ok v) | Stops t => Stops t end) (rejoined s s2)
