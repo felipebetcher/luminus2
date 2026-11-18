@@ -50,44 +50,67 @@ engine resumes it with each reply. It is `Clone`
 is not, even on nightly. A trial needs that clone: it gives its frame
 back as it was, after the frame's tasks have stepped inside it.
 
-A rule is written as a plain function marked `#[program]`, with `.await`
-where the engine may make it wait. `program` is Design.v's word (`prog`):
-the same mark makes a rule of a question and a body of an attempt or a
-put, and the listing says which a program is (`rules.rule`, `rules.body`).
+A rule is written as a plain function marked `#[rule]`, with `.await`
+where it hands the engine a request:
 
 ```rust
-#[program]
+#[rule]
 fn type_of_call(question: TypeOf, call: Call<Term>) -> Result<Type, Refusal> {
     let function = ask(question.of(call.function)).await?;
     require(question.of(call.argument), function.parameter).await?;
     Ok(function.result.given(value(call.argument)))
 }
+
+#[rule]
+fn default_width(cell: Hole<Width>) -> Result<(), Refusal> {
+    fill(cell, Width(64)).await
+}
+
+#[rule]
+fn type_of_field(question: TypeOf, field: Field<Term>, cell: Hole<Width>) -> Result<Type, Refusal> {
+    attempt(default_width(cell)).await.ok();
+    ask(question.of(field.of)).await
+}
 ```
 
-`#[program]` turns the function into the coroutine
-(`-> impl Program<Return = …> { #[coroutine] move |_: Reply| { … } }`). It
-turns each `request.await` into
-`{ let request = …; request.read(request.send().yield) }`.
+**A request is a rule.** `ask(q)` is a small rule that hands the engine
+one verb and reads the reply as `Q::Answer`. `attempt(body)` is a rule
+that opens a space, runs `body` inside it, and closes it. `body` is any
+rule, called as a function is. `.await` runs a rule inside the one that
+awaits it, until it answers: each verb the inner rule hands out is
+handed to the engine, and each reply is handed back to it. So the body
+of an attempt or of a put is a call to a rule, or a rule written for it.
+It needs no name of its own, and nothing lists it. Its state is part of
+its caller's, and a trial that copies the caller copies it as well.
 
-A request (`Request<A>`) is typed by the answer its question gives.
-Every `yield` of a program sends the same erased `Verb` (one of the
-five), and `read`
-gives the reply back as `A`. So the answer is typed by the question at
-compile time: binding an answer to the wrong type is a type error, at
-the line of the `.await`.
+**`.await`, not `.yield`.** In Rust, `.await` runs an inner computation
+to its end and suspends the outer one each time the inner one does. That
+is what every request is. An attempt suspends its caller at every step
+of its body, and a call to another rule as many times as that rule
+waits. `.yield` hands one value out and takes one back, which only a
+single verb does. Where a request is one verb, `.await` costs the same
+as `.yield`.
+
+`#[rule]` turns the function into the coroutine
+(`-> impl Rule<Return = …> { #[coroutine] move |_: Reply| { … } }`). It
+turns each `request.await` into the loop that runs the inner rule and
+yields each of its verbs. The answer is the inner rule's `Return`, so it
+is typed by the question at compile time: binding an answer to the
+wrong type is a type error, at the line of the `.await`.
 
 The macro is about seventy lines of `proc_macro`, with no outside crate.
 It reads the signature and finds where the expression before each
 `.await` starts (a path, calls, fields, methods). It was tested on
 nightly-2026-11-17:
-- a rule asks a question and requires another, typed;
-- `?` returns the refusal;
+- a rule asks a question and attempts a body that is another `#[rule]`
+  function;
+- the attempt commits, or its space fails and the rule gets a refusal;
+- `?` returns a refusal;
 - the rule is cloned while it waits and resumed after with another
   reply;
 - a wrong binding fails to compile at its line.
 
-Frames of the same rule were also kept in a table of its own type, at
-its size (16 bytes).
+The rule of the test, with its attempt's body inside it, is 48 bytes.
 
 ## The API a feature is written against
 
@@ -98,7 +121,7 @@ typed request, and `.await` sends it:
 |---|---|---|
 | `Ask (Ruled q uses)` | `ask(question).await -> Result<Q::Answer, Refusal>` | the answer of a question a rule answers |
 | `Ask (AtLeast f v)` | `at_least(fact, value).await` | goes on once the fact holds at least the value |
-| `Ask (Final f)` | `final_value(fact).await -> F::Value` | the fact's final answer, once it has one |
+| `Ask (Final f)` | `final_value(fact).await -> F::Holds` | the fact's final answer, once it has one |
 | `Ask Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce` | `ask(Depth)`, `ask(VariableType(level))`, `ask(VariableValue(level))`, `ask(VariableKnown(level))`, `ask(InForce(slot))` | readings of the rule's view, as questions the engine answers |
 | `Ask (NewCell Hole)`, `Ask (NewCell Name)` | `hole().await -> Hole<T>`, `symbol().await` | a cell to fill once; an identity that holds no value |
 | `Tell (Owned …) v`, `Tell (Made c) v` | `tells.tell(value).await`, `fill(hole, value).await` | the block's fact grows by its join (through the capability the rule was given, below); a hole is filled |
@@ -110,17 +133,16 @@ A change of scope (`ScopeChange`) is one of `Bind(type)`,
 `Define(type, value)`, `Refine(level, value)` and `Enforce(slot, value)`,
 which `InForce(slot)` reads.
 
-The body of `under` and of `attempt` is either one verb, such as
-`attempt(fill(cell, Width(64)))` or `under(Bind(t), ask(q))`, or a
-`#[program]` function of its own, listed as a body. A body written in
-place would be a coroutine of its own type, and every `yield` of a
-program sends the one erased `Verb`, so it could not pass through.
+A question and a fact are declared as types. `Value` is what a type must
+be for the engine to hold it, as an answer or as what a fact holds: it
+is copied, compared and hashed, and the engine interns it, so two equal
+values are one `ValueId`.
 
 A question and a fact are declared as types:
 
 ```rust
 pub trait Question: Copy + Eq + Hash + 'static {
-    type Answer: Datum;
+    type Answer: Value;
     /// How the rules that name it answer: the most precise one, or every one joined.
     const LAW: Law;                                      // Law::Override | Law::Contribution
     /// When it runs: propagation, or a later stage that chooses.
@@ -134,9 +156,9 @@ pub trait Question: Copy + Eq + Hash + 'static {
 }
 
 pub trait Fact: Copy + Eq + Hash + 'static {            // a fact a block owns, by its form
-    type Value: Datum;
-    fn join(old: Self::Value, new: Self::Value) -> Option<Self::Value>;
-    fn is_final(value: Self::Value) -> bool;
+    type Holds: Value;
+    fn join(old: Self::Holds, new: Self::Holds) -> Option<Self::Holds>;
+    fn is_final(value: Self::Holds) -> bool;
 }
 ```
 
@@ -149,7 +171,7 @@ pattern come from its signature, as the old prototype's `Node` does:
 
 ```rust
 pub fn typing(rules: impl Rules) -> impl Rules {
-    rules.rule(type_of_call).rule(type_of_lambda).body(DefaultWidth::run)
+    rules.rule(type_of_call).rule(type_of_field)
 }
 
 impl Language for Kernel {
@@ -228,12 +250,12 @@ What applies, by what the design asks to be checked:
 | a fact told by more than one block has a join that never refuses (README 23) | a fact shared between blocks is a `SharedFact`, whose `join` returns a value, not an `Option` |
 | a guard reads only final facts or questions of the first stage | a guard's parameter is `Final<F>` or a question of `Stage = Propagation` |
 | a rule that hands back its piece forgets no part | `Pieced`, as the old prototype |
-| one precision per pattern under `Override` (README 19) | a constant over the listing (`SOUND`), at `cargo build`. Its message names the question and the two rules: `#[program]` gives each its path as a constant, and the message is put together in a constant buffer (tried: `two rules answer `TypeOf` for the same kinds: `type_of_call` and `typing::call_again``) |
+| one precision per pattern under `Override` (README 19) | a constant over the listing (`SOUND`), at `cargo build`. Its message names the question and the two rules: `#[rule]` gives each its path as a constant, and the message is put together in a constant buffer (tried: `two rules answer `TypeOf` for the same kinds: `type_of_call` and `typing::call_again``) |
 | a contribution's join leaves its unit unchanged; the join's laws | not a type: a check of the language when it is built, on the values its tests meet |
 
-For the errors to point at the rule, `#[program]` also emits one assertion
+For the errors to point at the rule, `#[rule]` also emits one assertion
 for each parameter, as `#[debug_handler]` does. Each trait the author
-meets (`Question`, `Fact`, `Program`, the capabilities, the patterns)
+meets (`Question`, `Fact`, `Value`, `Rule`, the capabilities, the patterns)
 carries a `#[diagnostic::on_unimplemented]` that says what the author
 did wrong in the words of the design.
 
@@ -246,6 +268,9 @@ filled from the listing in a constant. Session #1031 measured this form
 (report `f_73l4m3zq3n`): it compiles in about a second at the size of
 the real compiler. A chain generic over the kind costs tens of seconds.
 At run time the chain compiled to a jump table as fast as a `match`.
+Only a rule of a question has a table. A rule that is only awaited (the
+body of an attempt, a part of a rule written apart) lives inside its
+caller's frame.
 
 ## The machine
 
@@ -285,7 +310,7 @@ pub struct Frame {                // beside the coroutine, in its rule's table
 }
 pub enum ReturnTo {
     Asker { question: Option<Asked>, context: Context },
-    Body(SpaceId), Requirement(Asked, Value), Block(Block),
+    Body(SpaceId), Requirement(Asked, ValueId), Block(Block),
 }
 
 pub struct Space {
@@ -302,8 +327,8 @@ pub struct Space {
     trial_requests: TrialRequests, // an attempt's tasks waiting to open a trial
     trail: Option<Trail>,         // a trial's: how to give its frame back
 }
-pub enum SpaceKind { Root, Block(Asked), Try(Block), Attempt, Trial, Round { asked: Asked, key: Key, assumed: Value } }
-pub enum Failure { Conflict(FactId, Value), Unmet(Asked, Value), Refused(Value), Stuck(FactId) }
+pub enum SpaceKind { Root, Block(Asked), Try(Block), Attempt, Trial, Round { asked: Asked, key: Key, assumed: ValueId } }
+pub enum Failure { Conflict(FactId, ValueId), Unmet(Asked, ValueId), Refused(ValueId), Stuck(FactId) }
 ```
 
 A task's frames are a list through the rules' tables. Asking a question
@@ -368,7 +393,43 @@ around it. On top of that, the prototype pays:
 | a trial or attempt committed | its layer merged into the one around, O(its facts · d); its interior joined, O(1) |
 | a space failed | O(what it holds), which is dropped |
 
-## Modules, one for each section of Machine.v
+## Features apart from the engine
+
+Every feature of the kernel or of the elaborator is a crate that sees
+only the API, never the machine. The crates:
+
+| Crate | Depends on | Holds |
+|---|---|---|
+| `structures` | | the tables, maps, interning, arenas, queues and heaps every other crate uses |
+| `rule` | | `#[rule]` |
+| `rules` | `structures`, `rule` | the API a feature is written against: the verbs as rules, `Rule`, `Question`, `Fact`, `SharedFact`, `Value`, `Feature`, the capabilities, the listing (`Rules`, `Language`, `SOUND`) |
+| `machine` | `structures`, `rules` | the engine: it runs any listing, and knows no feature |
+| a feature (`typing`, `levels`, `uses`, …) | `rules`, and the features whose questions it asks or whose kinds its rules name | its questions, facts, kinds and rules, and the function that adds them |
+| `languages` | `machine`, the features | `Kernel` and `Elaborator`: which features each lists |
+
+A feature crate cannot name the machine, because it is not among its
+dependencies, so no rule can reach into the engine. What a feature uses
+of another is the questions it asks, and that dependency is written in
+its `Cargo.toml`.
+
+Adding a feature is a new crate and one line in each language that
+takes it. Editing one recompiles that crate and `languages`, where the
+listing is monomorphized. #1031 measured about a second for each place
+that walks the listing.
+
+What keeps two features from meeting at run time:
+- the design's `extension_design`: a feature that names no rule for a
+  question changes no run of it;
+- the bounds of "What is refused when the language is compiled": a rule
+  names only its feature's kinds and tells only its feature's facts;
+- `SOUND`: no two rules answer one question for the same kinds.
+
+A rule is written once for both the kernel and the elaborator, as the
+old prototype's rules of typing are written once over `Typing`. Where
+the two differ (the kernel confirms what is there, the elaborator
+writes it), the rule is generic over the language's question.
+
+## Modules of the `rules` and `machine` crates, one for each section of Machine.v
 
 Each module starts with the algorithm, its cost and its source. Where
 the machine has a scan, the function has the body `ALGORITHM.md` gives
@@ -376,11 +437,10 @@ instead.
 
 | Module | Machine.v / Design.v | Holds |
 |---|---|---|
-| `structures` | | `Table`/`Id` in blocks that never move, `Map`, `Intern`, the arena of persistent lists, `Queue`, `Heap`, `Interiors` |
-| `api` | Design.v: result, question, put, prog, declared | `ask`, `at_least`, `final_value`, `hole`, `symbol`, `Tells`, `fill`, `require`, `under`, `attempt`; `Request`, `Verb`, `Program`, `Reply`, `Question`, `Fact`, `SharedFact`, `Feature`, `Datum`, `Law`, `Stage`, `ScopeChange`, `Refusal` |
-| `program` (a crate of its own) | | `#[program]` |
-| `values` | `nat`, `cell_name`, `key_of`, places | `Value`, `Place`, `Cell`, `Hole`, `Symbol`, `Key`, `Context` |
-| `rules` | rules/DRules.v | `Rules`, `Language`, the frame tables, `rule_of`, the checks of a language |
+| `rules/verbs` | Design.v: result, question, put, prog | `ask`, `at_least`, `final_value`, `hole`, `symbol`, `Tells`, `fill`, `require`, `under`, `attempt`; `Rule`, `Verb`, `Reply`, `ScopeChange`, `Refusal` |
+| `rules/declared` | Design.v: declared | `Question`, `Fact`, `SharedFact`, `Value`, `Feature`, `Law`, `Stage` |
+| `rules/values` | `nat`, `cell_name`, `key_of`, places | `ValueId`, `Place`, `Cell`, `Hole`, `Symbol`, `Key`, `Context` |
+| `rules/listing` | rules/DRules.v | `Rules`, `Language`, the frame tables, `rule_of`, `SOUND` |
 | `machine/spaces` | "groups" | `Space`, `SpaceKind`; `chain`, `frame_of`, `attempt_of`, `seen_through` |
 | `machine/store` | "the store" | `Layer`; `known`, `visible`, `tell_in`, `made_in_frame`, `made_within`, `made_around` |
 | `machine/ending` | "a group ends" | `resume_waiter`, `clear`, `end`, `fail`, `conflict`, `commit`, `merge_layer` |
@@ -388,8 +448,8 @@ instead.
 | `machine/stability` | "stability" | `Counts`; `stable`, `ready`, `deferring` |
 | `machine/choosing` | `group_step` | `Choices`, `TrialRequests`; `stuck_inside`, `what_was_waited`, `step_space` |
 | `machine/trail` | `saved`, `set_aside` | `Trail`, the one write function |
-| `machine` | "running" | `Machine`, `run`, `conduct` |
-| `memory` | README "The memory over the machine" | records kept and taken again, the index of readers (stage 4) |
+| `machine/run` | "running" | `Machine`, `run`, `conduct` |
+| `machine/memory` | README "The memory over the machine" | records kept and taken again, the index of readers (stage 5) |
 
 The machine's names, and the prototype's:
 
@@ -411,6 +471,7 @@ The machine's names, and the prototype's:
 | `law_of`: `One`, `Every` | `Law::Override`, `Law::Contribution` | the capability each gives |
 | `passes`, `assumed` | `admits`, `assumption` | |
 | `Check` | `require` | |
+| `prog` | `Rule` | a rule of a question and the body of an attempt are one thing: a rule |
 | `Put`, `Context` | `under`, `Enforce` | `InForce` reads what `Enforce` puts |
 | the six reasons | `NoSuchVariable`, `Conflicted`, `AlreadyKnown`, `AsksItself`, `LaterStage`, `NotAdmitted` | |
 
@@ -512,8 +573,8 @@ so nothing it does can meet the main line. The builds run one at a
 time, beside no other heavy build.
 
 **0. The ground.**
-1. `machine/rust/`: a workspace of two crates, `engine` and `program`
-   (the macro), on `nightly-2026-11-17` (`rust-toolchain.toml`), with the
+1. `machine/rust/`: the workspace of the crates below ("Features apart
+   from the engine"), on `nightly-2026-11-17` (`rust-toolchain.toml`), with the
    compiler's lints. Check: `cargo test`, empty, passes.
 2. `wide.ml dump`: each program of the quick check and its ending,
    where every order of the machine ends alike, written to
@@ -527,16 +588,18 @@ time, beside no other heavy build.
 1. `structures`: tables in blocks that never move, the map, interning,
    the arena of persistent lists, the queue, the heap. Check: each with
    its own tests.
-2. `values`: `Value`, `Place`, `Cell`, `Key`, `Context`. Check: equal
-   shapes give one handle; places compare in text order.
-3. `api` and `#[program]`: `Request<A>`, `Verb`, `Reply`, `Question`,
-   `Fact`, `SharedFact`, `Feature`, the capabilities, `ScopeChange`,
-   `Refusal`. Check: a rule resumes and answers, and its frame is
+2. `rules/values`: `ValueId`, `Place`, `Cell`, `Key`, `Context`. Check:
+   equal shapes give one handle; places compare in text order.
+3. `rules/verbs`, `rules/declared` and `#[rule]`: the verbs as rules,
+   `Verb`, `Reply`, `Question`, `Fact`, `SharedFact`, `Value`,
+   `Feature`, the capabilities, `ScopeChange`, `Refusal`. Check: a rule
+   resumes and answers, attempts a rule written apart, and its frame is
    cloned.
-4. `rules`: the listing by type, each rule's frame table, the static
-   table by kind, `SOUND`. Check: what the table in "What is refused
-   when the language is compiled" refuses is a `compile_fail` doctest
-   (no outside crate), one for each row.
+4. `rules/listing`: the listing by type, each rule's frame table, the
+   static table by kind, `SOUND`. Check: each row of the table in "What
+   is refused when the language is compiled" is a `compile_fail`
+   doctest (no outside crate), and a feature crate that names `machine`
+   does not build.
 
 **2. The plain fragment (`ends_alike_plain`).**
 1. `spaces` and interiors, `store`. Check: unit tests and the audit
