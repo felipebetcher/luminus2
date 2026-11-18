@@ -16,8 +16,8 @@ mod verbs;
 
 pub use declared::{Declared, Fact, Feature, Kind, Law, Question, Stage, Unowned};
 pub use listing::{
-    Any, Candidate, FactOf, FrameRef, Guard, Guarded, GuardedRule, Keys, NeverGuard, Nothing, Of,
-    Pattern, RuleFor, RuleOf, Rules, Step, Unguarded, Within,
+    Any, ByFact, ByQuestion, Candidate, FactOf, FrameRef, Guard, Keys, NeverGuard, Nothing, Of,
+    Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded, Within, by_fact, by_question,
 };
 pub use requests::{
     Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value,

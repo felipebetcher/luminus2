@@ -252,12 +252,12 @@ What applies, by what the design asks to be checked:
 |---|---|
 | a rule answers what its question answers, about a subject of the right kind | its signature: the question, the pattern and the return type are types; `Rules::rule` binds them (`F: RuleFunction<Marker>`, as Axum's `Handler`) |
 | a rule names only its feature's kinds and tells only its feature's facts (README 20) | each question, kind and fact names its owner (`type Owner`). `Within<Ft, _>` bounds what a feature adds by `Owner = Ft`, and gives `Tells<Fa>`, the capability to tell a fact, only for its own facts (as Bevy's `ResMut<T>`). Bevy checks access at run time because its world is dynamic. Here ownership is a static relation, so it is a trait bound (`E0271`). A contribution to another's question is a const assertion on its law (`E0080`) |
-| a question of a later stage is chosen, never asked (`not_yet`) | the stage is a type: `ask` takes only `Q: Question<Stage = Propagation>`, and `require` takes any |
-| a fact told by more than one block has a join that never refuses (README 23) | a fact shared between blocks is a `SharedFact`, whose `join` returns a value, not an `Option` |
-| a guard reads only final facts or questions of the first stage | a guard's parameter is `Final<F>` or a question of `Stage = Propagation` |
-| a rule that hands back its piece forgets no part | `Pieced`, as the old prototype |
+| a question of a later stage is chosen, never asked (`not_yet`) | at run time, as Machine.v: the ask is refused with `LaterStage`. The stage is the question's value's (`Question::stage(self)`), so one type may hold questions of more than one stage, as the corpus's language does |
+| a fact told by more than one block has a join that never refuses (README 23) | no fact is shared: Machine.v gives each fact one teller, its block, and another block's tell of it fails as a conflict |
+| a guard reads only final facts or questions of the first stage | `Guard` is sealed, and its only forms are `by_fact` and `by_question` (`rules/DRules.v`, `guard_by`): one read, then a test that is a plain `fn` of what was read. That the question is of the first stage is checked at run time, as above |
+| a rule that hands back its piece forgets no part | the machine has no pieces; the count of uses carries the uses in answers (`machine/tests/count.rs`) |
 | one precision per pattern under `Override` (README 19) | a constant over the listing (`SOUND`), at `cargo build`. Its message names the question and the two rules: `#[rule]` gives each its path as a constant, and the message is put together in a constant buffer (tried: `two rules answer `TypeOf` for the same kinds: `type_of_call` and `typing::call_again``) |
-| a contribution's join leaves its unit unchanged; the join's laws | not a type: a check of the language when it is built, on the values its tests meet |
+| a contribution's join leaves its unit unchanged; the join's laws | not checked. A contribution's join starts from the first answer, so it has no unit; that the order of the features changes nothing rests on the join being commutative and associative, which `machine/tests/features.rs` shows on one case |
 
 For the errors to point at the rule, `#[rule]` also emits one assertion
 for each parameter, as `#[debug_handler]` does. Each trait the author

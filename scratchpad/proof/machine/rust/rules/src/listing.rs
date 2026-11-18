@@ -28,9 +28,9 @@ use std::pin::Pin;
 use structures::{Id, Slots};
 
 use crate::declared::{Declared, Fact, Feature, Kind, Law, Question, Unowned};
-use crate::requests::Tells;
+use crate::requests::{Tells, asked, owned};
 use crate::values::{Answer, Refusal, Value, ValueId};
-use crate::verbs::{Asked, Reply, Rule, Verb};
+use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
 
 /// What a rule did when resumed.
 pub type Step = CoroutineState<Verb, Answer>;
@@ -82,11 +82,36 @@ impl<K: 'static> Pattern for Of<K> {
     }
 }
 
-/// Whether a rule applies, said before it runs.
-pub trait Guard<Q>: 'static {
+/// Whether a rule applies, said before it runs. A guard reads one thing,
+/// a fact's final answer or the answer of a question, and says yes or no
+/// of it by a test that reads nothing else (`rules/DRules.v`,
+/// `guard_by`). The trait is sealed: `by_fact` and `by_question` are the
+/// only guards, so a guard that does more does not compile:
+///
+/// ```compile_fail,E0277
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use rules::*;
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// # #[rule]
+/// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
+/// #[rule]
+/// fn says_yes(_: Size) -> Result<bool, Refusal> { Ok(true) }
+/// let _ = Nothing.guarded(says_yes, size);
+/// ```
+pub trait Guard<Q>: sealed::Sealed + 'static {
     const GUARDED: bool;
     type Running: Rule<bool>;
     fn start(&self, question: Q) -> Self::Running;
+}
+
+mod sealed {
+    pub trait Sealed {}
 }
 
 /// No guard: the rule always applies.
@@ -104,6 +129,8 @@ impl Coroutine<Reply> for NeverGuard {
     }
 }
 
+impl sealed::Sealed for Unguarded {}
+
 impl<Q> Guard<Q> for Unguarded {
     const GUARDED: bool = false;
     type Running = NeverGuard;
@@ -112,14 +139,99 @@ impl<Q> Guard<Q> for Unguarded {
     }
 }
 
-/// A guard: a rule answering whether the rule applies.
-pub struct Guarded<G>(G);
+/// A guard that reads the final answer of a block's fact.
+pub struct ByFact<Q, B, Fa: Fact> {
+    fact: fn(Q) -> (B, Fa),
+    yes: fn(Fa::Holds) -> bool,
+}
 
-impl<Q, G: Fn(Q) -> GR + 'static, GR: Rule<bool>> Guard<Q> for Guarded<G> {
+/// A guard on the final answer of the fact `fact` names, by the test `yes`.
+pub fn by_fact<Q, B: Question, Fa: Fact>(
+    fact: fn(Q) -> (B, Fa),
+    yes: fn(Fa::Holds) -> bool,
+) -> ByFact<Q, B, Fa> {
+    ByFact { fact, yes }
+}
+
+impl<Q, B, Fa: Fact> sealed::Sealed for ByFact<Q, B, Fa> {}
+
+impl<Q: 'static, B: Question, Fa: Fact> Guard<Q> for ByFact<Q, B, Fa> {
     const GUARDED: bool = true;
-    type Running = GR;
-    fn start(&self, question: Q) -> GR {
-        (self.0)(question)
+    type Running = Reading<Fa::Holds>;
+    fn start(&self, question: Q) -> Reading<Fa::Holds> {
+        let (block, form) = (self.fact)(question);
+        Reading {
+            verb: Verb::Ask(Asking::Final(owned(block, form))),
+            sent: false,
+            yes: self.yes,
+        }
+    }
+}
+
+/// A guard that asks a question, which must be of the first stage: the
+/// engine refuses it otherwise, and the guard's refusal refuses the
+/// question guarded.
+pub struct ByQuestion<Q, Asked2: Question> {
+    question: fn(Q) -> (Asked2, Uses),
+    yes: fn(Asked2::Answer) -> bool,
+}
+
+/// A guard on the answer of the question `question` names, on the view of
+/// the variables it gives, by the test `yes`.
+pub fn by_question<Q, Asked2: Question>(
+    question: fn(Q) -> (Asked2, Uses),
+    yes: fn(Asked2::Answer) -> bool,
+) -> ByQuestion<Q, Asked2> {
+    ByQuestion { question, yes }
+}
+
+impl<Q, Asked2: Question> sealed::Sealed for ByQuestion<Q, Asked2> {}
+
+impl<Q: 'static, Asked2: Question> Guard<Q> for ByQuestion<Q, Asked2> {
+    const GUARDED: bool = true;
+    type Running = Reading<Asked2::Answer>;
+    fn start(&self, question: Q) -> Reading<Asked2::Answer> {
+        let (asking, uses) = (self.question)(question);
+        Reading {
+            verb: Verb::Ask(Asking::Ruled(asked(asking), uses)),
+            sent: false,
+            yes: self.yes,
+        }
+    }
+}
+
+/// A guard running: one verb, then the test on what it got.
+pub struct Reading<T> {
+    verb: Verb,
+    sent: bool,
+    yes: fn(T) -> bool,
+}
+
+impl<T> Clone for Reading<T> {
+    fn clone(&self) -> Self {
+        Reading {
+            verb: self.verb,
+            sent: self.sent,
+            yes: self.yes,
+        }
+    }
+}
+
+impl<T: Value> Coroutine<Reply> for Reading<T> {
+    type Yield = Verb;
+    type Return = Result<bool, Refusal>;
+
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<bool, Refusal>> {
+        let this = self.get_mut();
+        if !this.sent {
+            this.sent = true;
+            return CoroutineState::Yielded(this.verb);
+        }
+        let got = match reply {
+            Reply::Answer(answer) | Reply::Ended(answer) => answer,
+            other => unreachable!("a guard's reading is answered: {other:?}"),
+        };
+        CoroutineState::Complete(got.map(|value| (this.yes)(T::of(value))))
     }
 }
 
@@ -188,21 +300,15 @@ pub trait Rules {
 
     /// The language with a rule, of a question no feature owns, that
     /// applies where its guard says so.
-    fn guarded<
-        Q: Question<Owner = Unowned>,
-        GR: Rule<bool>,
-        G: Fn(Q) -> GR + 'static,
-        R: Rule<Q::Answer>,
-        F: Fn(Q) -> R,
-    >(
+    fn guarded<Q: Question<Owner = Unowned>, G: Guard<Q>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
         self,
         guard: G,
         function: F,
-    ) -> RuleOf<Q, Any, Guarded<G>, F, R, Self>
+    ) -> RuleOf<Q, Any, G, F, R, Self>
     where
         Self: Sized,
     {
-        RuleOf::new(function, Guarded(guard), self)
+        RuleOf::new(function, guard, self)
     }
 
     /// The language with one more kind of fact, which no feature owns.
@@ -233,9 +339,6 @@ pub trait Rules {
 
 /// A rule for subjects of the kind `K`.
 pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
-
-/// A rule that applies where its guard `G` says so.
-pub type GuardedRule<Q, G, F, R, Rest> = RuleOf<Q, Any, Guarded<G>, F, R, Rest>;
 
 /// The listing as the feature `Ft` sees it. It takes a rule for any
 /// subject only of the feature's questions, a rule for a kind only of the
@@ -444,18 +547,12 @@ impl<Ft: Feature, Rs: Rules> Within<Ft, Rs> {
     }
 
     /// A guarded rule of one of the feature's questions.
-    pub fn guarded<
-        Q: Question<Owner = Ft>,
-        GR: Rule<bool>,
-        G: Fn(Q) -> GR + 'static,
-        R: Rule<Q::Answer>,
-        F: Fn(Q) -> R,
-    >(
+    pub fn guarded<Q: Question<Owner = Ft>, G: Guard<Q>, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
         self,
         guard: G,
         function: F,
-    ) -> Within<Ft, GuardedRule<Q, G, F, R, Rs>> {
-        Within::of(RuleOf::new(function, Guarded(guard), self.rules))
+    ) -> Within<Ft, RuleOf<Q, Any, G, F, R, Rs>> {
+        Within::of(RuleOf::new(function, guard, self.rules))
     }
 
     /// One of the feature's kinds of fact.

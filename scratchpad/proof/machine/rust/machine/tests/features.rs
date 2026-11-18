@@ -6,7 +6,10 @@
 use std::any::TypeId;
 
 use machine::{Ending, Machine};
-use rules::{Feature, Kind, Law, Question, Refusal, Rules, Value, ValueId, asked, rule};
+use rules::{
+    Fact, Feature, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked, attempt,
+    by_fact, by_question, rule, tells,
+};
 
 /// A piece of one of two kinds, and its number.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -125,9 +128,28 @@ fn pairs(rules: impl Rules) -> impl Rules {
 }
 
 // Even leaves: a guarded rule, above the base for leaves whose number is
-// even; it notes bit 4.
+// even; it notes bit 4. Its guard asks whether the piece is even.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Even(Piece);
+
+impl Value for Even {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Even {
+        Even(Piece::of(id))
+    }
+}
+
+impl Question for Even {
+    type Answer = bool;
+    fn join(self, first: bool, second: bool) -> Option<bool> {
+        (first == second).then_some(first)
+    }
+}
+
 #[rule]
-fn even(question: Size) -> Result<bool, Refusal> {
+fn even(question: Even) -> Result<bool, Refusal> {
     Ok(matches!(question.0, Piece::Leaf(n) if n % 2 == 0))
 }
 #[rule]
@@ -139,7 +161,13 @@ fn even_notes(_: Notes) -> Result<u32, Refusal> {
     Ok(4)
 }
 fn evens(rules: impl Rules) -> impl Rules {
-    rules.guarded(even, even_size).rule(even_notes)
+    rules
+        .rule(even)
+        .guarded(
+            by_question(|size: Size| (Even(size.0), Uses::NONE), |yes| yes),
+            even_size,
+        )
+        .rule(even_notes)
 }
 
 fn answers(language: impl Rules, question: impl Question) -> Option<Result<ValueId, Refusal>> {
@@ -187,4 +215,85 @@ fn a_feature_that_names_no_rule_of_a_question_changes_nothing_of_it() {
         answers(pairs(base(rules::Nothing)), Size(Piece::Pair(3))),
         answers(evens(pairs(base(rules::Nothing))), Size(Piece::Pair(3)))
     );
+}
+
+// A guard by a fact: a block tells whether pieces are large, and a rule
+// guarded by its final answer gives the size of every piece.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Run;
+
+impl Value for Run {
+    fn id(self) -> ValueId {
+        ValueId(0)
+    }
+    fn of(_: ValueId) -> Run {
+        Run
+    }
+}
+
+impl Question for Run {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Large;
+
+impl Value for Large {
+    fn id(self) -> ValueId {
+        ValueId(0)
+    }
+    fn of(_: ValueId) -> Large {
+        Large
+    }
+}
+
+impl Fact for Large {
+    type Holds = bool;
+    fn join(self, old: bool, new: bool) -> Option<bool> {
+        (old == new).then_some(new)
+    }
+    fn is_final(self, _: bool) -> bool {
+        true
+    }
+}
+
+#[rule]
+fn large_size(_: Size) -> Result<u32, Refusal> {
+    Ok(1000)
+}
+
+// The block tells its own fact in its try, its first attempt.
+#[rule]
+fn telling(large: bool) -> Result<u32, Refusal> {
+    tells::<Large>().tell(Run, Large, large).await;
+    ask(Size(Piece::Leaf(3))).await
+}
+#[rule]
+fn large_run(_: Run) -> Result<u32, Refusal> {
+    attempt(telling(true)).await
+}
+#[rule]
+fn small_run(_: Run) -> Result<u32, Refusal> {
+    attempt(telling(false)).await
+}
+
+fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
+    let guard = by_fact(|_: Size| (Run, Large), |large| large);
+    let language = base(rules::Nothing)
+        .fact::<Large>()
+        .guarded(guard, large_size);
+    if large {
+        answers(language.rule(large_run), Run)
+    } else {
+        answers(language.rule(small_run), Run)
+    }
+}
+
+#[test]
+fn a_guard_by_a_fact_reads_its_final_answer() {
+    assert_eq!(run_telling(true), Some(Ok(ValueId(1000))));
+    assert_eq!(run_telling(false), Some(Ok(ValueId(1))));
 }
