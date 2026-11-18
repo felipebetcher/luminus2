@@ -2,9 +2,9 @@
 
 Each operation of `../Design.v` counted in primitives, and each count set
 against the least any design can do. `./check.sh` builds this directory
-against the design at `36627064`, in a few seconds, with Rocq 9.2 in the
-opam switch `luminus-model`. It reads `Design.v`, `Lower.v` and `DCost.v`
-from that commit. `Axioms.v` prints what each theorem rests on: every one
+against the design at `7d63115f`, in a few seconds, with Rocq 9.2 in the
+opam switch `luminus-model`. It reads `Design.v`, `DCore.v`, `Lower.v` and
+`DCost.v` from that commit. `Axioms.v` prints what each theorem rests on: every one
 is closed under the global context, with no axiom and nothing admitted.
 
 ## The primitives
@@ -37,6 +37,7 @@ scope, the block or the program.
 | `AtLeast`, `Final` | 1 look + 1 compare | `reading_reads_only` | 1 | yes |
 | `NewCell` | 1 write | `reading_reads_only` | 1 | yes |
 | tell | 1 look (C1) + 1 order (C1) + the cells of an owned fact's value + 1 look (the entry) + 1 compare (the join) + 0 or 1 write + 1 look (the index) + 1 write per check woken | `tell_cost`, `told_is_its_effect`, `tell_reads_only`, `tell_writes`, `woken_is_the_index` | each woken check runs again | yes |
+| a check taken off the list, or asked whether it is still kept | 1 look by its place (`same_check`) | — | 1 | yes |
 | put / leaving its extent | 1 write (and 1 look for a refinement) / 1 write | `put_cost`, `put_reads_only` | 1 | yes |
 | the key of a question | \|uses\| looks (the view) + \|uses\| reads (the key) | `view_reads_only`, `view_length`, `key_cost` | \|uses\| (`key_cost_is_least`, on `key_reads_every_used_variable`) | yes |
 | answering again from a record | 1 compare per item, stopping at the first that differs; all of them where it answers again | `judge_is_agreement`, `judge_count` | \|record\| (`judging_cost_is_least`, on `check_reads_every_item`) | yes |
@@ -75,17 +76,33 @@ That is about log₂ r per item, which a heap meets.
   order-maintenance structure, so comparing two places is one primitive.
   As the design writes them, as paths (`earlier`, `at_or_after`), a
   comparison costs the length of the paths.
-- C1's check is one look and one order where a frame's start is a counter
-  at its entry, and each cell keeps the counter of its making. #1037
-  argues this gives the same answer as `at_or_after` for every cell that
-  exists at a tell. It is not proved here: it is an invariant of the whole
-  run, not of one step.
+- C1's check is one look and one compare where a frame's start is a
+  counter taken at its entry, and each hole keeps the counter of its
+  **latest** making (`Frame.v`).
+  - One half is proved over the design, by induction over the seven
+    relations (`frame_stays_after_its_mark`). From a state where work and
+    every kept check are at or after the mark, every state a run reaches
+    is so too, and the mark is given back. That includes a woken check,
+    which runs at the place it was kept. So a hole made in a frame's run,
+    nested frames included, passes C1's comparison of places
+    (`hole_made_after_mark`). The counter never accepts what the places
+    refuse.
+  - The other half is argued: a hole whose place is at or after the mark
+    was made since the frame's entry. It rests on names being opaque: a
+    rule holds a hole only by making it or reading it from what lives on.
+  - It fails if a hole keeps the counter of its first making. A question
+    whose round runs again (`rounds_again`) runs its rule again from the
+    same state. It enters a frame again at the same place and makes its
+    holes again at the same places. At the second entry, a hole of the
+    first round has a first counter below the frame's new one. So the
+    counter refuses a tell that the places admit.
 - The lower bounds are in the comparison model, which is what the design
   gives a rule: places are compared, not computed with.
 
 ## Not proved
 
 - The time of a primitive, and that a look is O(1).
-- That C1 held as a counter agrees with `at_or_after` (above).
+- That a hole whose place is at or after a frame's mark was made since
+  its entry (the half of the counter's agreement argued above).
 - The cost of a rule's own steps. They are the rule's, counted by the
   readings, tells and asks it makes.

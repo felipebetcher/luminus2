@@ -21,3 +21,11 @@ Print Assumptions committed_is_what_was_told.
 Print Assumptions next_item_reads_only.
 Print Assumptions waits_outside_reads_only.
 Print Assumptions sorting_needs_height.
+From Proof Require Import Frame.
+Print Assumptions at_or_after_iff.
+Print Assumptions at_or_after_trans.
+Print Assumptions at_block_place.
+Print Assumptions frame_stays_after_its_mark.
+Print Assumptions inner_mark_after.
+Print Assumptions start_after.
+Print Assumptions hole_made_after_mark.
