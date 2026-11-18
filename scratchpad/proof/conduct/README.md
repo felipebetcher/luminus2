@@ -315,6 +315,8 @@ records. It is argued, not proved here; see "Not proved".
   without the index judges fewer records over a whole run is argued.
 - **A cell that escapes the question that made it.** If a question's
   answer holds a hole that its asker decides, two askers of one key
-  would share it. The rule that avoids this is that a hole is made by
-  the question that decides it. This is for #1040's settling of what a
-  cell is.
+  would share it. #1040's answer (`../terms/`, argued there too): a hole
+  an answer leaves open is a parameter of the answer, never a cell shared
+  through it. The kept answer is abstracted over the holes it left
+  unfilled. Each asker instantiates it with fresh holes made at its own
+  occurrence. Two askers of one key share the answer and not the holes.
