@@ -108,10 +108,13 @@ way on a "no".
 
 ## Not proved
 
-- The persistence of a question over `../Design.v`, that propagation in
-  a frame ends alike in every order of waking, and that every order of
-  blocks ends alike; with them, the restriction, the relaxation and
-  "both" over the design.
+- The persistence of a question over `../Design.v` (`persistence`,
+  `persistence_exact`), and that the checks a tell wakes end alike in
+  every order (`waking_order_free`): stated, and admitted, in
+  `Persistence.v`, which builds so that the statements can be read and
+  searched for counterexamples; `Axioms.v` does not print them. With
+  them: every order of blocks ends alike (`../conduct/`), and the
+  restriction, the relaxation and "both" over the design.
 - A guard that asks a question (`guard_question_total`) is total, but
   its ask is a step: the base's rule runs one step later, and the cells
   it makes have other names than without the feature. That the verdict is
