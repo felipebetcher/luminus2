@@ -21,7 +21,7 @@
      the machine with more told, where what more is told is what C1 lets
      some group tell, names no hole the step makes, and leaves every
      chain's join defined; or, there, the step's tell is refused and
-     fails its attempt (`failed`).
+     its conflict drops its attempt (`conflict`).
    - `settled_stays`: a group that has a step keeps it under a step
      outside it, or that step took away a group around it (a conflict
      failed an attempt around it).
@@ -133,7 +133,7 @@ Fixpoint told_more (m : machine) (d : list (list nat * nat * nat)) : option mach
   | (g, f, v) :: rest =>
       match told_more m rest with
       | None => None
-      | Some m' => join_into improve m' g [(f, v)]
+      | Some m' => match join_into improve m' g [(f, v)] with inl m'' => Some m'' | inr _ => None end
       end
   end.
 Definition more (m : machine) (d : list (list nat * nat * nat)) (l : list (nat * result)) : option machine :=
@@ -150,7 +150,7 @@ Theorem independence m i t m' d l mp :
   apart m t d -> more m d l = Some mp -> consistent mp ->
   (exists mp' mq, step_task mp i t = Some mp' /\ more m' d l = Some mq /\ same_but_layers mp' mq) \/
   (exists c v k, prog_of t = Tell c v k /\
-                 step_task mp i t = Some (failed mp i t (Clash (fact_code c) v))).
+                 step_task mp i t = Some (conflict mp (group_of t) (Clash (fact_code c) v))).
 Admitted.
 
 (* A group that has a step keeps it under a step of a task not inside
