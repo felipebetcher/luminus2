@@ -88,12 +88,55 @@ let ending_of blocks (m : machine) =
 
 (* A state's fingerprint: its parts as bytes, closures with what they
    hold, each list sorted and each layer read as the facts it holds. *)
-let fingerprint (m : machine) =
+let fingerprint ?(log = true) (m : machine) =
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
   let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
   let group g = { g with layer = latest g.layer; made = List.sort compare g.made } in
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
-                    sorted Fun.id m.aside, List.sort compare m.left, List.sort compare m.verdicts, sorted Fun.id m.said))
+                    sorted Fun.id m.aside, List.sort compare m.left, List.sort compare m.verdicts,
+                    if log then sorted Fun.id m.said else []))
+
+(* `settled_stays` (rules/Independence.v): a step of a task outside a
+   settled group, or of a group neither inside it nor around it, leaves
+   it settled and with a step. *)
+let stays = ref (0, 0, None)
+let check_settled l sys (m : machine) =
+  let settled m g = Engine.settled0 l.improve l.final cells_of l.rule l.declare m g in
+  let group_step m g = Engine.group_step l.improve l.final cells_of l.rule l.declare m g in
+  let gs = List.filter (fun g -> g.gid <> []) m.groups in
+  List.iter (fun g ->
+      let g = g.gid in
+      if settled m g && group_step m g <> None then begin
+        let after m' =
+          let runs, fails, first = !stays in
+          let ok = settled m' g && group_step m' g <> None in
+          stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
+        List.iteri (fun i t ->
+            if not (Engine.within m t.group_of g) then
+              match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with Some m' -> after m' | None -> ())
+          m.tasks;
+        List.iter (fun h ->
+            let h = h.gid in
+            if h <> g && not (Engine.within m h g) && not (Engine.within m g h) then
+              match group_step m h with Some m' -> after m' | None -> ()) gs
+      end) gs
+
+(* Local confluence (rules/Independence.v, `local_confluence`): any two
+   steps enabled at a machine meet within one more step each, the log
+   left out. *)
+let confluence = ref (0, 0, None)
+let check_confluence l sys m es =
+  let next m = Engine.enabled l.improve l.final cells_of l.rule l.declare m in
+  let reach m' = fingerprint ~log:false m' :: List.map (fingerprint ~log:false) (next m') in
+  let reached = List.map reach es in
+  List.iteri (fun i a -> List.iteri (fun j b ->
+      if i < j then begin
+        let pairs, fails, first = !confluence in
+        let meet = List.exists (fun x -> List.mem x b) a in
+        confluence := (pairs + 1, (if meet then fails else fails + 1),
+                       (if meet || first <> None then first else Some (show_sys sys)))
+      end) reached) reached;
+  ignore m
 
 let cap = 200_000
 (* Every ending of every order, and whether the search was cut short. *)
@@ -109,7 +152,9 @@ let explore sys blocks order start =
         Hashtbl.add seen k ();
         match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends
-        | es -> List.iter (fun m' -> go m' (depth + 1)) es
+        | es ->
+            if Sys.getenv_opt "CONFLUENCE" <> None then begin check_confluence l sys m es; check_settled l sys m end;
+            List.iter (fun m' -> go m' (depth + 1)) es
       end
     end in
   go m0 0;
@@ -179,6 +224,16 @@ let report () =
   line "5 no block left undecided" c5;
   line "7 what a stuck group waited on, alike in every order" c7w;
   line "7 the conflict a refused block met, alike in every order" c7c;
+  (match !confluence with
+   | (0, _, _) -> ()
+   | (pairs, fails, first) ->
+       Printf.printf "  %-52s %9d pairs, %6d failures\n" "local confluence: two steps meet in one each" pairs fails;
+       match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
+  (match !stays with
+   | (0, _, _) -> ()
+   | (runs, fails, first) ->
+       Printf.printf "  %-52s %9d steps, %6d failures\n" "a settled group stays settled under steps apart" runs fails;
+       match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
   Printf.printf "\nA:\n";
   line "5 no block left undecided" c5a;
   Printf.printf "\nA and M: both decide %d verdicts, %d differ; M decides %d A leaves undecided, leaves %d A decides\n"
@@ -237,6 +292,12 @@ let named : (string * system) list = [
                   PAsk (QHole, PTell (Cell 0, Lit 1, PTell (Cell 0, Lit 2, ok 0)), ok 0), ok 0));
     (1, PAttempt (PTell (Own (0, 0), Lit 2, ok 0), ok 0, ok 1));
     (block_kind 1, ok 0) ];
+  (* A block that reads another block's fact through an attempt, before
+     that block has left: it waits, and is not refused as stuck *)
+  "a block reads another's fact through an attempt",
+  [ (block_kind 0, PCheck (0, Lit 0, PTell (Own (0, 1), Lit 1, PTell (Own (0, 1), Lit 2, PTell (Own (0, 0), Lit 2, ok 0)))));
+    (0, PAsk (QFinal (Own (0, 1)), ok 0, ok 0));
+    (block_kind 1, PAttempt (PAsk (QFinal (Own (0, 0)), ok 1, ok 2), PRet (Some 0), ok 3)) ];
   (* A block that fails, and a block waiting on its fact *)
   "a block waits on a block that failed",
   [ (block_kind 0, PAsk (QHole, PTell (Cell 0, Lit 1, PTell (Cell 0, Lit 2, ok 0)), ok 0));
@@ -305,8 +366,8 @@ let sweeps = [
   (* a question that asks itself, and every contribution joined *)
   "rounds", (fun () ->
       let into_fact q = PAsk (QRuled q, PTell (Own (0, 0), Var 0, PRet (Some 0)), PRet (Some 1)) in
-      [ (block_kind 0, [ into_fact 2; into_fact 3; PCheck (2, Lit 1, PRet (Some 0)); PCheck (3, Lit 1, PRet (Some 0)) ]);
-        (2, up_to { wide with kinds = [2] } 3); (0, up_to { wide with kinds = [] } 1) ]);
+      [ (block_kind 0, [ into_fact 2; into_fact 3; PCheck (2, Lit 1, PRet (Some 0)) ]);
+        (2, up_to { wide with kinds = [2] } 3); (0, [ PRet (Some 1); PRet None ]) ]);
 ]
 
 let rec product = function

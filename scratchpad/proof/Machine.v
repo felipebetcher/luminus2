@@ -204,11 +204,18 @@ Definition block_of (t : task) : nat := match outermost (map fst (open_of t)) wi
 
 (* ------------------------------------------------------------ the store *)
 
-(* A fact as [g] sees it: the innermost layer that holds it. *)
+(* A fact as [g] sees it: what the layers from Root in to [g] hold of
+   it, joined. No layer hides what a layer around it holds. A join that
+   refuses keeps the inner value: a tell is judged against what is
+   held, so no layer holds what its chain refuses. *)
 Definition layer_of (m : machine) g := match find_group m g with Some h => layer h | None => [] end.
-Fixpoint first_held (ls : list (list (nat * nat))) (f : nat) : option nat :=
-  match ls with [] => None | l :: rest => match find l f with Some v => Some v | None => first_held rest f end end.
-Definition held (m : machine) g (f : nat) : option nat := first_held (map (layer_of m) (chain m g)) f.
+Definition held (m : machine) g (f : nat) : option nat :=
+  fold_right (fun l acc =>
+                match find l f, acc with
+                | Some v, Some w => match improve f w v with Some x => Some x | None => Some v end
+                | Some v, None => Some v
+                | None, _ => acc
+                end) None (map (layer_of m) (chain m g)).
 
 (* A block's fact is seen by its own block, and by the others once it has
    left. *)

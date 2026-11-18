@@ -26,7 +26,14 @@ The machine of this branch's head, against the catalogue at 65a92c63.
 | the same answer or refusal, data and facts | 143 |
 | the design waits on a fact; the machine refuses the block, and its log names that fact | 17 |
 | the design waits; the machine refuses the inner attempt as stuck, and the block answers (`what_a_failure_leaves 1`) | 1 |
-| not comparable: the run starts inside an open question, which the conductor cannot give (`cycles 4`) | 1 |
+| not comparable: the run starts inside an open question, which no conductor reaches (`cycles 4`) | 1 |
+
+In each of the 18 refusals as stuck, the fact waited on is made inside
+the group that went quiet: the block's own facts and holes. Nothing can
+tell it any more, so the refusal reads nothing that could still change.
+This is the condition #1038 asks of a refusal as stuck. A wait on a fact
+another block may still tell is not refused: `wide.ml`'s program "a
+block reads another's fact through an attempt" waits in every order.
 | the machine's two orders end apart | 0 |
 
 The machine runs two cases by hand, since their conductor asks two
