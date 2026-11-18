@@ -823,10 +823,12 @@ Fixpoint run (fuel : nat) (pick : nat -> nat) (m : machine) : machine :=
   end.
 
 (* The conductor: each block's question asked once, in the order given,
-   by a task in a group of the block's own, named by its place. Root's layer holds what is given at the start, and
-   [answered] the verdicts of blocks given as having left. *)
+   by a task in a group of the block's own, named by its place. A block
+   given as having left, with its verdict in [answered], is not asked.
+   Root's layer holds what is given at the start. *)
 Definition conductor (blocks : list nat) (given : list (nat * nat)) (answered : list (nat * result)) : machine :=
-  let bs := combine (seq 0 (length (nodup Nat.eq_dec blocks))) (nodup Nat.eq_dec blocks) in
+  let asked := filter (fun b => negb (existsb (fun e => Nat.eqb (fst e) b) answered)) (nodup Nat.eq_dec blocks) in
+  let bs := combine (seq 0 (length asked)) asked in
   Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0) bs)
           (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None []) bs ++ [Group [] [] Root given [] None []])
           [] [] [] answered [] 0.
