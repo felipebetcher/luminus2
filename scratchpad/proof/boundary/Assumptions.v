@@ -18,9 +18,8 @@ Print Assumptions Boundary.Leaving.the_way_leaves.
 
 Print Assumptions Boundary.Diagnostics.second_place.
 Print Assumptions Boundary.Diagnostics.warning_is_not_a_refusal.
-Print Assumptions Boundary.Diagnostics.waking_keeps_every_refusal.
-Print Assumptions Boundary.Diagnostics.conflict_names_one_tell_by_order.
-Print Assumptions Boundary.Diagnostics.attempted_tell_names_both.
+Print Assumptions Boundary.Diagnostics.waking_stops_at_the_first_refusal.
+Print Assumptions Boundary.Diagnostics.conflict_names_both_tells.
 
 Print Assumptions Proof.DCoverage.readings_decide.
 Print Assumptions Proof.DBounds.budget_only_refuses.

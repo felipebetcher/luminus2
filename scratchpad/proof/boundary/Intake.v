@@ -24,8 +24,8 @@
      that refused; of two parts that refuse, the first asked is blamed.
    - `kept_check_keeps_its_place`: a check kept where a part stands and
      woken from another place is run again under the contexts it was
-     kept with; its refusal stops the run in conflict, carrying its own
-     place.
+     kept with; its refusal stops the work in conflict, naming the check
+     and the place it was kept at, not the place that woke it.
 
    So the written tree carries one datum beside each node: where it
    stands, from which the parser derives its name's text and its place in
@@ -91,19 +91,19 @@ Proof. reflexivity. Qed.
 (* ------------------------------------------------------------ places *)
 
 Definition laws (_ : nat) := Once.
-Definition Runs := runs_in laws plain.
+Definition Runs rule s p o t := block_runs laws plain no_cells rule p s o t.
 
 Definition place := 20.          (* the slot: where the part in work stands *)
 Definition good := 1.            (* a part that is typed *)
 Definition bad := 2.             (* a part that refuses, saying where it stands *)
 Definition bad_unplaced := 3.    (* a part that refuses, not saying where *)
 Definition comparison := 4.      (* a check that waits on ?a *)
-Definition unknown_a := 600.
+Definition unknown_a := 60.
 
 (* A refusal: its reason, and the place in force, read only now. *)
 Definition refuse_here (reason : nat) : prog := in_force place (fun p => Ret (Refused (100 * reason + p))).
 
-Definition parts (_ : nat -> option nat) (q : nat) : prog :=
+Definition parts (q : nat) : prog :=
   match q with
   | 1 => give 7
   | 2 => refuse_here 1
@@ -133,8 +133,8 @@ Theorem place_in_force :
 Proof. conj_split; runs. Qed.
 
 Theorem kept_check_keeps_its_place :
-  Runs parts empty
+  exists s1, run (improve_by laws) (final_by laws) no_cells (in_block refuse parts) plain (framed_block empty)
     (Put (Context place (Some 3)) (Check comparison [] 0 (give 0)) (fun _ =>
-     Put (Context place (Some 9)) (Tell (Named unknown_a) 2 (give 0)) Ret))
-    (Stops (Conflict (200 + S 3))) (State [(named unknown_a, 2)] [0] [] [] [] []).
-Proof. runs. Qed.
+     Put (Context place (Some 9)) (tell unknown_a 2 (give 0)) Ret))
+    (Stops (Conflict comparison 0 [1; 0])) s1.
+Proof. eexists. run_now. Qed.

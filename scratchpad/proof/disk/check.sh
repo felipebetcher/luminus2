@@ -5,7 +5,7 @@
 # forward only on purpose.
 set -e
 cd "$(dirname "$0")"
-design=abc5223d
+design=71d2a69d
 echo "design as of $design"
 model="Records Persist Cutoff"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }

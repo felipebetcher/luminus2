@@ -34,16 +34,17 @@ From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design Library.
 Import ListNotations.
 
-Definition exports := 700.
+Definition exports := 70.
 Definition laws (f : nat) := if Nat.eqb f exports then Collection else Once.
-Definition Runs := runs_in laws plain.
+Definition Runs rule s p o t := block_runs laws plain no_cells rule p s o t.
+Definition no_rule (_ : nat) := refuse.
 
 (* -------------------------------------------------------------- options *)
 
 Definition option_slot := 40.
 Definition reads_option := 1.
 
-Definition optioned (_ : nat -> option nat) (q : nat) : prog :=
+Definition optioned (q : nat) : prog :=
   if Nat.eqb q reads_option then in_force option_slot (fun o => give (if Nat.eqb o 0 then 1 else 2)) else refuse.
 
 Theorem option_is_read :
@@ -53,34 +54,41 @@ Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ assumed *)
 
-Definition polarity_of_external := 710.
+Definition polarity_of_external := 71.
 Definition uses_external := 2.
 
-Definition kernel (_ : nat -> option nat) (q : nat) : prog :=
+Definition kernel (q : nat) : prog :=
   if Nat.eqb q uses_external then final_of polarity_of_external (fun p => if Nat.eqb p 1 then give 0 else refuse) else refuse.
 
 Theorem assumed_is_an_input :
-  Runs kernel (State [(named polarity_of_external, 1)] [0] [] [] [] []) (Ask (Ruled uses_external []) Ret) (Gives (Ok 0))
-    (State [(named polarity_of_external, 1)] [0] [] [] [] []) /\
-  Runs kernel (State [(named polarity_of_external, 2)] [0] [] [] [] []) (Ask (Ruled uses_external []) Ret) (Gives (Refused 0))
-    (State [(named polarity_of_external, 2)] [0] [] [] [] []).
+  Runs kernel (State [(named polarity_of_external, 1)] [0] [] [] [] [] []) (Ask (Ruled uses_external []) Ret) (Gives (Ok 0))
+    (State [(named polarity_of_external, 1)] [0] [] [] [] [] []) /\
+  Runs kernel (State [(named polarity_of_external, 2)] [0] [] [] [] [] []) (Ask (Ruled uses_external []) Ret) (Gives (Refused 0))
+    (State [(named polarity_of_external, 2)] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.
 
 (* -------------------------------------------------------------- order *)
 
-Definition admitted (b : nat) := 720 + b.
+Definition admitted (b : nat) := 72 + b.
 
 Definition admit (b : nat) (k : prog) : prog := tell (admitted b) 1 k.
 
-Theorem order_is_data :
-  exists s1 s2,
-    Runs (fun _ _ => refuse) empty (admit 1 (admit 2 (give 0))) (Gives (Ok 0)) s1 /\
-    Runs (fun _ _ => refuse) empty (admit 2 (admit 1 (give 0))) (Gives (Ok 0)) s2 /\
-    facts s1 <> facts s2 /\ forall f, find (facts s1) f = find (facts s2) f.
+Lemma find_swap (x y : nat * nat) l f : fst x <> fst y -> find (x :: y :: l) f = find (y :: x :: l) f.
 Proof.
-  do 2 eexists. split; [runs | split; [runs |]]. split; [discriminate |].
-  intros f. simpl. destruct (Nat.eqb f 1442) eqn:e1, (Nat.eqb f 1444) eqn:e2; auto.
-  all: apply Nat.eqb_eq in e1, e2; lia.
+  destruct x as [kx vx], y as [ky vy]. simpl. intros D.
+  destruct (Nat.eqb f kx) eqn:ex, (Nat.eqb f ky) eqn:ey; auto.
+  apply Nat.eqb_eq in ex, ey. subst. contradiction.
+Qed.
+
+Theorem order_is_data :
+  let s1 := with_facts [(named (admitted 2), 1); (named (admitted 1), 1)] in
+  let s2 := with_facts [(named (admitted 1), 1); (named (admitted 2), 1)] in
+  Runs no_rule empty (admit 1 (admit 2 (give 0))) (Gives (Ok 0)) s1 /\
+  Runs no_rule empty (admit 2 (admit 1 (give 0))) (Gives (Ok 0)) s2 /\
+  facts s1 <> facts s2 /\ forall f, find (facts s1) f = find (facts s2) f.
+Proof.
+  conj_split; [runs | runs | vm_compute; discriminate |].
+  intros f. apply find_swap. vm_compute. discriminate.
 Qed.
 
 (* ------------------------------------------------------------ exports *)
@@ -88,13 +96,13 @@ Qed.
 Definition name_n := 3.
 Definition resolves_n := 3.
 
-Definition resolving (_ : nat -> option nat) (q : nat) : prog :=
+Definition resolving (q : nat) : prog :=
   if Nat.eqb q resolves_n then final_of exports (fun e => if existsb (Nat.eqb name_n) (members e) then give 1 else refuse)
   else refuse.
 
 Theorem exports_leave :
-  Runs resolving (State [(named exports, sealed (set_of [name_n]))] [0] [] [] [] []) (Ask (Ruled resolves_n []) Ret) (Gives (Ok 1))
-    (State [(named exports, sealed (set_of [name_n]))] [0] [] [] [] []) /\
-  Runs resolving (State [(named exports, sealed (set_of [1]))] [0] [] [] [] []) (Ask (Ruled resolves_n []) Ret) (Gives (Refused 0))
-    (State [(named exports, sealed (set_of [1]))] [0] [] [] [] []).
+  Runs resolving (State [(named exports, sealed (set_of [name_n]))] [0] [] [] [] [] []) (Ask (Ruled resolves_n []) Ret) (Gives (Ok 1))
+    (State [(named exports, sealed (set_of [name_n]))] [0] [] [] [] [] []) /\
+  Runs resolving (State [(named exports, sealed (set_of [1]))] [0] [] [] [] [] []) (Ask (Ruled resolves_n []) Ret) (Gives (Refused 0))
+    (State [(named exports, sealed (set_of [1]))] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.

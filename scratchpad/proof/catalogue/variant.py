@@ -1,11 +1,12 @@
 # Makes a variant of the design with one rule as it was before:
 #   undone   an attempt is taken back where a check kept before it
 #            refuses as it ends;
-#   forever  a refused question, a refused frame and a round run again
-#            wait on every check they kept, a check on a hole made inside
-#            them included.
+#   forever  a body taken back, a refused question and a round run
+#            again wait on every check they kept, a check on a hole made
+#            inside them included.
 # Reads Design.v or DBounds.v from standard input, named by the second
-# argument, and writes it with that rule replaced.
+# argument, and writes it with that rule replaced; the evaluator of
+# DBounds.v reads the rule `forever` replaces, so it stays as it is.
 import sys
 
 variant, which, text = sys.argv[1], sys.argv[2], sys.stdin.read()
@@ -48,13 +49,10 @@ elif variant == 'forever' and which == 'Design':
     replace("Definition made_since (start : list nat) (f : nat) : bool :=",
             "Definition made_since (start : list nat) (f : nat) : bool := false.\n"
             "Definition made_since_now (start : list nat) (f : nat) : bool :=")
-    frame = "staged s = false -> run (framed s) body (Gives (Refused d)) s1 -> "
-    replace(frame + "waits_outside s1 (waiting s1)", frame + "first_wait (waiting s1)")
-    replace(frame + "waits_outside s1 (waiting s1)", frame + "first_wait (waiting s1)")
+    replace("| Gives (Refused _) | Stops (Conflict _ _ _) => waits_outside s1 (waiting s1)",
+            "| Gives (Refused _) | Stops (Conflict _ _ _) => first_wait (waiting s1)")
 elif variant == 'forever':
-    replace("match waits_outside s1 (waiting s1) with", "match first_wait (waiting s1) with", 2)
-    replace("destruct (waits_outside s2 (waiting s2)) as [f|] eqn:Wo; inversion E; subst.",
-            "destruct (first_wait (waiting s2)) as [f|] eqn:Wo; inversion E; subst.", 2)
+    pass
 else:
     sys.exit("no variant " + variant)
 sys.stdout.write(text)

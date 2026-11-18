@@ -6,8 +6,8 @@ the diagnostics of a block refused, and anything else a run takes or
 gives.
 
 `./check.sh` builds every file in seconds against the design as of the
-commit it names and prints (aae3a179). `Assumptions.v` prints what each theorem cited rests on;
-each prints "Closed under the global context".
+commit it names and prints (71d2a69d). `Assumptions.v` prints what each
+theorem cited rests on; each prints "Closed under the global context".
 
 ## What enters (`Intake.v`)
 
@@ -16,7 +16,7 @@ each prints "Closed under the global context".
 | A term holds no name; names live in the written tree | `names_leave_no_trace` (for every injective renaming) | elaboration reads a name only to find its binder | the rules of elaboration |
 | A part written twice is one question with one answer, from which its place cannot be told | `place_of_a_shared_part` | its rule reads no place | — |
 | The place is a context in force, read only by a refusal: answers are given again at every place, a refusal names its part, the first refused is blamed | `place_in_force`, `reuse_is_sound` (DReuse.v) | the walk puts each part's place before asking it | the language's walk, in one place |
-| A check kept keeps its place when woken elsewhere | `kept_check_keeps_its_place` | the engine keeps a check's contexts | the engine |
+| A check kept, woken elsewhere, refuses naming the place it was kept at | `kept_check_keeps_its_place` | the engine keeps a check's contexts | the engine |
 
 What is written is terms of the ordinary kinds, with the elaborator's
 own (a name, a blank, a number), read by the same verbs. Beside its
@@ -41,10 +41,14 @@ checks kept.
 |---|---|---|---|
 | A refusal names its part, its reason and data | `place_in_force` | as above | the walk |
 | A second place: where a variable was bound | `second_place` | the walk puts each binder's place in a slot of its level | the walk |
-| A warning is not a refusal | `warning_is_not_a_refusal` | a warning rides on an answer | the rules |
-| One waking keeps every refusal it meets | `waking_keeps_every_refusal` | `worse` joins by union | the design |
-| A conflict between two tells names neither; what is left names the tell that stood, by the order of waking | `conflict_names_one_tell_by_order` | — | — |
-| A tell that may disagree, attempted, names both tells in every order | `attempted_tell_names_both` | the rule attempts the tell and, refused, reads the standing value and the place told beside it | the rules: a convention |
+| A warning is not a refusal | `warning_is_not_a_refusal` | a warning rides on an answer; told from inside an attempt, it is refused | the rules |
+| One waking stops at the first check that refuses, the one kept last, and names it | `waking_stops_at_the_first_refusal` | — | the design |
+| A conflict between two tells names both: the stop the refused value and its place, the store the value that stands, in either order | `conflict_names_both_tells` | the report reads the work's stop | the design |
+
+A refused block's question answers the fixed `Refused conflicted` and
+keeps none of what conflicted, so a report made from the block's answer
+cannot name the tells (`conflict_names_both_tells` in
+`../catalogue/Reporting.v`).
 
 ## What else enters or leaves (`Inputs.v`)
 

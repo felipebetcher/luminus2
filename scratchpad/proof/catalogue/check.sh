@@ -5,9 +5,9 @@
 # it moves forward only on purpose.
 set -e
 cd "$(dirname "$0")"
-design=8faf46fa
+design=71d2a69d
 echo "design as of $design"
-model="Design DBounds DCore Wakes DSimulate DPuts Records"
+model="Design DCore DSimulate DCoverage DExact DCutoff DNeeded DReuse DBounds Wakes DPuts Records"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }
 rm -rf build && mkdir -p build
 for file in $model; do git show "$design:scratchpad/proof/$file.v" > "build/$file.v"; done

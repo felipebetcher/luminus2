@@ -9,48 +9,40 @@
      place where the path ends and the place where the variable was bound:
      the walk puts the place of each binder in force for its extent, in a
      slot of its level, and the refusal reads both.
-   - `warning_is_not_a_refusal`: a warning told by a part that is then
-     taken back is gone with it; carried in the part's answer, it reaches
-     the end. A warning is part of an answer, never a refusal.
-   - `waking_keeps_every_refusal`: one tell wakes two checks kept at two
-     places, and both refuse; the run stops in conflict with the data of
-     both, joined by union (`worse`), so no diagnostic is lost.
+   - `warning_is_not_a_refusal`: a warning is part of an answer, never
+     a refusal: carried in a part's answer, it reaches the block, which
+     tells it. Told by the part from inside an attempt, it is refused,
+     since a block's facts are told in its try only.
+   - `waking_stops_at_the_first_refusal`: one tell wakes two checks kept
+     at two places, and both would refuse. Waking stops at the first that
+     refuses, the one kept last: the conflict names that check, its
+     answer and its place, and the other is not run.
+   - `conflict_names_both_tells`: two checks woken by one tell each tell
+     a fact, and their values conflict. In both orders of keeping, the
+     work stops in conflict naming the fact, the value refused and the
+     place of its tell, and the value that stands is in the store at the
+     stop: both tells are named.
 
-   - `conflict_names_one_tell_by_order`: two checks woken by one tell
-     each tell a fact, and their values conflict. In both orders of waking
-     the run stops in conflict with the engine's reason alone: a tell
-     gives its rule no result, so no rule names the tell refused, and the
-     check whose tell conflicted is taken back with what it told. What is
-     left names the tell that stood (what it told beside its value), and
-     which one stood follows the order. To name both, the conflict must
-     carry the data of the tell refused: the engine's, since no rule can.
-   - `attempted_tell_names_both`: or a rule attempts a tell that may
-     disagree. The attempt is given the refusal, reads the value that
-     stands and the place told beside it, both final by then, and refuses
-     with both places. In either order of waking the run stops in
-     conflict carrying both: the place blamed no longer follows the
-     order. The convention: a tell that may disagree is attempted.
-
-   What the design owes, beyond "a refusal carries data": the place in
-   force (a convention of the walk, no new part); the data of the
-   refusals one waking meets joined so that none is lost (union, in the
-   design); a conflict between two tells that carries the data of the
-   tell refused (the place in force where it was told), so that a report
-   can name both tells and not the one the order of waking left standing;
-   and, in the
-   typed design, a refusal type a question declares, rich enough for a
-   reason, its data, and its places. *)
+   What the design gives, beyond "a refusal carries data": the place in
+   force (a convention of the walk, no new part); a conflict that carries
+   the data of what was refused, so that a report names both tells. What
+   it does not give: a refused block's question answers the fixed
+   `Refused conflicted`, and keeps none of these data (Reporting.v in
+   ../catalogue, `conflict_names_both_tells`). In the typed design, a
+   refusal type a question declares, rich enough for a reason, its data,
+   and its places. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design Library.
 Import ListNotations.
 
 Definition laws (_ : nat) := Once.
-Definition Runs := runs_in laws plain.
+Definition Runs rule s p o t := block_runs laws plain no_cells rule p s o t.
+Definition no_rule (_ : nat) := refuse.
 
 Definition place := 20.
 Definition binder_place (level : nat) := 30 + level.
-Definition unknown_a := 600.
-Definition warned := 610.
+Definition unknown_a := 60.
+Definition warned := 61.
 
 (* ------------------------------------------------------- second place *)
 
@@ -63,86 +55,56 @@ Definition walk : prog :=
   Put (Context (binder_place 0) (Some 3)) (Put (Bind 0) (Put (Context place (Some 8)) unused_x Ret) Ret) Ret.
 
 Theorem second_place :
-  Runs (fun _ _ => refuse) empty walk (Gives (Refused (100 * S 8 + S 3))) empty.
+  Runs no_rule empty walk (Gives (Refused (100 * S 8 + S 3))) empty.
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ warnings *)
 
-Definition part_warns_then_fails : prog := tell warned 1 refuse.
-Definition part_warns_in_answer : prog := give 1.
-
 Theorem warning_is_not_a_refusal :
-  Runs (fun _ _ => refuse) empty (Attempt part_warns_then_fails (fun _ => give 0)) (Gives (Ok 0)) empty /\
-  Runs (fun _ _ => refuse) empty (Attempt part_warns_in_answer (fun r => match r with Ok w => give w | _ => give 0 end))
-    (Gives (Ok 1)) empty.
+  Runs no_rule empty (Attempt (give 1) (on_ok (fun w => tell warned w (give 0)))) (Gives (Ok 0)) (with_facts [(named warned, 1)]) /\
+  Runs no_rule empty (Attempt (tell warned 1 (give 0)) Ret) (Gives (Refused conflicted)) empty.
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ waking *)
 
-(* Two comparisons kept at places 3 and 5, both waiting on ?a; ?a told 2
-   refuses both, each with its own place, as bits: 2^3 and 2^5. *)
-Definition two_comparisons (_ : nat -> option nat) (q : nat) : prog :=
+(* Two comparisons kept at two places in force, both waiting on ?a; ?a
+   told 2 refuses both. *)
+Definition two_comparisons (q : nat) : prog :=
   match q with
-  | 1 | 2 => final_of unknown_a (fun v => if Nat.eqb v 1 then give 0 else in_force place (fun p => Ret (Refused (2 ^ pred p))))
+  | 1 | 2 => final_of unknown_a (fun v => if Nat.eqb v 1 then give 0 else refuse)
   | _ => refuse
   end.
 
 Definition kept_at_two_places : prog :=
   Put (Context place (Some 3)) (Check 1 [] 0 (give 0)) (fun _ =>
-  Put (Context place (Some 5)) (Check 2 [] 0 (give 0)) (fun _ =>
-  Tell (Named unknown_a) 2 (give 0))).
+  Put (Context place (Some 5)) (Check 2 [] 0 (give 0)) (fun _ => tell unknown_a 2 (give 0))).
 
-Theorem waking_keeps_every_refusal :
-  Runs two_comparisons empty kept_at_two_places (Stops (Conflict (2 ^ 3 + 2 ^ 5))) (State [(named unknown_a, 2)] [0] [] [] [] []).
-Proof. runs. Qed.
+(* The block's work, run from the block's frame: what a report reads at
+   the stop. *)
+Definition Reports rule work r :=
+  exists o s1, run (improve_by laws) (final_by laws) no_cells (in_block work rule) plain (framed_block empty) work o s1 /\
+               conflict_report o s1 = Some r.
+Ltac reports := do 2 eexists; split; [run_now | vm_compute; reflexivity].
 
-(* ------------------------------------------------- blame and the order *)
+Theorem waking_stops_at_the_first_refusal :
+  Reports two_comparisons kept_at_two_places (2, None, 0, [2; 0]).
+Proof. reports. Qed.
 
-(* Two checks kept at places 3 and 5. Woken by one tell, each first tells,
-   beside the value it will tell g, the place it stands at, then tells g
-   its value. The two values conflict: the second tell of g stops the run.
-   A tell gives its rule no result, so no rule can name the tell refused;
-   the conflict carries the engine's reason alone, and the check whose
-   tell conflicted is taken back with what it told. What is left names
-   the tell that stood, and which one stood follows the order of waking. *)
-Definition g := 620.
-Definition told_at (v : nat) := 630 + v.
+(* ------------------------------------------------- both tells named *)
 
-Definition conflicting (_ : nat -> option nat) (q : nat) : prog :=
+(* Two checks, both waiting on ?a; each tells g its own number. *)
+Definition g := 62.
+
+Definition conflicting (q : nat) : prog :=
   match q with
-  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p => tell (told_at q) p (Tell (Named g) q (give 0))))
+  | 1 | 2 => final_of unknown_a (fun _ => tell g q (give 0))
   | _ => refuse
   end.
 
-Definition kept_in_order (first second : nat * nat) : prog :=
-  Put (Context place (Some (snd first))) (Check (fst first) [] 0 (give 0)) (fun _ =>
-  Put (Context place (Some (snd second))) (Check (fst second) [] 0 (give 0)) (fun _ =>
-  Tell (Named unknown_a) 1 (give 0))).
+Definition kept_in_order (first second : nat) : prog :=
+  Check first [] 0 (Check second [] 0 (tell unknown_a 1 (give 0))).
 
-Theorem conflict_names_one_tell_by_order :
-  (exists s1, Runs conflicting empty (kept_in_order (1, 3) (2, 5)) (Stops (Conflict tell_refused)) s1 /\
-     find (facts s1) (named (told_at 2)) = Some (S 5) /\ find (facts s1) (named (told_at 1)) = None) /\
-  (exists s2, Runs conflicting empty (kept_in_order (2, 5) (1, 3)) (Stops (Conflict tell_refused)) s2 /\
-     find (facts s2) (named (told_at 1)) = Some (S 3) /\ find (facts s2) (named (told_at 2)) = None).
-Proof. split; (eexists; split; [runs | split; reflexivity]). Qed.
-
-(* The least way to name both: a tell that may disagree is attempted. Each
-   check tells, beside its value, the place it stands at, then attempts
-   its tell of g. Where that tell conflicts, the attempt is given the
-   refusal, reads the value of g that stands and the place told beside
-   it, both final by then, and refuses with both places. In either order
-   of waking the run stops in conflict carrying both places. *)
-Definition attempting (_ : nat -> option nat) (q : nat) : prog :=
-  match q with
-  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p =>
-      tell (told_at q) p (Attempt (Tell (Named g) q (give 0)) (fun r => match r with
-        | Ok _ => give 0
-        | Refused _ => final_of g (fun v => final_of (told_at v) (fun p' => Ret (Refused (2 ^ pred p + 2 ^ pred p'))))
-        end))))
-  | _ => refuse
-  end.
-
-Theorem attempted_tell_names_both :
-  (exists s1, Runs attempting empty (kept_in_order (1, 3) (2, 5)) (Stops (Conflict (2 ^ 3 + 2 ^ 5))) s1) /\
-  (exists s2, Runs attempting empty (kept_in_order (2, 5) (1, 3)) (Stops (Conflict (2 ^ 3 + 2 ^ 5))) s2).
-Proof. split; eexists; runs. Qed.
+Theorem conflict_names_both_tells :
+  Reports conflicting (kept_in_order 1 2) (named g, Some 2, 1, [0; 1; 0]) /\
+  Reports conflicting (kept_in_order 2 1) (named g, Some 1, 2, [0; 1; 0]).
+Proof. split; reports. Qed.

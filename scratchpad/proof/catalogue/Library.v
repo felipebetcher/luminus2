@@ -120,6 +120,12 @@ Definition framed_block (s : state) := State (facts s) [1; 0] [] [] [(the_block,
 Definition body_runs laws declare cells rule work s o t :=
   runs_in laws declare cells (in_block work rule) (framed_block s) work o t.
 
+(* What a report reads at a conflict: the fact (or the check's
+   question), the value that stands in the store, the value refused, and
+   its place. *)
+Definition conflict_report (o : outcome) (s1 : state) : option (nat * option nat * nat * list nat) :=
+  match o with Stops (Conflict f v p) => Some (f, find (facts s1) f, v, p) | _ => None end.
+
 Lemma ends_of_run laws declare cells rule s p o t :
   run (improve_by laws) (final_by laws) cells rule declare s p o t -> runs_in laws declare cells rule s p o t.
 Proof. intros H. exists t. auto. Qed.

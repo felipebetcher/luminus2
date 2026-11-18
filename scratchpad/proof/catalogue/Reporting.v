@@ -79,17 +79,12 @@ Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------- what a conflict names *)
 
-(* What the report reads at a conflict: the fact, the value that stands
-   in the store, the value refused, and its place. *)
-Definition report (o : outcome) (s1 : state) : option (nat * option nat * nat * list nat) :=
-  match o with Stops (Conflict f v p) => Some (f, find (facts s1) f, v, p) | _ => None end.
-
 Definition told_twice (first second : nat) : prog :=
   tell 1 first (ask (NewCell Name) (fun _ => ask (NewCell Name) (fun _ => tell 1 second (give 0)))).
 
 Definition Reports work r :=
   exists o s1, run (improve_by laws) (final_by laws) no_cells (in_block work (fun _ => refuse)) plain (framed_block empty) work o s1 /\
-               report o s1 = Some r.
+               conflict_report o s1 = Some r.
 
 Theorem conflict_names_both_tells :
   Reports (told_twice 5 6) (named 1, Some 5, 6, [3; 0]) /\

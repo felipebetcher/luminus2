@@ -2,7 +2,7 @@
    should print "Closed under the global context": no axiom, nothing
    admitted. AttemptUndone.v and Forever.v, over variants of the design,
    print their own. *)
-From Proof Require Design DBounds DCore Wakes DPuts Records.
+From Proof Require Design DBounds DCore Wakes DExact DPuts DReuse Records.
 From Catalogue Require Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Limits Reporting Computing Orders.
 
 (* The design's theorems the tables cite. *)
@@ -11,7 +11,9 @@ Print Assumptions Proof.DCore.undo_restores.
 Print Assumptions Proof.DCore.told_stays_told.
 Print Assumptions Proof.DBounds.budget_only_refuses.
 Print Assumptions Proof.Wakes.every_order_ends_alike.
+Print Assumptions Proof.DExact.only_final_gives_values.
 Print Assumptions Proof.DPuts.puts_exact.
+Print Assumptions Proof.DReuse.reuse_is_sound.
 Print Assumptions Proof.Records.record_is_forced.
 
 (* Group 1 *)

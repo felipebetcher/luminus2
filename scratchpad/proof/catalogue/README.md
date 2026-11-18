@@ -7,7 +7,7 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in seconds. It takes the design's files
-as of the commit it names and prints (8faf46fa), copies them into
+as of the commit it names and prints (71d2a69d), copies them into
 `build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
