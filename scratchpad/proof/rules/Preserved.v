@@ -1463,7 +1463,16 @@ Definition claimants (reg : list nat -> list nat -> Prop) (m : machine) : list (
   map (fun w => (snd w, waiter_claim reg m w)) (awaiting m) ++
   map (fun e => (snd e, task_claim reg m (snd e))) (items m).
 
-Definition hole_at (t : task) (q : list nat) : nat := cell_name Hole (map fst (open_of t)) q.
+(* The keys a claimant's holes are named with: its open questions, or,
+   for a block's task that has asked nothing yet, the key its rule will
+   have. *)
+Definition hole_keys (t : task) : list nat :=
+  match open_of t, stack t with
+  | [], [BlockOf b] => [key_of b []]
+  | o, _ => map fst o
+  end.
+
+Definition hole_at (t : task) (q : list nat) : nat := cell_name Hole (hole_keys t) q.
 
 (* A task that may open its block's try. *)
 Definition try_opener (m : machine) (t : task) : Prop :=
@@ -1521,6 +1530,137 @@ Inductive restorable (base : machine -> Prop) : machine -> Prop :=
 (* The invariant the induction would carry once these are checked. *)
 Definition sound (m : machine) : Prop :=
   restorable (fun m => wf improve m /\ layers_on_way m /\ shaped m /\ places_fresh m /\ tasks_shaped m) m.
+
+(* ------------------------------------------------------------ names are one-to-one *)
+
+Lemma cantor_inj a b : Cantor.to_nat a = Cantor.to_nat b -> a = b.
+Proof. intro E. rewrite <- (Cantor.cancel_of_to a), <- (Cantor.cancel_of_to b), E. reflexivity. Qed.
+
+Lemma code_inj o o' : code o = code o' -> o = o'.
+Proof. destruct o, o'; simpl; intro E; try discriminate; [injection E as ->|]; reflexivity. Qed.
+
+Lemma path_code_inj p p' : path_code p = path_code p' -> p = p'.
+Proof.
+  revert p'; induction p as [| x p IH]; intros [| y p'] E; cbn [path_code] in E; try discriminate; [reflexivity |].
+  apply Nat.succ_inj in E. apply cantor_inj in E. injection E as -> E. f_equal. apply IH, E.
+Qed.
+
+Lemma block_place_snoc x i : block_place (x ++ [i]) = x.
+Proof.
+  unfold block_place. rewrite length_app. simpl. rewrite Nat.add_1_r. simpl.
+  induction x as [| a x IH]; simpl; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Lemma key_of_nil_inj q q' : key_of q [] = key_of q' [] -> q = q'.
+Proof. unfold key_of. intro E. apply cantor_inj in E. injection E. auto. Qed.
+
+(* Two holes are one only where their keys' outermost and their places
+   in the block are. *)
+Lemma hole_name_inj ks ks' q q' :
+  cell_name Hole ks q = cell_name Hole ks' q' -> outermost ks = outermost ks' /\ block_place q = block_place q'.
+Proof.
+  unfold cell_name. intro E. apply cantor_inj in E. injection E as E1 E2. split; [apply code_inj, E1 | apply path_code_inj, E2].
+Qed.
+
+(* ------------------------------------------------------------ regions *)
+
+Lemma app_same_suffix (x y r : list nat) a b : x ++ a :: r = y ++ b :: r -> x = y /\ a = b.
+Proof.
+  intro E. assert (L : length x = length y) by (apply (f_equal (@length _)) in E; rewrite !length_app in E; simpl in E; lia).
+  revert y L E; induction x as [| u x IH]; intros [| v y] L E; simpl in *; try discriminate.
+  - injection E. auto.
+  - injection E as -> E. injection L as L. destruct (IH y L E) as [-> ->]. auto.
+Qed.
+
+Lemma from_refl p : p <> [] -> from p p.
+Proof. intro N. destruct p as [| h r]; [contradiction |]. exists [], h. auto. Qed.
+
+Lemma from_advance p q : p <> [] -> from (advance p) q -> from p q.
+Proof. intro N. destruct p as [| h r]; [contradiction |]. intros (x & h' & L & E). exists x, h'. split; [simpl in L; lia | assumption]. Qed.
+
+Lemma under_from p q : p <> [] -> under p q -> from p q.
+Proof. intro N. destruct p as [| h r]; [contradiction |]. intros (x & _ & E). exists x, h. split; [lia | assumption]. Qed.
+
+Lemma under_advance_apart p q : p <> [] -> under p q -> from (advance p) q -> False.
+Proof.
+  intro N. destruct p as [| h r]; [contradiction |].
+  intros (x & Nx & E1) (y & h' & L & E2). rewrite E1 in E2. apply app_same_suffix in E2 as [_ E]. lia.
+Qed.
+
+Lemma under_under_apart i j q : i <> j -> under [i] q -> under [j] q -> False.
+Proof.
+  intros N (x & _ & E1) (y & _ & E2). rewrite E1 in E2. apply app_inj_tail in E2 as [_ E]. contradiction.
+Qed.
+
+(* ------------------------------------------------------------ the conductor keeps the place discipline *)
+
+Section ConductorPlaces.
+Variables (blocks : list nat) (given : list (nat * nat)) (answered : list (nat * result)).
+Let asked := filter (fun b => negb (existsb (fun e => Nat.eqb (fst e) b) answered)) (nodup Nat.eq_dec blocks).
+Let bs := combine (seq 0 (length asked)) asked.
+Let c := conductor blocks given answered.
+
+Lemma nth_combine_seq {A} (l : list A) k i e : nth_error (combine (seq k (length l)) l) i = Some e -> fst e = k + i.
+Proof.
+  revert k i; induction l as [| x l IH]; intros k [| i] E; simpl in E; try discriminate.
+  - injection E as <-. simpl. lia.
+  - rewrite (IH (S k) i E). lia.
+Qed.
+
+Definition block_task (e : nat * nat) := Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0.
+
+Lemma conductor_tasks : tasks c = map block_task bs.
+Proof. reflexivity. Qed.
+
+Lemma conductor_claim reg t q : In t (tasks c) -> task_claim reg c t q -> exists e, In e bs /\ t = block_task e /\ under [fst e] q.
+Proof.
+  rewrite conductor_tasks. intros Ht H. apply in_map_iff in Ht as (e & <- & He). exists e. split; [assumption | split; [reflexivity |]].
+  exact H.
+Qed.
+
+Lemma conductor_places_fresh : places_fresh c.
+Proof.
+  assert (Cl : forall reg, claimants reg c = map (fun t => (t, task_claim reg c t)) (tasks c))
+    by (intro reg; unfold claimants; simpl; rewrite !app_nil_r; reflexivity).
+  assert (Ga : forall h, In h (groups c) -> length (gid h) <= 1).
+  { intros h Hin. destruct (conductor_group_cases blocks given answered h Hin) as [-> | (i & q & -> & _)]; simpl; lia. }
+  assert (Un : forall i q, under [i] q -> 2 <= length q).
+  { intros i q (x & Nx & ->). destruct x; [contradiction |]. simpl. rewrite length_app. simpl. lia. }
+  split; [| split; [| split; [| split; [| split]]]].
+  - intros i j a b q Ha Hb Nij Aq Bq. rewrite Cl in Ha, Hb. rewrite nth_error_map in Ha, Hb.
+    destruct (nth_error (tasks c) i) as [ta |] eqn:Ei; [| discriminate]. destruct (nth_error (tasks c) j) as [tb |] eqn:Ej; [| discriminate].
+    injection Ha as <-. injection Hb as <-. simpl in Aq, Bq.
+    rewrite conductor_tasks, nth_error_map in Ei, Ej.
+    destruct (nth_error bs i) as [ei |] eqn:Hi; [| discriminate]. destruct (nth_error bs j) as [ej |] eqn:Hj; [| discriminate].
+    injection Ei as <-. injection Ej as <-. apply nth_combine_seq in Hi, Hj.
+    apply (under_under_apart (fst ei) (fst ej) q); [lia | exact Aq | exact Bq].
+  - intros a h Ha Hh Q. rewrite Cl in Ha. apply in_map_iff in Ha as (t & <- & Ht). simpl in Q.
+    destruct (conductor_claim beyond t (gid h) Ht Q) as (e & _ & _ & U). pose proof (Un _ _ U). pose proof (Ga h Hh). lia.
+  - intros a q h Ha Aq Hh Hm. destruct (conductor_group_cases blocks given answered h Hh) as [-> | (i & k & -> & _)]; contradiction.
+  - intros a b q q' Ha Hb Aq Bq' N E. rewrite Cl in Ha, Hb.
+    apply in_map_iff in Ha as (ta & <- & Ha). apply in_map_iff in Hb as (tb & <- & Hb). simpl in *.
+    destruct (conductor_claim from ta q Ha Aq) as (ea & Hea & -> & (x & _ & ->)).
+    destruct (conductor_claim from tb q' Hb Bq') as (eb & Heb & -> & (y & _ & ->)).
+    unfold hole_at, hole_keys in E. cbn [open_of stack block_task] in E. apply hole_name_inj in E as [E1 E2]. simpl in E1. injection E1 as E1.
+    apply key_of_nil_inj in E1. rewrite !block_place_snoc in E2. subst y.
+    assert (Ee : ea = eb).
+    { assert (Nd : NoDup (map snd bs)) by (unfold bs; rewrite map_snd_combine by apply length_seq; apply NoDup_filter, NoDup_nodup).
+      apply (nodup_map_inj snd bs); assumption. }
+    subst. contradiction.
+  - intros a e Ha He. contradiction.
+  - intros t h Ht (_ & _ & _ & Tr). rewrite conductor_tasks in Ht. apply in_map_iff in Ht as (e & <- & _). discriminate.
+Qed.
+
+Lemma conductor_tasks_shaped : tasks_shaped c.
+Proof.
+  intros t [Ht | [[] | []]]. rewrite conductor_tasks in Ht. apply in_map_iff in Ht as (e & <- & _).
+  split; [| exact Logic.I]. split; [| split].
+  - intros q a E. discriminate.
+  - intros b E. injection E as <-. left. reflexivity.
+  - intros fs k q sc fo op pl st fr E. apply (f_equal (@length _)) in E. rewrite length_app in E. simpl in E. lia.
+Qed.
+
+End ConductorPlaces.
 
 (* ------------------------------------------------------------ the induction *)
 
