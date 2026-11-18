@@ -1,0 +1,23 @@
+(* Cantor pairing realised as a table: every pair gets a fresh number
+   from [offset] up, read back by the same table. It is a bijection on
+   what it meets, so the design's equalities and decoding read the same,
+   and a code never collides with the small literal values of the search
+   (below [offset]). A number below [offset] reads back as (0, n): a
+   literal is never a cell. *)
+let offset = 1 lsl 24
+let pairs : (int * int, int) Hashtbl.t = Hashtbl.create 4096
+let back : (int, int * int) Hashtbl.t = Hashtbl.create 4096
+let next = ref offset
+
+let to_nat (x, y) =
+  match Hashtbl.find_opt pairs (x, y) with
+  | Some n -> n
+  | None -> let n = !next in incr next; Hashtbl.add pairs (x, y) n; Hashtbl.add back n (x, y); n
+
+let of_nat n =
+  if n < offset then (0, n)
+  else match Hashtbl.find_opt back n with Some p -> p | None -> (0, n)
+
+(* Steps of the extracted evaluator: one at each call of `go`. *)
+let steps = ref 0
+let tick () = incr steps
