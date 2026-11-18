@@ -5,7 +5,7 @@
 # Each file takes a second or two.
 set -e
 design=fba201fd
-machine=5abf4e5c
+machine=23ef9b95
 here="$(cd "$(dirname "$0")" && pwd)"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT

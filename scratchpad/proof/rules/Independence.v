@@ -10,11 +10,11 @@
    print them.
 
    - `alike`: two machines are alike where their lists hold the same
-     things in any order, each group sees the same value of every fact
-     (a read is the join of its layers, so which layer holds it is no
-     matter), and the blocks that have left are the same. The log of what blocks
-     met (`said`) and the count of steps are not compared: which conflict
-     is logged first follows the order the machine runs in.
+     things in any order (the verdicts too, so the same blocks have
+     left), and each group sees the same value of every fact. The log of
+     what blocks met (`said`) and the count of steps are not compared:
+     which conflict is logged first follows the order the machine runs
+     in.
    Each is about a machine a conductor's run comes to (`reached`): what
    a step keeps true holds there, and not of every machine.
    - `independence`: a task's step from a machine is the same step from
@@ -23,7 +23,8 @@
      chain's join defined; or, there, the step's tell is refused and its
      group fails.
    - `settled_stays`: a step outside a settled group leaves it settled,
-     and it still has a step, or took it away with a group around it.
+     and it still has a step, or took it away with a group around it
+     (a conflict fails an attempt around it).
    - `local_confluence`: two steps from one machine meet again within one
      step each, up to `alike`.
    - `ends_alike`: two runs from one machine that end, end alike.
@@ -78,14 +79,12 @@ Definition sees_alike (m m' : machine) := forall g f, held m g f = held m' g f.
 Definition alike (m m' : machine) :=
   up_to eq (tasks m) (tasks m') /\ up_to group_shape (groups m) (groups m') /\ sees_alike m m' /\
   up_to eq (awaiting m) (awaiting m') /\ up_to eq (items m) (items m') /\
-  up_to aside_alike (aside m) (aside m') /\ (forall b, In b (left m) <-> In b (left m')) /\
-  up_to eq (verdicts m) (verdicts m').
+  up_to aside_alike (aside m) (aside m') /\ up_to eq (verdicts m) (verdicts m').
 
 (* The same lists in the same order, each group seeing the same. *)
 Definition same_but_layers (m m' : machine) :=
   tasks m = tasks m' /\ Forall2 group_shape (groups m) (groups m') /\ sees_alike m m' /\
-  awaiting m = awaiting m' /\ items m = items m' /\ aside m = aside m' /\
-  (forall b, In b (left m) <-> In b (left m')) /\ verdicts m = verdicts m'.
+  awaiting m = awaiting m' /\ items m = items m' /\ aside m = aside m' /\ verdicts m = verdicts m'.
 
 (* What the layers along [g]'s chain hold of [f], all joined; None
    where a join refuses. Pairwise is not enough: three values may join
@@ -112,14 +111,15 @@ Inductive reaches : machine -> machine -> Prop :=
   | reaches_here m : reaches m m
   | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
 
-(* A machine a conductor's run comes to. What a step keeps true of a
-   machine (each group named once, a trial holding what its frame held,
-   a waiter in its group's parent) holds of these, and of no arbitrary
-   machine. *)
-Definition reached (m : machine) := exists blocks given gone, NoDup blocks /\ reaches (conductor blocks given gone) m.
+(* A machine a conductor's run comes to; a conductor asks each block
+   once. What a step keeps true of a machine (each group named once, no
+   hole made by two groups, a trial holding what its frame held, a waiter
+   in its group's parent, every chain's join defined) holds of these, and
+   of no arbitrary machine. *)
+Definition reached (m : machine) := exists blocks given answered, reaches (conductor blocks given answered) m.
 
 (* More told: each fact of [d] joined into its group's layer, each block
-   of [l] left. None where a join refuses. *)
+   of [l] answered, so left. None where a join refuses. *)
 Fixpoint told_more (m : machine) (d : list (list nat * nat * nat)) : option machine :=
   match d with
   | [] => Some m
@@ -129,8 +129,8 @@ Fixpoint told_more (m : machine) (d : list (list nat * nat * nat)) : option mach
       | Some m' => join_into improve m' g [(f, v)]
       end
   end.
-Definition more (m : machine) (d : list (list nat * nat * nat)) (l : list nat) : option machine :=
-  option_map (fun m' => with_left m' (l ++ left m')) (told_more m d).
+Definition more (m : machine) (d : list (list nat * nat * nat)) (l : list (nat * result)) : option machine :=
+  option_map (fun m' => with_verdicts m' (l ++ verdicts m')) (told_more m d).
 
 (* What more is told is what C1 lets some group tell, and names no hole
    the step of [t] makes. *)
