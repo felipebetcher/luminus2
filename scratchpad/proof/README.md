@@ -171,7 +171,10 @@ order of waking decides which that is (`blame_follows_the_order`,
 boundary/). The blame is the same in every order where a tell says where
 it was made beside what it tells (a fact keyed by the value, told once):
 the refused tell then names both places (`blame_naming_both_is_order_free`).
-That is a convention of the rules, beside the union of data in `worse`.
+That is a convention of the rules, and it suffices: a tell that may
+disagree is attempted, and its attempt refuses with the place that
+stands and its own, the same in every order (`attempted_tell_names_both`,
+boundary/); the engine carries no teller's data.
 
 ## What the prototype must change to be `Design.v`
 
@@ -382,7 +385,8 @@ item names the theorem that asks for it.
   of a tell. The parameter changes the signature of every relation and
   every theorem over them, so it is left out; the real elaborator keeps
   the condition by its order (a member's type is told whole, after its
-  unknowns are settled, #1036).
+  unknowns are settled, #1036), and every made-once case of catalogue/
+  tells a name only a value with no hole in it (#1038).
 - **Every effect with checks kept.** `every_behaviour_is_a_program` and
   `every_keeping_change_is_made` hold on a store with no check kept; with
   checks kept, a tell also wakes them, which the waking rows describe.

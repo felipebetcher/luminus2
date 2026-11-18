@@ -247,7 +247,11 @@ Definition with_place s p := State (facts s) p (scope s) (forces s) (open s) (wa
      told-once facts of them, which is no conflict. So a name is fixed by
      its question's key: where two occurrences need two names (a site per
      mention), the questions that make them must differ in their keys,
-     for instance by the mention each is about.
+     for instance by the mention each is about. A fact of a name is told
+     only with a final value, with no open hole in it: then asking again
+     is answering once (`answered_once`, DOnce.v). A rule that tells a
+     name a value mentioning a hole of its own run is refused at its
+     second ask, which makes another hole.
    - A hole is fresh at every ask: named by its place inside its block's
      question (the steps outside it, where the conductor asked the block,
      follow the order of blocks and are left out). Two asks of one
