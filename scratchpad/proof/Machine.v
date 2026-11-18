@@ -47,8 +47,8 @@
      is dropped. So no read sees less after a step than before.
    - A tell stands on a fact made in the frame (C1): a hole made in it,
      or, in a block's try, the block's facts. A name is never told.
-     Inside an attempt, a tell of the block's own fact or of a hole made
-     outside the frame is an ask: it
+     A tell of a hole made outside the frame, in any frame, or of the
+     block's own fact inside an attempt, is an ask: it
      steps where the fact holds the value already, fails where the join
      refuses, and is blocked otherwise. Another block's fact has one
      teller: a tell of it fails.
@@ -629,10 +629,13 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
         | None => fails
         end
       else
-        (* made outside the frame: another block's fact fails; the block's
-           own fact or a cell, inside an attempt, is asked *)
+        (* made outside the frame: another block's fact fails, and so does
+           the block's own fact outside its try; the block's own fact inside
+           an attempt, or a hole in any frame, is asked: a hole the frame did
+           not make waits until it is the frame's or holds the value *)
         let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made c => is_hole c end in
-        if negb own || is_block m (frame_of m g) then fails
+        let outside_try := match f with Owned _ _ => is_block m (frame_of m g) | Made _ => false end in
+        if negb own || outside_try then fails
         else match held m g c with
              | Some w => match improve c w v with
                          | None => fails
