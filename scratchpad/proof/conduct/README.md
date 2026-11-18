@@ -1,0 +1,320 @@
+# Conducting a run
+
+What the least structure is for the work of a run of the type checker:
+which block is checked when, what runs at once on several threads, and
+what passes from one to another. The files here are about the engine of
+`../Design.v`. `./check.sh` builds them against the design as of the
+commit it names, in a directory it removes after. It takes a few seconds
+and needs Rocq 9.2 from the opam switch `luminus-model`, with only the
+standard library. `Assumptions.v` prints what each theorem rests on:
+every one is closed under the global context, with no axiom and nothing
+admitted.
+
+Two kinds of file:
+- `Verdict.v`, `Cells.v` and `Frozen.v` are about `Design.v` itself.
+- `Order.v` and `Threads.v` are about the model of `../Wakes.v`: a store
+  that joins, and checks that are monotone. `Kernel.v` and `Change.v`
+  are about small models of their own, stated at the top of each.
+
+## The answer in short
+
+- **No part of the design orders the work.** Checking a program is
+  asking one question per block. The order of blocks changes no answer
+  (`every_conductor_ends_alike`). What still waits at the end is the
+  report of a cycle or of a missing block, and it is the same in every
+  order (`done_iff_grounded`). An order bought from the mentions only
+  saves the runs of blocks that wait (`ordered_never_waits`). It is a
+  policy over cost, like which records to keep.
+- **Two things must hold for that to be true of the design, and neither
+  does yet.**
+  - A block's verdict must be read where its own checks have run. The
+    design hands a refusal to whoever's tell or attempt wakes the check,
+    so the verdict read when a block's question returns depends on the
+    order (`verdict_on_return_depends_on_order`,
+    `attempt_end_receives_the_refusal`).
+  - A cell must be named by what made it, not by a count. With a count,
+    the store at the end depends on the order checks were told in
+    (`woken_cells_depend_on_order`), and two threads' stores cannot be
+    joined (`numbering_on_threads_aliases`).
+- **Threads.** Any number of threads, any division of the blocks, any
+  number of rounds of running apart and joining: one result, the one a
+  single thread reaches (`sound_stores_end_alike`). A conflict refuses
+  in every order (`conflict_in_every_order`).
+- **What crosses frozen is exactly what is final** (`final_is_frozen`,
+  `unfinished_snapshot_waits`). A block is handed over where:
+  - its question has answered;
+  - none of its checks is kept;
+  - every fact of it that others read is final.
+- **The kernel's verdict depends only on what crossed.** Whatever way
+  the elaborator hands over can only make the kernel refuse
+  (`any_way_only_refuses`).
+- **A change of one line asks nothing new of the conductor.** It tells
+  the inputs and asks the same questions, and the records answer
+  (`again_is_exact`). The rules run again are those reached from what
+  changed, and the walk stops where an answer comes out the same
+  (`redone_is_caused`). Judging the records still costs the program
+  unless the store keeps, for each item, the answers that read it. That
+  is argued, not proved.
+
+In the tables below, "who" says who makes a condition true: the engine
+by construction, a feature's author, or whoever conducts the run.
+
+## 1. Is there a conductor?
+
+| Property | Theorem | Condition | Who | What would change |
+|---|---|---|---|---|
+| Any two orders of blocks, run until nothing changes, end at one store, and everything read of it at the end is the same | `every_conductor_ends_alike` (Order.v) | each block is a monotone check; the store joins | engine (a fact is read only by `Final` or `AtLeast`); feature's author (a semilattice join) | — |
+| A block is done at the end exactly where it is grounded: in the program, with every block it needs grounded | `done_iff_grounded` | as above | — | — |
+| A block still waiting waits on one that waits too, or on one the program does not have | `stuck_has_stuck_need` | — | — | the report at the end: each check still kept, and the fact it is kept on |
+| Where every block comes after those it needs, no block waits | `ordered_never_waits`, `unordered_waits` | the order is read from the mentions | whoever conducts (a policy over cost) | — |
+| The verdict read when a block's question returns depends on the order of blocks | `verdict_on_return_depends_on_order`, `attempt_end_receives_the_refusal` (Verdict.v, over the design) | — | — | design: an attempt settles (see below) |
+| Run as checks of questions that try the block and tell its verdict, the verdicts are the same in both orders | `settled_verdicts_are_order_free` (over the design) | a block's question does not return while a check of its own is kept; the conductor's check of a block never refuses | engine (an attempt settles); whoever conducts (the verdict is a fact the block's own question tells) | prototype: `program.rs` checks one `Admit`-like question per block instead of calling `verdict` in a loop |
+
+**There is no part for ordering work.** The least conductor:
+1. tells the inputs (the text of each file);
+2. asks one question per block, as a check whose rule tries the block
+   and tells its verdict as a fact of the block;
+3. when nothing more wakes, reads the verdicts and the checks still kept.
+
+The blocks of a program are themselves an answer: a question about the
+sources whose rule reads the files. "When nothing more wakes" is the
+end of the engine's waking on one thread, and on several it is a join
+after which nothing wakes (part 2).
+
+**Who notices a cycle.** Nobody, while the run goes on. At the end, the
+blocks still waiting are the same in every order. Each of them waits on
+a block that waits too, or on one the program does not have. So the
+checks still kept, each with the fact it is kept on, are the report. To
+tell a cycle from a missing block, the report needs which block tells a
+fact. That is the fact's question: `GlobalOf { name }` names the block
+by its name.
+
+**What the design lacks for this.** Two things.
+
+1. **An attempt that settles.** The design lets an attempt return while
+   a check told inside it is still kept. That check's refusal later
+   reaches whoever's tell wakes it, or, since 5d0112f2, whichever
+   attempt ends next. So a block's verdict, read when its question
+   returns, is not final. The prototype has the rule that settles it
+   (`settled` in `engine.rs`): what an attempt told that still waits when
+   it ends stops the attempt with that wait. With it, a block that waits
+   stops whole, is kept by the conductor's check, and runs again when
+   woken. Its first run's answers are found in its records.
+2. **A verdict that is the block's own.** The conductor's check of a
+   block must hold whatever the block's verdict is. The verdict is a
+   fact the block's own question tells, so no refusal is delivered to a
+   block other than the one it belongs to. That is how the run is
+   conducted, not a part of the engine.
+
+**How far it holds.** `every_conductor_ends_alike` is over the model of
+`Wakes.v`: checks are monotone functions of a store that joins, and a
+check makes no cells. Under that model, the conductor's order is not
+forced over every design. Two conductors that differ only in their
+order end in the same store, so no later step tells them apart. Over
+`Design.v`, the counterexamples show where the model's assumptions fail:
+a verdict read too early, and numbered cells. With the two changes
+above, the model's assumptions are what the design gives. The
+settled-form example proves this for one program over the design; for
+all programs it is argued.
+
+## 2. Several threads
+
+| Property | Theorem | Condition | Who | What would change |
+|---|---|---|---|---|
+| Every store a thread reaches from the frozen store is sound: above it, and below every store above it that no check changes | `reached_is_sound` (Threads.v) | checks monotone | engine | — |
+| The join of two sound stores is sound; a run from a sound store stays sound | `join_is_sound`, `runs_stay_sound` | the join of two stores is the join of their facts | engine: cells named by occurrence | design: `NewCell` answers the cell's occurrence |
+| From any sound store, running to the end ends where one thread ends | `sound_stores_end_alike`, `two_threads_end_alike` | as above; each thread's store only grows from the frozen one | whoever conducts: join only between blocks, never with an attempt open | prototype: a join of two stores over one frozen store (today `Engine::over` stores are read and dropped) |
+| A conflict between two threads refuses in every order | `conflict_in_every_order` | the refusal is the top of the store | feature's author (the join) | — |
+| Numbered cells: two threads make the same cell; the join refuses where one thread does not | `numbering_on_threads_aliases` (Cells.v, over the design) | — | — | design and prototype: the cell's identity |
+| Numbered cells: the store at the end depends on the order checks were told in | `woken_cells_depend_on_order` (over the design) | — | — | README of `../`: `every_order_ends_alike` holds over the design only up to a renaming of cells |
+| A naming that gives distinct names within each schedule and one name to a cell in every schedule names each cell by what made it | `identity_is_what_made_it` | — | — | — |
+| Numbering in the order made is not such a naming; naming by something two makers share is not distinct | `counting_is_not_schedule_free`, `shape_is_not_enough` | — | — | — |
+
+**What makes it true.** The checks are monotone. A thread's store only
+grows from the frozen one by what its checks tell. Joining two stores is
+joining the facts they hold. Rounds compose: run apart, join, wake, run
+apart again. Every store along the way stays sound, so the end is the
+one-thread end.
+
+**What breaks it:**
+- **A run's numbering.** The design's state counts the cells made, and
+  `NewCell` answers the count. Over one frozen store, two threads each
+  make "the next" cell. The prototype's `Cells::over` numbers on from
+  where the frozen store ends, in every thread alike. Even on one
+  thread, the order in which checks were kept renames the cells.
+- **An attempt still open.** A thread's store joined while an attempt
+  in it is open could carry tells that the attempt later takes back. So
+  a join is made between blocks, and with an attempt that settles,
+  between blocks means nothing is open.
+- **A check that is not monotone.** It is out by construction: a fact
+  is read only as final or as "at least".
+
+**The least identity of a cell** (sent to #1040). Take as the criterion
+"the store at the end is the same in every order, on any number of
+threads". Then a cell's name is a function of what made it alone, and
+distinct for two cells of one run (`identity_is_what_made_it`). What
+made a cell is its occurrence:
+- the block it was made for;
+- the questions asked down to the rule that made it;
+- its place among the cells that rule made itself.
+
+Each of these is the same in every schedule, because a rule is a
+deterministic function of what it read, and what it read is final. A
+count is not such a name. The shape of the question that made the cell,
+which is what the key keeps, is not enough either: two occurrences of
+one shape would share a hole (`shape_is_not_enough`).
+
+A weaker criterion would let less do: "every observable is the same", up
+to renaming cells. Since no key, record or report holds a cell's number,
+a partition of numbers among threads would then avoid every alias. But
+it needs the conductor to hand out the partitions, and the store at the
+end is then the same only up to renaming. The occurrence needs nobody
+to hand anything out. A failed attempt that is tried again makes cells
+with the same names, and that is right: `undo` dropped every fact told
+of them.
+
+**On the catalogue's entry 11.1** ("frozen blocks shared across threads
+is implementation only"): it is not only implementation. Sharing a
+finished block with no lock is correct because what it holds is final
+(part 3). Joining what threads made is correct only with cells named by
+occurrence. Both are properties of the design.
+
+## 3. What crosses frozen
+
+| Property | Theorem | Condition | Who | What would change |
+|---|---|---|---|---|
+| A fact whose answer is final keeps it through every later run: every question, check woken and attempt taken back | `final_is_frozen` (Frozen.v, over the design) | a final answer takes nothing above it | feature's author (the join); engine for facts told once | Design.v: state `final_absorbs` as what `final` means (today a comment) |
+| What a guard sees of the handed store is what it sees of every later one | `guards_see_alike` | as above | — | — |
+| A run gives back the scope, the contexts in force and the questions open | `frame_is_given_back` (`extent`) | — | engine | — |
+| A fact not final, handed frozen, makes a reader wait for what the live store gives it | `unfinished_snapshot_waits` | — | — | — |
+| A verdict with a check of the block still kept is not final | `verdict_on_return_depends_on_order` | — | — | design: an attempt settles |
+
+**The moment of handing over** a block (to another thread, a later
+block or the next run) is where three things hold:
+1. its question has answered (the engine);
+2. none of its checks is kept: it is settled (the engine, once an
+   attempt settles; until then, whoever conducts, by writing blocks that
+   ask rather than check);
+3. every fact told of it that another reads is final, told once or
+   sealed by its own last tell (the feature's author).
+
+What is final then is:
+- its answer;
+- the facts told of it;
+- its verdict;
+- the way the kernel followed;
+- the record of what it read.
+
+What is not final is left behind:
+- its scope and contexts, which are given back by `extent`;
+- its checks, of which none is left;
+- its cells, which the admitted term no longer mentions.
+
+A set that several blocks add to (instances, for one) is not final at
+any one block. Each block's part travels in that block's answer, and
+whoever reads the set joins the parts. That is the design's rule on
+facts, and the reason it holds is `unfinished_snapshot_waits`.
+
+**What crosses, and when.** #1038 (`../boundary/Leaving.v`) proves what
+must leave a block: the term, its type, the facts others read, the way,
+and the record. This part adds when they leave, and the condition under
+which they can leave frozen. None of it is in addition to theirs; their
+five are what is final at the moment above.
+
+**How far it holds.** "Exactly what is final" has two directions. The
+"if" is proved over the design for every run: a final fact cannot
+change. For the "only if", one example is proved: a fact that may still
+improve, read from a frozen copy, leaves the reader waiting where the
+live store would let it go on. Getting it there takes a channel back (a
+join and a wake), which is no longer "frozen".
+
+## 4. The elaborator and the kernel
+
+| Property | Theorem | Condition | Who | What would change |
+|---|---|---|---|---|
+| The kernel's verdict depends on the kernel's store and on what crossed, nothing else of the elaborator's store | `verdict_reads_only_what_crosses` (Kernel.v) | the kernel runs in a store of its own | engine (two stores; the prototype's two contexts) | — |
+| Whatever way crosses, the kernel admits only what the theory accepts | `any_way_only_refuses` | the kernel follows the way and checks each step | the kernel's rules (they do not search) | — |
+| What says a block is admitted carries the kernel's check, and nothing else makes one | `admitted_is_valid` | its one constructor needs the check | the types | real compiler: `Admitted`, made only by `Kernel::admit`; prototype: a fact only the kernel's rule tells (`untold_stays_untold`, #1038) |
+| Where the elaborator found a way the kernel follows, the block is admitted | `found_is_admitted` | one rule text, two readers | feature's author (`rules/Readers.v`) | — |
+| What must cross: the term, the way, and the facts later blocks read | `the_way_leaves`, `what_leaves_is_read` (#1038, `../boundary/Leaving.v`) | — | — | — |
+
+What crosses from the elaborator to the kernel:
+- the block's term, with every hole replaced, so no cell of the
+  elaborator crosses;
+- the way each comparison took, named by the part it was asked for
+  (`rules/Handing.v`, `by_slot_is_exact`);
+- the identities of the admitted blocks it mentions, which the kernel
+  resolves in its own store.
+
+Nothing the elaborator told crosses as a fact the kernel trusts. The
+kernel's store grows only by blocks it admitted, so it is a function of
+the sequence of what crossed.
+
+**How far it holds.** `Kernel.v` is a model in which "depends on nothing
+else" is true of the types. Its content is the condition: the kernel
+runs in a store of its own, and follows rather than searches. The
+lower bound, that the way must cross, is #1038's over the design.
+
+## 5. A change of one line
+
+| Property | Theorem | Condition | Who | What would change |
+|---|---|---|---|---|
+| Asked again and answered by records where they hold, every answer of run 2 is the one its rule gives on run 2's inputs | `again_is_exact` (Change.v) | the record with cutoff (`../Cutoff.v`) | engine | — |
+| A rule runs again exactly where something its record read gives another value now | `redone_iff_a_look_changed` | — | — | — |
+| That is an input it read that changed, or a question it asked that was redone and came out different | `redone_is_caused` | — | — | — |
+| Records cross to the next run frozen | `final_is_frozen`, `handle_is_not_a_read`, `key_is_forced` | a record holds values under keys with no run numbering | engine | — |
+
+**What the conductor must do: nothing beyond part 1.** It tells the
+inputs and asks the blocks' questions. Each answer is found in its
+record where the record holds, and by its rule where it does not. The
+rules run again are those reached from what changed through what read
+it, and the walk stops where an answer comes out the same. Part 5 adds
+to the store, not to the conductor: records kept from one run to the
+next.
+
+**What is not bounded by the change: judging.** To know that a record
+holds, each thing it read is looked at, and no sound check looks at
+fewer (`../Lower.v`, `check_reads_every_item`). A run that asks every
+question again therefore looks at every record of the program, even
+where nothing changed. For the cost to follow the change, a run must
+start from what changed. That needs, for each input, the answers that
+read it: the records turned around. It would judge only those, and go on
+to their readers only where an answer came out different. This is the
+index the kept checks already have (each check by the fact it waits
+on), kept across runs. It is a structure of cost only, written from the
+records. It is argued, not proved here; see "Not proved".
+
+## What this adds to the design's table (sent to #1037)
+
+| Part | Criterion | Status | Theorem |
+|---|---|---|---|
+| a conductor's order of blocks | none | **not forced**: a policy over cost, read from the mentions | `every_conductor_ends_alike`, `ordered_never_waits` |
+| the report of what waits at the end: the checks still kept, with their facts | a run says why a block was not checked | over the model of `Wakes.v` | `done_iff_grounded`, `stuck_has_stuck_need` |
+| an attempt settles: it does not return while a check told inside it is kept | a block's verdict is the same in every order | over the design, by counterexample and one example | `verdict_on_return_depends_on_order`, `attempt_end_receives_the_refusal`, `settled_verdicts_are_order_free` |
+| a block's verdict, a fact its own question tells | the same | how a run is conducted, no part | `settled_verdicts_are_order_free` |
+| a cell named by what made it (its occurrence), not by a count | the store at the end is the same in every order, on any number of threads | over every naming, given that criterion | `identity_is_what_made_it`, `woken_cells_depend_on_order`, `numbering_on_threads_aliases` |
+| the join of two stores over one frozen store | threads | over the model of `Wakes.v` | `sound_stores_end_alike` |
+| what crosses frozen is what is final | what is finished does not change | over the design (if); by example (only if) | `final_is_frozen`, `unfinished_snapshot_waits` |
+| for each input, the answers that read it | the cost follows the change | cost only; argued | — |
+
+## Not proved
+
+- **That the settled form makes verdicts order-free for every program
+  over the design.** It is proved for one program in both orders
+  (`settled_verdicts_are_order_free`) and for every program in the
+  model (`every_conductor_ends_alike`). Over the design it is blocked
+  by the design: an attempt there does not settle, and cells are
+  numbered. With both changed, it is the model's theorem.
+- **That cells named by occurrence make `every_order_ends_alike` hold
+  over the design literally.** `identity_is_what_made_it` shows that
+  nothing less does. That the occurrence is the same in every schedule
+  rests on a rule being deterministic in what it read, which is the
+  design's one assumption on rules.
+- **The lower bound on judging without the index of readers.** It
+  follows from `check_reads_every_item` for one record. That no scheme
+  without the index judges fewer records over a whole run is argued.
+- **A cell that escapes the question that made it.** If a question's
+  answer holds a hole that its asker decides, two askers of one key
+  would share it. The rule that avoids this is that a hole is made by
+  the question that decides it. This is for #1040's settling of what a
+  cell is.
