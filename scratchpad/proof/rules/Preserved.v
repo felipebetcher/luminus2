@@ -1063,6 +1063,44 @@ Proof.
     destruct (same_path (gid h) (gid h')) eqn:E; try (rewrite Hg, same_path_refl in E; discriminate); assumption.
 Qed.
 
+(* A tell in the group of a task, of a fact made in its frame. *)
+Lemma inv_tell m t c v x :
+  inv m -> In t (tasks m) -> made_here m (group_of t) c = true ->
+  match held_in improve m (upto_round m (chain m (group_of t))) c with Some w => improve c w v <> None | None => True end ->
+  ((find (layer_of m (group_of t)) c = None /\ x = v) \/
+   (exists o, find (layer_of m (group_of t)) c = Some o /\ improve c o v = Some x)) ->
+  one_maker (tell_in m (group_of t) c x) -> inv (tell_in m (group_of t) c x).
+Proof.
+  intros I Ht Mh Fit Hx O. set (g := group_of t) in *.
+  pose proof I as ((T & N & O0 & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C) & L & Xr & Xi & Xb).
+  assert (Fg : find_group m g <> None) by (apply (task_group_found m t); assumption).
+  destruct (find_group m g) as [h |] eqn:Eh; [| contradiction]. pose proof Eh as Eh'. apply find_group_some in Eh' as [Hin Hid].
+  set (phi := fun y => if same_path (gid y) (gid h) then told_group h c x else y).
+  assert (G : groups (tell_in m g c x) = map phi (groups m)) by (rewrite tell_in_groups, Eh; reflexivity).
+  assert (P : forall y, In y (groups m) -> phi y = y \/ (y = h /\ phi y = told_group h c x)).
+  { intros y Hy. unfold phi. destruct (same_path (gid y) (gid h)) eqn:E; [right | left; reflexivity].
+    apply same_path_true in E. split; [apply (nodup_map_inj gid (groups m)); assumption | reflexivity]. }
+  assert (Pid : forall y, In y (groups m) -> gid (phi y) = gid y) by (intros y Hy; destruct (P y Hy) as [-> | [-> ->]]; reflexivity).
+  assert (Pup : forall y, In y (groups m) -> up (phi y) = up y) by (intros y Hy; destruct (P y Hy) as [-> | [-> ->]]; reflexivity).
+  assert (Pk : forall y, In y (groups m) -> kind (phi y) = kind y) by (intros y Hy; destruct (P y Hy) as [-> | [-> ->]]; reflexivity).
+  assert (Pm : forall y, In y (groups m) -> incl (made y) (made (phi y))) by (intros y Hy; destruct (P y Hy) as [-> | [-> ->]]; apply incl_refl).
+  set (m' := tell_in m g c x) in *.
+  assert (Ts : tasks m' = tasks m) by apply tasks_tell_in. assert (Aw : awaiting m' = awaiting m) by apply awaiting_tell_in.
+  assert (It : items m' = items m) by apply items_tell_in. assert (As : aside m' = aside m) by apply aside_tell_in.
+  assert (V : verdicts m' = verdicts m) by apply verdicts_tell_in.
+  pose proof (rs_wf_parts m m' phi G Pid Pup Pk Ts Aw It As V (proj1 I))
+    as (T' & N' & B' & F' & W1' & W2' & W3' & W4' & IG' & A1' & A2' & A3' & OA' & IA' & OT').
+  split; [| split].
+  - repeat (split; [assumption |]). apply (consistent_tell m t c v x); assumption.
+  - intros h' f w Hh' Hne Hf. destruct (rs_in m m' phi G h' Hh') as (y & Hy & ->). rewrite (Pid y Hy) in *.
+    rewrite (rs_frame_of m m' phi G Pid Pup Pk). apply (rs_made_inside m m' phi G Pid Pup Pk Pm).
+    destruct (P y Hy) as [Ey | [-> Ey]]; rewrite Ey in Hf; [apply (L y f w); assumption |].
+    simpl in Hf. destruct (Nat.eqb f c) eqn:Efc; [| apply (L h f w); assumption].
+    apply Nat.eqb_eq in Efc. subst f. rewrite Hid. apply made_here_inside; assumption.
+  - split; [rewrite (rs_kind_of m m' phi G Pid Pk); assumption |]. split; [rewrite It; assumption |].
+    intros h' q Hh' Hk. destruct (rs_in m m' phi G h' Hh') as (y & Hy & ->). rewrite (Pk y Hy) in Hk. rewrite (Pup y Hy). apply (Xb y q Hy Hk).
+Qed.
+
 (* ------------------------------------------------------------ a group opened *)
 
 (* A new group [n], empty, under a group [g] of [m]: what reads the
@@ -1407,7 +1445,35 @@ Qed.
 Lemma step_tell m i t f v k m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Tell f v k ->
   step_task m i t = Some m1 -> placed m1 -> inv m1.
-Admitted.
+Proof.
+  intros R I Hi P S Pl. pose proof (enabled_task improve final cells_of rule declare m i t m1 Hi S) as En.
+  pose proof (nth_error_In _ _ Hi) as Ht. unfold Machine.step_task in S. rewrite P in S.
+  set (g := group_of t) in *. set (c := fact_code f) in *.
+  destruct (negb (holds_no_hole cells_of f v)); [injection S as <-; apply (step_conflict m); assumption |].
+  destruct (made_here m g c) eqn:Mh.
+  - destruct (told_in improve m g c v) as [m1' |] eqn:T; [| injection S as <-; apply (step_conflict m); assumption].
+    injection S as <-. unfold told_in in T.
+    destruct (match held_in improve m (upto_round m (chain m g)) c with
+              | Some w => match improve c w v with Some _ => true | None => false end | None => true end) eqn:Fits;
+      simpl in T; [| discriminate].
+    assert (Fit : match held_in improve m (upto_round m (chain m g)) c with Some w => improve c w v <> None | None => True end).
+    { destruct (held_in improve m (upto_round m (chain m g)) c); [| exact Logic.I]. destruct (improve c n v); [discriminate | discriminate]. }
+    assert (Done : forall x, m1' = tell_in m g c x ->
+              ((find (layer_of m g) c = None /\ x = v) \/ (exists o, find (layer_of m g) c = Some o /\ improve c o v = Some x)) ->
+              inv (replace m1' i [stays t k])).
+    { intros x E Hx. subst m1'. apply (step_one_task (tell_in m g c x) i t); [| rewrite tasks_tell_in; assumption | reflexivity | assumption].
+      apply (inv_tell m t c v x); try assumption. apply Pl. }
+    destruct (find (layer_of m g) c) as [o |] eqn:Fo.
+    + destruct (improve c o v) as [x |] eqn:Ex; [| discriminate]. destruct (Nat.eqb x o); injection T as <-.
+      * apply (step_one_task m i t); auto.
+      * apply (Done x eq_refl). right. exists o. auto.
+    + injection T as <-. apply (Done v eq_refl). left. auto.
+  - destruct (negb _ || _); [injection S as <-; apply (step_conflict m); assumption |].
+    destruct (negb (made_around m g c)); [discriminate |].
+    destruct (held improve m g c) as [w |]; [| discriminate].
+    destruct (improve c w v) as [u |]; [| injection S as <-; apply (step_conflict m); assumption].
+    destruct (Nat.eqb u w); [injection S as <-; apply (step_one_task m i t); auto | discriminate].
+Qed.
 
 Lemma step_check m i t q us a k m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Check q us a k ->
