@@ -546,7 +546,35 @@ let rec checks_of ?l (m : machine) =
   let try_in_block = List.for_all (fun h -> match h.kind with
       | Try b -> List.exists (fun hb -> (match hb.kind with Block q -> key_of q [] = b | _ -> false) && within_ h.gid hb.gid n_) m.groups
       | _ -> true) m.groups in
-  let checks = places_fresh m @ [ ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
+  (* round_starts: a round's start task asks its rule in the round *)
+  let round_starts = List.for_all (fun h -> match h.kind with
+      | Round (_, key, x, st) -> st.stack = [ MainOf h.gid ] && st.place_of = h.gid && st.group_of = h.gid
+                                 && (match st.open_of with (k, Some x') :: _ -> k = key && x' = x | _ -> false)
+      | _ -> true) m.groups in
+  (* a body returns to its group on the group's level *)
+  let returns_level = List.for_all (fun (t : task0) ->
+      let rec walk p = function
+        | Back (_, Some _, _, _, _, pl, _) :: rest -> walk pl rest
+        | Back (_, None, _, _, _, _, _) :: rest -> walk p rest
+        | MainOf g :: _ -> (match find g, p with
+            | Some h, j :: rest -> (match h.kind with
+                | Frame | Try _ | Round _ -> (match g with g0 :: grest -> j >= g0 && rest = grest | [] -> false)
+                | Trial -> rest = g
+                | _ -> true)
+            | _ -> true)
+        | _ -> true in
+      walk t.place_of t.stack) all_tasks in
+  (* every task lies within its block's group *)
+  let in_block = List.for_all (fun (t : task0) ->
+      let rec outermost_ = function [] -> None | [ h ] -> Some h | _ :: r -> outermost_ r in
+      let b = match outermost_ (List.map fst t.open_of) with
+        | Some b -> Some b
+        | None -> (match List.rev t.stack with BlockOf q :: _ -> Some (key_of q []) | _ -> None) in
+      match b with
+      | None -> false
+      | Some b -> List.exists (fun hb -> (match hb.kind with Block q -> key_of q [] = b | _ -> false)
+                                          && within_ t.group_of hb.gid n_) m.groups) all_tasks in
+  let checks = places_fresh m @ [ ("round starts", round_starts); ("returns on the level", returns_level); ("tasks in their block", in_block); ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
     ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
