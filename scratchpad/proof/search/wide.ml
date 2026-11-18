@@ -691,8 +691,8 @@ let dump_ending blocks (m : machine) =
       | Clash (f, v) -> Some (Printf.sprintf "clash %s %s" (dump_fact f) (tree v))
       | Unmet (q, a) -> Some (Printf.sprintf "unmet %d %s" q (tree a))
       | Gave d -> Some (Printf.sprintf "gave %s" (tree d)) | Waited _ -> None) in
-  (Printf.sprintf "(verdicts %s) (owned %s)" (String.concat " " (List.map verdict blocks)) (String.concat " " (List.sort compare owned)),
-   "(waited " ^ String.concat " " waited ^ ")", "(met " ^ String.concat " " met ^ ")")
+  let list name items = "(" ^ String.concat " " (name :: items) ^ ")" in
+  (list "verdicts" (List.map verdict blocks) ^ " " ^ list "owned" (List.sort compare owned), list "waited" waited, list "met" met)
 let dumped : (string * string * string) list ref = ref []
 let dumps = ref 0 and written : (string, unit) Hashtbl.t = Hashtbl.create 4096
 (* The system and how it ends, where every order ends alike in its
