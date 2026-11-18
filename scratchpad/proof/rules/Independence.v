@@ -22,8 +22,8 @@
      some group tell, names no hole the step makes, and leaves every
      chain's join defined; or, there, the step's tell is refused and
      fails its attempt (`failed`).
-   - `settled_stays`: a step outside a settled group leaves it settled,
-     and it still has a step, or took away a group around it (a conflict
+   - `settled_stays`: a group that has a step keeps it under a step
+     outside it, or that step took away a group around it (a conflict
      failed an attempt around it).
    - `local_confluence`: two steps from one machine meet again within one
      step each, up to `alike`.
@@ -146,22 +146,18 @@ Theorem independence m i t m' d l mp :
                  step_task mp i t = Some (failed mp i t (Clash (fact_code c) v))).
 Admitted.
 
-(* A step of a task not inside a settled group, or of a group neither
-   inside it nor around it, leaves it settled, and it still has a step;
-   or the step took away a group around it (a conflict failed an
-   attempt around it), and with it the group, or, where that was a
-   trial, the group as it was in the trial. *)
+(* A group that has a step keeps it under a step of a task not inside
+   it, or of a group neither inside it nor around it; or that step took
+   away a group around it (a conflict failed an attempt around it), and
+   with it the group, or, where that was a trial, the group as it was in
+   the trial. It is about a group with a step, not any settled one: a
+   round whose rule has not answered counts as settled, has no step, and
+   is seen through to its frame, whose tasks may wake it. *)
 Theorem settled_stays m g m1 :
-  reached m -> settled m g = true ->
+  reached m -> group_step m g <> None ->
   ((exists i t, nth_error (tasks m) i = Some t /\ within m (group_of t) g = false /\ step_task m i t = Some m1) \/
    (exists h, within m h g = false /\ within m g h = false /\ group_step m h = Some m1)) ->
-  (exists a, within m g a = true /\ find_group m1 a = None) \/
-  (settled m1 g = true /\
-   match group_step m g, group_step m1 g with
-   | Some a, Some b => True
-   | None, None => True
-   | _, _ => False
-   end).
+  (exists a, within m g a = true /\ find_group m1 a = None) \/ group_step m1 g <> None.
 Admitted.
 
 (* One step, or none. *)
