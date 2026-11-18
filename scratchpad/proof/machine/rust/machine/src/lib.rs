@@ -20,7 +20,7 @@ mod names;
 mod spaces;
 mod task;
 
-pub use names::{Binding, CellName, Context, Key, KeyName, Place};
+pub use names::{Binding, CellName, Context, Key, KeyName, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind};
 
 use rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb};
@@ -85,7 +85,7 @@ impl<R: Rules> Machine<R> {
             let context = Context {
                 scope: None,
                 forces: None,
-                open: None,
+                open: Open::NONE,
                 place,
                 stage: Stage::PROPAGATION,
             };
@@ -239,6 +239,11 @@ impl<R: Rules> Machine<R> {
     }
 
     // ------------------------------------------------------------ what a test reads
+
+    /// How many steps were taken.
+    pub fn steps_taken(&self) -> u64 {
+        self.steps
+    }
 
     /// The block's verdict, where it has left.
     pub fn verdict(&self, block: Asked) -> Option<Answer> {

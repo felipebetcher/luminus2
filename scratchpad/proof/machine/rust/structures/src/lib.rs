@@ -6,11 +6,13 @@
 mod chains;
 mod hash;
 mod map;
+mod persistent;
 mod queue;
 mod table;
 
 pub use chains::{Chains, Link, List};
 pub use hash::{Hashed, WordHasher};
 pub use map::{Intern, Map, Set};
+pub use persistent::{Node, Persistent, Root};
 pub use queue::Queue;
 pub use table::{Id, Slots, Table};

@@ -12,7 +12,7 @@
 //! two places in text order.
 
 use rules::{Asked, Cell, CellKind, Stage, ValueId};
-use structures::{Chains, Id, Intern, List};
+use structures::{Chains, Id, Intern, List, Persistent, Root};
 
 /// A place: the steps of the rule being run, then the places of the asks
 /// above it, innermost first.
@@ -44,12 +44,31 @@ pub enum CellName {
     Name { question: Option<Key>, step: u32 },
 }
 
+/// The questions open around a task, each with what it assumes of itself:
+/// a persistent map by key, and the innermost and outermost keys.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Open {
+    assumed: Root<Key, Option<ValueId>>,
+    innermost: Option<Key>,
+    outermost: Option<Key>,
+    count: u32,
+}
+
+impl Open {
+    pub const NONE: Open = Open {
+        assumed: None,
+        innermost: None,
+        outermost: None,
+        count: 0,
+    };
+}
+
 /// Where a task stands: what it sees and where it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Context {
     pub scope: List<Binding>,
     pub forces: List<(u32, Option<ValueId>)>,
-    pub open: List<(Key, Option<ValueId>)>,
+    pub open: Open,
     pub place: Place,
     pub stage: Stage,
 }
@@ -58,7 +77,7 @@ pub struct Names {
     places: Chains<u32>,
     scopes: Chains<Binding>,
     forces: Chains<(u32, Option<ValueId>)>,
-    opens: Chains<(Key, Option<ValueId>)>,
+    opens: Persistent<Key, Option<ValueId>>,
     keys: Intern<KeyName>,
     cells: Intern<CellName>,
 }
@@ -69,7 +88,7 @@ impl Names {
             places: Chains::interned(),
             scopes: Chains::new(),
             forces: Chains::new(),
-            opens: Chains::new(),
+            opens: Persistent::new(),
             keys: Intern::new(),
             cells: Intern::new(),
         }
@@ -198,35 +217,32 @@ impl Names {
 
     // ------------------------------------------------------------ questions open
 
-    pub fn open(
-        &mut self,
-        open: List<(Key, Option<ValueId>)>,
-        key: Key,
-        assumed: Option<ValueId>,
-    ) -> List<(Key, Option<ValueId>)> {
-        Some(self.opens.push(open, (key, assumed)))
+    pub fn open(&mut self, open: Open, key: Key, assumed: Option<ValueId>) -> Open {
+        Open {
+            assumed: self.opens.insert(open.assumed, key, assumed),
+            innermost: Some(key),
+            outermost: open.outermost.or(Some(key)),
+            count: open.count + 1,
+        }
     }
 
     /// What an open question assumes: `Some(None)` where it is open and
     /// assumes nothing.
-    pub fn assumed(&self, open: List<(Key, Option<ValueId>)>, key: Key) -> Option<Option<ValueId>> {
-        self.opens
-            .values(open)
-            .find(|(at, _)| *at == key)
-            .map(|(_, assumed)| assumed)
+    pub fn assumed(&self, open: Open, key: Key) -> Option<Option<ValueId>> {
+        self.opens.get(open.assumed, key)
     }
 
-    pub fn open_count(&self, open: List<(Key, Option<ValueId>)>) -> usize {
-        self.opens.length(open)
+    pub fn open_count(&self, open: Open) -> usize {
+        open.count as usize
     }
 
-    pub fn innermost(&self, open: List<(Key, Option<ValueId>)>) -> Option<Key> {
-        self.opens.values(open).next().map(|(key, _)| key)
+    pub fn innermost(&self, open: Open) -> Option<Key> {
+        open.innermost
     }
 
     /// The block a task works for: its outermost question.
-    pub fn outermost(&self, open: List<(Key, Option<ValueId>)>) -> Option<Key> {
-        self.opens.values(open).last().map(|(key, _)| key)
+    pub fn outermost(&self, open: Open) -> Option<Key> {
+        open.outermost
     }
 
     // ------------------------------------------------------------ keys and cells
@@ -241,12 +257,7 @@ impl Names {
 
     /// A cell made at `place` with the questions `open`: Design.v
     /// `cell_name`.
-    pub fn cell(
-        &mut self,
-        kind: CellKind,
-        open: List<(Key, Option<ValueId>)>,
-        place: Place,
-    ) -> Cell {
+    pub fn cell(&mut self, kind: CellKind, open: Open, place: Place) -> Cell {
         let name = match kind {
             CellKind::Hole => CellName::Hole {
                 block: self.outermost(open),
