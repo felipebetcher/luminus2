@@ -64,6 +64,8 @@ pub enum State {
 }
 
 pub struct Task {
+    /// Whether it is on the queue of tasks that may step.
+    pub queued: bool,
     pub frames: Vec<Frame>,
     pub bottom: Bottom,
     pub context: Context,
@@ -75,6 +77,7 @@ pub struct Task {
 impl Task {
     pub fn asking(verb: Verb, bottom: Bottom, context: Context, space: SpaceId) -> Task {
         Task {
+            queued: false,
             frames: Vec::new(),
             bottom,
             context,
@@ -270,6 +273,7 @@ impl<R: Rules> Machine<R> {
                 let space = self.task(id).space;
                 self.remove_task(id);
                 self.verdicts.push((block, answer));
+                self.wake_block(self.block_key_of(block));
                 self.keep(space, ValueId(0));
             }
         }
@@ -277,6 +281,7 @@ impl<R: Rules> Machine<R> {
 
     pub(crate) fn remove_task(&mut self, id: TaskId) {
         let task = self.tasks.remove(id).expect("a live task");
+        self.wake_answering();
         for frame in task.frames {
             self.rules.remove(&mut self.frames, frame.rule);
         }
@@ -318,12 +323,13 @@ impl<R: Rules> Machine<R> {
                     Stage::PROPAGATION,
                     "a requirement of a later stage is a choice, not built yet"
                 );
-                self.tasks.insert(crate::task::Task::asking(
+                let checking = self.tasks.insert(crate::task::Task::asking(
                     Verb::Ask(Asking::Ruled(question, uses)),
                     Bottom::Requirement { question, answer },
                     context,
                     space,
                 ));
+                self.ready(checking);
                 self.goes_on(id, Reply::Done);
             }
             Verb::Enter(change) => self.enter(id, change),

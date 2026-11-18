@@ -3,9 +3,14 @@
 //! It follows `../../../Machine.v` definition by definition: a task is a
 //! rule running, with the frames it returns to; a space (Machine.v's
 //! group) is a part of the run with its own layer of the store; a space
-//! takes a step of its own only where nothing inside it can move. What
-//! Machine.v finds by looking at everything, this finds the same way, for
-//! now: the result of every step is the machine's.
+//! takes a step of its own only where nothing inside it can move.
+//!
+//! A task that can step is on a queue; one that cannot waits on the fact
+//! it read or told, and a tell of that fact puts it back on the queue
+//! (`../../ALGORITHM.md`, "waking"), as LVars wake a threshold read. What
+//! Machine.v finds by looking at everything and this does not yet replace,
+//! it finds the same way: the result of every step is the machine's, and
+//! `audit` checks the replacements against Machine.v's scans.
 
 #![feature(coroutine_trait)]
 
@@ -19,11 +24,11 @@ pub use names::{Binding, CellName, Context, Key, KeyName, Place};
 pub use spaces::{Fact, Failure, SpaceKind};
 
 use rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb};
-use structures::{Id, Slots};
+use structures::{Id, Map, Queue, Slots};
 
 use names::Names;
 use spaces::Space;
-use task::{Bottom, Task};
+use task::{Bottom, State, Task, Wait};
 
 pub type SpaceId = Id<Space>;
 pub type TaskId = Id<Task>;
@@ -41,6 +46,15 @@ pub struct Machine<R: Rules> {
     failures: Vec<(Key, Failure)>,
     /// Each block's question, and the key its facts are owned by.
     block_keys: Vec<(Asked, Key)>,
+    /// The tasks that may step.
+    runnable: Queue<TaskId>,
+    /// The tasks blocked on each fact; a block's facts also by the block,
+    /// for when it leaves.
+    waiting: Map<Fact, Vec<TaskId>>,
+    waiting_by_block: Map<Key, Vec<TaskId>>,
+    /// The blocks' questions that have answered and wait for the rest of
+    /// their work.
+    answering: Vec<TaskId>,
     steps: u64,
 }
 
@@ -82,7 +96,7 @@ impl<R: Rules> Machine<R> {
                 space,
             ));
         }
-        Machine {
+        let mut machine = Machine {
             rules,
             frames: R::Frames::default(),
             names,
@@ -92,47 +106,132 @@ impl<R: Rules> Machine<R> {
             verdicts: Vec::new(),
             failures: Vec::new(),
             block_keys,
+            runnable: Queue::new(),
+            waiting: Map::new(),
+            waiting_by_block: Map::new(),
+            answering: Vec::new(),
             steps: 0,
+        };
+        let ids: Vec<TaskId> = machine.tasks.ids().collect();
+        for id in ids {
+            machine.ready(id);
         }
+        machine
     }
 
     /// Takes steps until none is left, or `limit` steps were taken.
     pub fn run(&mut self, limit: u64) -> Ending {
+        self.run_checking(limit, |_| Ok(()))
+            .expect("nothing is checked")
+    }
+
+    /// `run`, with `check` after every step: what a test audits.
+    pub fn run_checking(
+        &mut self,
+        limit: u64,
+        check: impl Fn(&Self) -> Result<(), String>,
+    ) -> Result<Ending, String> {
         loop {
             if self.steps >= limit {
-                return Ending::Stopped;
+                return Ok(Ending::Stopped);
             }
-            self.steps += 1;
-            if self.step_any_task() || self.step_any_space() {
-                continue;
+            let stepped = match self.runnable.pop() {
+                Some(id) => self.take_up(id),
+                None => self.step_any_space(),
+            };
+            if !stepped && self.runnable.is_empty() {
+                return Ok(Ending::Done);
             }
-            return Ending::Done;
+            check(self)?;
         }
     }
 
-    fn step_any_task(&mut self) -> bool {
-        let ids: Vec<TaskId> = self.task_ids();
-        for id in ids {
-            if self.tasks.get(id).is_some() && self.waits(id).is_none() {
+    /// A task off the queue steps, or waits on what it cannot go on
+    /// without; true where it stepped.
+    fn take_up(&mut self, id: TaskId) -> bool {
+        let Some(task) = self.tasks.get_mut(id) else {
+            return true;
+        };
+        task.queued = false;
+        match self.waits(id) {
+            None => {
+                self.steps += 1;
                 self.step(id);
-                return true;
+                if let Some(task) = self.tasks.get(id)
+                    && !matches!(task.state, State::Waiting(_))
+                {
+                    self.ready(id);
+                }
             }
+            Some(Wait::Fact(fact)) => {
+                self.waiting.or_insert_with(fact, Vec::new).push(id);
+                if let Fact::Owned { block, .. } = fact {
+                    self.waiting_by_block
+                        .or_insert_with(block, Vec::new)
+                        .push(id);
+                }
+            }
+            Some(Wait::Answering) => self.answering.push(id),
+            Some(Wait::Waiter) => {}
         }
-        false
+        true
+    }
+
+    /// The task may step: it goes on the queue.
+    pub(crate) fn ready(&mut self, id: TaskId) {
+        let Some(task) = self.tasks.get_mut(id) else {
+            return;
+        };
+        if !task.queued {
+            task.queued = true;
+            self.runnable.push(id);
+        }
+    }
+
+    /// A fact changed: the tasks blocked on it look again.
+    pub(crate) fn wake(&mut self, fact: Fact) {
+        for id in self.waiting.remove(&fact).unwrap_or_default() {
+            self.ready(id);
+        }
+    }
+
+    /// A block left: the tasks blocked on its facts look again.
+    pub(crate) fn wake_block(&mut self, block: Key) {
+        for id in self.waiting_by_block.remove(&block).unwrap_or_default() {
+            self.ready(id);
+        }
+    }
+
+    /// Something of a block ended: its question, waiting for the rest of
+    /// its work, looks again.
+    pub(crate) fn wake_answering(&mut self) {
+        for id in std::mem::take(&mut self.answering) {
+            self.ready(id);
+        }
     }
 
     fn step_any_space(&mut self) -> bool {
         let ids: Vec<SpaceId> = self.space_ids();
         for id in ids {
             if id != self.root && self.spaces.get(id).is_some() && self.step_space(id) {
+                self.steps += 1;
                 return true;
             }
         }
         false
     }
 
-    fn task_ids(&self) -> Vec<TaskId> {
-        self.tasks.ids().collect()
+    /// The replacements against Machine.v's scans: no task that can step
+    /// is off the queue.
+    pub fn audit(&self) -> Result<(), String> {
+        for id in self.tasks.ids() {
+            let task = self.task(id);
+            if !task.queued && !matches!(task.state, State::Waiting(_)) && self.waits(id).is_none()
+            {
+                return Err(format!("task {id:?} can step and is not on the queue"));
+            }
+        }
+        Ok(())
     }
 
     fn space_ids(&self) -> Vec<SpaceId> {

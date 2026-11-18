@@ -39,6 +39,7 @@ impl<R: Rules> Machine<R> {
         }
         task.space = around;
         task.state = State::Resume(Reply::Ended(answer));
+        self.ready(waiter);
     }
 
     /// `space` and everything inside it gone; the task waiting for `space`
@@ -89,6 +90,7 @@ impl<R: Rules> Machine<R> {
         for inner in inside {
             self.spaces.remove(inner);
         }
+        self.wake_answering();
     }
 
     /// A space ends refused: it is cleared, and the attempt gets `answer`.
@@ -100,6 +102,7 @@ impl<R: Rules> Machine<R> {
             (SpaceKind::Try(block), Some(why)) => self.failures.push((block, why)),
             (SpaceKind::Block(question), why) => {
                 self.verdicts.push((question, answer));
+                self.wake_block(self.block_key_of(question));
                 if let Some(why) = why {
                     let block = self.block_key_of(question);
                     self.failures.push((block, why));
@@ -136,7 +139,10 @@ impl<R: Rules> Machine<R> {
             }
         }
         let made = std::mem::take(&mut self.space_mut(space).made);
-        self.space_mut(around).made.extend(made);
+        self.space_mut(around).made.extend(made.iter().copied());
+        for cell in made {
+            self.wake(crate::Fact::Made(cell));
+        }
         let tasks: Vec<TaskId> = self.tasks.ids().collect();
         for id in tasks {
             let task = self.task_mut(id);
@@ -161,6 +167,7 @@ impl<R: Rules> Machine<R> {
             }
         }
         let committed = self.spaces.remove(space).expect("a live space");
+        self.wake_answering();
         let at = matches!(committed.kind, SpaceKind::Attempt | SpaceKind::Try(_))
             .then_some(committed.ended_at);
         if let Some(waiter) = committed.waiter {

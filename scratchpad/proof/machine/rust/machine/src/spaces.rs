@@ -267,12 +267,14 @@ impl<R: Rules> Machine<R> {
         match self.space(id).layer.get(fact) {
             None => {
                 self.space_mut(id).layer.set(fact, value);
+                self.wake(fact);
                 true
             }
             Some(old) => match self.improve(fact, old, value) {
                 Some(joined) => {
                     if joined != old {
                         self.space_mut(id).layer.set(fact, joined);
+                        self.wake(fact);
                     }
                     true
                 }

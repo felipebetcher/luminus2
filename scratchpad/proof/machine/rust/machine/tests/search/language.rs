@@ -657,7 +657,9 @@ fn list(items: Vec<Expression>) -> Expression {
 }
 
 pub fn run<R: Rules>(machine: &mut Machine<R>) -> Written {
-    machine.run(200_000);
+    machine
+        .run_checking(200_000, Machine::audit)
+        .unwrap_or_else(|error| panic!("{error}"));
     let blocks = [0u32, 1];
     let verdicts = blocks
         .iter()
