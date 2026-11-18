@@ -360,13 +360,28 @@ fact it waits on), kept across runs.
 ## Not proved
 
 - **That any order of blocks ends alike over the design, for every
-  program.** The design now has the three changes it needed (bb532b42),
-  and the proof is in progress: `deterministic` makes each block's run
-  one thing; a block whose run completes read only facts that were
-  there, so it does the same from any store that has them (the locality
-  lemma); so each block is a monotone check, and `every_order_ends_alike`
-  and `sound_stores_end_alike` apply. Proved in the model, and over the
-  design for the programs of `Verdict.v` and `Optimism.v`.
+  program.** The design has the three changes it needed (bb532b42). Proved
+  over it:
+  - `deterministic`: a block's run is one thing wherever it is woken;
+  - `more_facts_same_run` (Locality.v): a block whose run completes does
+    the same, with the same tells, from any store with more of other
+    blocks' facts; a run that stops on a fact still absent stops alike.
+    This holds where a check is made only of a question whose rules read
+    the block's own and fixed facts; #1039 is proving the case with
+    checks of any question (`DPersists.v`).
+
+  Left: putting the blocks together. The argument: in any two orders,
+  each fact of one end store was told by a block that completed there
+  from facts already in the other end store, so by locality it completes
+  identically in the other; and a block still kept at the end of a run
+  would complete there (every attempt's end wakes every check kept
+  before it), which determinism refutes. What it needs and the design
+  does not yet state is that a block tells only its own facts: for
+  facts named in a rule that can be checked from the rule, but a rule
+  tells a cell by the name `NewCell` gave it, which no static check can
+  confine. The rule proposed to #1037: a tell of a cell is refused
+  unless the cell's path extends the path of the question telling it, so
+  only the question that made a hole, or one that asked it, fills it.
 
 ## Settled with the other parts
 
