@@ -23,7 +23,7 @@
    - `consistent`: what the layers from a group out to the innermost
      round hold of a fact joins; a round meets its frame only where it is
      kept, so past a round nothing is asked. *)
-From Stdlib Require Import List Arith.
+From Stdlib Require Import List Arith Bool.
 From Proof Require Import Design Machine.
 Import ListNotations.
 
@@ -52,11 +52,60 @@ Definition tree (m : machine) :=
 
 (* The chain of [g] in a tree is read off the ups along it, whatever the
    other groups are. *)
+Lemma same_path_true a b : same_path a b = true <-> a = b.
+Proof.
+  revert b; induction a as [| x a IH]; intros [| y b]; simpl; split; intro H; try discriminate; try reflexivity.
+  - apply andb_prop in H as [H1 H2]. apply Nat.eqb_eq in H1. apply IH in H2. subst. reflexivity.
+  - injection H as -> ->. rewrite Nat.eqb_refl. apply IH. reflexivity.
+Qed.
+
+Lemma find_group_some m g h : find_group m g = Some h -> In h (groups m) /\ gid h = g.
+Proof.
+  unfold find_group. intro H. apply find_some in H as [H1 H2]. apply same_path_true in H2. auto.
+Qed.
+
+(* Past Root, more fuel climbs no further. *)
+Lemma climb_stable n k m g : In [] (climb n m g) -> up_of m [] = [] -> climb (n + k) m g = climb n m g.
+Proof.
+  intros Hin Hroot; revert g Hin; induction n as [| n IH]; intros g Hin.
+  - simpl in Hin. destruct Hin as [Heq | []]; subst g. destruct k; simpl; [reflexivity | rewrite Hroot; reflexivity].
+  - simpl in *. destruct (same_path (up_of m g) g) eqn:E; [reflexivity |].
+    destruct Hin as [Heq | Hin]; [subst g; rewrite Hroot in E; discriminate |]. rewrite IH; auto.
+Qed.
+
+(* A climb reads only the ups along it. *)
+Lemma climb_agree n m m' g : (forall x, In x (climb n m g) -> up_of m' x = up_of m x) -> climb n m' g = climb n m g.
+Proof.
+  revert g; induction n as [| n IH]; intros g H; simpl; [reflexivity |].
+  assert (Hg : up_of m' g = up_of m g) by (apply H; simpl; destruct (same_path (up_of m g) g); left; reflexivity).
+  rewrite Hg. destruct (same_path (up_of m g) g) eqn:E; [reflexivity |].
+  f_equal. apply IH. intros x Hx. apply H. simpl. rewrite E. right. assumption.
+Qed.
+
+Lemma tree_root_in m g : tree m -> find_group m g <> None -> In [] (chain m g).
+Proof.
+  intros (_ & _ & _ & Hall) Hg. destruct (find_group m g) as [h |] eqn:E; [| contradiction].
+  apply find_group_some in E as [Hin Heq]. subst g. apply Hall. assumption.
+Qed.
+
+Lemma chain_head m g : In g (chain m g).
+Proof. unfold chain. destruct (length (groups m)); simpl; [left; reflexivity | destruct (same_path _ _); left; reflexivity]. Qed.
+
 Lemma chain_same m m' g :
   tree m -> tree m' -> find_group m g <> None ->
   (forall x, In x (chain m g) -> up_of m' x = up_of m x /\ (find_group m' x <> None)) ->
   chain m' g = chain m g.
-Admitted.
+Proof.
+  intros Tm Tm' Hg H.
+  assert (Hg' : find_group m' g <> None) by (apply (H g (chain_head m g))).
+  pose proof (tree_root_in m g Tm Hg) as R. pose proof (tree_root_in m' g Tm' Hg') as R'.
+  assert (Root : up_of m [] = []) by apply Tm. assert (Root' : up_of m' [] = []) by apply Tm'.
+  unfold chain in *. set (N := length (groups m)) in *. set (N' := length (groups m')) in *.
+  rewrite <- (climb_stable N' N m' g R' Root').
+  rewrite (climb_agree (N' + N) m m' g).
+  - rewrite Nat.add_comm. apply climb_stable; assumption.
+  - intros x Hx. rewrite Nat.add_comm, (climb_stable N N' m g R Root) in Hx. apply H. assumption.
+Qed.
 
 Definition names_once (m : machine) := NoDup (map gid (groups m)).
 

@@ -30,7 +30,7 @@ Definition up_to {A} (R : A -> A -> Prop) (l l' : list A) := exists l1, Permutat
 Definition layer_alike (l l' : list (nat * nat)) := forall f, find l f = find l' f.
 
 Definition group_alike (h h' : group) :=
-  gid h = gid h' /\ up h = up h' /\ kind h = kind h' /\ main h = main h' /\
+  gid h = gid h' /\ up h = up h' /\ kind h = kind h' /\ main h = main h' /\ ends h = ends h' /\
   layer_alike (layer h) (layer h') /\ (forall c, In c (made h) <-> In c (made h')).
 
 Inductive saved_alike : saved -> saved -> Prop :=
@@ -42,7 +42,8 @@ with aside_alike : set_aside -> set_aside -> Prop :=
 
 (* A group but for its layer. *)
 Definition group_shape (h h' : group) :=
-  gid h = gid h' /\ up h = up h' /\ kind h = kind h' /\ main h = main h' /\ (forall c, In c (made h) <-> In c (made h')).
+  gid h = gid h' /\ up h = up h' /\ kind h = kind h' /\ main h = main h' /\ ends h = ends h' /\
+  (forall c, In c (made h) <-> In c (made h')).
 
 Section Order.
 Variable improve : nat -> nat -> nat -> option nat.
