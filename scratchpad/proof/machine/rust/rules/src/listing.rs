@@ -1,33 +1,137 @@
-//! A language: its rules and facts, listed by type (`Nothing`,
-//! `RuleOf`, `FactOf`), so a language is one type and the engine's calls
-//! into it are resolved when it is compiled.
+//! A language: its rules and facts, listed by type (`Nothing`, `RuleOf`,
+//! `FactOf`), so a language is one type and the engine's calls into it
+//! are resolved when it is compiled.
 //!
-//! Each rule keeps its frames in a table of its own coroutine type, so a
-//! frame is stored at its own size. A frame is known by the rule's place
-//! in the listing and its index in that table (`FrameRef`).
+//! The choice of a rule is `rules/DRules.v`'s `rule_of`, written once
+//! here and in the machine's dispatch. A rule answers a question for a
+//! pattern of its subject: any subject (`Any`), or a subject of one kind
+//! (`Of<K>`), which is more precise. It may have a guard: a small rule
+//! that says whether it applies, reading only what is final. Under the law
+//! `Override` the rules that name a question are tried by rank (the more
+//! precise first, then a guarded one above an unguarded one), and a guard
+//! that says no passes to the next; under `Contribution` every rule that
+//! names the question answers, and the answers are joined.
+//!
+//! Each rule keeps its frames, and its guard's, in tables of their own
+//! coroutine types, so a frame is stored at its own size. Two rules with
+//! one key (question, pattern, guard) under `Override` are refused when
+//! the language is compiled (`SOUND`).
 //!
 //! Time: a call finds its entry by walking the listing, O(its entries);
 //! the walk is resolved at compile time into comparisons of type ids.
 
 use std::any::TypeId;
-use std::ops::CoroutineState;
+use std::marker::PhantomData;
+use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 
 use structures::{Id, Slots};
 
-use crate::declared::{Declared, Fact, Question};
-use crate::values::{Answer, Value, ValueId};
+use crate::declared::{Declared, Fact, Law, Question};
+use crate::values::{Answer, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Reply, Rule, Verb};
 
 /// What a rule did when resumed.
 pub type Step = CoroutineState<Verb, Answer>;
 
-/// A frame: the rule's place in the listing, and its index in the rule's
-/// table.
+/// A frame: the rule's place in the listing, whether it is the rule's guard,
+/// and its index in that table.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct FrameRef {
     rule: u32,
+    guard: bool,
     index: u32,
+}
+
+/// A rule that names a question: its place in the listing, its rank, and
+/// whether it has a guard.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Candidate {
+    pub rule: u32,
+    pub rank: u8,
+    pub guarded: bool,
+}
+
+/// What subjects a rule names.
+pub trait Pattern: 'static {
+    const PRECISION: u8;
+    const NAME: &'static str;
+    fn names(subject: Option<TypeId>) -> bool;
+}
+
+/// Any subject.
+pub struct Any;
+
+impl Pattern for Any {
+    const PRECISION: u8 = 0;
+    const NAME: &'static str = "any";
+    fn names(_: Option<TypeId>) -> bool {
+        true
+    }
+}
+
+/// A subject of the kind `K`.
+pub struct Of<K>(PhantomData<fn() -> K>);
+
+impl<K: 'static> Pattern for Of<K> {
+    const PRECISION: u8 = 1;
+    const NAME: &'static str = std::any::type_name::<K>();
+    fn names(subject: Option<TypeId>) -> bool {
+        subject == Some(TypeId::of::<K>())
+    }
+}
+
+/// Whether a rule applies, said before it runs.
+pub trait Guard<Q>: 'static {
+    const GUARDED: bool;
+    type Running: Rule<bool>;
+    fn start(&self, question: Q) -> Self::Running;
+}
+
+/// No guard: the rule always applies.
+pub struct Unguarded;
+
+/// The guard of an unguarded rule: never started.
+#[derive(Clone)]
+pub struct NeverGuard;
+
+impl Coroutine<Reply> for NeverGuard {
+    type Yield = Verb;
+    type Return = Result<bool, Refusal>;
+    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, Result<bool, Refusal>> {
+        unreachable!("an unguarded rule has no guard to run")
+    }
+}
+
+impl<Q> Guard<Q> for Unguarded {
+    const GUARDED: bool = false;
+    type Running = NeverGuard;
+    fn start(&self, _: Q) -> NeverGuard {
+        NeverGuard
+    }
+}
+
+/// A guard: a rule answering whether the rule applies.
+pub struct Guarded<G>(G);
+
+impl<Q, G: Fn(Q) -> GR + 'static, GR: Rule<bool>> Guard<Q> for Guarded<G> {
+    const GUARDED: bool = true;
+    type Running = GR;
+    fn start(&self, question: Q) -> GR {
+        (self.0)(question)
+    }
+}
+
+/// The rules of a listing by their key, for `SOUND`.
+pub enum Keys {
+    End,
+    Then {
+        question: &'static str,
+        pattern: &'static str,
+        guarded: bool,
+        overrides: bool,
+        rest: &'static Keys,
+    },
 }
 
 pub trait Rules {
@@ -35,14 +139,18 @@ pub trait Rules {
     type Frames: Default;
     /// How many rules the listing holds.
     const RULES: u32;
-    /// The questions it has a rule of.
-    const QUESTIONS: &'static Questions;
+    /// The key of each rule.
+    const KEYS: &'static Keys;
 
     fn declared(&self, question: Asked) -> Option<Declared>;
     fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId>;
     fn admits(&self, question: Asked, answer: ValueId) -> bool;
-    /// The rule of the question, started; `None` where no rule names it.
-    fn start(&self, frames: &mut Self::Frames, question: Asked) -> Option<FrameRef>;
+    /// The rules that name the question, in the listing's order.
+    fn candidates(&self, question: Asked, found: &mut Vec<Candidate>);
+    /// A rule started on the question.
+    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
+    /// A rule's guard started on the question.
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef;
     fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step;
     /// Another frame, as the frame is now.
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef;
@@ -53,18 +161,58 @@ pub trait Rules {
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
-    /// The language with one more rule, of the question it takes.
+    /// The language with a rule of the question it takes, for any subject.
     fn rule<Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
         self,
         function: F,
-    ) -> RuleOf<Q, F, R, Self>
+    ) -> RuleOf<Q, Any, Unguarded, F, R, Self>
     where
         Self: Sized,
     {
         RuleOf {
             function,
+            guard: Unguarded,
             rest: self,
-            question: std::marker::PhantomData,
+            marker: PhantomData,
+        }
+    }
+
+    /// The language with a rule for subjects of the kind `K`.
+    fn rule_for<K: 'static, Q: Question, R: Rule<Q::Answer>, F: Fn(Q) -> R>(
+        self,
+        function: F,
+    ) -> RuleOf<Q, Of<K>, Unguarded, F, R, Self>
+    where
+        Self: Sized,
+    {
+        RuleOf {
+            function,
+            guard: Unguarded,
+            rest: self,
+            marker: PhantomData,
+        }
+    }
+
+    /// The language with a rule that applies where its guard says so.
+    fn guarded<
+        Q: Question,
+        GR: Rule<bool>,
+        G: Fn(Q) -> GR + 'static,
+        R: Rule<Q::Answer>,
+        F: Fn(Q) -> R,
+    >(
+        self,
+        guard: G,
+        function: F,
+    ) -> RuleOf<Q, Any, Guarded<G>, F, R, Self>
+    where
+        Self: Sized,
+    {
+        RuleOf {
+            function,
+            guard: Guarded(guard),
+            rest: self,
+            marker: PhantomData,
         }
     }
 
@@ -75,7 +223,7 @@ pub trait Rules {
     {
         FactOf {
             rest: self,
-            fact: std::marker::PhantomData,
+            fact: PhantomData,
         }
     }
 }
@@ -86,7 +234,7 @@ pub struct Nothing;
 impl Rules for Nothing {
     type Frames = ();
     const RULES: u32 = 0;
-    const QUESTIONS: &'static Questions = &Questions::End;
+    const KEYS: &'static Keys = &Keys::End;
 
     fn declared(&self, _: Asked) -> Option<Declared> {
         None
@@ -97,8 +245,12 @@ impl Rules for Nothing {
     fn admits(&self, _: Asked, _: ValueId) -> bool {
         true
     }
-    fn start(&self, _: &mut (), _: Asked) -> Option<FrameRef> {
-        None
+    fn candidates(&self, _: Asked, _: &mut Vec<Candidate>) {}
+    fn start(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
+        unreachable!("no rule {rule}")
+    }
+    fn start_guard(&self, _: &mut (), rule: u32, _: Asked) -> FrameRef {
+        unreachable!("no rule {rule}")
     }
     fn resume(&self, _: &mut (), frame: FrameRef, _: Reply) -> Step {
         unreachable!("no rule has frame {frame:?}")
@@ -120,9 +272,10 @@ impl Rules for Nothing {
     }
 }
 
-/// A rule of the question `Q`, before the rest of the listing.
+/// A rule of the question `Q` for the pattern `P`, with the guard `Gd`,
+/// before the rest of the listing.
 ///
-/// Two rules of one question are refused when the language is compiled:
+/// Two rules of one key are refused when the language is compiled:
 ///
 /// ```compile_fail,E0080
 /// #![feature(coroutines, coroutine_clone, coroutine_trait)]
@@ -142,43 +295,14 @@ impl Rules for Nothing {
 /// #[rule]
 /// fn two(_: Size) -> Result<u32, Refusal> { Ok(2) }
 /// let language = rules::Nothing.rule(one).rule(two);
-/// let mut frames = Default::default();
-/// language.start(&mut frames, asked(Size(0)));
+/// let mut found = Vec::new();
+/// language.candidates(asked(Size(0)), &mut found);
 /// ```
-pub struct RuleOf<Q, F, R, Rest> {
+pub struct RuleOf<Q, P, Gd, F, R, Rest> {
     function: F,
+    guard: Gd,
     rest: Rest,
-    question: std::marker::PhantomData<fn(Q) -> R>,
-}
-
-impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> RuleOf<Q, F, R, Rest> {
-    /// Refused when the language is compiled: two rules of one question.
-    const SOUND: () = {
-        if names(Rest::QUESTIONS, std::any::type_name::<Q>()) {
-            let mut message = Message::new();
-            message.put("two rules answer `");
-            message.put(std::any::type_name::<Q>());
-            message.put("`");
-            panic!("{}", message.text());
-        }
-    };
-
-    fn mine(question: Asked) -> bool {
-        question.question == TypeId::of::<Q>()
-    }
-
-    fn frame(index: Id<R>) -> FrameRef {
-        FrameRef {
-            rule: Rest::RULES,
-            index: index.index() as u32,
-        }
-    }
-}
-
-/// The questions a listing has a rule of, by name, the latest first.
-pub enum Questions {
-    End,
-    Then(&'static str, &'static Questions),
+    marker: PhantomData<fn(Q, P) -> R>,
 }
 
 const fn same(a: &str, b: &str) -> bool {
@@ -196,15 +320,22 @@ const fn same(a: &str, b: &str) -> bool {
     true
 }
 
-const fn names(mut questions: &Questions, name: &str) -> bool {
+/// Whether `keys` holds a rule of the key given, under `Override`.
+const fn holds(mut keys: &Keys, question: &str, pattern: &str, guarded: bool) -> bool {
     loop {
-        match questions {
-            Questions::End => return false,
-            Questions::Then(first, rest) => {
-                if same(first, name) {
+        match keys {
+            Keys::End => return false,
+            Keys::Then {
+                question: q,
+                pattern: p,
+                guarded: g,
+                overrides,
+                rest,
+            } => {
+                if *overrides && same(q, question) && same(p, pattern) && *g == guarded {
                     return true;
                 }
-                questions = rest;
+                keys = rest;
             }
         }
     }
@@ -238,16 +369,62 @@ impl Message {
         let (bytes, _) = self.bytes.split_at(self.length);
         match std::str::from_utf8(bytes) {
             Ok(text) => text,
-            Err(_) => "two rules answer one question",
+            Err(_) => "two rules answer one question for the same kinds",
         }
     }
 }
 
-impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules for RuleOf<Q, F, R, Rest> {
-    type Frames = (Slots<R>, Rest::Frames);
+impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules>
+    RuleOf<Q, P, Gd, F, R, Rest>
+{
+    /// Refused when the language is compiled: two rules of one key.
+    const SOUND: () = {
+        if matches!(Q::LAW, Law::Override)
+            && holds(Rest::KEYS, std::any::type_name::<Q>(), P::NAME, Gd::GUARDED)
+        {
+            let mut message = Message::new();
+            message.put("two rules answer `");
+            message.put(std::any::type_name::<Q>());
+            message.put("` for `");
+            message.put(P::NAME);
+            message.put("`");
+            panic!("{}", message.text());
+        }
+    };
+
+    fn mine(question: Asked) -> bool {
+        question.question == TypeId::of::<Q>()
+    }
+
+    fn body(index: Id<R>) -> FrameRef {
+        FrameRef {
+            rule: Rest::RULES,
+            guard: false,
+            index: index.index() as u32,
+        }
+    }
+
+    fn guard_frame(index: Id<Gd::Running>) -> FrameRef {
+        FrameRef {
+            rule: Rest::RULES,
+            guard: true,
+            index: index.index() as u32,
+        }
+    }
+}
+
+impl<Q: Question, P: Pattern, Gd: Guard<Q>, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules
+    for RuleOf<Q, P, Gd, F, R, Rest>
+{
+    type Frames = (Slots<R>, Slots<Gd::Running>, Rest::Frames);
     const RULES: u32 = Rest::RULES + 1;
-    const QUESTIONS: &'static Questions =
-        &Questions::Then(std::any::type_name::<Q>(), Rest::QUESTIONS);
+    const KEYS: &'static Keys = &Keys::Then {
+        question: std::any::type_name::<Q>(),
+        pattern: P::NAME,
+        guarded: Gd::GUARDED,
+        overrides: matches!(Q::LAW, Law::Override),
+        rest: Rest::KEYS,
+    };
 
     fn declared(&self, question: Asked) -> Option<Declared> {
         if !Self::mine(question) {
@@ -255,7 +432,7 @@ impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules for Rule
         }
         let asked = Q::of(question.value);
         Some(Declared {
-            law: asked.law(),
+            law: Q::LAW,
             stage: asked.stage(),
             assumption: asked.assumption().map(Value::id),
         })
@@ -277,18 +454,45 @@ impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules for Rule
         Q::of(question.value).admits(Q::Answer::of(answer))
     }
 
-    fn start(&self, frames: &mut Self::Frames, question: Asked) -> Option<FrameRef> {
+    fn candidates(&self, question: Asked, found: &mut Vec<Candidate>) {
         let () = Self::SOUND;
-        if !Self::mine(question) {
-            return self.rest.start(&mut frames.1, question);
+        self.rest.candidates(question, found);
+        if Self::mine(question) && P::names(Q::of(question.value).subject()) {
+            found.push(Candidate {
+                rule: Rest::RULES,
+                rank: 2 * P::PRECISION + u8::from(Gd::GUARDED),
+                guarded: Gd::GUARDED,
+            });
         }
-        let rule = (self.function)(Q::of(question.value));
-        Some(Self::frame(frames.0.insert(rule)))
+    }
+
+    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        if rule != Rest::RULES {
+            return self.rest.start(&mut frames.2, rule, question);
+        }
+        Self::body(frames.0.insert((self.function)(Q::of(question.value))))
+    }
+
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        if rule != Rest::RULES {
+            return self.rest.start_guard(&mut frames.2, rule, question);
+        }
+        Self::guard_frame(frames.1.insert(self.guard.start(Q::of(question.value))))
     }
 
     fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step {
         if frame.rule != Rest::RULES {
-            return self.rest.resume(&mut frames.1, frame, reply);
+            return self.rest.resume(&mut frames.2, frame, reply);
+        }
+        if frame.guard {
+            let guard = frames
+                .1
+                .get_mut(Id::new(frame.index as usize))
+                .expect("a live frame");
+            return match Pin::new(guard).resume(reply) {
+                CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+                CoroutineState::Complete(answer) => CoroutineState::Complete(answer.map(Value::id)),
+            };
         }
         let rule = frames
             .0
@@ -302,21 +506,33 @@ impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules for Rule
 
     fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
         if frame.rule != Rest::RULES {
-            return self.rest.copy(&mut frames.1, frame);
+            return self.rest.copy(&mut frames.2, frame);
+        }
+        if frame.guard {
+            let guard = frames
+                .1
+                .get(Id::new(frame.index as usize))
+                .expect("a live frame")
+                .clone();
+            return Self::guard_frame(frames.1.insert(guard));
         }
         let rule = frames
             .0
             .get(Id::new(frame.index as usize))
             .expect("a live frame")
             .clone();
-        Self::frame(frames.0.insert(rule))
+        Self::body(frames.0.insert(rule))
     }
 
     fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
         if frame.rule != Rest::RULES {
-            return self.rest.remove(&mut frames.1, frame);
+            return self.rest.remove(&mut frames.2, frame);
         }
-        frames.0.remove(Id::new(frame.index as usize));
+        if frame.guard {
+            frames.1.remove(Id::new(frame.index as usize));
+        } else {
+            frames.0.remove(Id::new(frame.index as usize));
+        }
     }
 
     fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId> {
@@ -333,7 +549,7 @@ impl<Q: Question, F: Fn(Q) -> R, R: Rule<Q::Answer>, Rest: Rules> Rules for Rule
 /// A kind of fact `F`, before the rest of the listing.
 pub struct FactOf<F, Rest> {
     rest: Rest,
-    fact: std::marker::PhantomData<fn() -> F>,
+    fact: PhantomData<fn() -> F>,
 }
 
 impl<F: Fact, Rest: Rules> FactOf<F, Rest> {
@@ -345,7 +561,7 @@ impl<F: Fact, Rest: Rules> FactOf<F, Rest> {
 impl<F: Fact, Rest: Rules> Rules for FactOf<F, Rest> {
     type Frames = Rest::Frames;
     const RULES: u32 = Rest::RULES;
-    const QUESTIONS: &'static Questions = Rest::QUESTIONS;
+    const KEYS: &'static Keys = Rest::KEYS;
 
     fn declared(&self, question: Asked) -> Option<Declared> {
         self.rest.declared(question)
@@ -356,8 +572,14 @@ impl<F: Fact, Rest: Rules> Rules for FactOf<F, Rest> {
     fn admits(&self, question: Asked, answer: ValueId) -> bool {
         self.rest.admits(question, answer)
     }
-    fn start(&self, frames: &mut Self::Frames, question: Asked) -> Option<FrameRef> {
-        self.rest.start(frames, question)
+    fn candidates(&self, question: Asked, found: &mut Vec<Candidate>) {
+        self.rest.candidates(question, found)
+    }
+    fn start(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        self.rest.start(frames, rule, question)
+    }
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        self.rest.start_guard(frames, rule, question)
     }
     fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step {
         self.rest.resume(frames, frame, reply)

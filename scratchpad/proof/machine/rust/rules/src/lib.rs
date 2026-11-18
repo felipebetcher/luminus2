@@ -15,7 +15,10 @@ mod values;
 mod verbs;
 
 pub use declared::{Declared, Fact, Law, Question, Stage};
-pub use listing::{FactOf, FrameRef, Nothing, Questions, RuleOf, Rules, Step};
+pub use listing::{
+    Any, Candidate, FactOf, FrameRef, Guard, Guarded, Keys, NeverGuard, Nothing, Of, Pattern,
+    RuleOf, Rules, Step, Unguarded,
+};
 pub use requests::{
     Attempt, Once, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value, hole,
     in_force, owned, refusal, refused, require, symbol, tell, under, variable_type, variable_value,

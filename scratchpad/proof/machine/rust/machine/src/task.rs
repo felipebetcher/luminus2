@@ -28,9 +28,24 @@ pub struct Frame {
     pub question: Asked,
     pub key: crate::Key,
     pub asker: Context,
+    /// Which rules of the question are left to try.
+    pub dispatch: Dispatch,
     /// What the run of this frame has depended on and done, where it may
     /// be kept.
     pub recording: Option<crate::memory::RecordingId>,
+}
+
+/// The rules that name a frame's question (`rules/DRules.v`, `rule_of`):
+/// those left to try, by rank under `Override`, all of them under
+/// `Contribution`; whether the one at `at` is running its guard; and what
+/// the contributions have given, joined.
+#[derive(Clone, Debug)]
+pub struct Dispatch {
+    pub candidates: Vec<rules::Candidate>,
+    pub at: usize,
+    pub guarding: bool,
+    pub law: rules::Law,
+    pub joined: Option<ValueId>,
 }
 
 /// What a task whose frames have all returned gives its answer to.
@@ -166,6 +181,7 @@ impl Task {
                 .frames
                 .iter()
                 .map(|frame| Frame {
+                    dispatch: frame.dispatch.clone(),
                     key: frame.key,
                     recording: frame.recording,
                     rule: frame.rule,
@@ -345,8 +361,108 @@ impl<R: Rules> Machine<R> {
         let rule = frame.rule;
         match self.rules.resume(&mut self.frames, rule, reply) {
             Step::Yielded(verb) => self.task_mut(id).state = State::Perform(verb),
-            Step::Complete(answer) => self.back_to(id, answer),
+            Step::Complete(answer) => {
+                if let Some(answer) = self.dispatched(id, answer) {
+                    self.back_to(id, answer);
+                }
+            }
         }
+    }
+
+    /// The rules that name a question, and the first started: its guard
+    /// where it has one. `None` where no rule names it.
+    pub(crate) fn first_rule(&mut self, question: Asked) -> Option<(FrameRef, Dispatch)> {
+        let mut candidates = Vec::new();
+        self.rules.candidates(question, &mut candidates);
+        let law = self
+            .rules
+            .declared(question)
+            .map_or(rules::Law::Override, |declared| declared.law);
+        if law == rules::Law::Override {
+            candidates.sort_by(|a, b| b.rank.cmp(&a.rank));
+        }
+        let first = *candidates.first()?;
+        let frame = self.start_candidate(first, question);
+        Some((
+            frame,
+            Dispatch {
+                candidates,
+                at: 0,
+                guarding: first.guarded,
+                law,
+                joined: None,
+            },
+        ))
+    }
+
+    fn start_candidate(&mut self, candidate: rules::Candidate, question: Asked) -> FrameRef {
+        if candidate.guarded {
+            self.rules
+                .start_guard(&mut self.frames, candidate.rule, question)
+        } else {
+            self.rules.start(&mut self.frames, candidate.rule, question)
+        }
+    }
+
+    /// The top frame's rule or guard returned `answer`: the question's
+    /// answer, or `None` where another rule of it was started in the frame.
+    fn dispatched(&mut self, id: TaskId, answer: Answer) -> Option<Answer> {
+        let frame = self.task(id).frames.last().expect("a frame returned");
+        let (question, mut dispatch, old) = (frame.question, frame.dispatch.clone(), frame.rule);
+        let candidate = dispatch.candidates[dispatch.at];
+        if dispatch.guarding {
+            match answer {
+                Ok(applies) if <bool as rules::Value>::of(applies) => {
+                    dispatch.guarding = false;
+                    let body = self.rules.start(&mut self.frames, candidate.rule, question);
+                    return self.restart_frame(id, old, body, dispatch);
+                }
+                Ok(_) => {}
+                // A guard that is refused refuses the question.
+                Err(refusal) => return Some(Err(refusal)),
+            }
+        } else {
+            match (dispatch.law, answer) {
+                (rules::Law::Override, answer) => return Some(answer),
+                (rules::Law::Contribution, Err(refusal)) => return Some(Err(refusal)),
+                (rules::Law::Contribution, Ok(given)) => {
+                    dispatch.joined = match dispatch.joined {
+                        None => Some(given),
+                        Some(joined) => match self.rules.join(question, joined, given) {
+                            Some(joined) => Some(joined),
+                            None => return Some(Self::refused(Reason::NotAdmitted)),
+                        },
+                    };
+                }
+            }
+        }
+        dispatch.at += 1;
+        let Some(next) = dispatch.candidates.get(dispatch.at).copied() else {
+            return Some(match dispatch.joined {
+                Some(joined) => Ok(joined),
+                None => Self::refused(Reason::NoEntry),
+            });
+        };
+        dispatch.guarding = next.guarded;
+        let started = self.start_candidate(next, question);
+        self.restart_frame(id, old, started, dispatch)
+    }
+
+    /// The frame runs another rule of its question, from its first step.
+    fn restart_frame(
+        &mut self,
+        id: TaskId,
+        old: FrameRef,
+        started: FrameRef,
+        dispatch: Dispatch,
+    ) -> Option<Answer> {
+        self.rules.remove(&mut self.frames, old);
+        let task = self.task_mut(id);
+        let frame = task.frames.last_mut().expect("a frame runs");
+        frame.rule = started;
+        frame.dispatch = dispatch;
+        task.state = State::Resume(Reply::Start);
+        None
     }
 
     /// The top frame returned `answer` to its asker (Machine.v `back_to`,
@@ -683,7 +799,7 @@ impl<R: Rules> Machine<R> {
         if self.take(id, question, key) {
             return;
         }
-        let Some(rule) = self.rules.start(&mut self.frames, question) else {
+        let Some((rule, dispatch)) = self.first_rule(question) else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
         let open = self.names.open(context.open, key, None);
@@ -694,6 +810,7 @@ impl<R: Rules> Machine<R> {
             question,
             key,
             asker: context,
+            dispatch,
             recording,
         });
         task.context = Context {
@@ -717,9 +834,8 @@ impl<R: Rules> Machine<R> {
         else {
             unreachable!("a round starts its rule")
         };
-        let rule = self
-            .rules
-            .start(&mut self.frames, question)
+        let (rule, dispatch) = self
+            .first_rule(question)
             .expect("a question that runs in a round has a rule");
         let open = self.names.open(start.around, key, Some(assumed));
         let context = Context {
@@ -735,6 +851,7 @@ impl<R: Rules> Machine<R> {
             question,
             key,
             asker: context,
+            dispatch,
             recording: None,
         });
         task.state = State::Resume(Reply::Start);

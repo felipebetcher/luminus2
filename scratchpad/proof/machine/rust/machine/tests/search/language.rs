@@ -14,7 +14,7 @@ use std::pin::Pin;
 
 use machine::{CellName, Fact, Failure, Key, Machine};
 use rules::{
-    Answer, Asked, Asking, Cell, CellKind, FactRef, Law, Refusal, Reply, Rules, ScopeChange, Stage,
+    Answer, Asked, Asking, Cell, CellKind, FactRef, Refusal, Reply, Rules, ScopeChange, Stage,
     Uses, Value, ValueId, Verb,
 };
 use structures::{Id, Intern};
@@ -135,13 +135,6 @@ impl Value for Kind {
 
 impl rules::Question for Kind {
     type Answer = Code;
-    fn law(self) -> Law {
-        if self.0 == 3 {
-            Law::Contribution
-        } else {
-            Law::Override
-        }
-    }
     fn stage(self) -> Stage {
         if matches!(self.0, 1 | 4) {
             Stage(1)

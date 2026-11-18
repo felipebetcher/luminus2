@@ -24,8 +24,11 @@ impl Stage {
 /// A question: a plain type, whose value is what is asked.
 pub trait Question: Value {
     type Answer: Value;
-    fn law(self) -> Law {
-        Law::Override
+    /// How the rules that name it answer.
+    const LAW: Law = Law::Override;
+    /// What it is about: the kind a rule's pattern names, where it has one.
+    fn subject(self) -> Option<std::any::TypeId> {
+        None
     }
     fn stage(self) -> Stage {
         Stage::PROPAGATION
