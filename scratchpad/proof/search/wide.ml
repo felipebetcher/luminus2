@@ -1,0 +1,333 @@
+(* The design (A, Design.v's evaluator) against the machine (M,
+   ../Machine.v's), over the wider alphabet of lang.ml: scope and puts,
+   a question that asks itself, every contribution joined, a second kind
+   of join, refusals that carry data, trials inside trials. The machine is
+   run in every order of its steps: each state reached is kept by a
+   fingerprint, so an order that meets a state already seen stops there.
+
+   ./wide SWEEP [count]                      every system of a sweep (below)
+   ./wide named                              the programs written by hand
+       below, on A and on M in every order *)
+open Engine
+open Lang
+open Designs
+
+(* ------------------------------------------------------------ the language *)
+
+(* A block's fact 0 joins by the greatest, final at 2; its fact 1 by the
+   union of bits, final at 3; a cell is told once. *)
+let improve f a b = match fact_of_code f with
+  | Owned (_, 1) -> Some (a lor b)
+  | Owned _ -> Some (max a b)
+  | Made _ -> if a = b then Some a else None
+let final f v = match fact_of_code f with Owned (_, 1) -> v = 3 | Owned _ -> v >= 2 | Made _ -> true
+let cells_of v = if v >= Codes.offset then [v] else []
+let decl ?assumed ?(law = One) stage = { law_of = law; join_of = (fun a b -> Some (max a b)); passes = (fun _ -> true); assumed; stage }
+(* 0 propagates; 1 and 4 are of stage 1; 2 asks itself, assuming 0; 3 is
+   every contribution of 0 and 2, joined. *)
+let declare k = match k with 1 | 4 -> decl 1 | 2 -> decl ~assumed:0 0 | 3 -> decl ~law:Every 0 | _ -> decl 0
+(* A contribution's question is checked with the join's unit first, then
+   each is asked and the answers joined, a refusal over the answers. *)
+let every =
+  Check (0, [], 0, Check (2, [], 0, Ask (Ruled (0, []), fun r0 -> Ask (Ruled (2, []), fun r2 ->
+    match r0, r2 with Ok a, Ok b -> Ret (Ok (max a b)) | Refused d, _ | _, Refused d -> Ret (Refused d)))))
+type system = (int * p) list
+let rule_of (sys : system) k = match List.assoc_opt k sys with
+  | Some w when k >= 10 -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
+  | Some w -> prog [] w
+  | None -> if k = 3 then every else Ret (Ok 0)
+let lang sys = { improve; final; rule = rule_of sys; declare }
+
+type said = Answer of int | Refusal | Open
+let show_said = function Answer v -> Printf.sprintf "answer %d" v | Refusal -> "refused" | Open -> "undecided"
+let show_fact f = match fact_of_code f with
+  | Owned (b, n) -> if b = block_key 0 then Printf.sprintf "own0.%d" n else if b = block_key 1 then Printf.sprintf "own1.%d" n else "own?"
+  | Made n -> Printf.sprintf "cell%d" n
+let show_facts fs = "{" ^ String.concat ", " (List.map (fun (f, v) -> show_fact f ^ "=" ^ string_of_int v) fs) ^ "}"
+let show_sys sys = String.concat "; " (List.map (fun (k, w) -> Printf.sprintf "%s := %s"
+    (if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (show w)) sys)
+
+(* How a run ended: each block's verdict, the blocks' facts, and the log. *)
+type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list }
+let show_ending e =
+  Printf.sprintf "%s; facts %s%s%s" (String.concat ", " (List.map (fun (b, v) -> Printf.sprintf "block%d %s" b (show_said v)) e.verdicts))
+    (show_facts e.owned)
+    (if e.waited = [] then "" else "; waited " ^ String.concat ", " e.waited)
+    (if e.clashes = [] then "" else "; met " ^ String.concat ", " e.clashes)
+
+(* ------------------------------------------------------------ A *)
+
+let conduct_order order = List.fold_right (fun b k -> Check (block_kind b, [], 0, k)) order (Ret (Ok 0))
+let run_a sys blocks order start : ending option =
+  let l = lang sys in
+  let s0 = { at_start with facts = start } in
+  match Engine.go improve final cells_of l.rule declare false 300 (TRun (conduct_order order)) s0 with
+  | None | Some (Stops Bounded, _) -> None
+  | Some (_, e) ->
+      let verdict b =
+        if List.exists (fun c -> c.of_question = block_kind b) e.waiting then Open
+        else match Engine.go improve final cells_of l.rule declare false 300 (TRun (Ask (Ruled (block_kind b, []), fun r -> Ret r))) e with
+          | Some (Gives (Ok v), _) -> if v >= 1 then Answer (v - 1) else Refusal
+          | Some (Gives (Refused _), _) -> Refusal
+          | _ -> Open in
+      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = [] }
+
+(* ------------------------------------------------------------ M, every order *)
+
+let ending_of blocks (m : machine) =
+  let block_of_key k = List.find_opt (fun b -> block_key b = k) blocks in
+  let log f = List.sort compare (List.filter_map (fun (k, w) -> match block_of_key k, f w with
+      | Some b, Some s -> Some (Printf.sprintf "block%d %s" b s) | _ -> None) m.said) in
+  { verdicts = List.map (fun b -> (b, match List.assoc_opt (block_kind b) m.verdicts with
+                                   | Some (Ok v) -> if v >= 1 then Answer (v - 1) else Refusal
+                                   | Some (Refused _) -> Refusal | None -> Open)) blocks;
+    owned = owned_only (match List.find_opt (fun g -> g.gid = []) m.groups with Some g -> g.layer | None -> []);
+    waited = log (function Waited f -> Some (show_fact f) | _ -> None);
+    clashes = log (function Clash (f, v) -> Some (Printf.sprintf "clash %s %d" (show_fact f) v)
+                          | Unmet (q, a) -> Some (Printf.sprintf "check q%d %d" q a) | Gave d -> Some (Printf.sprintf "gave %d" d) | Waited _ -> None) }
+
+(* A state's fingerprint: its parts as bytes, closures with what they
+   hold, each list sorted and each layer read as the facts it holds. *)
+let fingerprint (m : machine) =
+  let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
+  let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
+  let group g = { g with layer = latest g.layer; made = List.sort compare g.made } in
+  Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
+                    sorted Fun.id m.aside, List.sort compare m.left, List.sort compare m.verdicts, sorted Fun.id m.said))
+
+let cap = 200_000
+(* Every ending of every order, and whether the search was cut short. *)
+let explore sys blocks order start =
+  let l = lang sys in
+  let m0 = Engine.conductor (List.map block_kind order) start (List.filter_map (fun (f, _) -> owner f) start) in
+  let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false in
+  let rec go m depth =
+    if depth > 2000 || Hashtbl.length seen >= cap then cut := true
+    else begin
+      let k = fingerprint m in
+      if not (Hashtbl.mem seen k) then begin
+        Hashtbl.add seen k ();
+        match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
+        | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends
+        | es -> List.iter (fun m' -> go m' (depth + 1)) es
+      end
+    end in
+  go m0 0;
+  (List.rev !ends, !cut, Hashtbl.length seen)
+
+(* One order: the first step enabled each time. *)
+let run_m sys blocks order start =
+  let l = lang sys in
+  let m0 = Engine.conductor (List.map block_kind order) start (List.filter_map (fun (f, _) -> owner f) start) in
+  ending_of blocks (Engine.run l.improve l.final cells_of l.rule l.declare 100000 (fun _ -> 0) m0)
+
+(* ------------------------------------------------------------ the criteria *)
+
+type tally = { mutable runs : int; mutable fails : int; mutable first : string option }
+let tally () = { runs = 0; fails = 0; first = None }
+let note t ok m = t.runs <- t.runs + 1; if not ok then begin t.fails <- t.fails + 1; if t.first = None then t.first <- Some (Lazy.force m) end
+let c3 = tally () and c7w = tally () and c7c = tally () and c4 = tally () and c5 = tally () and c5a = tally ()
+let cut = ref 0 and states = ref 0 and most = ref 0
+let both = ref 0 and differ = ref 0 and first_diff = ref None and decides_open = ref 0 and leaves_open = ref 0
+
+let check_system sys =
+  let blocks = [0; 1] in
+  let ends, was_cut, n = explore sys blocks [0; 1] [] in
+  states := !states + n; most := max !most n;
+  if n > 5000 && Sys.getenv_opt "BIG" <> None then Printf.printf "big %d: %s\n%!" n (show_sys sys);
+  if was_cut then incr cut;
+  match ends with
+  | [] -> ()
+  | e :: rest ->
+      let all f = lazy (Printf.sprintf "%s\n      %s" (show_sys sys) (String.concat "\n      " (List.map show_ending (f ends)))) in
+      note c3 (List.for_all (fun e' -> e'.verdicts = e.verdicts && e'.owned = e.owned) rest) (all Fun.id);
+      note c7w (List.for_all (fun e' -> e'.waited = e.waited) rest) (all Fun.id);
+      note c7c (List.for_all (fun e' -> e'.clashes = e.clashes) rest) (all Fun.id);
+      note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) (all Fun.id);
+      (* A *)
+      (match run_a sys blocks [0; 1] [] with
+       | Some a ->
+           note c5a (List.for_all (fun (_, v) -> v <> Open) a.verdicts) (lazy (show_sys sys ^ "\n      " ^ show_ending a));
+           List.iter2 (fun (_, va) (_, vm) ->
+               match va, vm with
+               | Open, Open -> ()
+               | Open, _ -> incr decides_open
+               | _, Open -> incr leaves_open
+               | _ -> incr both;
+                   if va <> vm then begin
+                     incr differ;
+                     if !first_diff = None then
+                       first_diff := Some (Printf.sprintf "%s\n      A: %s\n      M: %s" (show_sys sys) (show_ending a) (show_ending e))
+                   end) a.verdicts e.verdicts
+       | None -> ());
+      (* 4: block 0 alone, then with block 1's facts there, final *)
+      let alone = run_m sys [0] [0] [] in
+      if List.assoc 0 alone.verdicts <> Open then
+        List.iter (fun extra ->
+            let e' = run_m sys [0] [0] extra in
+            note c4 (List.assoc 0 e'.verdicts = List.assoc 0 alone.verdicts)
+              (lazy (Printf.sprintf "%s\n      alone: %s\n      with %s: %s" (show_sys sys) (show_ending alone) (show_facts extra) (show_ending e'))))
+          [ [ (fact_code (Owned (block_key 1, 0)), 2) ]; [ (fact_code (Owned (block_key 1, 1)), 3) ] ]
+
+let report () =
+  let line name t =
+    Printf.printf "  %-52s %9d runs, %7d failures\n" name t.runs t.fails;
+    match t.first with Some m -> Printf.printf "    smallest: %s\n" m | None -> () in
+  Printf.printf "\nM, every order: %d states in all, %d at most for one system, %d systems cut short\n" !states !most !cut;
+  line "3 every order: same verdicts and facts" c3;
+  line "4 another block's facts, final, change no answer" c4;
+  line "5 no block left undecided" c5;
+  line "7 what a stuck group waited on, alike in every order" c7w;
+  line "7 the conflict a refused block met, alike in every order" c7c;
+  Printf.printf "\nA:\n";
+  line "5 no block left undecided" c5a;
+  Printf.printf "\nA and M: both decide %d verdicts, %d differ; M decides %d A leaves undecided, leaves %d A decides\n"
+    !both !differ !decides_open !leaves_open;
+  match !first_diff with Some m -> Printf.printf "  smallest difference: %s\n" m | None -> ()
+
+(* ------------------------------------------------------------ programs by hand *)
+
+let ok v = PRet (Some v)
+let named : (string * system) list = [
+  (* B1: a body that refuses with data 1, beside a check kept waiting
+     outside it on block 1; the continuation keeps what it was given *)
+  "B1: the refusal a continuation is given",
+  [ (block_kind 0, PCheck (0, Lit 0, PAttempt (PRefuse 1, ok 0, PTell (Own (0, 0), Var 0, ok 1))));
+    (0, PAsk (QFinal (Own (1, 0)), ok 0, ok 0));
+    (block_kind 1, PTell (Own (1, 0), Lit 2, ok 0)) ];
+  (* B2: inside an attempt, a tell of the block's fact that a check
+     beside it tells the same value *)
+  "B2: an outside fact told the same value",
+  [ (block_kind 0, PCheck (0, Lit 0, PAttempt (PTell (Own (0, 0), Lit 1, ok 0), ok 1, ok 2)));
+    (0, PTell (Own (0, 0), Lit 1, ok 0));
+    (block_kind 1, ok 0) ];
+  (* B3: two later items that each fill the block's hole, given them in
+     slot 0 of their scope: q1 takes 1 where it can, q4 needs 2. q4's
+     check is first in the text and kept later, once own0.1 is final. *)
+  "B3: two later items out of text order",
+  [ (block_kind 0, PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PCheckIn (1, Lit 0, PTell (Own (0, 1), Lit 1, PTell (Own (0, 1), Lit 2, ok 0)))), ok 0), ok 9));
+    (0, PAsk (QFinal (Own (0, 1)), PCheckIn (4, Lit 0, ok 0), ok 0));
+    (1, PAsk (QValue, PAttempt (PTell (Coded 0, Lit 1, ok 0), ok 0,
+                             PAttempt (PTell (Coded 1, Lit 2, ok 0), ok 0, PRet None)), PRet None));
+    (4, PAsk (QValue, PAttempt (PTell (Coded 0, Lit 2, ok 0), ok 0, PRet None), PRet None));
+    (block_kind 1, ok 0) ];
+  (* The same, q1's check first in the text: the order B3 takes above *)
+  "B3 mirrored: q1 first in the text",
+  [ (block_kind 0, PAsk (QHole, PDefine (Var 0, PCheckIn (1, Lit 0, PCheckIn (0, Lit 0, PTell (Own (0, 1), Lit 1, PTell (Own (0, 1), Lit 2, ok 0)))), ok 0), ok 9));
+    (0, PAsk (QFinal (Own (0, 1)), PCheckIn (4, Lit 0, ok 0), ok 0));
+    (1, PAsk (QValue, PAttempt (PTell (Coded 0, Lit 1, ok 0), ok 0,
+                             PAttempt (PTell (Coded 1, Lit 2, ok 0), ok 0, PRet None)), PRet None));
+    (4, PAsk (QValue, PAttempt (PTell (Coded 0, Lit 2, ok 0), ok 0, PRet None), PRet None));
+    (block_kind 1, ok 0) ];
+  (* The two checks made by two tasks side by side: the order they are
+     kept in follows the schedule *)
+  "B3 by the schedule: the two items made side by side",
+  [ (block_kind 0, PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PCheckIn (1, Lit 0, ok 0)), ok 0), ok 9));
+    (0, PCheckIn (4, Lit 0, ok 0));
+    (1, PAsk (QValue, PAttempt (PTell (Coded 0, Lit 1, ok 0), ok 0,
+                             PAttempt (PTell (Coded 1, Lit 2, ok 0), ok 0, PRet None)), PRet None));
+    (4, PAsk (QValue, PAttempt (PTell (Coded 0, Lit 2, ok 0), ok 0, PRet None), PRet None));
+    (block_kind 1, ok 0) ];
+  (* A frame with an attempt inside it blocked on the frame's fact, and an
+     item whose trial tells it: the inner attempt then answers, and its
+     continuation conflicts *)
+  "a trial reaches an attempt open in its frame",
+  [ (block_kind 0, PCheck (0, Lit 0, PCheck (1, Lit 0, ok 0)));
+    (0, PAttempt (PAsk (QFinal (Own (0, 0)), ok 0, ok 9),
+                  PAsk (QHole, PTell (Cell 0, Lit 1, PTell (Cell 0, Lit 2, ok 0)), ok 0), ok 0));
+    (1, PAttempt (PTell (Own (0, 0), Lit 2, ok 0), ok 0, ok 1));
+    (block_kind 1, ok 0) ];
+  (* A block that fails, and a block waiting on its fact *)
+  "a block waits on a block that failed",
+  [ (block_kind 0, PAsk (QHole, PTell (Cell 0, Lit 1, PTell (Cell 0, Lit 2, ok 0)), ok 0));
+    (block_kind 1, PAsk (QFinal (Own (0, 0)), ok 0, ok 1)) ];
+  (* A trial kept while a check of its frame, on a fact a later item
+     tells, still waits *)
+  "a trial beside an unrelated check that waits",
+  [ (block_kind 0, PCheck (0, Lit 0, PCheck (1, Lit 0, PCheck (4, Lit 0, ok 0))));
+    (0, PAsk (QFinal (Own (0, 1)), ok 0, ok 0));
+    (1, PAttempt (PTell (Own (0, 0), Lit 2, ok 0), ok 0, PRet None));
+    (4, PTell (Own (0, 1), Lit 1, PTell (Own (0, 1), Lit 2, ok 0)));
+    (block_kind 1, ok 0) ];
+  (* A trial inside a trial: the inner one tells the block's fact, the
+     outer one keeps it *)
+  "a trial inside a trial",
+  [ (block_kind 0, PCheck (1, Lit 0, PCheck (0, Lit 0, ok 0)));
+    (0, PAsk (QFinal (Own (0, 0)), PTell (Own (0, 1), Var 0, ok 0), ok 1));
+    (1, PAttempt (PAttempt (PTell (Own (0, 0), Lit 2, ok 0), PTell (Own (0, 1), Lit 1, ok 0), ok 5), ok 0, ok 1));
+    (block_kind 1, ok 0) ];
+]
+
+let run_named () =
+  List.iter (fun (name, sys) ->
+      Printf.printf "\n%s\n  %s\n" name (show_sys sys);
+      (match run_a sys [0; 1] [0; 1] [] with
+       | Some e -> Printf.printf "  A:  %s\n" (show_ending e)
+       | None -> Printf.printf "  A:  ran out\n");
+      let ends, was_cut, n = explore sys [0; 1] [0; 1] [] in
+      List.iter (fun e -> Printf.printf "  M:  %s\n" (show_ending e)) ends;
+      Printf.printf "      (%d states%s)\n" n (if was_cut then ", cut short" else ""))
+    named
+
+(* ------------------------------------------------------------ sweeps *)
+
+let rec mentions k = function
+  | PAsk (QRuled j, a, b) -> j = k || mentions k a || mentions k b
+  | PAsk (_, a, b) | PAttempt (a, _, b) | PPut (_, a, b) | PDefine (_, a, b) -> mentions k a || mentions k b
+  | PTell (_, _, c) -> mentions k c
+  | PCheck (j, _, c) | PCheckIn (j, _, c) -> j = k || mentions k c
+  | PRet _ | PRefuse _ -> false
+let rec mentions_attempt k = function
+  | PAttempt (b, c, d) -> mentions k b || mentions_attempt k c || mentions_attempt k d
+  | PAsk (_, a, b) | PPut (_, a, b) | PDefine (_, a, b) -> mentions_attempt k a || mentions_attempt k b
+  | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) -> mentions_attempt k c
+  | PRet _ | PRefuse _ -> false
+
+(* Each sweep: the programs of each role. Roles not named are [Ok 0]. *)
+let wide = { blocks = 2; owned = 2; values = 3; kinds = [0; 1; 2; 3]; cells = true; wide = true }
+let sweeps = [
+  (* every verb in block 0's work, block 1 one node *)
+  "verbs", (fun () -> [ (block_kind 0, up_to wide 3); (block_kind 1, up_to wide 1) ]);
+  (* two blocks, each up to two nodes *)
+  "blocks", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 2) ]);
+  (* a later stage: block 0 checks or asks q1, q1 up to three nodes *)
+  "trials", (fun () -> [ (block_kind 0, List.filter (mentions 1) (up_to wide 2));
+                         (1, up_to { wide with kinds = [0] } 3) ]);
+  (* a trial inside a trial: q1's attempt holds an attempt, beside a check
+     of block 0 waiting on its fact *)
+  "nested", (fun () ->
+      let small = up_to { wide with kinds = [] } in
+      [ (block_kind 0, [ PCheck (1, Lit 0, PRet (Some 0));
+                         PCheck (0, Lit 0, PCheck (1, Lit 0, PRet (Some 0))) ]);
+        (0, [ PAsk (QFinal (Own (0, 0)), PTell (Own (0, 1), Var 0, PRet (Some 0)), PRet None) ]);
+        (1, List.concat_map (fun b -> List.concat_map (fun k1 -> List.map (fun k2 ->
+                PAttempt (PAttempt (b, k1, k2), PRet (Some 0), PRet (Some 1))) (small 1)) (small 1)) (small 2)) ]);
+  (* a question that asks itself, and every contribution joined *)
+  "rounds", (fun () ->
+      let into_fact q = PAsk (QRuled q, PTell (Own (0, 0), Var 0, PRet (Some 0)), PRet (Some 1)) in
+      [ (block_kind 0, [ into_fact 2; into_fact 3; PCheck (2, Lit 1, PRet (Some 0)); PCheck (3, Lit 1, PRet (Some 0)) ]);
+        (2, up_to { wide with kinds = [2] } 3); (0, up_to { wide with kinds = [] } 1) ]);
+]
+
+let rec product = function
+  | [] -> [ [] ]
+  | (k, ws) :: rest -> let tails = product rest in List.concat_map (fun w -> List.map (fun t -> (k, w) :: t) tails) ws
+
+let () =
+  if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
+  else begin
+    let name = if Array.length Sys.argv > 1 then Sys.argv.(1) else "verbs" in
+    let roles = (List.assoc name sweeps) () in
+    let defaults = List.filter (fun (k, _) -> not (List.mem_assoc k roles))
+        [ (block_kind 0, [ PRet (Some 0) ]); (block_kind 1, [ PRet (Some 0) ]); (0, [ PRet (Some 0) ]); (1, [ PRet (Some 0) ]);
+          (2, [ PRet (Some 0) ]); (4, [ PRet (Some 0) ]) ] in
+    let roles = roles @ defaults in
+    Printf.printf "%s: %s\n%!" name (String.concat ", " (List.map (fun (k, ws) ->
+        Printf.sprintf "%s %d" (if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (List.length ws)) roles));
+    if Array.length Sys.argv > 2 && Sys.argv.(2) = "count" then
+      Printf.printf "%d systems\n" (List.fold_left (fun n (_, ws) -> n * List.length ws) 1 roles)
+    else begin
+      List.iter check_system (product roles);
+      report ()
+    end
+  end

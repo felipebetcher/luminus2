@@ -243,7 +243,7 @@ let () =
   (* Which checks to run: all, or one of pmono, pexact, blocks, wake. *)
   let only = try Sys.argv.(3) with _ -> "all" in
   let phase name = only = "all" || only = name in
-  let a = { blocks = 2; owned = 2; values = 3; kinds = [0; 1]; cells = true } in
+  let a = { blocks = 2; owned = 2; values = 3; kinds = [0; 1]; cells = true; wide = false } in
   let a_inner = { a with kinds = [] } in
   let mains = up_to a size in
   let inners = up_to a_inner small in

@@ -173,7 +173,7 @@ let late_cost () =
 let () =
   let size = try int_of_string Sys.argv.(1) with _ -> 3 in
   let small = try int_of_string Sys.argv.(2) with _ -> 2 in
-  let a = { blocks = 2; owned = 2; values = 3; kinds = [0; 1]; cells = true } in
+  let a = { blocks = 2; owned = 2; values = 3; kinds = [0; 1]; cells = true; wide = false } in
   let works = up_to a size and others = up_to a small and inner = up_to { a with kinds = [] } 1 in
   Printf.printf "block 0: %d programs of size <= %d; block 1: %d of size <= %d; q0: %d\n%!" (List.length works) size (List.length others) small (List.length inner);
   List.iter (fun w0 -> List.iter (fun w1 -> List.iter (fun r0 ->

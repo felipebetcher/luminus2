@@ -7,7 +7,7 @@ open Engine
 type value = Lit of int | Var of int
 (* A fact: owned by a block (its index) with a number, or a cell held
    (a result of an ask, a cell's name). *)
-type fact_e = Own of int * int | Cell of int
+type fact_e = Own of int * int | Cell of int | Coded of int   (* Coded: a cell read from a scope's value *)
 
 type question_e =
   | QFinal of fact_e
@@ -15,13 +15,23 @@ type question_e =
   | QHole
   | QName
   | QRuled of int
+  | QDepth                              (* how many variables are open *)
+  | QForce                              (* the context in force in slot 0 *)
+  | QValue                              (* the value of slot 0 of the scope, as its code *)
+
+(* A put: a variable opened, or a context in force. *)
+type put_e = PBind | PContext
 
 type p =
   | PRet of int option                  (* Ok v, or a refusal (None) *)
   | PAsk of question_e * p * p          (* on Ok x (x pushed), on a refusal *)
   | PTell of fact_e * value * p
   | PCheck of int * value * p           (* the question kind, the answer told *)
-  | PAttempt of p * p * p               (* the body; then on Ok x (pushed), on a refusal *)
+  | PAttempt of p * p * p               (* the body; then on Ok x (pushed), on a refusal d (pushed) *)
+  | PRefuse of int                      (* a refusal that carries d *)
+  | PPut of put_e * p * p               (* the body under the put; then its answer or refusal (pushed) *)
+  | PDefine of value * p * p            (* the body with a value in slot 0 of its scope *)
+  | PCheckIn of int * value * p         (* a check on the view of slot 0 *)
 
 (* The key of a block's question: blocks are questions [block_kind i]
    asked with no variable. *)
@@ -32,6 +42,7 @@ let value env = function Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
 let fact env = function
   | Own (b, n) -> Owned (block_key b, n)
   | Cell i -> Made (try List.nth env i with _ -> 0)
+  | Coded i -> Made ((try List.nth env i with _ -> 0) - 1)
 
 let question env = function
   | QFinal f -> Final (fact env f)
@@ -39,31 +50,42 @@ let question env = function
   | QHole -> NewCell Hole
   | QName -> NewCell Name
   | QRuled k -> Ruled (k, [])
+  | QDepth -> Depth
+  | QForce -> InForce 0
+  | QValue -> ValueAt 0
 
 let rec prog env = function
   | PRet (Some v) -> Ret (Ok v)
   | PRet None -> Ret (Refused 0)
   | PAsk (q, ok, no) ->
-      Ask (question env q, fun r -> match r with Ok x -> prog (x :: env) ok | Refused _ -> prog env no)
+      Ask (question env q, fun r -> match r with Ok x -> prog (x :: env) ok | Refused d -> prog (d :: env) no)
   | PTell (f, v, k) -> Tell (fact env f, value env v, prog env k)
   | PCheck (q, v, k) -> Check (q, [], value env v, prog env k)
   | PAttempt (b, ok, no) ->
-      Attempt (prog env b, fun r -> match r with Ok x -> prog (x :: env) ok | Refused _ -> prog env no)
+      Attempt (prog env b, fun r -> match r with Ok x -> prog (x :: env) ok | Refused d -> prog (d :: env) no)
+  | PRefuse d -> Ret (Refused d)
+  | PDefine (v, body, k) ->
+      Put (Define (0, value env v), prog env body, fun r -> prog ((match r with Ok x -> x | Refused d -> d) :: env) k)
+  | PCheckIn (q, v, k) -> Check (q, [0], value env v, prog env k)
+  | PPut (pe, body, k) ->
+      Put ((match pe with PBind -> Bind 0 | PContext -> Context (0, Some 1)), prog env body,
+           fun r -> prog ((match r with Ok x -> x | Refused d -> d) :: env) k)
 
 let rec size = function
-  | PRet _ -> 1
-  | PAsk (_, a, b) | PAttempt (_ , a, b) -> 1 + size a + size b
-  | PTell (_, _, k) | PCheck (_, _, k) -> 1 + size k
+  | PRet _ | PRefuse _ -> 1
+  | PAsk (_, a, b) | PAttempt (_ , a, b) | PPut (_, a, b) | PDefine (_, a, b) -> 1 + size a + size b
+  | PTell (_, _, k) | PCheck (_, _, k) | PCheckIn (_, _, k) -> 1 + size k
 
 (* ------------------------------------------------------------ printing *)
 
 let pv = function Lit n -> string_of_int n | Var i -> "x" ^ string_of_int i
-let pf = function Own (b, n) -> Printf.sprintf "own%d.%d" b n | Cell i -> "cell x" ^ string_of_int i
+let pf = function Own (b, n) -> Printf.sprintf "own%d.%d" b n | Cell i -> "cell x" ^ string_of_int i | Coded i -> "cell (x" ^ string_of_int i ^ " - 1)"
 let pq = function
   | QFinal f -> "Final " ^ pf f
   | QAtLeast (f, v) -> Printf.sprintf "AtLeast %s %s" (pf f) (pv v)
   | QHole -> "NewCell Hole" | QName -> "NewCell Name"
   | QRuled k -> "q" ^ string_of_int k
+  | QDepth -> "Depth" | QForce -> "InForce 0" | QValue -> "ValueAt 0"
 let rec show = function
   | PRet (Some v) -> Printf.sprintf "Ok %d" v
   | PRet None -> "Refused"
@@ -71,12 +93,16 @@ let rec show = function
   | PTell (f, v, k) -> Printf.sprintf "tell %s %s; %s" (pf f) (pv v) (show k)
   | PCheck (q, v, k) -> Printf.sprintf "check q%d %s; %s" q (pv v) (show k)
   | PAttempt (b, a, c) -> Printf.sprintf "attempt {%s} (ok -> %s | no -> %s)" (show b) (show a) (show c)
+  | PRefuse d -> Printf.sprintf "Refused %d" d
+  | PDefine (v, b, k) -> Printf.sprintf "define %s {%s}; %s" (pv v) (show b) (show k)
+  | PCheckIn (q, v, k) -> Printf.sprintf "check q%d [slot 0] %s; %s" q (pv v) (show k)
+  | PPut (pe, b, k) -> Printf.sprintf "put %s {%s}; %s" (match pe with PBind -> "Bind" | PContext -> "Context") (show b) (show k)
 
 (* ------------------------------------------------------------ enumeration *)
 
 (* Every program of exactly [n] nodes, with [depth] results in scope, over
    the alphabet given. *)
-type alphabet = { blocks : int; owned : int; values : int; kinds : int list; cells : bool }
+type alphabet = { blocks : int; owned : int; values : int; kinds : int list; cells : bool; wide : bool }
 
 let values a depth = List.init a.values (fun n -> Lit n) @ List.init depth (fun i -> Var i)
 let facts a depth =
@@ -87,23 +113,29 @@ let questions a depth =
   @ List.concat_map (fun f -> List.map (fun v -> QAtLeast (f, v)) (List.init a.values (fun n -> Lit n))) (facts a depth)
   @ (if a.cells then [QHole] else [])
   @ List.map (fun k -> QRuled k) a.kinds
+  @ (if a.wide then [QDepth; QForce] else [])
 
 let rec programs a depth n : p list =
   if n <= 0 then []
-  else if n = 1 then PRet None :: List.init a.values (fun v -> PRet (Some v))
+  else if n = 1 then PRet None :: List.init a.values (fun v -> PRet (Some v)) @ (if a.wide then [PRefuse 1] else [])
   else
     let splits m = List.init (m + 1) (fun i -> (i, m - i)) |> List.filter (fun (i, j) -> i >= 1 && j >= 1) in
     let two q = List.concat_map (fun (i, j) ->
-        List.concat_map (fun ok -> List.map (fun no -> q ok no) (programs a depth j)) (programs a (depth + 1) i)) (splits (n - 1)) in
+        List.concat_map (fun ok -> List.map (fun no -> q ok no) (programs a (depth + 1) j)) (programs a (depth + 1) i)) (splits (n - 1)) in
     List.concat_map (fun q -> two (fun ok no -> PAsk (q, ok, no))) (questions a depth)
     @ List.concat_map (fun f -> List.concat_map (fun v -> List.map (fun k -> PTell (f, v, k)) (programs a depth (n - 1))) (values a depth)) (facts a depth)
     @ List.concat_map (fun q -> List.concat_map (fun v -> List.map (fun k -> PCheck (q, v, k)) (programs a depth (n - 1))) (values a depth)) a.kinds
     @ List.concat_map (fun m ->
         List.concat_map (fun body -> two' a depth (n - 1 - m) (fun ok no -> PAttempt (body, ok, no))) (programs a depth m))
         (List.init (n - 2) (fun m -> m + 1))
+    @ (if a.wide then
+         List.concat_map (fun m -> List.concat_map (fun body ->
+             List.concat_map (fun pe -> List.map (fun k -> PPut (pe, body, k)) (programs a (depth + 1) (n - 1 - m))) [PBind; PContext])
+             (programs a depth m)) (List.init (max 0 (n - 2)) (fun m -> m + 1))
+       else [])
 and two' a depth m q =
   let splits = List.init (m + 1) (fun i -> (i, m - i)) |> List.filter (fun (i, j) -> i >= 1 && j >= 1) in
   List.concat_map (fun (i, j) ->
-      List.concat_map (fun ok -> List.map (fun no -> q ok no) (programs a depth j)) (programs a (depth + 1) i)) splits
+      List.concat_map (fun ok -> List.map (fun no -> q ok no) (programs a (depth + 1) j)) (programs a (depth + 1) i)) splits
 
 let up_to a n = List.concat (List.init n (fun i -> programs a 0 (i + 1)))

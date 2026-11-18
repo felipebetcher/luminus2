@@ -380,7 +380,9 @@ module M = struct
     let m = Engine.run l.improve l.final cells_of l.rule l.declare 100000 pick m0 in
     { verdicts = List.map (fun b -> (b, match List.assoc_opt (block_kind b) m.verdicts with
                                        | Some (Ok v) -> Decided v | Some (Refused _) -> Decided (-1) | None -> Undecided)) blocks;
-      owned = owned_only (match List.find_opt (fun g -> g.gid = 0) m.groups with Some g -> g.layer | None -> []);
-      report = List.map (fun b -> (b, List.assoc_opt (block_key b) m.said)) blocks;
+      owned = owned_only (match List.find_opt (fun g -> g.gid = []) m.groups with Some g -> g.layer | None -> []);
+      report = List.map (fun b -> (b, List.find_map (fun (k, w) -> if k <> block_key b then None else match w with
+                                                       | Clash (f, v) -> Some (f, v) | Unmet (q, a) -> Some (q, a) | Gave _ | Waited _ -> None)
+                                       (List.rev m.said))) blocks;
       steps = m.steps; waits = 0 }
 end

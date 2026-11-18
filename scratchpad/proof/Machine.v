@@ -11,48 +11,75 @@
    - A task is a program running, with the frames it returns to. A task
      whose read cannot answer has no step: it is blocked, and it steps
      once the store answers it. Nothing is run again but a question's
-     rounds, which are its meaning.
+     rounds, which are its meaning. A question's rule runs at the
+     question's stage.
    - A check is a task of its own, beside the rule that made it. A check
      of a later stage is an item, chosen later.
-   - An attempt opens a group. A group has its own layer of the store:
-     what the groups around it hold is read through it, what is told in
-     it stays in it. Kept, its layer is joined into the group around;
-     failed, it is dropped. So every store only grows.
-   - A tell stands on a fact made in the frame (C1): a cell made in it, or,
-     in a block's try, the block's facts. Inside an attempt, a tell of the
-     block's own fact or of a cell made outside the frame is an ask: it
+   - An attempt opens a group, named by the place its body starts at. A group
+     has its own layer of the store: what the groups around it hold is
+     read through it, what is told in it stays in it. Kept, its layer is
+     joined into the group around fact by fact, by each fact's join, and
+     where a join refuses the group around fails (Oz's merge); failed, it
+     is dropped. So no read sees less after a step than before.
+   - A tell stands on a fact made in the frame (C1): a hole made in it,
+     or, in a block's try, the block's facts. A name is never told.
+     Inside an attempt, a tell of the block's own fact or of a hole made
+     outside the frame is an ask: it
      steps where the fact holds the value already, fails where the join
      refuses, and is blocked otherwise. Another block's fact has one
      teller: a tell of it fails.
-   - A failure is permanent at once and carries nothing: the group is
-     dropped with what is inside it, and the attempt gets one fixed
-     refusal. What a block's try met goes to a log no step reads. Which
-     failure the log holds follows the order the machine runs in, so the
-     order theorems are about the verdicts; the log is the same in every
-     run because `run` fixes its order.
-   - Stability enables the rest. A group is stable where no task inside it
-     can step and every blocked task inside it waits on a fact made inside
-     it, or on a fact of a block that has left. A stable group chooses its
-     least item (the least stage, then the earliest place in the text);
-     with none, and nothing open inside it, it is kept where its body
-     answered and nothing in it is blocked. A block's try kept is the
-     block's leaving: which blocks have left is part of the store, and
-     only grows.
-   - A trial is an attempt opened by an item, the way a search fills its
-     frame's open cells. It runs in a clone of its frame (Oz's search): a
-     group inside the frame with copies of the frame's blocked tasks, so
-     what it tells wakes the copies, and a copy that fails fails it. Kept,
-     the clone takes the frame's place; failed, it is dropped and the
-     frame is as it was. Items are chosen one at a time, from a stable
-     frame, so nothing else moves meanwhile.
-   - Stuck is apart: a stable group that can neither choose nor be kept is
-     refused (`refuse_stuck`), and so is a group inside a stable group
-     that waits on what only the outer group could have told. This is the
-     criterion "nothing waits on what nothing provides", proved apart from
-     the order.
-   - A cell is named by where it was made (Design.v's `cell_name`), and no
-     step does arithmetic on a name: names are compared, never computed
-     with. The order theorems are equalities.
+   - A conflict is permanent the moment it is met: the group fails at
+     once, dropped with what is inside it, and the attempt gets one fixed
+     refusal. A body that answers `Refused d` has said something
+     permanent only once nothing in its group can still turn it into a
+     conflict: the group gives `Refused d`, with its data, where it
+     settles; a conflict met before that fails it as a conflict. What a
+     block's try met goes to a log no step reads: the tell or check that
+     failed, the refusal it gave, and what each group refused as stuck
+     waited on. Which conflict of a block the log holds first follows the
+     order the machine runs in; the log is the same in every run because
+     `run` fixes its order.
+   - A group is stable where no task inside it can step and every blocked
+     task inside it waits on a fact made inside its frame, or on a fact of
+     a block that has left. Nothing outside can then move it. A group
+     settles where it is stable and no group inside it is: only settled
+     groups take a step of their own, so those steps are taken innermost
+     first and two of them are never inside one another. A settled group,
+     in this order:
+     1. opens the trial a task of it waits to open;
+     2. where its body answered `Refused d`, gives it;
+     3. a trial whose body answered is kept;
+     4. once the frame's body has answered, chooses its least item (the
+        least stage, then the earliest place in the text);
+     5. is kept, where its body answered and nothing is open, blocked or
+        left to choose inside it;
+     6. else refuses one stuck group, the earliest in the text among
+        those inside it with nothing open inside (a trial counts whole),
+        or itself where none is open. What that group's tasks waited on
+        goes to the log. This reads an absence, so it comes last, after
+        every item, one group at a time: the last stage, in effect.
+     A block's try kept or dropped is the block's leaving: which blocks
+     have left is part of the store, and only grows.
+   - A trial is an attempt made by a task of a later stage: the way an
+     item searches. It opens only as a step of its frame, settled, so
+     everything in the frame is blocked when it opens. What is inside the
+     frame, its items too, moves into the trial (Oz's search runs a
+     clone), and is set aside as it was. A trial whose body waits goes on
+     with the frame's next item, inside it. Kept, where its body answered
+     and it is stable, what is in it goes back to the frame as it is,
+     blocked tasks and items included. Failed, it is dropped and the
+     frame gets back what was set aside: the frame is as it was. Nothing of the frame runs beside
+     a trial, so no work is done twice but a failed trial's.
+   - Places are Design.v's. A step that makes a name (a cell, a
+     question's rule, a check, a frame) moves to the next place; a tell
+     or a read does not. A frame's body runs at the frame's place, and the
+     attempt goes on where its body ended, as the outside of a put does.
+     So a program that runs in sequence names its cells as Design.v does.
+   - A cell is named by where it was made (Design.v's `cell_name`), a
+     group by where its body starts, and no step does arithmetic on a
+     name: names are compared, never computed with. The order theorems
+     are equalities of what the machine holds, its lists read as
+     multisets.
 
    `run` is an evaluator with fuel. At each step it takes the step [pick]
    says among those enabled: any choice is allowed. *)
@@ -66,13 +93,14 @@ Import ListNotations.
 (* What a task returns to. *)
 Inductive frame :=
   (* the asker of a question ([q], whose answers pass) or the outside of a
-     put: its scope, contexts, questions open and place *)
+     put: its scope, contexts, questions open, place and stage *)
   | Back (k : result -> prog) (q : option nat) (sc : list binding) (fo : list (nat * option nat))
-         (op : list (nat * option nat)) (pl : list nat)
-  (* a question that asks itself: its rule run again from its answer joined *)
-  | Rounds (q key x : nat) (op : list (nat * option nat))
+         (op : list (nat * option nat)) (pl : list nat) (st : nat)
+  (* a question that asks itself: its rule run again, from where it
+     started, with its answer joined *)
+  | Rounds (q key x : nat) (op : list (nat * option nat)) (pl : list nat)
   (* where a task ends: a group's body, a check, a block's question *)
-  | MainOf (g : nat)
+  | MainOf (g : list nat)
   | CheckOf (q a : nat)
   | BlockOf (b : nat).
 
@@ -82,31 +110,50 @@ Record task := Task {
   scope_of : list binding;
   forces_of : list (nat * option nat);
   open_of : list (nat * option nat);
-  group_of : nat;
+  group_of : list nat;
   place_of : list nat;
-  stage_of : nat;                       (* 0, or the stage of the item it runs *)
+  stage_of : nat;                       (* the stage of the question it runs *)
 }.
 
 Inductive gkind := Root | Try (block : nat) | Frame | Trial.
 
+(* A group is named by the place its body starts at; Root by the empty
+   place. *)
 Record group := Group {
-  gid : nat;
-  up : nat;                             (* the group around; Root is its own *)
+  gid : list nat;
+  up : list nat;                        (* the group around; Root is its own *)
   kind : gkind;
   layer : list (nat * nat);             (* what was told in it, the latest first *)
-  made : list nat;                      (* the cells made in it *)
+  made : list nat;                      (* the holes made in it *)
   main : option result;                 (* what its body answered *)
 }.
+
+(* What a block's try met, in the log. *)
+Inductive met :=
+  | Clash (f v : nat)                   (* a tell the join or the fact refused *)
+  | Unmet (q a : nat)                   (* a check whose question answered otherwise *)
+  | Gave (d : nat)                      (* the refusal its body answered *)
+  | Waited (f : nat).                   (* a read of a group refused as stuck *)
+
+Definition waiter := (list nat * (result -> prog) * task)%type.  (* a group, the attempt waiting for it *)
+Definition item := (list nat * nat * task)%type.                 (* a group, a stage, an item *)
+
+(* What a frame held inside when a trial opened in it. *)
+Inductive saved := Saved (ts : list task) (gs : list group) (ws : list waiter) (its : list item)
+                         (xs : list set_aside)
+(* a trial open, and what it took from its frame *)
+with set_aside := Aside (trial : list nat) (what : saved).
+Definition trial_of (e : set_aside) := match e with Aside x _ => x end.
 
 Record machine := Machine {
   tasks : list task;                    (* every task, able to step or blocked *)
   groups : list group;
-  awaiting : list (nat * (result -> prog) * task); (* a group, and the attempt waiting for it *)
-  items : list (nat * nat * task);      (* a group, a stage, an item *)
+  awaiting : list waiter;
+  items : list item;
+  aside : list set_aside;
   left : list nat;                      (* the blocks that have left *)
   verdicts : list (nat * result);       (* each block's answer *)
-  said : list (nat * (nat * nat));      (* the log: what a block's try met; no step reads it *)
-  next : nat;                           (* groups opened so far *)
+  said : list (nat * met);              (* the log: what a block's try met; no step reads it *)
   steps : nat;
 }.
 
@@ -120,29 +167,37 @@ Variable declare : nat -> declared.
 (* The one refusal a failed or stuck group gives. *)
 Definition taken_back := conflicted.
 
+Definition with_tasks m ts := Machine ts (groups m) (awaiting m) (items m) (aside m) (left m) (verdicts m) (said m) (steps m).
+Definition with_groups m gs := Machine (tasks m) gs (awaiting m) (items m) (aside m) (left m) (verdicts m) (said m) (steps m).
+Definition with_awaiting m ws := Machine (tasks m) (groups m) ws (items m) (aside m) (left m) (verdicts m) (said m) (steps m).
+Definition with_items m its := Machine (tasks m) (groups m) (awaiting m) its (aside m) (left m) (verdicts m) (said m) (steps m).
+Definition with_left m l := Machine (tasks m) (groups m) (awaiting m) (items m) (aside m) l (verdicts m) (said m) (steps m).
+Definition with_verdicts m v := Machine (tasks m) (groups m) (awaiting m) (items m) (aside m) (left m) v (said m) (steps m).
+Definition with_said m s := Machine (tasks m) (groups m) (awaiting m) (items m) (aside m) (left m) (verdicts m) s (steps m).
+
 (* ------------------------------------------------------------ groups *)
 
-Definition find_group (m : machine) (g : nat) : option group := List.find (fun h => Nat.eqb (gid h) g) (groups m).
-Definition up_of (m : machine) (g : nat) : nat := match find_group m g with Some h => up h | None => 0 end.
-Definition kind_of (m : machine) (g : nat) : gkind := match find_group m g with Some h => kind h | None => Root end.
+Definition find_group (m : machine) (g : list nat) : option group := List.find (fun h => same_path (gid h) g) (groups m).
+Definition up_of (m : machine) g := match find_group m g with Some h => up h | None => [] end.
+Definition kind_of (m : machine) g := match find_group m g with Some h => kind h | None => Root end.
 
 (* [g] and every group around it, innermost first. *)
-Fixpoint climb (fuel : nat) (m : machine) (g : nat) : list nat :=
+Fixpoint climb (fuel : nat) (m : machine) (g : list nat) : list (list nat) :=
   match fuel with
   | 0 => [g]
-  | S n => if Nat.eqb (up_of m g) g then [g] else g :: climb n m (up_of m g)
+  | S n => if same_path (up_of m g) g then [g] else g :: climb n m (up_of m g)
   end.
-Definition chain (m : machine) (g : nat) := climb (length (groups m)) m g.
-Definition within (m : machine) (g a : nat) : bool := existsb (Nat.eqb a) (chain m g).
-Definition depth_of (m : machine) (g : nat) := length (chain m g).
+Definition chain (m : machine) g := climb (length (groups m)) m g.
+Definition within (m : machine) (g a : list nat) : bool := existsb (same_path a) (chain m g).
+Definition strictly (m : machine) (g a : list nat) : bool := within m g a && negb (same_path g a).
 
 (* The frame a tell is judged by: the nearest group that is not a trial;
    and the groups from [g] out to it. *)
-Definition is_trial (m : machine) (g : nat) := match kind_of m g with Trial => true | _ => false end.
-Definition frame_of (m : machine) (g : nat) : nat := hd g (filter (fun h => negb (is_trial m h)) (chain m g)).
-Fixpoint upto_frame (m : machine) (l : list nat) : list nat :=
+Definition is_trial (m : machine) g := match kind_of m g with Trial => true | _ => false end.
+Definition frame_of (m : machine) g := hd g (filter (fun h => negb (is_trial m h)) (chain m g)).
+Fixpoint upto_frame (m : machine) (l : list (list nat)) : list (list nat) :=
   match l with [] => [] | h :: rest => if is_trial m h then h :: upto_frame m rest else [h] end.
-Definition to_frame (m : machine) (g : nat) : list nat := upto_frame m (chain m g).
+Definition to_frame (m : machine) g := upto_frame m (chain m g).
 
 (* The block a task works for: its outermost question. *)
 Definition block_of (t : task) : nat := match outermost (map fst (open_of t)) with Some b => b | None => 0 end.
@@ -150,10 +205,10 @@ Definition block_of (t : task) : nat := match outermost (map fst (open_of t)) wi
 (* ------------------------------------------------------------ the store *)
 
 (* A fact as [g] sees it: the innermost layer that holds it. *)
-Definition layer_of (m : machine) (g : nat) := match find_group m g with Some h => layer h | None => [] end.
+Definition layer_of (m : machine) g := match find_group m g with Some h => layer h | None => [] end.
 Fixpoint first_held (ls : list (list (nat * nat))) (f : nat) : option nat :=
   match ls with [] => None | l :: rest => match find l f with Some v => Some v | None => first_held rest f end end.
-Definition held (m : machine) (g f : nat) : option nat := first_held (map (layer_of m) (chain m g)) f.
+Definition held (m : machine) g (f : nat) : option nat := first_held (map (layer_of m) (chain m g)) f.
 
 (* A block's fact is seen by its own block, and by the others once it has
    left. *)
@@ -163,18 +218,18 @@ Definition seen (m : machine) (t : task) (f : nat) : option nat :=
   | Made _ => held m (group_of t) f
   end.
 
-Definition made_of (m : machine) (g : nat) := match find_group m g with Some h => made h | None => [] end.
+Definition made_of (m : machine) g := match find_group m g with Some h => made h | None => [] end.
 
 (* Made in the frame of [g]: a cell made there or in a trial of it, or, in
    a block's try, the block's facts. *)
-Definition made_here (m : machine) (g f : nat) : bool :=
+Definition made_here (m : machine) g (f : nat) : bool :=
   match fact_of_code f with
   | Owned b _ => match kind_of m (frame_of m g) with Try b' => Nat.eqb b b' | _ => false end
   | Made c => existsb (fun h => existsb (Nat.eqb c) (made_of m h)) (to_frame m g)
   end.
 
 (* Made anywhere inside [g]. *)
-Definition made_inside (m : machine) (g f : nat) : bool :=
+Definition made_inside (m : machine) g (f : nat) : bool :=
   match fact_of_code f with
   | Owned b _ => existsb (fun h => match kind h with Try b' => Nat.eqb b b' && within m (gid h) g | _ => false end) (groups m)
   | Made c => existsb (fun h => within m (gid h) g && existsb (Nat.eqb c) (made h)) (groups m)
@@ -182,78 +237,118 @@ Definition made_inside (m : machine) (g f : nat) : bool :=
 
 (* ------------------------------------------------------------ editing the machine *)
 
-Definition with_tasks m ts := Machine ts (groups m) (awaiting m) (items m) (left m) (verdicts m) (said m) (next m) (steps m).
 Definition set_group (m : machine) (h : group) :=
-  Machine (tasks m) (map (fun x => if Nat.eqb (gid x) (gid h) then h else x) (groups m)) (awaiting m) (items m)
-          (left m) (verdicts m) (said m) (next m) (steps m).
+  with_groups m (map (fun x => if same_path (gid x) (gid h) then h else x) (groups m)).
 Definition goes_on (t : task) (p : prog) :=
   Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (advance (place_of t)) (stage_of t).
-Definition moved (t : task) (g : nat) :=
+(* A tell or a read makes no name, and takes no place of its own. *)
+Definition stays (t : task) (p : prog) :=
+  Task p (stack t) (scope_of t) (forces_of t) (open_of t) (group_of t) (place_of t) (stage_of t).
+Definition moved (t : task) g :=
   Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (place_of t) (stage_of t).
 (* A task is known by its position in the list of tasks; [i]'s replaced
    by [ts]. *)
 Definition without {A} (i : nat) (l : list A) := firstn i l ++ skipn (S i) l.
 Definition replace (m : machine) (i : nat) (ts : list task) := with_tasks m (ts ++ without i (tasks m)).
 
-Definition tell_in (m : machine) (g f v : nat) :=
+Definition tell_in (m : machine) g (f v : nat) :=
   match find_group m g with
   | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h))
   | None => m
   end.
 
+(* Every group, task, waiter, item and trial set aside under [g] renamed
+   from [g] to [n]: what was inside [g] is then inside [n]. *)
+Definition rehomed (m : machine) (g n : list nat) : machine :=
+  let into x := if same_path x g then n else x in
+  Machine (map (fun t => moved t (into (group_of t))) (tasks m))
+          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h)) (groups m))
+          (map (fun e => let '(a, k, t) := e in (a, k, moved t (into (group_of t)))) (awaiting m))
+          (map (fun e => let '(h, s, t) := e in (into h, s, moved t (into (group_of t)))) (items m))
+          (aside m) (left m) (verdicts m) (said m) (steps m).
+
 (* ------------------------------------------------------------ a group ends *)
 
-Definition inside (m : machine) (g : nat) := filter (fun h => within m (gid h) g) (groups m).
-
 (* The attempt that waits for [g] goes on with [r]. *)
-Definition resume (m : machine) (g : nat) (r : result) :=
-  match List.find (fun e => Nat.eqb (fst (fst e)) g) (awaiting m) with
+Definition resume (m : machine) g (r : result) :=
+  match List.find (fun e => same_path (fst (fst e)) g) (awaiting m) with
   | Some (_, k, t) =>
-      Machine (goes_on t (k r) :: tasks m) (groups m) (filter (fun e => negb (Nat.eqb (fst (fst e)) g)) (awaiting m))
-              (items m) (left m) (verdicts m) (said m) (next m) (steps m)
+      with_awaiting (with_tasks m (stays t (k r) :: tasks m))
+                    (filter (fun e => negb (same_path (fst (fst e)) g)) (awaiting m))
   | None => m
   end.
 
-(* A group fails, or is refused as stuck: it is dropped with what is
-   inside it, and the attempt gets the fixed refusal. A block's try that
-   fails has left, with nothing told. *)
-Definition drop (m : machine) (g : nat) (why : option (nat * nat)) :=
-  let gone h := existsb (fun x => Nat.eqb (gid x) h) (inside m g) in
+(* A group ends refused: it is dropped with what is inside it, and the
+   attempt gets [r]. A trial's frame gets back what the trial took from
+   it. A block's try that ends so has left, with nothing told, and what
+   it met goes to the log. *)
+Definition ended (m : machine) g (why : option met) (r : result) :=
+  let gone x := within m x g in
   let m1 := Machine (filter (fun t => negb (gone (group_of t))) (tasks m))
-                    (filter (fun x => negb (gone (gid x))) (groups m))
-                    (filter (fun e => Nat.eqb (fst (fst e)) g || negb (gone (group_of (snd e)))) (awaiting m))
+                    (filter (fun h => negb (gone (gid h))) (groups m))
+                    (filter (fun e => same_path (fst (fst e)) g || negb (gone (group_of (snd e)))) (awaiting m))
                     (filter (fun e => negb (gone (fst (fst e)))) (items m))
+                    (filter (fun e => negb (gone (trial_of e))) (aside m))
                     (match kind_of m g with Try b => b :: left m | _ => left m end)
                     (verdicts m)
                     (match kind_of m g, why with Try b, Some w => (b, w) :: said m | _, _ => said m end)
-                    (next m) (steps m) in
-  resume m1 g (Refused taken_back).
+                    (steps m) in
+  let m2 := match List.find (fun e => same_path (trial_of e) g) (aside m) with
+            | Some (Aside _ (Saved ts gs ws its xs)) =>
+                Machine (ts ++ tasks m1) (gs ++ groups m1) (ws ++ awaiting m1) (its ++ items m1) (xs ++ aside m1)
+                        (left m1) (verdicts m1) (said m1) (steps m1)
+            | None => m1
+            end in
+  resume m2 g r.
 
-(* A group kept: its layer is joined into the group around, its cells
-   too. A trial kept takes its frame's place: the frame's own tasks are
-   those left in the trial. A block's try kept has left. *)
-Definition keep (m : machine) (g : nat) (v : nat) :=
+(* A group fails, or is refused as stuck: the attempt gets the fixed
+   refusal. *)
+Definition drop (m : machine) g (why : option met) := ended m g why (Refused taken_back).
+
+(* [l], a layer, joined into [u] fact by fact; None where a join refuses. *)
+Definition join_into (m : machine) u (l : list (nat * nat)) : option machine :=
+  fold_right (fun e acc =>
+                match acc with
+                | None => None
+                | Some m' =>
+                    let '(f, v) := e in
+                    match held m' u f with
+                    | None => Some (tell_in m' u f v)
+                    | Some w => match improve f w v with
+                                | Some x => Some (if Nat.eqb x w then m' else tell_in m' u f x)
+                                | None => None
+                                end
+                    end
+                end) (Some m) l.
+
+(* A group kept: its layer is joined into the group around, its cells and
+   what is still inside it go there, and a trial's frame forgets what was
+   set aside. Where a join refuses, the group around fails. A block's try
+   kept has left. *)
+Definition keep (m : machine) g (v : nat) :=
   let u := up_of m g in
-  let mine := match find_group m g with Some h => h | None => Group g u Frame [] [] None end in
-  let m1 := match find_group m u with
-            | Some h => set_group m (Group (gid h) (up h) (kind h) (layer mine ++ layer h) (made mine ++ made h) (main h))
-            | None => m end in
-  let ts := match kind mine with
-            | Trial => map (fun t => if Nat.eqb (group_of t) g then moved t u else t)
-                           (filter (fun t => negb (Nat.eqb (group_of t) u)) (tasks m1))
-            | _ => tasks m1 end in
-  let m2 := Machine ts (filter (fun h => negb (Nat.eqb (gid h) g)) (groups m1)) (awaiting m1) (items m1)
-                    (match kind mine with Try b => b :: left m1 | _ => left m1 end) (verdicts m1) (said m1) (next m1) (steps m1) in
-  resume m2 g (Ok v).
+  match join_into m u (layer_of m g) with
+  | None => drop m u None
+  | Some m1 =>
+      let m2 := match find_group m1 u with
+                | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h))
+                | None => m1 end in
+      let m3 := rehomed m2 g u in
+      let m4 := Machine (tasks m3) (filter (fun h => negb (same_path (gid h) g)) (groups m3)) (awaiting m3) (items m3)
+                        (filter (fun e => negb (same_path (trial_of e) g)) (aside m3))
+                        (match kind_of m g with Try b => b :: left m3 | _ => left m3 end)
+                        (verdicts m3) (said m3) (steps m3) in
+      resume m4 g (Ok v)
+  end.
 
 (* ------------------------------------------------------------ the step of a task *)
 
 Definition passed (q : nat) (r : result) :=
   match r with Ok w => if passes (declare q) w then Ok w else Refused not_passed | _ => r end.
 
-(* A task entering a question's rule, on its view, under it, with the
-   asker's frame to return to; or answered at once, where the question
-   has no view, or asks itself. *)
+(* A task entering a question's rule, on its view, under it, at its stage,
+   with the asker's frame to return to; or answered at once, where the
+   question has no view, or asks itself. *)
 Definition entered (t : task) (q : nat) (us : list nat) (k : result -> prog) : task :=
   match view_of (scope_of t) us with
   | None => goes_on t (k (Refused no_entry))
@@ -263,9 +358,10 @@ Definition entered (t : task) (q : nat) (us : list nat) (k : result -> prog) : t
       | Some (Some a) => goes_on t (k (Ok a))
       | Some None => goes_on t (k (Refused asks_itself))
       | None =>
-          let backs := Back k (Some q) (scope_of t) (forces_of t) (open_of t) (place_of t) :: stack t in
-          let stack' := match assumed (declare q) with Some x => Rounds q key x (open_of t) :: backs | None => backs end in
-          Task (rule q) stack' v (forces_of t) ((key, assumed (declare q)) :: open_of t) (group_of t) (0 :: place_of t) (stage_of t)
+          let backs := Back k (Some q) (scope_of t) (forces_of t) (open_of t) (place_of t) (stage_of t) :: stack t in
+          let stack' := match assumed (declare q) with Some x => Rounds q key x (open_of t) (0 :: place_of t) :: backs | None => backs end in
+          Task (rule q) stack' v (forces_of t) ((key, assumed (declare q)) :: open_of t) (group_of t) (0 :: place_of t)
+               (stage (declare q))
       end
   end.
 
@@ -273,29 +369,39 @@ Definition entered (t : task) (q : nat) (us : list nat) (k : result -> prog) : t
 Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
   match stack t with
   | [] => replace m i []
-  | Back k q sc fo op pl :: rest =>
-      replace m i [Task (k (match q with Some q => passed q r | None => r end)) rest sc fo op (group_of t) (advance pl) (stage_of t)]
-  | Rounds q key x op :: rest =>
+  | Back k q sc fo op pl st :: rest =>
+      match q with
+      | Some q => replace m i [Task (k (passed q r)) rest sc fo op (group_of t) (advance pl) st]
+      | None => replace m i [Task (k r) rest sc fo op (group_of t) (place_of t) st]
+      end
+  | Rounds q key x op pl :: rest =>
       let ret r := Task (Ret r) rest (scope_of t) (forces_of t) (open_of t) (group_of t) (place_of t) (stage_of t) in
       match r with
       | Ok v =>
           match join_of (declare q) x v with
           | Some y => if Nat.eqb y x then replace m i [ret (Ok v)]
-                      else replace m i [Task (rule q) (Rounds q key y op :: rest) (scope_of t) (forces_of t)
-                                             ((key, Some y) :: op) (group_of t) (place_of t) (stage_of t)]
+                      else replace m i [Task (rule q) (Rounds q key y op pl :: rest) (scope_of t) (forces_of t)
+                                             ((key, Some y) :: op) (group_of t) pl (stage_of t)]
           | None => replace m i [ret (Refused asks_itself)]
           end
       | Refused d => replace m i [ret (Refused d)]
       end
   | MainOf g :: _ =>
-      match r, find_group m g with
-      | Ok _, Some h => set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r))
-      | _, _ => drop (replace m i []) g None
+      match find_group m g with
+      | Some h =>
+          let m1 := set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r)) in
+          (* a frame's attempt goes on where its body ended *)
+          match kind h with
+          | Trial => m1
+          | _ => with_awaiting m1 (map (fun e => let '(a, k, u) := e in
+                                         (a, k, if same_path a g then Task (prog_of u) (stack u) (scope_of u) (forces_of u)
+                                                                         (open_of u) (group_of u) (place_of t) (stage_of u)
+                                                else u)) (awaiting m1))
+          end
+      | None => replace m i []
       end
-  | CheckOf q a :: _ => if agrees declare q a r then replace m i [] else drop m (group_of t) (Some (q, a))
-  | BlockOf b :: _ =>
-      let m1 := replace m i [] in
-      Machine (tasks m1) (groups m1) (awaiting m1) (items m1) (left m1) ((b, r) :: verdicts m1) (said m1) (next m1) (steps m1)
+  | CheckOf q a :: _ => if agrees declare q a r then replace m i [] else drop m (group_of t) (Some (Unmet q a))
+  | BlockOf b :: _ => let m1 := replace m i [] in with_verdicts m1 ((b, r) :: verdicts m1)
   end.
 
 Definition holds_no_hole (f : fact) (v : nat) : bool :=
@@ -322,6 +428,37 @@ Definition entered_put (t : task) (p : put) : option (list binding * list (nat *
   | Context c v => Some (sc, (c, v) :: forces_of t)
   end.
 
+(* An attempt of [t], at [i], opened as group [kd]: its body runs in it,
+   a frame's at the next place, a trial's under it, and [t] waits for
+   it. *)
+Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : result -> prog) (kd : gkind) :=
+  let n := advance (place_of t) in
+  let g := group_of t in
+  let m1 := replace m i [] in
+  (* a trial takes what is inside its frame, and sets it aside *)
+  let m2 := match kd with
+            | Trial =>
+                let x := strictly m1 in
+                let ins y := within m1 y g in
+                let s := Saved (filter (fun u => ins (group_of u)) (tasks m1))
+                               (filter (fun h => x (gid h) g) (groups m1))
+                               (filter (fun e => x (fst (fst e)) g) (awaiting m1))
+                               (filter (fun e => ins (fst (fst e))) (items m1))
+                               (filter (fun e => ins (trial_of e)) (aside m1)) in
+                let m3 := rehomed m1 g n in
+                Machine (tasks m3) (groups m3) (awaiting m3) (items m3) (Aside n s :: aside m3) (left m3) (verdicts m3) (said m3) (steps m3)
+            | _ => m1
+            end in
+  let at_ := match kd with Trial => 0 :: n | _ => n end in
+  Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) :: tasks m2)
+          (Group n g kd [] [] None :: groups m2)
+          ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t)) :: awaiting m2)
+          (items m2) (aside m2) (left m2) (verdicts m2) (said m2) (steps m2).
+
+(* A task of a later stage at an attempt waits to open a trial. *)
+Definition opener (t : task) : bool :=
+  match prog_of t with Attempt _ _ => Nat.ltb 0 (stage_of t) | _ => false end.
+
 (* One step of a task; None where it is blocked. *)
 Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
   let g := group_of t in
@@ -329,44 +466,44 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
   | Ret r => Some (back_to m i t r)
   | Ask (AtLeast f v) k =>
       match seen m t (fact_code f) with
-      | Some w => if at_least improve (fact_code f) v w then Some (replace m i [goes_on t (k (Ok 0))]) else None
+      | Some w => if at_least improve (fact_code f) v w then Some (replace m i [stays t (k (Ok 0))]) else None
       | None => None
       end
   | Ask (Final f) k =>
       match seen m t (fact_code f) with
-      | Some w => if final (fact_code f) w then Some (replace m i [goes_on t (k (Ok w))]) else None
+      | Some w => if final (fact_code f) w then Some (replace m i [stays t (k (Ok w))]) else None
       | None => None
       end
   | Ask (Ruled q us) k =>
       Some (replace m i [if Nat.ltb 0 (stage (declare q)) then goes_on t (k (Refused not_yet)) else entered t q us k])
   | Ask (NewCell kd) k =>
       let n := cell_name kd (map fst (open_of t)) (place_of t) in
-      let m1 := match find_group m g with
-                | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h))
-                | None => m end in
+      let m1 := match kd, find_group m g with
+                | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h))
+                | _, _ => m end in
       Some (replace m1 i [goes_on t (k (Ok n))])
-  | Ask q k => Some (replace m i [goes_on t (k (reading t q))])
+  | Ask q k => Some (replace m i [stays t (k (reading t q))])
   | Tell f v k =>
       let c := fact_code f in
-      let fails := Some (drop m g (Some (c, v))) in
+      let fails := Some (drop m g (Some (Clash c v))) in
       if negb (holds_no_hole f v) then fails
       else if made_here m g c then
         match held m g c with
-        | None => Some (replace (tell_in m g c v) i [goes_on t k])
+        | None => Some (replace (tell_in m g c v) i [stays t k])
         | Some w => match improve c w v with
                     | None => fails
-                    | Some u => Some (replace (if Nat.eqb u w then m else tell_in m g c u) i [goes_on t k])
+                    | Some u => Some (replace (if Nat.eqb u w then m else tell_in m g c u) i [stays t k])
                     end
         end
       else
         (* made outside the frame: another block's fact fails; the block's
            own fact or a cell, inside an attempt, is asked *)
-        let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made _ => true end in
-        if negb own || Nat.eqb (frame_of m g) 0 then fails
+        let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made c => is_hole c end in
+        if negb own || same_path (frame_of m g) [] then fails
         else match held m g c with
              | Some w => match improve c w v with
                          | None => fails
-                         | Some u => if Nat.eqb u w then Some (replace m i [goes_on t k]) else None
+                         | Some u => if Nat.eqb u w then Some (replace m i [stays t k]) else None
                          end
              | None => None
              end
@@ -374,32 +511,22 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       (* a check asks its question whatever its stage; one of a later stage
          is an item *)
       let item := entered (Task (Ret (Ok 0)) [CheckOf q a] (scope_of t) (forces_of t) (open_of t) g (place_of t)
-                                (stage (declare q))) q us (fun r => Ret r) in
+                                (stage_of t)) q us (fun r => Ret r) in
       if Nat.eqb (stage (declare q)) 0 then Some (replace m i [goes_on t k; item])
       else let m1 := replace m i [goes_on t k] in
-           Some (Machine (tasks m1) (groups m1) (awaiting m1) ((g, stage (declare q), item) :: items m1)
-                         (left m1) (verdicts m1) (said m1) (next m1) (steps m1))
+           Some (with_items m1 ((g, stage (declare q), item) :: items m1))
   | Put p body k =>
       match entered_put t p with
       | None => Some (replace m i [goes_on t (k (Refused put_refused))])
       | Some (sc', fo') =>
-          Some (replace m i [Task body (Back k None (scope_of t) (forces_of t) (open_of t) (place_of t) :: stack t)
+          Some (replace m i [Task body (Back k None (scope_of t) (forces_of t) (open_of t) (place_of t) (stage_of t) :: stack t)
                                   sc' fo' (open_of t) g (place_of t) (stage_of t)])
       end
   | Attempt body k =>
-      let n := next m in
-      let at_ := advance (place_of t) in
-      let try_ := Nat.eqb g 0 && Nat.eqb (length (open_of t)) 1 && Nat.eqb (here (place_of t)) 0 in
-      let trial := Nat.ltb 0 (stage_of t) in
-      let kd := if trial then Trial else if try_ then Try (block_of t) else Frame in
-      let body_task := Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n (0 :: at_) (stage_of t) in
-      (* a trial copies its frame's blocked tasks, so what it tells wakes them *)
-      let others := without i (tasks m) in
-      let copies := if trial then map (fun u => moved u n) (filter (fun u => Nat.eqb (group_of u) g) others) else [] in
-      let waiting := Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g at_ (stage_of t) in
-      Some (Machine (body_task :: copies ++ others)
-                    (Group n g kd [] [] None :: groups m) ((n, k, waiting) :: awaiting m) (items m) (left m) (verdicts m)
-                    (said m) (S n) (steps m))
+      (* a trial opens as a step of its frame, settled *)
+      if Nat.ltb 0 (stage_of t) then None
+      else let try_ := same_path g [] && Nat.eqb (length (open_of t)) 1 && Nat.eqb (here (place_of t)) 0 in
+           Some (attempted m i t body k (if try_ then Try (block_of t) else Frame))
   end.
 
 (* ------------------------------------------------------------ stability *)
@@ -413,12 +540,18 @@ Definition has_left (m : machine) (f : nat) : bool :=
   match fact_of_code f with Owned b _ => existsb (Nat.eqb b) (left m) | Made _ => false end.
 
 (* Nothing inside [g] can step, and every task blocked inside it waits on
-   a fact made inside it, or on a fact of a block that has left. *)
-Definition stable (m : machine) (g : nat) : bool :=
+   a fact made inside its frame, on a fact of a block that has left, or to
+   open a trial. *)
+Definition stable (m : machine) g : bool :=
   forallb (fun e => let '(i, t) := e in
                     negb (within m (group_of t) g) ||
-                    (negb (can_step m i t) && (made_inside m g (waits_on t) || has_left m (waits_on t))))
+                    (negb (can_step m i t) &&
+                     (opener t || made_inside m (frame_of m g) (waits_on t) || has_left m (waits_on t))))
           (indexed (tasks m)).
+
+(* Stable, with no stable group inside it. *)
+Definition settled (m : machine) g : bool :=
+  stable m g && forallb (fun h => negb (strictly m (gid h) g) || negb (stable m (gid h))) (groups m).
 
 Fixpoint earlier_place (p p' : list nat) : bool :=
   match p, p' with
@@ -426,74 +559,83 @@ Fixpoint earlier_place (p p' : list nat) : bool :=
   | h :: t, h' :: t' => Nat.ltb h h' || (Nat.eqb h h' && earlier_place t t')
   | _, _ => false
   end.
-Definition before_item (a b : nat * nat * task) :=
+Definition earlier (p p' : list nat) := earlier_place (rev p) (rev p').
+Definition before_item (a b : item) :=
   let '(_, s, t) := a in let '(_, s', t') := b in
-  Nat.ltb s s' || (Nat.eqb s s' && earlier_place (rev (place_of t)) (rev (place_of t'))).
+  Nat.ltb s s' || (Nat.eqb s s' && earlier (place_of t) (place_of t')).
 Definition least {A} (lt : A -> A -> bool) (l : list A) : option A :=
   fold_left (fun acc x => match acc with Some y => if lt x y then Some x else acc | None => Some x end) l None.
-(* The position of the least, by [lt]. *)
-Definition least_at {A} (lt : A -> A -> bool) (l : list A) : option nat :=
-  option_map fst (least (fun a b => lt (snd a) (snd b)) (indexed l)).
+(* The position of the least of those [ok], by [lt]. *)
+Definition least_at {A} (ok : A -> bool) (lt : A -> A -> bool) (l : list A) : option nat :=
+  option_map fst (least (fun a b => lt (snd a) (snd b)) (filter (fun e => ok (snd e)) (indexed l))).
 
-Definition blocked_inside (m : machine) (g : nat) := existsb (fun t => within m (group_of t) g) (tasks m).
-Definition open_inside (m : machine) (g : nat) := filter (fun h => negb (Nat.eqb (gid h) g) && within m (gid h) g) (groups m).
-Definition items_of (m : machine) (g : nat) := filter (fun e => Nat.eqb (fst (fst e)) g) (items m).
-Definition item_ok (g : nat) (e : nat * nat * task) := Nat.eqb (fst (fst e)) g.
+(* The groups a stuck [g] may refuse: those inside it with nothing open
+   inside, a trial counted whole; or [g] itself, and a trial always
+   itself: a search that cannot finish is a failed alternative. *)
+Definition stuck_inside (m : machine) g : list (list nat) :=
+  if is_trial m g then [g] else
+  let inner := filter (fun h => strictly m (gid h) g) (groups m) in
+  let hidden h := existsb (fun x => is_trial m (gid x) && strictly m h (gid x)) inner in
+  let leaf h := is_trial m h || negb (existsb (fun x => strictly m (gid x) h) inner) in
+  match filter (fun h => leaf h && negb (hidden h)) (map gid inner) with [] => [g] | l => l end.
 
-(* With no item: kept where its body answered and nothing is open or
-   blocked inside it. *)
-Definition no_item (m : machine) (g : nat) : option machine :=
+(* What the tasks of a group refused as stuck waited on. *)
+Definition waited (m : machine) g : list (nat * met) :=
+  map (fun t => (block_of t, Waited (waits_on t))) (filter (fun t => within m (group_of t) g) (tasks m)).
+
+(* The step of a settled group: open a trial, choose an item, be kept, or
+   refuse one stuck group. *)
+Definition group_step (m : machine) g : option machine :=
+  if negb (settled m g) then None else
   match find_group m g with
-  | Some h => match main h, open_inside m g, blocked_inside m g with
-              | Some (Ok v), [], false => Some (keep m g v)
-              | _, _, _ => None
-              end
   | None => None
-  end.
-
-(* A stable group chooses its least item, or, with none and nothing open
-   or blocked inside it, is kept where its body answered. *)
-Definition choose_or_keep (m : machine) (g : nat) : option machine :=
-  if negb (stable m g) then None else
-  match least_at (fun a b => item_ok g a && (negb (item_ok g b) || before_item a b)) (items m) with
-  | Some j =>
-      match nth_error (items m) j with
-      | Some (h, _, item) =>
-          if Nat.eqb h g then
-            Some (Machine (item :: tasks m) (groups m) (awaiting m) (without j (items m)) (left m) (verdicts m) (said m) (next m) (steps m))
-          else no_item m g
-      | None => no_item m g
-      end
-  | None => no_item m g
-  end.
-
-(* Stuck, apart from the order: a stable group with no item that cannot be
-   kept is refused, the innermost group open inside it first, since only
-   the outer group could have told what that waits on. *)
-Definition refuse_stuck (m : machine) (g : nat) : option machine :=
-  if negb (stable m g) || negb (Nat.eqb (length (items_of m g)) 0) then None else
-  match least (fun a b => Nat.ltb (depth_of m (gid b)) (depth_of m (gid a))) (open_inside m g) with
-  | Some c => Some (drop m (gid c) None)
-  | None => match find_group m g with
-            | Some h => match main h, blocked_inside m g with
-                        | Some (Ok _), false => None
-                        | _, _ => Some (drop m g None)
+  | Some h =>
+      let mine e := same_path (fst (fst e)) g in
+      let blocked := existsb (fun t => within m (group_of t) g) (tasks m) in
+      let open := existsb (fun x => strictly m (gid x) g) (groups m) in
+      match least_at (fun t => same_path (group_of t) g && opener t) (fun a b => earlier (place_of a) (place_of b)) (tasks m) with
+      | Some i =>
+          match nth_error (tasks m) i with
+          | Some t => match prog_of t with Attempt body k => Some (attempted m i t body k Trial) | _ => None end
+          | None => None
+          end
+      | None =>
+          let refuse :=
+            match least (fun a b => earlier a b) (stuck_inside m g) with
+            | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
+            | None => None
+            end in
+          let choose :=
+            match least_at mine before_item (items m) with
+            | Some j => match nth_error (items m) j with
+                        | Some (_, _, t) => Some (with_items (with_tasks m (t :: tasks m)) (without j (items m)))
+                        | None => None
                         end
             | None => None
-            end
+            end in
+          let or_else (a b : option machine) := match a with Some _ => a | None => b end in
+          match main h, is_trial m g with
+          | Some (Refused d), _ => Some (ended m g (Some (Gave d)) (Refused d))
+          | Some (Ok v), true => Some (keep m g v)
+          | _, true => or_else choose refuse
+          | Some (Ok v), false =>
+              or_else choose (if negb (blocked || open) then Some (keep m g v) else refuse)
+          | _, false => refuse
+          end
+      end
   end.
 
 (* ------------------------------------------------------------ running *)
 
-(* Every step enabled: each task that can step, then each group that can
-   choose or be kept, then each that is stuck. *)
+(* Every step enabled: each task that can step, then each group that has a
+   step. *)
 Definition enabled (m : machine) : list machine :=
-  let others := filter (fun h => negb (Nat.eqb (gid h) 0)) (groups m) in
   flat_map (fun e => match step_task m (fst e) (snd e) with Some m' => [m'] | None => [] end) (indexed (tasks m)) ++
-  flat_map (fun h => match choose_or_keep m (gid h) with Some m' => [m'] | None => [] end) others ++
-  flat_map (fun h => match refuse_stuck m (gid h) with Some m' => [m'] | None => [] end) others.
+  flat_map (fun h => if same_path (gid h) [] then [] else
+                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m).
 
-Definition tick (m : machine) := Machine (tasks m) (groups m) (awaiting m) (items m) (left m) (verdicts m) (said m) (next m) (S (steps m)).
+Definition tick (m : machine) :=
+  Machine (tasks m) (groups m) (awaiting m) (items m) (aside m) (left m) (verdicts m) (said m) (S (steps m)).
 
 (* Take the step [pick] says, of those enabled. *)
 Fixpoint run (fuel : nat) (pick : nat -> nat) (m : machine) : machine :=
@@ -511,8 +653,8 @@ Fixpoint run (fuel : nat) (pick : nat -> nat) (m : machine) : machine :=
    order given. Root's layer holds what is given at the start, and [gone]
    the blocks given as having left. *)
 Definition conductor (blocks : list nat) (given : list (nat * nat)) (gone : list nat) : machine :=
-  Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] 0 [fst e] 0)
+  Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [] [fst e] 0)
                (combine (seq 0 (length blocks)) blocks))
-          [Group 0 0 Root given [] None] [] [] gone [] [] 1 0.
+          [Group [] [] Root given [] None] [] [] [] gone [] [] 0.
 
 End Machine.

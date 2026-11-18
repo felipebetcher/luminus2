@@ -7,14 +7,21 @@
 #                                all, pmono, pexact, blocks, wake
 #   ./run.sh compare SIZE SMALL  the designs A, B and C compared: block 0
 #                                up to SIZE, block 1 up to SMALL
+#   ./run.sh wide ARGS           the design against the machine, in every
+#                                order, over the wider alphabet (wide.ml)
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 "$here/extract.sh" "$build"
-cp "$here"/codes.ml "$here"/lang.ml "$here"/main.ml "$here"/designs.ml "$here"/compare.ml "$build/"
+cp "$here"/codes.ml "$here"/lang.ml "$here"/main.ml "$here"/designs.ml "$here"/compare.ml "$here"/wide.ml "$build/"
 cd "$build"
-if [ "$1" = compare ]; then
+if [ "$1" = wide ]; then
+  shift
+  opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml 2>/dev/null \
+    || opam exec --switch=luminus-model -- ocamlfind ocamlopt -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml
+  ./wide "$@"
+elif [ "$1" = compare ]; then
   opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -o compare codes.ml engine.mli engine.ml lang.ml designs.ml compare.ml 2>/dev/null \
     || opam exec --switch=luminus-model -- ocamlfind ocamlopt -o compare codes.ml engine.mli engine.ml lang.ml designs.ml compare.ml
   ./compare "${2:-3}" "${3:-2}"
