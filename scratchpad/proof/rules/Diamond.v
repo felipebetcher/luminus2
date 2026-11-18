@@ -64,6 +64,50 @@ Proof.
   apply (proj1 (proj2 (alike_equiv cells_of rule declare))). assumption.
 Qed.
 
+(* ------------------------------------------------------------ two replacements *)
+
+Lemma in_without {A} (l : list A) i j x : i <> j -> nth_error l j = Some x -> In x (without i l).
+Proof.
+  unfold without. revert i j. induction l as [| y l IH]; intros [| i] [| j] Ne Hj; simpl in *; try discriminate.
+  - contradiction.
+  - eapply nth_error_In. eassumption.
+  - injection Hj as ->. left. reflexivity.
+  - right. apply (IH i j); [congruence | assumption].
+Qed.
+
+(* Two tasks replaced, at two positions, in either order. *)
+Lemma replace_twice (l : list task) i j t u ts us i1 j1 :
+  i <> j -> nth_error l i = Some t -> nth_error l j = Some u ->
+  nth_error (ts ++ without i l) j1 = Some u -> nth_error (us ++ without j l) i1 = Some t ->
+  Permutation (us ++ without j1 (ts ++ without i l)) (ts ++ without i1 (us ++ without j l)).
+Proof.
+  intros Ne Hi Hj Hj1 Hi1.
+  pose proof (without_perm l i t Hi) as Pt.
+  assert (Hu : In u (without i l)) by (apply (in_without l i j); assumption).
+  apply In_nth_error in Hu as [k Hk]. pose proof (without_perm _ k u Hk) as Pu.
+  set (R := without k (without i l)) in *.
+  (* the left side is us ++ ts ++ R *)
+  assert (L : Permutation (without j1 (ts ++ without i l)) (ts ++ R)).
+  { apply (Permutation_cons_inv (a := u)). eapply Permutation_trans; [apply Permutation_sym, without_perm; assumption |].
+    eapply Permutation_trans; [apply Permutation_app_head, Pu |]. apply Permutation_sym, Permutation_middle. }
+  (* the right side is ts ++ us ++ R *)
+  assert (W : Permutation (without j l) (t :: R)).
+  { apply (Permutation_cons_inv (a := u)). eapply Permutation_trans; [apply Permutation_sym, without_perm; assumption |].
+    eapply Permutation_trans; [apply Pt |]. eapply Permutation_trans; [apply perm_skip, Pu |]. apply perm_swap. }
+  assert (Rr : Permutation (without i1 (us ++ without j l)) (us ++ R)).
+  { apply (Permutation_cons_inv (a := t)). eapply Permutation_trans; [apply Permutation_sym, without_perm; assumption |].
+    eapply Permutation_trans; [apply Permutation_app_head, W |]. apply Permutation_sym, Permutation_middle. }
+  eapply Permutation_trans; [apply Permutation_app_head, L |].
+  eapply Permutation_trans; [| apply Permutation_app_head, Permutation_sym, Rr].
+  rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm.
+Qed.
+
+Lemma nth_replace_other m i j ts u :
+  i <> j -> nth_error (tasks m) j = Some u -> exists j1, nth_error (tasks (replace m i ts)) j1 = Some u.
+Proof.
+  intros Ne Hj. unfold replace, with_tasks; simpl. apply In_nth_error. apply in_or_app. right. apply (in_without _ i j); assumption.
+Qed.
+
 (* ------------------------------------------------------------ the three diamonds *)
 
 Lemma diamond_tasks m i t j u m1 m2 :
