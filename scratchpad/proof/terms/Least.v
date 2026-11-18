@@ -45,14 +45,14 @@ Variable outline_eq : forall a b : outline, {a = b} + {a <> b}.
 Fixpoint rename (f : outline -> outline) (t : term outline) : term outline :=
   match t with
   | Var i => Var i
-  | Hole c => Hole c
+  | Hole c a => Hole c (map (rename f) a)
   | Node o ps => Node (f o) (map (rename f) ps)
   end.
 
 Fixpoint vrename (f : outline -> outline) (v : value outline) : value outline :=
   match v with
   | Free l => Free l
-  | Empty c => Empty c
+  | Empty c vs => Empty c (map (vrename f) vs)
   | VNode o ps => VNode (f o) (map (vrename f) ps)
   | Clo k env t => Clo k (map (vrename f) env) (rename f t)
   end.
@@ -74,9 +74,9 @@ Proof. revert bs. induction xs; intros; simpl; f_equal; auto. Qed.
 Theorem eval_renamed env t :
   eval slots (map (vrename f) env) (rename f t) = vrename f (eval slots env t).
 Proof.
-  revert env. induction t as [i|h|o ps IH] using term_ind'; intros env; simpl.
-  - change (Empty 0) with (vrename f (Empty 0)). apply map_nth.
-  - auto.
+  revert env. induction t as [i|h a IH|o ps IH] using term_ind'; intros env; simpl.
+  - change (@Empty outline 0 []) with (vrename f (Empty 0 [])). apply map_nth.
+  - f_equal. rewrite !map_map. apply map_ext_forall. eapply Forall_impl; [| exact IH]. simpl. auto.
   - f_equal. rewrite keeps, along_map_l, map_along. apply along_ext_free.
     rewrite Forall_forall in IH. apply Forall_forall. intros p I b.
     destruct b; simpl; auto.
@@ -84,7 +84,9 @@ Qed.
 
 Theorem scoped_renamed t : forall n, scoped slots n (rename f t) <-> scoped slots n t.
 Proof.
-  induction t as [i|h|o ps IH] using term_ind'; intros n; simpl; try tauto.
+  induction t as [i|h a IH|o ps IH] using term_ind'; intros n; simpl; try tauto.
+  { rewrite map_map. induction a as [|x a IHa]; simpl; [tauto |]. inversion IH; subst.
+    rewrite (H1 n), IHa by auto. tauto. }
   rewrite keeps, along_map_l. generalize (slots o) as bs. intros bs.
   revert bs. induction ps as [|p ps IHp]; intros bs; simpl; [tauto |].
   inversion IH; subst. rewrite (H1 (n + hd 0 bs)), IHp by auto. tauto.
@@ -94,7 +96,7 @@ End Sufficient.
 (* ------------------------------------------------------------ the number of variables of each part *)
 
 (* Parts before the one at `i` that mention nothing, then a variable. *)
-Definition probe (o : outline) (i m : nat) : term outline := Node o (repeat (Hole 0) i ++ [Var m]).
+Definition probe (o : outline) (i m : nat) : term outline := Node o (repeat (Hole 0 []) i ++ [Var m]).
 
 Lemma scoped_probe slots o i m : scoped slots 0 (probe o i m) <-> m < nth i (slots o) 0.
 Proof.
@@ -144,7 +146,7 @@ Variable used : outline -> option nat.
    uses waits for. *)
 Fixpoint blocker (v : value outline) : option nat :=
   match v with
-  | Empty c => Some c
+  | Empty c _ => Some c
   | VNode o ps =>
       match used o with
       | Some i => (fix at_ (ps : list (value outline)) (i : nat) : option nat :=
@@ -167,7 +169,7 @@ Definition verdict (v w : value outline) : outcome :=
 End Used.
 
 (* A use whose part 0 is an empty cell, against a value of a third kind. *)
-Definition blocked (o : outline) (c : nat) : value outline := VNode o [Empty c].
+Definition blocked (o : outline) (c : nat) : value outline := VNode o [Empty c []].
 
 (* Two kinds `o1`, `o2` with one part, the same but that a step of `o1`
    reads the head of that part and `o2` takes no step. Compared with a

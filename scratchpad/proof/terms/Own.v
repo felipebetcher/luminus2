@@ -1,18 +1,21 @@
 (* The engine's own kinds: a variable by index in a term, a variable by
    level in a value, a hole, and a name.
 
-   - A hole and a name are two kinds (`one_kind_cannot`, `two_kinds_can`).
-     A hole is filled once, later; a name is never filled. Two distinct
-     empty cells compared must wait where one may still be filled (a
-     refusal would be overturned by the fill) and must be refused where
-     neither ever is (a wait would never end, and holds back an attempt's
-     other way). With one kind the engine sees the same two values in
-     both runs, so one of the two outcomes is wrong. With a name of its
-     own, the outcome is read off the values. This is #1039's split: a
-     hole read only by waiting, a name compared by identity; the
-     hypothesis `stable` of `two_readers` then holds by construction for
-     names (`names_are_stable`), and for holes because they are read only
-     by waiting.
+   - The comparison must know, of each empty cell it meets, whether it
+     may still be filled (`one_cell_cannot`, `told_at_making_can`). A hole
+     is filled once, later; a name never is. Two distinct empty cells
+     compared must wait where one may still be filled (a refusal would be
+     overturned by the fill) and must be refused where neither ever is (a
+     wait would never end, and holds back an attempt's other way). The two
+     values alone are the same in both runs, so one outcome is wrong. With
+     what the run will do told of each cell when it is made, as a fact
+     (Design.v: a name's filling is a fact whose join refuses every tell),
+     the outcome is read off that fact and is right in every run. The
+     fact must be told before any comparison can meet the cell, and is
+     read as a read of the record: final once told, never a wait. This
+     is #1039's split: a hole read only by waiting, a name compared by
+     identity; `stable` of `two_readers` holds by construction for names
+     (`names_are_stable`).
    - A name is the engine's: a number in a kind's data is not seen by the
      key or by `rewrite` (`Shape.data_hides_it`). It is not a variable by
      level either (argued): a level is given again to every sibling scope
@@ -30,11 +33,12 @@
      (`Terms.contextual_commutes`); a hole's identity is its occurrence
      (`../conduct/`, #1041).
 
-   So the least set of the engine's kinds is: in a term a variable by
-   index, a hole with its context, a name; in a value a variable by
-   level, an empty hole with the values of its context, a name. The
-   prototype has the four of the first column but one kind for holes and
-   names, and holes without context. *)
+   So the least of the engine's own: in a term a variable by index and a
+   mention of a cell with the terms of its scope; in a value a variable
+   by level and an empty cell with the values of its scope; and of each
+   cell, told when it is made, whether it is a hole or a name. The
+   prototype has the four kinds, but its cells carry no scope and nothing
+   says which are names. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Terms.
 Import ListNotations.
@@ -62,11 +66,10 @@ Definition right (fillable : nat -> bool) (x y : leaf) : outcome :=
        | _, _ => Refused
        end.
 
-(* One kind for both: a name is a cell nobody fills. Two runs in which
-   the engine sees the same two cells, `a` filled later in one and never
-   in the other, need two outcomes; an outcome read off the values gives
-   one. *)
-Theorem one_kind_cannot a b (V : leaf -> leaf -> outcome) :
+(* The values alone: two runs in which the engine sees the same two
+   cells, `a` filled later in one and never in the other, need two
+   outcomes; an outcome read off the values gives one. *)
+Theorem one_cell_cannot a b (V : leaf -> leaf -> outcome) :
   a <> b -> exists f1 f2, V (Cell a) (Cell b) <> right f1 (Cell a) (Cell b) \/ V (Cell a) (Cell b) <> right f2 (Cell a) (Cell b).
 Proof.
   intros D. exists (fun _ => true), (fun _ => false). unfold right. simpl.
@@ -74,12 +77,12 @@ Proof.
   destruct (V (Cell a) (Cell b)); [left | right | left]; discriminate.
 Qed.
 
-(* Two kinds: holes are the cells that may still be filled, names never
-   are. The outcome read off the two values is the right one in every run
-   where that holds. *)
+(* Told when each cell is made: a hole may still be filled, a name never
+   is (`Cell` and `Name` here). The outcome read off the two leaves is the
+   right one in every run where what was told holds. *)
 Definition verdict (x y : leaf) : outcome := right (fun _ => true) x y.
 
-Theorem two_kinds_can (fillable : nat -> bool) x y :
+Theorem told_at_making_can (fillable : nat -> bool) x y :
   (forall c, fillable c = true) -> verdict x y = right fillable x y.
 Proof.
   intros F. unfold verdict, right. destruct x as [a|a|a], y as [b|b|b]; simpl; try reflexivity;
@@ -101,12 +104,13 @@ Variable slots : outline -> list nat.
    depth: moving it under more binders changes nothing. *)
 Theorem terms_stay_where_moved t : forall c k, scoped slots c t -> shift slots c k t = t.
 Proof.
-  induction t as [i|h|o ps IH] using term_ind'; intros c k S; simpl in *; auto.
+  induction t as [i|h a IH|o ps IH] using term_ind'; intros c k S; simpl in *.
   - destruct (i <? c) eqn:E; auto. apply Nat.ltb_ge in E. lia.
+  - f_equal. apply all_map in S. apply map_id_forall. rewrite Forall_forall in *. intros x I. apply IH; auto.
   - f_equal. transitivity (along (fun _ p => p) ps (slots o)).
     + eapply along_ext; [exact S |]. rewrite Forall_forall in *.
       intros p I b Sp. apply IH; auto.
-    + clear. generalize (slots o). induction ps; intros; simpl; f_equal; auto.
+    + apply along_id.
 Qed.
 
 (* By level, the same closed function, `fun x => x`, is one term at depth

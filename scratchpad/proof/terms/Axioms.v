@@ -10,7 +10,7 @@ Print Assumptions quote_deeper.
 Print Assumptions quote_closure.
 Print Assumptions alike_quote.
 Print Assumptions quote_alike.
-Print Assumptions call_misses_cell.
+Print Assumptions call_reaches_a_hole_through_its_mention.
 Print Assumptions contextual_commutes.
 From Proof Require Import Least.
 Print Assumptions eval_renamed.
@@ -29,8 +29,8 @@ Print Assumptions as_a_part_it_is_found.
 Print Assumptions kept_once_has_no_occurrence.
 Print Assumptions beside_loses_nothing.
 From Proof Require Import Own.
-Print Assumptions one_kind_cannot.
-Print Assumptions two_kinds_can.
+Print Assumptions one_cell_cannot.
+Print Assumptions told_at_making_can.
 Print Assumptions names_are_stable.
 Print Assumptions terms_stay_where_moved.
 Print Assumptions levels_in_terms_move.

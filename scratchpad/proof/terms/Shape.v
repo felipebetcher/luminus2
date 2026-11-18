@@ -44,14 +44,14 @@ Variable outline : Type.
 Fixpoint atoms (t : term outline) : list nat :=
   match t with
   | Var _ => []
-  | Hole c => [c]
+  | Hole c a => c :: flat_map atoms a
   | Node _ ps => flat_map atoms ps
   end.
 
 Fixpoint ren (h : nat -> nat) (t : term outline) : term outline :=
   match t with
   | Var i => Var i
-  | Hole c => Hole (h c)
+  | Hole c a => Hole (h c) (map (ren h) a)
   | Node o ps => Node o (map (ren h) ps)
   end.
 
@@ -60,23 +60,29 @@ Definition canonical (t : term outline) : term outline :=
 
 Definition injective (g : nat -> nat) := forall x y, g x = g y -> x = y.
 
+Lemma flat_map_ren g l : Forall (fun t => atoms (ren g t) = map g (atoms t)) l ->
+  flat_map atoms (map (ren g) l) = map g (flat_map atoms l).
+Proof. intros F. induction F; simpl; auto. rewrite map_app, H, IHF. auto. Qed.
+
 Lemma atoms_ren g t : atoms (ren g t) = map g (atoms t).
 Proof.
-  induction t as [i|h|o ps IH] using term_ind'; simpl; auto.
-  induction ps as [|p ps IHp]; simpl; auto. inversion IH; subst.
-  rewrite map_app, H1. f_equal. apply IHp; auto.
+  induction t as [i|h a IH|o ps IH] using term_ind'; simpl; auto.
+  - f_equal. apply flat_map_ren. auto.
+  - apply flat_map_ren. auto.
 Qed.
 
 Lemma ren_ren h g t : ren h (ren g t) = ren (fun c => h (g c)) t.
 Proof.
-  induction t as [i|c|o ps IH] using term_ind'; simpl; auto.
-  f_equal. rewrite map_map. apply map_ext_in. rewrite Forall_forall in IH. auto.
+  induction t as [i|c a IH|o ps IH] using term_ind'; simpl; auto;
+    f_equal; rewrite map_map; apply map_ext_in; rewrite Forall_forall in IH; auto.
 Qed.
 
 Lemma ren_ext_in h g t : (forall c, In c (atoms t) -> h c = g c) -> ren h t = ren g t.
 Proof.
-  induction t as [i|c|o ps IH] using term_ind'; intros E; simpl in *; [auto | f_equal; apply E; left; auto |].
-  f_equal. apply map_ext_in. rewrite Forall_forall in IH. intros p I. apply IH; auto.
+  induction t as [i|c a IH|o ps IH] using term_ind'; intros E; simpl in *; auto.
+  - f_equal; [apply E; left; auto |]. apply map_ext_in. rewrite Forall_forall in IH. intros p I. apply IH; auto.
+    intros c' A. apply E. right. apply in_flat_map. eauto.
+  - f_equal. apply map_ext_in. rewrite Forall_forall in IH. intros p I. apply IH; auto.
     intros c A. apply E. apply in_flat_map. eauto.
 Qed.
 
@@ -119,9 +125,7 @@ Theorem canonical_translated_back t :
 Proof.
   unfold canonical. rewrite ren_ren. transitivity (ren (fun c => c) t).
   - apply ren_ext_in. intros c I. apply nth_error_nth. apply index_nth. apply firsts_from_has. auto.
-  - clear. induction t as [i|c|o ps IH] using term_ind'; simpl; auto.
-    f_equal. transitivity (map (fun p => p) ps); [| apply map_id].
-    apply map_ext_in. rewrite Forall_forall in IH. auto.
+  - clear. induction t as [i|c a IH|o ps IH] using term_ind'; simpl; auto; f_equal; apply map_id_forall; auto.
 Qed.
 End Shape.
 
@@ -139,7 +143,7 @@ Qed.
 
 (* The same, the cell a part: a leaf of the engine's. *)
 Theorem as_a_part_it_is_found :
-  atoms nat (Node 0 [Hole 5]) = [5] /\ canonical nat (Node 0 [Hole 5]) = canonical nat (Node 0 [Hole 7]).
+  atoms nat (Node 0 [Hole 5 []]) = [5] /\ canonical nat (Node 0 [Hole 5 []]) = canonical nat (Node 0 [Hole 7 []]).
 Proof. split; reflexivity. Qed.
 
 (* ------------------------------------------------------------ what stays beside *)

@@ -107,9 +107,9 @@ Qed.
    (its environment holds the constant, its body the variable) and the
    same written (no environment, the constant in its body). One step made
    each; they are two objects, read back alike at every depth. *)
-Theorem closures_are_not_canonical slots depth content d :
+Theorem closures_are_not_canonical slots content d :
   let made := @Clo outline 1 [VNode z []] (Var 1) in
   let written := @Clo outline 1 [] (Node z []) in
-  made <> written /\ quote slots depth content d made = quote slots depth content d written.
+  made <> written /\ quote slots content d made = quote slots content d written.
 Proof. simpl. split; [intros E; inversion E | reflexivity]. Qed.
 End Forms.
