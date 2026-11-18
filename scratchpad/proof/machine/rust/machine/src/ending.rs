@@ -58,57 +58,26 @@ impl<R: Rules> Machine<R> {
     }
 
     /// `space` and everything inside it gone; the task waiting for `space`
-    /// stays (Machine.v `cleared`).
+    /// stays (Machine.v `cleared`). The trials inside it end with it.
     fn clear(&mut self, space: SpaceId) {
         let inside = self.subtree(space);
+        self.forget_trails_inside(&inside);
         let tasks: Vec<TaskId> = inside
             .iter()
             .flat_map(|inner| self.members_of(*inner))
             .collect();
         for id in tasks {
-            // The task that opened `space` stays as its waiter; what it ran
-            // inside goes.
-            let waits_here = self.task(id).openings.iter().position(|opening| matches!(opening, Opening::Attempt { space: opened, .. } if *opened == space));
-            match waits_here {
-                Some(index) => {
-                    let task = self.task_mut(id);
-                    let dropped: Vec<Opening> = task.openings.drain(index + 1..).collect();
-                    let Opening::Attempt { caller, .. } = task.openings[index] else {
-                        unreachable!()
-                    };
-                    let frames: Vec<_> = task
-                        .frames
-                        .drain(caller + 1..)
-                        .map(|frame| frame.rule)
-                        .collect();
-                    task.state = State::Waiting(space);
-                    for frame in frames {
-                        self.rules.remove(&mut self.frames, frame);
-                    }
-                    for opening in dropped {
-                        if let Opening::Attempt { snapshot, .. } = opening {
-                            self.rules.remove(&mut self.frames, snapshot);
-                        }
-                    }
-                    let Opening::Attempt { around, .. } = self.task(id).openings[index] else {
-                        unreachable!()
-                    };
-                    self.task_mut(id).space = around;
-                    self.enlist(id);
-                }
-                None => self.remove_task(id),
+            let waits_here = self.task(id).openings.iter().any(|opening| matches!(opening, Opening::Attempt { space: opened, .. } if *opened == space));
+            if waits_here {
+                self.leave_waiting(id, space);
+            } else {
+                self.remove_task(id);
             }
         }
         for inner in &inside {
+            self.touch_space(*inner);
             self.unindex_space(*inner);
             self.spaces.remove(*inner);
-        }
-        let dropped: Vec<_> = self
-            .asides
-            .extract_if(.., |(trial, _)| inside.contains(trial))
-            .collect();
-        for (_, saved) in dropped {
-            self.forget(saved);
         }
         self.wake_answering();
     }
@@ -118,14 +87,10 @@ impl<R: Rules> Machine<R> {
     pub(crate) fn end(&mut self, space: SpaceId, why: Option<Failure>, answer: Answer) {
         let (kind, waiter) = (self.space(space).kind, self.space(space).waiter);
         // A trial's frame gets back what the trial took from it.
-        let set_aside = self
-            .asides
-            .iter()
-            .position(|(trial, _)| *trial == space)
-            .map(|at| self.asides.remove(at).1);
-        self.clear(space);
-        if let Some(saved) = set_aside {
-            self.give_back(saved);
+        if matches!(kind, SpaceKind::Trial) {
+            self.fail_trial(space);
+        } else {
+            self.clear(space);
         }
         match (kind, why) {
             (SpaceKind::Try(block), Some(why)) => self.failures.push((block, why)),
@@ -237,15 +202,15 @@ impl<R: Rules> Machine<R> {
         }
         let choices = std::mem::take(&mut self.space_mut(space).choices);
         self.space_mut(around).choices.extend(choices);
+        self.touch_space(space);
         self.unindex_space(space);
         let committed = self.spaces.remove(space).expect("a live space");
         for id in inside {
             self.recount_anew(id);
         }
-        // A kept trial's frame forgets what was set aside.
-        if let Some(at) = self.asides.iter().position(|(trial, _)| *trial == space) {
-            let (_, saved) = self.asides.remove(at);
-            self.forget(saved);
+        // A kept trial's copies go to the trial around it.
+        if matches!(committed.kind, SpaceKind::Trial) {
+            self.keep_trail(space);
         }
         self.wake_answering();
         let at = matches!(committed.kind, SpaceKind::Attempt | SpaceKind::Try(_))

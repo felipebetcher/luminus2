@@ -9,11 +9,11 @@
 //! open, gives its body's refusal, keeps a trial, starts a round again,
 //! chooses its least choice, commits, or refuses one stuck space.
 //!
-//! A trial takes what is inside its frame and sets a copy aside, as
-//! Machine.v does: where it fails, the frame gets the copy back.
+//! A trial takes what is inside its frame; how it gives it back where it
+//! fails is its trail (`trail.rs`).
 //!
 //! Time, for now as Machine.v: O(every task and space) to tell whether a
-//! space is stable, and O(what is inside the frame) to open a trial.
+//! space is stable.
 
 use rules::{Rules, Stage};
 
@@ -21,15 +21,6 @@ use crate::names::Context;
 use crate::spaces::{Failure, Space, SpaceKind};
 use crate::task::{Opening, State, Task, Wait};
 use crate::{Machine, SpaceId, TaskId};
-
-/// What a frame held inside when a trial opened in it, copied.
-pub struct Saved {
-    frame: SpaceId,
-    tasks: Vec<(TaskId, Task)>,
-    spaces: Vec<(SpaceId, Space)>,
-    choices: std::collections::BinaryHeap<std::cmp::Reverse<crate::task::ChoiceKey>>,
-    asides: Vec<(SpaceId, Saved)>,
-}
 
 impl<R: Rules> Machine<R> {
     /// Nothing inside `space` can step, and every task blocked inside it
@@ -368,7 +359,8 @@ impl<R: Rules> Machine<R> {
     fn open_trial(&mut self, opener: TaskId) {
         self.note(opener, crate::memory::Event::Unkept);
         let frame = self.task(opener).space;
-        let saved = self.save(frame, Some(opener));
+        let (tasks_before, spaces_before) = (self.tasks_born, self.born);
+        let frame_choices = self.space(frame).choices.clone();
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
         let trial = self.add_space(Space::new(name, Some(frame), SpaceKind::Trial));
@@ -401,7 +393,14 @@ impl<R: Rules> Machine<R> {
         }
         let choices = std::mem::take(&mut self.space_mut(frame).choices);
         self.space_mut(trial).choices.extend(choices);
-        self.asides.push((trial, saved));
+        self.begin_trail(
+            trial,
+            frame,
+            opener,
+            tasks_before,
+            spaces_before,
+            frame_choices,
+        );
         for id in inside {
             self.recount_anew(id);
         }
@@ -428,145 +427,5 @@ impl<R: Rules> Machine<R> {
         task.state = State::Resume(rules::Reply::Run);
         self.enlist(opener);
         self.ready(opener);
-    }
-
-    /// A copy of what is inside `frame`, but `leaving`.
-    fn save(&mut self, frame: SpaceId, leaving: Option<TaskId>) -> Saved {
-        let tasks: Vec<TaskId> = self
-            .tasks_within(frame)
-            .into_iter()
-            .filter(|id| Some(*id) != leaving)
-            .collect();
-        let tasks = tasks
-            .into_iter()
-            .map(|id| (id, self.copy_task(id)))
-            .collect();
-        let spaces: Vec<SpaceId> = self.subtree(frame).into_iter().skip(1).collect();
-        let spaces = spaces
-            .into_iter()
-            .map(|id| (id, self.space(id).clone()))
-            .collect();
-        let choices = self.space(frame).choices.clone();
-        let asides: Vec<usize> = (0..self.asides.len())
-            .filter(|at| self.strictly(self.asides[*at].0, frame))
-            .collect();
-        let asides = asides
-            .into_iter()
-            .map(|at| (self.asides[at].0, self.copy_saved(at)))
-            .collect();
-        Saved {
-            frame,
-            tasks,
-            spaces,
-            choices,
-            asides,
-        }
-    }
-
-    fn copy_saved(&mut self, at: usize) -> Saved {
-        let saved_frame = self.asides[at].1.frame;
-        let saved = std::mem::replace(
-            &mut self.asides[at].1,
-            Saved {
-                tasks: Vec::new(),
-                spaces: Vec::new(),
-                frame: saved_frame,
-                choices: std::collections::BinaryHeap::new(),
-                asides: Vec::new(),
-            },
-        );
-        let copy = self.copy_whole(&saved);
-        self.asides[at].1 = saved;
-        copy
-    }
-
-    fn copy_whole(&mut self, saved: &Saved) -> Saved {
-        Saved {
-            tasks: saved
-                .tasks
-                .iter()
-                .map(|(id, task)| (*id, self.copy_of(task)))
-                .collect(),
-            spaces: saved
-                .spaces
-                .iter()
-                .map(|(id, space)| (*id, space.clone()))
-                .collect(),
-            frame: saved.frame,
-            choices: saved.choices.clone(),
-            asides: saved
-                .asides
-                .iter()
-                .map(|(id, inner)| (*id, self.copy_whole(inner)))
-                .collect(),
-        }
-    }
-
-    fn copy_task(&mut self, id: TaskId) -> Task {
-        let task = self.task(id).shallow();
-        self.deepen(task)
-    }
-
-    fn copy_of(&mut self, task: &Task) -> Task {
-        self.deepen(task.shallow())
-    }
-
-    /// A shallow copy's frames copied.
-    fn deepen(&mut self, mut task: Task) -> Task {
-        for frame in &mut task.frames {
-            frame.rule = self.rules.copy(&mut self.frames, frame.rule);
-        }
-        for opening in &mut task.openings {
-            if let Opening::Attempt { snapshot, .. } = opening {
-                *snapshot = self.rules.copy(&mut self.frames, *snapshot);
-            }
-        }
-        task
-    }
-
-    /// A failed trial's frame gets back what was set aside: the frame is as
-    /// it was.
-    pub(crate) fn give_back(&mut self, saved: Saved) {
-        for (id, mut space) in saved.spaces {
-            space.active = 0;
-            let around = space.around;
-            self.spaces.restore(id, space);
-            self.stable_spaces.push(id);
-            self.index_space(id);
-            if let Some(around) = around {
-                self.space_mut(around).children.push(id);
-            }
-        }
-        for (id, mut task) in saved.tasks {
-            task.counted = Vec::new();
-            task.counted_for = None;
-            self.tasks.restore(id, task);
-            self.enlist(id);
-            self.recount(id);
-            self.ready(id);
-        }
-        self.space_mut(saved.frame).choices = saved.choices;
-        self.asides.extend(saved.asides);
-    }
-
-    /// What was set aside and will not be given back.
-    pub(crate) fn forget(&mut self, saved: Saved) {
-        for (_, task) in saved.tasks {
-            self.drop_frames(task);
-        }
-        for (_, inner) in saved.asides {
-            self.forget(inner);
-        }
-    }
-
-    fn drop_frames(&mut self, task: Task) {
-        for frame in task.frames {
-            self.rules.remove(&mut self.frames, frame.rule);
-        }
-        for opening in task.openings {
-            if let Opening::Attempt { snapshot, .. } = opening {
-                self.rules.remove(&mut self.frames, snapshot);
-            }
-        }
     }
 }

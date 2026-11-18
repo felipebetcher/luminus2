@@ -251,6 +251,7 @@ impl<R: Rules> Machine<R> {
     }
 
     pub(crate) fn space_mut(&mut self, id: SpaceId) -> &mut Space {
+        self.touch_space(id);
         self.spaces.get_mut(id).expect("a live space")
     }
 

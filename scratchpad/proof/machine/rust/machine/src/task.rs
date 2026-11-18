@@ -131,6 +131,8 @@ pub enum State {
 }
 
 pub struct Task {
+    /// When it was made: a trial removes the tasks made after it opened.
+    pub born: u64,
     /// Whether it is on the queue of tasks that may step.
     pub queued: bool,
     /// The spaces it is counted as active in, each with when it was made,
@@ -150,6 +152,7 @@ impl Task {
     /// are copied.
     pub fn shallow(&self) -> Task {
         Task {
+            born: self.born,
             queued: false,
             counted: Vec::new(),
             counted_for: None,
@@ -174,6 +177,7 @@ impl Task {
 
     pub fn asking(verb: Verb, bottom: Bottom, context: Context, space: SpaceId) -> Task {
         Task {
+            born: 0,
             queued: false,
             counted: Vec::new(),
             counted_for: None,
@@ -207,6 +211,7 @@ impl<R: Rules> Machine<R> {
     }
 
     pub(crate) fn task_mut(&mut self, id: TaskId) -> &mut Task {
+        self.touch_task(id);
         self.tasks.get_mut(id).expect("a live task")
     }
 
@@ -303,6 +308,7 @@ impl<R: Rules> Machine<R> {
 
     /// One step of a task that can step.
     pub(crate) fn step(&mut self, id: TaskId) {
+        self.touch_task(id);
         let state = std::mem::replace(&mut self.task_mut(id).state, State::Return(Ok(ValueId(0))));
         match state {
             State::Resume(reply) => self.resume_top(id, reply),
@@ -439,13 +445,16 @@ impl<R: Rules> Machine<R> {
     }
 
     /// A task made: it is listed in its space.
-    pub(crate) fn add_task(&mut self, task: Task) -> TaskId {
+    pub(crate) fn add_task(&mut self, mut task: Task) -> TaskId {
+        self.tasks_born += 1;
+        task.born = self.tasks_born;
         let id = self.tasks.insert(task);
         self.enlist(id);
         id
     }
 
     pub(crate) fn remove_task(&mut self, id: TaskId) {
+        self.touch_task(id);
         self.uncount(id);
         let task = self.tasks.remove(id).expect("a live task");
         self.wake_answering();

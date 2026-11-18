@@ -20,6 +20,7 @@ mod memory;
 mod names;
 mod spaces;
 mod task;
+mod trail;
 
 pub use names::{Binding, CellName, Context, Key, KeyName, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
@@ -63,9 +64,10 @@ pub struct Machine<R: Rules> {
     /// a choice set aside by a trial is still there to give back.
     choices: Map<u64, Task>,
     choices_made: u64,
-    /// What each open trial took from its frame, to give back where it
-    /// fails.
-    asides: Vec<(SpaceId, choosing::Saved)>,
+    /// How each open trial gives its frame back, where it fails.
+    trails: Vec<trail::Trail>,
+    /// How many tasks were made: each is born with the count.
+    tasks_born: u64,
     memory: memory::Memory,
     /// The space each hole was made in, each block's try, and each block's
     /// space: an index of what the spaces hold (`made`, their kinds).
@@ -134,7 +136,8 @@ impl<R: Rules> Machine<R> {
             answering: Vec::new(),
             choices: Map::new(),
             choices_made: 0,
-            asides: Vec::new(),
+            trails: Vec::new(),
+            tasks_born: 0,
             memory: memory::Memory::new(),
             makers: Map::new(),
             stable_spaces: Vec::new(),
