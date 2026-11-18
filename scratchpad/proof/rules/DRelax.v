@@ -100,12 +100,15 @@ Proof.
   - intros s p body k o s2 e Hk IHk N S p2 Rl.
     inversion S as [| | | | |p0 b0 k0 Sb Wk Sk|]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
-  - intros s body k v s1 s2 o s3 Hb IHb Hw IHw Hk IHk N S p2 Rl.
+  - intros s body k v s1 s2 o s3 Hb IHb W Hw IHw Hk IHk N S p2 Rl.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
-    inversion Rl; subst; (eapply run_attempt_ok; [apply IHb; simpl; auto | apply IHw; reflexivity | apply IHk; auto]).
-  - intros s body k v s1 d s2 o s3 Hb IHb Hw IHw Hk IHk N S p2 Rl.
+    inversion Rl; subst; (eapply run_attempt_ok; [apply IHb; simpl; auto | exact W | apply IHw; reflexivity | apply IHk; auto]).
+  - intros s body k v s1 d s2 o s3 Hb IHb W Hw IHw Hk IHk N S p2 Rl.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
+  - intros s body k v s1 c cs Hb IHb W N S p2 Rl.
+    inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
+    inversion Rl; subst; (eapply run_attempt_unsettled; [apply IHb; simpl; auto | exact W]).
   - intros s body k d s1 o s2 Hb IHb Hk IHk N S p2 Rl.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.

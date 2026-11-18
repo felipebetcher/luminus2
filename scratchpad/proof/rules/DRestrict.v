@@ -9,19 +9,20 @@
    the veto now, or keeps it where it waits, to be woken with the rest.
 
    What is asked of the vetoes (`veto_runs`): each check of a question
-   the restriction owns passes or refuses, never stops, and leaves the
-   store as it found it but for facts the restriction owns and checks of
-   its own questions kept (`same_base`). What is asked of the base: it is
+   the restriction owns is decided when it runs (it passes or refuses,
+   and is not kept), and leaves the store as it found it but for facts
+   the restriction owns (`same_base`). A veto that waits would be kept;
+   kept inside an attempt, it leaves the attempt unsettled where the
+   base's settles, and the two runs part. What is asked of the base: it is
    strict (DRelax.v: a refusal it meets ends the rule) and blind: it does
    not read or tell a fact the restriction owns, nor ask or check one of
    its questions.
 
    - `restriction_only_refuses_design`: a run of the language with the
      restriction that is not refused is a run of the base, with the same
-     outcome, to a store that differs only in the restriction's facts and
-     its checks kept. The proof follows the run with the vetoes, step by
-     step, and skips each check of a veto's question, run where it stands
-     or woken by a tell. *)
+     outcome, to a store that differs only in the restriction's facts.
+     The proof follows the run with the vetoes, step by step, and skips
+     each check of a veto's question. *)
 From Stdlib Require Import List Arith Bool.
 From Proof Require Import Design DCore DRelax.
 Import ListNotations.
@@ -36,20 +37,15 @@ Variables base restricted : (nat -> option nat) -> nat -> prog.
 Variable own_q : nat -> bool.
 Variable own_fact : nat -> Prop.
 
-Definition base_checks (l : list pending) := filter (fun c => negb (own_q (of_question c))) l.
-
-(* Two stores alike but for the restriction's facts and checks. *)
+(* Two stores alike but for the restriction's facts. *)
 Definition same_base (s t : state) :=
   cells s = cells t /\ scope s = scope t /\ forces s = forces t /\ open s = open t /\
-  (forall g, ~ own_fact g -> find (facts s) g = find (facts t) g) /\
-  base_checks (waiting s) = base_checks (waiting t).
+  (forall g, ~ own_fact g -> find (facts s) g = find (facts t) g) /\ waiting s = waiting t.
 
-(* The store with the restriction, and the base's store, which keeps no
-   check of the restriction. *)
-Definition alike (s t : state) := same_base s t /\ base_checks (waiting t) = waiting t.
+Definition base_check (c : pending) := own_q (of_question c) = false.
 
-Lemma same_base_sym s t : same_base s t -> same_base t s.
-Proof. intros (C & S & F & O & G & W). repeat split; auto. intros g N. symmetry. auto. Qed.
+(* The two stores, where no check of the restriction is kept. *)
+Definition alike (s t : state) := same_base s t /\ Forall base_check (waiting s).
 
 Lemma same_base_trans s t u : same_base s t -> same_base t u -> same_base s u.
 Proof.
@@ -58,7 +54,10 @@ Proof.
 Qed.
 
 Lemma alike_after s' s t : same_base s' s -> alike s t -> alike s' t.
-Proof. intros B [A T]. split; auto. eapply same_base_trans; eauto. Qed.
+Proof.
+  intros B [A T]. split; [eapply same_base_trans; eauto |].
+  destruct B as (_ & _ & _ & _ & _ & W). rewrite W. auto.
+Qed.
 
 (* -------------------------------------------- the base is blind to it *)
 
@@ -96,46 +95,14 @@ Hypothesis veto_runs : forall s q a o s1,
   own_q q = true -> checked improve final restricted declare s q a o s1 ->
   ((o = Gives (Ok 0)) \/ (exists d, o = Gives (Refused d))) /\ same_base s1 s.
 
-(* ------------------------------------------------- the checks kept *)
-
-Lemma base_remove_own c l : own_q (of_question c) = true -> base_checks (remove_one c l) = base_checks l.
+Lemma Forall_remove_one c l : Forall base_check l -> Forall base_check (remove_one c l).
 Proof.
-  intros O. induction l as [|x l IH]; simpl; auto.
-  destruct (andb (Nat.eqb (on x) (on c)) (andb (Nat.eqb (of_question x) (of_question c)) (Nat.eqb (told_answer x) (told_answer c)))) eqn:M.
-  - apply andb_true_iff in M. destruct M as [_ M]. apply andb_true_iff in M. destruct M as [M _]. apply Nat.eqb_eq in M.
-    unfold base_checks. simpl. rewrite M, O. simpl. auto.
-  - unfold base_checks in *. simpl. destruct (negb (own_q (of_question x))); [f_equal |]; auto.
+  induction 1 as [|x l Bx Bl IH]; simpl; auto.
+  destruct (andb _ _); auto.
 Qed.
 
-Lemma base_remove_base c l : own_q (of_question c) = false -> base_checks (remove_one c l) = remove_one c (base_checks l).
-Proof.
-  intros O. induction l as [|x l IH]; simpl; auto.
-  destruct (andb (Nat.eqb (on x) (on c)) (andb (Nat.eqb (of_question x) (of_question c)) (Nat.eqb (told_answer x) (told_answer c)))) eqn:M.
-  - pose proof M as M'. apply andb_true_iff in M'. destruct M' as [_ M']. apply andb_true_iff in M'. destruct M' as [M' _].
-    apply Nat.eqb_eq in M'. unfold base_checks at 2. simpl. rewrite M', O. simpl. rewrite M. auto.
-  - unfold base_checks in *. simpl. destruct (own_q (of_question x)) eqn:Ox; simpl; [auto |]. rewrite M. f_equal. auto.
-Qed.
-
-Lemma base_keep c l : own_q (of_question c) = false -> base_checks (c :: l) = c :: base_checks l.
-Proof. intros O. unfold base_checks. simpl. rewrite O. auto. Qed.
-
-Lemma woken_base s t f c :
-  alike s t -> In c (woken s f) -> own_q (of_question c) = false -> In c (woken t f).
-Proof.
-  intros [(_ & _ & _ & _ & _ & W) T] I O. unfold woken in *. rewrite <- T, <- W.
-  apply filter_In in I. destruct I as [I E]. apply filter_In. split; auto.
-  unfold base_checks. apply filter_In. split; auto. rewrite O. auto.
-Qed.
-
-Lemma woken_none s t f : alike s t -> woken s f = [] -> woken t f = [].
-Proof.
-  intros [(_ & _ & _ & _ & _ & W) T] E. unfold woken in *. rewrite <- T, <- W.
-  destruct (filter (fun c => Nat.eqb (on c) f) (base_checks (waiting s))) as [|c l] eqn:F; auto.
-  assert (I : In c (filter (fun c => Nat.eqb (on c) f) (base_checks (waiting s)))) by (rewrite F; left; auto).
-  apply filter_In in I. destruct I as [I Ec]. unfold base_checks in I. apply filter_In in I. destruct I as [I _].
-  assert (I' : In c (filter (fun c => Nat.eqb (on c) f) (waiting s))) by (apply filter_In; auto).
-  rewrite E in I'. contradiction.
-Qed.
+Lemma Forall_woken s f : Forall base_check (waiting s) -> Forall base_check (woken s f).
+Proof. intros B. unfold woken. apply Forall_forall. intros c I. apply filter_In in I. eapply Forall_forall; eauto. tauto. Qed.
 
 (* --------------------------------------------- alike stores, alike steps *)
 
@@ -186,11 +153,17 @@ Proof. intros [(C & S & F & O & G & W) T]. repeat split; simpl; auto. congruence
 Lemma with_cells_alike s t n : alike s t -> alike (with_cells s n) (with_cells t n).
 Proof. intros [(C & S & F & O & G & W) T]. repeat split; simpl; auto. Qed.
 
-Lemma rescope_alike s t c : alike s t -> own_q (of_question c) = false -> alike (rescope s c) (rescope t c).
+Lemma set_aside_alike s t : alike s t -> alike (set_aside s) (set_aside t).
+Proof. intros [(C & S & F & O & G & W) T]. repeat split; simpl; auto. Qed.
+
+Lemma rejoined_alike s t s1 t1 : alike s t -> alike s1 t1 -> alike (rejoined s s1) (rejoined t t1).
+Proof. intros [(C & S & F & O & G & W) T] [(C' & S' & F' & O' & G' & W') T']. repeat split; simpl; auto. Qed.
+
+Lemma rescope_alike s t c : alike s t -> alike (rescope s c) (rescope t c).
 Proof.
-  intros [(C & S & F & O & G & W) T] Oc. repeat split; simpl; auto.
-  - rewrite !base_remove_base; auto. rewrite W. auto.
-  - rewrite base_remove_base, T; auto.
+  intros [(C & S & F & O & G & W) T]. unfold rescope. split.
+  - repeat split; simpl; auto. rewrite W. auto.
+  - simpl. apply Forall_remove_one. auto.
 Qed.
 
 Lemma keep_alike s t q a f :
@@ -198,20 +171,14 @@ Lemma keep_alike s t q a f :
   alike (keep s (Pending q a f (scope s) (forces s))) (keep t (Pending q a f (scope t) (forces t))).
 Proof.
   intros [(C & S & F & O & G & W) T] Oq. unfold keep. rewrite S, F.
-  unfold base_checks in *. repeat split; simpl; auto; rewrite Oq; simpl; f_equal; auto.
-Qed.
-
-(* A veto's check woken, run and put back: only the restriction's part
-   of the store changed. *)
-Lemma veto_woken s c s1 :
-  own_q (of_question c) = true -> same_base s1 (rescope s c) -> same_base (restore s s1) s.
-Proof.
-  intros Oc (C & S & F & O & G & W). repeat split; simpl; auto.
-  rewrite W. simpl. apply base_remove_own. auto.
+  repeat split; simpl; auto; try (rewrite W; auto); constructor; auto.
 Qed.
 
 Lemma sealed_alike s t : alike s t -> forall f, ~ own_fact f -> sealed_facts final s f = sealed_facts final t f.
 Proof. intros [(C & S & F & O & G & W) T] f N. unfold sealed_facts. rewrite G; auto. Qed.
+
+Lemma waiting_alike s t : alike s t -> waiting t = waiting s /\ Forall base_check (waiting s).
+Proof. intros [(_ & _ & _ & _ & _ & W) T]. auto. Qed.
 
 Lemma blind_ruled q : own_q q = false -> blind_question (Ruled q).
 Proof. intros O. split; [intros f v E; discriminate | split; [intros f E; discriminate | intros x E; inversion E; subst; auto]]. Qed.
@@ -232,8 +199,8 @@ Proof.
        exists t1, rounds improve final base declare t q a o t1 /\ alike s1 t1)
     (fun s q a o s1 _ => not_refused o -> own_q q = false -> forall t, alike s t ->
        exists t1, checked improve final base declare t q a o t1 /\ alike s1 t1)
-    (fun s f o s1 _ => o = Gives (Ok 0) -> forall t, alike s t ->
-       exists t1, wake improve final base declare t f o t1 /\ alike s1 t1)).
+    (fun s cs o s1 _ => o = Gives (Ok 0) -> Forall base_check cs -> forall t, alike s t ->
+       exists t1, wake improve final base declare t cs o t1 /\ alike s1 t1)).
   (* run *)
   - intros s r N S p1 t V B A. inversion V; subst. exists t. split; [constructor | auto].
   - intros s q k r s1 o s2 Ha IHa Hk IHk N S p1 t V B A.
@@ -261,7 +228,9 @@ Proof.
     { intros k1 Vk Bk. inversion Bk as [| |f0 v0 k0 Nf Bk0| | |]; subst.
       pose proof (tell_alike s t f v A Nf) as T. rewrite e in T.
       destruct (tell_fact improve t f v) as [t1|] eqn:et; [|contradiction].
-      destruct (IHw eq_refl t1 T) as [t2 [Hw1 A2]].
+      destruct (IHw eq_refl (Forall_woken _ f (proj2 T)) t1 T) as [t2 [Hw1 A2]].
+      assert (Wo : woken t1 f = woken s1 f) by (unfold woken; rewrite (proj1 (waiting_alike _ _ T)); auto).
+      rewrite <- Wo in Hw1.
       destruct (IHk N (Sk _) (k1 _) t2 (Vk _) (Bk0 _) A2) as [t3 [Hk1 A3]].
       exists t3. split; auto. eapply run_tell; eauto. }
     inversion V; subst; [apply (Gen k); auto | apply Gen; auto].
@@ -324,26 +293,44 @@ Proof.
   - intros s p body k o s2 e Hk IHk N S p1 t V B A.
     inversion S as [| | | | |p0 b0 k0 Sb Wk Sk|]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
-  - intros s body k v s1 o s2 Hb IHb Hk IHk N S p1 t V B A.
+  - intros s body k v s1 s2 o s3 Hb IHb W Hw IHw Hk IHk N S p1 t V B A.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
     assert (Gen : forall k1, (forall x, vetoed (k x) (k1 x)) -> blind (Attempt body k1) ->
-                  exists t1, run improve final base declare t (Attempt body k1) o t1 /\ alike s2 t1).
+                  exists t1, run improve final base declare t (Attempt body k1) o t1 /\ alike s3 t1).
     { intros k1 Vk Bk. inversion Bk as [| | | | |b0 k0 Bb Bk0]; subst.
-      destruct (IHb I Sb body t (vetoed_same body) Bb A) as [t1 [Hb1 A1]].
-      destruct (IHk N (Sk _) (k1 _) t1 (Vk _) (Bk0 _) A1) as [t2 [Hk1 A2]].
-      exists t2. split; auto. eapply run_attempt_ok; eauto. }
+      destruct (IHb I Sb body (set_aside t) (vetoed_same body) Bb (set_aside_alike _ _ A)) as [t1 [Hb1 A1]].
+      destruct (waiting_alike _ _ A1) as [Wt1 _]. rewrite W in Wt1.
+      destruct (waiting_alike _ _ A) as [Wt _].
+      destruct (IHw eq_refl (proj2 A) _ (rejoined_alike _ _ _ _ A A1)) as [t2 [Hw1 A2]].
+      rewrite <- Wt in Hw1.
+      destruct (IHk N (Sk _) (k1 _) t2 (Vk _) (Bk0 _) A2) as [t3 [Hk1 A3]].
+      exists t3. split; auto. eapply run_attempt_ok; eauto. }
     inversion V; subst; [apply (Gen k); auto | apply Gen; auto].
+  - intros s body k v s1 d s2 o s3 Hb IHb W Hw IHw Hk IHk N S p1 t V B A.
+    inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
+    rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
+  - intros s body k v s1 c cs Hb IHb W N S p1 t V B A.
+    inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
+    assert (Gen : forall k1, blind (Attempt body k1) ->
+                  exists t1, run improve final base declare t (Attempt body k1) (Stops (Waits (on c))) t1 /\ alike (undo s (rejoined s s1)) t1).
+    { intros k1 Bk. inversion Bk as [| | | | |b0 k0 Bb Bk0]; subst.
+      destruct (IHb I Sb body (set_aside t) (vetoed_same body) Bb (set_aside_alike _ _ A)) as [t1 [Hb1 A1]].
+      destruct (waiting_alike _ _ A1) as [Wt1 _]. rewrite W in Wt1.
+      exists (undo t (rejoined t t1)). split; [eapply run_attempt_unsettled; eauto |].
+      rewrite (undo_set_aside improve final restricted declare _ _ _ _ Hb), (undo_set_aside improve final base declare _ _ _ _ Hb1).
+      destruct A1 as [(C1 & _) _]. rewrite C1. apply with_cells_alike. auto. }
+    inversion V; subst; apply Gen; auto.
   - intros s body k d s1 o s2 Hb IHb Hk IHk N S p1 t V B A.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
   - intros s body k t0 s1 Hb IHb N S p1 t V B A.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
     assert (Gen : forall k1, blind (Attempt body k1) ->
-                  exists t1, run improve final base declare t (Attempt body k1) (Stops t0) t1 /\ alike (undo s s1) t1).
+                  exists t1, run improve final base declare t (Attempt body k1) (Stops t0) t1 /\ alike (undo s (rejoined s s1)) t1).
     { intros k1 Bk. inversion Bk as [| | | | |b0 k0 Bb Bk0]; subst.
-      destruct (IHb I Sb body t (vetoed_same body) Bb A) as [t1 [Hb1 A1]].
-      exists (undo t t1). split; [eapply run_attempt_stops; eauto |].
-      rewrite (undo_restores improve final restricted declare _ _ _ _ Hb), (undo_restores improve final base declare _ _ _ _ Hb1).
+      destruct (IHb I Sb body (set_aside t) (vetoed_same body) Bb (set_aside_alike _ _ A)) as [t1 [Hb1 A1]].
+      exists (undo t (rejoined t t1)). split; [eapply run_attempt_stops; eauto |].
+      rewrite (undo_set_aside improve final restricted declare _ _ _ _ Hb), (undo_set_aside improve final base declare _ _ _ _ Hb1).
       destruct A1 as [(C1 & _) _]. rewrite C1. apply with_cells_alike. auto. }
     inversion V; subst; apply Gen; auto.
   (* asked *)
@@ -395,23 +382,20 @@ Proof.
     destruct (IHa (fun _ _ => I) (blind_ruled q Oq) t A) as [t1 [Ha1 A1]].
     exists t1. split; [exact (checked_bounded improve final base declare t q a t1 Ha1) | exact A1].
   (* wake *)
-  - intros s f e E t A. exists t. split; [apply wake_none; eapply woken_none; eauto | auto].
-  - intros s f c s1 o s2 Iw Hc IHc Hw IHw E t A.
-    destruct (own_q (of_question c)) eqn:Oc.
-    + destruct (veto_runs _ _ _ _ _ Oc Hc) as [_ Sb].
-      apply (IHw E t). exact (alike_after _ _ _ (veto_woken s c s1 Oc Sb) A).
-    + destruct (IHc I eq_refl (rescope t c) (rescope_alike s t c A Oc)) as [t1 [Hc1 A1]].
-      destruct (IHw E (restore t t1) (restore_alike _ _ _ _ A A1)) as [t2 [Hw1 A2]].
-      exists t2. split; auto.
-      apply (wake_some improve final base declare t f c t1 o t2); [eapply woken_base; eauto | exact Hc1 | exact Hw1].
-  - intros s f c d s1 o s2 I Hc IHc Hw IHw E t A. destruct o as [[v|e]|t0]; simpl in E; discriminate.
+  - intros s E Bc t A. exists t. split; [apply wake_none | auto].
+  - intros s c cs s1 o s2 Hc IHc Hw IHw E Bc t A.
+    inversion Bc as [|? ? Oc Bcs]; subst.
+    destruct (IHc I Oc (rescope t c) (rescope_alike s t c A)) as [t1 [Hc1 A1]].
+    destruct (IHw eq_refl Bcs (restore t t1) (restore_alike _ _ _ _ A A1)) as [t2 [Hw1 A2]].
+    exists t2. split; auto. eapply wake_some; eauto.
+  - intros s c cs d s1 o s2 Hc IHc Hw IHw E. destruct o as [[v|e]|t0]; simpl in E; discriminate.
 Qed.
 
 (* What the language with the restriction does without being refused,
    the base does the same, to a store alike but for the restriction's
    facts and checks. *)
 Theorem restriction_only_refuses_design s p o s1 :
-  strict p -> blind p -> base_checks (waiting s) = waiting s ->
+  strict p -> blind p -> Forall base_check (waiting s) ->
   run improve final restricted declare s p o s1 -> not_refused o ->
   exists t1, run improve final base declare s p o t1 /\ alike s1 t1.
 Proof.

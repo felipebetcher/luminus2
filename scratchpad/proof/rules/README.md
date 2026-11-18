@@ -68,10 +68,11 @@ way on a "no".
 - A veto may ask questions of the base and of its own and tell facts of
   its own, as long as what it asks of the base tells nothing new of the
   base: the condition is on its run, not its text.
-- The extension and the relaxation are proved over both models; the
-  restriction over `../Model.v` and over `../Design.v` as it was before
-  an attempt kept a floor of the checks kept (6464fbb0, built apart by
-  `check.sh`); "both" over `../Model.v`. Over `../Design.v` a veto is a
+- The extension, the restriction and the relaxation are proved over
+  both models; "both" over `../Model.v`. Over `../Design.v` a veto is a
+  check of a question the restriction owns, as `Every` runs there, and
+  must be decided when it runs: a veto kept where it waits, inside an
+  attempt, leaves the attempt unsettled where the base's settles. Over `../Design.v` a veto is a
   check of a question the restriction owns, as `Every` runs there, and
   each check of a veto passes or refuses and leaves the store as it
   found it but for the restriction's facts and checks.
@@ -95,11 +96,9 @@ way on a "no".
 
 ## Not proved
 
-- "Both" over `../Design.v`, and the restriction over its floor of
-  checks. The floor is a count of the checks kept when an attempt began,
-  in force on a slot: a restriction's own checks change that count, so
-  the base's store and the restricted one differ in their contexts, not
-  only in the restriction's part.
+- "Both" over `../Design.v`.
+- A restriction whose vetoes wait: there the two runs part step by step
+  and could meet again only at the end, by waking.
 - Patterns deeper than the part a subject uses (see above for what
   would make depth one enough).
 

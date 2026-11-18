@@ -178,6 +178,7 @@ Proof.
   - intros s0 t c c' [<- A0] <-. repeat split; auto.
   - intros s0 t [<- A0]. split; auto.
   - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
+  - intros c c' <-. auto.
   - intros e E. specialize (G e E). destruct e as [st s0|q s0]; simpl; auto.
     intros t [<- A0]. apply Eq; auto. apply sealed_absent. auto.
   - split; auto.
