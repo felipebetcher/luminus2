@@ -3041,11 +3041,24 @@ Definition no_block_waiter (m : machine) :=
 
 (* A round keeps the task its rule starts as: in the round, at its name,
    on the round's body, of the shape a live task has. A round started
-   again starts from it. *)
+   again starts from it. The round's waiter has the questions open that
+   the start has around the round's own. *)
 Definition round_starts (m : machine) :=
   forall h q key x s, In h (groups m) -> kind h = Round q key x s ->
   stack s = [MainOf (gid h)] /\ place_of s = gid h /\ group_of s = gid h /\
-  (exists o, open_of s = (key, Some x) :: o) /\ task_fit s.
+  (exists o, open_of s = (key, Some x) :: o) /\ task_fit s /\
+  (forall k u, In (gid h, k, u) (awaiting m) -> open_of u = tl (open_of s)).
+
+(* Round starts carry over a step that keeps each group's name and kind
+   and adds no waiter. *)
+Lemma round_starts_same m m1 :
+  (forall h1, In h1 (groups m1) -> exists h, In h (groups m) /\ gid h = gid h1 /\ kind h = kind h1) ->
+  (forall w, In w (awaiting m1) -> In w (awaiting m)) -> round_starts m -> round_starts m1.
+Proof.
+  intros Gk Aw RS h1 q key x s H1 Kh. destruct (Gk h1 H1) as (h & Hh & Eg & Ek). rewrite <- Eg.
+  rewrite <- Ek in Kh. destruct (RS h q key x s Hh Kh) as (A1 & A2 & A3 & A4 & A5 & A6).
+  repeat (split; [assumption |]). intros k u Hw. apply (A6 k u), Aw, Hw.
+Qed.
 
 Definition region_kind (k : gkind) : bool := match k with Frame | Try _ | Round _ _ _ _ => true | _ => false end.
 
@@ -3376,7 +3389,7 @@ Proof.
       * apply (MA u g (or_intror (or_intror Hu)) Mu).
   - intros g k u Hw. rewrite K. rewrite Aw in Hw. apply (WP g k u Hw).
   - intros w q Hw. rewrite K. rewrite Aw in Hw. apply (NB w q Hw).
-  - intros h1 q key x s H1 Kh. destruct (Gk h1 H1) as (h & Hh & Eg & Ek). rewrite <- Eg. apply (RS h q key x s Hh). rewrite Ek. exact Kh.
+  - apply (round_starts_same m); [exact Gk | intros w0 Hw0; rewrite Aw in Hw0; exact Hw0 | exact RS].
 Qed.
 
 (* A waiter's task is in an open group: the one around the group it
@@ -3496,7 +3509,8 @@ Lemma extra_open m M i t s n k w kd :
   match kd with Frame | Try _ | Trial => place_of w = advance n | Round _ _ _ _ => n = 0 :: place_of w | _ => True end ->
   (forall q, kd <> Block q) ->
   (forall q key x s', kd = Round q key x s' ->
-     stack s' = [MainOf n] /\ place_of s' = n /\ group_of s' = n /\ (exists o, open_of s' = (key, Some x) :: o) /\ task_fit s') ->
+     stack s' = [MainOf n] /\ place_of s' = n /\ group_of s' = n /\ (exists o, open_of s' = (key, Some x) :: o) /\ task_fit s' /\
+     open_of w = tl (open_of s')) ->
   (forall x, x <> n -> main_of M x = main_of m x) -> (forall x, x <> n -> ends_of M x = ends_of m x) -> main_of M n = None ->
   (forall fs g' rest, stack s = fs ++ MainOf g' :: rest -> backs fs -> body_level M g' (ret_place (place_of s) fs)) ->
   ret_ok t w -> (forall b, kd = Try b -> outermost (hole_keys w) = Some b) ->
@@ -3641,8 +3655,14 @@ Proof.
     + cbn [fst]. rewrite Kn. apply Nbk.
     + rewrite Ko by (apply (Wn _ Hw)). apply (NB w0 q Hw).
   - intros h1 q key x s' H1 Kh. rewrite G in H1. destruct H1 as [<- | H1].
-    + cbn [gid]. cbn [kind] in Kh. apply (Rsk q key x s' Kh).
-    + apply (RS h1 q key x s' H1 Kh).
+    + cbn [gid]. cbn [kind] in Kh. destruct (Rsk q key x s' Kh) as (A1 & A2 & A3 & A4 & A5 & A6).
+      repeat (split; [assumption |]). intros k' u Hw. rewrite Aw in Hw. destruct Hw as [E0 | Hw].
+      * injection E0 as _ <-. exact A6.
+      * exfalso. apply (Wn _ Hw). reflexivity.
+    + destruct (RS h1 q key x s' H1 Kh) as (A1 & A2 & A3 & A4 & A5 & A6).
+      repeat (split; [assumption |]). intros k' u Hw. rewrite Aw in Hw. destruct Hw as [E0 | Hw].
+      * exfalso. injection E0 as E0 _ _. apply (Gn h1 H1); symmetry; exact E0.
+      * apply (A6 k' u Hw).
 Qed.
 
 (* A task replaced by tasks in its group, the groups as they were. *)
@@ -4509,9 +4529,10 @@ Proof.
     assert (Rh : forall q0, hole_at (region_task M (n, fun r => Ret r, w)) q0 = hole_at t q0)
       by (intro q0; unfold region_task; cbn [fst]; rewrite Kn; apply Hole).
     assert (Rsk : forall q0 key0 x0 s0, kd = Round q0 key0 x0 s0 ->
-              stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0).
+              stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0 /\
+              open_of w = tl (open_of s0)).
     { intros q0 key0 x0 s0 E0. injection E0 as <- <- <- <-. split; [reflexivity | split; [reflexivity | split; [reflexivity |]]].
-      split; [exists (open_of t); reflexivity |]. apply (HF s (or_introl eq_refl)). }
+      split; [exists (open_of t); reflexivity |]. split; [apply (HF s (or_introl eq_refl)) | reflexivity]. }
     assert (Mn : main_of M n = None) by (unfold main_of; rewrite (ag_find_new m M n g kd G); reflexivity).
     assert (Ls : forall fs g' rest, stack s = fs ++ MainOf g' :: rest -> backs fs -> body_level M g' (ret_place (place_of s) fs)).
     { intros fs g' rest Ss _. assert (Hs : stack s = [MainOf n]) by reflexivity. rewrite Hs in Ss.
@@ -4744,7 +4765,8 @@ Proof.
       by (destruct Kd as [-> | [-> _]]; reflexivity).
     assert (Nbk : forall q0, kd <> Block q0) by (intros q0; destruct Kd as [-> | [-> _]]; discriminate).
     assert (Rsk : forall q0 key0 x0 s0, kd = Round q0 key0 x0 s0 ->
-              stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0)
+              stack s0 = [MainOf n] /\ place_of s0 = n /\ group_of s0 = n /\ (exists o, open_of s0 = (key0, Some x0) :: o) /\ task_fit s0 /\
+              open_of w = tl (open_of s0))
       by (intros q0 key0 x0 s0 E0; destruct Kd as [-> | [-> _]]; discriminate).
     assert (Ls : forall fs g' rest, stack s = fs ++ MainOf g' :: rest -> backs fs -> body_level M g' (ret_place (place_of s) fs)).
     { intros fs g' rest Ss _. assert (Hs : stack s = [MainOf n]) by reflexivity. rewrite Hs in Ss.
@@ -5156,7 +5178,7 @@ Proof.
     - intros u g' Hu Mu. rewrite WM. apply (MA u g' (InM u Hu) Mu).
     - intros g' k' u HwG. rewrite KM. apply (WP g' k' u HwG).
     - intros w0 q HwG. rewrite KM. apply (NB w0 q HwG).
-    - intros h1 q key x s H1 Kh. destruct (GM h1 H1) as (x0 & Hx & E1 & E2 & _). rewrite <- E1. apply (RS x0 q key x s Hx). rewrite E2. exact Kh. }
+    - apply (round_starts_same m); [intros h1 H1; destruct (GM h1 H1) as (x0 & Hx & E1 & E2 & _); exists x0; auto | intros w0 Hw0; exact Hw0 | exact RS]. }
   split; [exact I' | split; [exact Fc1 | split; [exact Bd1 | exact X1]]].
 Qed.
 
@@ -5537,6 +5559,13 @@ Proof.
   rewrite (H a (or_introl eq_refl) Q) in P. discriminate.
 Qed.
 
+(* A place ending in [i] is from the first place under [i]. *)
+Lemma from_zero_last y i : y <> [] -> from [0; i] (y ++ [i]).
+Proof. intro Ny. destruct (exists_last Ny) as (x0 & h' & ->). exists x0, h'. split; [lia | rewrite <- app_assoc; reflexivity]. Qed.
+
+Lemma from_under_zero p : p <> [] -> from p (0 :: p).
+Proof. destruct p as [| h r]; [contradiction |]. intros _. exists [0], h. split; [lia | reflexivity]. Qed.
+
 (* Two places from which one place is reached: one is from the other. *)
 Lemma from_meet a b q : from a q -> from b q -> from a b \/ from b a.
 Proof.
@@ -5829,7 +5858,7 @@ Qed.
 
 Lemma ga_start : stack start = [MainOf g] /\ place_of start = g /\ group_of start = g /\
                  (exists o, open_of start = (key, Some x) :: o) /\ task_fit start.
-Proof. destruct Fx as (_ & _ & (_ & _ & _ & _ & RS & _)). apply (RS hg q key x start Hin K). Qed.
+Proof. destruct Fx as (_ & _ & (_ & _ & _ & _ & RS & _)). destruct (RS hg q key x start Hin K) as (A1 & A2 & A3 & A4 & A5 & _). auto. Qed.
 
 Lemma ga_begun_fit : terminal_shape begun /\ task_fit begun.
 Proof.
@@ -5950,10 +5979,13 @@ Proof.
   - intros w q0 Hw. destruct (ga_waiter_out _ Hw) as (Hw' & _ & [E | W0]).
     + rewrite E, ga_kind_g. discriminate.
     + rewrite ga_kind_out by exact W0. apply (NB w q0 Hw').
-  - intros h' q' key' x' s' Hh' Kh. destruct (ga_groups_in h' Hh') as [-> | [Hh'' _]]; [| apply (RS h' q' key' x' s' Hh'' Kh)].
+  - intros h' q' key' x' s' Hh' Kh. destruct (ga_groups_in h' Hh') as [-> | [Hh'' _]].
+    2: { destruct (RS h' q' key' x' s' Hh'' Kh) as (A1 & A2 & A3 & A4 & A5 & A6). repeat (split; [assumption |]).
+         intros k' u Hw. apply (A6 k' u), (ga_waiter_out _ Hw). }
     cbn [kind G kd] in Kh. injection Kh as <- <- <- <-. cbn [gid G].
     split; [exact Ss | split; [exact Ps | split; [reflexivity | split; [exists o; cbn [open_of begun]; rewrite Os; reflexivity |]]]].
-    apply ga_begun_fit.
+    split; [apply ga_begun_fit |]. intros k' u Hw. destruct (RS hg q key x start Hin K) as (_ & _ & _ & _ & _ & A6).
+    cbn [open_of begun tl]. apply (A6 k' u), (ga_waiter_out _ Hw).
   - intros g0 Kg Mg. destruct (list_eq_dec Nat.eq_dec g0 g) as [-> | Ng]; [rewrite ga_kind_g in Kg; contradiction |].
     destruct (within m g0 g) eqn:W0.
     + unfold kind_of in Kg. rewrite ga_find_in in Kg by assumption. contradiction.
@@ -5999,13 +6031,67 @@ Proof.
   intros [-> | W]; unfold is_block; [rewrite ga_kind_g, ga_kind_hg; reflexivity | rewrite ga_kind_out by exact W; reflexivity].
 Qed.
 
-(* Admitted: a round restarted from a start that may open its block's
-   try finds no try of the block outside it. The block's try is opened
-   only inside the round; what this needs is the place the round's start
-   is at (one level under its block's place), which no invariant carried
-   yet records for a start whose question is not of stage 0. *)
+(* A round restarted from a start that may open its block's try finds no
+   try of the block outside it. The start then has its block's question
+   alone open, so the round's waiter has none and is at its block's place
+   [i]: the round is named [0; i]. A try of the block is a region whose
+   holes are named with the block's key, as the round's are; two places
+   with one hole name are one place, so the try is named on the level of
+   [i], from the round's name on, and the round's region holds it. *)
 Lemma ga_try_begun h : try_opener M begun -> In h (groups M) -> kind h <> Try (block_of begun).
-Admitted.
+Proof.
+  intros (O1 & _) Hh Kh.
+  pose proof I as ((T & N & _ & _ & _ & W1 & _ & _ & W4 & _) & _ & Xr & _).
+  destruct Fx as ((_ & _ & Fit & _) & _ & (RF & _ & WP & _ & RS & _ & _ & HA & TK)).
+  destruct (ga_groups_in h Hh) as [-> | [Hh' Wh]]; [cbn [kind G kd] in Kh; discriminate |].
+  destruct (RS hg q key x start Hin K) as (Ss & Ps & _ & (o & Os) & _ & Wo).
+  destruct ga_wg as (kg & u & Hw).
+  pose proof (Wo kg u Hw) as Ou. rewrite Os in Ou. cbn [tl] in Ou.
+  assert (Eo : o = []).
+  { cbn [open_of begun] in O1. rewrite Os in O1. cbn [tl length] in O1. destruct o; [reflexivity | cbn in O1; lia]. }
+  rewrite Eo in Os, Ou. clear Eo.
+  assert (Bb : block_of begun = key) by (unfold block_of; cbn [open_of begun]; rewrite Os; reflexivity).
+  rewrite Bb in Kh.
+  assert (Lu : length (place_of u) = 1).
+  { pose proof (Fit u (or_intror (or_introl (in_map snd _ _ Hw)))) as (_ & _ & _ & _ & _ & _ & _ & _ & L2 & _).
+    rewrite Ou in L2. exact L2. }
+  pose proof (WP g kg u Hw) as Pg. rewrite ga_kind_hg in Pg.
+  destruct (place_of u) as [| i [| ? ?]] eqn:Pu; cbn in Lu; try lia.
+  assert (Kp : kind_of m (gid h) = Try key) by (rewrite (kind_of_gid m h N Hh'); exact Kh).
+  pose proof (W4 h Hh') as Wh4. rewrite Kh in Wh4. apply in_map_iff in Wh4 as ([[p0 k'] u'] & Ep0 & Hw'). cbn [fst] in Ep0. subst p0.
+  pose proof (TK (gid h) k' u' key Hw' Kp) as Ku'.
+  pose proof (ga_region_g kg u Hw) as Ra.
+  pose proof (names_region m (gid h, k', u') Hw') as Rb. cbn [fst] in Rb. rewrite Kp in Rb. specialize (Rb eq_refl).
+  unfold region_task in Rb. cbn [fst snd] in Rb. rewrite Kp in Rb.
+  assert (Ks : outermost (hole_keys start) = Some key) by (unfold hole_keys; rewrite Os; reflexivity).
+  assert (Hk : forall q1 q2, block_place q1 = block_place q2 -> hole_at start q1 = hole_at u' q2).
+  { intros q1 q2 E. unfold hole_at, cell_name. rewrite Ks, Ku', E. reflexivity. }
+  set (p := gid h) in *.
+  assert (Pn : p <> []) by (intro E; rewrite E, Xr in Kp; discriminate).
+  destruct (exists_last Pn) as (bp & j & Ep).
+  assert (Ej : j = i).
+  { assert (E : 0 :: bp ++ [i] = 0 :: p).
+    { apply (HA _ _ _ _ Ra Rb); cbn [tfrom ttask fst snd].
+      - rewrite Pg. apply (from_zero_last (0 :: bp)). discriminate.
+      - apply from_under_zero, Pn.
+      - apply Hk. rewrite Ep. change (0 :: bp ++ [i]) with ((0 :: bp) ++ [i]). change (0 :: bp ++ [j]) with ((0 :: bp) ++ [j]).
+        rewrite !block_place_snoc. reflexivity. }
+    rewrite Ep in E. injection E as E. apply app_inj_tail in E as [_ E]. symmetry. exact E. }
+  subst j.
+  destruct bp as [| b0 bp].
+  - assert (E : [0; i] = [0; S i]).
+    { apply (HA _ _ _ _ Ra Rb); cbn [tfrom ttask fst snd].
+      - rewrite Pg. exists [], 0. split; [lia | reflexivity].
+      - rewrite Ep. exists [0], (S i). split; [lia | reflexivity].
+      - apply Hk. reflexivity. }
+    injection E as E. lia.
+  - pose proof (RF _ Hw) as F0. cbn [fst] in F0. rewrite ga_kind_hg in F0. specialize (F0 Logic.I).
+    destruct F0 as (_ & F2 & _).
+    apply (F2 _ h (or_introl eq_refl)); [apply filter_In; split; [exact Hh' | fold p; rewrite Wh; reflexivity] |].
+    cbn [tbeyond snd fst]. fold p. split.
+    + rewrite Pg, Ep. apply from_zero_last. discriminate.
+    + intro E. rewrite E, ga_Wg in Wh. discriminate.
+Qed.
 
 Lemma ga_try_fresh : try_fresh M.
 Proof.
