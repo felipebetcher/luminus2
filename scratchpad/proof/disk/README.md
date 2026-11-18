@@ -7,7 +7,7 @@ These are about what a store on disk adds: records read by another run,
 in another store, written by other processes, possibly damaged.
 
 `./check.sh` builds every file in seconds against the design as of the
-commit it names and prints (aae3a179). `Assumptions.v` prints what each
+commit it names and prints (abc5223d). `Assumptions.v` prints what each
 theorem cited rests on; each prints "Closed under the global context".
 
 ## A record judged by a fingerprint (`Fingerprint.v`)
