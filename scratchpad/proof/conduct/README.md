@@ -363,9 +363,14 @@ fact it waits on), kept across runs.
   `every_order_ends_alike` and `sound_stores_end_alike` apply. Proved in
   the model and for one program over the design; for every program over
   the design, what blocks it is the design's change.
+
+## Settled with the other parts
+
 - **A cell that escapes the question that made it.** If a question's
-  answer holds a hole that its asker decides, two askers of one key
-  would share it. #1040's answer (`../terms/`, being proved there): a
-  hole an answer leaves open is a parameter of the answer, never a cell
-  shared through it. Each asker instantiates it with fresh holes made at
-  its own occurrence.
+  answer holds a hole its asker decides, two askers of one key could share
+  it. They do not: a hole an answer leaves open is a parameter of the
+  answer, and each asker supplies holes made at its own occurrence
+  (#1040, `../terms/Kept.v`: `askers_share_no_hole`,
+  `kept_is_the_template`, `taken_again_is_answered_again`). The condition
+  is that a rule sees a hole it made only by the order it made it, so a
+  cell's name is compared by identity and never read as a number.
