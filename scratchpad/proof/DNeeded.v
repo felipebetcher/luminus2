@@ -98,7 +98,7 @@ Proof.
       destruct x; simpl in P; try contradiction; destruct N as [_ [_ [[Hx|Hx] _]]]; try discriminate; rewrite Hx; hs; auto.
     + exists b. destruct x; simpl in P; try contradiction; destruct Ex as [?|Ex]; try discriminate; simpl; rewrite Ex; hs; auto.
     + exists (with_cells b (S (cells b))). destruct x; simpl in P; try contradiction;
-        destruct Ec as [?|Ec]; try discriminate; simpl; rewrite Ec; unfold with_cells; hs; simpl; auto.
+        destruct Ec as [?|Ec]; try discriminate; simpl; unfold maker; rewrite Ec, Eo; unfold with_cells; hs; simpl; auto.
   - intros a b f v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold tell_fact. rewrite Ef.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
       simpl; auto; hs; simpl; auto.
@@ -192,7 +192,7 @@ Proof.
   apply (run_ind5 improve final rule declare
     (fun s p o s1 _ => only no_new_cell p -> cells s1 = cells s)
     (fun s q o s1 _ => no_new_cell (SAsk q) -> cells s1 = cells s)
-    (fun s q a o s1 _ => cells s1 = cells s)
+    (fun s q a o s1 _ => cells s1 = 0)
     (fun s q a o s1 _ => cells s1 = cells s)
     (fun s f o s1 _ => cells s1 = cells s)); intros;
     try match goal with O : only _ _ |- _ => inversion O; subst end;

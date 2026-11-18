@@ -23,7 +23,7 @@ is closed under the global context: no axiom, nothing admitted.
 | what a fact declares | 2: its join (`improve`) and its final answers (`final`) | |
 | outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`), which no rule sees | |
 | the engine's reasons for refusing | 6 | |
-| parts of the state (`state`) | 6: facts, cells, scope, contexts in force, questions open, checks kept | |
+| parts of the state (`state`) | 6: facts, the cells the rule being run has made, scope, contexts in force, questions open, checks kept | |
 | what a kept check holds (`pending`) | 5: its question, the answer told, the fact it waits on, its scope, its contexts | |
 | what a read records (`read`) | 7 kinds | `ReadDepth` |
 | the key (`key`) | 3: kind, canonical form, types of the variables used | |
@@ -53,6 +53,7 @@ the design too.
 | the six parts of the state | every case can be written | over every design | `state_is_forced`, `readings_separate_store` (DForced) |
 | the readings decide everything | coverage | over every design | `readings_decide` (DCoverage) |
 | each reading, the tell and `NewCell` | every case can be written | relative | `needed_look`, `needed_tell`, `needed_new_cell` (DNeeded) |
+| a cell is named by the question whose rule made it and its place among that rule's cells | the same store in every order of waking and on every thread, with no renaming | over every design | `identity_is_what_made_it`, `woken_cells_depend_on_order`, `numbering_on_threads_aliases`, `counting_is_not_schedule_free` (conduct/); `cell_name`, `maker` in Design.v |
 | `AtLeast` beside `Final` | a fact that improves is read before it is final | relative | `at_least_is_needed`, `at_least_sees_it`, `only_final_gives_values` (DExact) |
 | each put | what is put holds for an extent | relative | `each_put_is_the_one` (DNeeded), `puts_exact` (DPuts), `extent` (DCore) |
 | a failed try is taken back | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) |
@@ -91,6 +92,28 @@ What is out, and why:
   deterministic function of what it was given, and it is given only what
   is final.
 
+### Rows proved in the other parts of the proof
+
+These are proved in `conduct/`, `disk/`, `terms/` and `rules/`, over
+`Design.v`; each README there has its full table.
+
+| Part | Criterion | Status | Theorem (directory) |
+|---|---|---|---|
+| the order of blocks a conductor runs | the order changes nothing | not a part: a policy over cost | `every_conductor_ends_alike`, `ordered_never_waits`, `done_iff_grounded`, `stuck_has_stuck_need` (conduct) |
+| any number of threads, joining between blocks | the same store as one thread | relative (cells by occurrence) | `sound_stores_end_alike` (conduct) |
+| a final fact | what is finished does not change | over every design (`final_is_kept`) | `final_is_frozen` (conduct) |
+| for each look, the answers whose record holds it, kept across runs | a change of one line redoes almost nothing, at a cost that follows the change | cost only in meaning, but held: derived when read, it costs the whole program | `judging_reads_every_entry`, `index_finds_exactly_the_redone`, `redone_cannot_be_reused` (conduct) |
+| a record on disk: the question's key, each look by value with what it found, each inner question's key and answer, the answer in canonical numbers | an answer given again is the one computed, across runs | over every design | `each_look_is_needed`, `judged_through_names` (disk) |
+| a record names inner questions by key, never by a pointer to their records | evicting changes no verdict; judging costs no more than running | over every design | `evicting_an_inner_record_changes_no_verdict`, `judging_costs_no_more_than_running` (disk) |
+| two processes on one store | a merge in either order gives the rule's answer | relative (each record final when written, whole, with the version in its looks) | `answer_is_decided_by_looks`, `merged_in_either_order`, `unsound_record_breaks_the_order` (disk) |
+| a kind says its outline, its parts each with the number of variables it stands under, and the part a use computes on | evaluation, read-back, comparison, rewriting and scope derived with nothing more written | relative (the engine sees a kind only through `map`) | `slots_are_forced`, `used_is_forced`, `used_must_be_exact` (terms) |
+| what the engine derives is right for every kind | read-back of what a term comes to gives the term; comparison part by part is sound and complete | over every signature | `quote_eval_identity`, `quote_closure`, `alike_quote`, `quote_alike` (terms) |
+| a mention of a cell carries its context | a call does not change what a cell under its binder means | over every design | `call_misses_cell`, `contextual_commutes` (terms) |
+| a hole and a name are two kinds | a refusal is not overturned; a wait is not left where nothing can come | over every design | `one_kind_cannot`, `two_kinds_can` (terms) |
+| an index in a term, a level in a value; a canonical term and a value with closures | equal by shape, and a step costs what it reads | over every design | `terms_stay_where_moved`, `canonical_pays_the_body`, `closures_are_not_canonical` (terms) |
+| the canonical key as a function of terms: cells, names and variables numbered by first appearance | answers kept across runs, by shape | over every design | `canonical_renamed`, `canonical_translated_back`, `data_hides_it` (terms), with `found_wherever_it_stands` (Canonical) |
+| a veto is decided when it runs, never kept | a restriction only refuses | relative | `restriction_only_refuses_design` (rules) |
+
 `DSimulate.v` holds the one simulation the coverage, needed-reading,
 reuse and attempt proofs are instances of (`simulate`). `DCore.v` holds
 what a run does to the state (`extent`, `grows`, `undo_restores`,
@@ -107,12 +130,17 @@ what a run does to the state (`extent`, `grows`, `undo_restores`,
 | Each fact improves finitely often in a run | a feature's author; where it fails, the budget stops the run | `every_order_ends` |
 | `join_of b unit = Some b` for a question under `Every` with contributions | the question's author | the check with the unit before contributions are asked |
 | A rule's continuation depends only on what is final | the engine: no rule sees a wait or a bound, and a fact is read only by `AtLeast` or `Final`. A language that searches leaves the way it took as its question's answer (rules/Trying.v) | `need_is_monotone`, `at_least_is_monotone`, waking in any order |
+| A fact's join takes nothing above a final answer (`final_is_kept`) | the author of each fact | `final_is_frozen` |
+| A fingerprint is exact on what it compares | the hash, with its probability, not by proof; within a run no print is needed | records judged across runs (`sound_iff_exact`, `no_print_is_exact`, disk) |
+| A version of the rules changes whenever the rules do | the build | records that cross versions (`version_as_a_look`, disk) |
+| A secret key is kept by whoever writes the store | the store's owner | only against a forger; a record is trusted for its answer (`a_wrong_answer_is_taken`, disk) |
 | The constants of cost | measured in the Rust prototype, not proved | the cost rows |
 
 **What "order-free" guarantees.** For a run whose woken checks run in any
 order, attempts holding some back included, these are the same in every
-order: the store at the end, whether a tell is refused, and the data of
-the refusal (the union of what the refusals met carry).
+order: the store at the end, with each cell under the same name, whether
+a tell is refused, and the data of the refusal (the union of what the
+refusals met carry).
 
 ## What the prototype must change to be `Design.v`
 
@@ -157,6 +185,19 @@ the refusal (the union of what the refusals met carry).
 16. Whoever searches leaves the way it took as the answer of its
     question. The kernel follows that answer and checks it, and does not
     search among ways (rules/Trying.v).
+17. A cell is named by the question whose rule made it and its place among
+    that rule's cells, not by a count of the run. A question's rule counts
+    its cells from none.
+18. A veto is decided when it runs and is never kept. In the prototype
+    the vetoes run at `Valid`, after typing; that they have nothing left
+    to wait on there is for #1035 to confirm.
+19. For each look, the answers whose record holds it are kept across
+    runs, written as the records are (conduct/Index.v).
+20. Terms (terms/README.md): a mention of a cell carries its context; a
+    `Name` kind apart from holes, compared by identity and never filled;
+    sites, blocks and defined cells are name leaves, not data; `Value`
+    equality is not open to rules; `map` is derived; one number of
+    variables per part in place of piece, under and list.
 
 ## How far "least" holds
 
@@ -179,9 +220,6 @@ the refusal (the union of what the refusals met carry).
 
 ## Not proved
 
-- **The canonical key as a function of terms.** `key_is_forced` is about
-  any key and any notion of "same shape". It does not build the
-  canonical form of Luminus terms; that is work on how a term is held.
 - **The abstract theorems are not restated over `Design.v`.** Waking,
   joins, laws, records, the key and parts are proved over small models of
   their own. Each states what any system must do; the link to `Design.v`

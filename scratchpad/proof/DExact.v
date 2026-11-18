@@ -43,7 +43,7 @@ Proof.
     destruct q; simpl in P; try contradiction; simpl in e; try discriminate; inversion e; subst; clear e.
     { exists b. split; [| auto]. simpl. f_equal. f_equal.
       destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto. }
-    all: unfold entry; rewrite ?Fc, ?Fs, ?Fx; eexists; (split; [reflexivity |]); unfold with_cells; us; simpl; auto.
+    all: unfold entry, maker; rewrite ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]); unfold with_cells; us; simpl; auto.
   - intros a b f v _ P. contradiction.
   - intros a b p0 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. destruct p0; simpl; rewrite ?Fs;
       [| | destruct (nth_error (scope b) level) as [[? ? []]|] |]; auto;
@@ -79,10 +79,10 @@ Qed.
 (* Only `Final` gives a fact's answer. *)
 Theorem only_final_gives_values s t q o o' s1 t1 :
   (match q with Final _ => False | _ => True end) ->
-  cells s = cells t -> scope s = scope t -> forces s = forces t ->
+  cells s = cells t -> scope s = scope t -> forces s = forces t -> open s = open t ->
   reading improve final s q = Some (Gives o, s1) -> reading improve final t q = Some (Gives o', t1) -> o = o'.
 Proof.
-  intros N C S X E1 E2. destruct q; simpl in *; try contradiction; try discriminate.
+  intros N C S X O E1 E2. destruct q; simpl in *; try contradiction; try discriminate.
   - destruct (find (facts s) f); [destruct (at_least improve f v n)|]; inversion E1;
       destruct (find (facts t) f); [destruct (at_least improve f v n0)|]; inversion E2; auto.
   - inversion E1; inversion E2; subst. rewrite S. auto.
@@ -90,7 +90,7 @@ Proof.
   - inversion E1; inversion E2; subst. unfold entry. rewrite S. auto.
   - inversion E1; inversion E2; subst. unfold entry. rewrite S. auto.
   - inversion E1; inversion E2; subst. rewrite X. auto.
-  - inversion E1; inversion E2; subst. rewrite C. auto.
+  - inversion E1; inversion E2; subst. unfold maker. rewrite C, O. auto.
 Qed.
 
 End Exact.

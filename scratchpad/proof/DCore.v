@@ -120,19 +120,20 @@ Theorem grows :
 Proof.
   apply (run_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
-    (fun s q a o s1 _ => grew s s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
 Qed.
 
+(* A question's rounds count cells from none. *)
 Theorem grows_rounds :
-  forall s q a o s1, rounds improve final rule declare s q a o s1 -> grew s s1.
+  forall s q a o s1, rounds improve final rule declare s q a o s1 -> grew (with_cells s 0) s1.
 Proof.
   apply (rounds_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
-    (fun s q a o s1 _ => grew s s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
 Qed.
 
 Lemma undo_closed_rounds s q a o s1 :
-  rounds improve final rule declare s q a o s1 -> undo s (closed s s1) = with_cells s (cells s1).
+  rounds improve final rule declare s q a o s1 -> undo s (closed s s1) = s.
 Proof.
   intros H. destruct (grows_rounds _ _ _ _ _ H) as [[l e] _]. destruct (extent_rounds _ _ _ _ _ H) as [e1 [e2 _]].
   destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, with_cells; simpl in *; subst.

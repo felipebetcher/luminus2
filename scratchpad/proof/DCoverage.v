@@ -29,7 +29,7 @@ Proof.
   intros H A. eapply (simulate improve final rule declare (fun _ => True) (fun g q => only_all _) rule_ext alike eq); eauto using only_all.
   - intros a b q o0 a1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _ e.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl;
-      unfold entry; rewrite ?Ff, ?Fc, ?Fs, ?Fx; eexists; (split; [reflexivity |]);
+      unfold entry, maker; rewrite ?Ff, ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]);
       unfold with_cells; alike_split; simpl; auto.
   - intros a b f v [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold tell_fact. rewrite Ff.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];

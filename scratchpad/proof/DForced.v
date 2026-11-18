@@ -11,6 +11,7 @@
      other are one. The checks kept are not read by a reading; what any
      system must keep of them is `Waiting.v`'s. *)
 From Stdlib Require Import List Arith Lia.
+From Stdlib Require Cantor.
 From Proof Require Import Design DCore.
 Import ListNotations.
 
@@ -125,7 +126,8 @@ Proof.
   assert (R : forall q v w s1 t1, plain q -> reading improve final s q = Some (Gives v, s1) ->
               reading improve final t q = Some (Gives w, t1) -> v = w) by (intros; eapply reading_value; eauto).
   split; [| split].
-  - specialize (R NewCell). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
+  - specialize (R NewCell). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
+    injection R as R. unfold cell_name in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R. congruence.
   - apply bindings_equal.
     + specialize (R Depth). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
     + intros i. specialize (R (TypeAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).

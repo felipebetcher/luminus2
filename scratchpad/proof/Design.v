@@ -10,6 +10,7 @@
    the rule where it is; a wait is taken up where the rule is a check
    (kept until what it waits on is told), a bound stops the run. *)
 From Stdlib Require Import List Arith.
+From Stdlib Require Cantor.
 Import ListNotations.
 
 (* One principle holds the rest together: a rule's continuation depends
@@ -67,7 +68,7 @@ Record pending := Pending { of_question : nat; told_answer : nat; on : nat; at_s
 
 Record state := State {
   facts : list (nat * nat);          (* the latest entry of a fact holds *)
-  cells : nat;                       (* how many cells were made *)
+  cells : nat;                       (* how many cells the rule being run has made *)
   scope : list binding;              (* the open variables, outermost first *)
   forces : list (nat * option nat);  (* the context in force of each slot *)
   open : list (nat * option nat);    (* questions being answered, with what each assumes *)
@@ -115,8 +116,10 @@ Inductive prog :=
 (* `One`: the most precise rule that names the subject (Laws.v). `Every`,
    in two forms, each the same in any order of the listing:
    - a veto (its answer is the join's unit or a refusal, as `Valid`) runs
-     as a check of a question its own feature owns, kept where it waits and
-     woken with the rest (`every_order_ends_alike`);
+     as a check of a question its own feature owns. It is decided when it
+     runs: it passes or refuses, and is not kept, since a veto kept inside
+     an attempt leaves it unsettled where the language without the veto
+     goes on (rules/DRestrict.v);
    - a contribution: first every contribution's question is checked with
      the join's unit as the answer told, so each one that waits is kept
      and none is lost behind another's wait; then each is asked and the
@@ -178,6 +181,15 @@ Definition entry (s : state) (level : nat) (see : binding -> nat) : result :=
 
 Definition with_cells s n := State (facts s) n (scope s) (forces s) (open s) (waiting s).
 
+(* A cell is named by what made it: the question whose rule made it (none
+   for the program run at the top) and its place among that rule's cells.
+   No count of the whole run is in it, so the same cell has the same name
+   in every order of waking and on every thread. A pair, written as one
+   number. *)
+Definition maker (s : state) : option nat :=
+  match open s with (q, _) :: _ => Some q | [] => None end.
+Definition cell_name (made_by : option nat) (place : nat) : nat := Cantor.to_nat (code made_by, place).
+
 (* What the engine answers itself; None where the question is a rule's. *)
 Definition reading (s : state) (q : question) : option (outcome * state) :=
   match q with
@@ -197,7 +209,7 @@ Definition reading (s : state) (q : question) : option (outcome * state) :=
   | ValueAt l => Some (Gives (entry s l (fun b => code (value b))), s)
   | KnownAt l => Some (Gives (entry s l (fun b => code (known b))), s)
   | InForce c => Some (Gives (Ok (match find (forces s) c with Some o => code o | None => 0 end)), s)
-  | NewCell => Some (Gives (Ok (cells s)), with_cells s (S (cells s)))
+  | NewCell => Some (Gives (Ok (cell_name (maker s) (cells s))), with_cells s (S (cells s)))
   end.
 
 (* Telling a fact joins; the join refuses what a final answer does not
@@ -239,10 +251,12 @@ Definition undo (s s1 : state) :=
   State (skipn (length (facts s1) - length (facts s)) (facts s1)) (cells s1)
         (scope s1) (forces s1) (open s1) (waiting s).
 
+(* A question's rule counts its own cells from none; the asker's count is
+   given back when the question is answered. *)
 Definition opened (q : nat) (a : option nat) (s : state) :=
-  State (facts s) (cells s) (scope s) (forces s) ((q, a) :: open s) (waiting s).
+  State (facts s) 0 (scope s) (forces s) ((q, a) :: open s) (waiting s).
 Definition closed (s s1 : state) :=
-  State (facts s1) (cells s1) (scope s1) (forces s1) (open s) (waiting s1).
+  State (facts s1) (cells s) (scope s1) (forces s1) (open s) (waiting s1).
 
 Fixpoint remove_one (c : pending) (l : list pending) : list pending :=
   match l with [] => [] | x :: rest => if andb (Nat.eqb (on x) (on c)) (andb (Nat.eqb (of_question x) (of_question c)) (Nat.eqb (told_answer x) (told_answer c))) then rest else x :: remove_one c rest end.

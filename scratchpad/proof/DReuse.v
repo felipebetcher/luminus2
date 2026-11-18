@@ -49,7 +49,7 @@ Definition pending_agrees (c c' : pending) :=
 Definition agrees (s t : state) :=
   (forall f, record (IFact f) -> find (facts s) f = find (facts t) f) /\
   (forall f, sealed_facts final s f = sealed_facts final t f) /\
-  (record ICells -> cells s = cells t) /\ scope_agrees (scope s) (scope t) /\
+  (record ICells -> cells s = cells t /\ maker s = maker t) /\ scope_agrees (scope s) (scope t) /\
   (forall c, record (IForce c) -> inforce_of (forces s) c = inforce_of (forces t) c) /\
   (forall q, record (IOpen q) -> find (open s) q = find (open t) q) /\
   Forall2 pending_agrees (waiting s) (waiting t).
@@ -119,8 +119,8 @@ Proof.
     + exists b. simpl. specialize (Fx slot P). unfold inforce_of in Fx.
       split; auto. f_equal. f_equal. f_equal.
       destruct (find (forces a1) slot) as [[]|], (find (forces b) slot) as [[]|]; simpl in *; subst; congruence.
-    + exists (with_cells b (S (cells b))). simpl. rewrite (Fc P). split; auto.
-      unfold agrees, with_cells; simpl. ag; auto. exact (conj Fd (conj Fl Fs)).
+    + destruct (Fc P) as [C M]. exists (with_cells b (S (cells b))). simpl. rewrite C, M. split; auto.
+      unfold agrees, with_cells, maker in *; simpl. ag; auto. exact (conj Fd (conj Fl Fs)).
   - intros a b f v Ag P. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
     pose proof (Ff f P) as E.
     destruct (tell_fact improve a f v) as [a1|] eqn:ea, (tell_fact improve b f v) as [b1|] eqn:eb; auto.
@@ -166,14 +166,15 @@ Proof.
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
     unfold restore, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc (conj Fx (conj Fo' Fw')))))).
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
-    unfold with_cells, agrees, sealed_facts in *; simpl. exact (conj Ff (conj Fg (conj Fc' (conj Fsc (conj Fx (conj Fo Fw)))))).
+    unfold with_cells, agrees, sealed_facts in *; simpl.
+    exact (conj Ff (conj Fg (conj (fun P => conj (proj1 (Fc' P)) (proj2 (Fc P))) (conj Fsc (conj Fx (conj Fo Fw)))))).
   - intros a b q [_ [_ [_ [_ [_ [Fo _]]]]]] R'. apply Fo. auto.
   - intros a b q a0 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]].
     unfold opened, agrees, sealed_facts in *; simpl.
-    refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj _ Fw)))))).
+    refine (conj Ff (conj Fg (conj (fun _ => conj eq_refl eq_refl) (conj Fsc (conj Fx (conj _ Fw)))))).
     intros q' R'. destruct (Nat.eqb q' q); auto.
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
-    unfold closed, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc' (conj Fx' (conj Fo Fw')))))).
+    unfold closed, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc (conj Fsc' (conj Fx' (conj Fo Fw')))))).
   - intros a b f [_ [Fg _]]. apply Fg.
   - intros a b q a0 f [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] _.
     unfold keep, agrees, sealed_facts in *; simpl.
