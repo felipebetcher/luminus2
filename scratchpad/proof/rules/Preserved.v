@@ -5496,7 +5496,7 @@ Qed.
    reads as in [m] but for its layer, now empty, and its start. *)
 Section Again.
 Variables (m : machine) (hg : group) (q key x y : nat) (start : task).
-Hypotheses (I : inv m) (Hin : In hg (groups m)) (Hne : gid hg <> []) (K : kind hg = Round q key x start).
+Hypotheses (I : inv m) (Fx : fresh m) (Hin : In hg (groups m)) (Hne : gid hg <> []) (K : kind hg = Round q key x start).
 Let g := gid hg.
 Let begun := Task (prog_of start) (stack start) (scope_of start) (forces_of start) ((key, Some y) :: tl (open_of start))
                   g (place_of start) (stage_of start).
@@ -5754,6 +5754,167 @@ Proof.
     + rewrite ga_kind_out by exact Rg. exact Xr.
     + intros e He. apply ga_items_in in He as [He _]. apply Xi, He.
     + intros h' q' Hh' Hk. destruct (ga_groups_in h' Hh') as [-> | [Hh'' _]]; [discriminate | apply (Xb h' q' Hh'' Hk)].
+Qed.
+
+Lemma ga_start : stack start = [MainOf g] /\ place_of start = g /\ group_of start = g /\
+                 (exists o, open_of start = (key, Some x) :: o) /\ task_fit start.
+Proof. destruct Fx as (_ & _ & (_ & _ & _ & _ & RS & _)). apply (RS hg q key x start Hin K). Qed.
+
+Lemma ga_begun_fit : terminal_shape begun /\ task_fit begun.
+Proof.
+  destruct ga_start as (Ss & Ps & _ & (o & Os) & F1 & F2 & F3 & F4 & F5 & F6 & F7 & L1 & L2 & L3).
+  assert (Sb : stack begun = [MainOf g]) by exact Ss. assert (Ob : open_of begun = (key, Some y) :: o) by (cbn [open_of begun]; rewrite Os; reflexivity).
+  split.
+  - split; [| split]; [intros q0 a E | intros b E | intros fs k0 q0 sc fo op pl st fr E _]; rewrite Sb in E; try discriminate.
+    exfalso. apply (app_two_single fs _ _ _ (eq_sym E)).
+  - split; [exact F1 |]. split; [intros k0 q0 sc fo op pl st H; rewrite Sb in H; destruct H as [H | []]; discriminate |].
+    split; [rewrite Ob; discriminate |]. split; [left; rewrite Sb; exact Logic.I |].
+    split; [intros fs k0 sc fo op pl st rest E; rewrite Sb in E; symmetry in E; apply app_cons_single in E as (_ & E & _); discriminate |].
+    split; [intros fs k0 q0 sc fo pl st rest E; rewrite Sb in E; symmetry in E; apply app_cons_single in E as (_ & E & _); discriminate |].
+    split; [rewrite Sb; exact Logic.I |].
+    split; [| split; [| rewrite Sb; constructor; [exact Logic.I | constructor]]].
+    + rewrite Ob. cbn [stage_of begun]. rewrite Os in L1. exact L1.
+    + rewrite Ob. cbn [place_of begun]. rewrite Os in L2. destruct o; exact L2.
+Qed.
+
+Lemma ga_begun_hole q0 : hole_at begun q0 = hole_at start q0.
+Proof.
+  destruct ga_start as (Ss & _ & _ & (o & Os) & _). unfold hole_at, hole_keys. cbn [open_of stack begun]. rewrite Os. simpl. reflexivity.
+Qed.
+
+Lemma ga_at_end_g : at_end M g = false.
+Proof. unfold at_end. rewrite ga_kind_g. reflexivity. Qed.
+
+Lemma ga_begun_claim reg q0 : task_claim reg M begun q0 -> reg g q0.
+Proof.
+  destruct ga_start as (Ss & Ps & _). unfold task_claim. cbn [stack place_of begun]. rewrite Ss, Ps. cbn [terminal_stack terminal frames_claim].
+  rewrite ga_at_end_g. intros [H | []]. destruct (prog_of start); first [contradiction | exact H].
+Qed.
+
+Lemma ga_in_machine u : in_machine M u -> u = begun \/ (in_machine m u /\ within m (group_of u) g = false).
+Proof.
+  pose proof I as (_ & _ & _ & Xi & _). intros [H | [H | H]].
+  - destruct (ga_tasks_in u H) as [E | [H' W]]; [left; exact E | right; split; [left; exact H' | exact W]].
+  - right. apply in_map_iff in H as (w & <- & Hw). destruct (ga_waiter_out w Hw) as (Hw' & W & _).
+    split; [right; left; apply in_map, Hw' | exact W].
+  - right. apply in_map_iff in H as (e & <- & He). apply ga_items_in in He as [He W]. rewrite (Xi e He) in W.
+    split; [right; right; apply in_map, He | exact W].
+Qed.
+
+Lemma ga_mains u g' : in_machine m u -> within m (group_of u) g = false -> In (MainOf g') (stack u) -> within m g' g = false.
+Proof.
+  intros Hu W Mu. destruct Fx as (_ & _ & (_ & MA & _)). pose proof (MA u g' Hu Mu) as C. apply within_iff in C.
+  apply (out_chain m g (group_of u)); [apply ga_T | exact W | exact C].
+Qed.
+
+Lemma ga_tclaim reg u q0 : in_machine m u -> within m (group_of u) g = false -> (task_claim reg M u q0 <-> task_claim reg m u q0).
+Proof. intros Hu W. apply task_env_on. intros g' H. apply ga_kind_out, (ga_mains u g' Hu W H). Qed.
+
+Lemma ga_frames reg u cur q0 : in_machine m u -> within m (group_of u) g = false ->
+  (frames_claim reg M (stack u) cur q0 <-> frames_claim reg m (stack u) cur q0).
+Proof. intros Hu W. apply frames_env_on. intros g' H. apply ga_kind_out, (ga_mains u g' Hu W H). Qed.
+
+Lemma ga_wclaim reg w q0 : In w (awaiting M) -> (waiter_claim reg M w q0 <-> waiter_claim reg m w q0).
+Proof.
+  intro Hw. destruct (ga_waiter_out w Hw) as (Hw' & W & [E | Wf]).
+  - destruct w as [[g0 k0] u0]. cbn [fst snd] in *. subst g0. unfold waiter_claim. rewrite ga_kind_g, ga_kind_hg. cbn beta iota.
+    rewrite (ga_frames reg u0 _ q0 (or_intror (or_introl (in_map snd _ _ Hw'))) W). reflexivity.
+  - apply waiter_env_on; [apply ga_kind_out, Wf | unfold main_of; rewrite ga_find_out by exact Wf; reflexivity |
+      unfold ends_of; rewrite ga_find_out by exact Wf; reflexivity |].
+    intros g' H. apply ga_kind_out, (ga_mains (snd w) g' (or_intror (or_introl (in_map snd _ _ Hw'))) W H).
+Qed.
+
+Lemma ga_wg : exists kg u, In (g, kg, u) (awaiting m).
+Proof.
+  pose proof I as ((_ & _ & _ & _ & _ & _ & _ & _ & W4 & _) & _). pose proof (W4 hg Hin) as H. rewrite K in H.
+  apply in_map_iff in H as ([[g0 kg] u] & E & Hw). cbn [fst] in E. subst g0. exists kg, u. exact Hw.
+Qed.
+
+Lemma ga_region_g kg u : In (g, kg, u) (awaiting m) ->
+  In (start, from g, beyond g) (triples m ++ region_triples m).
+Proof.
+  intro Hw. pose proof (names_region m (g, kg, u) Hw) as H. cbn [fst] in H. rewrite ga_kind_hg in H.
+  unfold region_task in H. cbn [fst] in H. rewrite ga_kind_hg in H. apply H. reflexivity.
+Qed.
+
+Lemma ga_bodied : bodied M.
+Proof.
+  destruct Fx as (_ & (B1 & B2 & B3 & B4 & B5 & B6 & B7) & _). pose proof ga_start as (Ss & Ps & Gs & _).
+  assert (Sb : stack begun = [MainOf g]) by exact Ss.
+  split; [| split; [| split; [| split; [| split; [| split]]]]].
+  - intros u Hu. destruct (ga_tasks_in u Hu) as [-> | [Hu' _]]; [exact Hne | apply B1, Hu'].
+  - intros u g' Hu Mu. destruct (ga_tasks_in u Hu) as [-> | [Hu' _]]; [| apply B2; assumption].
+    apply has_main_in in Mu. rewrite Sb in Mu. destruct Mu as [Mu | []]. injection Mu as <-. reflexivity.
+  - intro g'. rewrite ga_tasks. cbn [filter]. destruct (has_main g' begun) eqn:Hb.
+    + apply has_main_in in Hb. rewrite Sb in Hb. destruct Hb as [Hb | []]. injection Hb as <-.
+      rewrite filter_none; [simpl; lia |]. intros u Hu. apply filter_In in Hu as [Hu Wu]. destruct (has_main g u) eqn:Hm; [| reflexivity].
+      rewrite (B2 u g Hu Hm), ga_Wg in Wu. discriminate.
+    + rewrite filter_comm. pose proof (B3 g'). pose proof (filter_le (fun t => negb (within m (group_of t) g)) (filter (has_main g') (tasks m))). lia.
+  - intros u b Hu Bu. destruct (ga_tasks_in u Hu) as [-> | [Hu' Wu]]; [rewrite Sb in Bu; destruct Bu as [Bu | []]; discriminate |].
+    destruct (B4 u b Hu' Bu) as [U R]. split; [| exact R]. unfold up_of in *. rewrite ga_find_out by exact Wu. exact U.
+  - intros e He. apply ga_items_in in He as [He _]. apply B5, He.
+  - intros u g' Hu Mu. destruct (ga_in_machine u Hu) as [-> | [Hu' Wu]].
+    + rewrite Sb in Mu. destruct Mu as [Mu | []]. injection Mu as <-. rewrite ga_find_new. discriminate.
+    + rewrite ga_find_out by apply (ga_mains u g' Hu' Wu Mu). apply (B6 u g' Hu' Mu).
+  - intros g0 k u u' Hw Ae Hu' Mu'. destruct (ga_waiter_out _ Hw) as (Hw' & _ & [E | W0]); cbn [fst] in *.
+    + rewrite E, ga_at_end_g in Ae. discriminate.
+    + assert (Ae0 : at_end m g0 = true) by (unfold at_end in *; rewrite ga_kind_out in Ae by exact W0; exact Ae).
+      destruct (ga_in_machine u' Hu') as [-> | [Hu'' _]].
+      * rewrite Sb in Mu'. destruct Mu' as [Mu' | []]. injection Mu' as E. subst g0. rewrite ga_Wg in W0. discriminate.
+      * apply (B7 g0 k u u' Hw' Ae0 Hu'' Mu').
+Qed.
+
+Lemma ga_extra_rest : mains_around M /\ waiter_place M /\ no_block_waiter M /\ round_starts M /\ ends_level M /\ main_levels M /\
+                      holes_apart M /\ try_keys M.
+Proof.
+  destruct Fx as (_ & _ & (RF & MA & WP & NB & RS & ELv & ML & HA & TK)). pose proof ga_start as (Ss & Ps & Gs & (o & Os) & Fs).
+  assert (Sb : stack begun = [MainOf g]) by exact Ss.
+  split; [| split; [| split; [| split; [| split; [| split; [| split]]]]]].
+  - intros u g' Hu Mu. destruct (ga_in_machine u Hu) as [-> | [Hu' Wu]].
+    + rewrite Sb in Mu. destruct Mu as [Mu | []]. injection Mu as <-. apply within_iff, chain_head.
+    + rewrite ga_within by (right; exact Wu). apply (MA u g' Hu' Mu).
+  - intros g0 k u Hw. destruct (ga_waiter_out _ Hw) as (Hw' & _ & [E | W0]); cbn [fst] in *.
+    + subst g0. rewrite ga_kind_g. pose proof (WP g k u Hw') as H. rewrite ga_kind_hg in H. exact H.
+    + rewrite ga_kind_out by exact W0. apply (WP g0 k u Hw').
+  - intros w q0 Hw. destruct (ga_waiter_out _ Hw) as (Hw' & _ & [E | W0]).
+    + rewrite E, ga_kind_g. discriminate.
+    + rewrite ga_kind_out by exact W0. apply (NB w q0 Hw').
+  - intros h' q' key' x' s' Hh' Kh. destruct (ga_groups_in h' Hh') as [-> | [Hh'' _]]; [| apply (RS h' q' key' x' s' Hh'' Kh)].
+    cbn [kind G kd] in Kh. injection Kh as <- <- <- <-. cbn [gid G].
+    split; [exact Ss | split; [exact Ps | split; [reflexivity | split; [exists o; cbn [open_of begun]; rewrite Os; reflexivity |]]]].
+    apply ga_begun_fit.
+  - intros g0 Kg Mg. destruct (list_eq_dec Nat.eq_dec g0 g) as [-> | Ng]; [rewrite ga_kind_g in Kg; contradiction |].
+    destruct (within m g0 g) eqn:W0.
+    + unfold kind_of in Kg. rewrite ga_find_in in Kg by assumption. contradiction.
+    + rewrite ga_kind_out in Kg by exact W0. unfold main_of, ends_of in *. rewrite ga_find_out in Mg |- * by exact W0. apply (ELv g0 Kg Mg).
+  - intros u fs g' rest Hu Su Bf. destruct (ga_in_machine u Hu) as [-> | [Hu' Wu]].
+    + rewrite Sb in Su. destruct fs as [| f fs]; cbn [app] in Su; injection Su as Su Er; [| destruct fs; discriminate].
+      subst g'. cbn [ret_place place_of begun]. rewrite Ps. unfold body_level. rewrite ga_kind_g.
+      destruct g as [| h0 r0] eqn:Eg; [contradiction | exists h0; split; [reflexivity | reflexivity]].
+    + assert (Mu : In (MainOf g') (stack u)) by (rewrite Su; apply in_or_app; right; left; reflexivity).
+      unfold body_level. rewrite ga_kind_out by apply (ga_mains u g' Hu' Wu Mu). apply (ML u fs g' rest Hu' Su Bf).
+  - destruct ga_wg as (kg & ug & Hwg).
+    apply (names_refine (triples m ++ region_triples m)); [exact HA |].
+    intros b q0 Hb Bq. destruct (names_triples_cases M b Hb) as [(u & Hu & ->) | [(w & Hw & ->) | [(e & He & ->) | (w & Hw & Kw & ->)]]].
+    + destruct (ga_tasks_in u Hu) as [-> | [Hu' Wu]].
+      * exists (start, from g, beyond g). split; [apply (ga_region_g kg ug Hwg) |]. cbn [tfrom ttask trip fst snd] in Bq |- *.
+        split; [apply (ga_begun_claim from), Bq | apply ga_begun_hole].
+      * cbn [tfrom trip snd fst ttask] in Bq |- *. apply (ga_tclaim from u q0 (or_introl Hu') Wu) in Bq.
+        exists (trip m u). split; [apply names_task, Hu' | auto].
+    + cbn [tfrom wtrip snd fst ttask] in Bq |- *. apply (ga_wclaim from w q0 Hw) in Bq.
+      exists (wtrip m w). split; [apply names_waiter, (ga_waiter_out w Hw) | auto].
+    + apply ga_items_in in He as [He' W']. pose proof I as (_ & _ & _ & Xi & _). rewrite (Xi e He') in W'.
+      cbn [tfrom trip snd fst ttask] in Bq |- *. apply (ga_tclaim from (snd e) q0 (or_intror (or_intror (in_map snd _ _ He'))) W') in Bq.
+      exists (trip m (snd e)). split; [apply names_item, He' | auto].
+    + destruct (ga_waiter_out w Hw) as (Hw' & _ & [E | W0]).
+      * exists (start, from g, beyond g). split; [apply (ga_region_g kg ug Hwg) |]. cbn [tfrom ttask fst snd] in Bq |- *.
+        rewrite E in Bq. split; [exact Bq |]. unfold region_task. rewrite E, ga_kind_g. apply ga_begun_hole.
+      * rewrite ga_kind_out in Kw by exact W0. exists (region_task m w, from (fst (fst w)), beyond (fst (fst w))).
+        split; [apply names_region; assumption |]. cbn [tfrom ttask fst snd] in Bq |- *. split; [exact Bq |].
+        unfold region_task. rewrite ga_kind_out by exact W0. reflexivity.
+  - intros g0 k u b Hw Kb. destruct (ga_waiter_out _ Hw) as (Hw' & _ & [E | W0]); cbn [fst] in *.
+    + subst g0. rewrite ga_kind_g in Kb. discriminate.
+    + rewrite ga_kind_out in Kb by exact W0. apply (TK g0 k u b Hw' Kb).
 Qed.
 
 End Again.
