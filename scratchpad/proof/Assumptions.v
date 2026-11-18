@@ -48,6 +48,7 @@ Print Assumptions start_apart.
 Print Assumptions settled_apart.
 Print Assumptions renamed_runs_alike.
 Print Assumptions asked_again.
+Print Assumptions taken_again.
 Print Assumptions at_least_reads_up.
 Print Assumptions conflict_stays.
 Print Assumptions improve_least.
