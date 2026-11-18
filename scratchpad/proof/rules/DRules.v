@@ -132,7 +132,7 @@ Variables (L : list drule) (F : dfeature).
 
 Definition absent (s : state) := forall f, own_fact F f -> find (facts s) f = None.
 Definition alike (s t : state) := s = t /\ absent s.
-Definition its_own_untold (st : step) := match st with STell f => ~ own_fact F f | _ => True end.
+Definition its_own_untold (st : step) := match st with STell f => ~ own_fact F (fact_code f) | _ => True end.
 
 Lemma reading_facts s q o s1 : reading improve final s q = Some (o, s1) -> facts s1 = facts s.
 Proof. destruct q; simpl; intros e; inversion e; auto. Qed.
@@ -164,9 +164,11 @@ Proof.
     (RP := @eq pending) (s := s) (p := p) (o := o) (s1 := s1) (t := s) as [t1 [H2 [<- _]]]; auto.
   - intros s0 t q o0 s2 [<- A0] _ e. exists s2. split; [auto |]. split; auto.
     intros f O. rewrite (reading_facts _ _ _ _ e). auto.
-  - intros s0 t f v [<- A0] N. destruct (tell_fact improve s0 f v) eqn:e; auto. split; auto. eapply absent_tell; eauto.
+  - intros s0 t f [<- _] _. auto.
+  - intros s0 t f v [<- A0] N. destruct (tell_fact improve s0 (fact_code f) v) eqn:e; auto. split; auto. eapply absent_tell; eauto.
   - intros s0 t p0 [<- A0] _. destruct (enter p0 s0) eqn:e; auto. split; auto.
     destruct (enter_open _ _ _ e) as [_ [Fe _]]. intros f O. rewrite Fe. auto.
+  - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
   - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
   - intros s0 t s2 t1 [<- A0] [<- _]. split; auto.
   - intros s0 t q us [<- _] _. auto.
