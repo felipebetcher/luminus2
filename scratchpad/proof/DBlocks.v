@@ -215,28 +215,14 @@ Proof.
     destruct (IHk Ou) as [O2 S2]. split; [exact O2 | eapply same_trans; eauto].
   - intros s body k t s1 Ht IHt Hn. exact (kept_undone _ _ IHt (grows_tried improve final cells_of rule declare _ _ _ _ Ht)).
   (* tried *)
-  - intros s body o s1 Hst Hr IHr Hn. exact IHr.
-  - intros s body d s1 Hst Hr IHr Hw. exact IHr.
-  - intros s body d s1 f Hst Hr IHr Hw. exact IHr.
+  - intros s body o s1 Hst Hr IHr. exact IHr.
   - intros s body v s1 o s2 Hst Hr IHr Hl IHl Os.
     assert (Of : outside c (framed s)) by (destruct Os as [A W]; split; [exact A | constructor]).
     destruct (IHr Of) as [O1 S1]. destruct (IHl O1) as [O2 S2].
     assert (Or : outside c (rejoined s s2)) by (destruct Os, O2; split; unfold rejoined; simpl; auto).
     split; [exact Or |]. eapply same_trans; [apply same_facts; reflexivity |].
     eapply same_trans; [exact S1 | eapply same_trans; [exact S2 | apply same_facts; reflexivity]].
-  - intros s body d s1 Hst Hr IHr Hw Os.
-    assert (Of : outside c (framed s)) by (destruct Os as [A W]; split; [exact A | constructor]).
-    destruct (IHr Of) as [O1 S1].
-    assert (Or : outside c (rejoined s s1)) by (destruct Os, O1; split; unfold rejoined; simpl; auto).
-    split; [exact Or |]. eapply same_trans; [apply same_facts; reflexivity |].
-    eapply same_trans; [exact S1 | apply same_facts; reflexivity].
-  - intros s body d s1 f Hst Hr IHr Hw Os.
-    assert (Of : outside c (framed s)) by (destruct Os as [A W]; split; [exact A | constructor]).
-    destruct (IHr Of) as [O1 S1].
-    assert (Or : outside c (rejoined s s1)) by (destruct Os, O1; split; unfold rejoined; simpl; auto).
-    split; [exact Or |]. eapply same_trans; [apply same_facts; reflexivity |].
-    eapply same_trans; [exact S1 | apply same_facts; reflexivity].
-  - intros s body t s1 Hst Hr IHr Os.
+  - intros s body o s1 Hst Hr IHr Hn Os.
     assert (Of : outside c (framed s)) by (destruct Os as [A W]; split; [exact A | constructor]).
     destruct (IHr Of) as [O1 S1].
     assert (Or : outside c (rejoined s s1)) by (destruct Os, O1; split; unfold rejoined; simpl; auto).

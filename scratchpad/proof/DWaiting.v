@@ -28,6 +28,12 @@ Local Abbreviation run := (run improve final cells_of rule declare).
 Local Abbreviation asked := (asked improve final cells_of rule declare).
 Local Abbreviation checked := (checked improve final cells_of rule declare).
 
+Lemma settled_bounded s1 o : o <> Stops Bounded -> settled s1 o <> Stops Bounded.
+Proof.
+  unfold settled, settles. intros H E.
+  destruct o as [[v|d]|[f| |a b p]]; try (destruct (waits_outside s1 (waiting s1))); try discriminate; auto.
+Qed.
+
 Theorem never_bounded : forall s p o s1, run s p o s1 -> o <> Stops Bounded.
 Proof.
   apply (run_induction improve final cells_of rule declare
@@ -35,7 +41,8 @@ Proof.
     (fun s o s1 _ => o <> Stops Bounded) (fun s q o s1 _ => o <> Stops Bounded)
     (fun s q a o s1 _ => o <> Stops Bounded) (fun s q us a o s1 _ => o <> Stops Bounded)
     (fun s cs o s1 _ => o <> Stops Bounded)); intros; try discriminate; auto.
-  - destruct o as [r0|t0]; [discriminate | exact H0].
+  all: try (apply settled_bounded; auto; destruct o as [r0|t0]; [discriminate | auto]; fail).
+  all: try (apply settled_bounded; auto; fail).
   - destruct q; simpl in e; inversion e; subst; clear e;
       repeat match goal with |- (match ?x with _ => _ end) <> _ => destruct x end; discriminate.
 Qed.

@@ -113,6 +113,18 @@ Proof.
     + intros a' b' p'' e. inversion e; subst. eauto.
 Qed.
 
+(* Settling takes related outcomes of related states to related outcomes. *)
+Lemma RO_settled s t o o' : R s t -> RO o o' -> RO (settled s o) (settled t o').
+Proof.
+  intros A E. unfold settled, settles. rewrite (R_waits_outside _ _ A).
+  destruct o as [[v|d]|[f| |a b p]].
+  - rewrite (RO_gives _ _ E). apply RO_refl.
+  - rewrite (RO_gives _ _ E). destruct (waits_outside t (waiting t)); apply RO_refl.
+  - rewrite (RO_not_conflict _ _ E) by (intros; discriminate). apply RO_refl.
+  - rewrite (RO_not_conflict _ _ E) by (intros; discriminate). apply RO_refl.
+  - destruct (RO_conflict _ _ _ _ E) as [p' F]. subst. destruct (waits_outside t (waiting t)); [apply RO_refl | exact E].
+Qed.
+
 Ltac sim_gives IH :=
   let o' := fresh "o'" in let t1 := fresh "t1" in let Run1 := fresh "Run1" in let RO1 := fresh "RO1" in let Rel1 := fresh "Rel1" in
   destruct IH as [o' [t1 [Run1 [RO1 Rel1]]]]; rewrite (RO_gives _ _ RO1) in Run1.
@@ -214,43 +226,26 @@ Proof.
     exists (Stops t0), (undo t t1). split; [eapply run_attempt_stops; eauto | split; [auto |]].
     rewrite (undo_tried improve final cells_of rule declare _ _ _ _ Hb), (undo_tried improve final cells_of rule declare _ _ _ _ Run1). apply R_undo; auto.
   (* tried *)
-  - intros s body o s1 St _ IH Nr O t A.
+  - intros s body o s1 St _ IH O t A.
     destruct (IH O t A) as [o1 [t1 [Run1 [RO1 Rel1]]]].
-    exists o1, t1. split; [apply tried_trial; [rewrite <- (R_staged _ _ A); auto | auto |] | auto].
-    intros d e. subst. apply (Nr d). destruct o as [r|t']; [| destruct (RO_stops _ _ RO1) as [? [E _]]; discriminate].
-    rewrite (RO_gives _ _ RO1) in *. congruence.
-  - intros s body d s1 St _ IH W O t A.
-    pose proof (IH O t A) as I1. sim_gives I1.
-    exists (Gives (Refused d)), t1.
-    split; [eapply tried_trial_refused; [rewrite <- (R_staged _ _ A); auto | eauto | rewrite <- (R_waits_outside _ _ Rel1); auto] |].
-    split; auto.
-  - intros s body d s1 f St _ IH W O t A.
-    pose proof (IH O t A) as I1. sim_gives I1.
-    exists (Stops (Waits f)), t1.
-    split; [eapply tried_trial_unsettled; [rewrite <- (R_staged _ _ A); auto | eauto | rewrite <- (R_waits_outside _ _ Rel1); auto] |].
-    split; auto.
+    exists (settled t1 o1), t1. split; [apply tried_trial; [rewrite <- (R_staged _ _ A); auto | auto] |].
+    split; [apply RO_settled; auto | auto].
   - intros s body v s1 o s2 St _ IH1 _ IH2 O t A.
     pose proof (IH1 O _ (R_framed _ _ A)) as I1. sim_gives I1.
     destruct (IH2 _ Rel1) as [o2 [t2 [Run2 [RO2 Rel2]]]].
-    exists (match o2 with Gives _ => Gives (Ok v) | Stops t' => Stops t' end), (rejoined t t2).
+    exists (settled t2 (match o2 with Gives _ => Gives (Ok v) | Stops t' => Stops t' end)), (rejoined t t2).
     split; [eapply tried_frame; [rewrite <- (R_staged _ _ A); auto | eauto | eauto] |].
     split; [| apply R_rejoined; auto].
+    apply RO_settled; auto.
     destruct o as [r'|t']; [rewrite (RO_gives _ _ RO2); apply RO_refl |].
     destruct (RO_stops _ _ RO2) as [t'' [E [RO' _]]]. subst. exact RO'.
-  - intros s body d s1 St _ IH W O t A.
-    pose proof (IH O _ (R_framed _ _ A)) as I1. sim_gives I1.
-    exists (Gives (Refused d)), (rejoined t t1).
-    split; [eapply tried_frame_refused; [rewrite <- (R_staged _ _ A); auto | eauto | rewrite <- (R_waits_outside _ _ Rel1); auto] |].
-    split; [auto | apply R_rejoined; auto].
-  - intros s body d s1 f St _ IH W O t A.
-    pose proof (IH O _ (R_framed _ _ A)) as I1. sim_gives I1.
-    exists (Stops (Waits f)), (rejoined t t1).
-    split; [eapply tried_frame_unsettled; [rewrite <- (R_staged _ _ A); auto | eauto | rewrite <- (R_waits_outside _ _ Rel1); auto] |].
-    split; [auto | apply R_rejoined; auto].
-  - intros s body t0 s1 St _ IH O t A.
+  - intros s body o s1 St _ IH N O t A.
     destruct (IH O _ (R_framed _ _ A)) as [o1 [t1 [Run1 [RO1 Rel1]]]].
-    destruct (RO_stops _ _ RO1) as [t' [E _]]. subst.
-    exists (Stops t'), (rejoined t t1). split; [apply tried_frame_stops; [rewrite <- (R_staged _ _ A); auto | eauto] | split; [auto | apply R_rejoined; auto]].
+    exists (settled t1 o1), (rejoined t t1).
+    split; [apply tried_frame_back; [rewrite <- (R_staged _ _ A); auto | auto |] |].
+    { intros v E. subst. destruct o as [r|t']; [apply (N v); symmetry; exact (RO_gives _ _ RO1) |].
+      destruct (RO_stops _ _ RO1) as [? [E _]]. discriminate. }
+    split; [apply RO_settled; auto | apply R_rejoined; auto].
   (* labels *)
   - intros s E t A. exists (Gives (Ok 0)), t. split; [apply labels_done | auto].
     apply (Forall2_nil_iff _ _ _ (R_waiting _ _ A)). auto.
