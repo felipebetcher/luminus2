@@ -208,8 +208,11 @@ impl Table {
         self
     }
 
-    /// With the rules of another extension, asked after this one's.
+    /// With the rules of another extension, asked after this one's. It
+    /// joins the tables in the constant of the language, where its frame
+    /// is the compiler's, not the stack's.
     #[must_use]
+    #[allow(clippy::large_unopt_stack_frames)]
     pub(crate) const fn with(mut self, other: Self) -> Self {
         let mut at = 0;
         while at < Role::COUNT {
