@@ -27,6 +27,17 @@ Definition plain (m : machine) :=
   (forall h, In h (groups m) -> match kind h with Trial | Round _ _ _ _ => False | _ => True end) /\
   (forall t, In t (tasks m) -> stage_of t = 0) /\ (forall e, In e (awaiting m) -> stage_of (snd e) = 0).
 
+(* With no round, a read joins every layer from Root in. *)
+Lemma held_plain m g f : plain m -> held improve m g f = held_in improve m (chain m g) f.
+Proof.
+  intros (_ & _ & K & _). unfold held. f_equal.
+  assert (E : forall l, (forall x, In x l -> is_round m x = false) -> filter (fun h => negb (is_round m h) || made_inside m h f) l = l).
+  { induction l as [| x l IH]; intro H; simpl; [reflexivity |]. rewrite (H x (or_introl eq_refl)). simpl. f_equal. apply IH.
+    intros; apply H; right; assumption. }
+  apply E. intros x _. unfold is_round, kind_of. destruct (find_group m x) as [h |] eqn:Eh; [| reflexivity].
+  apply find_group_some in Eh as [Hin _]. specialize (K h Hin). destruct (kind h); simpl in K; tauto.
+Qed.
+
 Hypothesis D : simple_decl.
 
 Definition low (t : task) :=

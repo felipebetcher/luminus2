@@ -216,7 +216,7 @@ Qed.
 
 Lemma held_join m g f : plain m -> consistent m -> join_all f (on_groups m (chain m g) f) = Some (held m g f).
 Proof.
-  intros P C. destruct (consistent_join m g f P C) as [o E]. unfold held. rewrite (held_in_join m _ f o E). assumption.
+  intros P C. destruct (consistent_join m g f P C) as [o E]. rewrite (held_plain improve final cells_of rule declare m g f P). rewrite (held_in_join m _ f o E). assumption.
 Qed.
 
 (* Where every layer along a chain only grew, what the chain holds grew. *)
@@ -1888,8 +1888,8 @@ Lemma told_none_grown m m' g c v : grown m m' g -> told_decision m g c v = None 
 Proof.
   intros Gr H. pose proof Gr as (P & P' & C & C' & Ec & _ & L & _).
   unfold Respect.told_decision in *. rewrite upto_round_plain in H |- * by assumption. rewrite Ec.
-  fold (held m g c) in H. change (held_in improve m' (chain m g) c) with (held_in improve m' (chain m g) c).
-  rewrite <- Ec. fold (held m' g c).
+  rewrite <- (held_plain improve final cells_of rule declare m g c P) in H.
+  rewrite <- Ec. rewrite <- (held_plain improve final cells_of rule declare m' g c P').
   destruct (held m g c) as [w |] eqn:Hw.
   - destruct (held_grown m m' g c w Gr Hw) as [w' [Hw' U]]. rewrite Hw'.
     destruct (improve c w v) as [y |] eqn:Ey.
@@ -2839,7 +2839,7 @@ Lemma told_same_bound m m' g c v z :
 Proof.
   intros P P' C' Ec Eg Nn B Bv. unfold Respect.told_decision in *. rewrite !upto_round_plain in * by assumption.
   assert (Fit' : match held_in improve m' (chain m' g) c with Some w => match improve c w v with Some _ => true | None => false end | None => true end = true).
-  { fold (held m' g c). pose proof (held_join m' g c P' C') as J. destruct (held m' g c) as [w |]; [| reflexivity].
+  { rewrite <- (held_plain improve final cells_of rule declare m' g c P'). pose proof (held_join m' g c P' C') as J. destruct (held m' g c) as [w |]; [| reflexivity].
     pose proof (join_all_least c _ w z J B) as Uw. destruct (join_least c w v z Uw Bv) as [x [Ex _]]. rewrite Ex. reflexivity. }
   rewrite Fit', Eg. destruct (match held_in improve m (chain m g) c with Some w => _ | None => true end); [reflexivity |].
   exfalso. apply Nn. reflexivity.
@@ -3005,7 +3005,7 @@ Lemma told_not_none_bound m g c v z :
   plain m -> consistent m -> (forall a, In a (on_groups m (chain m g) c) -> below c a z) -> below c v z ->
   told_decision m g c v <> None.
 Proof.
-  intros P C B Bv. unfold Respect.told_decision. rewrite upto_round_plain by assumption. fold (held m g c).
+  intros P C B Bv. unfold Respect.told_decision. rewrite upto_round_plain by assumption. rewrite <- (held_plain improve final cells_of rule declare m g c P).
   pose proof (held_join m g c P C) as J.
   assert (Fit : match held m g c with Some w => match improve c w v with Some _ => true | None => false end | None => true end = true).
   { destruct (held m g c) as [w |]; [| reflexivity]. pose proof (join_all_least c _ w z J B) as Uw.

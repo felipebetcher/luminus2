@@ -880,7 +880,7 @@ Qed.
 
 Lemma frame_held x f : find_group m x <> None -> within m x k = true -> relevant m k f = true -> held m1 x f = held m x f.
 Proof.
-  intros F H R. unfold Machine.held. destruct K as (_ & _ & C & _). rewrite (C x F H).
+  intros F H R. rewrite (held_plain improve final cells_of rule declare m1 x f P1), (held_plain improve final cells_of rule declare m x f P). destruct K as (_ & _ & C & _). rewrite (C x F H).
   apply held_in_layers. intros y Hy. apply (frame_layer x); assumption.
 Qed.
 
@@ -2408,9 +2408,10 @@ Proof.
 Qed.
 
 Lemma held_same m m2 x f :
+  plain m -> plain m2 ->
   chain m2 x = chain m x -> (forall y, In y (chain m x) -> find (layer_of m2 y) f = find (layer_of m y) f) ->
   held m2 x f = held m x f.
-Proof. intros C L. unfold Machine.held. rewrite C. apply held_in_layers. assumption. Qed.
+Proof. intros Pm Pm2 C L. rewrite (held_plain improve final cells_of rule declare m2 x f Pm2), (held_plain improve final cells_of rule declare m x f Pm), C. apply held_in_layers. assumption. Qed.
 
 Lemma told_decision_same m m2 x c v :
   plain m -> plain m2 -> chain m2 x = chain m x -> (forall y, In y (chain m x) -> find (layer_of m2 y) c = find (layer_of m y) c) ->
@@ -2460,7 +2461,7 @@ Proof.
   split; [intros f H1 H2; rewrite Mh in H1; congruence |].
   split; [intros f H; rewrite Ma; assumption |].
   split; [intros f v _; apply (told_decision_same m m2 x f v P P2 Ch (Ly f)) |].
-  split; [intros f w0 H; exists w0; split; [rewrite (held_same m m2 x f Ch (Ly f)); assumption | apply up_refl] |].
+  split; [intros f w0 H; exists w0; split; [rewrite (held_same m m2 x f P P2 Ch (Ly f)); assumption | apply up_refl] |].
   split; [intros b G; unfold gone; rewrite Av; apply gone_more; assumption |].
   intro A. apply orb_false_iff in A as [A1 A2]. apply orb_false_iff. split.
   - rewrite (existsb_other_index (fun u => within m (group_of u) x) (tasks m) i) in A1.
@@ -2597,7 +2598,7 @@ Proof.
   split.
   { intros f w0 H. pose proof W as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & C).
     pose proof W2 as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & C2).
-    unfold Machine.held in H |- *. rewrite Ch.
+    rewrite (held_plain improve final cells_of rule declare m x f P) in H. rewrite (held_plain improve final cells_of rule declare m2 x f P2), Ch.
     apply (held_grows m m2 (chain m x) f w0 H).
     - specialize (C x f). rewrite (upto_round_plain m _ P) in C. assumption.
     - specialize (C2 x f). rewrite (upto_round_plain m2 _ P2), Ch in C2. assumption.

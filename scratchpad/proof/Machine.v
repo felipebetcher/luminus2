@@ -261,7 +261,6 @@ Definition held_in (m : machine) (gs : list (list nat)) (f : nat) : option nat :
                 | Some v, None => Some v
                 | None, _ => acc
                 end) None (map (layer_of m) gs).
-Definition held (m : machine) g (f : nat) : option nat := held_in m (chain m g) f.
 
 (* The groups a tell in [g] is judged against: from [g] out to the
    innermost round, or to Root where there is none. A round meets its
@@ -276,14 +275,6 @@ Fixpoint upto_round (m : machine) (l : list (list nat)) : list (list nat) :=
 
 (* A block has left once its question has answered. *)
 Definition gone (m : machine) (b : nat) : bool := existsb (fun e => Nat.eqb (key_of (fst e) []) b) (verdicts m).
-
-(* A block's fact is seen by its own block, and by the others once it has
-   left. *)
-Definition seen (m : machine) (t : task) (f : nat) : option nat :=
-  match fact_of_code f with
-  | Owned b _ => if Nat.eqb b (block_of t) || gone m b then held m (group_of t) f else None
-  | Made _ => held m (group_of t) f
-  end.
 
 Definition made_of (m : machine) g := match find_group m g with Some h => made h | None => [] end.
 Definition ends_of (m : machine) g := match find_group m g with Some h => ends h | None => [] end.
@@ -315,6 +306,24 @@ Definition made_around (m : machine) g (f : nat) : bool :=
   match fact_of_code f with
   | Owned _ _ => true
   | Made c => existsb (fun h => existsb (Nat.eqb c) (made_of m h)) (chain m g)
+  end.
+
+(* A fact as a task in [g] sees it: what the layers from Root in to [g]
+   hold of it, joined, but where a round has told a fact its frame made,
+   which stays the round's own until it is kept and is seen by no read
+   before: a round's writes to what is around it are provisional, and
+   nothing reads them while it may still run again. So no read sees less
+   after a step than before. *)
+Definition is_round (m : machine) g := match kind_of m g with Round _ _ _ _ => true | _ => false end.
+Definition held (m : machine) g (f : nat) : option nat :=
+  held_in m (filter (fun h => negb (is_round m h) || made_inside m h f) (chain m g)) f.
+
+(* A block's fact is seen by its own block, and by the others once it has
+   left. *)
+Definition seen (m : machine) (t : task) (f : nat) : option nat :=
+  match fact_of_code f with
+  | Owned b _ => if Nat.eqb b (block_of t) || gone m b then held m (group_of t) f else None
+  | Made _ => held m (group_of t) f
   end.
 
 (* ------------------------------------------------------------ editing the machine *)

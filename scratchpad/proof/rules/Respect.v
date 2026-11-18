@@ -144,8 +144,7 @@ Proof.
   rewrite IH, (layer_of_alike m m' x f H). reflexivity.
 Qed.
 
-Lemma held_alike m m' g f : machines_alike m m' -> held improve m g f = held improve m' g f.
-Proof. intro H. unfold held. rewrite (chain_alike m m' g H). apply held_in_alike. assumption. Qed.
+
 
 Lemma existsb_perm {A} (p : A -> bool) l l' : Permutation l l' -> existsb p l = existsb p l'.
 Proof.
@@ -161,11 +160,7 @@ Qed.
 Lemma gone_alike m m' b : machines_alike m m' -> gone m b = gone m' b.
 Proof. intros [(_ & _ & _ & _ & _ & V) _]. unfold gone. apply existsb_perm, up_to_eq. assumption. Qed.
 
-Lemma seen_alike m m' t f : machines_alike m m' -> seen improve m t f = seen improve m' t f.
-Proof.
-  intro H. unfold seen. rewrite (held_alike m m' _ f H). destruct (fact_of_code f); [| reflexivity].
-  rewrite (gone_alike m m' _ H). reflexivity.
-Qed.
+
 
 Lemma existsb_ext_in {A} (p q : A -> bool) l : (forall x, In x l -> p x = q x) -> existsb p l = existsb q l.
 Proof. induction l as [| x l IH]; intro H; simpl; [reflexivity |]. rewrite (H x (or_introl eq_refl)), IH; auto. intros; apply H; right; assumption. Qed.
@@ -201,6 +196,20 @@ Proof.
     rewrite Hk, Hg. destruct (kind h'); try reflexivity; rewrite (within_alike m m' _ g H); reflexivity.
   - apply existsb_groups_alike; [assumption |]. intros h h' (Hg & _ & _ & _ & _ & _ & Hm).
     rewrite Hg, (within_alike m m' _ g H). f_equal. apply existsb_in_iff. assumption.
+Qed.
+
+Lemma held_alike m m' g f : machines_alike m m' -> held improve m g f = held improve m' g f.
+Proof.
+  intro H. unfold held. rewrite (chain_alike m m' g H).
+  rewrite (filter_ext_in (fun h => negb (is_round m h) || made_inside m h f) (fun h => negb (is_round m' h) || made_inside m' h f))
+    by (intros x _; unfold is_round; rewrite (kind_of_alike m m' x H), (made_inside_alike m m' x f H); reflexivity).
+  apply held_in_alike. assumption.
+Qed.
+
+Lemma seen_alike m m' t f : machines_alike m m' -> seen improve m t f = seen improve m' t f.
+Proof.
+  intro H. unfold seen. rewrite (held_alike m m' _ f H). destruct (fact_of_code f); [| reflexivity].
+  rewrite (gone_alike m m' _ H). reflexivity.
 Qed.
 
 Lemma made_around_alike m m' g f : machines_alike m m' -> made_around m g f = made_around m' g f.
