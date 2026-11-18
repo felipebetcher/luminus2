@@ -23,6 +23,9 @@ Variable final : nat -> nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
+(* Each fact's join is a join: a tell then keeps every stretch of layers
+   joining. *)
+Hypothesis laws : join_laws improve.
 
 (* ------------------------------------------------------------ lists *)
 
@@ -596,6 +599,12 @@ Proof.
   apply (IH H); [intro C; apply N; right; assumption | assumption].
 Qed.
 
+Lemma upto_round_incl mm l y : In y (upto_round mm l) -> In y l.
+Proof.
+  induction l as [| z l IH]; simpl; [auto |].
+  destruct (kind_of mm z); simpl; intros [-> | H]; try (left; reflexivity); try contradiction; right; apply IH; assumption.
+Qed.
+
 Lemma upto_frame_incl m l y : In y (upto_frame m l) -> In y l.
 Proof. induction l as [| z l IH]; simpl; [auto |]. destruct (through m z); simpl; intros [-> | H]; auto; contradiction. Qed.
 
@@ -744,6 +753,122 @@ Proof.
   destruct (trial_under m g l2 y T N (ltac:(rewrite Hy'; discriminate)) E2 (ltac:(intro Cn; subst l2; contradiction))
             (fun z Hz => Nr z (Inc z Hz)) Th) as (ht & Htin & Kt & Ut).
   apply (proj1 (F ht Htin Kt) t Ht). symmetry. assumption.
+Qed.
+
+(* ------------------------------------------------------------ a tell keeps layers joining *)
+
+Lemma held_join m gs f r : join_all improve f (on_groups m gs f) = Some r -> held_in improve m gs f = r.
+Proof.
+  revert r; induction gs as [| x gs IH]; intros r H; [simpl in H; injection H as <-; reflexivity |].
+  unfold held_in, on_groups in *. simpl in H |- *.
+  destruct (find (layer_of m x) f) as [v |]; simpl in H; [| apply IH; assumption].
+  destruct (join_all improve f (flat_map _ gs)) as [[w |] |] eqn:J; try discriminate.
+  - rewrite (IH (Some w) eq_refl). destruct (improve f w v); [injection H as <-; reflexivity | discriminate].
+  - rewrite (IH None eq_refl). injection H as <-. reflexivity.
+Qed.
+
+Lemma upto_round_app m l1 L : no_round m l1 -> upto_round m (l1 ++ L) = l1 ++ upto_round m L.
+Proof.
+  induction l1 as [| z l1 IH]; intro N; simpl; [reflexivity |]. pose proof (N z (or_introl eq_refl)) as Nz.
+  destruct (kind_of m z); try contradiction; rewrite IH; try reflexivity; intros y Hy; apply N; right; assumption.
+Qed.
+
+Lemma upto_round_reaches m l1 L g : In g (upto_round m (l1 ++ L)) -> ~ In g l1 -> no_round m l1.
+Proof.
+  induction l1 as [| z l1 IH]; simpl; intros H N y Hy; [contradiction |].
+  destruct (kind_of m z) eqn:K; try (destruct H as [<- | []]; exfalso; apply N; left; reflexivity);
+    (destruct Hy as [<- | Hy]; [rewrite K; exact Logic.I |]);
+    (destruct H as [<- | H]; [exfalso; apply N; left; reflexivity |]);
+    (apply (IH H); [intro C; apply N; right; assumption | assumption]).
+Qed.
+
+Lemma on_groups_app m a b f : on_groups m (a ++ b) f = on_groups m a f ++ on_groups m b f.
+Proof. unfold on_groups. apply flat_map_app. Qed.
+
+Lemma on_groups_ext m m' l f :
+  (forall y, In y l -> find (layer_of m' y) f = find (layer_of m y) f) -> on_groups m' l f = on_groups m l f.
+Proof.
+  unfold on_groups. induction l as [| y l IH]; intro H; simpl; [reflexivity |].
+  rewrite H by (left; reflexivity). f_equal. apply IH. intros z Hz. apply H. right. assumption.
+Qed.
+
+Lemma layer_of_tell_in m g c x y f :
+  (y <> g \/ f <> c) -> find (layer_of (tell_in m g c x) y) f = find (layer_of m y) f.
+Proof.
+  intro H. unfold layer_of. rewrite find_group_tell_in. destruct (find_group m y) as [h0 |]; [| reflexivity].
+  destruct (same_path y g) eqn:E; [| reflexivity]. apply same_path_true in E. simpl.
+  destruct H as [H | H]; [contradiction |]. apply Nat.eqb_neq in H. rewrite H. reflexivity.
+Qed.
+
+Lemma layer_of_tell_in_same m g c x :
+  find_group m g <> None -> find (layer_of (tell_in m g c x) g) c = Some x.
+Proof.
+  intro H. unfold layer_of. rewrite find_group_tell_in. destruct (find_group m g) as [h0 |]; [| contradiction].
+  rewrite same_path_refl. simpl. rewrite Nat.eqb_refl. reflexivity.
+Qed.
+
+Definition opt_list (o : option nat) := match o with Some v => [v] | None => [] end.
+
+(* The value a tell leaves in its layer joins with the stretch above it
+   where what the stretch held joins with the value told. *)
+Lemma join_tell f V v x o r' :
+  join_all improve f (opt_list o ++ V) = Some r' ->
+  match r' with Some w => improve f w v <> None | None => True end ->
+  ((o = None /\ x = v) \/ (exists o', o = Some o' /\ improve f o' v = Some x)) ->
+  join_all improve f (x :: V) <> None.
+Proof.
+  intros J Fit Hx. simpl. destruct Hx as [[-> ->] | (o' & -> & Ex)]; simpl in J.
+  - rewrite J. destruct r' as [w |]; [destruct (improve f w v); [discriminate | contradiction] | discriminate].
+  - destruct (join_all improve f V) as [[w |] |]; try discriminate.
+    destruct (improve f w o') as [y |] eqn:Ey; [| discriminate]. injection J as <-.
+    destruct laws as (_ & _ & A). pose proof (A f w o' v) as Af. rewrite Ey, Ex in Af.
+    rewrite <- Af. destruct (improve f y v); [discriminate | contradiction].
+Qed.
+
+(* A tell judged against what its stretch holds keeps every stretch
+   joining. *)
+Lemma consistent_tell m t c v x :
+  inv m -> In t (tasks m) -> made_here m (group_of t) c = true ->
+  match held_in improve m (upto_round m (chain m (group_of t))) c with Some w => improve c w v <> None | None => True end ->
+  ((find (layer_of m (group_of t)) c = None /\ x = v) \/
+   (exists o, find (layer_of m (group_of t)) c = Some o /\ improve c o v = Some x)) ->
+  consistent improve (tell_in m (group_of t) c x).
+Proof.
+  intros I Ht Mh Fit Hx. set (g := group_of t) in *.
+  pose proof I as ((T & N & O & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C) & L & Xr & Xi & Xb).
+  assert (Fg : find_group m g <> None) by (apply (task_group_found m t); assumption).
+  intros g' f. rewrite chain_tell_in, upto_round_tell_in. set (S := upto_round m (chain m g')).
+  destruct (Nat.eq_dec f c) as [-> | Hf].
+  2: { rewrite (on_groups_ext m); [apply C |]. intros y _. apply layer_of_tell_in. right. assumption. }
+  destruct (in_dec (list_eq_dec Nat.eq_dec) g S) as [Hg | Hg].
+  2: { rewrite (on_groups_ext m); [apply C |]. intros y Hy. apply layer_of_tell_in. left. intro E. subst. contradiction. }
+  assert (Hgc : In g (chain m g')) by (apply (upto_round_incl m), Hg).
+  destruct (chain_suffix m g' g T Hgc) as (l1 & E1 & Ng). unfold S in Hg. rewrite E1 in Hg.
+  pose proof (upto_round_reaches m l1 (chain m g) g Hg Ng) as Nr.
+  unfold S. rewrite E1, upto_round_app, on_groups_app by assumption.
+  rewrite (on_groups_ext m (tell_in m g c x) l1 c).
+  2: { intros y Hy. apply layer_of_tell_in. left. intro E. subst. contradiction. }
+  replace (on_groups m l1 c) with (@nil nat).
+  2: { symmetry. assert (Hn : forall y, In y l1 -> find (layer_of m y) c = None)
+         by (intros y Hy; apply (inner_holds_none m t g' l1 y c I Ht Mh E1 Nr Hy)).
+       clear E1 Ng Hg Nr. unfold on_groups. induction l1 as [| y l IH]; [reflexivity |]. simpl.
+       rewrite (Hn y (or_introl eq_refl)). apply IH. intros z Hz. apply Hn. right. assumption. }
+  simpl. destruct (chain_hd m g) as [r Er].
+  pose proof (chain_nodup m g T) as Nd. rewrite Er in Nd. inversion Nd as [| ? ? Ngr _]; subst.
+  set (Ut := match kind_of m g with Round _ _ _ _ => [] | _ => upto_round m r end).
+  assert (EU : upto_round m (chain m g) = g :: Ut) by (unfold Ut; rewrite Er; simpl; destruct (kind_of m g); reflexivity).
+  assert (IU : forall y, In y Ut -> y <> g).
+  { intros y Hy E. subst y. apply Ngr. unfold Ut in Hy. destruct (kind_of m g); try contradiction; apply (upto_round_incl m _ _ Hy). }
+  rewrite EU. unfold on_groups at 1. simpl. rewrite (layer_of_tell_in_same m g c x Fg). simpl.
+  fold (on_groups (tell_in m g c x) Ut c). rewrite (on_groups_ext m (tell_in m g c x) Ut c).
+  2: { intros y Hy. apply layer_of_tell_in. left. apply IU. assumption. }
+  pose proof (C g c) as Cg. rewrite EU in Cg.
+  destruct (join_all improve c (on_groups m (g :: Ut) c)) as [r' |] eqn:J; [| contradiction].
+  pose proof (held_join m (g :: Ut) c r' J) as Hh. rewrite EU, Hh in Fit.
+  unfold on_groups in J. simpl in J. fold (on_groups m Ut c) in J.
+  apply (join_tell c (on_groups m Ut c) v x (find (layer_of m g) c) r'); [| assumption |].
+  - destruct (find (layer_of m g) c); exact J.
+  - destruct Hx as [[H1 H2] | (o & H1 & H2)]; [left; split; assumption | right; exists o; split; assumption].
 Qed.
 
 (* ------------------------------------------------------------ groups edited in place *)
@@ -1015,11 +1140,7 @@ Proof.
   rewrite ag_kind_of_old by (apply H; left; reflexivity). rewrite IH by (intros z Hz; apply H; right; assumption). reflexivity.
 Qed.
 
-Lemma upto_round_incl mm l y : In y (upto_round mm l) -> In y l.
-Proof.
-  induction l as [| z l IH]; simpl; [auto |].
-  destruct (kind_of mm z); simpl; intros [-> | H]; try (left; reflexivity); try contradiction; right; apply IH; assumption.
-Qed.
+
 
 Lemma ag_on_groups l f : (forall y, In y l -> y <> n) -> on_groups M l f = on_groups m l f.
 Proof.
