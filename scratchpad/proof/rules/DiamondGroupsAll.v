@@ -64,6 +64,19 @@ Definition still_beside_trials (m : machine) :=
 Theorem reached_still_beside_trials m : reached m -> still_beside_trials m.
 Admitted.
 
+(* A round whose rule has answered throws its work away: a round whose
+   answer moves nothing is kept at once, as its body answers (`back_to`).
+   Without it a round could take its step (run again at the value it
+   assumed) while not settled on itself, and a sibling's step could
+   take that step away: what the round's tasks wait on would be read in
+   the round's frame. *)
+Definition rounds_throw (m : machine) :=
+  forall h, In h (groups m) -> main h <> None ->
+  match kind h with Round _ _ _ _ => throws declare h = true | _ => True end.
+
+Theorem reached_rounds_throw m : reached m -> rounds_throw m.
+Admitted.
+
 (* ------------------------------------------------------------ what a group's step reads first *)
 
 (* A group with a step is settled, found, and not a deferring round. *)
@@ -201,6 +214,26 @@ Proof.
       rewrite (steps_apart m hx k m2 m1 N Hin Ne G Gx) in Wk. discriminate.
   - destruct (reached_still_beside_trials m R hk Hkin Kt) as [_ Hs]. rewrite Hkid in Hs.
     rewrite (Hs hx Hin Wf Wu) in Gx. discriminate.
+Qed.
+
+(* ------------------------------------------------------------ the home of a round *)
+
+(* A round with a step has answered and has settled on itself: its
+   tasks wait only on what is made inside it, and no group inside it is
+   stable. *)
+Lemma round_step_alone m h q key x st m1 :
+  names_once m -> rounds_throw m -> In h (groups m) -> kind h = Round q key x st -> group_step m (gid h) = Some m1 ->
+  main h <> None /\ stable_alone improve final cells_of rule declare m (gid h) = true /\
+  (forall y, In y (groups m) -> strictly m (gid y) (gid h) = true -> stable m (gid y) = false).
+Proof.
+  intros N Rt Hin Kh G. destruct (group_step_some m (gid h) m1 G) as [_ [h' [F D]]].
+  rewrite (find_group_in m h N Hin) in F. injection F as <-.
+  unfold Machine.deferring in D. rewrite Kh in D.
+  destruct (main h) as [r |] eqn:Mh; [| discriminate].
+  pose proof (Rt h Hin ltac:(congruence)) as Th. rewrite Kh in Th. rewrite Th in D. simpl in D.
+  apply negb_false_iff, andb_true_iff in D as [A I]. split; [discriminate | split; [exact A |]].
+  intros y Hy Sy. rewrite forallb_forall in I. specialize (I y Hy). rewrite Sy in I. simpl in I.
+  apply negb_true_iff in I. exact I.
 Qed.
 
 End DiamondGroupsAll.
