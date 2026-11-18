@@ -81,7 +81,9 @@ Print Assumptions Catalogue.Evidence.tokens_split.
 Print Assumptions Catalogue.Evidence.deciders_exchange.
 (* Groups 10 and 11 *)
 Print Assumptions Catalogue.Limits.loop_stops.
-Print Assumptions Catalogue.Limits.one_block_per_shape.
+Print Assumptions Catalogue.Limits.shape_is_its_key.
+Print Assumptions Catalogue.Limits.a_name_is_its_blocks.
+Print Assumptions Catalogue.Limits.a_told_once_fact_takes_one_name.
 Print Assumptions Catalogue.Limits.threads_name_cells_alike.
 (* Group 12 *)
 Print Assumptions Catalogue.Reporting.refusal_is_data.

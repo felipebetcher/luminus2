@@ -146,7 +146,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 10.1 budgets that only refuse | 1 | `loop_stops`, `budget_only_refuses` (DBounds.v) |
 | 10.2 a stopped answer is not kept | 1 | `stopped_not_answered` (Walks.v): a stop is no answer |
 | 11.1 frozen blocks shared across threads | 1 | `threads_name_cells_alike`: a cell is named by what made it, so two threads' stores join; what crosses frozen is what is final (`final_is_frozen`, `../conduct/`) |
-| 11.2 equal by shape across modules | 1 | `one_block_per_shape` |
+| 11.2 equal by shape across modules | 1 | `shape_is_its_key`; a name would not do: `a_name_is_its_blocks`, `a_told_once_fact_takes_one_name` |
 
 ## Group 12: reporting (`Reporting.v`)
 
@@ -200,8 +200,9 @@ nothing a real checker does. An entry has one of three outcomes:
   whatever is there" would make the join depend on the order of tells.
 - **Nothing reads what is not final.** No rule goes on from a tell or a
   check: a tell stands, or the run stops in conflict, which an attempt
-  sees as a refusal. A thing made once per key is a name, the cell its
-  question makes, the same on every ask (2.7, 11.2, 13.2). A slot left
+  sees as a refusal. A thing made once per key within a block is a name, the cell its
+  question makes, the same on every ask (2.7, 13.2); a shape across
+  blocks is its key, and nothing is made (11.2). A slot left
   empty is read as final, and the block waits on it (6.8). A join
   refuses what contradicts (4.6, an interval), and choosing on that is
   a search. A context is in force (2.6, the cycle in work). A fact is

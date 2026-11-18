@@ -9,9 +9,14 @@
 
    - 10.1 `loop_stops`: a question that asks a new question forever
      stops, with every budget tried, and gives no answer.
-   - 11.2 `one_block_per_shape`: two modules that write the same shape of
-     type get one block: the block is made by the question of its shape,
-     so it has one name however often and wherever it is asked.
+   - 11.2 `shape_is_its_key`: two blocks that write the same shape of
+     type ask one question, by its key, and get one answer: the shape is
+     its key, and nothing is made. A name would not do:
+     `a_name_is_its_blocks` says names made under two blocks differ, and
+     `a_told_once_fact_takes_one_name` that the second block's tell of
+     its name as the shape's would be refused. Something made once for
+     the whole program is the conductor's: each block tells its own need,
+     and the conductor, over the final list of blocks, makes it.
 
    - 11.1 `threads_name_cells_alike`: two threads over one frozen store
      each make a cell; a cell is named by what made it, so the cell of
@@ -39,16 +44,43 @@ Proof. split; eexists; vm_compute; reflexivity. Qed.
 
 (* ------------------------------------------------------------ 11.2 *)
 
-Definition block_of (shape : nat) := 500 + shape.
-Definition shape_a_b := 1.
+(* A name is its block's: names made under two different outermost
+   questions (two blocks) differ, whatever else they share. *)
+Lemma code_injective a b : code a = code b -> a = b.
+Proof. destruct a, b; simpl; congruence. Qed.
 
-Definition admitting (_ : nat -> option nat) (shape : nat) : prog :=
-  ask (NewCell Name) (fun c => tell (block_of shape) c (give c)).
+Theorem a_name_is_its_blocks kind keys keys' p p' :
+  outermost keys <> outermost keys' -> cell_name kind keys p <> cell_name kind keys' p'.
+Proof.
+  intros n e. apply n. unfold cell_name in e. apply (f_equal Cantor.of_nat) in e.
+  rewrite !Cantor.cancel_of_to in e. inversion e. apply code_injective. auto.
+Qed.
 
-Theorem one_block_per_shape :
-  Runs admitting empty
-    (ask (Ruled shape_a_b []) (fun first => ask (Ruled shape_a_b []) (fun second => give (if Nat.eqb first second then 1 else 0))))
-    (Gives (Ok 1)) (State [(named (block_of shape_a_b), cell_name Name [key_of shape_a_b []] [0])] [0] [] [] [] []).
+(* So where the shape's question makes a name and tells it as the shape's
+   block, two blocks asking it tell two names, and the second is refused:
+   a fact told once takes one value. *)
+Theorem a_told_once_fact_takes_one_name s f n1 n2 :
+  law_of laws f = Once -> find (facts s) f = Some n1 -> n1 <> n2 -> tell_fact (improve_by laws) s f n2 = None.
+Proof.
+  intros L F n. unfold tell_fact. rewrite F. unfold improve_by. rewrite L. unfold join_once.
+  destruct (Nat.eqb n1 n2) eqn:e; [apply Nat.eqb_eq in e; contradiction | auto].
+Qed.
+
+(* What 11.2 asks is identity by shape: nothing is made. The shape's
+   question is one key wherever it is asked, and its answer, found again,
+   is the same in every block; no fact is told. *)
+Definition shape := 0.
+
+Definition shapes (_ : nat -> option nat) (q : nat) : prog :=
+  match q with
+  | 0 => give 42
+  | 1 | 2 => ask (Ruled shape []) give
+  | _ => refuse
+  end.
+
+Theorem shape_is_its_key :
+  Runs shapes empty (ask (Ruled 1 []) (fun a => ask (Ruled 2 []) (fun b => give (if Nat.eqb a b then 1 else 0))))
+    (Gives (Ok 1)) empty.
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 11.1 *)
