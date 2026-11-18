@@ -6,39 +6,53 @@
 
 use rules::{Answer, Reason, Reply, Rules, ValueId};
 
-use crate::names::Place;
+use crate::names::{Context, Place};
 use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State};
 use crate::{Machine, SpaceId, TaskId};
 
 impl<R: Rules> Machine<R> {
-    /// The task waiting for `space` goes on with `answer`: at `at`, where
-    /// a committed attempt's body ended, or where it waited (Machine.v
-    /// `resume`). It goes on from the frame as it was when it opened the
-    /// attempt.
+    /// The task waiting for `space` goes on with `answer` (Machine.v
+    /// `resume`). After an attempt it goes on from the frame as it was when
+    /// it opened it, at `at`, where a committed attempt's body ended, or
+    /// where it waited. After a round it reads the answer as its question
+    /// passes it, one step on from where it asked.
     fn resume_waiter(&mut self, waiter: TaskId, space: SpaceId, answer: Answer, at: Option<Place>) {
-        let Some(Opening::Attempt {
-            space: opened,
-            snapshot,
-            waiter: context,
-            around,
-            caller,
-        }) = self.task_mut(waiter).openings.pop()
-        else {
-            unreachable!("the waiter's last opening is the attempt it waits for")
-        };
-        assert_eq!(opened, space, "the waiter waits for this space");
-        let live = self.task(waiter).frames[caller].rule;
-        self.rules.remove(&mut self.frames, live);
-        let task = self.task_mut(waiter);
-        task.frames.truncate(caller + 1);
-        task.frames[caller].rule = snapshot;
-        task.context = context;
-        if let Some(place) = at {
-            task.context.place = place;
+        match self.task_mut(waiter).openings.pop() {
+            Some(Opening::Attempt {
+                space: opened,
+                snapshot,
+                waiter: context,
+                around,
+                caller,
+            }) => {
+                assert_eq!(opened, space, "the waiter waits for this space");
+                let live = self.task(waiter).frames[caller].rule;
+                self.rules.remove(&mut self.frames, live);
+                let task = self.task_mut(waiter);
+                task.frames.truncate(caller + 1);
+                task.frames[caller].rule = snapshot;
+                task.context = context;
+                if let Some(place) = at {
+                    task.context.place = place;
+                }
+                task.space = around;
+                task.state = State::Resume(Reply::Ended(answer));
+            }
+            Some(Opening::Round {
+                space: round,
+                question,
+                asker,
+            }) => {
+                assert_eq!(round, space, "the waiter waits for this round");
+                let passed = self.passed(question, answer);
+                let place = self.names.advance(asker.place);
+                let task = self.task_mut(waiter);
+                task.context = Context { place, ..asker };
+                task.state = State::Resume(Reply::Answer(passed));
+            }
+            _ => unreachable!("the waiter's last opening is what it waits for"),
         }
-        task.space = around;
-        task.state = State::Resume(Reply::Ended(answer));
         self.ready(waiter);
     }
 
@@ -87,8 +101,16 @@ impl<R: Rules> Machine<R> {
             .into_iter()
             .filter(|inner| self.within(*inner, space))
             .collect();
-        for inner in inside {
-            self.spaces.remove(inner);
+        for inner in &inside {
+            self.spaces.remove(*inner);
+        }
+        self.items.retain(|item| !inside.contains(&item.space));
+        let dropped: Vec<_> = self
+            .asides
+            .extract_if(.., |(trial, _)| inside.contains(trial))
+            .collect();
+        for (_, saved) in dropped {
+            self.forget(saved);
         }
         self.wake_answering();
     }
@@ -97,7 +119,16 @@ impl<R: Rules> Machine<R> {
     /// What a block's try met goes to the log (Machine.v `ended`).
     pub(crate) fn end(&mut self, space: SpaceId, why: Option<Failure>, answer: Answer) {
         let (kind, waiter) = (self.space(space).kind, self.space(space).waiter);
+        // A trial's frame gets back what the trial took from it.
+        let set_aside = self
+            .asides
+            .iter()
+            .position(|(trial, _)| *trial == space)
+            .map(|at| self.asides.remove(at).1);
         self.clear(space);
+        if let Some(saved) = set_aside {
+            self.give_back(saved);
+        }
         match (kind, why) {
             (SpaceKind::Try(block), Some(why)) => self.failures.push((block, why)),
             (SpaceKind::Block(question), why) => {
@@ -113,6 +144,43 @@ impl<R: Rules> Machine<R> {
         if let Some(waiter) = waiter {
             self.resume_waiter(waiter, space, answer, None);
         }
+    }
+
+    /// A round whose answer moved what it assumes, to `assumed`: it is
+    /// cleared, and the next round starts at the same place from `assumed`
+    /// (Machine.v `again`).
+    pub(crate) fn restart_round(&mut self, round: SpaceId, assumed: ValueId) {
+        let space = self.space(round);
+        let (name, around, waiter) = (space.name, space.around, space.waiter);
+        let SpaceKind::Round {
+            question,
+            key,
+            start,
+            ..
+        } = space.kind
+        else {
+            unreachable!("a round starts again")
+        };
+        self.clear(round);
+        let restarted = self.spaces.insert(crate::spaces::Space::new(
+            name,
+            around,
+            SpaceKind::Round {
+                question,
+                key,
+                assumed,
+                start,
+            },
+        ));
+        self.space_mut(restarted).waiter = waiter;
+        if let Some(waiter) = waiter {
+            let task = self.task_mut(waiter);
+            task.state = State::Waiting(restarted);
+            if let Some(Opening::Round { space, .. }) = task.openings.last_mut() {
+                *space = restarted;
+            }
+        }
+        self.start_round(restarted);
     }
 
     /// A space fails, or is refused as stuck: the attempt gets the one
@@ -166,7 +234,18 @@ impl<R: Rules> Machine<R> {
                 self.space_mut(inner).around = Some(around);
             }
         }
+        for item in &mut self.items {
+            if item.space == space {
+                item.space = around;
+                item.task.space = around;
+            }
+        }
         let committed = self.spaces.remove(space).expect("a live space");
+        // A kept trial's frame forgets what was set aside.
+        if let Some(at) = self.asides.iter().position(|(trial, _)| *trial == space) {
+            let (_, saved) = self.asides.remove(at);
+            self.forget(saved);
+        }
         self.wake_answering();
         let at = matches!(committed.kind, SpaceKind::Attempt | SpaceKind::Try(_))
             .then_some(committed.ended_at);

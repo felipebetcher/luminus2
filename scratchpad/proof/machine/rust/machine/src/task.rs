@@ -35,6 +35,8 @@ pub enum Bottom {
     Requirement { question: Asked, answer: ValueId },
     /// A block's question: its verdict.
     Block(Asked),
+    /// A round's rule: the round's answer.
+    Body(SpaceId),
 }
 
 /// A bracket the top frame is inside.
@@ -50,6 +52,63 @@ pub enum Opening {
         around: SpaceId,
         caller: usize,
     },
+    /// A question that runs in a round: the round, the question, and the
+    /// asker's context to go on in with the round's answer.
+    Round {
+        space: SpaceId,
+        question: Asked,
+        asker: Context,
+    },
+}
+
+impl Opening {
+    /// The opening with the same frames named: a copy shares them until
+    /// they are copied.
+    pub fn shallow(&self) -> Opening {
+        match self {
+            Opening::Put { saved } => Opening::Put { saved: *saved },
+            Opening::Attempt {
+                space,
+                snapshot,
+                waiter,
+                around,
+                caller,
+            } => Opening::Attempt {
+                space: *space,
+                snapshot: *snapshot,
+                waiter: *waiter,
+                around: *around,
+                caller: *caller,
+            },
+            Opening::Round {
+                space,
+                question,
+                asker,
+            } => Opening::Round {
+                space: *space,
+                question: *question,
+                asker: *asker,
+            },
+        }
+    }
+}
+
+impl State {
+    pub fn shallow(&self) -> State {
+        match self {
+            State::Resume(reply) => State::Resume(*reply),
+            State::Perform(verb) => State::Perform(*verb),
+            State::Return(answer) => State::Return(*answer),
+            State::Waiting(space) => State::Waiting(*space),
+        }
+    }
+}
+
+/// A requirement of a later stage, kept until its attempt chooses it.
+pub struct Item {
+    pub space: SpaceId,
+    pub stage: Stage,
+    pub task: Task,
 }
 
 pub enum State {
@@ -75,6 +134,28 @@ pub struct Task {
 }
 
 impl Task {
+    /// The task with the same frames named: a copy shares them until they
+    /// are copied.
+    pub fn shallow(&self) -> Task {
+        Task {
+            queued: false,
+            frames: self
+                .frames
+                .iter()
+                .map(|frame| Frame {
+                    rule: frame.rule,
+                    question: frame.question,
+                    asker: frame.asker,
+                })
+                .collect(),
+            bottom: self.bottom,
+            context: self.context,
+            space: self.space,
+            openings: self.openings.iter().map(Opening::shallow).collect(),
+            state: self.state.shallow(),
+        }
+    }
+
     pub fn asking(verb: Verb, bottom: Bottom, context: Context, space: SpaceId) -> Task {
         Task {
             queued: false,
@@ -97,6 +178,9 @@ pub enum Wait {
     Answering,
     /// The attempt it opened.
     Waiter,
+    /// An attempt of a later stage: it waits for its frame to open it as a
+    /// trial.
+    Opener,
 }
 
 impl<R: Rules> Machine<R> {
@@ -139,6 +223,7 @@ impl<R: Rules> Machine<R> {
                 Verb::Tell(fact, value) => self
                     .tell_waits(id, self.fact_seen(fact), value)
                     .map(Wait::Fact),
+                Verb::Open if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
                 _ => None,
             },
         }
@@ -159,7 +244,7 @@ impl<R: Rules> Machine<R> {
     }
 
     /// Whether anything else of the block runs: another task inside its
-    /// space, a space inside it.
+    /// space, a space inside it, a choice left in it.
     fn block_busy(&self, id: TaskId) -> bool {
         let space = self.task(id).space;
         self.tasks.ids().any(|other| {
@@ -167,6 +252,7 @@ impl<R: Rules> Machine<R> {
                 && !matches!(self.task(other).state, State::Waiting(_))
                 && self.within(self.task(other).space, space)
         }) || self.spaces.ids().any(|inner| self.strictly(inner, space))
+            || self.items.iter().any(|item| self.within(item.space, space))
     }
 
     /// Where a tell waits, the fact it waits on; `None` where it steps
@@ -233,16 +319,18 @@ impl<R: Rules> Machine<R> {
     }
 
     /// The top frame returned `answer` to its asker (Machine.v `back_to`,
-    /// `Back`).
+    /// `Back`), which reads it as its question passes it. A round's rule
+    /// returns to its round as it answered: its asker reads it when the
+    /// round ends.
     fn back_to(&mut self, id: TaskId, answer: Answer) {
         let frame = self.task_mut(id).frames.pop().expect("a frame returned");
         self.rules.remove(&mut self.frames, frame.rule);
-        let passed = match answer {
-            Ok(value) if !self.rules.admits(frame.question, value) => {
-                Self::refused(Reason::NotAdmitted)
-            }
-            other => other,
-        };
+        let task = self.task(id);
+        if task.frames.is_empty() && matches!(task.bottom, Bottom::Body(_)) {
+            self.task_mut(id).state = State::Return(answer);
+            return;
+        }
+        let passed = self.passed(frame.question, answer);
         let place = self.names.advance(frame.asker.place);
         let task = self.task_mut(id);
         task.context = Context {
@@ -252,7 +340,16 @@ impl<R: Rules> Machine<R> {
         task.state = State::Resume(Reply::Answer(passed));
     }
 
-    /// The frames have all returned: to a requirement, or to a block.
+    /// An answer as its question passes it.
+    pub(crate) fn passed(&self, question: Asked, answer: Answer) -> Answer {
+        match answer {
+            Ok(value) if !self.rules.admits(question, value) => Self::refused(Reason::NotAdmitted),
+            other => other,
+        }
+    }
+
+    /// The frames have all returned: to a requirement, to a block, or to a
+    /// round.
     fn return_to_bottom(&mut self, id: TaskId, answer: Answer) {
         match self.task(id).bottom {
             Bottom::Requirement {
@@ -276,6 +373,50 @@ impl<R: Rules> Machine<R> {
                 self.wake_block(self.block_key_of(block));
                 self.keep(space, ValueId(0));
             }
+            Bottom::Body(round) => {
+                let place = self.task(id).context.place;
+                self.remove_task(id);
+                let space = self.space_mut(round);
+                space.answer = Some(answer);
+                space.ended_at = place;
+                // A round whose answer moves nothing is kept as it answers.
+                if let Ok(value) = answer
+                    && self.round_kept(round)
+                {
+                    self.keep(round, value);
+                }
+            }
+        }
+    }
+
+    /// A round whose answer, joined with what it assumes, is what it
+    /// assumes.
+    pub(crate) fn round_kept(&self, round: SpaceId) -> bool {
+        let space = self.space(round);
+        match (space.kind, space.answer) {
+            (
+                SpaceKind::Round {
+                    question, assumed, ..
+                },
+                Some(Ok(value)),
+            ) => self.rules.join(question, assumed, value) == Some(assumed),
+            _ => false,
+        }
+    }
+
+    /// A round whose answer throws its work away: a refusal, or an answer
+    /// that moves what it assumes.
+    pub(crate) fn throws(&self, round: SpaceId) -> bool {
+        let space = self.space(round);
+        match (space.kind, space.answer) {
+            (
+                SpaceKind::Round {
+                    question, assumed, ..
+                },
+                Some(Ok(value)),
+            ) => self.rules.join(question, assumed, value) != Some(assumed),
+            (SpaceKind::Round { .. }, Some(Err(_))) => true,
+            _ => false,
         }
     }
 
@@ -318,18 +459,22 @@ impl<R: Rules> Machine<R> {
                     .rules
                     .declared(question)
                     .map_or(Stage::PROPAGATION, |declared| declared.stage);
-                assert_eq!(
-                    stage,
-                    Stage::PROPAGATION,
-                    "a requirement of a later stage is a choice, not built yet"
-                );
-                let checking = self.tasks.insert(crate::task::Task::asking(
+                let checking = Task::asking(
                     Verb::Ask(Asking::Ruled(question, uses)),
                     Bottom::Requirement { question, answer },
                     context,
                     space,
-                ));
-                self.ready(checking);
+                );
+                if stage == Stage::PROPAGATION {
+                    let checking = self.tasks.insert(checking);
+                    self.ready(checking);
+                } else {
+                    self.items.push(Item {
+                        space,
+                        stage,
+                        task: checking,
+                    });
+                }
                 self.goes_on(id, Reply::Done);
             }
             Verb::Enter(change) => self.enter(id, change),
@@ -418,7 +563,9 @@ impl<R: Rules> Machine<R> {
 
     /// The task enters a question's rule, on its view, at its stage, with
     /// the asker's context to return to; or is answered at once (Machine.v
-    /// `enter_rule`).
+    /// `enter_rule`). A question that assumes something of itself runs its
+    /// rule in a round: a space of its own, named by where the rule starts,
+    /// with a task of its own; the asker waits for the round.
     fn enter_rule(&mut self, id: TaskId, question: Asked, uses: rules::Uses) {
         let context = self.task(id).context;
         let Some(view) = self.names.view_of(context.scope, uses.levels()) else {
@@ -433,17 +580,42 @@ impl<R: Rules> Machine<R> {
             None => {}
         }
         let declared = self.rules.declared(question);
-        assert!(
-            declared.and_then(|declared| declared.assumption).is_none(),
-            "a question that assumes something of itself runs in a round, not built yet"
-        );
+        let stage = declared.map_or(Stage::PROPAGATION, |declared| declared.stage);
+        let place = self.names.enter(context.place);
+        if let Some(assumed) = declared.and_then(|declared| declared.assumption) {
+            let start = crate::spaces::Start {
+                scope: view,
+                forces: context.forces,
+                around: context.open,
+                place,
+                stage,
+            };
+            let around = self.task(id).space;
+            let round = self.spaces.insert(Space::new(
+                place,
+                Some(around),
+                SpaceKind::Round {
+                    question,
+                    key,
+                    assumed,
+                    start,
+                },
+            ));
+            self.space_mut(round).waiter = Some(id);
+            let task = self.task_mut(id);
+            task.openings.push(Opening::Round {
+                space: round,
+                question,
+                asker: context,
+            });
+            task.state = State::Waiting(round);
+            self.start_round(round);
+            return;
+        }
         let Some(rule) = self.rules.start(&mut self.frames, question) else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
-        let scope = view;
         let open = self.names.open(context.open, key, None);
-        let place = self.names.enter(context.place);
-        let stage = declared.map_or(Stage::PROPAGATION, |declared| declared.stage);
         let task = self.task_mut(id);
         task.frames.push(Frame {
             rule,
@@ -451,13 +623,47 @@ impl<R: Rules> Machine<R> {
             asker: context,
         });
         task.context = Context {
-            scope,
+            scope: view,
             forces: context.forces,
             open,
             place,
             stage,
         };
         task.state = State::Resume(Reply::Start);
+    }
+
+    /// A round's rule starts, in its round, from what the round assumes.
+    pub(crate) fn start_round(&mut self, round: SpaceId) {
+        let SpaceKind::Round {
+            question,
+            key,
+            assumed,
+            start,
+        } = self.space(round).kind
+        else {
+            unreachable!("a round starts its rule")
+        };
+        let rule = self
+            .rules
+            .start(&mut self.frames, question)
+            .expect("a question that runs in a round has a rule");
+        let open = self.names.open(start.around, key, Some(assumed));
+        let context = Context {
+            scope: start.scope,
+            forces: start.forces,
+            open,
+            place: start.place,
+            stage: start.stage,
+        };
+        let mut task = Task::asking(Verb::Leave, Bottom::Body(round), context, round);
+        task.frames.push(Frame {
+            rule,
+            question,
+            asker: context,
+        });
+        task.state = State::Resume(Reply::Start);
+        let task = self.tasks.insert(task);
+        self.ready(task);
     }
 
     fn tell(&mut self, id: TaskId, fact: FactRef, value: ValueId) {

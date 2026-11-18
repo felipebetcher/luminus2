@@ -39,6 +39,28 @@ pub enum SpaceKind {
     Try(Key),
     /// An attempt's space.
     Attempt,
+    /// A trial: an attempt a task of a later stage makes, which takes what
+    /// is in its frame and sets it aside.
+    Trial,
+    /// A question that assumes something of itself, run in a space of its
+    /// own: started again from what it answered, until that moves nothing.
+    Round {
+        question: Asked,
+        key: Key,
+        assumed: ValueId,
+        start: Start,
+    },
+}
+
+/// Where a round's rule starts, each time it starts again: the context of
+/// its asker, on the round's view, with the questions open around it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Start {
+    pub scope: structures::List<crate::Binding>,
+    pub forces: structures::List<(u32, Option<ValueId>)>,
+    pub around: crate::Open,
+    pub place: Place,
+    pub stage: rules::Stage,
 }
 
 /// What a block's try met, in the log no step reads.
@@ -56,6 +78,7 @@ pub enum Failure {
 }
 
 /// Each fact's value in a space, and the order the facts came in.
+#[derive(Clone)]
 pub struct Layer {
     values: Map<Fact, ValueId>,
     order: Vec<Fact>,
@@ -95,6 +118,7 @@ impl Layer {
     }
 }
 
+#[derive(Clone)]
 pub struct Space {
     /// The place its body starts at: orders choices, and nothing else.
     pub name: Place,
@@ -155,8 +179,11 @@ impl<R: Rules> Machine<R> {
     }
 
     /// A trial and a round are seen through: their work is their frame's.
-    pub(crate) fn through(&self, _: SpaceId) -> bool {
-        false
+    pub(crate) fn through(&self, id: SpaceId) -> bool {
+        matches!(
+            self.space(id).kind,
+            SpaceKind::Trial | SpaceKind::Round { .. }
+        )
     }
 
     /// A block's space, or Root: outside every attempt of a block.
@@ -185,10 +212,33 @@ impl<R: Rules> Machine<R> {
         spaces
     }
 
-    /// The attempt `id` is in: a conflict fails it, and it chooses the
-    /// choices made in it.
+    /// The attempt `id` is in: the nearest space around it that is not a
+    /// round. A conflict fails it, and it chooses the choices made in it.
     pub(crate) fn attempt_of(&self, id: SpaceId) -> SpaceId {
-        id
+        self.chain(id)
+            .into_iter()
+            .find(|space| !matches!(self.space(*space).kind, SpaceKind::Round { .. }))
+            .unwrap_or(id)
+    }
+
+    /// The innermost round at or around `id`.
+    pub(crate) fn round_around(&self, id: SpaceId) -> Option<SpaceId> {
+        self.chain(id)
+            .into_iter()
+            .find(|space| matches!(self.space(*space).kind, SpaceKind::Round { .. }))
+    }
+
+    /// The spaces a tell in `id` is judged against: from `id` out to the
+    /// innermost round, or to Root where there is none.
+    pub(crate) fn upto_round(&self, id: SpaceId) -> Vec<SpaceId> {
+        let mut spaces = Vec::new();
+        for space in self.chain(id) {
+            spaces.push(space);
+            if matches!(self.space(space).kind, SpaceKind::Round { .. }) {
+                break;
+            }
+        }
+        spaces
     }
 
     // ------------------------------------------------------------ the store
@@ -226,9 +276,20 @@ impl<R: Rules> Machine<R> {
         })
     }
 
-    /// A fact as a task in `id` sees it.
+    /// A fact as a task in `id` sees it: the layers from Root in, but where
+    /// a round lies between a layer and the space that made the fact: what
+    /// a round told of a fact made outside it is provisional until the
+    /// round is kept.
     pub(crate) fn held(&self, id: SpaceId, fact: Fact) -> Option<ValueId> {
-        self.held_in(&self.chain(id), fact)
+        let seen: Vec<SpaceId> = self
+            .chain(id)
+            .into_iter()
+            .filter(|space| match self.round_around(*space) {
+                Some(round) => self.made_inside(round, fact),
+                None => true,
+            })
+            .collect();
+        self.held_in(&seen, fact)
     }
 
     /// A block's fact is seen by its own block, and by the others once it
@@ -259,7 +320,7 @@ impl<R: Rules> Machine<R> {
     /// the spaces it is judged against hold; else `id`'s layer holds the
     /// join of what was told in it.
     pub(crate) fn told_in(&mut self, id: SpaceId, fact: Fact, value: ValueId) -> bool {
-        if let Some(held) = self.held_in(&self.chain(id), fact)
+        if let Some(held) = self.held_in(&self.upto_round(id), fact)
             && self.improve(fact, held, value).is_none()
         {
             return false;

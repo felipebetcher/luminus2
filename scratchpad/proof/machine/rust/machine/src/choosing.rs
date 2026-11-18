@@ -4,21 +4,35 @@
 //! A space is stable where nothing inside it can step and every task
 //! blocked inside it waits on a fact made inside its frame, on a fact of a
 //! block that has left, or on a cell no step can tell. It settles where it
-//! is stable and no space inside it is; only then it takes a step of its
-//! own: it gives its body's refusal, commits, or refuses one stuck space.
+//! is stable and no space inside it is, but a round that defers; only then
+//! it takes a step of its own: it opens the trial a task of it waits to
+//! open, gives its body's refusal, keeps a trial, starts a round again,
+//! chooses its least choice, commits, or refuses one stuck space.
+//!
+//! A trial takes what is inside its frame and sets a copy aside, as
+//! Machine.v does: where it fails, the frame gets the copy back.
 //!
 //! Time, for now as Machine.v: O(every task and space) to tell whether a
-//! space is stable.
+//! space is stable, and O(what is inside the frame) to open a trial.
 
-use rules::Rules;
+use rules::{Rules, Stage};
 
-use crate::spaces::{Failure, SpaceKind};
-use crate::task::{State, Wait};
-use crate::{Machine, SpaceId};
+use crate::names::Context;
+use crate::spaces::{Failure, Space, SpaceKind};
+use crate::task::{Item, Opening, State, Task, Wait};
+use crate::{Machine, SpaceId, TaskId};
+
+/// What a frame held inside when a trial opened in it, copied.
+pub struct Saved {
+    tasks: Vec<(TaskId, Task)>,
+    spaces: Vec<(SpaceId, Space)>,
+    items: Vec<Item>,
+    asides: Vec<(SpaceId, Saved)>,
+}
 
 impl<R: Rules> Machine<R> {
     /// Nothing inside `space` can step, and every task blocked inside it
-    /// waits on what nothing outside `home` can tell.
+    /// waits on what nothing outside `home` can tell, or to open a trial.
     fn stable_in(&self, space: SpaceId, home: SpaceId) -> bool {
         self.tasks.ids().all(|id| {
             let task = self.task(id);
@@ -27,7 +41,7 @@ impl<R: Rules> Machine<R> {
             }
             match self.waits(id) {
                 None => false,
-                Some(Wait::Answering | Wait::Waiter) => true,
+                Some(Wait::Answering | Wait::Waiter | Wait::Opener) => true,
                 Some(Wait::Fact(fact)) => {
                     self.untold(fact) || self.made_inside(home, fact) || self.has_left(fact)
                 }
@@ -35,40 +49,73 @@ impl<R: Rules> Machine<R> {
         })
     }
 
+    /// Stable against its frame: nothing outside the frame can move it.
     fn stable(&self, space: SpaceId) -> bool {
         self.stable_in(space, self.frame_of(space))
     }
 
-    /// Stable, with no stable space inside it.
+    /// Stable against itself: no fact of the frame around can wake it.
+    fn stable_alone(&self, space: SpaceId) -> bool {
+        self.stable_in(space, space)
+    }
+
+    /// A round that cannot take its step yet: its rule has not answered, or
+    /// its answer throws its work away while a fact of its frame could
+    /// still wake that work.
+    fn deferring(&self, space: SpaceId) -> bool {
+        match (self.space(space).kind, self.space(space).answer) {
+            (SpaceKind::Round { .. }, None) => true,
+            (SpaceKind::Round { .. }, Some(_)) => {
+                self.throws(space)
+                    && !(self.stable_alone(space)
+                        && self
+                            .spaces
+                            .ids()
+                            .all(|inner| !self.strictly(inner, space) || !self.stable(inner)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Stable, with no stable space inside it but a round that defers.
     fn settled(&self, space: SpaceId) -> bool {
         self.stable(space)
-            && self
-                .spaces
-                .ids()
-                .all(|inner| !self.strictly(inner, space) || !self.stable(inner))
+            && self.spaces.ids().all(|inner| {
+                !self.strictly(inner, space) || !self.stable(inner) || self.deferring(inner)
+            })
     }
 
     /// The spaces a stuck `space` may refuse: those inside it with nothing
-    /// open inside, or `space` itself where none is open.
+    /// open inside, a trial counted whole; or `space` itself, and a trial
+    /// always itself.
     fn stuck_inside(&self, space: SpaceId) -> Vec<SpaceId> {
+        if self.through(space) {
+            return vec![space];
+        }
         let inner: Vec<SpaceId> = self
             .spaces
             .ids()
             .filter(|inner| self.strictly(*inner, space))
             .collect();
-        let leaves: Vec<SpaceId> = inner
+        let hidden = |candidate: SpaceId| {
+            inner
+                .iter()
+                .any(|other| self.through(*other) && self.strictly(candidate, *other))
+        };
+        let leaf = |candidate: SpaceId| {
+            self.through(candidate) || !inner.iter().any(|other| self.strictly(*other, candidate))
+        };
+        let stuck: Vec<SpaceId> = inner
             .iter()
             .copied()
-            .filter(|leaf| !inner.iter().any(|other| self.strictly(*other, *leaf)))
+            .filter(|candidate| leaf(*candidate) && !hidden(*candidate))
             .collect();
-        if leaves.is_empty() {
-            vec![space]
-        } else {
-            leaves
-        }
+        if stuck.is_empty() { vec![space] } else { stuck }
     }
 
-    /// What the tasks of a space refused as stuck waited on.
+    /// What the tasks of a space refused as stuck waited on, by the block
+    /// each works for; a block's question that has answered works for no
+    /// question open, and is not logged.
     fn waited(&self, space: SpaceId) -> Vec<(crate::Key, Failure)> {
         self.tasks
             .ids()
@@ -76,38 +123,111 @@ impl<R: Rules> Machine<R> {
                 !matches!(self.task(*id).state, State::Waiting(_))
                     && self.within(self.task(*id).space, space)
             })
-            .map(|id| {
-                let block = self
-                    .names
-                    .outermost(self.task(id).context.open)
-                    .expect("a task works for a block");
+            .filter_map(|id| {
+                let block = self.names.outermost(self.task(id).context.open)?;
                 let fact = match self.waits(id) {
                     Some(Wait::Fact(fact)) => Some(fact),
                     _ => None,
                 };
-                (block, Failure::Stuck(fact))
+                Some((block, Failure::Stuck(fact)))
             })
             .collect()
     }
 
     /// The step of a settled space; false where it has none.
     pub(crate) fn step_space(&mut self, space: SpaceId) -> bool {
-        if !self.settled(space) {
+        if !self.settled(space) || self.deferring(space) {
             return false;
+        }
+        if let Some(opener) = self.least_opener(space) {
+            self.open_trial(opener);
+            return true;
         }
         let blocked = self.tasks.ids().any(|id| {
             !matches!(self.task(id).state, State::Waiting(_))
                 && self.within(self.task(id).space, space)
         });
         let open = self.spaces.ids().any(|inner| self.strictly(inner, space));
-        match (self.space(space).answer, self.space(space).kind) {
+        let (answer, kind) = (self.space(space).answer, self.space(space).kind);
+        match (answer, kind) {
             (Some(Err(refusal)), _) => {
                 self.end(space, Some(Failure::Refused(refusal)), Err(refusal))
             }
-            (None, SpaceKind::Block(_)) => self.refuse_stuck(space),
-            (Some(Ok(value)), _) if !blocked && !open => self.keep(space, value),
+            (Some(Ok(value)), SpaceKind::Trial) => self.keep(space, value),
+            (
+                Some(Ok(value)),
+                SpaceKind::Round {
+                    question, assumed, ..
+                },
+            ) => match self.rules.join(question, assumed, value) {
+                Some(joined) => self.restart_round(space, joined),
+                None => self.end(space, None, Self::refused(rules::Reason::AsksItself)),
+            },
+            (_, SpaceKind::Round { .. }) => return false,
+            (_, SpaceKind::Trial) | (None, SpaceKind::Block(_)) => {
+                if !self.choose(space) {
+                    self.refuse_stuck(space);
+                }
+            }
+            (Some(Ok(value)), _) => {
+                if !self.choose(space) {
+                    if !blocked && !open {
+                        self.keep(space, value)
+                    } else {
+                        self.refuse_stuck(space)
+                    }
+                }
+            }
             _ => self.refuse_stuck(space),
         }
+        true
+    }
+
+    /// The least task of the attempt waiting to open a trial: the earliest
+    /// place, then the earliest space.
+    fn least_opener(&self, space: SpaceId) -> Option<TaskId> {
+        self.tasks
+            .ids()
+            .filter(|id| {
+                self.attempt_of(self.task(*id).space) == space
+                    && self.waits(*id) == Some(Wait::Opener)
+            })
+            .reduce(|least, other| {
+                let (a, b) = (self.task(other), self.task(least));
+                let earlier = self.names.earlier(a.context.place, b.context.place)
+                    || (a.context.place == b.context.place
+                        && self
+                            .names
+                            .earlier(self.space(a.space).name, self.space(b.space).name));
+                if earlier { other } else { least }
+            })
+    }
+
+    /// The attempt chooses its least choice: the least stage, then the
+    /// earliest place in the text. False where it has none.
+    fn choose(&mut self, space: SpaceId) -> bool {
+        let mut least: Option<usize> = None;
+        for (index, item) in self.items.iter().enumerate() {
+            if self.attempt_of(item.space) != space {
+                continue;
+            }
+            least = match least {
+                None => Some(index),
+                Some(at) => {
+                    let held = &self.items[at];
+                    let before = item.stage < held.stage
+                        || (item.stage == held.stage
+                            && self
+                                .names
+                                .earlier(item.task.context.place, held.task.context.place));
+                    Some(if before { index } else { at })
+                }
+            };
+        }
+        let Some(at) = least else { return false };
+        let item = self.items.remove(at);
+        let task = self.tasks.insert(item.task);
+        self.ready(task);
         true
     }
 
@@ -133,5 +253,223 @@ impl<R: Rules> Machine<R> {
         waited.append(&mut self.failures);
         self.failures = waited;
         self.fail(earliest, None);
+    }
+
+    // ------------------------------------------------------------ trials
+
+    /// A task of a later stage at an attempt opens a trial, as a step of
+    /// its settled frame: the trial takes what is inside the frame, and a
+    /// copy is set aside (Machine.v `attempted`, `Trial`).
+    fn open_trial(&mut self, opener: TaskId) {
+        let frame = self.task(opener).space;
+        let saved = self.save(frame, Some(opener));
+        let context: Context = self.task(opener).context;
+        let name = self.names.advance(context.place);
+        let trial = self
+            .spaces
+            .insert(Space::new(name, Some(frame), SpaceKind::Trial));
+        // What was inside the frame is inside the trial.
+        let tasks: Vec<TaskId> = self.tasks.ids().filter(|id| *id != opener).collect();
+        for id in tasks {
+            let task = self.task_mut(id);
+            if task.space == frame {
+                task.space = trial;
+            }
+            for opening in &mut task.openings {
+                if let Opening::Attempt { around, .. } = opening
+                    && *around == frame
+                {
+                    *around = trial;
+                }
+            }
+        }
+        let spaces: Vec<SpaceId> = self.spaces.ids().filter(|id| *id != trial).collect();
+        for inner in spaces {
+            if self.space(inner).around == Some(frame) {
+                self.space_mut(inner).around = Some(trial);
+            }
+        }
+        for item in &mut self.items {
+            if item.space == frame {
+                item.space = trial;
+                item.task.space = trial;
+            }
+        }
+        self.asides.push((trial, saved));
+        // The opener's body runs in the trial, under it; the opener waits.
+        let caller = self.task(opener).frames.len() - 1;
+        let live = self.task(opener).frames[caller].rule;
+        let snapshot = self.rules.copy(&mut self.frames, live);
+        let waiter_place = self.names.advance(name);
+        let body_place = self.names.enter(name);
+        self.space_mut(trial).waiter = Some(opener);
+        let task = self.task_mut(opener);
+        task.openings.push(Opening::Attempt {
+            space: trial,
+            snapshot,
+            waiter: Context {
+                place: waiter_place,
+                ..context
+            },
+            around: frame,
+            caller,
+        });
+        task.context.place = body_place;
+        task.space = trial;
+        task.state = State::Resume(rules::Reply::Run);
+        self.ready(opener);
+    }
+
+    /// A copy of what is inside `frame`, but `leaving`.
+    fn save(&mut self, frame: SpaceId, leaving: Option<TaskId>) -> Saved {
+        let tasks: Vec<TaskId> = self
+            .tasks
+            .ids()
+            .filter(|id| Some(*id) != leaving && self.within(self.task(*id).space, frame))
+            .collect();
+        let tasks = tasks
+            .into_iter()
+            .map(|id| (id, self.copy_task(id)))
+            .collect();
+        let spaces: Vec<SpaceId> = self
+            .spaces
+            .ids()
+            .filter(|id| self.strictly(*id, frame))
+            .collect();
+        let spaces = spaces
+            .into_iter()
+            .map(|id| (id, self.space(id).clone()))
+            .collect();
+        let items: Vec<(SpaceId, Stage, Task)> = self
+            .items
+            .iter()
+            .filter(|item| self.within(item.space, frame))
+            .map(|item| (item.space, item.stage, item.task.shallow()))
+            .collect();
+        let items = items
+            .into_iter()
+            .map(|(space, stage, task)| Item {
+                space,
+                stage,
+                task: self.deepen(task),
+            })
+            .collect();
+        let asides: Vec<usize> = (0..self.asides.len())
+            .filter(|at| self.strictly(self.asides[*at].0, frame))
+            .collect();
+        let asides = asides
+            .into_iter()
+            .map(|at| (self.asides[at].0, self.copy_saved(at)))
+            .collect();
+        Saved {
+            tasks,
+            spaces,
+            items,
+            asides,
+        }
+    }
+
+    fn copy_saved(&mut self, at: usize) -> Saved {
+        let saved = std::mem::replace(
+            &mut self.asides[at].1,
+            Saved {
+                tasks: Vec::new(),
+                spaces: Vec::new(),
+                items: Vec::new(),
+                asides: Vec::new(),
+            },
+        );
+        let copy = self.copy_whole(&saved);
+        self.asides[at].1 = saved;
+        copy
+    }
+
+    fn copy_whole(&mut self, saved: &Saved) -> Saved {
+        Saved {
+            tasks: saved
+                .tasks
+                .iter()
+                .map(|(id, task)| (*id, self.copy_of(task)))
+                .collect(),
+            spaces: saved
+                .spaces
+                .iter()
+                .map(|(id, space)| (*id, space.clone()))
+                .collect(),
+            items: saved
+                .items
+                .iter()
+                .map(|item| Item {
+                    space: item.space,
+                    stage: item.stage,
+                    task: self.copy_of(&item.task),
+                })
+                .collect(),
+            asides: saved
+                .asides
+                .iter()
+                .map(|(id, inner)| (*id, self.copy_whole(inner)))
+                .collect(),
+        }
+    }
+
+    fn copy_task(&mut self, id: TaskId) -> Task {
+        let task = self.task(id).shallow();
+        self.deepen(task)
+    }
+
+    fn copy_of(&mut self, task: &Task) -> Task {
+        self.deepen(task.shallow())
+    }
+
+    /// A shallow copy's frames copied.
+    fn deepen(&mut self, mut task: Task) -> Task {
+        for frame in &mut task.frames {
+            frame.rule = self.rules.copy(&mut self.frames, frame.rule);
+        }
+        for opening in &mut task.openings {
+            if let Opening::Attempt { snapshot, .. } = opening {
+                *snapshot = self.rules.copy(&mut self.frames, *snapshot);
+            }
+        }
+        task
+    }
+
+    /// A failed trial's frame gets back what was set aside: the frame is as
+    /// it was.
+    pub(crate) fn give_back(&mut self, saved: Saved) {
+        for (id, space) in saved.spaces {
+            self.spaces.restore(id, space);
+        }
+        for (id, task) in saved.tasks {
+            self.tasks.restore(id, task);
+            self.ready(id);
+        }
+        self.items.extend(saved.items);
+        self.asides.extend(saved.asides);
+    }
+
+    /// What was set aside and will not be given back.
+    pub(crate) fn forget(&mut self, saved: Saved) {
+        for (_, task) in saved.tasks {
+            self.drop_frames(task);
+        }
+        for item in saved.items {
+            self.drop_frames(item.task);
+        }
+        for (_, inner) in saved.asides {
+            self.forget(inner);
+        }
+    }
+
+    fn drop_frames(&mut self, task: Task) {
+        for frame in task.frames {
+            self.rules.remove(&mut self.frames, frame.rule);
+        }
+        for opening in task.openings {
+            if let Opening::Attempt { snapshot, .. } = opening {
+                self.rules.remove(&mut self.frames, snapshot);
+            }
+        }
     }
 }

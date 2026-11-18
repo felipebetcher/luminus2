@@ -16,6 +16,7 @@ use std::hash::Hash;
 use crate::Hashed;
 use crate::table::{Id, Table};
 
+#[derive(Clone)]
 pub struct Map<K, V>(HashMap<K, V, Hashed>);
 
 impl<K: Eq + Hash, V> Map<K, V> {

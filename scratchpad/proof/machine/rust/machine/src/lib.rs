@@ -21,7 +21,7 @@ mod spaces;
 mod task;
 
 pub use names::{Binding, CellName, Context, Key, KeyName, Open, Place};
-pub use spaces::{Fact, Failure, SpaceKind};
+pub use spaces::{Fact, Failure, SpaceKind, Start};
 
 use rules::{Answer, Asked, Reason, Refusal, Rules, Stage, Uses, Verb};
 use structures::{Id, Map, Queue, Slots};
@@ -58,6 +58,11 @@ pub struct Machine<R: Rules> {
     /// The blocks' questions that have answered and wait for the rest of
     /// their work.
     answering: Vec<TaskId>,
+    /// The requirements of a later stage, kept until chosen.
+    items: Vec<task::Item>,
+    /// What each open trial took from its frame, to give back where it
+    /// fails.
+    asides: Vec<(SpaceId, choosing::Saved)>,
     steps: u64,
 }
 
@@ -113,6 +118,8 @@ impl<R: Rules> Machine<R> {
             waiting: Map::new(),
             waiting_by_block: Map::new(),
             answering: Vec::new(),
+            items: Vec::new(),
+            asides: Vec::new(),
             steps: 0,
         };
         let ids: Vec<TaskId> = machine.tasks.ids().collect();
@@ -182,7 +189,7 @@ impl<R: Rules> Machine<R> {
                     self.answering.push(id);
                     return true;
                 }
-                Some(Wait::Waiter) => return true,
+                Some(Wait::Waiter | Wait::Opener) => return true,
             }
         }
         self.ready(id);

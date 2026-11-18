@@ -60,12 +60,13 @@ fn tagged(head: &str, items: Vec<Expression>) -> String {
     .to_string()
 }
 
-#[test]
-fn the_plain_cases_end_as_machine_v_ends_them() {
+/// Runs the cases `chosen` takes, and gives how many ran and how each that
+/// differs from Machine.v differs.
+fn compare(chosen: impl Fn(&Case) -> bool) -> (usize, Vec<String>) {
     let mut ran = 0;
     let mut differ = Vec::new();
     for (number, _, case) in cases() {
-        if !case.rules.iter().all(|(_, program)| plain(program)) {
+        if !chosen(&case) {
             continue;
         }
         ran += 1;
@@ -76,8 +77,9 @@ fn the_plain_cases_end_as_machine_v_ends_them() {
         );
         let written = language::run(&mut machine);
         let mut wrong = Vec::new();
-        let expected_verdicts = tagged("verdicts", case.verdicts_expression());
-        if tagged("verdicts", written.verdicts) != expected_verdicts {
+        if tagged("verdicts", written.verdicts.clone())
+            != tagged("verdicts", case.verdicts_expression())
+        {
             wrong.push("verdicts");
         }
         if tagged("owned", written.owned.clone()) != tagged("owned", case.owned.clone()) {
@@ -95,16 +97,33 @@ fn the_plain_cases_end_as_machine_v_ends_them() {
         }
         if !wrong.is_empty() {
             differ.push(format!(
-                "line {number}: {}\n  machine: owned {} waited {} met {}",
+                "line {number}: {}\n  machine: {} {} {} {}",
                 wrong.join(", "),
+                tagged("verdicts", written.verdicts),
                 tagged("owned", written.owned),
                 tagged("waited", written.waited),
                 tagged("met", written.met)
             ));
         }
     }
+    (ran, differ)
+}
+
+#[test]
+fn the_plain_cases_end_as_machine_v_ends_them() {
+    let (ran, differ) = compare(|case| case.rules.iter().all(|(_, program)| plain(program)));
     println!("{ran} plain cases, {} differ", differ.len());
     for line in differ.iter().take(8) {
+        println!("{line}");
+    }
+    assert!(differ.is_empty());
+}
+
+#[test]
+fn every_case_ends_as_machine_v_ends_it() {
+    let (ran, differ) = compare(|_| true);
+    println!("{ran} cases, {} differ", differ.len());
+    for line in differ.iter().take(6) {
         println!("{line}");
     }
     assert!(differ.is_empty());
