@@ -36,7 +36,11 @@ let every =
   Check (0, [], 0, Check (2, [], 0, Ask (Ruled (0, []), fun r0 -> Ask (Ruled (2, []), fun r2 ->
     match r0, r2 with Ok a, Ok b -> Ret (Ok (max a b)) | Refused d, _ | _, Refused d -> Ret (Refused d)))))
 type system = (int * p) list
+(* A system whose question 99 is `Refused` runs its blocks bare: a
+   block's rule is its work, with no try around it. *)
+let bare = 99
 let rule_of (sys : system) k = match List.assoc_opt k sys with
+  | Some w when k >= 10 && List.assoc_opt bare sys = Some (PRet None) -> prog [] w
   | Some w when k >= 10 -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
   | Some w -> prog [] w
   | None -> if k = 3 then every else Ret (Ok 0)
@@ -49,7 +53,7 @@ let show_fact f = match fact_of_code f with
   | Made n -> Printf.sprintf "cell%d" n
 let show_facts fs = "{" ^ String.concat ", " (List.map (fun (f, v) -> show_fact f ^ "=" ^ string_of_int v) fs) ^ "}"
 let show_sys sys = String.concat "; " (List.map (fun (k, w) -> Printf.sprintf "%s := %s"
-    (if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (show w)) sys)
+    (if k = 99 then "bare" else if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (show w)) sys)
 
 (* How a run ended: each block's verdict, the blocks' facts, and the log. *)
 type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list }
@@ -73,6 +77,8 @@ let run_a sys blocks order start : ending option =
         else match Engine.go improve final cells_of l.rule declare false 300 (TRun (Ask (Ruled (block_kind b, []), fun r -> Ret r))) e with
           | Some (Gives (Ok v), _) -> if v >= 1 then Answer (v - 1) else Refusal
           | Some (Gives (Refused _), _) -> Refusal
+          (* a conflict stops the block, which ends refused *)
+          | Some (Stops (Conflict _), _) -> Refusal
           | _ -> Open in
       Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = [] }
 
@@ -198,15 +204,33 @@ let classify l sys (m : machine) =
         if first.(way) = None then first.(way) <- Some (show_sys sys)
       end) arr) arr
 
+(* Pairs that do not meet in one step each: within how many steps each
+   they do meet, up to 12. *)
+let farther = Array.make 14 0
 let check_confluence l sys m es =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
   let next m = Engine.enabled l.improve l.final cells_of l.rule l.declare m in
   let reach m' = fingerprint ~log:false m' :: List.map (fingerprint ~log:false) (next m') in
   let reached = List.map reach es in
+  (* every machine within [k] steps of [m'], by fingerprint *)
+  let within_steps k m' =
+    let seen = Hashtbl.create 64 in
+    let rec go d ms = if d <= k then begin
+        let fresh = List.filter (fun x -> let f = fingerprint ~log:false x in
+                                          if Hashtbl.mem seen f then false else (Hashtbl.add seen f (); true)) ms in
+        go (d + 1) (List.concat_map next fresh) end in
+    go 0 [ m' ]; seen in
+  let es_a = Array.of_list es in
   List.iteri (fun i a -> List.iteri (fun j b ->
       if i < j then begin
         let pairs, fails, first = !confluence in
         let meet = List.exists (fun x -> List.mem x b) a in
+        if not meet then begin
+          let rec find k = if k > 12 then 13 else
+              let sa = within_steps k es_a.(i) and sb = within_steps k es_a.(j) in
+              if Hashtbl.fold (fun f () acc -> acc || Hashtbl.mem sb f) sa false then k else find (k + 1) in
+          let k = find 2 in farther.(k) <- farther.(k) + 1
+        end;
         confluence := (pairs + 1, (if meet then fails else fails + 1),
                        (if meet || first <> None then first else Some (show_sys sys)))
       end) reached) reached;
@@ -321,6 +345,9 @@ let report () =
    | (0, _, _) -> ()
    | (pairs, fails, first) ->
        Printf.printf "  %-52s %9d pairs, %6d failures\n" "local confluence: two steps meet in one each" pairs fails;
+       if fails > 0 then
+         Printf.printf "    of those, met within k steps each (k = 2..12, then not within 12): %s\n"
+           (String.concat " " (List.map (fun k -> string_of_int farther.(k)) [2;3;4;5;6;7;8;9;10;11;12;13]));
        match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
   (match !stays with
    | (0, _, _) -> ()
@@ -495,6 +522,20 @@ let sweeps = [
       [ (block_kind 0, [ PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 0), PRet None)),
                                                PRet (Some 0)), PRet (Some 9)) ]);
         (0, q0s); (2, q2s); (5, q5s) ]);
+  (* #1039's Reach7.v as a family: block 0 runs bare, outside every
+     attempt; it makes a hole, puts it in slot 0, checks q0 (which tells
+     the hole), and asks q2, which asks itself and tells the hole too; a
+     refusal of the ask is taken by the rule, which goes on. *)
+  "bare", (fun () ->
+      let lits = [ 0; 1; 2 ] in
+      let tell_hole v k = PAsk (QValue, PTell (Coded 0, Lit v, k), PRet None) in
+      let q2s = List.concat_map (fun v -> List.map (fun r -> tell_hole v (PRet (Some r))) [ 0; 1 ]) lits
+                @ List.concat_map (fun v -> List.map (fun r -> PAsk (QRuledIn 2, tell_hole v (PRet (Some r)), PRet None)) [ 0; 1 ]) lits in
+      let q0s = PRet (Some 0) :: List.map (fun v -> tell_hole v (PRet (Some 0))) lits in
+      let block after = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 1), after)), PRet (Some 1)),
+                              PRet (Some 9)) in
+      [ (block_kind 0, [ block (PRet (Some 2)); block (PRet None) ]); (bare, [ PRet None; PRet (Some 0) ]);
+        (0, q0s); (2, q2s) ]);
   "pairs", (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 1) ]);
   (* a later stage: block 0 checks or asks q1, q1 up to three nodes *)
   "trials", (fun () -> [ (block_kind 0, List.filter (mentions 1) (up_to wide 2));
