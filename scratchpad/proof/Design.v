@@ -291,15 +291,17 @@ Definition at_or_after (p m : list nat) : bool :=
   end.
 
 (* A tell stands only on a fact made inside the innermost frame. A block
-   owns its facts, made as its try begins, so they are told in the frame
-   its question's rule opens (the mark is one step inside the block), in
-   no frame inside that one and in no frame at all outside it; a hole is
+   owns its facts, made as its try begins. A block's rule is its try: the
+   frame it opens before any other step. Opening a frame is a step, so
+   that frame's mark is the first step of the block's rule, and no frame
+   opened inside it has that mark. The block's facts are told there: in
+   no frame inside the try, and in no frame at all outside it. A hole is
    made at its place. So each fact has one teller, and a block's facts
    reach the others at its commit, never at the tell. *)
 Definition made_inside (s : state) (f : fact) : bool :=
   let m := block_place (mark s) in
   match f with
-  | Owned b _ => Nat.eqb (code (outermost (maker s))) (S b) && Nat.eqb (length m) 1
+  | Owned b _ => Nat.eqb (code (outermost (maker s))) (S b) && Nat.eqb (length m) 1 && Nat.eqb (here m) 1
   | Made n =>
       let (k, p) := Cantor.of_nat n in
       Nat.eqb k (S (code (outermost (maker s)))) && at_or_after (path_of_code p) m
@@ -440,7 +442,8 @@ Definition keep (s : state) (c : pending) :=
   State (facts s) (place s) (scope s) (forces s) (open s) (c :: waiting s) (mark s).
 
 (* A frame: its body runs with the checks kept before it set aside, so no
-   tell of the body reaches them, and with its mark at its place. It must
+   tell of the body reaches them, and with its mark at its place, one
+   step on: opening a frame is a step, so no two frames share a mark. It must
    settle: what it keeps is run or chosen before it ends (`labels`), and
    where a check it kept still waits, it stops with that wait. A kept
    frame puts back what it set aside and wakes the checks that wait on a
@@ -449,7 +452,7 @@ Definition keep (s : state) (c : pending) :=
    whole. A trial opens no frame: its body runs among the frame's checks
    and under its mark, and only taking it back is the attempt's. *)
 Definition framed (s : state) :=
-  State (facts s) (place s) (scope s) (forces s) (open s) [] (place s).
+  State (facts s) (advance (place s)) (scope s) (forces s) (open s) [] (advance (place s)).
 Definition rejoined (s s1 : state) :=
   State (facts s1) (place s1) (scope s1) (forces s) (open s1) (waiting s) (mark s).
 (* What a kept frame wakes: the checks set aside that wait on a fact
