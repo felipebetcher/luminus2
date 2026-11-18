@@ -304,7 +304,20 @@ let check_invariants ?l name (m : machine) =
                   | v :: rest -> (match acc with None -> join (Some v) rest
                                  | Some w -> (match l.improve f w v with Some x -> join (Some x) rest | None -> false)) in
                 join None vs) facts) m.groups in
+  (* every fact in a group's layer, Root's aside, was made inside the
+     group's frame (rules/Invariants.v, layers_home) *)
+  let rec within_ g a n = g = a || (n > 0 && g <> [] && within_ (up_of g) a (n - 1)) in
+  let through_ g = match find g with Some h -> (match h.kind with Trial | Round _ -> true | _ -> false) | None -> false in
+  let rec frame_of_ g n = if n > 0 && through_ g then frame_of_ (up_of g) (n - 1) else g in
+  let n_ = List.length ids + 1 in
+  let made_inside_ home f = match fact_of_code f with
+    | Made c -> List.exists (fun x -> within_ x.gid home n_ && List.mem c x.made) m.groups
+    | Owned (b, _) -> List.exists (fun x -> within_ x.gid home n_ &&
+        (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false)) m.groups in
+  let layers_home = List.for_all (fun h -> h.gid = [] ||
+      List.for_all (fun (f, _) -> made_inside_ (frame_of_ h.gid n_) f) h.layer) m.groups in
   let checks = [
+    ("layers home", layers_home);
     ("consistent", consistent);
     ("names once", distinct ids); ("holes one maker", distinct holes);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));

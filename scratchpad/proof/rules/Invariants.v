@@ -196,4 +196,14 @@ Definition wf (m : machine) :=
 Theorem reached_invariants m : reached m -> wf m.
 Admitted.
 
+(* Every fact in a group's layer, Root's aside, was made inside the
+   group's frame: a tell stands only on a fact made in the frame, and a
+   kept group brings its cells with its layer. So two groups apart hold
+   facts apart. The search checks it on every state reached. *)
+Definition layers_home (m : machine) :=
+  forall h f v, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> made_inside m (frame_of m (gid h)) f = true.
+
+Theorem reached_layers_home m : reached m -> layers_home m.
+Admitted.
+
 End Invariants.
