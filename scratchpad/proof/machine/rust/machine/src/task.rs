@@ -693,14 +693,13 @@ impl<R: Rules> Machine<R> {
     fn ask(&mut self, id: TaskId, asking: Asking) {
         let context = self.task(id).context;
         match asking {
-            Asking::AtLeast(fact, _) => {
-                let fact = self.fact_seen(fact);
-                self.note(id, Event::Read(fact));
+            Asking::AtLeast(..) => {
+                self.note(id, Event::Read);
                 self.stays(id, Reply::Done);
             }
             Asking::Final(fact) => {
                 let fact = self.fact_seen(fact);
-                self.note(id, Event::Read(fact));
+                self.note(id, Event::Read);
                 let held = self
                     .seen(id, fact)
                     .expect("a final read steps where the fact is held");

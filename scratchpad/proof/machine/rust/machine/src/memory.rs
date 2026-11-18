@@ -5,7 +5,7 @@
 //! A run is kept where it opened no attempt or trial, made no hole, ran no
 //! round and made no choice: then what it depended on are threshold reads,
 //! and what it did are tells. A record holds:
-//! - each fact read (`AtLeast`, `Final`), with the space read through, and
+//! - each fact read (`AtLeast`, `Final`), by the space read through, and
 //!   when that space was made: a read that answered answers alike from a
 //!   space whose chain holds that one, while it stands, as the store only
 //!   grows along a chain;
@@ -41,15 +41,25 @@ use crate::names::Key;
 use crate::spaces::Fact;
 use crate::{Machine, SpaceId, TaskId};
 
+/// One thing a run depended on or did, as a record holds it.
+#[derive(Clone, Copy)]
+enum Noted {
+    /// A fact read, through a space, made when it was.
+    Read(SpaceId, u64),
+    /// A context in force read, with what it found.
+    Force(u32, Option<ValueId>),
+    /// A question asked whose key was open, with what it assumed.
+    Open(Key, Option<ValueId>),
+    /// A tell.
+    Tell(Fact, ValueId),
+}
+
 /// What a run has depended on and done so far.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Recording {
     /// The number it was made with: its handle's.
     made: u64,
-    reads: Vec<(Fact, SpaceId, u64)>,
-    forces: Vec<(u32, Option<ValueId>)>,
-    open: Vec<(Key, Option<ValueId>)>,
-    tells: Vec<(Fact, ValueId)>,
+    noted: Vec<Noted>,
     /// The requirements it made that have not ended.
     outstanding: u32,
     /// Its question and answer, once its rule has returned.
@@ -59,24 +69,23 @@ pub struct Recording {
 }
 
 impl Recording {
-    fn absorb(&mut self, other: &Recording) {
-        self.reads.extend_from_slice(&other.reads);
-        self.forces.extend_from_slice(&other.forces);
-        self.open.extend_from_slice(&other.open);
-        self.tells.extend_from_slice(&other.tells);
-        self.unkept |= other.unkept;
+    fn absorb(&mut self, noted: &[Noted], unkept: bool) {
+        self.noted.extend_from_slice(noted);
+        self.unkept |= unkept;
     }
 }
 
-/// An answer, with what its run depended on and did.
+/// An answer, with what its run depended on and did; most hold nothing,
+/// and then take no more than the answer and an empty slice.
 pub struct Record {
     answer: Answer,
-    recording: Recording,
+    noted: Box<[Noted]>,
 }
 
 /// What a run did, as the record notes it.
 pub enum Event {
-    Read(Fact),
+    /// A fact read through the task's space.
+    Read,
     Force(u32, Option<ValueId>),
     Open(Key, Option<ValueId>),
     Tell(Fact, ValueId),
@@ -166,15 +175,14 @@ impl Memory {
         let Some(child) = self.get(from) else {
             return;
         };
-        let child = std::mem::take(child);
+        let (noted, unkept) = (std::mem::take(&mut child.noted), child.unkept);
         if let Some(into) = self.get(into) {
-            into.absorb(&child);
+            into.absorb(&noted, unkept);
         }
-        let slot = self
-            .recordings
+        self.recordings
             .get_mut(from.slot)
-            .expect("the run just read");
-        *slot = child;
+            .expect("the run just read")
+            .noted = noted;
     }
 }
 
@@ -200,10 +208,10 @@ impl<R: Rules> Machine<R> {
             return;
         };
         match event {
-            Event::Read(fact) => recording.reads.push((fact, space, born)),
-            Event::Force(slot, value) => recording.forces.push((slot, value)),
-            Event::Open(key, assumed) => recording.open.push((key, assumed)),
-            Event::Tell(fact, value) => recording.tells.push((fact, value)),
+            Event::Read => recording.noted.push(Noted::Read(space, born)),
+            Event::Force(slot, value) => recording.noted.push(Noted::Force(slot, value)),
+            Event::Open(key, assumed) => recording.noted.push(Noted::Open(key, assumed)),
+            Event::Tell(fact, value) => recording.noted.push(Noted::Tell(fact, value)),
             Event::Unkept => recording.unkept = true,
         }
     }
@@ -255,7 +263,7 @@ impl<R: Rules> Machine<R> {
                 continue;
             };
             match &done {
-                Some(done) => recording.absorb(done),
+                Some(done) => recording.absorb(&done.noted, done.unkept),
                 None => recording.unkept = true,
             }
             recording.outstanding -= 1;
@@ -304,7 +312,10 @@ impl<R: Rules> Machine<R> {
         if recording.unkept || !self.memory.remembers {
             return;
         }
-        let record = Record { answer, recording };
+        let record = Record {
+            answer,
+            noted: recording.noted.into_boxed_slice(),
+        };
         match self.memory.records.get_mut(&key) {
             Some(records) => records.push(record),
             None => {
@@ -335,10 +346,12 @@ impl<R: Rules> Machine<R> {
             .get(&key)
             .expect("records of the key")
             .all()[at];
-        let (answer, recording) = (record.answer, record.recording.clone());
+        let (answer, noted) = (record.answer, record.noted.clone());
         self.memory.taken += 1;
-        for (fact, value) in &recording.tells {
-            if !self.tell_fact(id, *fact, *value) {
+        for noted in &noted {
+            if let Noted::Tell(fact, value) = *noted
+                && !self.tell_fact(id, fact, value)
+            {
                 // The tell conflicted, as it would have run: the task is gone.
                 return true;
             }
@@ -347,7 +360,7 @@ impl<R: Rules> Machine<R> {
             .current_recording(id)
             .and_then(|asker| self.memory.get(asker))
         {
-            asker.absorb(&recording);
+            asker.absorb(&noted, false);
         }
         let passed = self.passed(question, answer);
         self.goes_on_with(id, rules::Reply::Answer(passed));
@@ -358,26 +371,19 @@ impl<R: Rules> Machine<R> {
     fn holds(&self, id: TaskId, record: &Record) -> bool {
         let task = self.task(id);
         let (space, context) = (task.space, task.context);
-        record.recording.reads.iter().all(|(_, read, born)| {
-            self.spaces
-                .get(*read)
-                .is_some_and(|alive| alive.born == *born)
-                && self.within(space, *read)
-        }) && record
-            .recording
-            .forces
-            .iter()
-            .all(|(slot, value)| self.names.in_force(context.forces, *slot).flatten() == *value)
-            && record
-                .recording
-                .open
-                .iter()
-                .all(|(key, assumed)| self.names.assumed(context.open, *key) == Some(*assumed))
-            && record
-                .recording
-                .tells
-                .iter()
-                .all(|(fact, value)| self.tell_waits(id, *fact, *value).is_none())
+        record.noted.iter().all(|noted| match *noted {
+            Noted::Read(read, born) => {
+                self.spaces
+                    .get(read)
+                    .is_some_and(|alive| alive.born == born)
+                    && self.within(space, read)
+            }
+            Noted::Force(slot, value) => {
+                self.names.in_force(context.forces, slot).flatten() == value
+            }
+            Noted::Open(key, assumed) => self.names.assumed(context.open, key) == Some(assumed),
+            Noted::Tell(fact, value) => self.tell_waits(id, fact, value).is_none(),
+        })
     }
 
     /// A run starts being recorded, for a frame or a requirement.
