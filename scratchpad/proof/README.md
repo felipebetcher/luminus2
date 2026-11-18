@@ -1,37 +1,43 @@
 # The least engine that meets the criteria
 
-`Design.v` is the design of the engine of `scratchpad/store/`: one store,
-question -> answer, and rules the engine runs without looking inside.
-The other files prove what it does, and that it is the least design that
-meets the criteria below. `./check.sh` builds them all in under a minute,
-with Rocq 9.2 in the opam switch `luminus-model` and only its standard
-library. `Assumptions.v` prints what each theorem rests on. Every theorem
-is closed under the global context: no axiom, nothing admitted.
+`Design.v` is the design of the engine: one store, question -> answer,
+and rules the engine runs without looking inside. The other files prove
+what it does, and that it is the least design that meets the criteria
+below, with Rocq 9.2 in the opam switch `luminus-model` and only its
+standard library. `Assumptions.v` prints what each theorem rests on.
+
+`Design.v` and `DCore.v` build. Every other file here and in the
+directories below stands on the design as it was at `aae3a179` until it
+is ported; what each says of the design is true of that one.
 
 `Model.v` is not the design. It is kept because `rules/` imports it.
 
+## The design in three sentences
+
+- Work propagates without choosing: a rule reads only what is final or
+  what only grows, a read that cannot answer yet waits, and a tell stands
+  only on a fact made inside the innermost frame.
+- A choice is made only where nothing else can move, in an order the
+  text fixes: the least stage, then the earliest place.
+- A block's facts leave when its try is kept, and do not change after.
+
 ## The design in numbers
 
-| What | Count | Of which kept for cost |
-|---|---|---|
-| verbs (`prog`, besides `Ret`) | 5: `Ask`, `Tell`, `Check`, `Put`, `Attempt`; `Tell` and `Check` give their rule no result | none |
-| questions (`question`) | 9 | none |
-| of which readings | 7: `AtLeast`, `Final`, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`; the four of the scope read the rule's own view | none |
-| of which not readings | 2: `Ruled q uses` (a rule answers it, on the view of the variables it names), `NewCell kind` (makes a hole or a name) | |
-| puts (`put`) | 4: `Bind`, `Define`, `Refine`, `Context` | none: each is needed (`each_put_is_the_one`) |
-| what a question declares (`declared`) | 4: `law_of`, `join_of`, `passes`, `assumed` | |
-| what a fact declares | 2: its join (`improve`) and its final answers (`final`) | |
-| outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`, `Conflict`), which no rule sees; an attempt sees a conflict as a refusal | |
-| the engine's reasons for refusing | 6 | |
-| parts of the state (`state`) | 6: facts, the place (the steps the rule being run has taken, then the places of the asks above), scope, contexts in force, questions open, checks kept | |
-| what a kept check holds (`pending`) | 8: its question, the variables it names, the answer told, the fact it waits on, its scope, its contexts, the questions open, its place | |
-| what a read records (`read`) | 7 kinds | `ReadDepth` |
-| the key (`key`) | 3: kind, canonical form, types of the variables used | |
-| the record of an answer (`kept`) | 2: its reads; for each question it asked, the key and what it gave | |
-
-What an attempt sets aside is not a part either. Its body runs with the
-checks kept before it set aside, and the attempt holds them, as a bracket
-holds the scope it gives back.
+| What | Count |
+|---|---|
+| verbs (`prog`, besides `Ret`) | 5: `Ask`, `Tell`, `Check`, `Put`, `Attempt`; `Tell` and `Check` give their rule no result |
+| questions (`question`) | 9 |
+| of which readings | 7: `AtLeast`, `Final`, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`; the four of the scope read the rule's own view |
+| of which not readings | 2: `Ruled q uses` (a rule answers it, on the view of the variables it names), `NewCell kind` (makes a hole or a name) |
+| puts (`put`) | 4: `Bind`, `Define`, `Refine`, `Context` |
+| what a question declares (`declared`) | 5: `law_of`, `join_of`, `passes`, `assumed`, `stage` |
+| what a fact declares | 2: its join (`improve`) and its final answers (`final`) |
+| what the terms give the engine | 1: the cells a value mentions (`cells_of`) |
+| kinds of fact | 2: `Owned` by a block, or `Made`, a hole's filling; a name tells nothing |
+| outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`, `Conflict` with what was refused, the value and the place), which no rule sees; an attempt sees a conflict as one fixed refusal |
+| the engine's reasons for refusing | 6 |
+| parts of the state (`state`) | 7: facts, the place, scope, contexts in force, questions open, checks kept, the mark where the innermost frame began |
+| what a kept check holds (`pending`) | 8: its question, the variables it names, the answer told, the fact it waits on (none where it is ready to be chosen), its scope, its contexts, the questions open, its place |
 
 ## Each part, and how far it is forced
 
