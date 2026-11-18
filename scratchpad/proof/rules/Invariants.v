@@ -148,6 +148,11 @@ Definition asides_live (m : machine) :=
   (forall e, In e (aside m) -> exists h, find_group m (trial_of e) = Some h /\ kind h = Trial) /\
   (forall h, In h (groups m) -> kind h = Trial -> In (gid h) (map trial_of (aside m))).
 
+(* What a trial set aside holds no waiter for the trial itself: the
+   trial's name was new when it opened. *)
+Definition asides_fresh (m : machine) :=
+  forall x ts gs ws its xs, In (Aside x (Saved ts gs ws its xs)) (aside m) -> forall e, In e ws -> fst (fst e) <> x.
+
 (* What the least of them picks is never a tie: openers in a group, and
    items, are at distinct places. *)
 Definition openers_apart (m : machine) :=
@@ -185,7 +190,7 @@ Definition consistent (m : machine) := forall g f, join_all f (on_groups m (upto
 Definition wf (m : machine) :=
   tree m /\ names_once m /\ one_maker m /\ no_block_after_verdict m /\ trial_holds_frame m /\
   waiter_in_parent m /\ waiters_once m /\ waiters_live m /\ waited_for m /\ in_groups m /\
-  asides_once m /\ asides_live m /\ openers_apart m /\ items_apart m /\ one_try m.
+  asides_once m /\ asides_live m /\ asides_fresh m /\ openers_apart m /\ items_apart m /\ one_try m.
 
 Theorem reached_invariants m : reached m -> wf m.
 Admitted.

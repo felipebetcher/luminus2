@@ -6,7 +6,7 @@
    every read built on finding groups gives the same: a group's up, kind,
    end and cells, its chain, its frame and attempt, what it holds of a
    fact, what is made in or around it. Alike.v builds the steps on these. *)
-From Stdlib Require Import List Arith Bool Permutation.
+From Stdlib Require Import List Arith Bool Permutation Lia.
 From Proof Require Import Design Machine Invariants Independence Alike.
 Import ListNotations.
 
@@ -297,6 +297,228 @@ Proof.
             | Some w => match improve f w v with Some _ => true | None => false end | None => true end); simpl; [| exact I].
   destruct (find (layer_of m' g) f) as [o |]; [| apply tell_in_alike; assumption].
   destruct (improve f o v) as [x |]; [| exact I]. destruct (Nat.eqb x o); [assumption | apply tell_in_alike; assumption].
+Qed.
+
+(* ------------------------------------------------------------ lists up to order *)
+
+Lemma Permutation_filter {A} (p : A -> bool) l l' : Permutation l l' -> Permutation (filter p l) (filter p l').
+Proof.
+  induction 1; simpl; try constructor; auto.
+  - destruct (p x); [apply perm_skip |]; assumption.
+  - destruct (p x), (p y); try apply perm_swap; try apply perm_skip; apply Permutation_refl.
+  - eapply Permutation_trans; eassumption.
+Qed.
+
+Lemma forall2_filter {A} (R : A -> A -> Prop) (p p' : A -> bool) l l' :
+  (forall x y, R x y -> p x = p' y) -> Forall2 R l l' -> Forall2 R (filter p l) (filter p' l').
+Proof.
+  intros Hp F. induction F as [| x y l l' Hxy F IH]; simpl; [constructor |].
+  rewrite (Hp x y Hxy). destruct (p' y); [constructor |]; assumption.
+Qed.
+
+Lemma up_to_filter {A} (R : A -> A -> Prop) (p p' : A -> bool) l l' :
+  (forall x y, R x y -> p x = p' y) -> up_to R l l' -> up_to R (filter p l) (filter p' l').
+Proof.
+  intros Hp [l1 [P F]]. exists (filter p l1). split; [apply Permutation_filter; assumption | apply forall2_filter; assumption].
+Qed.
+
+Lemma forall2_map {A} (R : A -> A -> Prop) (f f' : A -> A) l l' :
+  (forall x y, R x y -> R (f x) (f' y)) -> Forall2 R l l' -> Forall2 R (map f l) (map f' l').
+Proof. intros Hf F. induction F; simpl; constructor; auto. Qed.
+
+Lemma up_to_map {A} (R : A -> A -> Prop) (f f' : A -> A) l l' :
+  (forall x y, R x y -> R (f x) (f' y)) -> up_to R l l' -> up_to R (map f l) (map f' l').
+Proof.
+  intros Hf [l1 [P F]]. exists (map f l1). split; [apply Permutation_map; assumption | apply forall2_map; assumption].
+Qed.
+
+Lemma up_to_app {A} (R : A -> A -> Prop) a a' b b' : up_to R a a' -> up_to R b b' -> up_to R (a ++ b) (a' ++ b').
+Proof.
+  intros [a1 [Pa Fa]] [b1 [Pb Fb]]. exists (a1 ++ b1). split; [apply Permutation_app; assumption | apply Forall2_app; assumption].
+Qed.
+
+Lemma up_to_cons {A} (R : A -> A -> Prop) x x' l l' : R x x' -> up_to R l l' -> up_to R (x :: l) (x' :: l').
+Proof. intros Hx [l1 [P F]]. exists (x :: l1). split; [apply perm_skip; assumption | constructor; assumption]. Qed.
+
+(* The first of a list keyed once, found alike in a list alike to it. *)
+Lemma find_up_to {A} (R : A -> A -> Prop) (key : A -> list nat) g la la' :
+  (forall x y, R x y -> key x = key y) -> NoDup (map key la) -> up_to R la la' ->
+  match List.find (fun e => same_path (key e) g) la, List.find (fun e => same_path (key e) g) la' with
+  | Some x, Some x' => R x x' | None, None => True | _, _ => False end.
+Proof.
+  intros Hk N [l1 [P F]].
+  assert (E : List.find (fun e => same_path (key e) g) la = List.find (fun e => same_path (key e) g) l1).
+  { clear F. induction P as [| x l l1 P IH | x y l | l l1 l2 P1 IH1 P2 IH2]; simpl in *.
+    - reflexivity.
+    - inversion N; subst. destruct (same_path (key x) g); [reflexivity | apply IH; assumption].
+    - inversion N as [| ? ? Hy N1]; subst. inversion N1 as [| ? ? Hx N2]; subst.
+      destruct (same_path (key y) g) eqn:Ey, (same_path (key x) g) eqn:Ex; try reflexivity.
+      apply same_path_true in Ey, Ex. exfalso. apply Hy. left. congruence.
+    - rewrite IH1 by assumption. apply IH2. apply (Permutation_NoDup (Permutation_map key P1)). assumption. }
+  rewrite E. clear E P N. induction F as [| x y l l' Hxy F IH]; simpl; [exact I |].
+  rewrite (Hk x y Hxy). destruct (same_path (key y) g); [assumption | assumption].
+Qed.
+
+Lemma up_to_eq_perm {A} (l l' : list A) : up_to eq l l' <-> Permutation l l'.
+Proof. split; [apply up_to_eq | apply perm_up_to]. Qed.
+
+(* ------------------------------------------------------------ ending groups *)
+
+Definition alike_with (m m' : machine) := alike m m' /\ names_once m /\ names_once m' /\
+  NoDup (map (fun e => fst (fst e)) (awaiting m)) /\ NoDup (map (fun e => fst (fst e)) (awaiting m')) /\
+  NoDup (map trial_of (aside m)) /\ NoDup (map trial_of (aside m')).
+
+Lemma alike_with_machines m m' : alike_with m m' -> machines_alike m m'.
+Proof. intros (H & N & N' & _). split; [| split]; assumption. Qed.
+
+Lemma cleared_alike m m' g : machines_alike m m' -> alike (cleared m g) (cleared m' g).
+Proof.
+  intro H. pose proof H as [(A & G & W & I & X & V) _]. unfold cleared.
+  split; [| split; [| split; [| split; [| split]]]]; simpl.
+  - apply up_to_filter; [| assumption]. intros x y ->. rewrite (within_alike m m' _ g H). reflexivity.
+  - apply up_to_filter; [| assumption]. intros x y (Hg & _). rewrite Hg, (within_alike m m' _ g H). reflexivity.
+  - apply up_to_filter; [| assumption]. intros x y ->. rewrite (within_alike m m' _ g H). reflexivity.
+  - apply up_to_filter; [| assumption]. intros x y ->. rewrite (within_alike m m' _ g H). reflexivity.
+  - apply up_to_filter; [| assumption]. intros x y Hxy. inversion Hxy; subst; simpl. rewrite (within_alike m m' _ g H). reflexivity.
+  - assumption.
+Qed.
+
+Lemma names_filter_groups m m' p : names_once m -> groups m' = filter p (groups m) -> names_once m'.
+Proof.
+  unfold names_once. intros N E. rewrite E. clear E. induction (groups m) as [| x l IH]; simpl in *; [constructor |].
+  inversion N as [| ? ? Hx N1]; subst. destruct (p x); simpl; [constructor; [| apply IH; assumption] | apply IH; assumption].
+  intro Hin. apply Hx. apply in_map_iff in Hin as [y [Hy Hin]]. apply filter_In in Hin as [Hin _]. rewrite <- Hy. apply in_map. assumption.
+Qed.
+
+Lemma rehomed_alike m m' g n : machines_alike m m' -> alike (rehomed m g n) (rehomed m' g n).
+Proof.
+  intros [(A & G & W & I & X & V) _]. unfold rehomed.
+  split; [| split; [| split; [| split; [| split]]]]; simpl; try assumption.
+  - apply up_to_map; [| assumption]. intros x y ->. reflexivity.
+  - apply up_to_map; [| assumption]. intros x y (Hg & Hu & Hk & Hm & He & Hl & Hc).
+    unfold group_alike; simpl. rewrite Hu. repeat split; first [reflexivity | assumption | apply Hc].
+  - apply up_to_map; [| assumption]. intros x y ->. reflexivity.
+  - apply up_to_map; [| assumption]. intros x y ->. reflexivity.
+Qed.
+
+Lemma resume_alike m m' g r a :
+  alike m m' -> NoDup (map (fun e => fst (fst e)) (awaiting m)) -> alike (resume m g r a) (resume m' g r a).
+Proof.
+  intros H N. pose proof H as (A & G & W & I & X & V). unfold resume.
+  pose proof (find_up_to eq (fun e => fst (fst e)) g (awaiting m) (awaiting m') (fun x y E => f_equal _ E) N W) as F.
+  cbv beta in F.
+  destruct (List.find (fun e => same_path (fst (fst e)) g) (awaiting m)) as [[[x k] t] |],
+           (List.find (fun e => same_path (fst (fst e)) g) (awaiting m')) as [[[x' k'] t'] |];
+    try contradiction; [| assumption].
+  injection F as -> -> ->. unfold with_awaiting, with_tasks.
+  split; [| split; [| split; [| split; [| split]]]]; simpl; try assumption.
+  - apply up_to_cons; [reflexivity | assumption].
+  - apply up_to_filter; [| assumption]. intros u v ->. reflexivity.
+Qed.
+
+Lemma alike_said m m' s s' : alike m m' -> alike (with_said m s) (with_said m' s').
+Proof. intros (A & G & W & I & X & V). split; [| split; [| split; [| split; [| split]]]]; assumption. Qed.
+
+Lemma alike_verdicts m m' vs vs' : alike m m' -> up_to eq vs vs' -> alike (with_verdicts m vs) (with_verdicts m' vs').
+Proof. intros (A & G & W & I & X & V) Hv. split; [| split; [| split; [| split; [| split]]]]; assumption. Qed.
+
+Lemma find_filter_hd {A} (p : A -> bool) l : List.find p l = hd_error (filter p l).
+Proof. induction l as [| x l IH]; simpl; [reflexivity | destruct (p x); [reflexivity | assumption]]. Qed.
+
+Lemma perm_short {A} (l l' : list A) : Permutation l l' -> length l <= 1 -> l = l'.
+Proof.
+  intros P Hl. destruct l as [| x [| y l]]; simpl in Hl.
+  - symmetry. apply Permutation_nil. assumption.
+  - symmetry. apply Permutation_length_1_inv. assumption.
+  - lia.
+Qed.
+
+(* The one entry of a key, found alike where there is at most one. *)
+Lemma find_up_to_one {A} (R : A -> A -> Prop) (key : A -> list nat) g la la' :
+  (forall x y, R x y -> key x = key y) -> length (filter (fun e => same_path (key e) g) la) <= 1 -> up_to R la la' ->
+  match List.find (fun e => same_path (key e) g) la, List.find (fun e => same_path (key e) g) la' with
+  | Some x, Some x' => R x x' | None, None => True | _, _ => False end.
+Proof.
+  intros Hk N [l1 [P F]]. rewrite !find_filter_hd.
+  rewrite (perm_short _ _ (Permutation_filter (fun e => same_path (key e) g) _ _ P) N).
+  clear N P. induction F as [| x y l l' Hxy F IH]; simpl; [exact I |].
+  rewrite (Hk x y Hxy). destruct (same_path (key y) g); simpl; [assumption | assumption].
+Qed.
+
+Lemma resume_alike_one m m' g r a :
+  alike m m' -> length (filter (fun e => same_path (fst (fst e)) g) (awaiting m)) <= 1 ->
+  alike (resume m g r a) (resume m' g r a).
+Proof.
+  intros H N. pose proof H as (A & G & W & I & X & V). unfold resume.
+  pose proof (find_up_to_one eq (fun e => fst (fst e)) g (awaiting m) (awaiting m') (fun x y E => f_equal _ E) N W) as F.
+  cbv beta in F.
+  destruct (List.find (fun e => same_path (fst (fst e)) g) (awaiting m)) as [[[x k] t] |],
+           (List.find (fun e => same_path (fst (fst e)) g) (awaiting m')) as [[[x' k'] t'] |];
+    try contradiction; [| assumption].
+  injection F as -> -> ->. unfold with_awaiting, with_tasks.
+  split; [| split; [| split; [| split; [| split]]]]; simpl; try assumption.
+  - apply up_to_cons; [reflexivity | assumption].
+  - apply up_to_filter; [| assumption]. intros u v ->. reflexivity.
+Qed.
+
+Lemma filter_le {A} (p : A -> bool) l : length (filter p l) <= length l.
+Proof. induction l; simpl; [lia | destruct (p a); simpl; lia]. Qed.
+
+Lemma filter_filter_le {A} (p q : A -> bool) l : length (filter p (filter q l)) <= length (filter p l).
+Proof. induction l as [| x l IH]; simpl; [lia |]. destruct (q x); simpl; destruct (p x); simpl; lia. Qed.
+
+Lemma filter_none {A} (p : A -> bool) l : (forall x, In x l -> p x = false) -> filter p l = [].
+Proof. induction l as [| x l IH]; intro H; simpl; [reflexivity |]. rewrite (H x (or_introl eq_refl)). apply IH. intros; apply H; right; assumption. Qed.
+
+(* What a trial set aside goes back to its frame, and the waiter goes on. *)
+Lemma restore_resume_alike m m' m1 m1' g r :
+  alike m m' ->
+  length (filter (fun e => same_path (trial_of e) g) (aside m)) <= 1 -> asides_fresh m ->
+  alike m1 m1' -> length (filter (fun e => same_path (fst (fst e)) g) (awaiting m1)) <= 1 ->
+  alike (resume (match List.find (fun e => same_path (trial_of e) g) (aside m) with
+                 | Some (Aside _ (Saved ts gs ws its xs)) =>
+                     Machine (ts ++ tasks m1) (gs ++ groups m1) (ws ++ awaiting m1) (its ++ items m1) (xs ++ aside m1)
+                             (verdicts m1) (said m1) (steps m1)
+                 | None => m1 end) g r None)
+        (resume (match List.find (fun e => same_path (trial_of e) g) (aside m') with
+                 | Some (Aside _ (Saved ts gs ws its xs)) =>
+                     Machine (ts ++ tasks m1') (gs ++ groups m1') (ws ++ awaiting m1') (its ++ items m1') (xs ++ aside m1')
+                             (verdicts m1') (said m1') (steps m1')
+                 | None => m1' end) g r None).
+Proof.
+  intros (A & G & W & I & X & V) Nx Fr H1 N1.
+  pose proof (find_up_to_one aside_alike trial_of g (aside m) (aside m')
+                (fun x y Hxy => match Hxy with aside_alike_parts _ _ _ _ => eq_refl end) Nx X) as F.
+  destruct (List.find (fun e => same_path (trial_of e) g) (aside m)) as [[x [ts gs ws its xs]] |] eqn:E,
+           (List.find (fun e => same_path (trial_of e) g) (aside m')) as [[x' [ts' gs' ws' its' xs']] |];
+    try contradiction.
+  - inversion F as [? ? ? Hs]; subst. inversion Hs as [? ? ? ? ? ? ? ? ? ? Ht Hg Hw Hi Hx]; subst.
+    apply resume_alike_one.
+    + destruct H1 as (A1 & G1 & W1 & I1 & X1 & V1).
+      split; [| split; [| split; [| split; [| split]]]]; simpl; try apply up_to_app; assumption.
+    + simpl. rewrite filter_app, (filter_none _ ws), app_nil_l; [assumption |].
+      intros e He. apply find_some in E as [Ein Ex]. simpl in Ex. apply same_path_true in Ex.
+      destruct (same_path (fst (fst e)) g) eqn:Eg; [| reflexivity]. apply same_path_true in Eg.
+      exfalso. apply (Fr _ _ _ _ _ _ Ein e He). congruence.
+  - apply resume_alike_one; assumption.
+Qed.
+
+Lemma ended_alike m m' g why r :
+  machines_alike m m' ->
+  length (filter (fun e => same_path (fst (fst e)) g) (awaiting m)) <= 1 ->
+  length (filter (fun e => same_path (trial_of e) g) (aside m)) <= 1 ->
+  asides_fresh m ->
+  alike (ended m g why r) (ended m' g why r).
+Proof.
+  intros H Nw Nx Fr. pose proof H as [Hm _]. unfold ended. cbv zeta.
+  assert (H0 : alike (cleared m g) (cleared m' g)) by (apply cleared_alike; assumption).
+  assert (N0 : length (filter (fun e => same_path (fst (fst e)) g) (awaiting (cleared m g))) <= 1).
+  { unfold cleared; simpl. eapply Nat.le_trans; [apply filter_filter_le | assumption]. }
+  rewrite <- (kind_of_alike m m' g H). destruct (kind_of m g), why;
+    apply restore_resume_alike; try assumption;
+    repeat first [assumption | apply alike_said | apply alike_verdicts
+                 | apply up_to_cons; [reflexivity | apply (proj2 (proj2 (proj2 (proj2 (proj2 H0)))))]
+                 | apply H0 | apply Hm].
 Qed.
 
 End Respect.

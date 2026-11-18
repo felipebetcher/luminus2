@@ -276,6 +276,8 @@ let check_invariants name (m : machine) =
   let aside_once = distinct trials in
   let aside_live = List.for_all (fun x -> match find x with Some h -> h.kind = Trial | None -> false) trials in
   let trial_aside = List.for_all (fun h -> h.kind <> Trial || List.mem h.gid trials) m.groups in
+  let aside_fresh = List.for_all (fun (Aside (x, Saved (_, _, ws, _, _))) ->
+      not (List.exists (fun ((g, _), _) -> g = x) ws)) m.aside in
   let frame_ok = List.for_all (fun h -> h.kind <> Trial ||
       (not (List.exists (fun t -> t.group_of = h.up) m.tasks)
        && not (List.exists (fun x -> x.up = h.up && x.gid <> h.up && x.gid <> h.gid) m.groups)
@@ -286,7 +288,7 @@ let check_invariants name (m : machine) =
     ("names once", distinct ids); ("holes one maker", distinct holes);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));
     ("tree", tree); ("waiters", waiters_ok); ("in groups", in_groups); ("trials set aside once", aside_once); ("set aside only for live trials", aside_live);
-    ("every trial set aside", trial_aside);
+    ("every trial set aside", trial_aside); ("nothing set aside waits for its trial", aside_fresh);
     ("trial holds frame", frame_ok); ("openers at distinct places", distinct openers); ("items at distinct places", distinct item_places);
     ("one try, one group per block", distinct open_tries && distinct blocks) ] in
   let ok = List.for_all snd checks in
