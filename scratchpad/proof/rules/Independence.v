@@ -168,16 +168,18 @@ Theorem settled_stays m g m1 :
 Admitted.
 
 (* A step whose work lies inside attempt [a]: a task within it, or a
-   group step of a group within it. *)
+   group step of a group strictly within it. A step of [a] itself may
+   take [a] away, and then no drop of it follows. *)
 Definition inside_step (m : machine) (a : list nat) (m2 : machine) :=
   (exists j u, nth_error (tasks m) j = Some u /\ within m (group_of u) a = true /\ step_task m j u = Some m2) \/
-  (exists h, within m h a = true /\ group_step m h = Some m2).
+  (exists h, strictly m h a = true /\ group_step m h = Some m2).
 
 (* A failure that drops an attempt takes with it any step whose work
    lies inside that attempt: dropping it after that step is dropping it
    alone. *)
 Theorem drop_absorbs m a w m2 :
-  reached m -> find_group m a <> None -> inside_step m a m2 ->
+  reached m -> find_group m a <> None -> a <> [] -> attempt_of m a = a -> inside_step m a m2 ->
+  find_group m2 a <> None ->
   alike (drop m2 a w) (drop m a w).
 Admitted.
 
