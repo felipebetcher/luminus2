@@ -69,10 +69,10 @@ Proof.
   assert (D : forall a b w, indistinct a b -> find (facts a) f = Some w ->
               exists w', find (facts b) f = Some w' /\ at_least improve f w w' = true).
   { intros a b w I' e.
-    destruct (same_reading a b (AtLeast f w) (Gives (Ok 0)) a I') as [b1 E].
+    destruct (same_reading a b (AtLeast (fact_of_code f) w) (Gives (Ok 0)) a I') as [b1 E].
     - simpl. auto.
-    - simpl. rewrite e, at_least_refl. auto.
-    - simpl in E. destruct (find (facts b) f) as [w'|]; [| discriminate].
+    - simpl. rewrite fact_of_code_code, e, at_least_refl. auto.
+    - simpl in E. rewrite fact_of_code_code in E. destruct (find (facts b) f) as [w'|]; [| discriminate].
       destruct (at_least improve f w w') eqn:x; [| discriminate]. eauto. }
   destruct (find (facts s) f) as [w|] eqn:es, (find (facts t) f) as [w'|] eqn:et.
   - destruct (D s t w I es) as [u [eu L]]. rewrite et in eu. inversion eu; subst.
@@ -127,7 +127,9 @@ Proof.
               reading improve final t q = Some (Gives w, t1) -> v = w) by (intros; eapply reading_value; eauto).
   split; [| split].
   - specialize (R NewCell). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
-    injection R as R. unfold cell_name in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R. congruence.
+    injection R as R. unfold cell_name in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R.
+    apply (f_equal snd) in R. cbn [snd] in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R.
+    apply (f_equal snd) in R. cbn [snd] in R. exact R.
   - apply bindings_equal.
     + specialize (R Depth). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
     + intros i. specialize (R (TypeAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).

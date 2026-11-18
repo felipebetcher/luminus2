@@ -42,9 +42,10 @@ Proof.
   - intros a b q o0 a1 Un P e. pose proof Un as [Ff [Fc [Fs [Fx [Fo Fw]]]]].
     destruct q; simpl in P; try contradiction; simpl in e; try discriminate; inversion e; subst; clear e.
     { exists b. split; [| auto]. simpl. f_equal. f_equal.
-      destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto. }
+      destruct (Ff (fact_code f)) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto. }
     all: unfold entry, maker; rewrite ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]); unfold with_cells; us; simpl; auto.
-  - intros a b f v _ P. contradiction.
+  - intros a b f _ P. contradiction.
+  - intros a b f0 v _ P. set (f := fact_code f0) in *. contradiction.
   - intros a b p0 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. destruct p0; simpl; rewrite ?Fs;
       [| | destruct (nth_error (scope b) level) as [[? ? []]|] |]; auto;
       unfold with_scope; us; simpl; auto; congruence.
@@ -72,9 +73,9 @@ Qed.
 (* `AtLeast` does tell them apart: it waits where the fact is not told,
    and goes on where it holds the answer. *)
 Theorem at_least_sees_it f w :
-  let s := State [] 0 [] [] [] [] in let t := State [(f, w)] 0 [] [] [] [] in
-  improve f w w = Some w ->
-  reading improve final s (AtLeast f w) = Some (Stops (Waits f), s) /\
+  let s := State [] 0 [] [] [] [] in let t := State [(fact_code f, w)] 0 [] [] [] [] in
+  improve (fact_code f) w w = Some w ->
+  reading improve final s (AtLeast f w) = Some (Stops (Waits (fact_code f)), s) /\
   reading improve final t (AtLeast f w) = Some (Gives (Ok 0), t).
 Proof.
   intros s t J. unfold reading, at_least. simpl. rewrite Nat.eqb_refl, J, Nat.eqb_refl. auto.
@@ -87,8 +88,8 @@ Theorem only_final_gives_values s t q o o' s1 t1 :
   reading improve final s q = Some (Gives o, s1) -> reading improve final t q = Some (Gives o', t1) -> o = o'.
 Proof.
   intros N C S X O E1 E2. destruct q; simpl in *; try contradiction; try discriminate.
-  - destruct (find (facts s) f); [destruct (at_least improve f v n)|]; inversion E1;
-      destruct (find (facts t) f); [destruct (at_least improve f v n0)|]; inversion E2; auto.
+  - destruct (find (facts s) (fact_code f)); [destruct (at_least improve (fact_code f) v n)|]; inversion E1;
+      destruct (find (facts t) (fact_code f)); [destruct (at_least improve (fact_code f) v n0)|]; inversion E2; auto.
   - inversion E1; inversion E2; subst. rewrite S. auto.
   - inversion E1; inversion E2; subst. unfold entry. rewrite S. auto.
   - inversion E1; inversion E2; subst. unfold entry. rewrite S. auto.

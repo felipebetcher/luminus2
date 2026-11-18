@@ -28,7 +28,7 @@ Definition level_read l := depth0 <= l \/ record (IEntry l).
 
 Definition recorded (st : step) : Prop :=
   match st with
-  | SAsk (AtLeast f _) | SAsk (Final f) | STell f => record (IFact f)
+  | SAsk (AtLeast f _) | SAsk (Final f) | STell f => record (IFact (fact_code f))
   | SAsk (TypeAt l) | SAsk (ValueAt l) | SAsk (KnownAt l) | SPut (Refine l _) => level_read l
   | SAsk (InForce c) => record (IForce c)
   | SAsk NewCell => record ICells
@@ -119,8 +119,8 @@ Proof.
     as [t1 [H1 _]]; eauto.
   - intros a b q o0 a1 Ag P e. pose proof Ag as [Ff [Fg [Fc [[Fl Fs] [Fx [Fo Fw]]]]]].
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl in P.
-    + exists b. simpl. rewrite (Ff f P). auto.
-    + exists b. simpl. rewrite (Ff f P). auto.
+    + exists b. simpl. rewrite (Ff (fact_code f) P). auto.
+    + exists b. simpl. rewrite (Ff (fact_code f) P). auto.
     + exists b. simpl. rewrite Fl. auto.
     + exists b. simpl. unfold entry. rewrite (Fs level P). auto.
     + exists b. simpl. unfold entry. rewrite (Fs level P). auto.
@@ -130,7 +130,8 @@ Proof.
       destruct (find (forces a1) slot) as [[]|], (find (forces b) slot) as [[]|]; simpl in *; subst; congruence.
     + destruct (Fc P) as [C M]. exists (with_cells b (S (cells b))). simpl. rewrite C, M. split; auto.
       unfold agrees, with_cells, maker in *; simpl. ag; auto. exact (conj Fl Fs).
-  - intros a b f v Ag P. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
+  - intros a b f [_ [_ [_ [_ [_ [Fo _]]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
+  - intros a b f0 v Ag P. set (f := fact_code f0) in *. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
     pose proof (Ff f P) as E.
     destruct (tell_fact improve a f v) as [a1|] eqn:ea, (tell_fact improve b f v) as [b1|] eqn:eb; auto.
     + assert (S1 : find (facts a1) f = find (facts b1) f).
@@ -224,8 +225,8 @@ Proof.
     as [t1 [H1 _]]; eauto.
   - intros a b q o0 a1 Ag P e. pose proof Ag as [Ff [Fg [Fc [[Fl Fs] [Fx [Fo Fw]]]]]].
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl in P.
-    + exists b. simpl. rewrite (Ff f P). auto.
-    + exists b. simpl. rewrite (Ff f P). auto.
+    + exists b. simpl. rewrite (Ff (fact_code f) P). auto.
+    + exists b. simpl. rewrite (Ff (fact_code f) P). auto.
     + exists b. simpl. rewrite Fl. auto.
     + exists b. simpl. unfold entry. rewrite (Fs level P). auto.
     + exists b. simpl. unfold entry. rewrite (Fs level P). auto.
@@ -235,7 +236,8 @@ Proof.
       destruct (find (forces a1) slot) as [[]|], (find (forces b) slot) as [[]|]; simpl in *; subst; congruence.
     + destruct (Fc P) as [C M]. exists (with_cells b (S (cells b))). simpl. rewrite C, M. split; auto.
       unfold agrees, with_cells, maker in *; simpl. ag; auto. exact (conj Fl Fs).
-  - intros a b f v Ag P. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
+  - intros a b f [_ [_ [_ [_ [_ [Fo _]]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
+  - intros a b f0 v Ag P. set (f := fact_code f0) in *. pose proof Ag as [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]]. simpl in P.
     pose proof (Ff f P) as E.
     destruct (tell_fact improve a f v) as [a1|] eqn:ea, (tell_fact improve b f v) as [b1|] eqn:eb; auto.
     + assert (S1 : find (facts a1) f = find (facts b1) f).

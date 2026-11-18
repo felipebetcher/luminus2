@@ -31,6 +31,7 @@ Qed.
 
 Definition target (s' : state) f := match find (facts s') f with Some w => w | None => 0 end.
 
+
 Lemma find_some_in_keys (l : list (nat * nat)) f v : find l f = Some v -> In f (map fst l).
 Proof.
   induction l as [|[g w] l IH]; simpl; [discriminate |].
@@ -51,16 +52,17 @@ Proof.
 Qed.
 
 Lemma tell_keys s' l : forall cur,
+  (forall f, In f l -> may_tell cur (fact_of_code f) = true) ->
   (forall f, In f l -> find (facts s') f <> None) ->
   (forall f v, find (facts cur) f = Some v -> exists w, find (facts s') f = Some w /\ le f v w) ->
-  exists c', told_all improve cur (map (fun f => (f, target s' f)) l) = Some c' /\
+  exists c', told_all improve cur (map (fun f => (fact_of_code f, target s' f)) l) = Some c' /\
     cells c' = cells cur /\ scope c' = scope cur /\ forces c' = forces cur /\ open c' = open cur /\ waiting c' = waiting cur /\
     (forall f, In f l -> find (facts c') f = find (facts s') f) /\
     (forall f, ~ In f l -> find (facts c') f = find (facts cur) f).
 Proof.
-  induction l as [|f0 l IH]; intros cur K I.
+  induction l as [|f0 l IH]; intros cur M K I.
   - exists cur. simpl. repeat split; auto. intros f [].
-  - simpl. unfold target at 1.
+  - simpl. rewrite (M f0 (or_introl eq_refl)), fact_of_code_code. unfold target at 1.
     destruct (find (facts s') f0) as [w0|] eqn:w; [| exfalso; apply (K f0); [left |]; auto].
     assert (T : exists c1, tell_fact improve cur f0 w0 = Some c1 /\
                (forall f, find (facts c1) f = if Nat.eqb f f0 then Some w0 else find (facts cur) f) /\
@@ -74,6 +76,7 @@ Proof.
       - eexists. split; [reflexivity |]. repeat split; auto. }
     destruct T as [c1 [e1 [F1 [Cc [Cs [Cx [Co Cw]]]]]]]. rewrite e1.
     destruct (IH c1) as [c' [e' [Ec [Es [Ex [Eo [Ew [Fin Fout]]]]]]]].
+    + intros f i. unfold may_tell, maker in *. rewrite Co. apply M. right. auto.
     + intros f i. apply K. right. auto.
     + intros f v e. rewrite F1 in e. destruct (Nat.eqb f f0) eqn:x.
       * apply Nat.eqb_eq in x. subst. inversion e; subst. exists v. split; auto.
@@ -90,21 +93,28 @@ Qed.
    is made by some program: tell each fact's new answer, make the cells. *)
 Theorem every_keeping_change_is_made s s' :
   waiting s = [] -> keeps s s' ->
+  (* a change only to what the engine lets the program tell from here *)
+  (forall f, may_tell s (fact_of_code f) = false -> find (facts s') f = find (facts s) f) ->
   exists p s1, run improve final rule declare s p (Gives (Ok 0)) s1 /\
     (forall f, find (facts s1) f = find (facts s') f) /\ cells s1 = cells s' /\
     scope s1 = scope s' /\ forces s1 = forces s' /\ open s1 = open s'.
 Proof.
-  intros W [Kf [Kc [Ks [Kx Ko]]]].
-  destruct (tell_keys s' (map fst (facts s')) s) as [c' [e [Ec [Es [Ex [Eo [Ew [Fin Fout]]]]]]]]; auto.
-  { intros f i. apply in_keys_some. auto. }
-  exists (tells (map (fun f => (f, target s' f)) (map fst (facts s'))) (news (cells s' - cells s) (Ret (Ok 0)))).
+  intros W [Kf [Kc [Ks [Kx Ko]]]] Own.
+  set (l := filter (fun f => may_tell s (fact_of_code f)) (map fst (facts s'))).
+  destruct (tell_keys s' l s) as [c' [e [Ec [Es [Ex [Eo [Ew [Fin Fout]]]]]]]]; auto.
+  { intros f i. apply filter_In in i. destruct i as [_ i]. exact i. }
+  { intros f i. apply filter_In in i. destruct i as [i _]. apply in_keys_some. auto. }
+  exists (tells (map (fun f => (fact_of_code f, target s' f)) l) (news (cells s' - cells s) (Ret (Ok 0)))).
   exists (with_cells c' (cells c' + (cells s' - cells s))). split.
   - eapply tells_run; eauto. apply news_run. destruct c'; constructor.
   - simpl. repeat split; try congruence; try lia.
-    intros f. destruct (in_dec Nat.eq_dec f (map fst (facts s'))) as [i|n]; [apply Fin; auto |].
-    rewrite Fout, (find_none_not_in (facts s') f n); auto.
+    intros f. destruct (in_dec Nat.eq_dec f l) as [i|n]; [apply Fin; auto |].
+    rewrite Fout by auto.
+    destruct (may_tell s (fact_of_code f)) eqn:Mf; [| symmetry; apply Own; auto].
+    assert (n' : ~ In f (map fst (facts s'))) by (intros i; apply n; apply filter_In; auto).
+    rewrite (find_none_not_in (facts s') f n').
     destruct (find (facts s) f) as [v|] eqn:x; auto.
-    destruct (Kf f v x) as [w [y _]]. exfalso. apply n. eapply find_some_in_keys. eauto.
+    destruct (Kf f v x) as [w [y _]]. exfalso. apply n'. eapply find_some_in_keys. eauto.
 Qed.
 
 End Net.

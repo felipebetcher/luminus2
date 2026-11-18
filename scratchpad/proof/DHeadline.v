@@ -14,7 +14,7 @@ Import ListNotations.
 
 Inductive behaviour :=
   | Read (q : question) (next : result -> behaviour)
-  | Finish (answer : result) (tells : list (nat * nat)) (made : nat).
+  | Finish (answer : result) (tells : list (fact * nat)) (made : nat).
 
 Definition pure (q : question) : Prop := match q with Ruled _ _ | NewCell => False | _ => True end.
 
@@ -28,7 +28,7 @@ Variable final : nat -> nat -> bool.
 Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 
-Inductive ends := Stopped (t : stop) | Finished (a : result) (ws : list (nat * nat)) (n : nat).
+Inductive ends := Stopped (t : stop) | Finished (a : result) (ws : list (fact * nat)) (n : nat).
 
 Fixpoint ending (b : behaviour) (s : state) : ends :=
   match b with
@@ -41,7 +41,7 @@ Fixpoint ending (b : behaviour) (s : state) : ends :=
   | Finish a ws n => Finished a ws n
   end.
 
-Fixpoint tells (ws : list (nat * nat)) (k : prog) : prog :=
+Fixpoint tells (ws : list (fact * nat)) (k : prog) : prog :=
   match ws with [] => k | (f, v) :: rest => Tell f v (tells rest k) end.
 
 Fixpoint news (n : nat) (k : prog) : prog := match n with 0 => k | S n => Ask NewCell (fun _ => news n k) end.
@@ -49,8 +49,12 @@ Fixpoint news (n : nat) (k : prog) : prog := match n with 0 => k | S n => Ask Ne
 Fixpoint program (b : behaviour) : prog :=
   match b with Read q next => Ask q (fun r => program (next r)) | Finish a ws n => tells ws (news n (Ret a)) end.
 
-Fixpoint told_all (s : state) (ws : list (nat * nat)) : option state :=
-  match ws with [] => Some s | (f, v) :: rest => match tell_fact improve s f v with Some s1 => told_all s1 rest | None => None end end.
+Fixpoint told_all (s : state) (ws : list (fact * nat)) : option state :=
+  match ws with
+  | [] => Some s
+  | (f, v) :: rest =>
+      if may_tell s f then match tell_fact improve s (fact_code f) v with Some s1 => told_all s1 rest | None => None end else None
+  end.
 
 Lemma pure_reading s q o s1 : pure q -> reading improve final s q = Some (o, s1) -> s1 = s.
 Proof. destruct q; simpl; intros P e; try contradiction; inversion e; auto. Qed.
@@ -61,9 +65,10 @@ Lemma tells_run ws : forall s s1 k o s2,
 Proof.
   induction ws as [|[f v] ws IH]; simpl; intros s s1 k o s2 W T R.
   - inversion T; subst; auto.
-  - destruct (tell_fact improve s f v) as [s'|] eqn:e; [| discriminate].
-    destruct (tell_frame improve s f v s' e) as [_ Ws].
-    eapply run_tell; [eauto | replace (woken s' f) with (@nil pending) by (unfold woken; rewrite Ws, W; auto); apply wake_none |].
+  - destruct (may_tell s f) eqn:M; [| discriminate].
+    destruct (tell_fact improve s (fact_code f) v) as [s'|] eqn:e; [| discriminate].
+    destruct (tell_frame improve s (fact_code f) v s' e) as [_ Ws].
+    eapply run_tell; [eauto | eauto | replace (woken s' (fact_code f)) with (@nil pending) by (unfold woken; rewrite Ws, W; auto); apply wake_none |].
     eapply IH; eauto. congruence.
 Qed.
 

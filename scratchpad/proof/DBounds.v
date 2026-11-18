@@ -42,10 +42,11 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           | None => None
           end
       | TRun (Tell f v k) =>
-          match tell_fact improve s f v with
+          if may_tell s f then
+          match tell_fact improve s (fact_code f) v with
           | None => Some (Stops (Conflict tell_refused), s)
           | Some s1 =>
-              match go n (TWake (woken s1 f)) s1 with
+              match go n (TWake (woken s1 (fact_code f))) s1 with
               | Some (Gives (Ok 0), s2) => go n (TRun k) s2
               | Some (Gives (Ok _), _) => None
               | Some (Gives (Refused d), s2) => Some (Stops (Conflict d), s2)
@@ -53,6 +54,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
               | None => None
               end
           end
+          else Some (Stops (Conflict not_its_block), s)
       | TRun (Check q us a k) =>
           match go n (TCheck q us a) s with
           | Some (Gives (Ok 0), s1) => go n (TRun k) s1
@@ -80,7 +82,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
                   match go n (TWake (waiting s)) (rejoined s s1) with
                   | Some (Gives (Ok 0), s2) => go n (TRun (k (Ok v))) s2
                   | Some (Gives (Ok _), _) => None
-                  | Some (Gives (Refused d), _) => go n (TRun (k (Refused d))) (undo s (rejoined s s1))
+                  | Some (Gives (Refused d), s2) => Some (Stops (Conflict d), s2)
                   | Some (Stops _, s2) => bounded s2
                   | None => None
                   end
@@ -182,10 +184,11 @@ Proof.
       * destruct (go n (TAsk q) s) as [[[r|x] s2]|] eqn:e; try discriminate.
         -- eapply run_ask; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
         -- inversion E; subst. apply run_ask_stops. apply (IH _ _ _ _ e). auto.
-      * destruct (tell_fact improve s f v) as [s2|] eqn:t.
-        -- destruct (go n (TWake (woken s2 f)) s2) as [[[[[|w]|d]|x] s3]|] eqn:e; try discriminate.
+      * destruct (may_tell s f) eqn:M; [| inversion E; subst; apply run_tell_not_its_block; auto].
+        destruct (tell_fact improve s (fact_code f) v) as [s2|] eqn:t.
+        -- destruct (go n (TWake (woken s2 (fact_code f))) s2) as [[[[[|w]|d]|x] s3]|] eqn:e; try discriminate.
            ++ eapply run_tell; eauto; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
-           ++ inversion E; subst. eapply run_tell_wakes_refused; [eauto | apply (IH _ _ _ _ e); discriminate].
+           ++ inversion E; subst. eapply run_tell_wakes_refused; [eauto | eauto | apply (IH _ _ _ _ e); discriminate].
            ++ inversion E; subst. contradiction.
         -- inversion E; subst. eapply run_tell_refused; eauto.
       * destruct (go n (TCheck q us a) s) as [[[[[|w]|d]|x] s2]|] eqn:e; try discriminate.
@@ -202,7 +205,7 @@ Proof.
            ++ destruct w as [w|d].
               ** destruct (go n (TWake (waiting s)) (rejoined s s2)) as [[[[[|u]|d]|x] s3]|] eqn:e3; try discriminate.
                  --- eapply run_attempt_ok; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
-                 --- eapply run_attempt_wakes_conflict; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
+                 --- inversion E; subst. eapply run_attempt_wakes_conflict; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ e3); discriminate].
                  --- inversion E; subst. contradiction.
               ** eapply run_attempt_refused; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ E B)].
            ++ inversion E; subst. eapply run_attempt_unsettled; [apply (IH _ _ _ _ e2); discriminate | exact W2].

@@ -116,7 +116,8 @@ Proof.
     + exists b. destruct x; simpl in P; try contradiction; destruct Ex as [?|Ex]; try discriminate; simpl; rewrite Ex; hs; auto.
     + exists (with_cells b (S (cells b))). destruct x; simpl in P; try contradiction;
         destruct Ec as [?|Ec]; try discriminate; simpl; unfold maker; rewrite Ec, Eo; unfold with_cells; hs; simpl; auto.
-  - intros a b f v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold tell_fact. rewrite Ef.
+  - intros a b f [_ [Eo _]] _. unfold may_tell, maker. rewrite Eo. auto.
+  - intros a b f0 v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. set (f := fact_code f0) in *. unfold tell_fact. rewrite Ef.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
       simpl; auto; hs; simpl; auto.
   - intros a b p0 [Ef [Eo [Ec [Ex [Es Ew]]]]] _. destruct p0; simpl.

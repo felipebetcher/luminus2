@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-From Proof Require Import Design DCore DPersists DSimulate DCutoff DKey DCoverage DExact DNeeded DHeadline DNet DPuts DBounds DForced
+From Proof Require Import Design DCore DPersists DSimulate DCutoff DKey DBlocks DCoverage DExact DNeeded DHeadline DNet DPuts DBounds DForced
   DReuse DWork DEffects Records Lower DCost Cutoff Canonical Persist Waiting Wakes Monotone Joins Laws Declares Parts.
 
 Print Assumptions extent.
@@ -29,6 +29,8 @@ Print Assumptions simulate_found.
 Print Assumptions cutoff_is_sound.
 Print Assumptions key_of_injective.
 Print Assumptions found_wherever_it_stands.
+Print Assumptions blocks_keep_to_themselves.
+Print Assumptions fact_of_code_code.
 Print Assumptions at_least_reads_up.
 Print Assumptions conflict_stays.
 Print Assumptions improve_least.

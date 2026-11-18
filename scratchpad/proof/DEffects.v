@@ -49,9 +49,9 @@ End Effects.
    fact 0, and in both scopes it answers 0. The asker then reads fact 0:
    it is there in one scope and the asker waits in the other. *)
 Definition tells_where_one : (nat -> option nat) -> nat -> prog :=
-  fun _ _ => Ask (TypeAt 0) (fun r => match r with Ok 1 => Tell 0 1 (Ret (Ok 0)) | _ => Ret (Ok 0) end).
+  fun _ _ => Ask (TypeAt 0) (fun r => match r with Ok 1 => Tell (Named 0) 1 (Ret (Ok 0)) | _ => Ret (Ok 0) end).
 
-Definition asks_then_reads : prog := Ask (Ruled 0 [0]) (fun _ => Ask (Final 0) Ret).
+Definition asks_then_reads : prog := Ask (Ruled 0 [0]) (fun _ => Ask (Final (Named 0)) Ret).
 
 Definition plain_question : nat -> declared := fun _ => Declared One (fun a b => if Nat.eqb a b then Some a else None) (fun _ => true) None.
 
@@ -71,7 +71,7 @@ Proof.
     + apply (asked_ruled _ _ _ _ s 0 [0] v (Ok 0) s1); [reflexivity | reflexivity | | intros e; discriminate].
       apply rounds_found; [| simpl; auto].
       eapply run_ask; [apply asked_here; reflexivity |]. simpl.
-      eapply run_tell; [reflexivity | apply wake_none | constructor].
+      eapply run_tell; [reflexivity | reflexivity | apply wake_none | constructor].
     + eapply run_ask; [apply asked_here; reflexivity | constructor].
   - set (s := State [] 0 [Binding 2 None None] [] [] []).
     set (v := [Binding 2 None None]).

@@ -5,6 +5,12 @@ From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design.
 Import ListNotations.
 
+(* Each code of the store is one fact's. *)
+Lemma fact_of_code_code k : fact_code (fact_of_code k) = k.
+Proof.
+  unfold fact_of_code. pose proof (Nat.div2_odd k) as E. destruct (Nat.odd k); simpl in *; lia.
+Qed.
+
 (* What the join laws give (`join_laws`, Design.v). *)
 Section Laws.
 Variable improve : nat -> nat -> nat -> option nat.

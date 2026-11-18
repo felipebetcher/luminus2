@@ -31,7 +31,8 @@ Proof.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl;
       unfold entry, maker; rewrite ?Ff, ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]);
       unfold with_cells; alike_split; simpl; auto.
-  - intros a b f v [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold tell_fact. rewrite Ff.
+  - intros a b f [_ [_ [_ [_ [Fo _]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
+  - intros a b f0 v [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. set (f := fact_code f0) in *. unfold tell_fact. rewrite Ff.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
       simpl; auto; alike_split; simpl; auto; intros g; destruct (Nat.eqb g f); auto.
   - intros a b p0 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. destruct p0; simpl; rewrite ?Fs;

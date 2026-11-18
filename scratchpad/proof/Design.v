@@ -43,6 +43,12 @@ Inductive result := Ok (v : nat) | Refused (carried : nat).
    value. *)
 Inductive stop := Waits (f : nat) | Bounded | Conflict (carried : nat).
 
+(* A fact is named by a feature, or made: a cell. The store keys both by
+   one number (`fact_code`), the two kinds apart. *)
+Inductive fact := Named (n : nat) | Made (name : nat).
+Definition fact_code (f : fact) : nat := match f with Named n => 2 * n | Made n => S (2 * n) end.
+Definition fact_of_code (k : nat) : fact := if Nat.odd k then Made (Nat.div2 k) else Named (Nat.div2 k).
+
 Inductive outcome := Gives (r : result) | Stops (s : stop).
 
 (* The engine's own reasons for refusing, each its own datum. *)
@@ -52,6 +58,7 @@ Definition put_refused := 3.    (* a refinement of what is already known *)
 Definition asks_itself := 4.    (* a question that asks itself and assumes nothing *)
 Definition check_failed := 5.   (* a check whose answer is not the one told *)
 Definition not_passed := 6.     (* an answer that does not pass what its question asks of every answer *)
+Definition not_its_block := 7.  (* a tell of a cell another block made *)
 
 (* ------------------------------------------------------------- facts *)
 
@@ -92,8 +99,8 @@ Record state := State {
 (* ------------------------------------------------- what can be asked *)
 
 Inductive question :=
-  | AtLeast (f v : nat)         (* go on once the fact says at least v; it gives nothing more *)
-  | Final (f : nat)             (* the fact's final answer; wait until it has one *)
+  | AtLeast (f : fact) (v : nat)  (* go on once the fact says at least v; it gives nothing more *)
+  | Final (f : fact)            (* the fact's final answer; wait until it has one *)
   | Ruled (q : nat) (uses : list nat)  (* a question a rule answers: its kind and canonical form,
                                           and the asker's variables it mentions, in order of use *)
   | Depth                       (* how many variables the rule sees: its question cannot count them by
@@ -120,7 +127,7 @@ Inductive put :=
 Inductive prog :=
   | Ret (r : result)
   | Ask (q : question) (k : result -> prog)
-  | Tell (f v : nat) (k : prog)
+  | Tell (f : fact) (v : nat) (k : prog)
   | Check (q : nat) (uses : list nat) (a : nat) (k : prog)   (* the answer q must have: checked now, or kept; a tell
                                                 to the checks kept, held by the engine in one place *)
   | Put (p : put) (body : prog) (k : result -> prog)
@@ -177,6 +184,12 @@ Definition final_is_kept (improve : nat -> nat -> nat -> option nat) (final : na
    a join refuses only where no common upper bound exists, so a conflict
    stays a conflict higher up. *)
 Definition up (improve : nat -> nat -> nat -> option nat) (f a b : nat) := improve f a b = Some b.
+(* A fact more than one block tells has a join that never refuses: a
+   union, with a disagreement asked as a question of its final value
+   (#1036: external symbols, shapes, the admitted blocks). Then a conflict
+   on it cannot happen, rather than happening where no attempt sees it. *)
+Definition never_refuses (improve : nat -> nat -> nat -> option nat) (f : nat) :=
+  forall a b, improve f a b <> None.
 Definition join_laws (improve : nat -> nat -> nat -> option nat) :=
   (forall f a, improve f a a = Some a) /\
   (forall f a b, improve f a b = improve f b a) /\
@@ -245,20 +258,34 @@ Definition with_cells s n := State (facts s) n (scope s) (forces s) (open s) (wa
 Fixpoint path_code (path : list nat) : nat :=
   match path with [] => 0 | q :: rest => S (Cantor.to_nat (q, path_code rest)) end.
 Definition maker (s : state) : list nat := map fst (open s).
-Definition cell_name (made_by : list nat) (place : nat) : nat := Cantor.to_nat (path_code made_by, place).
+(* The block of a path is its outermost question: the one the conductor
+   asked for the block. A cell's name holds its block first, so the
+   engine reads it at once. *)
+Fixpoint outermost (p : list nat) : option nat :=
+  match p with [] => None | [h] => Some h | _ :: t => outermost t end.
+Definition cell_name (made_by : list nat) (place : nat) : nat :=
+  Cantor.to_nat (code (outermost made_by), Cantor.to_nat (path_code made_by, place)).
+Definition block_of_name (n : nat) : nat := fst (Cantor.of_nat n).
+(* A cell is its block's: a tell of a cell made under another block is a
+   conflict, so a block's run changes no other block's cells
+   (`blocks_keep_to_themselves`, DCore.v). A named fact is owned or
+   shared as its feature declares, checked when a language is built; a
+   shared one has a join that never refuses (`never_refuses`). *)
+Definition may_tell (s : state) (f : fact) : bool :=
+  match f with Named _ => true | Made n => Nat.eqb (block_of_name n) (code (outermost (maker s))) end.
 
 (* What the engine answers itself; None where the question is a rule's. *)
 Definition reading (s : state) (q : question) : option (outcome * state) :=
   match q with
   | AtLeast f v =>
-      Some (match find (facts s) f with
-            | Some w => if at_least f v w then Gives (Ok 0) else Stops (Waits f)
-            | None => Stops (Waits f)
+      Some (match find (facts s) (fact_code f) with
+            | Some w => if at_least (fact_code f) v w then Gives (Ok 0) else Stops (Waits (fact_code f))
+            | None => Stops (Waits (fact_code f))
             end, s)
   | Final f =>
-      Some (match find (facts s) f with
-            | Some w => if final f w then Gives (Ok w) else Stops (Waits f)
-            | None => Stops (Waits f)
+      Some (match find (facts s) (fact_code f) with
+            | Some w => if final (fact_code f) w then Gives (Ok w) else Stops (Waits (fact_code f))
+            | None => Stops (Waits (fact_code f))
             end, s)
   | Ruled _ _ => None
   | Depth => Some (Gives (Ok (length (scope s))), s)
@@ -417,13 +444,17 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
       asked s q (Gives r) s1 -> run s1 (k r) o s2 -> run s (Ask q k) o s2
   | run_ask_stops s q k t s1 : asked s q (Stops t) s1 -> run s (Ask q k) (Stops t) s1
   | run_tell s f v k s1 s2 o s3 :
-      tell_fact s f v = Some s1 -> wake s1 (woken s1 f) (Gives (Ok 0)) s2 -> run s2 k o s3 ->
+      may_tell s f = true -> tell_fact s (fact_code f) v = Some s1 ->
+      wake s1 (woken s1 (fact_code f)) (Gives (Ok 0)) s2 -> run s2 k o s3 ->
       run s (Tell f v k) o s3
   | run_tell_wakes_refused s f v k s1 d s2 :
-      tell_fact s f v = Some s1 -> wake s1 (woken s1 f) (Gives (Refused d)) s2 ->
+      may_tell s f = true -> tell_fact s (fact_code f) v = Some s1 ->
+      wake s1 (woken s1 (fact_code f)) (Gives (Refused d)) s2 ->
       run s (Tell f v k) (Stops (Conflict d)) s2
   | run_tell_refused s f v k :
-      tell_fact s f v = None -> run s (Tell f v k) (Stops (Conflict tell_refused)) s
+      may_tell s f = true -> tell_fact s (fact_code f) v = None -> run s (Tell f v k) (Stops (Conflict tell_refused)) s
+  | run_tell_not_its_block s f v k :
+      may_tell s f = false -> run s (Tell f v k) (Stops (Conflict not_its_block)) s
   | run_check s q us a k s1 o s2 :
       checked s q us a (Gives (Ok 0)) s1 -> run s1 k o s2 -> run s (Check q us a k) o s2
   | run_check_refused s q us a k d s1 :
@@ -439,9 +470,12 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
   | run_attempt_ok s body k v s1 s2 o s3 :
       run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = [] -> wake (rejoined s s1) (waiting s) (Gives (Ok 0)) s2 ->
       run s2 (k (Ok v)) o s3 -> run s (Attempt body k) o s3
-  | run_attempt_wakes_conflict s body k v s1 d s2 o s3 :
+  (* A check kept outside the attempt that refuses as it ends is a
+     conflict of the work around it: the attempt is kept, and the attempt
+     around it sees the conflict. *)
+  | run_attempt_wakes_conflict s body k v s1 d s2 :
       run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = [] -> wake (rejoined s s1) (waiting s) (Gives (Refused d)) s2 ->
-      run (undo s (rejoined s s1)) (k (Refused d)) o s3 -> run s (Attempt body k) o s3
+      run s (Attempt body k) (Stops (Conflict d)) s2
   | run_attempt_unsettled s body k r s1 c cs :
       run (set_aside s) body (Gives r) s1 -> waiting s1 = c :: cs ->
       run s (Attempt body k) (Stops (Waits (on c))) (undo s (rejoined s s1))

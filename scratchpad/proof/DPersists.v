@@ -75,14 +75,14 @@ Theorem reading_later s t q o s1 :
 Proof.
   intros B R NW. pose proof B as [F (C & S & X & O & W)].
   destruct q as [f v|f|qq| |l|l|l|c|]; simpl in R |- *.
-  - destruct (find (facts s) f) as [w|] eqn:E; [destruct (at_least improve f v w) eqn:A |];
+  - destruct (find (facts s) (fact_code f)) as [w|] eqn:E; [destruct (at_least improve (fact_code f) v w) eqn:A |];
       injection R as <- <-; try (exfalso; eapply NW; reflexivity).
-    destruct (F f w E) as [w' [E' U]]. rewrite E'.
-    assert (A' : at_least improve f v w' = true) by (apply at_least_up; apply at_least_up in A; eauto).
+    destruct (F (fact_code f) w E) as [w' [E' U]]. rewrite E'.
+    assert (A' : at_least improve (fact_code f) v w' = true) by (apply at_least_up; apply at_least_up in A; eauto).
     rewrite A'. eexists. split; [reflexivity | exact B].
-  - destruct (find (facts s) f) as [w|] eqn:E; [destruct (final f w) eqn:Fw |];
+  - destruct (find (facts s) (fact_code f)) as [w|] eqn:E; [destruct (final (fact_code f) w) eqn:Fw |];
       injection R as <- <-; try (exfalso; eapply NW; reflexivity).
-    destruct (F f w E) as [w' [E' U]]. rewrite E'. rewrite (final_top f w w' Fw U), Fw.
+    destruct (F (fact_code f) w E) as [w' [E' U]]. rewrite E'. rewrite (final_top (fact_code f) w w' Fw U), Fw.
     eexists. split; [reflexivity | exact B].
   - discriminate.
   - injection R as <- <-. eexists. split; [rewrite <- S; reflexivity | exact B].
