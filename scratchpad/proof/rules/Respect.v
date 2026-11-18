@@ -503,18 +503,20 @@ Proof.
   - apply resume_alike_one; assumption.
 Qed.
 
-Lemma ended_alike m m' g why r :
-  machines_alike m m' ->
+Lemma ended_alike m m' g why why' r :
+  machines_alike m m' -> (why = None <-> why' = None) ->
   length (filter (fun e => same_path (fst (fst e)) g) (awaiting m)) <= 1 ->
   length (filter (fun e => same_path (trial_of e) g) (aside m)) <= 1 ->
   asides_fresh m ->
-  alike (ended m g why r) (ended m' g why r).
+  alike (ended m g why r) (ended m' g why' r).
 Proof.
-  intros H Nw Nx Fr. pose proof H as [Hm _]. unfold ended. cbv zeta.
+  intros H Hw Nw Nx Fr. pose proof H as [Hm _]. unfold ended. cbv zeta.
   assert (H0 : alike (cleared m g) (cleared m' g)) by (apply cleared_alike; assumption).
   assert (N0 : length (filter (fun e => same_path (fst (fst e)) g) (awaiting (cleared m g))) <= 1).
   { unfold cleared; simpl. eapply Nat.le_trans; [apply filter_filter_le | assumption]. }
-  rewrite <- (kind_of_alike m m' g H). destruct (kind_of m g), why;
+  rewrite <- (kind_of_alike m m' g H).
+  destruct why, why'; [| destruct Hw as [_ Hw]; discriminate Hw; reflexivity | destruct Hw as [Hw _]; discriminate (Hw eq_refl) |];
+  destruct (kind_of m g);
     apply restore_resume_alike; try assumption;
     repeat first [assumption | apply alike_said | apply alike_verdicts
                  | apply up_to_cons; [reflexivity | apply (proj2 (proj2 (proj2 (proj2 (proj2 H0)))))]
@@ -889,6 +891,87 @@ Lemma join_into_alike m m' u l l' :
 Proof.
   intros H E. rewrite !join_into_joins. apply joins_perm; [apply view_layer_perm; assumption | | assumption].
   unfold keys. rewrite map_rev. apply NoDup_rev. apply view_layer_spec.
+Qed.
+
+Lemma nodup_filter_one {A} (key : A -> list nat) g l :
+  NoDup (map key l) -> length (filter (fun e => same_path (key e) g) l) <= 1.
+Proof.
+  induction l as [| x l IH]; intro N; simpl; [lia |]. inversion N as [| ? ? Hx N1]; subst.
+  destruct (same_path (key x) g) eqn:E; simpl; [| apply IH; assumption].
+  rewrite (filter_none _ l); [simpl; lia |]. intros y Hy. destruct (same_path (key y) g) eqn:E2; [| reflexivity].
+  apply same_path_true in E, E2. exfalso. apply Hx. rewrite E, <- E2. apply in_map. assumption.
+Qed.
+
+(* What dropping a group asks of a machine. *)
+Definition ready (m : machine) := waiters_once m /\ asides_once m /\ asides_fresh m.
+
+Lemma drop_alike m m' g w w' :
+  machines_alike m m' -> ready m -> (w = None <-> w' = None) -> alike (drop m g w) (drop m' g w').
+Proof.
+  intros H (Wo & Xo & Fr) Hw. unfold drop. apply ended_alike; try assumption; apply nodup_filter_one; assumption.
+Qed.
+
+Lemma conflict_alike m m' g why why' : machines_alike m m' -> ready m -> alike (conflict m g why) (conflict m' g why').
+Proof.
+  intros H R. unfold conflict. rewrite (attempt_of_alike m m' g H). apply drop_alike; try assumption. split; discriminate.
+Qed.
+
+Lemma joins_parts m u xs m1 :
+  joins m u xs = inl m1 ->
+  tasks m1 = tasks m /\ awaiting m1 = awaiting m /\ items m1 = items m /\ aside m1 = aside m /\ verdicts m1 = verdicts m /\
+  (names_once m -> names_once m1).
+Proof.
+  revert m1. induction xs as [| [f v] xs IH]; intros m1 E; simpl in E.
+  - injection E as <-. repeat split; auto.
+  - destruct (joins m u xs) as [m0 |] eqn:E0; [| discriminate]. simpl in E.
+    destruct (told_in improve m0 u f v) as [m2 |] eqn:T; [| discriminate]. injection E as <-.
+    destruct (IH m0 eq_refl) as (A & B & C & D & F & G).
+    destruct (told_in_shape m0 u f v m2 T) as [-> | [x ->]]; [repeat split; assumption |].
+    rewrite tasks_tell_in, awaiting_tell_in, items_tell_in, aside_tell_in, verdicts_tell_in. repeat split; try assumption.
+    intro N. apply names_tell_in, G, N.
+Qed.
+
+Lemma awaiting_set_group m h : awaiting (set_group m h) = awaiting m.
+Proof. reflexivity. Qed.
+
+Lemma filter_map_keys (g : list nat) (l : list waiter) (f : waiter -> waiter) :
+  (forall e, fst (fst (f e)) = fst (fst e)) ->
+  length (filter (fun e => same_path (fst (fst e)) g) (map f l)) = length (filter (fun e => same_path (fst (fst e)) g) l).
+Proof. intro Hf. induction l as [| e l IH]; simpl; [reflexivity |]. rewrite Hf. destruct (same_path _ g); simpl; congruence. Qed.
+
+Lemma keep_alike m m' g v : machines_alike m m' -> ready m -> alike (keep improve m g v) (keep improve m' g v).
+Proof.
+  intros H R. pose proof R as (Wo & Xo & Fr). unfold keep. cbv zeta.
+  rewrite <- (up_of_alike m m' g H). set (u := up_of m g).
+  pose proof (join_into_alike m m' u (layer_of m g) (layer_of m' g) H (fun f => layer_of_alike m m' g f H)) as J.
+  destruct (join_into improve m u (layer_of m g)) as [m1 | [f w]] eqn:E1,
+           (join_into improve m' u (layer_of m' g)) as [m1' | [f' w']] eqn:E1'; simpl in J; try contradiction.
+  - rewrite join_into_joins in E1. destruct (joins_parts _ _ _ _ E1) as (_ & Aw & _).
+    assert (H2 : machines_alike (match find_group m1 u with
+                                 | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h))
+                                 | None => m1 end)
+                                (match find_group m1' u with
+                                 | Some h => set_group m1' (Group (gid h) (up h) (kind h) (layer h) (made_of m' g ++ made h) (main h) (ends h))
+                                 | None => m1' end)).
+    { pose proof (find_group_alike m1 m1' u J) as F.
+      destruct (find_group m1 u) as [h |], (find_group m1' u) as [h' |]; simpl in F; try contradiction; [| assumption].
+      apply set_group_alike; [assumption |]. destruct F as (Hg & Hu & Hk & Hm & He & Hl & Hc).
+      unfold group_alike; simpl. repeat split; try assumption.
+      all: intro Hin; apply in_app_iff in Hin; apply in_app_iff;
+           destruct Hin as [Hin | Hin]; [left; apply (made_of_alike m m' g _ H); assumption | right; apply Hc; assumption]. }
+    set (m2 := match find_group m1 u with Some h => _ | None => m1 end) in *.
+    set (m2' := match find_group m1' u with Some h => _ | None => m1' end) in *.
+    assert (Aw2 : awaiting m2 = awaiting m1) by (subst m2; destruct (find_group m1 u); reflexivity).
+    pose proof (rehomed_alike m2 m2' g u H2) as H3.
+    rewrite <- (kind_of_alike m m' g H), <- (ends_of_alike m m' g H).
+    apply resume_alike_one.
+    + destruct H3 as (A3 & G3 & W3 & I3 & X3 & V3).
+      split; [| split; [| split; [| split; [| split]]]]; simpl; try assumption.
+      * apply up_to_filter; [| assumption]. intros x y (Hg & _). rewrite Hg. reflexivity.
+      * apply up_to_filter; [| assumption]. intros x y Hxy. inversion Hxy; subst. reflexivity.
+    + simpl. unfold rehomed. simpl. rewrite filter_map_keys by (intros [[a k] t]; reflexivity).
+      rewrite Aw2, Aw. apply nodup_filter_one. assumption.
+  - apply conflict_alike; assumption.
 Qed.
 
 End Respect.
