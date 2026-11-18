@@ -53,7 +53,9 @@ the design too.
 | the six parts of the state | every case can be written | over every design | `state_is_forced`, `readings_separate_store` (DForced) |
 | the readings decide everything | coverage | over every design | `readings_decide` (DCoverage) |
 | each reading, the tell and `NewCell` | every case can be written | relative | `needed_look`, `needed_tell`, `needed_new_cell` (DNeeded) |
-| a cell is named by the question whose rule made it and its place among that rule's cells | the same store in every order of waking and on every thread, with no renaming | over every design | `identity_is_what_made_it`, `woken_cells_depend_on_order`, `numbering_on_threads_aliases`, `counting_is_not_schedule_free` (conduct/); `cell_name`, `maker` in Design.v |
+| a cell is named by the questions open where it was made and its place among the innermost rule's cells; a kept check runs again in the questions open when it was kept | the same store in every order of waking and on every thread, with no renaming; two askers share no hole | over every design | `identity_is_what_made_it`, `woken_cells_depend_on_order`, `numbering_on_threads_aliases`, `counting_is_not_schedule_free` (conduct/); `threads_name_cells_alike` (catalogue/); `cell_name`, `maker`, `at_open` in Design.v |
+| hole and name are one kind of cell; what may be filled is a fact told when the cell is made | a refusal is not overturned; no endless wait | over every design | `one_cell_cannot`, `told_at_making_can` (terms/Own.v) |
+| what a run throws away has settled: a refused attempt or question, and a round run again, keep no check that still waits; otherwise the outcome is that wait | no refusal is taken over a check given `Ok 0` while it waited | over every design | `refusal_over_a_kept_check_depends_on_order` (conduct/); `run_attempt_unsettled`, `asked_ruled_unsettled`, `rounds_unsettled` in Design.v |
 | `AtLeast` beside `Final` | a fact that improves is read before it is final | relative | `at_least_is_needed`, `at_least_sees_it`, `only_final_gives_values` (DExact) |
 | each put | what is put holds for an extent | relative | `each_put_is_the_one` (DNeeded), `puts_exact` (DPuts), `extent` (DCore) |
 | a failed try is taken back | a failed try leaves nothing | over every design (lower bound) | `undo_restores` (DCore), `restoring_writes_every_change` (Lower) |
@@ -108,7 +110,9 @@ These are proved in `conduct/`, `disk/`, `terms/` and `rules/`, over
 | two processes on one store | a merge in either order gives the rule's answer | relative (each record final when written, whole, with the version in its looks) | `answer_is_decided_by_looks`, `merged_in_either_order`, `unsound_record_breaks_the_order` (disk) |
 | a kind says its outline, its parts each with the number of variables it stands under, and the part a use computes on | evaluation, read-back, comparison, rewriting and scope derived with nothing more written | relative (the engine sees a kind only through `map`) | `slots_are_forced`, `used_is_forced`, `used_must_be_exact` (terms) |
 | what the engine derives is right for every kind | read-back of what a term comes to gives the term; comparison part by part is sound and complete | over every signature | `quote_eval_identity`, `quote_closure`, `alike_quote`, `quote_alike` (terms) |
-| a mention of a cell carries its context | a call does not change what a cell under its binder means | over every design | `call_misses_cell`, `contextual_commutes` (terms) |
+| a mention of a cell carries a term for each variable of its scope | a call reaches a hole made under its binder | over every design | `call_misses_cell`, `contextual_commutes`, `call_reaches_a_hole_through_its_mention` (terms) |
+| a kept answer's open cells are parameters: a template, their count and their types | an answer found again is the answer there; two askers share no hole | relative to opacity | `kept_is_the_template`, `taken_again_is_answered_again`, `askers_share_no_hole`, `taking_again_is_reading_through` (terms) |
+| a step is taken only where asked, never where a value is made | a limit only refuses; cost follows what is read | over every design | `made_eagerly_never_answers`, `asked_answers`, `made_eagerly_pays_the_unread_part` (terms) |
 | a hole and a name are two kinds | a refusal is not overturned; a wait is not left where nothing can come | over every design | `one_kind_cannot`, `two_kinds_can` (terms) |
 | an index in a term, a level in a value; a canonical term and a value with closures | equal by shape, and a step costs what it reads | over every design | `terms_stay_where_moved`, `canonical_pays_the_body`, `closures_are_not_canonical` (terms) |
 | the canonical key as a function of terms: cells, names and variables numbered by first appearance | answers kept across runs, by shape | over every design | `canonical_renamed`, `canonical_translated_back`, `data_hides_it` (terms), with `found_wherever_it_stands` (Canonical) |
@@ -131,6 +135,7 @@ what a run does to the state (`extent`, `grows`, `undo_restores`,
 | `join_of b unit = Some b` for a question under `Every` with contributions | the question's author | the check with the unit before contributions are asked |
 | A rule's continuation depends only on what is final | the engine: no rule sees a wait or a bound, and a fact is read only by `AtLeast` or `Final`. A language that searches leaves the way it took as its question's answer (rules/Trying.v) | `need_is_monotone`, `at_least_is_monotone`, waking in any order |
 | A fact's join takes nothing above a final answer (`final_is_kept`) | the author of each fact | `final_is_frozen` |
+| A rule sees a cell's name only by identity | the engine: a cell has no order and no number a rule can read | `kept_is_the_template` (terms) |
 | A fingerprint is exact on what it compares | the hash, with its probability, not by proof; within a run no print is needed | records judged across runs (`sound_iff_exact`, `no_print_is_exact`, disk) |
 | A version of the rules changes whenever the rules do | the build | records that cross versions (`version_as_a_look`, disk) |
 | A secret key is kept by whoever writes the store | the store's owner | only against a forger; a record is trusted for its answer (`a_wrong_answer_is_taken`, disk) |
@@ -185,19 +190,27 @@ refusals met carry).
 16. Whoever searches leaves the way it took as the answer of its
     question. The kernel follows that answer and checks it, and does not
     search among ways (rules/Trying.v).
-17. A cell is named by the question whose rule made it and its place among
-    that rule's cells, not by a count of the run. A question's rule counts
-    its cells from none.
+17. A cell is named by the questions open where it was made and its place
+    among the innermost rule's cells, not by a count of the run. A
+    question's rule counts its cells from none. A kept check holds the
+    questions open when it was kept and runs again in them. `Cell` has no
+    `Ord` and no number open to rules.
 18. A veto is decided when it runs and is never kept. In the prototype
     the vetoes run at `Valid`, after typing; that they have nothing left
     to wait on there is for #1035 to confirm.
 19. For each look, the answers whose record holds it are kept across
     runs, written as the records are (conduct/Index.v).
-20. Terms (terms/README.md): a mention of a cell carries its context; a
-    `Name` kind apart from holes, compared by identity and never filled;
-    sites, blocks and defined cells are name leaves, not data; `Value`
-    equality is not open to rules; `map` is derived; one number of
-    variables per part in place of piece, under and list.
+20. Terms (terms/README.md): a mention of a cell carries a term for each
+    variable of its scope; whether a cell may be filled (a hole) or never
+    (a name) is a fact told when it is made; sites, blocks and defined
+    cells are names, not data; `Value` equality is not open to rules;
+    `map` is derived; one number of variables per part in place of piece,
+    under and list; a kept answer's open cells are a template's
+    parameters; a step is taken only where asked.
+21. What a run throws away has settled. A refused attempt, a refused
+    question and a round run again keep no check that still waits;
+    otherwise the outcome is that check's wait. An answered question may
+    leave checks kept (postponing).
 
 ## How far "least" holds
 

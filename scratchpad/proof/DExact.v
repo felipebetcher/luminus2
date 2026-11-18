@@ -55,6 +55,8 @@ Proof.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
   - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
+  - intros a b a1 b1 q [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
+    destruct (kept_inside q (open b) (waiting b1)); auto.
   - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken. rewrite Fw. apply Forall2_same.
   - intros a b [_ [_ [_ [_ [_ Fw]]]]]. rewrite Fw. apply Forall2_same.
   - intros a b c c' [Ff [Fc [Fs [Fx [Fo Fw]]]]] E. subst.

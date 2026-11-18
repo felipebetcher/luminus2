@@ -59,12 +59,15 @@ Definition not_passed := 6.     (* an answer that does not pass what its questio
 Record binding := Binding { type_ : nat; value : option nat; known : option nat }.
 
 (* A check kept: the question, the answer told of it, the fact it waits
-   on, and where it was told. The checks kept are a fact joined by union;
+   on, and where it was told: the scope, the contexts and the questions
+   open, so that it runs again as it would have run then, whoever wakes
+   it. The checks kept are a fact joined by union;
    held here, in one place, so that no rule can forget to wake one, and
    indexed by the fact each waits on for cost only (running every check
    again until none changes the store gives the same store,
    `every_order_ends_alike`). *)
-Record pending := Pending { of_question : nat; told_answer : nat; on : nat; at_scope : list binding; at_forces : list (nat * option nat) }.
+Record pending := Pending { of_question : nat; told_answer : nat; on : nat; at_scope : list binding;
+                            at_forces : list (nat * option nat); at_open : list (nat * option nat) }.
 
 Record state := State {
   facts : list (nat * nat);          (* the latest entry of a fact holds *)
@@ -181,14 +184,26 @@ Definition entry (s : state) (level : nat) (see : binding -> nat) : result :=
 
 Definition with_cells s n := State (facts s) n (scope s) (forces s) (open s) (waiting s).
 
-(* A cell is named by what made it: the question whose rule made it (none
-   for the program run at the top) and its place among that rule's cells.
-   No count of the whole run is in it, so the same cell has the same name
-   in every order of waking and on every thread. A pair, written as one
-   number. *)
-Definition maker (s : state) : option nat :=
-  match open s with (q, _) :: _ => Some q | [] => None end.
-Definition cell_name (made_by : option nat) (place : nat) : nat := Cantor.to_nat (code made_by, place).
+(* A cell is named by what made it: the questions open where it was made,
+   innermost first, and its place among the innermost rule's cells. No
+   count of the whole run is in it, so the same cell has the same name in
+   every order of waking and on every thread; two askers on two paths get
+   two cells. Two asks of one question from one rule share them, which is
+   right because the second gives the same answer and the same cells; a
+   cell an answer made and left open is a parameter of the answer when it
+   is kept (`kept`). A pair, written as one number.
+
+   Hole and name are not two kinds of cell: they differ in the fact told
+   of the cell when it is made, before anything can compare it. A hole's
+   filling is a fact whose every answer is final, read only by `Final`,
+   which waits; a name's filling is a fact whose join refuses every tell,
+   so two names are told apart at once by their names. The scope of a
+   hole and the type of a cell are facts the feature tells of it
+   (terms/). *)
+Fixpoint path_code (path : list nat) : nat :=
+  match path with [] => 0 | q :: rest => S (Cantor.to_nat (q, path_code rest)) end.
+Definition maker (s : state) : list nat := map fst (open s).
+Definition cell_name (made_by : list nat) (place : nat) : nat := Cantor.to_nat (path_code made_by, place).
 
 (* What the engine answers itself; None where the question is a rule's. *)
 Definition reading (s : state) (q : question) : option (outcome * state) :=
@@ -243,7 +258,7 @@ Definition enter (p : put) (s : state) : option state :=
 
 (* At the end of an extent what was in force around comes back. *)
 Definition restore (s s1 : state) :=
-  State (facts s1) (cells s1) (scope s) (forces s) (open s1) (waiting s1).
+  State (facts s1) (cells s1) (scope s) (forces s) (open s) (waiting s1).
 
 (* Taking back a failed body: the log of facts and the checks kept are
    cut to their marks; cells made stay made. *)
@@ -266,8 +281,10 @@ Definition keep (s : state) (c : pending) :=
 
 (* An attempt answers for its own work. Its body runs with the checks
    kept before it set aside, so no tell of the body wakes them, and the
-   body must settle: where a check it kept still waits, the attempt stops
-   with that wait, and a refusal of that check can reach no other block.
+   body must settle, whether it answers or refuses: where a check it kept
+   still waits, the attempt stops with that wait. So a refusal of that
+   check reaches no other block, and no refusal is taken that a check
+   given `Ok 0` while it waited could still turn.
    A kept attempt runs those set aside again as it ends; a refused one is
    taken back whole. The checks set aside are held by the attempt, as the
    scope is by a bracket: no count and no slot, so what one feature keeps
@@ -285,7 +302,26 @@ Definition rest (s : state) (f : nat) :=
 
 (* A kept check is run again in the scope and contexts it was told in. *)
 Definition rescope (s : state) (c : pending) :=
-  State (facts s) (cells s) (at_scope c) (at_forces c) (open s) (remove_one c (waiting s)).
+  State (facts s) (cells s) (at_scope c) (at_forces c) (at_open c) (remove_one c (waiting s)).
+
+(* What a run throws away must have settled. A refusal taken back, or a
+   round run again, is final only where no check kept by that run still
+   waits: such a check gave its rule `Ok 0` while it waited, and could
+   still refuse. `kept_inside q o` finds a check kept while `q` was
+   answered on top of the questions `o`, at any depth inside it. *)
+Fixpoint same_open (o o' : list (nat * option nat)) : bool :=
+  match o, o' with
+  | [], [] => true
+  | (q, a) :: o, (q', a') :: o' => Nat.eqb q q' && Nat.eqb (code a) (code a') && same_open o o'
+  | _, _ => false
+  end.
+Definition inside (q : nat) (o : list (nat * option nat)) (c : pending) : bool :=
+  match skipn (length (at_open c) - S (length o)) (at_open c) with
+  | (q', _) :: rest => Nat.leb (S (length o)) (length (at_open c)) && Nat.eqb q' q && same_open rest o
+  | [] => false
+  end.
+Fixpoint kept_inside (q : nat) (o : list (nat * option nat)) (l : list pending) : option pending :=
+  match l with [] => None | c :: l => if inside q o c then Some c else kept_inside q o l end.
 
 (* Waking goes on past a refusal; the tell is refused with the union of
    the data its waking met (each refusal's datum is a set of bits), so no
@@ -336,11 +372,11 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
   | run_attempt_kept_refused s body k v s1 d s2 o s3 :
       run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = [] -> wake (rejoined s s1) (waiting s) (Gives (Refused d)) s2 ->
       run s2 (k (Refused d)) o s3 -> run s (Attempt body k) o s3
-  | run_attempt_unsettled s body k v s1 c cs :
-      run (set_aside s) body (Gives (Ok v)) s1 -> waiting s1 = c :: cs ->
+  | run_attempt_unsettled s body k r s1 c cs :
+      run (set_aside s) body (Gives r) s1 -> waiting s1 = c :: cs ->
       run s (Attempt body k) (Stops (Waits (on c))) (undo s (rejoined s s1))
   | run_attempt_refused s body k d s1 o s2 :
-      run (set_aside s) body (Gives (Refused d)) s1 -> run (undo s (rejoined s s1)) (k (Refused d)) o s2 ->
+      run (set_aside s) body (Gives (Refused d)) s1 -> waiting s1 = [] -> run (undo s (rejoined s s1)) (k (Refused d)) o s2 ->
       run s (Attempt body k) o s2
   | run_attempt_stops s body k t s1 :
       run (set_aside s) body (Stops t) s1 -> run s (Attempt body k) (Stops t) (undo s (rejoined s s1))
@@ -354,8 +390,13 @@ with asked : state -> question -> outcome -> state -> Prop :=
   | asked_ruled s q r s1 :
       find (open s) q = None ->
       rounds s q (assumed (declare q)) (Gives r) s1 ->
+      (refused r = true -> kept_inside q (open s) (waiting s1) = None) ->
       asked s (Ruled q) (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused not_passed | _ => r end))
         (if refused r then undo s (closed s s1) else closed s s1)
+  | asked_ruled_unsettled s q d s1 c :
+      find (open s) q = None ->
+      rounds s q (assumed (declare q)) (Gives (Refused d)) s1 -> kept_inside q (open s) (waiting s1) = Some c ->
+      asked s (Ruled q) (Stops (Waits (on c))) (undo s (closed s s1))
   | asked_ruled_stops s q t s1 :
       find (open s) q = None -> rounds s q (assumed (declare q)) (Stops t) s1 -> asked s (Ruled q) (Stops t) (undo s (closed s s1))
   | asked_cycle s q a : find (open s) q = Some (Some a) -> asked s (Ruled q) (Gives (Ok a)) s
@@ -371,8 +412,12 @@ with rounds : state -> nat -> option nat -> outcome -> state -> Prop :=
       rounds s q a (Gives r) s1
   | rounds_again s q x v s1 y o s2 :
       run (opened q (Some x) s) (rule (sealed_facts s) q) (Gives (Ok v)) s1 ->
-      join_of (declare q) x v = Some y -> y <> x ->
+      join_of (declare q) x v = Some y -> y <> x -> kept_inside q (open s) (waiting s1) = None ->
       rounds s q (Some y) o s2 -> rounds s q (Some x) o s2
+  | rounds_unsettled s q x v s1 y c :
+      run (opened q (Some x) s) (rule (sealed_facts s) q) (Gives (Ok v)) s1 ->
+      join_of (declare q) x v = Some y -> y <> x -> kept_inside q (open s) (waiting s1) = Some c ->
+      rounds s q (Some x) (Stops (Waits (on c))) s1
   | rounds_stops s q a t s1 : run (opened q a s) (rule (sealed_facts s) q) (Stops t) s1 -> rounds s q a (Stops t) s1
 
 (* A check: the question is asked now; its answer joined with the one
@@ -385,7 +430,7 @@ with checked : state -> nat -> nat -> outcome -> state -> Prop :=
                             then Ok 0 else Refused check_failed)) s1
   | checked_refused s q a d s1 : asked s (Ruled q) (Gives (Refused d)) s1 -> checked s q a (Gives (Refused d)) s1
   | checked_kept s q a f s1 :
-      asked s (Ruled q) (Stops (Waits f)) s1 -> checked s q a (Gives (Ok 0)) (keep s (Pending q a f (scope s) (forces s)))
+      asked s (Ruled q) (Stops (Waits f)) s1 -> checked s q a (Gives (Ok 0)) (keep s (Pending q a f (scope s) (forces s) (open s)))
   | checked_bounded s q a s1 : asked s (Ruled q) (Stops Bounded) s1 -> checked s q a (Stops Bounded) s1
 
 (* Waking: each check of the list taken out is run again, in its own
@@ -426,7 +471,13 @@ Record key := Key { kind : nat; form : list nat; uses : list (option nat) }.
    asked, that question's key and what it gave: its answer, what it told
    and how many cells it made. It is taken where every read gives what it
    gave and every question asked, found again, gives the same (early
-   cutoff). Whether to keep a record is a matter of cost alone. *)
+   cutoff). Whether to keep a record is a matter of cost alone.
+   An answer that made cells and left them open is kept as a template:
+   those cells taken out, how many there are, and what each was told when
+   made (its type, over the question's scope and the cells before it).
+   Whoever takes it makes that many cells at its own place and gives them
+   to the template, which is reading a cell through (terms/Kept.v). This
+   rests on a rule seeing a cell's name only by identity. *)
 Record kept := Kept {
   reads : list read;
   asked_questions : list (key * result * list (nat * nat) * nat);

@@ -16,7 +16,8 @@ Definition alike_binding (x : look) (b b' : binding) : Prop :=
 
 Definition pending_alike (x : look) (c c' : pending) : Prop :=
   of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
-  Forall2 (alike_binding x) (at_scope c) (at_scope c') /\ (x = LForce \/ at_forces c = at_forces c').
+  Forall2 (alike_binding x) (at_scope c) (at_scope c') /\ (x = LForce \/ at_forces c = at_forces c') /\
+  at_open c = at_open c'.
 
 Definition hidden (x : look) (s t : state) : Prop :=
   facts s = facts t /\ open s = open t /\ (x = LCell \/ cells s = cells t) /\
@@ -123,9 +124,11 @@ Proof.
   - intros a b f [Ef _]. unfold sealed_facts. rewrite Ef. auto.
   - intros a b q a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold keep. hs; simpl; auto.
     constructor; auto. unfold pending_alike; simpl. repeat split; auto.
+  - intros a b a1 b1 q [_ [Eo _]] [_ [_ [_ [_ [_ Ew']]]]]. rewrite Eo.
+    apply kept_inside_alike; auto. intros c c' [_ [_ [_ [_ [_ Oc]]]]]. exact Oc.
   - intros a b f [_ [_ [_ [_ [_ Ew]]]]]. unfold woken. apply Forall2_filter. auto.
   - intros a b [_ [_ [_ [_ [_ Ew]]]]]. auto.
-  - intros a b c c' [Ef [Eo [Ec [Ex [Es Ew]]]]] P. pose proof P as [Q [T [On [Sc Fo]]]].
+  - intros a b c c' [Ef [Eo [Ec [Ex [Es Ew]]]]] P. pose proof P as [Q [T [On [Sc [Fo Oc]]]]].
     split; [| split; [auto | split; [auto | destruct x; simpl; auto]]].
     unfold rescope. hs; simpl; auto. apply Forall2_remove; auto.
   - intros a b [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold set_aside. hs; simpl; auto.

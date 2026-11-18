@@ -73,10 +73,10 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           end
       | TRun (Attempt body k) =>
           match go n (TRun body) (set_aside s) with
-          | Some (Gives (Ok v), s1) =>
-              match waiting s1 with
-              | c :: _ => Some (Stops (Waits (on c)), undo s (rejoined s s1))
-              | [] =>
+          | Some (Gives r, s1) =>
+              match waiting s1, r with
+              | c :: _, _ => Some (Stops (Waits (on c)), undo s (rejoined s s1))
+              | [], Ok v =>
                   match go n (TWake (waiting s)) (rejoined s s1) with
                   | Some (Gives (Ok 0), s2) => go n (TRun (k (Ok v))) s2
                   | Some (Gives (Ok _), _) => None
@@ -84,8 +84,8 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
                   | Some (Stops _, s2) => bounded s2
                   | None => None
                   end
+              | [], Refused d => go n (TRun (k (Refused d))) (undo s (rejoined s s1))
               end
-          | Some (Gives (Refused d), s1) => go n (TRun (k (Refused d))) (undo s (rejoined s s1))
           | Some (Stops Bounded, s1) =>
               if catches then go n (TRun (k (Refused 0))) (undo s (rejoined s s1)) else Some (Stops Bounded, undo s (rejoined s s1))
           | Some (Stops x, s1) => Some (Stops x, undo s (rejoined s s1))
@@ -98,8 +98,12 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
           | None =>
               match go n (TRounds q (assumed (declare q))) s with
               | Some (Gives r, s1) =>
-                  Some (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused not_passed | _ => r end),
-                        if refused r then undo s (closed s s1) else closed s s1)
+                  match (if refused r then kept_inside q (open s) (waiting s1) else None) with
+                  | Some c => Some (Stops (Waits (on c)), undo s (closed s s1))
+                  | None =>
+                      Some (Gives (match r with Ok v => if passes (declare q) v then Ok v else Refused not_passed | _ => r end),
+                            if refused r then undo s (closed s s1) else closed s s1)
+                  end
               | Some (Stops x, s1) => Some (Stops x, undo s (closed s s1))
               | None => None
               end
@@ -111,7 +115,12 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
               match a with
               | Some x =>
                   match join_of (declare q) x v with
-                  | Some y => if Nat.eqb y x then Some (Gives (Ok v), s1) else go n (TRounds q (Some y)) s
+                  | Some y =>
+                      if Nat.eqb y x then Some (Gives (Ok v), s1)
+                      else match kept_inside q (open s) (waiting s1) with
+                           | Some c => Some (Stops (Waits (on c)), s1)
+                           | None => go n (TRounds q (Some y)) s
+                           end
                   | None => None
                   end
               | None => Some (Gives (Ok v), s1)
@@ -126,7 +135,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
               Some (Gives (if (match join_of (declare q) b a with Some c => Nat.eqb c b | None => false end)
                            then Ok 0 else Refused check_failed), s1)
           | Some (Gives (Refused d), s1) => Some (Gives (Refused d), s1)
-          | Some (Stops (Waits f), _) => Some (Gives (Ok 0), keep s (Pending q a f (scope s) (forces s)))
+          | Some (Stops (Waits f), _) => Some (Gives (Ok 0), keep s (Pending q a f (scope s) (forces s) (open s)))
           | Some (Stops Bounded, s1) => Some (Stops Bounded, s1)
           | None => None
           end
@@ -192,7 +201,9 @@ Proof.
               ** eapply run_attempt_kept_refused; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ e3); discriminate | apply (IH _ _ _ _ E B)].
               ** inversion E; subst. contradiction.
            ++ inversion E; subst. eapply run_attempt_unsettled; [apply (IH _ _ _ _ e2); discriminate | exact W2].
-        -- eapply run_attempt_refused; [apply (IH _ _ _ _ e2); discriminate | apply (IH _ _ _ _ E B)].
+        -- destruct (waiting s2) as [|c cs] eqn:W2.
+           ++ eapply run_attempt_refused; [apply (IH _ _ _ _ e2); discriminate | exact W2 | apply (IH _ _ _ _ E B)].
+           ++ inversion E; subst. eapply run_attempt_unsettled; [apply (IH _ _ _ _ e2); discriminate | exact W2].
         -- destruct x as [f|].
            ++ inversion E; subst. apply run_attempt_stops. apply (IH _ _ _ _ e2). discriminate.
            ++ rewrite C in E. inversion E; subst. contradiction.
@@ -201,14 +212,25 @@ Proof.
       * inversion E; subst. apply asked_cycle. auto.
       * inversion E; subst. apply asked_cycle_refused. auto.
       * destruct (go n (TRounds q (assumed (declare q))) s) as [[[r|x] s2]|] eqn:e; try discriminate.
-        -- inversion E; subst. apply asked_ruled; auto. apply (IH _ _ _ _ e). discriminate.
+        -- destruct (refused r) eqn:Rf.
+           ++ destruct (kept_inside q (open s) (waiting s2)) as [c|] eqn:Kc.
+              ** inversion E; subst. destruct r as [|d]; [discriminate |].
+                 eapply asked_ruled_unsettled; eauto. apply (IH _ _ _ _ e). discriminate.
+              ** inversion E; subst.
+                 replace (undo s (closed s s2)) with (if refused r then undo s (closed s s2) else closed s s2) by (rewrite Rf; reflexivity).
+                 apply asked_ruled; [auto | apply (IH _ _ _ _ e); discriminate | intros _; exact Kc].
+           ++ inversion E; subst.
+              replace (closed s s2) with (if refused r then undo s (closed s s2) else closed s s2) by (rewrite Rf; reflexivity).
+              apply asked_ruled; [auto | apply (IH _ _ _ _ e); discriminate | intros e'; congruence].
         -- inversion E; subst. apply asked_ruled_stops; auto. apply (IH _ _ _ _ e). auto.
     + destruct (go n (TRun (rule (sealed_facts final s) q)) (opened q a s)) as [[[[v|d]|x] s2]|] eqn:e; try discriminate.
       * destruct a as [x|].
         -- destruct (join_of (declare q) x v) as [y|] eqn:j; [| discriminate].
            destruct (Nat.eqb y x) eqn:yx.
            ++ inversion E; subst. apply Nat.eqb_eq in yx. subst. apply rounds_found; [apply (IH _ _ _ _ e); discriminate | auto].
-           ++ apply Nat.eqb_neq in yx. eapply rounds_again; [apply (IH _ _ _ _ e); discriminate | eauto | auto | apply (IH _ _ _ _ E B)].
+           ++ apply Nat.eqb_neq in yx. destruct (kept_inside q (open s) (waiting s2)) as [c|] eqn:Kc.
+              ** inversion E; subst. eapply rounds_unsettled; [apply (IH _ _ _ _ e); discriminate | eauto | auto | exact Kc].
+              ** eapply rounds_again; [apply (IH _ _ _ _ e); discriminate | eauto | auto | exact Kc | apply (IH _ _ _ _ E B)].
         -- inversion E; subst. apply rounds_found; [apply (IH _ _ _ _ e); discriminate | auto].
       * inversion E; subst. apply rounds_found; [apply (IH _ _ _ _ e); discriminate | destruct a; auto].
       * inversion E; subst. apply rounds_stops. apply (IH _ _ _ _ e). auto.
@@ -248,6 +270,6 @@ Proof.
   assert (Rd : rounds (fun _ _ _ => None) (fun _ _ => true) answers_zero plain s0 0
                   (assumed (plain 0)) (Gives (Ok 0)) (opened 0 None s0))
     by (apply rounds_found; [constructor | simpl; auto]).
-  pose proof (asked_ruled _ _ _ _ s0 0 (Ok 0) _ eq_refl Rd) as Q. simpl in Q.
+  pose proof (asked_ruled _ _ _ _ s0 0 (Ok 0) _ eq_refl Rd ltac:(simpl; intros e; discriminate)) as Q. simpl in Q.
   eexists. eapply run_attempt_ok; [eapply run_ask; [exact Q | constructor] | reflexivity | apply wake_none | constructor].
 Qed.

@@ -18,9 +18,9 @@ Variable final : nat -> nat -> bool.
 
 Lemma asked_ruled_at s q r s1 out :
   find (open s) q = None -> rounds improve final depth_rule plain s q (assumed (plain q)) (Gives r) s1 ->
-  out = (if refused r then undo s (closed s s1) else closed s s1) ->
+  refused r = false -> out = (if refused r then undo s (closed s s1) else closed s s1) ->
   asked improve final depth_rule plain s (Ruled q) (Gives (match r with Ok v => if passes (plain q) v then Ok v else Refused not_passed | _ => r end)) out.
-Proof. intros N R E. subst. apply asked_ruled; auto. Qed.
+Proof. intros N R F E. subst. apply asked_ruled; auto. intros e. congruence. Qed.
 
 Lemma depth_search m : forall n s,
   length (scope s) = n + m -> (forall x, find (open s) x <> None -> x < n) ->

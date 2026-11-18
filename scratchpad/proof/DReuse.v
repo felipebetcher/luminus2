@@ -44,14 +44,15 @@ Definition scope_agrees (a b : list binding) :=
 Definition pending_agrees (c c' : pending) :=
   of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
   scope_agrees (at_scope c) (at_scope c') /\
-  (forall k, record (IForce k) -> inforce_of (at_forces c) k = inforce_of (at_forces c') k).
+  (forall k, record (IForce k) -> inforce_of (at_forces c) k = inforce_of (at_forces c') k) /\
+  at_open c = at_open c'.
 
 Definition agrees (s t : state) :=
   (forall f, record (IFact f) -> find (facts s) f = find (facts t) f) /\
   (forall f, sealed_facts final s f = sealed_facts final t f) /\
   (record ICells -> cells s = cells t /\ maker s = maker t) /\ scope_agrees (scope s) (scope t) /\
   (forall c, record (IForce c) -> inforce_of (forces s) c = inforce_of (forces t) c) /\
-  (forall q, record (IOpen q) -> find (open s) q = find (open t) q) /\
+  open s = open t /\
   Forall2 pending_agrees (waiting s) (waiting t).
 
 Lemma Forall2_firstn' {A B} (F : A -> B -> Prop) n l m : Forall2 F l m -> Forall2 F (firstn n l) (firstn n m).
@@ -140,7 +141,7 @@ Proof.
           inversion eb; subst; simpl; auto.
       * rewrite x1, y1. auto.
       * intros c R'. unfold inforce_of. rewrite x2, y2. apply Fx. auto.
-      * intros q R'. rewrite x3, y3. apply Fo. auto.
+      * rewrite x3, y3. exact Fo.
       * rewrite x4, y4. auto.
     + exfalso. revert ea eb. unfold tell_fact. rewrite E. intros ea eb.
       destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|]; congruence.
@@ -164,15 +165,15 @@ Proof.
     + refine (conj Ff (conj Fg (conj Fc (conj (conj Fd (conj Fl Fs)) (conj _ (conj Fo Fw)))))).
       intros c R'. unfold inforce_of. simpl. destruct (Nat.eqb c slot); auto. apply Fx. auto.
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
-    unfold restore, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc' (conj Fsc (conj Fx (conj Fo' Fw')))))).
+    unfold restore, agrees, sealed_facts in *; simpl.
+    exact (conj Ff' (conj Fg' (conj (fun P => conj (proj1 (Fc' P)) (proj2 (Fc P))) (conj Fsc (conj Fx (conj Fo Fw')))))).
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
     unfold with_cells, agrees, sealed_facts in *; simpl.
     exact (conj Ff (conj Fg (conj (fun P => conj (proj1 (Fc' P)) (proj2 (Fc P))) (conj Fsc (conj Fx (conj Fo Fw)))))).
-  - intros a b q [_ [_ [_ [_ [_ [Fo _]]]]]] R'. apply Fo. auto.
+  - intros a b q [_ [_ [_ [_ [_ [Fo _]]]]]] R'. rewrite Fo. auto.
   - intros a b q a0 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]].
-    unfold opened, agrees, sealed_facts in *; simpl.
-    refine (conj Ff (conj Fg (conj (fun _ => conj eq_refl eq_refl) (conj Fsc (conj Fx (conj _ Fw)))))).
-    intros q' R'. destruct (Nat.eqb q' q); auto.
+    unfold opened, agrees, sealed_facts, maker in *; simpl. rewrite Fo.
+    exact (conj Ff (conj Fg (conj (fun _ => conj eq_refl eq_refl) (conj Fsc (conj Fx (conj eq_refl Fw)))))).
   - intros a b a1 b1 [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] [Ff' [Fg' [Fc' [Fsc' [Fx' [Fo' Fw']]]]]].
     unfold closed, agrees, sealed_facts in *; simpl. exact (conj Ff' (conj Fg' (conj Fc (conj Fsc' (conj Fx' (conj Fo Fw')))))).
   - intros a b f [_ [Fg _]]. apply Fg.
@@ -180,12 +181,15 @@ Proof.
     unfold keep, agrees, sealed_facts in *; simpl.
     refine (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj Fo _)))))).
     constructor; auto. unfold pending_agrees; simpl. destruct Fsc as [Fd [Fl Fs]]. repeat split; auto.
+  - intros a b a1 b1 q [_ [_ [_ [_ [_ [Fo _]]]]]] [_ [_ [_ [_ [_ [_ Fw']]]]]]. rewrite Fo.
+    apply kept_inside_alike; auto. intros c c' [_ [_ [_ [_ [_ Oc]]]]]. exact Oc.
   - intros a b f [_ [_ [_ [_ [_ [_ Fw]]]]]]. unfold woken. apply agrees_filter. auto.
   - intros a b [_ [_ [_ [_ [_ [_ Fw]]]]]]. auto.
-  - intros a b c c' [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] P'. pose proof P' as [Q [T [On [Sc Fo']]]].
+  - intros a b c c' [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]] P'. pose proof P' as [Q [T [On [Sc [Fo' Oc]]]]].
     split; [| split; [auto | split; [auto | simpl; apply frame_recorded]]].
     unfold rescope, agrees, sealed_facts in *; simpl.
-    exact (conj Ff (conj Fg (conj Fc (conj Sc (conj Fo' (conj Fo (agrees_remove _ _ _ _ P' Fw))))))).
+    refine (conj Ff (conj Fg (conj _ (conj Sc (conj Fo' (conj Oc (agrees_remove _ _ _ _ P' Fw))))))).
+    intros Pc. split; [apply (Fc Pc) | unfold maker; simpl; rewrite Oc; reflexivity].
   - intros a b [Ff [Fg [Fc [Fsc [Fx [Fo Fw]]]]]].
     unfold set_aside, agrees, sealed_facts in *; simpl.
     exact (conj Ff (conj Fg (conj Fc (conj Fsc (conj Fx (conj Fo (Forall2_nil _))))))).

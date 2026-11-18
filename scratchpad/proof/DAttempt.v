@@ -26,31 +26,15 @@ Definition never_asked (st : step) :=
   (forall x, st <> SCheck x) /\ st <> SAsk (Ruled q) /\ st <> SAsk NewCell.
 Hypothesis rules_never_ask : forall g x, only never_asked (rule g x).
 
-Definition pending_rel (c c' : pending) :=
-  of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
-  at_scope c = at_scope c' /\ at_forces c = at_forces c' /\ of_question c <> q.
+(* No check is kept in these runs, so no two kept checks are related. *)
+Definition pending_rel (c c' : pending) := False.
 
 Definition one_more_open (s t : state) :=
   facts s = facts t /\ scope s = scope t /\ forces s = forces t /\
-  Forall2 pending_rel (waiting s) (waiting t) /\
-  (forall x, x <> q -> find (open s) x = find (open t) x) /\
-  (forall c, In c (waiting s) -> of_question c <> q).
+  waiting s = [] /\ waiting t = [] /\
+  (forall x, x <> q -> find (open s) x = find (open t) x).
 
 Ltac om := split; [|split; [|split; [|split; [|split]]]].
-
-Lemma rel_remove c c' l m :
-  pending_rel c c' -> Forall2 pending_rel l m -> Forall2 pending_rel (remove_one c l) (remove_one c' m).
-Proof.
-  intros [Q [T [O _]]]. induction 1 as [|x x' l m P F IH]; simpl; auto.
-  pose proof P as [Q' [T' [O' _]]]. rewrite Q, T, O, Q', T', O'. destruct (andb _ _); auto.
-Qed.
-
-Lemma rel_filter f l m : Forall2 pending_rel l m ->
-  Forall2 pending_rel (filter (fun c => Nat.eqb (on c) f) l) (filter (fun c => Nat.eqb (on c) f) m).
-Proof.
-  induction 1 as [|c c' l m P _ IH]; simpl; auto.
-  pose proof P as [_ [_ [O _]]]. rewrite O. destruct (Nat.eqb (on c') f); auto.
-Qed.
 
 Lemma only_weaken (P Q : step -> Prop) p : (forall st, P st -> Q st) -> only P p -> only Q p.
 Proof. intros W. induction 1; constructor; auto. Qed.
@@ -66,45 +50,34 @@ Proof.
   - eapply only_weaken; [apply never_asked_no_new_cell | exact O].
 Qed.
 
-Lemma in_remove c l d : In d (remove_one c l) -> In d l.
-Proof. induction l as [|x l IH]; simpl; auto. destruct (andb _ _); simpl; [auto | intros [e|e]; auto]. Qed.
-
 Lemma simulates s p o s1 t :
   run improve final rule declare s p o s1 -> only never_asked p -> one_more_open s t ->
   exists t1, run improve final rule declare t p o t1 /\ one_more_open s1 t1.
 Proof.
   intros H O A. eapply (simulate improve final rule declare never_asked rules_never_ask rule_ext one_more_open pending_rel); eauto.
-  - intros a b x o0 a1 [Ff [Fs [Fx [Fw [Fo Fq]]]]] P e.
+  - intros a b x o0 a1 [Ff [Fs [Fx [Wa [Wb Fo]]]]] P e.
     destruct x; try (unfold never_asked in P; destruct P as [_ [_ P]]; exfalso; apply P; reflexivity);
       simpl in e; try discriminate; inversion e; subst; clear e; simpl;
       unfold entry; rewrite ?Ff, ?Fs, ?Fx; eexists; (split; [reflexivity |]); unfold with_cells; om; simpl; auto.
-  - intros a b f v [Ff [Fs [Fx [Fw [Fo Fq]]]]] _. unfold tell_fact. rewrite Ff.
+  - intros a b f v [Ff [Fs [Fx [Wa [Wb Fo]]]]] _. unfold tell_fact. rewrite Ff.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
       simpl; auto; om; simpl; auto.
-  - intros a b p0 [Ff [Fs [Fx [Fw [Fo Fq]]]]] _. destruct p0; simpl; rewrite ?Fs;
+  - intros a b p0 [Ff [Fs [Fx [Wa [Wb Fo]]]]] _. destruct p0; simpl; rewrite ?Fs;
       [| | destruct (nth_error (scope b) level) as [[? ? []]|] |]; auto; unfold with_scope; om; simpl; auto; congruence.
-  - intros a b a1 b1 [Ff [Fs [Fx [Fw [Fo Fq]]]]] [Ff' [Fs' [Fx' [Fw' [Fo' Fq']]]]]. unfold restore. om; simpl; auto.
-  - intros a b x [_ [_ [_ [_ [Fo _]]]]] [_ [P _]]. apply Fo. intros e. subst. apply P. auto.
-  - intros a b x a0 [Ff [Fs [Fx [Fw [Fo Fq]]]]]. unfold opened. om; simpl; auto.
+  - intros a b a1 b1 [Ff [Fs [Fx [Wa [Wb Fo]]]]] [Ff' [Fs' [Fx' [Wa' [Wb' Fo']]]]]. unfold restore. om; simpl; auto.
+  - intros a b x [_ [_ [_ [_ [_ Fo]]]]] [_ [P _]]. apply Fo. intros e. subst. apply P. auto.
+  - intros a b x a0 [Ff [Fs [Fx [Wa [Wb Fo]]]]]. unfold opened. om; simpl; auto.
     intros y N. destruct (Nat.eqb y x); auto.
-  - intros a b a1 b1 [Ff [Fs [Fx [Fw [Fo Fq]]]]] [Ff' [Fs' [Fx' [Fw' [Fo' Fq']]]]]. unfold closed. om; simpl; auto.
+  - intros a b a1 b1 [Ff [Fs [Fx [Wa [Wb Fo]]]]] [Ff' [Fs' [Fx' [Wa' [Wb' Fo']]]]]. unfold closed. om; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. rewrite Ff. auto.
-  - intros a b x a0 f [Ff [Fs [Fx [Fw [Fo Fq]]]]] [_ [P _]]. unfold keep. rewrite Fs. om; simpl; auto.
-    + constructor; auto. unfold pending_rel; simpl. repeat split; auto.
-      intros e. apply P. subst. auto.
-    + intros c [e|i]; [subst; simpl; intros e; apply P; subst; auto | apply Fq; auto].
-  - intros a b f [_ [_ [_ [Fw _]]]]. unfold woken. apply rel_filter. auto.
-  - intros a b [_ [_ [_ [Fw _]]]]. auto.
-  - intros a b c c' [Ff [Fs [Fx [Fw [Fo Fq]]]]] P'. pose proof P' as [Q [T [On [Sc [Fr Nq]]]]].
-    split; [| split; [auto | split; [auto |]]].
-    + unfold rescope. om; simpl; auto.
-      * apply rel_remove; auto.
-      * intros d Id. apply Fq. eapply in_remove. eauto.
-    + unfold never_asked. split; [intros y e; discriminate |]. split; [| discriminate].
-      intros e. inversion e. apply Nq. auto.
-  - intros a b [Ff [Fs [Fx [Fw [Fo Fq]]]]]. unfold set_aside. om; simpl; auto.
-  - intros a b a1 b1 [Ff [Fs [Fx [Fw [Fo Fq]]]]] [Ff' [Fs' [Fx' [Fw' [Fo' Fq']]]]]. unfold rejoined. om; simpl; auto.
-  - intros c c' [_ [_ [On _]]]. auto.
+  - intros a b x a0 f _ [P _]. exfalso. apply (P x). auto.
+  - intros a b a1 b1 x _ [_ [_ [_ [Wa' [Wb' _]]]]]. rewrite Wa', Wb'. simpl. auto.
+  - intros a b f [_ [_ [_ [Wa [Wb _]]]]]. unfold woken. rewrite Wa, Wb. simpl. auto.
+  - intros a b [_ [_ [_ [Wa [Wb _]]]]]. rewrite Wa, Wb. auto.
+  - intros a b c c' _ [].
+  - intros a b [Ff [Fs [Fx [Wa [Wb Fo]]]]]. unfold set_aside. om; simpl; auto.
+  - intros a b a1 b1 [Ff [Fs [Fx [Wa [Wb Fo]]]]] [Ff' [Fs' [Fx' [Wa' [Wb' Fo']]]]]. unfold rejoined. om; simpl; auto.
+  - intros c c' [].
   - intros x [P1 _]. exfalso. apply (P1 x). auto.
 Qed.
 
@@ -159,7 +132,8 @@ Proof.
     destruct (simulates _ _ _ _ _ Rb Ob A0) as [t1 [R1 A1]].
     assert (Rd : rounds improve final rule declare s q (assumed (declare q)) (Gives (Ok v)) t1)
       by (apply Rn; apply rounds_found; [rewrite rule_is_body; auto | auto]).
-    pose proof (asked_ruled improve final rule declare s q (Ok v) t1 N Rd) as Q. simpl in Q. rewrite all_pass in Q.
+    pose proof (asked_ruled improve final rule declare s q (Ok v) t1 N Rd ltac:(simpl; intros e; discriminate)) as Q.
+    simpl in Q. rewrite all_pass in Q.
     assert (Ac : one_more_open (rejoined s b1) (closed s t1)).
     { destruct A1 as [Ff [Fs [Fx [Fw [Fo Fq]]]]].
       destruct (extent _ _ _ _ _ _ _ _ Rb) as [_ [_ O1]]. destruct (extent _ _ _ _ _ _ _ _ R1) as [_ [X2 _]].
@@ -171,13 +145,14 @@ Proof.
     exists t3. split; [eapply run_ask; eauto | auto].
   - match goal with Hw : wake _ _ _ _ _ (waiting s) (Gives (Refused _)) _ |- _ =>
       rewrite W in Hw; inversion Hw end.
-  - match goal with Hb : run _ _ _ _ (set_aside s) body (Gives (Ok _)) ?s1, Hs : waiting ?s1 = _ :: _ |- _ =>
+  - match goal with Hb : run _ _ _ _ (set_aside s) body (Gives _) ?s1, Hs : waiting ?s1 = _ :: _ |- _ =>
       rewrite (stays_empty _ _ _ _ Hb Ob ltac:(reflexivity)) in Hs; discriminate end.
   - match goal with Hb : run _ _ _ _ (set_aside s) body (Gives (Refused ?d)) ?s1 |- _ => rename Hb into Rb; rename s1 into b1 end.
     destruct (simulates _ _ _ _ _ Rb Ob A0) as [t1 [R1 A1]].
     assert (Rd : rounds improve final rule declare s q (assumed (declare q)) (Gives (Refused d)) t1)
       by (apply Rn; apply rounds_found; [rewrite rule_is_body; auto | auto]).
-    pose proof (asked_ruled improve final rule declare s q (Refused d) t1 N Rd) as Q. simpl in Q.
+    assert (Kt : kept_inside q (open s) (waiting t1) = None) by (destruct A1 as [_ [_ [_ [_ [Wt _]]]]]; rewrite Wt; reflexivity).
+    pose proof (asked_ruled improve final rule declare s q (Refused d) t1 N Rd (fun _ => Kt)) as Q. simpl in Q.
     rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ Rd) in Q.
     match goal with Hk : run _ _ _ _ (undo s (rejoined s b1)) _ o s2 |- _ =>
       rewrite (undo_set_aside _ _ _ _ _ _ _ _ Rb) in Hk end.
