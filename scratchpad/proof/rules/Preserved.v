@@ -5529,6 +5529,38 @@ Proof.
     apply in_app_iff in Hb as [Hb | Hb]; apply in_or_app; [left | right]; apply (in_filter_map _ _ _ _ Hb).
 Qed.
 
+
+Lemma filter_filter_imp {A} (p q : A -> bool) l : (forall x, In x l -> q x = true -> p x = true) -> filter q (filter p l) = filter q l.
+Proof.
+  induction l as [| a l IH]; intro H; simpl; [reflexivity |]. assert (IH' := IH (fun x Hx => H x (or_intror Hx))).
+  destruct (p a) eqn:P; simpl; destruct (q a) eqn:Q; rewrite ?IH'; try reflexivity.
+  rewrite (H a (or_introl eq_refl) Q) in P. discriminate.
+Qed.
+
+(* Two places from which one place is reached: one is from the other. *)
+Lemma from_meet a b q : from a q -> from b q -> from a b \/ from b a.
+Proof.
+  destruct a as [| ha ra]; [contradiction |]. destruct b as [| hb rb]; [contradiction |].
+  intros (x & h1 & L1 & E1) (y & h2 & L2 & E2). rewrite E1 in E2. apply app_eq_app in E2 as (l & [[Ex El] | [Ey El]]).
+  - destruct l as [| l0 ls]; cbn [app] in El.
+    + injection El as -> ->. destruct (Nat.le_gt_cases ha hb) as [H | H]; [left; exists [], hb; split; [exact H | reflexivity] |].
+      right. exists [], ha. split; [lia | reflexivity].
+    + injection El as -> ->. left. exists (hb :: ls), h1. split; [exact L1 | reflexivity].
+  - destruct l as [| l0 ls]; cbn [app] in El.
+    + injection El as -> ->. destruct (Nat.le_gt_cases ha hb) as [H | H]; [left; exists [], hb; split; [exact H | reflexivity] |].
+      right. exists [], ha. split; [lia | reflexivity].
+    + injection El as -> ->. right. exists (ha :: ls), h2. split; [exact L2 | reflexivity].
+Qed.
+
+
+Lemma outside_in_triples m g z : In z (outside_triples m g) -> In z (triples m).
+Proof.
+  unfold outside_triples. rewrite triples_eq, !in_app_iff. intros [H | [H | H]]; apply in_map_iff in H as (w & <- & Hw); apply filter_In in Hw as [Hw _].
+  - left. apply in_map, Hw.
+  - right; left. apply in_map, Hw.
+  - right; right. apply (in_map (fun e => trip m (snd e))), Hw.
+Qed.
+
 (* A round whose answer moved what it assumes starts again: [g] is
    cleared with everything inside it, and made anew, empty, with the
    task its rule starts as. What is outside [g] reads as in [m]; [g]
@@ -6074,12 +6106,237 @@ Proof.
     + destruct (ga_groups_in h Hh) as [-> | [Hh' _]]; [cbn [kind G kd]; discriminate | apply (Un u b h Hu' Su Ou NR Hh')].
 Qed.
 
-(* Admitted: each region stays fresh once the round starts again: the
-   round's own region from its start (the region of [m] refined to the
-   start begun again), and every other region with the round's start
-   added where the round lies outside it. *)
+
+Lemma ga_RFg : fresh_list ((start, from g, beyond g) :: outside_triples m g)
+                          (filter (fun h => negb (within m (gid h) g)) (groups m))
+                          (filter (fun e => negb (within m (group_of (snd e)) g)) (items m)).
+Proof.
+  destruct Fx as (_ & _ & (RF & _)). destruct ga_wg as (kg & ug & Hwg).
+  pose proof (RF (g, kg, ug) Hwg) as R. cbn [fst] in R. rewrite ga_kind_hg in R. specialize (R Logic.I).
+  unfold region_task in R. cbn [fst] in R. rewrite ga_kind_hg in R. exact R.
+Qed.
+
+(* What stays outside [g] claims apart from [g]'s region: its waiter by
+   its place, the rest by the region's discipline. *)
+Lemma ga_kept_apart z q0 :
+  (exists u, In u (tasks m) /\ within m (group_of u) g = false /\ z = trip m u) \/
+  (exists w', In w' (awaiting m) /\ within m (group_of (snd w')) g = false /\ z = wtrip m w') \/
+  (exists e, In e (items m) /\ within m (group_of (snd e)) g = false /\ z = trip m (snd e)) ->
+  from g q0 -> tfrom z q0 -> False.
+Proof.
+  destruct Fx as ((_ & TS & Fit & _) & _ & (_ & _ & WP & _)). pose proof ga_RFg as ((RA & _) & _). cbn [map] in RA.
+  intros H Gq Zq. destruct H as [(u & Hu & Wu & ->) | [(w' & Hw & Ww & ->) | (e & He & We & ->)]].
+  - refine (RA (tfrom (trip m u)) _ q0 Gq Zq). apply in_map. unfold outside_triples. apply in_or_app. left.
+    apply in_map, filter_In. split; [exact Hu | rewrite Wu; reflexivity].
+  - destruct (same_path (fst (fst w')) g) eqn:E.
+    + apply same_path_true in E. destruct w' as [[g0 k0] u0]. cbn [fst snd] in E, Ww. subst g0.
+      cbn [tfrom wtrip fst snd] in Zq. unfold waiter_claim in Zq. rewrite ga_kind_hg in Zq. cbn beta iota in Zq. destruct Zq as [[] | Zq].
+      assert (Hu0 : in_machine m u0) by (right; left; apply (in_map snd _ _ Hw)).
+      pose proof (WP g k0 u0 Hw) as Pg. rewrite ga_kind_hg in Pg. cbn beta iota in Pg.
+      destruct (Fit u0 Hu0) as (F1 & F2 & _). destruct (TS u0 Hu0) as (_ & Ns).
+      rewrite Pg in Gq. apply from_first_under in Gq.
+      apply (frames_avoid m (stack u0) (place_of u0) (fun _ => False) q0 Ns F2 (under_before_at _ _ F1 Gq) (fun H => H) Zq).
+    + refine (RA (tfrom (wtrip m w')) _ q0 Gq Zq). apply in_map. unfold outside_triples. apply in_or_app. right. apply in_or_app. left.
+      apply in_map, filter_In. split; [exact Hw | rewrite E, Ww; reflexivity].
+  - refine (RA (tfrom (trip m (snd e))) _ q0 Gq Zq). apply in_map. unfold outside_triples. apply in_or_app. right. apply in_or_app. right.
+    apply (in_map (fun e => trip m (snd e))), filter_In. split; [exact He | rewrite We; reflexivity].
+Qed.
+
+(* Each region stays fresh once the round starts again: the round's own
+   region is [m]'s, its start begun again; a region around the round
+   sees what it saw; a region apart from the round sees the round's start
+   added, which claims in the round's region, apart from it. *)
 Lemma ga_regions_fresh : regions_fresh M.
-Admitted.
+Proof.
+  pose proof I as ((T & N & _ & _ & _ & W1 & W2 & W3 & W4 & _) & _ & Xr & Xi & _).
+  destruct Fx as ((PF & TS & Fit & _) & _ & (RF & _ & WP & _ & _ & _ & _ & HA & _)).
+  apply places_fresh_list in PF as (FL & _). pose proof ga_RFg as RFg. destruct ga_wg as (kg & ug & Hwg).
+  set (Pt := fun t => negb (within m (group_of t) g)).
+  set (Pw := fun e : waiter => same_path (fst (fst e)) g || negb (within m (group_of (snd e)) g)).
+  set (Pi := fun e : item => negb (within m (fst (fst e)) g)).
+  (* what reads [within] in [M] reads it as in [m] off [g]'s inside *)
+  assert (Wt : forall a, filter (fun t => negb (within M (group_of t) a)) (filter Pt (tasks m)) =
+                         filter (fun t => negb (within m (group_of t) a)) (filter Pt (tasks m))).
+  { intro a. apply filter_ext_in. intros t Ht. apply filter_In in Ht as [_ P]. unfold Pt in P. apply negb_true_iff in P.
+    rewrite ga_within by (right; exact P). reflexivity. }
+  assert (Ww : forall a, filter (fun e => negb (same_path (fst (fst e)) a || within M (group_of (snd e)) a)) (filter Pw (awaiting m)) =
+                         filter (fun e => negb (same_path (fst (fst e)) a || within m (group_of (snd e)) a)) (filter Pw (awaiting m))).
+  { intro a. apply filter_ext_in. intros e He. assert (He' : In e (awaiting M)) by (rewrite ga_awaiting; exact He).
+    destruct (ga_waiter_out e He') as (_ & P & _). rewrite ga_within by (right; exact P). reflexivity. }
+  assert (Wi : forall a, filter (fun e => negb (within M (group_of (snd e)) a)) (filter Pi (items m)) =
+                         filter (fun e => negb (within m (group_of (snd e)) a)) (filter Pi (items m))).
+  { intro a. apply filter_ext_in. intros e He. apply filter_In in He as [He P]. unfold Pi in P. rewrite (Xi e He) in P.
+    apply negb_true_iff in P. rewrite ga_within by (right; exact P). reflexivity. }
+  assert (Wg : forall a, filter (fun h => negb (within M (gid h) a)) (groups X) = filter (fun h => negb (within m (gid h) a)) (groups X)).
+  { intro a. apply filter_ext_in. intros h He. apply (cl_groups m g) in He as [_ P]. rewrite ga_within by (right; exact P). reflexivity. }
+  (* the outside of [a] in [M], read in [m] *)
+  assert (OT : forall a, within M g a = true ->
+     Forall2 triple_equiv
+       (map (trip m) (filter (fun t => negb (within m (group_of t) a)) (filter Pt (tasks m))) ++
+        map (wtrip m) (filter (fun e => negb (same_path (fst (fst e)) a || within m (group_of (snd e)) a)) (filter Pw (awaiting m))) ++
+        map (fun e => trip m (snd e)) (filter (fun e => negb (within m (group_of (snd e)) a)) (filter Pi (items m))))
+       (outside_triples M a)).
+  { intros a Wa. unfold outside_triples. rewrite ga_tasks, ga_awaiting, ga_items. cbn [filter group_of begun]. rewrite Wa. cbn [negb].
+    rewrite Wt, Ww, Wi. repeat apply Forall2_app; apply forall2_map_same; intros z Hz;
+      (split; [reflexivity | split; intro q0; unfold tfrom, tbeyond, trip, wtrip; cbn [fst snd]]); apply filter_In in Hz as [Hz _].
+    all: first [ symmetry; apply (ga_wclaim _ z q0); rewrite ga_awaiting; exact Hz
+               | apply filter_In in Hz as [Hz P]; symmetry; apply (ga_tclaim _ _ q0); [left; exact Hz | apply negb_true_iff, P]
+               | apply filter_In in Hz as [Hz P]; symmetry; apply (ga_tclaim _ _ q0);
+                 [right; right; apply in_map, Hz | rewrite <- (Xi z Hz); apply negb_true_iff, P] ]. }
+  intros w Hw Kw. destruct (ga_waiter_out w Hw) as (Hw' & Wtk & [E | W0]).
+  - (* the round's own region *)
+    unfold region_task. rewrite E, ga_kind_g. cbn [kd].
+    apply (fresh_list_equiv ((begun, from g, beyond g) :: outside_triples m g)).
+    { constructor; [apply triple_equiv_refl |].
+      assert (Ow : forall l : list task, filter (fun t => negb (within m (group_of t) g)) (filter Pt l) = filter Pt l)
+        by (intro l; apply filter_filter_imp; auto).
+      replace (outside_triples m g) with
+        (map (trip m) (filter (fun t => negb (within m (group_of t) g)) (filter Pt (tasks m))) ++
+         map (wtrip m) (filter (fun e => negb (same_path (fst (fst e)) g || within m (group_of (snd e)) g)) (filter Pw (awaiting m))) ++
+         map (fun e => trip m (snd e)) (filter (fun e => negb (within m (group_of (snd e)) g)) (filter Pi (items m))));
+        [apply OT, within_iff, chain_head |].
+      unfold outside_triples. f_equal; [| f_equal]; f_equal; apply filter_filter_imp.
+      - intros t _ P. exact P.
+      - intros e _ P. unfold Pw. apply negb_true_iff, orb_false_iff in P as [_ P]. rewrite P. apply orb_true_r.
+      - intros e He P. unfold Pi. rewrite (Xi e He). exact P. }
+    apply (fresh_refine start (from g) (beyond g) (outside_triples m g) [(begun, from g, beyond g)]
+             (filter (fun h => negb (within m (gid h) g)) (groups m)) (filter (fun e => negb (within m (group_of (snd e)) g)) (items m))).
+    + exact RFg.
+    + intros z Hz. apply (triples_beyond_from m), (outside_in_triples m g), Hz.
+    + intro q0. apply beyond_from.
+    + intros z [<- | []]. cbn [tfrom tbeyond ttask fst snd]. split; [auto | split; [auto | intros q0 _; apply ga_begun_hole]].
+    + cbn [map apart tfrom fst snd]. split; [intros b [] | exact Logic.I].
+    + intros h1 H1. left. apply filter_In in H1 as [H1 P]. destruct (ga_groups_in h1 H1) as [-> | [H1' W']].
+      * cbn [gid G] in P. rewrite (ga_within g g (or_introl eq_refl)), ga_Wg in P. discriminate.
+      * exists h1. split; [apply filter_In; split; [exact H1' | rewrite W'; reflexivity] | reflexivity].
+    + intros h1 c H1 Hc. left. apply filter_In in H1 as [H1 P]. destruct (ga_groups_in h1 H1) as [-> | [H1' W']]; [destruct Hc |].
+      exists h1. split; [apply filter_In; split; [exact H1' | rewrite W'; reflexivity] | exact Hc].
+    + intros e1 He1. left. apply filter_In in He1 as [He1 _]. apply ga_items_in in He1 as [He1 W'].
+      exists e1. split; [apply filter_In; split; [exact He1 | rewrite <- (Xi e1 He1), W'; reflexivity] | reflexivity].
+  - set (g0 := fst (fst w)) in *.
+    assert (Ng : g0 <> g) by (intro E0; rewrite E0, ga_Wg in W0; discriminate).
+    rewrite ga_kind_out in Kw by exact W0.
+    assert (Rk : region_kind (kind_of m g0) = true) by (destruct (kind_of m g0); first [contradiction | reflexivity]).
+    assert (Rt : region_task M w = region_task m w) by (unfold region_task; fold g0; rewrite ga_kind_out by exact W0; reflexivity).
+    rewrite Rt. pose proof (RF w Hw' Kw) as R0. fold g0 in R0.
+    set (R := (region_task m w, from g0, beyond g0)) in *.
+    destruct (within m g g0) eqn:Wg0.
+    + (* a region around the round *)
+      assert (In0 : forall z, within m z g = true -> within m z g0 = true).
+      { intros z Wz. apply within_iff in Wz. apply within_iff. apply (chain_sub_all m z g g0 T Wz). apply within_iff, Wg0. }
+      assert (WM : within M g g0 = true) by (rewrite (ga_within g g0 (or_introl eq_refl)); exact Wg0).
+      apply (fresh_list_equiv (R :: outside_triples m g0)).
+      { constructor; [apply triple_equiv_refl |].
+        replace (outside_triples m g0) with
+          (map (trip m) (filter (fun t => negb (within m (group_of t) g0)) (filter Pt (tasks m))) ++
+           map (wtrip m) (filter (fun e => negb (same_path (fst (fst e)) g0 || within m (group_of (snd e)) g0)) (filter Pw (awaiting m))) ++
+           map (fun e => trip m (snd e)) (filter (fun e => negb (within m (group_of (snd e)) g0)) (filter Pi (items m))));
+          [apply OT, WM |].
+        unfold outside_triples. f_equal; [| f_equal]; f_equal; apply filter_filter_imp; intros z Hz P.
+        - apply negb_true_iff in P. unfold Pt. destruct (within m (group_of z) g) eqn:E0; [rewrite (In0 _ E0) in P; discriminate | reflexivity].
+        - apply negb_true_iff, orb_false_iff in P as [_ P]. unfold Pw. destruct (within m (group_of (snd z)) g) eqn:E0;
+            [rewrite (In0 _ E0) in P; discriminate | apply orb_true_r].
+        - apply negb_true_iff in P. unfold Pi. rewrite (Xi z Hz). destruct (within m (group_of (snd z)) g) eqn:E0;
+            [rewrite (In0 _ E0) in P; discriminate | reflexivity]. }
+      replace (filter (fun h => negb (within M (gid h) g0)) (groups M)) with (filter (fun h => negb (within m (gid h) g0)) (groups m)).
+      2: { rewrite ga_groups. cbn [filter gid G]. rewrite WM. cbn [negb]. rewrite Wg. change (groups X) with (filter (fun h => negb (within m (gid h) g)) (groups m)).
+           symmetry. apply filter_filter_imp. intros h _ P. apply negb_true_iff in P. apply negb_true_iff.
+           destruct (within m (gid h) g) eqn:E0; [rewrite (In0 _ E0) in P; discriminate | reflexivity]. }
+      apply (fresh_list_items _ _ (filter (fun e => negb (within m (group_of (snd e)) g0)) (items m))); [| exact R0].
+      intros e He. apply filter_In in He as [He P]. apply ga_items_in in He as [He' W']. rewrite (Xi e He') in W'.
+      apply filter_In. split; [exact He' |]. rewrite <- (ga_within _ g0 (or_intror W')). exact P.
+    + (* a region apart from the round: the round's start is added *)
+      assert (WM : within M g g0 = false) by (rewrite (ga_within g g0 (or_introl eq_refl)); exact Wg0).
+      set (Q1 := fun t => negb (within m (group_of t) g0)).
+      set (Q2 := fun e : waiter => negb (same_path (fst (fst e)) g0 || within m (group_of (snd e)) g0)).
+      set (Q3 := fun e : item => negb (within m (group_of (snd e)) g0)).
+      set (LM0 := map (trip m) (filter Q1 (filter Pt (tasks m))) ++ map (wtrip m) (filter Q2 (filter Pw (awaiting m))) ++
+                  map (fun e => trip m (snd e)) (filter Q3 (filter Pi (items m)))).
+      set (n := trip M begun).
+      assert (FLM0 : fresh_list LM0 (groups m) (items m)).
+      { unfold LM0. apply fresh_list_filter3, fresh_list_filter3. rewrite <- triples_eq. exact FL. }
+      assert (LMc : forall z, In z LM0 -> In z (triples m) /\ In z (outside_triples m g0) /\
+        ((exists u, In u (tasks m) /\ within m (group_of u) g = false /\ z = trip m u) \/
+         (exists w', In w' (awaiting m) /\ within m (group_of (snd w')) g = false /\ z = wtrip m w') \/
+         (exists e, In e (items m) /\ within m (group_of (snd e)) g = false /\ z = trip m (snd e)))).
+      { intros z Hz. unfold LM0 in Hz. rewrite !in_app_iff in Hz. unfold outside_triples. rewrite triples_eq, !in_app_iff.
+        destruct Hz as [Hz | [Hz | Hz]]; apply in_map_iff in Hz as (v & <- & Hv); apply filter_In in Hv as [Hv P2]; apply filter_In in Hv as [Hv P1].
+        - split; [left; apply in_map, Hv | split; [left; apply in_map, filter_In; split; [exact Hv | exact P2] |]].
+          left. exists v. split; [exact Hv | split; [apply negb_true_iff, P1 | reflexivity]].
+        - assert (Hv' : In v (awaiting M)) by (rewrite ga_awaiting; apply filter_In; split; assumption).
+          destruct (ga_waiter_out v Hv') as (_ & Wv & _).
+          split; [right; left; apply in_map, Hv | split; [right; left; apply in_map, filter_In; split; [exact Hv | exact P2] |]].
+          right; left. exists v. auto.
+        - assert (Wv : within m (group_of (snd v)) g = false) by (rewrite <- (Xi v Hv); apply negb_true_iff, P1).
+          split; [right; right; apply (in_map (fun e => trip m (snd e))), Hv |].
+          split; [right; right; apply (in_map (fun e => trip m (snd e))), filter_In; split; [exact Hv | exact P2] |].
+          right; right. exists v. auto. }
+      assert (GM0 : forall h1, In h1 (filter (fun h => negb (within M (gid h) g0)) (groups M)) ->
+                      h1 = G \/ (In h1 (groups m) /\ within m (gid h1) g = false /\ within m (gid h1) g0 = false)).
+      { intros h1 H1. apply filter_In in H1 as [H1 P]. destruct (ga_groups_in h1 H1) as [-> | [H1' W']]; [left; reflexivity | right].
+        rewrite ga_within in P by (right; exact W'). apply negb_true_iff in P. auto. }
+      assert (IM0 : forall e, In e (filter (fun e => negb (within M (group_of (snd e)) g0)) (items M)) ->
+                      In e (items m) /\ within m (group_of (snd e)) g = false /\ within m (group_of (snd e)) g0 = false).
+      { intros e He. apply filter_In in He as [He P]. apply ga_items_in in He as [He' W']. rewrite (Xi e He') in W'.
+        rewrite ga_within in P by (right; exact W'). apply negb_true_iff in P. auto. }
+      assert (Hg0 : exists h0, In h0 (groups m) /\ gid h0 = g0).
+      { destruct (find_group m g0) as [h0 |] eqn:F0; [| exfalso; apply (W3 w Hw' F0)]. apply find_group_some in F0. exists h0. exact F0. }
+      destruct Hg0 as (h0 & Hh0 & Eh0).
+      destruct R0 as (RA0 & RB0 & RC0 & RD0 & RE0). destruct RFg as (RA & RB & RC & RD & RE).
+      cbn [map apart] in RA0, RA. destruct RA0 as [RA0 _]. destruct RA as [RA _].
+      assert (Ingm : forall h1, In h1 (groups m) -> within m (gid h1) g0 = false -> In h1 (filter (fun h => negb (within m (gid h) g0)) (groups m)))
+        by (intros h1 H1 P; apply filter_In; split; [exact H1 | rewrite P; reflexivity]).
+      assert (Ing : forall h1, In h1 (groups m) -> within m (gid h1) g = false -> In h1 (filter (fun h => negb (within m (gid h) g)) (groups m)))
+        by (intros h1 H1 P; apply filter_In; split; [exact H1 | rewrite P; reflexivity]).
+      apply (fresh_list_equiv (R :: n :: LM0)).
+      { constructor; [apply triple_equiv_refl |]. unfold outside_triples. rewrite ga_tasks, ga_awaiting, ga_items.
+        cbn [filter group_of begun]. rewrite WM. cbn [negb map]. constructor; [apply triple_equiv_refl |].
+        rewrite Wt, Ww, Wi. unfold LM0. repeat apply Forall2_app; apply forall2_map_same; intros z Hz;
+          (split; [reflexivity | split; intro q0; unfold tfrom, tbeyond, trip, wtrip; cbn [fst snd]]); apply filter_In in Hz as [Hz _].
+        all: first [ symmetry; apply (ga_wclaim _ z q0); rewrite ga_awaiting; exact Hz
+                   | apply filter_In in Hz as [Hz P]; symmetry; apply (ga_tclaim _ _ q0); [left; exact Hz | apply negb_true_iff, P]
+                   | apply filter_In in Hz as [Hz P]; symmetry; apply (ga_tclaim _ _ q0);
+                     [right; right; apply in_map, Hz | rewrite <- (Xi z Hz); apply negb_true_iff, P] ]. }
+      split; [| split; [| split; [| split]]].
+      * cbn [map apart]. split; [| split; [| apply FLM0]].
+        -- intros b [<- | Hb] q0 Rq Bq; cbn [tfrom R fst snd] in Rq.
+           ++ apply (ga_begun_claim from) in Bq. destruct (from_meet g0 g q0 Rq Bq) as [Fg | Fg].
+              ** apply (RB0 R hg (or_introl eq_refl)); [apply Ingm; [exact Hin | exact Wg0] |]. split; [exact Fg | exact (not_eq_sym Ng)].
+              ** apply (RB _ h0 (or_introl eq_refl)); [apply Ing; [exact Hh0 | rewrite Eh0; exact W0] |]. rewrite Eh0. split; [exact Fg | exact Ng].
+           ++ apply in_map_iff in Hb as (z & <- & Hz). destruct (LMc z Hz) as (_ & Oz & _).
+              apply (RA0 (tfrom z) (in_map _ _ _ Oz) q0 Rq Bq).
+        -- intros b Hb q0 Nq Bq. apply in_map_iff in Hb as (z & <- & Hz). destruct (LMc z Hz) as (_ & _ & Kz).
+           apply (ga_kept_apart z q0 Kz); [apply (ga_begun_claim from), Nq | exact Bq].
+      * intros z h1 Hz Hh1 Zb. destruct (GM0 h1 Hh1) as [-> | (H1 & W1' & W2')]; cbn [gid G] in Zb.
+        -- destruct Hz as [<- | [<- | Hz]].
+           ++ apply (RB0 R hg (or_introl eq_refl)); [apply Ingm; [exact Hin | exact Wg0] | exact Zb].
+           ++ destruct (ga_begun_claim beyond g Zb) as [_ E0]. apply E0. reflexivity.
+           ++ apply (proj1 (proj2 FLM0) z hg Hz Hin Zb).
+        -- destruct Hz as [<- | [<- | Hz]].
+           ++ apply (RB0 R h1 (or_introl eq_refl)); [apply Ingm; assumption | exact Zb].
+           ++ apply (RB _ h1 (or_introl eq_refl)); [apply Ing; assumption | apply (ga_begun_claim beyond), Zb].
+           ++ apply (proj1 (proj2 FLM0) z h1 Hz H1 Zb).
+      * intros z q0 h1 Hz Zq Hh1 Hc. destruct (GM0 h1 Hh1) as [-> | (H1 & W1' & W2')]; [destruct Hc |].
+        destruct Hz as [<- | [<- | Hz]].
+        -- apply (RC0 R q0 h1 (or_introl eq_refl) Zq); [apply Ingm; assumption | exact Hc].
+        -- cbn [ttask n trip fst] in Hc. rewrite ga_begun_hole in Hc.
+           apply (RC _ q0 h1 (or_introl eq_refl) (ga_begun_claim from q0 Zq)); [apply Ing; assumption | exact Hc].
+        -- apply (proj1 (proj2 (proj2 FLM0)) z q0 h1 Hz Zq H1 Hc).
+      * assert (Up : forall z q0, In z (R :: n :: LM0) -> tfrom z q0 ->
+                   exists a, In a (triples m ++ region_triples m) /\ tfrom a q0 /\ hole_at (ttask z) q0 = hole_at (ttask a) q0).
+        { intros z q0 [<- | [<- | Hz]] Zq.
+          - exists R. split; [apply (names_region m w Hw' Rk) | auto].
+          - exists (start, from g, beyond g). split; [apply (ga_region_g kg ug Hwg) |].
+            split; [apply (ga_begun_claim from), Zq | apply ga_begun_hole].
+          - exists z. split; [apply in_or_app; left; apply (LMc z Hz) | auto]. }
+        intros z z' q0 q1 Hz Hz' Zq Zq' Nq E0. destruct (Up z q0 Hz Zq) as (a & Ha & Aq & Ea). destruct (Up z' q1 Hz' Zq') as (a' & Ha' & Aq' & Ea').
+        apply (names_apart_holes _ a a' q0 q1 HA Ha Ha' Aq Aq' Nq). rewrite <- Ea, <- Ea'. exact E0.
+      * intros z e Hz He Ze. destruct (IM0 e He) as (He' & W1' & W2').
+        destruct Hz as [<- | [<- | Hz]].
+        -- apply (RE0 R e (or_introl eq_refl)); [apply filter_In; split; [exact He' | rewrite W2'; reflexivity] | exact Ze].
+        -- apply (RE _ e (or_introl eq_refl)); [apply filter_In; split; [exact He' | rewrite W1'; reflexivity] | apply (ga_begun_claim from), Ze].
+        -- apply (proj2 (proj2 (proj2 (proj2 FLM0))) z e Hz He' Ze).
+Qed.
 
 Lemma ga_full : full M.
 Proof.
