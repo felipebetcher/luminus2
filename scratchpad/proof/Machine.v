@@ -69,8 +69,10 @@
      order the machine runs in; the log is the same in every run because
      `run` fixes its order.
    - A group is stable where no task inside it can step and every blocked
-     task inside it waits on a fact made inside its frame, or on a fact of
-     a block that has left. Nothing outside can then move it. A group
+     task inside it waits on a fact made inside its frame (a block's
+     facts are made in its group), on a fact of a block that has left, or
+     on a cell no step can tell (a name). Nothing outside can then move
+     it. A group
      settles where it is stable and no group inside it is: only settled
      groups take a step of their own, so those steps are taken innermost
      first and two of them are never inside one another. A settled group,
@@ -292,10 +294,15 @@ Definition made_here (m : machine) g (f : nat) : bool :=
   | Made c => existsb (fun h => existsb (Nat.eqb c) (made_of m h)) (to_frame m g)
   end.
 
-(* Made anywhere inside [g]. *)
+(* Made anywhere inside [g]. A block's facts are made in its group, and
+   told only in its try: a group with neither inside it cannot have them
+   told. *)
 Definition made_inside (m : machine) g (f : nat) : bool :=
   match fact_of_code f with
-  | Owned b _ => existsb (fun h => match kind h with Try b' => Nat.eqb b b' && within m (gid h) g | _ => false end) (groups m)
+  | Owned b _ => existsb (fun h => match kind h with
+                                   | Try b' => Nat.eqb b b' && within m (gid h) g
+                                   | Block q => Nat.eqb b (key_of q []) && within m (gid h) g
+                                   | _ => false end) (groups m)
   | Made c => existsb (fun h => within m (gid h) g && existsb (Nat.eqb c) (made h)) (groups m)
   end.
 
@@ -661,17 +668,19 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
 Definition waits_on (t : task) : nat :=
   match prog_of t with Ask (AtLeast f _) _ | Ask (Final f) _ => fact_code f | Tell f _ _ => fact_code f | _ => 0 end.
 Definition can_step (m : machine) (i : nat) (t : task) : bool := match step_task m i t with Some _ => true | None => false end.
+(* A fact no step can tell: a cell that is not a hole. *)
+Definition untold (f : nat) : bool := match fact_of_code f with Made c => negb (is_hole c) | Owned _ _ => false end.
 Definition has_left (m : machine) (f : nat) : bool :=
   match fact_of_code f with Owned b _ => gone m b | Made _ => false end.
 
 (* Nothing inside [g] can step, and every task blocked inside it waits on
-   a fact made inside [home], on a fact of a block that has left, or to
-   open a trial. *)
+   a fact made inside [home], on a fact of a block that has left, on a
+   fact no step can tell, or to open a trial. *)
 Definition stable_in (m : machine) g home : bool :=
   forallb (fun e => let '(i, t) := e in
                     negb (within m (group_of t) g) ||
                     (negb (can_step m i t) &&
-                     (opener t || answering t || made_inside m home (waits_on t) || has_left m (waits_on t))))
+                     (opener t || answering t || untold (waits_on t) || made_inside m home (waits_on t) || has_left m (waits_on t))))
           (indexed (tasks m)).
 (* Stable against its frame: nothing outside the frame can move it. *)
 Definition stable (m : machine) g : bool := stable_in m g (frame_of m g).

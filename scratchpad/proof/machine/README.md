@@ -9,6 +9,11 @@ compared. `./check.sh` does it in about twenty seconds. It builds:
 
 It then prints, for each run, how the two end.
 
+`check.sh` builds the design's files and the catalogue once, and again
+only where the pin or the catalogue changes; a later run builds Machine.v
+and the cases, in about ten seconds. `quick.sh` runs it with the search's
+quick check (`../search/README.md`).
+
 `Library.v` holds the harness:
 - `on_design` runs a case as the catalogue does.
 - `on_machine_by` runs it on the machine, with the same block and the
@@ -19,7 +24,7 @@ It then prints, for each run, how the two end.
 
 ## What was found
 
-Machine.v at 4f3bd6f9, against the catalogue at 65a92c63.
+Machine.v as of the commit of this text, against the catalogue at 65a92c63.
 
 | How the two end | Runs |
 |---|---|

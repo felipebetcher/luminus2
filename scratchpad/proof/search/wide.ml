@@ -255,14 +255,17 @@ let check_invariants name (m : machine) =
   let runs, fails, first = !broken in
   broken := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (Lazy.force name)))
 
-let cap = 1_000_000
+(* Whether each state reached is checked for local confluence and
+   settled_stays. *)
+let checking = ref (Sys.getenv_opt "CONFLUENCE" <> None)
+let cap = ref 1_000_000
 (* Every ending of every order, and whether the search was cut short. *)
 let rec explore sys blocks order start = explore_with (lang sys) (lazy (show_sys sys)) sys blocks order start
 and explore_with l name sys blocks order start =
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
   let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false in
   let rec go m depth =
-    if depth > 2000 || Hashtbl.length seen >= cap then cut := true
+    if depth > 2000 || Hashtbl.length seen >= !cap then cut := true
     else begin
       let k = fingerprint m in
       if not (Hashtbl.mem seen k) then begin
@@ -271,7 +274,7 @@ and explore_with l name sys blocks order start =
         match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends
         | es ->
-            if Sys.getenv_opt "CONFLUENCE" <> None then begin check_confluence l sys m es; check_settled l sys m end;
+            if !checking then begin check_confluence l sys m es; check_settled l sys m end;
             List.iter (fun m' -> go m' (depth + 1)) es
       end
     end in
@@ -301,6 +304,9 @@ let check_after_ask = function
       Some (PAsk (QHole, PDefine (v, PAsk (QRuledIn 2, PCheckIn (0, a, ok), no), k), n))
   | _ -> None
 let text_order = ref 0 and first_text = ref None
+(* A program where the machine differs from Design.v by a variant chosen
+   for it (B2): its difference is not counted. *)
+let by_design = ref false
 
 let check_system sys =
   let blocks = [0; 1] in
@@ -326,7 +332,7 @@ let check_system sys =
                | Open, _ -> incr decides_open
                | _, Open -> incr leaves_open
                | _ -> incr both;
-                   if va <> vm then begin
+                   if va <> vm && not !by_design then begin
                      (* where Design.v, the check written after the ask, gives what M gives *)
                      let follows_text = match check_after_ask (List.assoc (block_kind 0) sys) with
                        | Some w0 -> (match run_a ((block_kind 0, w0) :: List.remove_assoc (block_kind 0) sys) blocks [0; 1] [] with
@@ -399,6 +405,10 @@ let report () =
 (* ------------------------------------------------------------ programs by hand *)
 
 let ok v = PRet (Some v)
+(* A block that makes a hole, puts it in slot 0, checks q0 and asks q2 on it. *)
+let witness_block = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 0), PRet None)), PRet (Some 0)), PRet (Some 9))
+let bare_block = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 1), PRet (Some 2))), PRet (Some 1)), PRet (Some 9))
+let tell_coded v = PAsk (QValue, PTell (Coded 0, Lit v, PRet (Some 0)), PRet None)
 let named : (string * system) list = [
   (* B1: a body that refuses with data 1, beside a check kept waiting
      outside it on block 1; the continuation keeps what it was given *)
@@ -412,6 +422,34 @@ let named : (string * system) list = [
   [ (block_kind 0, PCheck (0, Lit 0, PAttempt (PTell (Own (0, 0), Lit 1, ok 0), ok 1, ok 2)));
     (0, PTell (Own (0, 0), Lit 1, ok 0));
     (block_kind 1, ok 0) ];
+  (* Found by the random search, seed 1: a block without a try waits on
+     its own fact, which nothing can tell *)
+  "a bare block waits on its own fact",
+  [ (block_kind 0, ok 0); (block_kind 1, PAsk (QAtLeast (Own (1, 1), Lit 1), PRefuse 1, ok 1)); (bare, PRet None) ];
+  (* Found by the random search, seed 1: a block reads a name's cell,
+     which no step can tell *)
+  "a block waits on a name",
+  [ (block_kind 0, PAsk (QName, PAsk (QAtLeast (Cell 0, Lit 1), PRefuse 1, PRet None), PRet None)); (block_kind 1, ok 0) ];
+  (* Pairs of steps that once did not meet, or a settled group that did
+     not stay settled: each the smallest program found, on the commit
+     that fixed it. *)
+  "a round's tell, and a round kept beside it (layers: the join of what was told in each)",
+  [ (block_kind 0, PAsk (QRuled 3, PTell (Own (0, 0), Var 0, PRet (Some 0)), PRet (Some 1)));
+    (2, PTell (Own (0, 0), Lit 0, PRet (Some 0))); (0, PRet (Some 1)); (block_kind 1, ok 0) ];
+  "a check of a round that fails, beside its frame's body answering (a refused frame goes on after it)",
+  [ (block_kind 0, witness_block); (0, tell_coded 0);
+    (2, PAsk (QRuledIn 2, PCheckIn (5, Var 0, PRet (Some 0)), PRet None));
+    (5, PAsk (QValue, PAsk (QFinal (Coded 0), PRet (Some 1), PRet None), PRet None)); (block_kind 1, ok 0) ];
+  "a round kept while its frame tells what its check waits on (a round is kept as it answers)",
+  [ (block_kind 0, witness_block); (0, tell_coded 0);
+    (2, PAsk (QRuledIn 2, PCheckIn (5, Var 0, PRet (Some 0)), PRet None));
+    (5, PAsk (QValue, PAsk (QFinal (Coded 0), PRet (Some 0), PRet None), PRet None)); (block_kind 1, ok 0) ];
+  "a round and its frame tell one hole two values, bare (a round meets its frame where it is kept)",
+  [ (block_kind 0, bare_block); (bare, PRet None); (0, tell_coded 0);
+    (2, PAsk (QValue, PTell (Coded 0, Lit 1, PRet (Some 0)), PRet None)); (block_kind 1, ok 0) ];
+  "a round tells the hole what it assumes, beside a check that tells it 1, bare (the round-tell hypothesis)",
+  [ (block_kind 0, bare_block); (bare, PRet None); (0, tell_coded 1);
+    (2, PAsk (QRuledIn 2, PAsk (QValue, PTell (Coded 0, Var 1, PRet (Some 1)), PRet None), PRet None)); (block_kind 1, ok 0) ];
   (* B3: two later items that each fill the block's hole, given them in
      slot 0 of their scope: q1 takes 1 where it can, q4 needs 2. q4's
      check is first in the text and kept later, once own0.1 is final. *)
@@ -490,6 +528,60 @@ let reach : (string * lang * int list) list =
     "one block asked twice (two_tries)",
     { improve = join_eq; final = (fun _ _ -> false); declare = (fun _ -> { (decl 0) with join_of = (fun _ _ -> None) });
       rule = (fun _ -> tried) }, [0; 0] ]
+
+(* #1039's witnesses over Machine.v (rules/Reach6.v, Reach7.v) and the
+   round-tell hypothesis, in their own language: a hole's value joins 0
+   with anything, and nothing is final; block 0 is question 10. *)
+let witnesses : (string * lang * bool) list =
+  let flat _ a b = if a = b then Some a else if a = 0 then Some b else if b = 0 then Some a else None in
+  let plain = { law_of = One; join_of = (fun a b -> if a = b then Some a else None); passes = (fun _ -> true); assumed = None; stage = 0 } in
+  let round = { plain with join_of = (fun a b -> Some (max a b)); assumed = Some 0 } in
+  let k = [ key_of (block_kind 0) [] ] in
+  let in_try = cell_name Hole k [ 1; 0 ] and bare_hole = cell_name Hole k [ 0; 0 ] in
+  let make rule = { improve = flat; final = (fun _ _ -> false); rule; declare = (fun q -> if q = 3 then round else plain) } in
+  let body = Ask (NewCell Hole, fun _ -> Check (2, [], 0, Ask (Ruled (3, []), fun r -> Ret r))) in
+  [ "Reach6: a round's check waits on its frame's hole, which a check beside tells",
+    make (fun q -> match q with
+        | 10 -> Attempt (body, fun r -> Ret r)
+        | 2 -> Tell (Made in_try, 1, Ret (Ok 0))
+        | 3 -> Ask (Ruled (3, []), fun r -> match r with Ok a -> Check (4, [], a, Ret (Ok 1)) | _ -> Ret r)
+        | 4 -> Ask (AtLeast (Made in_try, 1), fun _ -> Ret (Ok 1))
+        | _ -> Ret (Ok 0)), false;
+    "Reach7: a round outside every try tells the hole a check beside tells",
+    make (fun q -> match q with
+        | 10 -> body | 2 -> Tell (Made bare_hole, 1, Ret (Ok 0)) | 3 -> Tell (Made bare_hole, 2, Ret (Ok 0)) | _ -> Ret (Ok 0)), false;
+    "the round-tell hypothesis, outside every try",
+    make (fun q -> match q with
+        | 10 -> body | 2 -> Tell (Made bare_hole, 1, Ret (Ok 0))
+        | 3 -> Ask (Ruled (3, []), fun r -> match r with Ok 0 -> Tell (Made bare_hole, 2, Ret (Ok 1)) | _ -> Ret (Ok 1))
+        | _ -> Ret (Ok 0)), true;
+    "the round-tell hypothesis, in a try",
+    make (fun q -> match q with
+        | 10 -> Attempt (body, fun r -> Ret r) | 2 -> Tell (Made in_try, 1, Ret (Ok 0))
+        | 3 -> Ask (Ruled (3, []), fun r -> match r with Ok 0 -> Tell (Made in_try, 2, Ret (Ok 1)) | _ -> Ret (Ok 1))
+        | _ -> Ret (Ok 0)), true ]
+
+(* One program in its own language, in every order: one ending, no block
+   undecided, and Design.v's answer, or its answer by the text where
+   [by_text]. *)
+let check_custom name (l : lang) order by_text =
+  let ends, was_cut, n = explore_with l (lazy name) [] [0] order [] in
+  states := !states + n; if was_cut then incr cut;
+  let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
+  note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> true) all;
+  note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
+  let a = match Engine.go l.improve l.final cells_of l.rule l.declare false 300 (TRun (Ask (Ruled (block_kind 0, []), fun r -> Ret r))) at_start with
+    | Some (Gives (Ok v), _) -> if v >= 1 then Answer (v - 1) else Refusal
+    | Some (Gives (Refused _), _) | Some (Stops (Conflict _), _) -> Refusal
+    | _ -> Open in
+  match ends with
+  | e :: _ -> let m = List.assoc 0 e.verdicts in
+      if a <> Open && m <> Open then begin
+        incr both;
+        if a <> m then (if by_text then incr text_order else begin
+            incr differ; if !first_diff = None then first_diff := Some (Printf.sprintf "%s\n      A: %s" (Lazy.force all) (show_said a)) end)
+      end
+  | [] -> ()
 
 let run_named () =
   List.iter (fun (name, sys) ->
@@ -592,8 +684,138 @@ let rec product = function
   | [] -> [ [] ]
   | (k, ws) :: rest -> let tails = product rest in List.concat_map (fun w -> List.map (fun t -> (k, w) :: t) tails) ws
 
+(* ------------------------------------------------------------ the quick check *)
+
+(* The failures counted so far, of each check that must not fail. *)
+let failures () =
+  let f (_, x, _) = x in
+  [ ("3 every order", c3.fails); ("4 more facts", c4.fails); ("5 undecided", c5.fails); ("7 stuck log", c7w.fails);
+    ("invariants", f !broken); ("local confluence", f !confluence); ("settled stays", f !stays);
+    ("A and M differ", !differ); ("cut short", !cut) ]
+let firsts () =
+  let f (_, _, x) = x in
+  List.filter_map Fun.id [ c3.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !stays; !first_diff ]
+
+(* One part of the quick check: what it ran, what failed, how long. *)
+let part name (run : unit -> int) =
+  let t0 = Unix.gettimeofday () and before = failures () and s0 = !states and (p0, _, _) = !confluence in
+  let systems = run () in
+  let after = failures () in
+  let failed = List.filter_map (fun ((k, a), (_, b)) -> if b > a then Some (Printf.sprintf "%s %d" k (b - a)) else None)
+      (List.combine before after) in
+  let (p1, _, _) = !confluence in
+  Printf.printf "%-34s %6d systems %9d states %9d pairs  %5.1f s  %s\n%!" name systems (!states - s0) (p1 - p0)
+    (Unix.gettimeofday () -. t0) (if failed = [] then "ok" else "FAILED: " ^ String.concat ", " failed)
+
+(* A random program of the whole grammar, of about [size] nodes, with
+   [depth] results in scope. *)
+let rec random_prog st depth size =
+  let pick l = List.nth l (Random.State.int st (List.length l)) in
+  let value () = if depth > 0 && Random.State.bool st then Var (Random.State.int st depth) else Lit (Random.State.int st 3) in
+  let fact () = match Random.State.int st 4 with
+    | 0 | 1 -> Own (Random.State.int st 2, Random.State.int st 2)
+    | 2 when depth > 0 -> Cell (Random.State.int st depth)
+    | _ when depth > 0 -> Coded (Random.State.int st depth)
+    | _ -> Own (0, 0) in
+  let kind () = pick [ 0; 1; 2; 3; 4; 5 ] in
+  let question () = match Random.State.int st 9 with
+    | 0 -> QFinal (fact ()) | 1 -> QAtLeast (fact (), Lit (Random.State.int st 3)) | 2 -> QHole | 3 -> QName
+    | 4 -> QRuled (kind ()) | 5 -> QRuledIn (kind ()) | 6 -> QValue | 7 -> QDepth | _ -> QForce in
+  let leaf () = match Random.State.int st 5 with 0 -> PRet None | 1 -> PRefuse 1 | _ -> PRet (Some (Random.State.int st 3)) in
+  if size <= 1 then leaf () else
+  let rest = size - 1 in
+  let split () = let i = 1 + Random.State.int st (max 1 (rest - 1)) in (i, max 1 (rest - i)) in
+  match Random.State.int st 9 with
+  | 0 | 1 -> let i, j = split () in PAsk (question (), random_prog st (depth + 1) i, random_prog st (depth + 1) j)
+  | 2 -> PTell (fact (), value (), random_prog st depth rest)
+  | 3 -> PCheck (kind (), value (), random_prog st depth rest)
+  | 4 -> PCheckIn (kind (), value (), random_prog st depth rest)
+  | 5 -> let i, j = split () in PAttempt (random_prog st depth i, random_prog st (depth + 1) j, random_prog st (depth + 1) (max 1 (j / 2)))
+  | 6 -> let i, j = split () in PPut (pick [ PBind; PContext ], random_prog st depth i, random_prog st (depth + 1) j)
+  | 7 -> let i, j = split () in PDefine (value (), random_prog st depth i, random_prog st (depth + 1) j)
+  | _ -> leaf ()
+
+let random_system st : system =
+  let r size = random_prog st 0 (1 + Random.State.int st size) in
+  [ (block_kind 0, r 7); (block_kind 1, r 3); (bare, (if Random.State.bool st then PRet None else PRet (Some 0)));
+    (0, r 4); (1, r 4); (2, r 4); (4, r 3); (5, r 3) ]
+
+(* Smaller programs to try in place of [w]: a leaf, or a part of it. *)
+let smaller w =
+  let parts = match w with
+    | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) -> [ a; b ]
+    | PTell (_, _, k) | PCheck (_, _, k) | PCheckIn (_, _, k) -> [ k ]
+    | PRet _ | PRefuse _ -> [] in
+  List.filter (fun x -> size x < size w) ([ PRet (Some 0); PRet None ] @ parts)
+
+(* Whether checking [sys] adds a failure; the counts are put back. *)
+let fails_on sys =
+  let saved = (c3.fails, c4.fails, c5.fails, c7w.fails, !broken, !confluence, !stays, !differ, !cut) in
+  let before = failures () in
+  check_system sys;
+  let failed = List.exists2 (fun (k, a) (_, b) -> k <> "cut short" && b > a) before (failures ()) in
+  let (a, b, c, d, e, f, g, h, i) = saved in
+  c3.fails <- a; c4.fails <- b; c5.fails <- c; c7w.fails <- d; broken := e; confluence := f; stays := g; differ := h; cut := i;
+  failed
+
+(* A failing system made as small as it goes on failing. *)
+let rec shrink sys =
+  let tries = List.concat_map (fun (k, w) -> List.map (fun w' -> (k, w') :: List.remove_assoc k sys) (smaller w)) sys in
+  match List.find_opt fails_on tries with Some sys' -> shrink sys' | None -> sys
+
+let random_search seed count =
+  let st = Random.State.make [| seed |] in
+  let saved_cap = !cap and cuts = !cut in
+  cap := 5_000;
+  let shrunk = ref None in
+  for _ = 1 to count do
+    let sys = random_system st in
+    if !shrunk = None && fails_on sys then shrunk := Some (shrink sys) else check_system sys
+  done;
+  (match !shrunk with Some sys -> Printf.printf "  smallest failing: %s\n" (show_sys sys) | None -> ());
+  Printf.printf "  %d cut short at %d states\n" (!cut - cuts) !cap;
+  cut := cuts; cap := saved_cap;
+  count
+
+(* The families, each cut to its share of the minute. *)
+let quick_families = [
+  "verbs", false, (fun () -> [ (block_kind 0, List.filteri (fun i _ -> i mod 80 = 0) (up_to wide 3)) ]);
+  "blocks", false, (fun () -> [ (block_kind 0, up_to wide 2); (block_kind 1, up_to wide 1) ]);
+  "trials", false, (fun () -> [ (block_kind 0, List.filter (mentions 1) (up_to wide 2)); (1, up_to { wide with kinds = [0] } 2) ]);
+  "nested", false, (fun () -> List.map (fun (k, ws) -> (k, if k = 1 then List.filteri (fun i _ -> i mod 2 = 0) ws else ws))
+                                (List.assoc "nested" sweeps ()));
+  "rounds", false, (fun () -> [ (block_kind 0, [ PAsk (QRuled 2, PTell (Own (0, 0), Var 0, PRet (Some 0)), PRet (Some 1)) ]);
+                                (2, up_to { wide with kinds = [2] } 2); (0, [ PRet (Some 1); PRet None ]) ]);
+  "witness", true, (fun () ->
+      List.map (fun (k, ws) -> (k, if k = 2 then List.filteri (fun i _ -> i mod 4 = 0) ws
+                                   else if k = 5 then List.filteri (fun i _ -> i mod 2 = 0) ws else ws)) (List.assoc "witness" sweeps ()));
+  "bare", true, (fun () -> List.assoc "bare" sweeps ());
+]
+
+let quick () =
+  let defaults roles = roles @ List.filter (fun (k, _) -> not (List.mem_assoc k roles))
+      [ (block_kind 0, [ PRet (Some 0) ]); (block_kind 1, [ PRet (Some 0) ]); (0, [ PRet (Some 0) ]); (1, [ PRet (Some 0) ]);
+        (2, [ PRet (Some 0) ]); (4, [ PRet (Some 0) ]) ] in
+  checking := true;
+  part "named programs" (fun () ->
+      List.iter (fun (name, sys) -> by_design := String.length name >= 3 && String.sub name 0 3 = "B2:"; check_system sys) named;
+      by_design := false; List.length named);
+  part "witnesses in their own language" (fun () ->
+      List.iter (fun (name, l, order) -> check_custom name l order false) reach;
+      List.iter (fun (name, l, by_text) -> check_custom name l [0] by_text) witnesses;
+      List.length reach + List.length witnesses);
+  List.iter (fun (name, confluent, roles) ->
+      checking := confluent;
+      part ("family " ^ name) (fun () -> let systems = product (defaults (roles ())) in List.iter check_system systems; List.length systems))
+    quick_families;
+  checking := true;
+  let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 240 in
+  part (Printf.sprintf "random, seed %d" seed) (fun () -> random_search seed count);
+  match firsts () with [] -> () | l -> Printf.printf "\nfirst failures:\n  %s\n" (String.concat "\n  " l)
+
 let () =
-  if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
+  if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
+  else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
   else begin
     let name = if Array.length Sys.argv > 1 then Sys.argv.(1) else "verbs" in
     let roles = (List.assoc name sweeps) () in

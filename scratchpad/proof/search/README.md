@@ -144,6 +144,55 @@ The smallest program that fails criterion 5 under A and C is a block that
 waits on its own fact, which nothing will tell. Within these bounds no
 program tells the variants of B apart.
 
+## The quick check
+
+`../machine/quick.sh` is the check after every change to Machine.v, in
+under a minute. It prints the time of each part; a part over its share
+is the finding, and is made smaller, not given longer. It runs:
+- the catalogue on the machine (`../machine/check.sh`);
+- `wide quick`:
+  - every named program in every order, with local confluence,
+    `settled_stays` and the invariants: the programs written by hand,
+    #1039's witnesses in their own language (Reach.v, Reach6.v, Reach7.v,
+    the round-tell hypothesis), and the smallest program of every pair of
+    steps that once did not meet. Every counterexample becomes one, on
+    the commit that fixes it.
+  - each family below, cut to its share, checking criteria 3, 4 and 5
+    and the invariants, with local confluence on `bare` and `witness`;
+  - a random search, seed 1, 240 draws: every verb, a try or none,
+    rounds, holes made by the frame, checks beside, rules that go on
+    after a refusal. Each draw is run in every order, with every check, up
+    to 5,000 states. A failure is shrunk to its smallest program. `SEED`
+    and `DRAWS` choose another search.
+
+The full sweeps below, with local confluence on every pair, run only
+when a machine is handed to the prover as final, at `nice`.
+
+On Machine.v at the commit of this text, 48 seconds:
+
+| Part | Systems | States | Pairs | Seconds |
+|---|---|---|---|---|
+| build | | | | 1 |
+| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | 9 |
+| named programs | 17 | 6.7k | 18,924 | 0.4 |
+| witnesses in their own language | 7 | 225 | 151 | 0.0 |
+| family verbs | 46 | 38k | | 0.6 |
+| family blocks | 625 | 199k | | 2.2 |
+| family trials | 1,200 | 91k | | 0.4 |
+| family nested | 1,626 | 231k | | 2.1 |
+| family rounds | 160 | 13k | | 0.1 |
+| family witness | 140 | 101k | 328,274 | 6.2 |
+| family bare | 480 | 119k | 212,928 | 4.3 |
+| random, seed 1 | 240 | 155k | 600,269 | 20.8 |
+
+Nothing failed. On 4eaeac61 the random search found two defects, each
+now a named program:
+- a block without a try waits on its own fact, which only a try could
+  tell: the block was left undecided;
+- a block waits on a name's cell, which no step tells: likewise.
+A block's facts are now made in its group, and a cell no step can tell
+counts as stable to wait on.
+
 ## The design against the machine (`wide.ml`)
 
 `./run.sh wide SWEEP` runs the design (A) and the machine
