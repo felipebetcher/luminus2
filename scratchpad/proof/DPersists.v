@@ -167,4 +167,27 @@ Definition persistence :=
   (exists t1, run improve final rule declare t p (Gives (Ok v)) t1 /\ below s1 t1 /\ waiting t1 = []) \/
   (exists t1, run improve final rule declare t p (Gives (Refused tell_refused)) t1).
 
+(* --------------------------------------------------------- the bridge *)
+
+(* The one lemma the settled theorems over the design rest on: a check of
+   the design is a monotone function of the store, its tells its value
+   (Wakes.v's checks), and running again a check that has run changes
+   nothing. It rests on `persistence`, and is open. Who rests on it:
+   - rules/Settled.v's `restriction_settles`, `relaxation_settles` and
+     `both_settle`, carried to Design.v;
+   - Wakes.v's `every_order_ends_alike`, carried to Design.v, and with it
+     that a program cannot both settle at an answer and end with a check
+     kept;
+   - conduct/'s blocks, whose `Locality.v` is the case where no check is
+     kept. *)
+Definition check_monotone :=
+  forall s q a s1, checked improve final rule declare s q a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
+  forall t, below s t ->
+  (exists t1, checked improve final rule declare t q a (Gives (Ok 0)) t1 /\ below s1 t1) \/
+  (exists d t1, checked improve final rule declare t q a (Gives (Refused d)) t1).
+
+Definition check_again_changes_nothing :=
+  forall s q a s1, checked improve final rule declare s q a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
+  checked improve final rule declare s1 q a (Gives (Ok 0)) s1.
+
 End Later.

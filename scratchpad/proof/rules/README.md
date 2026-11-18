@@ -17,9 +17,9 @@ do to the base's answers, it is one of these.
 | Kind | What it keeps | Theorem | Condition | Who makes the condition true | In the prototype |
 |---|---|---|---|---|---|
 | Extension | no run of a program that does not use it changes | `extension` (Features.v), `extension_design` and `extension_design_back` (DRules.v) | *confined*: each rule answers a question the feature owns, names a kind it owns, or is guarded by a fact it owns; the program asks and tells nothing of it | the engine, when the language is built, from what each feature declares it owns | `generative`; `opacity`, `equations`, `records` once their guards are the engine's; the rules of `levels` for the universe, once the base asserts no universe |
-| Restriction | no answer changes; it only refuses | `restriction_only_refuses` (Restriction.v), `restriction_only_refuses_design` (DRestrict.v) | the base is strict (a refusal or a wait of what a rule asked ends the rule) and blind to the feature's facts; each veto answers the unit of its question's join, refuses or waits, and changes only facts the feature owns | blind: types (a rule generic over the language cannot name the feature's facts); strict: the language, a kernel that follows the way each comparison took; the veto's run: its author | `classes` (`count_block`); `levels` (`check_levels`) |
-| Relaxation | no answer changes; it only admits | `relaxation_only_admits` (Relaxation.v), `relaxation_only_admits_design` (DRelax.v) | the base is strict; the feature's rules are the base's except where the base refuses; the question it relaxes is one whose "no" is a refusal, never an answer the base goes another way on | its author, for its rules; the language, for strictness and for using the question only as a check | none today; cumulativity, eta, proof irrelevance, coercions would be |
-| Both | no answer both languages give changes, only whether there is one | `common_answers_agree` (Relaxation.v) | both strict; the two languages' rules differ only where one of them refuses | its author | none today |
+| Restriction | no answer changes; it only refuses | of the settled verdict, `restriction_settles` (Settled.v); step by step, `restriction_only_refuses` (Restriction.v), `restriction_only_refuses_design` (DRestrict.v) | the base is strict (a refusal or a wait of what a rule asked ends the rule) and blind to the feature's facts; each veto answers the unit of its question's join, refuses or waits, and changes only facts the feature owns | blind: types (a rule generic over the language cannot name the feature's facts); strict: the language, a kernel that follows the way each comparison took; the veto's run: its author | `classes` (`count_block`); `levels` (`check_levels`) |
+| Relaxation | no answer changes; it only admits | of the settled verdict, `relaxation_settles` (Settled.v); step by step, `relaxation_only_admits` (Relaxation.v), `relaxation_only_admits_design` (DRelax.v) | the base is strict; the feature's rules are the base's except where the base refuses; the question it relaxes is one whose "no" is a refusal, never an answer the base goes another way on | its author, for its rules; the language, for strictness and for using the question only as a check | none today; cumulativity, eta, proof irrelevance, coercions would be |
+| Both | no answer both languages give changes, only whether there is one | of the settled verdict, `both_settle` (Settled.v); step by step, `common_answers_agree` (Relaxation.v) | both strict; the two languages' rules differ only where one of them refuses | its author | none today |
 | Alternatives | one is in a language | each is an extension of the base without the questions they share | two features that own one question are not both in a language | the engine, when the language is built | "one level for everything" and `levels` |
 
 Relaxing a yes-or-no question whose "no" a base rule goes another way on
@@ -48,6 +48,17 @@ way on a "no".
 | The form of a rule | `fields_are_forced`, `pattern_reaches_the_kind` (Form.v) | a field carried in the context makes a nested question a false cycle; a feature's kind at one position is confined only by a pattern that names that position | — |
 
 ## How far each holds
+
+- The settled verdict is what a user of the language sees: the store
+  where every check has run (`../Wakes.v`), a refusal where it is the top.
+  `restriction_settles`, `relaxation_settles` and `both_settle` are about
+  it, over the model where a check is a monotone function of the store;
+  they ask nothing of when a veto is decided. They hold of `../Design.v`
+  once its checks are such functions: `check_monotone` and
+  `check_again_changes_nothing` in `../DPersists.v`, the one lemma still
+  open. The step-by-step theorems over `../Design.v` hold before a
+  refusal settled (845efcf1); over settling, one language keeps a check
+  the other decides at once, and only the settled verdict compares.
 
 - Confinement is exact relative to judging a feature by its rules'
   shapes alone (names, patterns, guards), without their bodies and
