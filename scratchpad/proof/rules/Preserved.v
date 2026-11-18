@@ -415,6 +415,16 @@ Proof.
   replace (flat_map _ _) with (on_groups m (upto_round m (chain m g)) f); [apply C |].
   unfold on_groups. apply flat_map_ext. intro x. rewrite sg_layer_of. reflexivity.
 Qed.
+Lemma sg_upto_frame l : upto_frame m' l = upto_frame m l.
+Proof. induction l as [| x l IH]; simpl; [reflexivity |]. rewrite sg_through, IH. reflexivity. Qed.
+
+Lemma sg_on_way : layers_on_way m -> layers_on_way m'.
+Proof.
+  intros L h f v Hin Hne Hf. unfold to_frame. rewrite sg_chain, sg_upto_frame. rewrite G in Hin.
+  rewrite (existsb_ext_in _ (fun x => match find_group m x with Some y => makes y f | None => false end));
+    [apply (L h f v); assumption |]. intros x _. rewrite sg_find. reflexivity.
+Qed.
+
 Lemma sg_layers_home : layers_home m -> layers_home m'.
 Proof.
   intros L h f v Hin Hne Hf. rewrite sg_frame_of, sg_made_inside. rewrite G in Hin. apply (L h f v); assumption.
@@ -422,9 +432,9 @@ Qed.
 
 End SameGroups.
 
-(* What the induction carries: `wf`, where each layer's facts are made,
-   and the machine's shape. *)
-Definition inv (m : machine) := wf improve m /\ layers_home m /\ shaped m.
+(* What the induction carries: `wf`, that each layer's facts are made on
+   its way to its frame, and the machine's shape. *)
+Definition inv (m : machine) := wf improve m /\ layers_on_way m /\ shaped m.
 
 (* What a step keeps only because of where it puts what it makes: a
    place no other task, group or item uses. *)
@@ -439,7 +449,7 @@ Lemma inv_tasks_items m m' :
   openers_apart m' -> items_apart m' -> inv m'.
 Proof.
   intros ((T & N & O & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C) & L & Xr & Xi & Xb) G Aw It As V Ts Op Ia.
-  split; [| split; [apply (sg_layers_home m m' G L) | split; [rewrite (sg_kind_of m m' G); exact Xr |
+  split; [| split; [apply (sg_on_way m m' G L) | split; [rewrite (sg_kind_of m m' G); exact Xr |
     split; [intros e He; apply Xi, It, He | rewrite G; exact Xb]]]].
   split; [apply (sg_tree m m' G T) |]. split; [apply (sg_names m m' G N) |]. split; [apply (sg_one_maker m m' G O) |].
   split; [intros h q Hin Hk; rewrite V; rewrite G in Hin; apply (B h q Hin Hk) |].
@@ -501,7 +511,7 @@ Lemma inv_add_item m e :
 Proof.
   intros ((T & N & O & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C) & L & Xr & Xi & Xb) F1 F2 Hke Ftr Ia.
   set (m' := with_items m (e :: items m)). assert (G : groups m' = groups m) by reflexivity.
-  split; [| split; [apply (sg_layers_home m m' G L) | split; [exact Xr | split; [intros e' [<- | H']; [exact Hke | apply Xi, H'] | exact Xb]]]].
+  split; [| split; [apply (sg_on_way m m' G L) | split; [exact Xr | split; [intros e' [<- | H']; [exact Hke | apply Xi, H'] | exact Xb]]]].
   split; [apply (sg_tree m m' G T) |]. split; [apply (sg_names m m' G N) |]. split; [apply (sg_one_maker m m' G O) |].
   split; [exact B |].
   split.
@@ -637,6 +647,46 @@ Proof.
     apply within_iff. rewrite Hid, <- (frame_of_to_frame m g y T K Hy). apply frame_of_in.
 Qed.
 
+Lemma existsb_mono {A} (p q : A -> bool) l : (forall x, In x l -> p x = true -> q x = true) -> existsb p l = true -> existsb q l = true.
+Proof.
+  intros H E. apply existsb_exists in E as (x & Hx & Px). apply existsb_exists. exists x. split; [assumption | apply H; assumption].
+Qed.
+
+(* A layer's facts made on its way to its frame are made inside the
+   frame. *)
+Lemma on_way_home m : tree m -> names_once m -> kind_of m [] = Root -> layers_on_way m -> layers_home m.
+Proof.
+  intros T N K Lw h f v Hin Hne Hf. pose proof (Lw h f v Hin Hne Hf) as E.
+  apply existsb_exists in E as (x & Hx & Mx). destruct (find_group m x) as [y |] eqn:Fx; [| discriminate].
+  apply find_group_some in Fx as [Hy Hid].
+  assert (W : within m (gid y) (frame_of m (gid h)) = true).
+  { apply within_iff. rewrite Hid, <- (frame_of_to_frame m (gid h) x T K Hx). apply frame_of_in. }
+  unfold made_inside, makes in *. destruct (fact_of_code f); apply existsb_exists; exists y; (split; [assumption |]).
+  - destruct (kind y); try discriminate; rewrite Mx, W; reflexivity.
+  - rewrite W, Mx. reflexivity.
+Qed.
+
+Lemma frame_of_in_to_frame m g : tree m -> kind_of m [] = Root -> In (frame_of m g) (to_frame m g).
+Proof.
+  intros T K. unfold frame_of, to_frame. assert (Hr : In [] (chain m g)) by apply chain_root_all, T.
+  induction (chain m g) as [| x l IH]; [contradiction |]. simpl.
+  destruct (through m x) eqn:Tx; simpl.
+  - right. apply IH. destruct Hr as [E | Hr]; [rewrite E, root_not_through in Tx by assumption; discriminate | assumption].
+  - left. reflexivity.
+Qed.
+
+(* What a frame makes is made on the way to it. *)
+Lemma made_here_on_way m g f :
+  tree m -> kind_of m [] = Root -> made_here m g f = true ->
+  existsb (fun x => match find_group m x with Some y => makes y f | None => false end) (to_frame m g) = true.
+Proof.
+  intros T K H. unfold made_here, makes in *. destruct (fact_of_code f) as [b k | c].
+  - apply existsb_exists. exists (frame_of m g). split; [apply frame_of_in_to_frame; assumption |].
+    unfold kind_of in H. destruct (find_group m (frame_of m g)) as [y |]; [destruct (kind y); try discriminate; exact H | discriminate].
+  - revert H. apply existsb_mono. intros x _ E.
+    unfold made_of in E. destruct (find_group m x); [exact E | discriminate].
+Qed.
+
 (* ------------------------------------------------------------ a tell *)
 
 Definition no_round (m : machine) (l : list (list nat)) :=
@@ -701,7 +751,7 @@ Proof.
   pose proof Hy' as Hy''. apply find_group_some in Hy'' as [Hyin Hyid].
   pose proof (chain_nodup m g' T) as Nd. rewrite E in Nd.
   assert (Hyn : y <> []) by (intro Cy; rewrite Cy in Hy; apply (nodup_app_apart l1 (chain m g) [] Nd Hy), chain_root_all, T).
-  pose proof (L hy c v Hyin (ltac:(rewrite Hyid; assumption)) Fy) as Mi. rewrite Hyid in Mi.
+  pose proof (on_way_home m T N Xr L hy c v Hyin (ltac:(rewrite Hyid; assumption)) Fy) as Mi. rewrite Hyid in Mi.
   destruct (chain_before m g' g l1 y T E Hy) as (l2 & E2 & Inc).
   pose proof (chain_nodup m y T) as Nd2. rewrite E2 in Nd2.
   assert (Hy2 : In y l2).
@@ -1017,6 +1067,33 @@ Proof.
   unfold on_groups. apply flat_map_ext. intro x. rewrite rs_layer_of. reflexivity.
 Qed.
 
+Lemma rs_upto_frame l : upto_frame m' l = upto_frame m l.
+Proof. induction l as [| x l IH]; simpl; [reflexivity |]. rewrite rs_through, IH. reflexivity. Qed.
+
+Lemma rs_to_frame g : to_frame m' g = to_frame m g.
+Proof. unfold to_frame. rewrite rs_chain, rs_upto_frame. reflexivity. Qed.
+
+Lemma rs_makes x f : In x (groups m) -> makes x f = true -> makes (phi x) f = true.
+Proof.
+  intros Hx H. unfold makes in *. destruct (fact_of_code f); [rewrite (Pkind x Hx); assumption |].
+  apply existsb_exists in H as (c & Hc & E). apply existsb_exists. exists c. split; [apply (Pmade x Hx); assumption | assumption].
+Qed.
+
+(* What was made on a way stays made on it. *)
+Lemma rs_on_way_fact g f :
+  existsb (fun x => match find_group m x with Some y => makes y f | None => false end) (to_frame m g) = true ->
+  existsb (fun x => match find_group m' x with Some y => makes y f | None => false end) (to_frame m' g) = true.
+Proof.
+  rewrite rs_to_frame. apply existsb_mono. intros x _. rewrite rs_find. destruct (find_group m x) as [y |] eqn:E; [| discriminate].
+  apply find_group_some in E as [Hy _]. simpl. apply rs_makes, Hy.
+Qed.
+
+Lemma rs_on_way : layers_on_way m -> layers_on_way m'.
+Proof.
+  intros L h' f v Hh' Hne Hf. destruct (rs_in h' Hh') as (x & Hx & ->). rewrite (Pid x Hx) in *. rewrite (Play x Hx) in Hf.
+  apply rs_on_way_fact. apply (L x f v); assumption.
+Qed.
+
 Lemma rs_layers_home : layers_home m -> layers_home m'.
 Proof.
   intros L h' f v Hh' Hne Hf. destruct (rs_in h' Hh') as (x & Hx & ->). rewrite (Pid x Hx) in *. rewrite (Play x Hx) in Hf.
@@ -1026,7 +1103,7 @@ Qed.
 Lemma rs_inv : inv m -> one_maker m' -> inv m'.
 Proof.
   intros [W [L [Xr [Xi Xb]]]] O. pose proof (rs_wf_parts W) as (T & N & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT).
-  split; [| split; [apply rs_layers_home, L | split; [rewrite rs_kind_of; exact Xr | split; [rewrite It; exact Xi |
+  split; [| split; [apply rs_on_way, L | split; [rewrite rs_kind_of; exact Xr | split; [rewrite It; exact Xi |
     intros h' q Hh' Hk; destruct (rs_in h' Hh') as (x & Hx & ->); rewrite (Pkind x Hx) in Hk; rewrite (Pup x Hx); apply (Xb x q Hx Hk)]]]].
   repeat (split; [assumption |]). apply rs_consistent. apply W.
 Qed.
@@ -1089,10 +1166,10 @@ Proof.
   split; [| split].
   - repeat (split; [assumption |]). apply (consistent_tell m t c v x); assumption.
   - intros h' f w Hh' Hne Hf. destruct (rs_in m m' phi G h' Hh') as (y & Hy & ->). rewrite (Pid y Hy) in *.
-    rewrite (rs_frame_of m m' phi G Pid Pup Pk). apply (rs_made_inside m m' phi G Pid Pup Pk Pm).
+    apply (rs_on_way_fact m m' phi G Pid Pup Pk Pm).
     destruct (P y Hy) as [Ey | [-> Ey]]; rewrite Ey in Hf; [apply (L y f w); assumption |].
     simpl in Hf. destruct (Nat.eqb f c) eqn:Efc; [| apply (L h f w); assumption].
-    apply Nat.eqb_eq in Efc. subst f. rewrite Hid. apply made_here_inside; assumption.
+    apply Nat.eqb_eq in Efc. subst f. rewrite Hid. apply made_here_on_way; assumption.
   - split; [rewrite (rs_kind_of m m' phi G Pid Pk); assumption |]. split; [rewrite It; assumption |].
     intros h' q Hh' Hk. destruct (rs_in m m' phi G h' Hh') as (y & Hy & ->). rewrite (Pk y Hy) in Hk. rewrite (Pup y Hy). apply (Xb y q Hy Hk).
 Qed.
@@ -1293,11 +1370,18 @@ Proof.
       rewrite (ag_on_groups m M n g kd G) by (intros y Hy; apply Av, (upto_round_incl m _ y Hy)). apply C.
   - split; [| split; [rewrite (ag_kind_of_old m M n g kd G) by (apply not_eq_sym; assumption); exact Xr | split; [exact Xi |]]].
     2: { intros h' q Hh' Hk. destruct (Gin h' Hh') as [-> | Hin]; [apply Kn in Hk; contradiction | apply (Xb h' q Hin Hk)]. }
-    (* layers stay home *)
+    (* layers stay on their way *)
     intros h' f v Hh' Hne Hf. destruct (Gin h' Hh') as [-> | Hin]; [discriminate |].
     assert (Hn : gid h' <> n) by (apply Fo; rewrite (find_gid m h' N Hin); discriminate).
-    rewrite (ag_frame_of_old m M n g kd T Fn G) by assumption.
-    apply (ag_made_inside m M n g kd T N Fn G). apply (L h' f v); assumption.
+    assert (Av : forall y, In y (chain m (gid h')) -> y <> n) by (intros y Hy; apply (ag_climb_avoids m M n g kd T Fn G _ (gid h') Hn y Hy)).
+    unfold to_frame. rewrite (ag_chain_old m M n g kd T Fn G) by assumption.
+    replace (upto_frame M (chain m (gid h'))) with (upto_frame m (chain m (gid h'))).
+    2: { clear Hf. induction (chain m (gid h')) as [| y l IH]; simpl; [reflexivity |].
+         rewrite (ag_through_old m M n g kd G) by (apply Av; left; reflexivity). rewrite IH; [reflexivity |].
+         intros z Hz. apply Av. right. assumption. }
+    rewrite (existsb_ext_in _ (fun x => match find_group m x with Some y => makes y f | None => false end));
+      [apply (L h' f v); assumption |].
+    intros x Hx. rewrite AFo; [reflexivity |]. apply Av, (upto_frame_incl m), Hx.
 Qed.
 
 
@@ -1447,7 +1531,7 @@ Local Abbreviation reaches := (reaches improve final cells_of rule declare).
 Local Abbreviation reached := (reached improve final cells_of rule declare).
 
 
-Lemma conductor_layers_home blocks given answered : layers_home (conductor blocks given answered).
+Lemma conductor_layers_home blocks given answered : layers_on_way (conductor blocks given answered).
 Proof.
   intros h f v Hin Hne Hf. destruct (conductor_group_cases blocks given answered h Hin) as [-> | (i & q & -> & _)];
     [contradiction | discriminate].
@@ -1800,8 +1884,13 @@ Qed.
 Theorem reached_wf m : reached m -> wf improve m.
 Proof. intro R. apply (reached_inv m R). Qed.
 
-Theorem reached_layers_home_proof m : reached m -> layers_home m.
+Theorem reached_layers_on_way_proof m : reached m -> layers_on_way m.
 Proof. intro R. apply (reached_inv m R). Qed.
+
+Theorem reached_layers_home_proof m : reached m -> layers_home m.
+Proof.
+  intro R. destruct (reached_inv m R) as ((T & N & _) & L & K & _). apply on_way_home; assumption.
+Qed.
 
 Theorem reached_shaped_proof m : reached m -> shaped m.
 Proof. intro R. apply (reached_inv m R). Qed.
