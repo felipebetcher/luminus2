@@ -20,6 +20,13 @@
      and no group but the trial: everything was taken into it.
    - `waiter_in_parent`: the task waiting for an attempt is in the group
      around it.
+   - `waiters_once`, `waiters_live`, `waited_for`: each group but Root
+     and a block's has one waiter, and each waiter's group is open.
+   - `in_groups`: every task and item is in an open group.
+   - `asides_once`, `asides_live`: each open trial is set aside once,
+     and only open trials are.
+   - `openers_apart`, `items_apart`: the least of them is never a tie.
+   - `one_try`: one try and one group for each block.
    - `consistent`: what the layers from a group out to the innermost
      round hold of a fact joins; a round meets its frame only where it is
      kept, so past a round nothing is asked. *)
@@ -118,10 +125,39 @@ Definition no_block_after_verdict (m : machine) :=
 Definition trial_holds_frame (m : machine) :=
   forall h, In h (groups m) -> kind h = Trial ->
   (forall t, In t (tasks m) -> group_of t <> up h) /\
-  (forall x, In x (groups m) -> up x = up h -> gid x <> up h -> gid x = gid h).
+  (forall x, In x (groups m) -> up x = up h -> gid x <> up h -> gid x = gid h) /\
+  (forall e, In e (items m) -> fst (fst e) <> up h).
 
+(* The waiter of each group other than Root and a block's: one, in the
+   group around it. *)
 Definition waiter_in_parent (m : machine) :=
   forall g k t h, In (g, k, t) (awaiting m) -> find_group m g = Some h -> group_of t = up h.
+Definition waiters_once (m : machine) := NoDup (map (fun e => fst (fst e)) (awaiting m)).
+Definition waiters_live (m : machine) := forall e, In e (awaiting m) -> find_group m (fst (fst e)) <> None.
+Definition waited_for (m : machine) :=
+  forall h, In h (groups m) -> match kind h with Root | Block _ => True | _ => In (gid h) (map (fun e => fst (fst e)) (awaiting m)) end.
+
+(* Every task and item is in a group. *)
+Definition in_groups (m : machine) :=
+  (forall t, In t (tasks m) -> find_group m (group_of t) <> None) /\
+  (forall e, In e (items m) -> find_group m (fst (fst e)) <> None /\ find_group m (group_of (snd e)) <> None).
+
+(* Each open trial set aside once, and only open trials. *)
+Definition asides_once (m : machine) := NoDup (map trial_of (aside m)).
+Definition asides_live (m : machine) :=
+  (forall e, In e (aside m) -> exists h, find_group m (trial_of e) = Some h /\ kind h = Trial) /\
+  (forall h, In h (groups m) -> kind h = Trial -> In (gid h) (map trial_of (aside m))).
+
+(* What the least of them picks is never a tie: openers in a group, and
+   items, are at distinct places. *)
+Definition openers_apart (m : machine) :=
+  NoDup (map (fun t => (group_of t, place_of t)) (filter opener (tasks m))).
+Definition items_apart (m : machine) := NoDup (map (fun e => (snd (fst e), place_of (snd e))) (items m)).
+
+(* One try and one group for each block. *)
+Definition one_try (m : machine) :=
+  NoDup (flat_map (fun h => match kind h with Try b => [b] | _ => [] end) (groups m)) /\
+  NoDup (flat_map (fun h => match kind h with Block q => [q] | _ => [] end) (groups m)).
 
 (* What the layers along [gs] hold of [f], all joined; None where a join
    refuses. Pairwise is not enough: three values may join two by two
@@ -143,10 +179,15 @@ Definition on_groups (m : machine) (gs : list (list nat)) f : list nat :=
    no such stretch holds what its join refuses. *)
 Definition consistent (m : machine) := forall g f, join_all f (on_groups m (upto_round m (chain m g)) f) <> None.
 
-Theorem reached_invariants m :
-  reached m ->
-  tree m /\ names_once m /\ one_maker m /\ no_block_after_verdict m /\ trial_holds_frame m /\ waiter_in_parent m /\
-  consistent m.
+(* Everything the order theorems take of a machine a conductor reaches;
+   the search checks each of them on every state it reaches
+   (../search/wide.ml, `check_invariants`). *)
+Definition wf (m : machine) :=
+  tree m /\ names_once m /\ one_maker m /\ no_block_after_verdict m /\ trial_holds_frame m /\
+  waiter_in_parent m /\ waiters_once m /\ waiters_live m /\ waited_for m /\ in_groups m /\
+  asides_once m /\ asides_live m /\ openers_apart m /\ items_apart m /\ one_try m.
+
+Theorem reached_invariants m : reached m -> wf m.
 Admitted.
 
 End Invariants.
