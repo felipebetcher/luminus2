@@ -29,6 +29,7 @@ Print Assumptions simulate_found.
 Print Assumptions cutoff_is_sound.
 Print Assumptions key_of_injective.
 Print Assumptions found_wherever_it_stands.
+Print Assumptions asked_twice_names_alike_holes_apart.
 Print Assumptions blocks_keep_to_themselves.
 Print Assumptions fact_of_code_code.
 Print Assumptions at_least_reads_up.
@@ -48,7 +49,6 @@ Print Assumptions absorbing_implies_cutoff.
 Print Assumptions cutoff_reuses_more.
 Print Assumptions chain_space.
 Print Assumptions translated_back.
-Print Assumptions found_wherever_it_stands.
 Print Assumptions positions_miss_it.
 Print Assumptions key_is_forced.
 Print Assumptions handle_is_not_a_read.

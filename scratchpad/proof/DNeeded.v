@@ -20,7 +20,7 @@ Definition alike_binding (x : look) (b b' : binding) : Prop :=
 Definition looks_not (x : look) (st : step) : Prop :=
   match x, st with
   | LType, SAsk (TypeAt _) | LValue, SAsk (ValueAt _) | LKnown, SAsk (KnownAt _)
-  | LForce, SAsk (InForce _) | LCell, SAsk NewCell => False
+  | LForce, SAsk (InForce _) | LCell, SAsk (NewCell _) => False
   | (LType | LValue | LKnown), SAsk (Ruled _ us) | (LType | LValue | LKnown), SCheck _ us => us = []
   | _, _ => True
   end.
@@ -28,10 +28,11 @@ Definition looks_not (x : look) (st : step) : Prop :=
 Definition pending_alike (x : look) (c c' : pending) : Prop :=
   of_question c = of_question c' /\ told_answer c = told_answer c' /\ on c = on c' /\
   Forall2 (alike_binding x) (at_scope c) (at_scope c') /\ (x = LForce \/ at_forces c = at_forces c') /\
-  at_open c = at_open c' /\ of_uses c = of_uses c' /\ looks_not x (SCheck (of_question c) (of_uses c)).
+  at_open c = at_open c' /\ of_uses c = of_uses c' /\ looks_not x (SCheck (of_question c) (of_uses c)) /\
+  (x = LCell \/ at_place c = at_place c').
 
 Definition hidden (x : look) (s t : state) : Prop :=
-  facts s = facts t /\ open s = open t /\ (x = LCell \/ cells s = cells t) /\
+  facts s = facts t /\ open s = open t /\ (x = LCell \/ place s = place t) /\
   (x = LForce \/ forces s = forces t) /\ Forall2 (alike_binding x) (scope s) (scope t) /\
   Forall2 (pending_alike x) (waiting s) (waiting t).
 
@@ -114,8 +115,8 @@ Proof.
       destruct (nth_error (scope a1) level) as [b0|], (nth_error (scope b) level) as [b'|]; try contradiction; [| hs; auto].
       destruct x; simpl in P; try contradiction; destruct N as [_ [_ [[Hx|Hx] _]]]; try discriminate; rewrite Hx; hs; auto.
     + exists b. destruct x; simpl in P; try contradiction; destruct Ex as [?|Ex]; try discriminate; simpl; rewrite Ex; hs; auto.
-    + exists (with_cells b (S (cells b))). destruct x; simpl in P; try contradiction;
-        destruct Ec as [?|Ec]; try discriminate; simpl; unfold maker; rewrite Ec, Eo; unfold with_cells; hs; simpl; auto.
+    + exists (with_place b (advance (place b))). destruct x; simpl in P; try contradiction;
+        destruct Ec as [?|Ec]; try discriminate; simpl; unfold maker; rewrite Ec, Eo; unfold with_place; hs; simpl; auto.
   - intros a b f [_ [Eo _]] _. unfold may_tell, maker. rewrite Eo. auto.
   - intros a b f0 v [Ef [Eo [Ec [Ex [Es Ew]]]]] _. set (f := fact_code f0) in *. unfold tell_fact. rewrite Ef.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
@@ -134,23 +135,24 @@ Proof.
     + hs; simpl; auto.
       destruct Ex as [?|Ex]; auto. right. congruence.
   - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold restore. hs; simpl; auto.
-  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold with_cells. hs; simpl; auto.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold back. hs; simpl; auto.
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold with_place. hs; simpl; auto.
   - intros a b q us [_ [_ [_ [_ [Es _]]]]] P. destruct x; simpl in P; try (subst; reflexivity);
       rewrite (alike_equal _ _ _ Es) by auto; reflexivity.
   - intros a b v [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold viewed. hs; simpl; auto. apply Forall2_alike_refl.
   - intros a b q us v [Ef [Eo _]] _ _. rewrite Eo. auto.
-  - intros a b k a0 [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold opened. hs; simpl; auto. congruence.
-  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold closed. hs; simpl; auto.
+  - intros a b k a0 [Ef [Eo [Ec [Ex [Es Ew]]]]] _. unfold opened. hs; simpl; auto; try congruence; try (destruct Ec as [?|Ec]; [left; auto | right; rewrite Ec; reflexivity]).
+  - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold closed. hs; simpl; auto; try (destruct Ec as [?|Ec]; [left; auto | right; rewrite Ec; reflexivity]).
   - intros a b f [Ef _]. unfold sealed_facts. rewrite Ef. auto.
-  - intros a b q us a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]] P. unfold keep. hs; simpl; auto.
+  - intros a b q us a0 f [Ef [Eo [Ec [Ex [Es Ew]]]]] P. unfold keep, with_place. hs; simpl; auto; try try (destruct Ec as [?|Ec]; [left; auto | right; rewrite Ec; reflexivity]).
     constructor; auto. unfold pending_alike; simpl. repeat split; auto.
   - intros a b a1 b1 k [_ [Eo _]] [_ [_ [_ [_ [_ Ew']]]]]. rewrite Eo.
     apply kept_inside_alike; auto. intros c c' [_ [_ [_ [_ [_ [Oc _]]]]]]. exact Oc.
   - intros a b f [_ [_ [_ [_ [_ Ew]]]]]. unfold woken. apply Forall2_filter. auto.
   - intros a b [_ [_ [_ [_ [_ Ew]]]]]. auto.
-  - intros a b c c' [Ef [Eo [Ec [Ex [Es Ew]]]]] P. pose proof P as [Q [T [On [Sc [Fo [Oc [Uc Lc]]]]]]].
+  - intros a b c c' [Ef [Eo [Ec [Ex [Es Ew]]]]] P. pose proof P as [Q [T [On [Sc [Fo [Oc [Uc [Lc Pc]]]]]]]].
     split; [| split; [auto | split; [auto | split; [auto | exact Lc]]]].
-    unfold rescope. hs; simpl; auto. apply Forall2_remove; auto.
+    unfold rescope. hs; simpl; auto; apply Forall2_remove; auto.
   - intros a b [Ef [Eo [Ec [Ex [Es Ew]]]]]. unfold set_aside. hs; simpl; auto.
   - intros a b a1 b1 [Ef [Eo [Ec [Ex [Es Ew]]]]] [Ef' [Eo' [Ec' [Ex' [Es' Ew']]]]]. unfold rejoined. hs; simpl; auto.
   - intros c c' [_ [_ [On _]]]. auto.
@@ -167,9 +169,12 @@ Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 
 Definition no_tell (st : step) := match st with STell _ => False | _ => True end.
-Definition no_new_cell (st : step) := st <> SAsk NewCell.
+(* A step that takes no place: it makes no cell and asks no question. *)
+Definition no_new_cell (st : step) :=
+  match st with SAsk (NewCell _) | SAsk (Ruled _ _) | SCheck _ _ => False | _ => True end.
 
-(* Without a tell no fact changes; without making a cell no cell is made. *)
+(* Without a tell no fact changes; without making a cell or asking a
+   question the place does not move. *)
 Theorem needed_tell :
   (forall g q, only no_tell (rule g q)) -> forall s p o s1,
   run improve final rule declare s p o s1 -> only no_tell p -> facts s1 = facts s.
@@ -183,7 +188,7 @@ Proof.
     (fun s f o s1 _ => facts s1 = facts s)); intros;
     try match goal with O : only _ _ |- _ => inversion O; subst end;
     try match goal with N : no_tell (STell _) |- _ => destruct N end;
-    unfold restore, closed, opened, viewed, keep, rescope, with_cells, undo in *; simpl in *.
+    unfold restore, closed, opened, viewed, keep, rescope, with_place, undo in *; simpl in *.
   all: try congruence.
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end; congruence).
   all: try (match goal with e : reading _ _ _ _ = Some _ |- _ => destruct q; simpl in e; inversion e; subst; auto end).
@@ -202,35 +207,31 @@ Proof.
          rewrite E, F, Nat.sub_diag; auto end.
 Qed.
 
-Lemma tell_cells s f v s1 : tell_fact improve s f v = Some s1 -> cells s1 = cells s.
+Lemma tell_cells s f v s1 : tell_fact improve s f v = Some s1 -> place s1 = place s.
 Proof.
   unfold tell_fact. destruct (find (facts s) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
     intros e; inversion e; subst; auto.
 Qed.
 
 Theorem needed_new_cell :
-  (forall g q, only no_new_cell (rule g q)) -> forall s p o s1,
-  run improve final rule declare s p o s1 -> only no_new_cell p -> cells s1 = cells s.
+  forall s p o s1, run improve final rule declare s p o s1 -> only no_new_cell p -> place s1 = place s.
 Proof.
-  intros Ru.
   apply (run_ind5 improve final rule declare
-    (fun s p o s1 _ => only no_new_cell p -> cells s1 = cells s)
-    (fun s q o s1 _ => no_new_cell (SAsk q) -> cells s1 = cells s)
-    (fun s q a o s1 _ => cells s1 = 0)
-    (fun s q us a o s1 _ => cells s1 = cells s)
-    (fun s f o s1 _ => cells s1 = cells s)); intros;
+    (fun s p o s1 _ => only no_new_cell p -> place s1 = place s)
+    (fun s q o s1 _ => no_new_cell (SAsk q) -> place s1 = place s)
+    (fun s q a o s1 _ => True)
+    (fun s q us a o s1 _ => True)
+    (fun s f o s1 _ => place s1 = place s)); intros; auto;
     try match goal with O : only _ _ |- _ => inversion O; subst end;
+    try match goal with N : no_new_cell _ |- _ => simpl in N; try contradiction end;
     try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => pose proof (tell_cells _ _ _ _ e) end);
     try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [_ [? _]]] end);
-    unfold restore, closed, opened, viewed, keep, rescope, with_cells, undo in *; simpl in *.
+    unfold restore, back, rejoined, set_aside, viewed, keep, rescope, with_place, undo in *; simpl in *.
   all: repeat match goal with H : only no_new_cell ?p -> _ |- _ =>
-         let X := fresh in assert (X : only no_new_cell p) by (auto; apply Ru); specialize (H X) end.
-  all: repeat match goal with H : no_new_cell ?st -> _ |- _ =>
-         let X := fresh in assert (X : no_new_cell st) by (auto; discriminate); specialize (H X) end.
-  all: try (match goal with |- context [refused ?r] => destruct (refused r); simpl end).
+         let X := fresh in assert (X : only no_new_cell p) by auto; specialize (H X) end.
+  all: repeat match goal with H : ?P -> place _ = place _, X : ?P |- _ => specialize (H X) end.
   all: try congruence.
-  all: try (match goal with e : reading _ _ _ _ = Some _ |- _ => destruct q; simpl in e; inversion e; subst; simpl; auto end).
-  all: exfalso; match goal with N : no_new_cell (SAsk NewCell) |- _ => apply N; auto end.
+  all: try (match goal with e : reading _ _ _ _ = Some _ |- _ => destruct q; simpl in e; inversion e; subst; simpl in *; auto; contradiction end).
 Qed.
 
 End Writers.

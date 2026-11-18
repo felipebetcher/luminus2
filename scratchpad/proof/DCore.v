@@ -73,7 +73,7 @@ Proof.
     intros e; inversion e; subst; unfold frame_same; simpl; auto.
 Qed.
 
-Lemma enter_open p s s0 : enter p s = Some s0 -> open s0 = open s /\ facts s0 = facts s /\ cells s0 = cells s /\ waiting s0 = waiting s.
+Lemma enter_open p s s0 : enter p s = Some s0 -> open s0 = open s /\ facts s0 = facts s /\ place s0 = place s /\ waiting s0 = waiting s.
 Proof.
   destruct p; simpl; [| | destruct (nth_error (scope s) level) as [[? ? []]|] |]; intros e; inversion e; subst; simpl; auto.
 Qed.
@@ -81,7 +81,7 @@ Qed.
 Ltac frame_auto :=
   unfold frame_same in *;
   repeat match goal with H : _ /\ _ |- _ => destruct H | H : exists _, _ |- _ => destruct H end;
-  unfold frame_same, restore, undo, closed, opened, viewed, keep, with_cells, set_aside, rejoined in *; simpl in *;
+  unfold frame_same, restore, undo, closed, opened, viewed, keep, with_place, set_aside, rejoined in *; simpl in *;
   repeat split; congruence.
 
 (* What is put ends with its extent; the questions open after are those
@@ -128,23 +128,23 @@ Qed.
 Lemma skip_front {A} (l m : list A) : skipn (length l) (l ++ m) = m.
 Proof. induction l; simpl; auto. Qed.
 
-Definition grew (s s1 : state) := (exists l, facts s1 = l ++ facts s) /\ cells s <= cells s1.
+Definition grew (s s1 : state) := exists l, facts s1 = l ++ facts s.
 
 Lemma grew_undo s s1 : grew s s1 -> facts (undo s s1) = facts s.
 Proof.
-  intros [[l e] _]. unfold undo. simpl. rewrite e, length_app, Nat.add_sub, skip_front. auto.
+  intros [l e]. unfold undo. simpl. rewrite e, length_app, Nat.add_sub, skip_front. auto.
 Qed.
 
 Lemma tell_grew s f v s1 : tell_fact improve s f v = Some s1 -> grew s s1.
 Proof.
   unfold tell_fact, grew. destruct (find (facts s) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
-    intros e; inversion e; subst; simpl; (split; [| lia]); [exists [] | exists [(f, u)] | exists [(f, v)]]; auto.
+    intros e; inversion e; subst; simpl; [exists [] | exists [(f, u)] | exists [(f, v)]]; auto.
 Qed.
 
 Ltac grew_auto :=
   unfold grew in *;
   repeat match goal with H : _ /\ _ |- _ => destruct H | H : exists _, _ |- _ => destruct H end;
-  unfold restore, closed, opened, keep, with_cells, with_scope in *; simpl in *.
+  unfold restore, back, closed, opened, keep, with_place, with_scope, viewed in *; simpl in *.
 
 (* A run only adds to the log of facts and to the cells. *)
 Ltac grows_cases :=
@@ -154,52 +154,51 @@ Ltac grows_cases :=
   (try (unfold undo; simpl));
   (try (match goal with |- context [refused ?rr] => destruct (refused rr) end; unfold undo; simpl));
   (grew_auto);
-  (try (split; [exists []; auto; fail | lia]));
-  (try (split; [exists []; match goal with e : facts ?x = _ ++ facts ?y |- context [skipn _ (facts ?x)] => rewrite e, length_app, Nat.add_sub, skip_front end; auto; fail | lia]));
+  (try (exists []; auto; fail));
+  (try (exists []; match goal with e : facts ?x = _ ++ facts ?y |- context [skipn _ (facts ?x)] => rewrite e, length_app, Nat.add_sub, skip_front end; auto; fail));
   (try (match goal with e : facts ?x = _ ++ facts ?y, e2 : facts _ = _ ++ skipn _ (facts ?x) |- _ =>
               rewrite e, length_app, Nat.add_sub, skip_front in e2 end;
-            split; [eexists; eauto | lia]));
-  (try (split; [eexists; repeat (match goal with e : facts _ = _ |- _ => rewrite e end); rewrite ?app_assoc; eauto; fail | lia])).
+            eexists; eauto));
+  (try (eexists; repeat (match goal with e : facts _ = _ |- _ => rewrite e end); rewrite ?app_assoc; eauto; fail)).
 
 Theorem grows :
   forall s p o s1, run s p o s1 -> grew s s1.
 Proof.
   apply (run_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
-    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q us a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+    (fun s q a o s1 _ => grew s s1) (fun s q us a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
 Qed.
 
-(* A question's rounds count cells from none. *)
 Theorem grows_rounds :
-  forall s q a o s1, rounds improve final rule declare s q a o s1 -> grew (with_cells s 0) s1.
+  forall s q a o s1, rounds improve final rule declare s q a o s1 -> grew s s1.
 Proof.
   apply (rounds_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
-    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q us a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+    (fun s q a o s1 _ => grew s s1) (fun s q us a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
 Qed.
 
 Lemma undo_closed_rounds s v q a o s1 :
-  rounds improve final rule declare (viewed s v) q a o s1 -> undo s (closed s s1) = s.
+  rounds improve final rule declare (viewed s v) q a o s1 -> undo s (closed s s1) = with_place s (advance (place s)).
 Proof.
-  intros H. destruct (grows_rounds _ _ _ _ _ H) as [[l e] _]. destruct (extent_rounds _ _ _ _ _ H) as [e1 [e2 _]].
-  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, viewed, with_cells in *; simpl in *; subst.
+  intros H. destruct (grows_rounds _ _ _ _ _ H) as [l e]. destruct (extent_rounds _ _ _ _ _ H) as [e1 [e2 _]].
+  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, viewed, with_place in *; simpl in *; subst.
   rewrite length_app, Nat.add_sub, skip_front. reflexivity.
 Qed.
 
 Lemma undo_set_aside s body o s1 :
-  run (set_aside s) body o s1 -> undo s (rejoined s s1) = with_cells s (cells s1).
+  run (set_aside s) body o s1 -> undo s (rejoined s s1) = with_place s (place s1).
 Proof.
-  intros H. destruct (grows _ _ _ _ H) as [[l e] _]. destruct (extent _ _ _ _ H) as [e1 [e2 e3]].
-  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, rejoined, set_aside, with_cells in *; simpl in *; subst.
+  intros H. destruct (grows _ _ _ _ H) as [l e]. destruct (extent _ _ _ _ H) as [e1 [e2 e3]].
+  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, rejoined, set_aside, with_place in *; simpl in *; subst.
   rewrite length_app, Nat.add_sub, skip_front. reflexivity.
 Qed.
 
 (* A failed body is taken back exactly, but for the cells it made, which
    stay made; the checks it kept are taken back with it. *)
-Theorem undo_restores s p o s1 : run s p o s1 -> undo s s1 = with_cells s (cells s1).
+Theorem undo_restores s p o s1 : run s p o s1 -> undo s s1 = with_place s (place s1).
 Proof.
-  intros H. destruct (grows _ _ _ _ H) as [[l e] _]. destruct (extent _ _ _ _ H) as [e1 [e2 e3]].
-  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, with_cells; simpl in *; subst.
+  intros H. destruct (grows _ _ _ _ H) as [l e]. destruct (extent _ _ _ _ H) as [e1 [e2 e3]].
+  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, with_place; simpl in *; subst.
   rewrite length_app, Nat.add_sub, skip_front. reflexivity.
 Qed.
 
@@ -244,7 +243,7 @@ Proof.
   all: try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => pose proof (tell_improved _ _ _ _ e) end).
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end).
   all: try (match goal with e : reading _ _ _ _ = Some _ |- _ => destruct q; simpl in e; inversion e; subst; apply improved_refl end).
-  all: unfold restore, closed, opened, keep, with_cells in *; simpl in *.
+  all: unfold restore, back, closed, opened, viewed, keep, with_place in *; simpl in *.
   all: try (destruct (refused r)).
   all: try (match goal with H : run ?a _ _ ?b |- context [undo ?a ?b] => rewrite (grew_undo _ _ (grows _ _ _ _ H)) end).
   all: try apply improved_refl.
@@ -259,10 +258,10 @@ Proof.
   all: try (match goal with H : run ?a _ _ ?b, H0 : improved (skipn _ (facts ?b)) _ |- _ =>
               let G := fresh in pose proof (grew_undo _ _ (grows _ _ _ _ H)) as G; unfold undo in G; simpl in G; rewrite G in H0; exact H0 end).
   all: try (match goal with H : rounds _ _ _ _ _ _ _ _ ?b |- _ =>
-              let G := fresh in destruct (grows_rounds _ _ _ _ _ H) as [[l G] _];
+              let G := fresh in destruct (grows_rounds _ _ _ _ _ H) as [l G];
               unfold undo; simpl; rewrite G, length_app, Nat.add_sub, skip_front; apply improved_refl end).
   all: try (match goal with H : run ?a _ _ ?b |- improved _ (skipn _ (facts ?b)) =>
-              let G := fresh in destruct (grows _ _ _ _ H) as [[l G] _];
+              let G := fresh in destruct (grows _ _ _ _ H) as [l G];
               rewrite G, length_app, Nat.add_sub, skip_front; apply improved_refl end).
   all: try (match goal with |- improved (skipn _ _) _ => idtac end; fail).
   all: try (eapply improved_trans; [eassumption | eapply improved_trans; eassumption]).

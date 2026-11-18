@@ -16,7 +16,7 @@ Inductive behaviour :=
   | Read (q : question) (next : result -> behaviour)
   | Finish (answer : result) (tells : list (fact * nat)) (made : nat).
 
-Definition pure (q : question) : Prop := match q with Ruled _ _ | NewCell => False | _ => True end.
+Definition pure (q : question) : Prop := match q with Ruled _ _ | NewCell _ => False | _ => True end.
 
 Inductive pure_reads : behaviour -> Prop :=
   | pure_read q next : pure q -> (forall r, pure_reads (next r)) -> pure_reads (Read q next)
@@ -44,7 +44,7 @@ Fixpoint ending (b : behaviour) (s : state) : ends :=
 Fixpoint tells (ws : list (fact * nat)) (k : prog) : prog :=
   match ws with [] => k | (f, v) :: rest => Tell f v (tells rest k) end.
 
-Fixpoint news (n : nat) (k : prog) : prog := match n with 0 => k | S n => Ask NewCell (fun _ => news n k) end.
+Fixpoint news (n : nat) (k : prog) : prog := match n with 0 => k | S n => Ask (NewCell Hole) (fun _ => news n k) end.
 
 Fixpoint program (b : behaviour) : prog :=
   match b with Read q next => Ask q (fun r => program (next r)) | Finish a ws n => tells ws (news n (Ret a)) end.
@@ -73,11 +73,11 @@ Proof.
 Qed.
 
 Lemma news_run n : forall s k o s2,
-  run improve final rule declare (with_cells s (cells s + n)) k o s2 -> run improve final rule declare s (news n k) o s2.
+  run improve final rule declare (with_place s (Nat.iter n advance (place s))) k o s2 -> run improve final rule declare s (news n k) o s2.
 Proof.
   induction n as [|n IH]; simpl; intros s k o s2 H.
-  - rewrite Nat.add_0_r in H. destruct s; exact H.
-  - eapply run_ask; [apply asked_here; reflexivity |]. apply IH. simpl. rewrite <- plus_n_Sm in H. exact H.
+  - destruct s; exact H.
+  - eapply run_ask; [apply asked_here; reflexivity |]. apply IH. simpl. rewrite <- Nat.iter_succ_r. exact H.
 Qed.
 
 Theorem every_behaviour_is_a_program b s :
@@ -85,7 +85,7 @@ Theorem every_behaviour_is_a_program b s :
   match ending b s with
   | Stopped t => run improve final rule declare s (program b) (Stops t) s
   | Finished a ws n => forall s1, told_all s ws = Some s1 ->
-      run improve final rule declare s (program b) (Gives a) (with_cells s1 (cells s1 + n))
+      run improve final rule declare s (program b) (Gives a) (with_place s1 (Nat.iter n advance (place s1)))
   end.
 Proof.
   intros P W. induction P as [q next Q _ IH | a ws n]; simpl.

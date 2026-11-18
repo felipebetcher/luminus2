@@ -46,13 +46,16 @@ Hypothesis R_enter : forall s t p,
   R s t -> allowed (SPut p) ->
   match enter p s, enter p t with Some s1, Some t1 => R s1 t1 | None, None => True | _, _ => False end.
 Hypothesis R_restore : forall s t s1 t1, R s t -> R s1 t1 -> R (restore s s1) (restore t t1).
-Hypothesis R_undo : forall s t s1 t1, R s t -> R s1 t1 -> R (with_cells s (cells s1)) (with_cells t (cells t1)).
+Hypothesis R_back : forall s t s1 t1, R s t -> R s1 t1 -> R (back s s1) (back t t1).
+Hypothesis R_undo : forall s t s1 t1, R s t -> R s1 t1 -> R (with_place s (place s1)) (with_place t (place t1)).
 Hypothesis R_view : forall s t q us, R s t -> allowed (SAsk (Ruled q us)) -> view_of (scope s) us = view_of (scope t) us.
 Hypothesis R_open : forall s t q us v, R s t -> allowed (SAsk (Ruled q us)) -> view_of (scope s) us = Some v ->
   find (open s) (key_of q v) = find (open t) (key_of q v).
+Hypothesis R_closed : forall s t s1 t1, R s t -> R s1 t1 -> R (closed s s1) (closed t t1).
 Hypothesis R_keep : forall s t q us a f,
   R s t -> allowed (SCheck q us) ->
-  R (keep s (Pending q a f (scope s) (forces s) (open s) us)) (keep t (Pending q a f (scope t) (forces t) (open t) us)).
+  R (keep (with_place s (advance (place s))) (Pending q a f (scope s) (forces s) (open s) us (place s)))
+    (keep (with_place t (advance (place t))) (Pending q a f (scope t) (forces t) (open t) us (place t))).
 Hypothesis R_kept_inside : forall s t s1 t1 k, R s t -> R s1 t1 ->
   match kept_inside k (open s) (waiting s1), kept_inside k (open t) (waiting t1) with
   | None, None => True | Some c, Some c' => RP c c' | _, _ => False
@@ -189,7 +192,8 @@ Proof.
   - intros s q us a d s1 _ IH P t A. destruct (IH (check_asks _ _ P) t A) as [t1 [Run1 Rel1]].
     exists t1. split; [apply checked_refused; auto | auto].
   - intros s q us a f s1 _ IH P t A. destruct (IH (check_asks _ _ P) t A) as [t1 [Run1 Rel1]].
-    exists (keep t (Pending q a f (scope t) (forces t) (open t) us)). split; [eapply checked_kept; eauto | apply R_keep; auto].
+    exists (keep (with_place t (advance (place t))) (Pending q a f (scope t) (forces t) (open t) us (place t))).
+    split; [eapply checked_kept; eauto | apply R_keep; auto].
   - intros s q us a d s1 _ IH P t A. destruct (IH (check_asks _ _ P) t A) as [t1 [Run1 Rel1]].
     exists t1. split; [eapply checked_conflict; eauto | auto].
   - intros s q us a s1 _ IH P t A. destruct (IH (check_asks _ _ P) t A) as [t1 [Run1 Rel1]].
@@ -198,12 +202,12 @@ Proof.
   - intros s c cs s1 o s2 _ IH1 _ IH2 t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
     destruct (R_rescope _ _ _ _ A P) as [A' [Q [T' [U Al]]]].
     destruct (IH1 Al _ A') as [t1 [Run1 Rel1]].
-    destruct (IH2 _ _ (R_restore _ _ _ _ A Rel1) Ls) as [t2 [Run2 Rel2]].
+    destruct (IH2 _ _ (R_back _ _ _ _ A Rel1) Ls) as [t2 [Run2 Rel2]].
     exists t2. split; [eapply wake_some; [rewrite Q, T', U; eauto | eauto] | auto].
   - intros s c cs d s1 o s2 _ IH1 _ IH2 t cs' A L. inversion L as [|? c' ? cs'' P Ls]; subst.
     destruct (R_rescope _ _ _ _ A P) as [A' [Q [T' [U Al]]]].
     destruct (IH1 Al _ A') as [t1 [Run1 Rel1]].
-    destruct (IH2 _ _ (R_restore _ _ _ _ A Rel1) Ls) as [t2 [Run2 Rel2]].
+    destruct (IH2 _ _ (R_back _ _ _ _ A Rel1) Ls) as [t2 [Run2 Rel2]].
     exists t2. split; [eapply wake_refused; [rewrite Q, T', U; eauto | eauto] | auto].
 Qed.
 

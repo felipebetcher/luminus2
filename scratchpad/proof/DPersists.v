@@ -60,7 +60,7 @@ Hypothesis final_top : forall f a b, final f a = true -> up f a b -> b = a.
 Hypothesis at_least_up : forall f v w, at_least improve f v w = true <-> up f v w.
 
 Definition below (s t : state) :=
-  improved up (facts s) (facts t) /\ cells s = cells t /\ scope s = scope t /\
+  improved up (facts s) (facts t) /\ place s = place t /\ scope s = scope t /\
   forces s = forces t /\ open s = open t /\ waiting s = waiting t.
 
 Lemma below_refl s : below s s.

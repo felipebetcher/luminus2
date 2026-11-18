@@ -86,10 +86,7 @@ Proof. intros G. apply same_facts. symmetry. apply grew_undo. exact G. Qed.
 
 Lemma grew_closed s v q a o s1 :
   rounds improve final rule declare (viewed s v) q a o s1 -> grew s (closed s s1).
-Proof.
-  intros R. destruct (grows_rounds improve final rule declare _ _ _ _ _ R) as [[l G] _].
-  split; [exists l; exact G | unfold closed; simpl; lia].
-Qed.
+Proof. intros R. exact (grows_rounds improve final rule declare _ _ _ _ _ R). Qed.
 
 Lemma grew_rejoined s body o s1 :
   run improve final rule declare (set_aside s) body o s1 -> grew s (rejoined s s1).
@@ -124,13 +121,13 @@ Proof.
   - match goal with T : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ T) as [Eo [Ef [_ Ew]]] end.
     assert (O0 : outside c s0) by (destruct H1 as [A W]; split; [rewrite Eo | rewrite Ew]; auto).
     destruct (H O0) as [O1 S1].
-    assert (Or : outside c (restore s s1)) by (destruct H1, O1; split; unfold restore; simpl; auto).
+    assert (Or : outside c (back s s1)) by (destruct H1, O1; split; unfold back; simpl; auto).
     destruct (H0 Or). split; [auto |].
     eapply same_trans; [apply same_facts; symmetry; exact Ef |]. eapply same_trans; [exact S1 |].
     eapply same_trans; [apply same_facts; reflexivity | auto].
   - match goal with T : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ T) as [Eo [Ef [_ Ew]]] end.
     assert (O0 : outside c s0) by (destruct H0 as [A W]; split; [rewrite Eo | rewrite Ew]; auto).
-    destruct (H O0) as [O1 S1]. split; [destruct H0, O1; split; unfold restore; simpl; auto |].
+    destruct (H O0) as [O1 S1]. split; [destruct H0, O1; split; unfold back; simpl; auto |].
     eapply same_trans; [apply same_facts; symmetry; exact Ef |]. exact S1.
   - auto.
   - assert (Oa : outside c (set_aside s)) by (destruct H2; split; unfold set_aside; simpl; auto).
@@ -163,7 +160,7 @@ Proof.
     + apply undo_same. eapply grew_rejoined; eassumption.
   (* asked *)
   - destruct q; simpl in e; try discriminate; inversion e; subst; split; auto; try apply same_refl;
-      destruct H; split; unfold with_cells; simpl; auto.
+      destruct H; split; unfold with_place; simpl; auto.
   - assert (Ov : outside c (viewed s v)) by (destruct H0; split; unfold viewed; simpl; auto).
     destruct (H Ov) as [O1 S1]. destruct (refused r).
     + split; [destruct H0, O1; split; unfold undo, closed; simpl; auto |].
@@ -200,13 +197,13 @@ Proof.
   - inversion H1 as [|? ? Ac Acs]; subst.
     assert (Or : outside c (rescope s c0)) by (destruct H2; split; unfold rescope; simpl; auto; apply forall_remove_one; auto).
     destruct (H Or) as [O1 S1].
-    assert (Ob : outside c (restore s s1)) by (destruct H2, O1; split; unfold restore; simpl; auto).
+    assert (Ob : outside c (back s s1)) by (destruct H2, O1; split; unfold back; simpl; auto).
     destruct (H0 Acs Ob) as [O2 S2]. split; [auto |].
     eapply same_trans; [exact S1 |]. eapply same_trans; [apply same_facts; reflexivity | exact S2].
   - inversion H1 as [|? ? Ac Acs]; subst.
     assert (Or : outside c (rescope s c0)) by (destruct H2; split; unfold rescope; simpl; auto; apply forall_remove_one; auto).
     destruct (H Or) as [O1 S1].
-    assert (Ob : outside c (restore s s1)) by (destruct H2, O1; split; unfold restore; simpl; auto).
+    assert (Ob : outside c (back s s1)) by (destruct H2, O1; split; unfold back; simpl; auto).
     destruct (H0 Acs Ob) as [O2 S2]. split; [auto |].
     eapply same_trans; [exact S1 |]. eapply same_trans; [apply same_facts; reflexivity | exact S2].
 Qed.

@@ -12,7 +12,7 @@
      system must keep of them is `Waiting.v`'s. *)
 From Stdlib Require Import List Arith Lia.
 From Stdlib Require Cantor.
-From Proof Require Import Design DCore.
+From Proof Require Import Design DCore DKey.
 Import ListNotations.
 
 Section Separate.
@@ -27,7 +27,7 @@ Definition indistinct (s t : state) :=
 Definition inforce (s : state) c := match find (forces s) c with Some o => o | None => None end.
 
 Definition alike_seen (s t : state) :=
-  (forall f, find (facts s) f = find (facts t) f) /\ cells s = cells t /\ scope s = scope t /\
+  (forall f, find (facts s) f = find (facts t) f) /\ place s = place t /\ scope s = scope t /\
   (forall c, inforce s c = inforce t c) /\ (forall q, find (open s) q = find (open t) q).
 
 Definition plain (q : question) := match q with Ruled _ _ => False | _ => True end.
@@ -119,17 +119,17 @@ Proof. destruct a, b; simpl; congruence. Qed.
 
 Theorem readings_separate_store s t :
   indistinct s t -> indistinct t s ->
-  (forall f, find (facts s) f = find (facts t) f) /\ cells s = cells t /\ scope s = scope t /\
+  (forall f, find (facts s) f = find (facts t) f) /\ place s = place t /\ scope s = scope t /\
   (forall c, inforce s c = inforce t c).
 Proof.
   intros I J. split; [intros f; apply facts_alike; auto |].
   assert (R : forall q v w s1 t1, plain q -> reading improve final s q = Some (Gives v, s1) ->
               reading improve final t q = Some (Gives w, t1) -> v = w) by (intros; eapply reading_value; eauto).
   split; [| split].
-  - specialize (R NewCell). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
+  - specialize (R (NewCell Hole)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
     injection R as R. unfold cell_name in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R.
     apply (f_equal snd) in R. cbn [snd] in R. apply (f_equal Cantor.of_nat) in R. rewrite !Cantor.cancel_of_to in R.
-    apply (f_equal snd) in R. cbn [snd] in R. exact R.
+    apply (f_equal snd) in R. cbn [snd] in R. apply path_code_injective. exact R.
   - apply bindings_equal.
     + specialize (R Depth). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl). congruence.
     + intros i. specialize (R (TypeAt i)). simpl in R. specialize (R _ _ _ _ Logic.I eq_refl eq_refl).
@@ -161,7 +161,7 @@ Hypothesis antisymmetric : forall f a b, improve f a b = Some b -> improve f b a
 Variable S : system.
 
 Inductive reached : inner S -> state -> Prop :=
-  | reached_start : reached (start S) (State [] 0 [] [] [] [])
+  | reached_start : reached (start S) (State [] [0] [] [] [] [])
   | reached_step rule declare p o a s a1 s1 :
       reached a s -> runs S rule declare a p o a1 -> run improve final rule declare s p o s1 -> reached a1 s1.
 
@@ -171,7 +171,7 @@ Definition meets : Prop :=
 
 Theorem state_is_forced :
   meets -> forall a s1 s2, reached a s1 -> reached a s2 ->
-  (forall f, find (facts s1) f = find (facts s2) f) /\ cells s1 = cells s2 /\ scope s1 = scope s2 /\
+  (forall f, find (facts s1) f = find (facts s2) f) /\ place s1 = place s2 /\ scope s1 = scope s2 /\
   (forall c, inforce s1 c = inforce s2 c).
 Proof.
   intros M a s1 s2 R1 R2. apply (readings_separate_store improve final holds_itself antisymmetric).

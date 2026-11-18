@@ -7,7 +7,7 @@ From Proof Require Import Design DCore DSimulate.
 Import ListNotations.
 
 Definition alike (s t : state) :=
-  (forall f, find (facts s) f = find (facts t) f) /\ cells s = cells t /\ scope s = scope t /\
+  (forall f, find (facts s) f = find (facts t) f) /\ place s = place t /\ scope s = scope t /\
   forces s = forces t /\ open s = open t /\ waiting s = waiting t.
 
 Lemma only_all p : only (fun _ => True) p.
@@ -30,7 +30,7 @@ Proof.
   - intros a b q o0 a1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _ e.
     destruct q; simpl in e; try discriminate; inversion e; subst; clear e; simpl;
       unfold entry, maker; rewrite ?Ff, ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]);
-      unfold with_cells; alike_split; simpl; auto.
+      unfold with_place; alike_split; simpl; auto.
   - intros a b f [_ [_ [_ [_ [Fo _]]]]] _. unfold may_tell, maker. rewrite Fo. auto.
   - intros a b f0 v [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. set (f := fact_code f0) in *. unfold tell_fact. rewrite Ff.
     destruct (find (facts b) f) as [w|]; [destruct (improve f w v) as [u|]; [destruct (Nat.eqb u w)|]|];
@@ -41,15 +41,17 @@ Proof.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]].
     unfold restore. alike_split; simpl; auto.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]].
-    unfold with_cells. alike_split; simpl; auto.
+    unfold back. alike_split; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]].
+    unfold with_place. alike_split; simpl; auto.
   - intros a b q us [_ [_ [Fs _]]] _. rewrite Fs. auto.
   - intros a b v [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold viewed. alike_split; simpl; auto.
   - intros a b q us v [_ [_ [_ [_ [Fo _]]]]] _ _. rewrite Fo. auto.
   - intros a b k x [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold opened. alike_split; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]].
-    unfold closed. alike_split; simpl; auto.
+    unfold closed. alike_split; simpl; auto; congruence.
   - intros a b f [Ff _]. unfold sealed_facts. rewrite Ff. auto.
-  - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
+  - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep, with_place. rewrite Fs, Fx. alike_split; simpl; auto; congruence.
   - intros a b a1 b1 k [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
     destruct (kept_inside k (open b) (waiting b1)); auto.
   - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken. rewrite Fw. apply Forall2_same.

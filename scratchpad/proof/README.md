@@ -17,14 +17,14 @@ is closed under the global context: no axiom, nothing admitted.
 | verbs (`prog`, besides `Ret`) | 5: `Ask`, `Tell`, `Check`, `Put`, `Attempt`; `Tell` and `Check` give their rule no result | none |
 | questions (`question`) | 9 | none |
 | of which readings | 7: `AtLeast`, `Final`, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`; the four of the scope read the rule's own view | none |
-| of which not readings | 2: `Ruled q uses` (a rule answers it, on the view of the variables it names), `NewCell` (makes a cell) | |
+| of which not readings | 2: `Ruled q uses` (a rule answers it, on the view of the variables it names), `NewCell kind` (makes a hole or a name) | |
 | puts (`put`) | 4: `Bind`, `Define`, `Refine`, `Context` | none: each is needed (`each_put_is_the_one`) |
 | what a question declares (`declared`) | 4: `law_of`, `join_of`, `passes`, `assumed` | |
 | what a fact declares | 2: its join (`improve`) and its final answers (`final`) | |
 | outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`, `Conflict`), which no rule sees; an attempt sees a conflict as a refusal | |
 | the engine's reasons for refusing | 6 | |
-| parts of the state (`state`) | 6: facts, the cells the rule being run has made, scope, contexts in force, questions open, checks kept | |
-| what a kept check holds (`pending`) | 7: its question, the variables it names, the answer told, the fact it waits on, its scope, its contexts, the questions open | |
+| parts of the state (`state`) | 6: facts, the place (the steps the rule being run has taken, then the places of the asks above), scope, contexts in force, questions open, checks kept | |
+| what a kept check holds (`pending`) | 8: its question, the variables it names, the answer told, the fact it waits on, its scope, its contexts, the questions open, its place | |
 | what a read records (`read`) | 7 kinds | `ReadDepth` |
 | the key (`key`) | 3: kind, canonical form, types of the variables used | |
 | the record of an answer (`kept`) | 2: its reads; for each question it asked, the key and what it gave | |
@@ -241,9 +241,13 @@ item names the theorem that asks for it.
    outcome is that check's wait. An answered question may leave checks
    kept.
    `refusal_over_a_kept_check_waits` (conduct).
-11. **Cells.** A cell is named by the questions open where it was made and
-   its place among the innermost rule's cells. A question's rule counts
-   its cells from none. `Cell` has no `Ord` and no number open to rules.
+11. **Cells.** A rule makes a hole (`NewCell Hole`) or a name (`NewCell
+   Name`). A name is named by the questions open above it and its step in
+   the innermost rule: one per question, the same at every ask. A hole is
+   named by its whole place, the steps of the rules above it: fresh at
+   every ask. A step is a cell made or a question asked. `Cell` has no
+   `Ord` and no number open to rules.
+   `asked_twice_names_alike_holes_apart` (DKey);
    `identity_is_what_made_it`, `top_level_cells_alias` (conduct);
    `threads_name_cells_alike` (catalogue); `kept_is_the_template`
    (terms).
@@ -367,11 +371,6 @@ item names the theorem that asks for it.
   key from one rule make cells of one name, where every take should get
   fresh cells (terms/Kept.v). Naming an ask by its place among its
   asker's steps, as a cell is, closes it.
-- **Names and holes named apart.** A cell is named by the path of keys
-  above it; a hole should be named by the path of places, so two asks of
-  one key share no hole. This is the last change to `Design.v` before the
-  design is fixed, and the prototype is not built from the list until it
-  is in.
 - **Every effect with checks kept.** `every_behaviour_is_a_program` and
   `every_keeping_change_is_made` hold on a store with no check kept; with
   checks kept, a tell also wakes them, which the waking rows describe.

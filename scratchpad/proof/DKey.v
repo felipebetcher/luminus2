@@ -50,6 +50,21 @@ Proof.
   apply path_code_injective in P. apply (map_injective binding_code); auto. apply binding_code_injective.
 Qed.
 
+(* Two asks of one question from one rule run its rule from two places,
+   `h :: p` and `h :: p'`, under the same questions open. At each step of
+   that rule they make the same name, and two different holes: so the
+   second ask tells the same told-once facts of the same names, which is
+   no conflict, and shares no hole with the first. *)
+Theorem asked_twice_names_alike_holes_apart keys h p p' :
+  p <> p' ->
+  cell_name Name keys (h :: p) = cell_name Name keys (h :: p') /\
+  cell_name Hole keys (h :: p) <> cell_name Hole keys (h :: p').
+Proof.
+  intros N. split; [reflexivity |]. unfold cell_name. intros E.
+  apply to_nat_injective in E. destruct E as [_ E]. apply to_nat_injective in E. destruct E as [_ E].
+  apply path_code_injective in E. injection E as E. contradiction.
+Qed.
+
 Section Found.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
@@ -58,7 +73,7 @@ Variable declare : nat -> declared.
 
 (* Two stores that differ at most in the asker's scope. *)
 Definition elsewhere (s t : state) :=
-  facts s = facts t /\ cells s = cells t /\ forces s = forces t /\ open s = open t /\ waiting s = waiting t.
+  facts s = facts t /\ place s = place t /\ forces s = forces t /\ open s = open t /\ waiting s = waiting t.
 
 Lemma viewed_elsewhere s t v : elsewhere s t -> viewed s v = viewed t v.
 Proof. intros [F [C [X [O W]]]]. unfold viewed. rewrite F, C, X, O, W. reflexivity. Qed.

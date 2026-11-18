@@ -27,7 +27,7 @@ Definition no_at_least_no_tell (st : step) :=
 Definition unfinished (s t : state) :=
   (forall f, find (facts s) f = find (facts t) f \/
              (find (facts s) f = None /\ exists w, find (facts t) f = Some w /\ final f w = false)) /\
-  cells s = cells t /\ scope s = scope t /\ forces s = forces t /\ open s = open t /\ waiting s = waiting t.
+  place s = place t /\ scope s = scope t /\ forces s = forces t /\ open s = open t /\ waiting s = waiting t.
 
 Ltac us := split; [|split; [|split; [|split; [|split]]]].
 
@@ -43,21 +43,22 @@ Proof.
     destruct q; simpl in P; try contradiction; simpl in e; try discriminate; inversion e; subst; clear e.
     { exists b. split; [| auto]. simpl. f_equal. f_equal.
       destruct (Ff (fact_code f)) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto. }
-    all: unfold entry, maker; rewrite ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]); unfold with_cells; us; simpl; auto.
+    all: unfold entry, maker; rewrite ?Fc, ?Fs, ?Fx, ?Fo; eexists; (split; [reflexivity |]); unfold with_place; us; simpl; auto.
   - intros a b f _ P. contradiction.
   - intros a b f0 v _ P. set (f := fact_code f0) in *. contradiction.
   - intros a b p0 [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. destruct p0; simpl; rewrite ?Fs;
       [| | destruct (nth_error (scope b) level) as [[? ? []]|] |]; auto;
       unfold with_scope; us; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold restore. us; simpl; auto.
-  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold with_cells. us; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold back. us; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold with_place. us; simpl; auto.
   - intros a b q us [_ [_ [Fs _]]] _. rewrite Fs. auto.
   - intros a b v [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold viewed. us; simpl; auto.
   - intros a b q us v [_ [_ [_ [_ [Fo _]]]]] _ _. rewrite Fo. auto.
   - intros a b k x [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold opened. us; simpl; auto; congruence.
-  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto.
+  - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto; congruence.
   - intros a b f [Ff _]. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
-  - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
+  - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep, with_place. rewrite Fs, Fx. us; simpl; auto; congruence.
   - intros a b a1 b1 k [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
     destruct (kept_inside k (open b) (waiting b1)); auto.
   - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken. rewrite Fw. apply Forall2_same.
@@ -73,7 +74,7 @@ Qed.
 (* `AtLeast` does tell them apart: it waits where the fact is not told,
    and goes on where it holds the answer. *)
 Theorem at_least_sees_it f w :
-  let s := State [] 0 [] [] [] [] in let t := State [(fact_code f, w)] 0 [] [] [] [] in
+  let s := State [] [0] [] [] [] [] in let t := State [(fact_code f, w)] [0] [] [] [] [] in
   improve (fact_code f) w w = Some w ->
   reading improve final s (AtLeast f w) = Some (Stops (Waits (fact_code f)), s) /\
   reading improve final t (AtLeast f w) = Some (Gives (Ok 0), t).
@@ -84,7 +85,7 @@ Qed.
 (* Only `Final` gives a fact's answer. *)
 Theorem only_final_gives_values s t q o o' s1 t1 :
   (match q with Final _ => False | _ => True end) ->
-  cells s = cells t -> scope s = scope t -> forces s = forces t -> open s = open t ->
+  place s = place t -> scope s = scope t -> forces s = forces t -> open s = open t ->
   reading improve final s q = Some (Gives o, s1) -> reading improve final t q = Some (Gives o', t1) -> o = o'.
 Proof.
   intros N C S X O E1 E2. destruct q; simpl in *; try contradiction; try discriminate.

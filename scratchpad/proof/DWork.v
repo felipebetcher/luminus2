@@ -26,7 +26,7 @@ Theorem undo_takes_back_what_was_written s p o s1 :
   exists written, facts s1 = written ++ facts s /\ facts (undo s s1) = facts s /\
                   length (facts s1) - length (facts s) = length written.
 Proof.
-  intros H. destruct (grows _ _ _ _ _ _ _ _ H) as [[l e] _]. exists l. split; auto.
+  intros H. destruct (grows _ _ _ _ _ _ _ _ H) as [l e]. exists l. split; auto.
   split; [apply grew_undo; eapply grows; eauto |]. rewrite e, length_app. lia.
 Qed.
 

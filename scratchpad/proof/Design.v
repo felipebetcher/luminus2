@@ -85,11 +85,11 @@ Record binding := Binding { type_ : nat; value : option nat; known : option nat 
    `every_order_ends_alike`). *)
 Record pending := Pending { of_question : nat; told_answer : nat; on : nat; at_scope : list binding;
                             at_forces : list (nat * option nat); at_open : list (nat * option nat);
-                            of_uses : list nat }.
+                            of_uses : list nat; at_place : list nat }.
 
 Record state := State {
   facts : list (nat * nat);          (* the latest entry of a fact holds *)
-  cells : nat;                       (* how many cells the rule being run has made *)
+  place : list nat;                  (* the steps the rule being run has taken, then the places of the asks above *)
   scope : list binding;              (* the open variables, outermost first *)
   forces : list (nat * option nat);  (* the context in force of each slot *)
   open : list (nat * option nat);    (* questions being answered, with what each assumes *)
@@ -97,6 +97,9 @@ Record state := State {
 }.
 
 (* ------------------------------------------------- what can be asked *)
+
+(* A cell is a hole, which may be filled once, or a name, which never is. *)
+Inductive cell_kind := Hole | Name.
 
 Inductive question :=
   | AtLeast (f : fact) (v : nat)  (* go on once the fact says at least v; it gives nothing more *)
@@ -109,7 +112,7 @@ Inductive question :=
   | ValueAt (level : nat)
   | KnownAt (level : nat)
   | InForce (slot : nat)
-  | NewCell.
+  | NewCell (kind : cell_kind).  (* make a hole (fresh at every ask) or a name (one per question) *)
 
 (* "Is the fact told yet?" is no reading. Its "no" is not final: a rule
    that went on from it would answer by the order things ran in. Waiting
@@ -231,24 +234,30 @@ Qed.
 Definition entry (s : state) (level : nat) (see : binding -> nat) : result :=
   match nth_error (scope s) level with Some b => Ok (see b) | None => Refused no_entry end.
 
-Definition with_cells s n := State (facts s) n (scope s) (forces s) (open s) (waiting s).
+Definition with_place s p := State (facts s) p (scope s) (forces s) (open s) (waiting s).
 
-(* A cell is named by what made it: the questions open where it was made,
-   innermost first, and its place among the innermost rule's cells. No
-   count of the whole run is in it, so the same cell has the same name in
-   every order of waking and on every thread; two askers on two paths get
-   two cells. Two asks of one question from one rule share them, which is
-   right because the second gives the same answer and the same cells; a
-   cell an answer made and left open is a parameter of the answer when it
-   is kept (`kept`). A pair, written as one number.
+(* A cell is named by where it was made, by what its kind needs.
+   - A place is the steps the rule being run has taken (each cell made and
+     each question asked is one), then the places of the asks above it,
+     innermost first: the question asked at place `h :: t` runs at
+     `0 :: h :: t`, and its asker goes on at `S h :: t`.
+   - A name is one per question: named by the questions open above it
+     (their keys) and its step in the innermost rule. Two asks of one
+     question run the rule again, make the same names and tell the same
+     told-once facts of them, which is no conflict.
+   - A hole is fresh at every ask: named by its whole place. Two asks of
+     one question share no hole, so one asker's filling decides nothing
+     of the other's (terms/Kept.v, `askers_share_no_hole`).
+   No count of the whole run is in a name, so a cell has one name in
+   every order of waking and on every thread. A cell an answer made and
+   left open is a parameter of the answer when it is kept (`kept`).
 
-   Hole and name are not two kinds of cell: they differ in the fact told
-   of the cell when it is made, before anything can compare it. A hole's
-   filling is a fact whose every answer is final, read only by `Final`,
-   which waits; a name's filling is a fact whose join refuses every tell,
-   so two names are told apart at once by their names. The scope of a
-   hole and the type of a cell are facts the feature tells of it
-   (terms/).
+   Hole and name differ also in the fact told of the cell when it is made,
+   before anything can compare it: a hole's filling is a fact whose every
+   answer is final, read only by `Final`, which waits; a name's filling is
+   a fact whose join refuses every tell, so two names are told apart at
+   once by their names. The scope of a hole and the type of a cell are
+   facts the feature tells of it (terms/).
 
    The engine runs a program only as the rule of a question asked, so
    every cell has a question on its path. A conductor's own program is
@@ -263,8 +272,14 @@ Definition maker (s : state) : list nat := map fst (open s).
    engine reads it at once. *)
 Fixpoint outermost (p : list nat) : option nat :=
   match p with [] => None | [h] => Some h | _ :: t => outermost t end.
-Definition cell_name (made_by : list nat) (place : nat) : nat :=
-  Cantor.to_nat (code (outermost made_by), Cantor.to_nat (path_code made_by, place)).
+Definition advance (p : list nat) : list nat := match p with h :: t => S h :: t | [] => [1] end.
+Definition here (p : list nat) : nat := match p with h :: _ => h | [] => 0 end.
+Definition cell_name (kind : cell_kind) (keys place : list nat) : nat :=
+  Cantor.to_nat (code (outermost keys),
+    match kind with
+    | Name => Cantor.to_nat (0, Cantor.to_nat (path_code keys, here place))
+    | Hole => Cantor.to_nat (1, path_code place)
+    end).
 Definition block_of_name (n : nat) : nat := fst (Cantor.of_nat n).
 (* A cell is its block's: a tell of a cell made under another block is a
    conflict, so a block's run changes no other block's cells
@@ -293,25 +308,25 @@ Definition reading (s : state) (q : question) : option (outcome * state) :=
   | ValueAt l => Some (Gives (entry s l (fun b => code (value b))), s)
   | KnownAt l => Some (Gives (entry s l (fun b => code (known b))), s)
   | InForce c => Some (Gives (Ok (match find (forces s) c with Some o => code o | None => 0 end)), s)
-  | NewCell => Some (Gives (Ok (cell_name (maker s) (cells s))), with_cells s (S (cells s)))
+  | NewCell kind => Some (Gives (Ok (cell_name kind (maker s) (place s))), with_place s (advance (place s)))
   end.
 
 (* Telling a fact joins; the join refuses what a final answer does not
    hold. *)
 Definition tell_fact (s : state) (f v : nat) : option state :=
   match find (facts s) f with
-  | None => Some (State ((f, v) :: facts s) (cells s) (scope s) (forces s) (open s) (waiting s))
+  | None => Some (State ((f, v) :: facts s) (place s) (scope s) (forces s) (open s) (waiting s))
   | Some w =>
       match improve f w v with
       | None => None
-      | Some u => if Nat.eqb u w then Some s else Some (State ((f, u) :: facts s) (cells s) (scope s) (forces s) (open s) (waiting s))
+      | Some u => if Nat.eqb u w then Some s else Some (State ((f, u) :: facts s) (place s) (scope s) (forces s) (open s) (waiting s))
       end
   end.
 
 Fixpoint set_nth {A} (l : list A) (n : nat) (a : A) : list A :=
   match l, n with [] , _ => [] | _ :: rest, 0 => a :: rest | x :: rest, S n => x :: set_nth rest n a end.
 
-Definition with_scope s c := State (facts s) (cells s) c (forces s) (open s) (waiting s).
+Definition with_scope s c := State (facts s) (place s) c (forces s) (open s) (waiting s).
 
 Definition enter (p : put) (s : state) : option state :=
   match p with
@@ -322,25 +337,28 @@ Definition enter (p : put) (s : state) : option state :=
       | Some (Binding t d None) => Some (with_scope s (set_nth (scope s) l (Binding t d (Some v))))
       | _ => None
       end
-  | Context c v => Some (State (facts s) (cells s) (scope s) ((c, v) :: forces s) (open s) (waiting s))
+  | Context c v => Some (State (facts s) (place s) (scope s) ((c, v) :: forces s) (open s) (waiting s))
   end.
 
 (* At the end of an extent what was in force around comes back. *)
 Definition restore (s s1 : state) :=
-  State (facts s1) (cells s1) (scope s) (forces s) (open s) (waiting s1).
+  State (facts s1) (place s1) (scope s) (forces s) (open s) (waiting s1).
 
 (* Taking back a failed body: the log of facts and the checks kept are
    cut to their marks; cells made stay made. *)
 Definition undo (s s1 : state) :=
-  State (skipn (length (facts s1) - length (facts s)) (facts s1)) (cells s1)
+  State (skipn (length (facts s1) - length (facts s)) (facts s1)) (place s1)
         (scope s1) (forces s1) (open s1) (waiting s).
 
-(* A question's rule counts its own cells from none; the asker's count is
-   given back when the question is answered. *)
+(* A question's rule starts its steps at the asker's place; the asker
+   goes on one step further when the question is answered. *)
 Definition opened (q : nat) (a : option nat) (s : state) :=
-  State (facts s) 0 (scope s) (forces s) ((q, a) :: open s) (waiting s).
+  State (facts s) (0 :: place s) (scope s) (forces s) ((q, a) :: open s) (waiting s).
 Definition closed (s s1 : state) :=
-  State (facts s1) (cells s) (scope s) (forces s1) (open s) (waiting s1).
+  State (facts s1) (advance (place s)) (scope s) (forces s1) (open s) (waiting s1).
+(* After a woken check, the waker goes on where it was. *)
+Definition back (s s1 : state) :=
+  State (facts s1) (place s) (scope s) (forces s) (open s) (waiting s1).
 
 (* A question does not know where it stands. It names the asker's
    variables it mentions, by the asker's positions, in order of first
@@ -365,13 +383,13 @@ Fixpoint view_of (sc : list binding) (uses : list nat) : option (list binding) :
   end.
 Definition binding_code (b : binding) : nat := Cantor.to_nat (type_ b, Cantor.to_nat (code (value b), code (known b))).
 Definition key_of (q : nat) (view : list binding) : nat := Cantor.to_nat (q, path_code (map binding_code view)).
-Definition viewed (s : state) (view : list binding) := State (facts s) (cells s) view (forces s) (open s) (waiting s).
+Definition viewed (s : state) (view : list binding) := State (facts s) (place s) view (forces s) (open s) (waiting s).
 
 Fixpoint remove_one (c : pending) (l : list pending) : list pending :=
   match l with [] => [] | x :: rest => if andb (Nat.eqb (on x) (on c)) (andb (Nat.eqb (of_question x) (of_question c)) (Nat.eqb (told_answer x) (told_answer c))) then rest else x :: remove_one c rest end.
 
 Definition keep (s : state) (c : pending) :=
-  State (facts s) (cells s) (scope s) (forces s) (open s) (c :: waiting s).
+  State (facts s) (place s) (scope s) (forces s) (open s) (c :: waiting s).
 
 (* An attempt answers for its own work. Its body runs with the checks
    kept before it set aside, so no tell of the body wakes them, and the
@@ -384,19 +402,19 @@ Definition keep (s : state) (c : pending) :=
    scope is by a bracket: no count and no slot, so what one feature keeps
    changes nothing another's attempt sees. *)
 Definition set_aside (s : state) :=
-  State (facts s) (cells s) (scope s) (forces s) (open s) [].
+  State (facts s) (place s) (scope s) (forces s) (open s) [].
 Definition rejoined (s s1 : state) :=
-  State (facts s1) (cells s1) (scope s1) (forces s) (open s1) (waiting s).
+  State (facts s1) (place s1) (scope s1) (forces s) (open s1) (waiting s).
 
 (* The checks waiting on a fact, taken out to be run again. *)
 Definition woken (s : state) (f : nat) := filter (fun c => Nat.eqb (on c) f) (waiting s).
 Definition rest (s : state) (f : nat) :=
-  State (facts s) (cells s) (scope s) (forces s) (open s)
+  State (facts s) (place s) (scope s) (forces s) (open s)
         (filter (fun c => negb (Nat.eqb (on c) f)) (waiting s)).
 
 (* A kept check is run again in the scope and contexts it was told in. *)
 Definition rescope (s : state) (c : pending) :=
-  State (facts s) (cells s) (at_scope c) (at_forces c) (at_open c) (remove_one c (waiting s)).
+  State (facts s) (at_place c) (at_scope c) (at_forces c) (at_open c) (remove_one c (waiting s)).
 
 (* What a run throws away must have settled. A refusal taken back, or a
    round run again, is final only where no check kept by that run still
@@ -545,7 +563,7 @@ with checked : state -> nat -> list nat -> nat -> outcome -> state -> Prop :=
   | checked_refused s q us a d s1 : asked s (Ruled q us) (Gives (Refused d)) s1 -> checked s q us a (Gives (Refused d)) s1
   | checked_kept s q us a f s1 :
       asked s (Ruled q us) (Stops (Waits f)) s1 ->
-      checked s q us a (Gives (Ok 0)) (keep s (Pending q a f (scope s) (forces s) (open s) us))
+      checked s q us a (Gives (Ok 0)) (keep (with_place s (advance (place s))) (Pending q a f (scope s) (forces s) (open s) us (place s)))
   | checked_conflict s q us a d s1 :
       asked s (Ruled q us) (Stops (Conflict d)) s1 -> checked s q us a (Gives (Refused d)) s1
   | checked_bounded s q us a s1 : asked s (Ruled q us) (Stops Bounded) s1 -> checked s q us a (Stops Bounded) s1
@@ -559,10 +577,10 @@ with wake : state -> list pending -> outcome -> state -> Prop :=
   | wake_none s : wake s [] (Gives (Ok 0)) s
   | wake_some s c cs s1 o s2 :
       checked (rescope s c) (of_question c) (of_uses c) (told_answer c) (Gives (Ok 0)) s1 ->
-      wake (restore s s1) cs o s2 -> wake s (c :: cs) o s2
+      wake (back s s1) cs o s2 -> wake s (c :: cs) o s2
   | wake_refused s c cs d s1 o s2 :
       checked (rescope s c) (of_question c) (of_uses c) (told_answer c) (Gives (Refused d)) s1 ->
-      wake (restore s s1) cs o s2 -> wake s (c :: cs) (worse d o) s2.
+      wake (back s s1) cs o s2 -> wake s (c :: cs) (worse d o) s2.
 
 (* ------------------------------------------------- the settled verdict *)
 

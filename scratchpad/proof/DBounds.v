@@ -142,7 +142,7 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
               Some (Gives (if (match join_of (declare q) b a with Some c => Nat.eqb c b | None => false end)
                            then Ok 0 else Refused check_failed), s1)
           | Some (Gives (Refused d), s1) => Some (Gives (Refused d), s1)
-          | Some (Stops (Waits f), _) => Some (Gives (Ok 0), keep s (Pending q a f (scope s) (forces s) (open s) us))
+          | Some (Stops (Waits f), _) => Some (Gives (Ok 0), keep (with_place s (advance (place s))) (Pending q a f (scope s) (forces s) (open s) us (place s)))
           | Some (Stops (Conflict d), s1) => Some (Gives (Refused d), s1)
           | Some (Stops Bounded, s1) => Some (Stops Bounded, s1)
           | None => None
@@ -150,10 +150,10 @@ Fixpoint go (n : nat) (t : task) (s : state) {struct n} : option (outcome * stat
       | TWake [] => Some (Gives (Ok 0), s)
       | TWake (c :: cs) =>
           match go n (TCheck (of_question c) (of_uses c) (told_answer c)) (rescope s c) with
-          | Some (Gives (Ok 0), s1) => go n (TWake cs) (restore s s1)
+          | Some (Gives (Ok 0), s1) => go n (TWake cs) (back s s1)
           | Some (Gives (Ok _), _) => None
           | Some (Gives (Refused d), s1) =>
-              match go n (TWake cs) (restore s s1) with
+              match go n (TWake cs) (back s s1) with
               | Some (o, s2) => Some (worse d o, s2)
               | None => None
               end
@@ -251,7 +251,7 @@ Proof.
       * inversion E; subst. apply wake_none.
       * destruct (go n (TCheck (of_question c) (of_uses c) (told_answer c)) (rescope s c)) as [[[[[|v]|d]|x] s2]|] eqn:e; try discriminate.
         -- eapply wake_some; [apply (IH _ _ _ _ e); discriminate | apply (IH _ _ _ _ E B)].
-        -- destruct (go n (TWake cs) (restore s s2)) as [[o' s3]|] eqn:e2; [| discriminate].
+        -- destruct (go n (TWake cs) (back s s2)) as [[o' s3]|] eqn:e2; [| discriminate].
            inversion E; subst. eapply wake_refused; [apply (IH _ _ _ _ e); discriminate |].
            apply (IH _ _ _ _ e2). intros x. subst. simpl in B. contradiction.
         -- inversion E; subst. contradiction.
@@ -269,12 +269,12 @@ Definition answers_zero : (nat -> option nat) -> nat -> prog := fun _ _ => Ret (
 Definition plain : nat -> declared := fun _ => Declared One (fun a b => if Nat.eqb a b then Some a else None) (fun _ => true) None.
 
 Theorem caught_bound_changes_an_answer :
-  (exists s', go (fun _ _ _ => None) (fun _ _ => true) answers_zero plain true 3 (TRun tries_question) (State [] 0 [] [] [] [])
+  (exists s', go (fun _ _ _ => None) (fun _ _ => true) answers_zero plain true 3 (TRun tries_question) (State [] [0] [] [] [] [])
                 = Some (Gives (Ok 7), s')) /\
-  exists s', run (fun _ _ _ => None) (fun _ _ => true) answers_zero plain (State [] 0 [] [] [] []) tries_question (Gives (Ok 0)) s'.
+  exists s', run (fun _ _ _ => None) (fun _ _ => true) answers_zero plain (State [] [0] [] [] [] []) tries_question (Gives (Ok 0)) s'.
 Proof.
   split; [eexists; reflexivity |].
-  set (s0 := set_aside (State [] 0 [] [] [] [])).
+  set (s0 := set_aside (State [] [0] [] [] [] [])).
   assert (Rd : rounds (fun _ _ _ => None) (fun _ _ => true) answers_zero plain (viewed s0 []) 0
                   (assumed (plain 0)) (Gives (Ok 0)) (opened (key_of 0 []) None (viewed s0 [])))
     by (apply rounds_found; [constructor | simpl; auto]).
