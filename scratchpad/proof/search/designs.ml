@@ -52,6 +52,12 @@ let reads l facts q =
   | _ -> None
 let read_fact = function Final f | AtLeast (f, _) -> fact_code f | _ -> 0
 let owner f = match fact_of_code f with Owned (b, _) -> Some b | Made _ -> None
+(* The blocks whose facts are given at the start, given as having
+   answered: a block has left once it has a verdict. *)
+let answered start =
+  List.sort_uniq compare (List.filter_map (fun (f, _) -> match owner f with
+      | Some k -> Option.map (fun b -> (block_kind b, Ok 1)) (List.find_opt (fun b -> block_key b = k) [0; 1; 2; 3])
+      | None -> None) start)
 let passed l q r = match r with Ok w when not ((l.declare q).passes w) -> Refused not_passed | r -> r
 (* A block's fact holds no hole: a value that mentions one is refused. *)
 let holds_hole f v = owner f <> None && v >= Codes.offset && fst (Codes.of_nat v) > 0
@@ -376,7 +382,7 @@ end
 (* The machine of ../Machine.v, extracted: B written in Rocq. *)
 module M = struct
   let conduct ?(pick = fun _ -> 0) (l : lang) cells_of blocks order start : ended =
-    let m0 = Engine.conductor (List.map block_kind order) start (List.filter_map (fun (f, _) -> owner f) start) in
+    let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
     let m = Engine.run l.improve l.final cells_of l.rule l.declare 100000 pick m0 in
     { verdicts = List.map (fun b -> (b, match List.assoc_opt (block_kind b) m.verdicts with
                                        | Some (Ok v) -> Decided v | Some (Refused _) -> Decided (-1) | None -> Undecided)) blocks;

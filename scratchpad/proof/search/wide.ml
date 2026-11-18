@@ -93,13 +93,14 @@ let fingerprint ?(log = true) (m : machine) =
   let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
   let group g = { g with layer = latest g.layer; made = List.sort compare g.made } in
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
-                    sorted Fun.id m.aside, List.sort compare m.left, List.sort compare m.verdicts,
+                    sorted Fun.id m.aside, List.sort compare m.verdicts,
                     if log then sorted Fun.id m.said else []))
 
 (* `settled_stays` (rules/Independence.v): a step of a task outside a
    settled group, or of a group neither inside it nor around it, leaves
-   it settled and with a step. *)
-let stays = ref (0, 0, None)
+   it settled and with a step, or drops it with a group around it that
+   failed. *)
+let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
   let settled m g = Engine.settled0 l.improve l.final cells_of l.rule l.declare m g in
   let group_step m g = Engine.group_step l.improve l.final cells_of l.rule l.declare m g in
@@ -109,7 +110,9 @@ let check_settled l sys (m : machine) =
       if settled m g && group_step m g <> None then begin
         let after m' =
           let runs, fails, first = !stays in
-          let ok = settled m' g && group_step m' g <> None in
+          let gone = not (List.exists (fun h -> h.gid = g) m'.groups) in
+          if gone then incr dropped_around;
+          let ok = gone || (settled m' g && group_step m' g <> None) in
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
         List.iteri (fun i t ->
             if not (Engine.within m t.group_of g) then
@@ -138,11 +141,25 @@ let check_confluence l sys m es =
       end) reached) reached;
   ignore m
 
-let cap = 200_000
+(* What no machine reached may hold: two groups of one name, a hole made
+   by two groups, a block's try open after the block has left. *)
+let broken = ref (0, 0, None)
+let check_invariants name (m : machine) =
+  let ids = List.map (fun g -> g.gid) m.groups in
+  let holes = List.concat_map (fun g -> g.made) m.groups in
+  let open_tries = List.filter_map (fun g -> match g.kind with Try b -> Some b | _ -> None) m.groups in
+  let left_ = List.map (fun (q, _) -> key_of q []) m.verdicts in
+  let ok = List.length (List.sort_uniq compare ids) = List.length ids
+           && List.length (List.sort_uniq compare holes) = List.length holes
+           && not (List.exists (fun b -> List.mem b left_) open_tries) in
+  let runs, fails, first = !broken in
+  broken := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (Lazy.force name)))
+
+let cap = 1_000_000
 (* Every ending of every order, and whether the search was cut short. *)
-let explore sys blocks order start =
-  let l = lang sys in
-  let m0 = Engine.conductor (List.map block_kind order) start (List.filter_map (fun (f, _) -> owner f) start) in
+let rec explore sys blocks order start = explore_with (lang sys) (lazy (show_sys sys)) sys blocks order start
+and explore_with l name sys blocks order start =
+  let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
   let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false in
   let rec go m depth =
     if depth > 2000 || Hashtbl.length seen >= cap then cut := true
@@ -150,6 +167,7 @@ let explore sys blocks order start =
       let k = fingerprint m in
       if not (Hashtbl.mem seen k) then begin
         Hashtbl.add seen k ();
+        check_invariants name m;
         match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends
         | es ->
@@ -163,7 +181,7 @@ let explore sys blocks order start =
 (* One order: the first step enabled each time. *)
 let run_m sys blocks order start =
   let l = lang sys in
-  let m0 = Engine.conductor (List.map block_kind order) start (List.filter_map (fun (f, _) -> owner f) start) in
+  let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
   ending_of blocks (Engine.run l.improve l.final cells_of l.rule l.declare 100000 (fun _ -> 0) m0)
 
 (* ------------------------------------------------------------ the criteria *)
@@ -224,6 +242,10 @@ let report () =
   line "5 no block left undecided" c5;
   line "7 what a stuck group waited on, alike in every order" c7w;
   line "7 the conflict a refused block met, alike in every order" c7c;
+  (match !broken with
+   | (runs, fails, first) ->
+       Printf.printf "  %-52s %9d states, %5d failures\n" "names one group each, holes one maker, no try after leaving" runs fails;
+       match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
   (match !confluence with
    | (0, _, _) -> ()
    | (pairs, fails, first) ->
@@ -232,7 +254,8 @@ let report () =
   (match !stays with
    | (0, _, _) -> ()
    | (runs, fails, first) ->
-       Printf.printf "  %-52s %9d steps, %6d failures\n" "a settled group stays settled under steps apart" runs fails;
+       Printf.printf "  %-52s %9d steps, %6d failures (%d dropped by a group around it failing)\n"
+         "a settled group stays settled under steps apart" runs fails !dropped_around;
        match first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ());
   Printf.printf "\nA:\n";
   line "5 no block left undecided" c5a;
@@ -319,6 +342,22 @@ let named : (string * system) list = [
     (block_kind 1, ok 0) ];
 ]
 
+(* #1039's programs (rules/Reach.v over Machine.v at 5abf4e5c), in its
+   own language: facts told once, none final. *)
+let reach : (string * lang * int list) list =
+  let join_eq _ a b = if a = b then Some a else None in
+  let declare q = if q = block_kind 0 then decl ~assumed:0 0 else { (decl 0) with join_of = (fun _ _ -> None) } in
+  let tried = Attempt (Ask (Final (Made 0), fun r -> Ret r), fun r -> Ret r) in
+  [ "a question that asks itself makes a check (run_twice)",
+    { improve = join_eq; final = (fun _ _ -> false); declare;
+      rule = (fun q -> if q = block_kind 0 then Check (2, [], 0, Ret (Ok 1)) else tried) }, [0];
+    "a block's question asks itself, and its try makes a hole (made_twice)",
+    { improve = join_eq; final = (fun _ _ -> false); declare;
+      rule = (fun _ -> Attempt (Ask (NewCell Hole, fun _ -> Ret (Ok 0)), fun _ -> Ret (Ok 1))) }, [0];
+    "one block asked twice (two_tries)",
+    { improve = join_eq; final = (fun _ _ -> false); declare = (fun _ -> { (decl 0) with join_of = (fun _ _ -> None) });
+      rule = (fun _ -> tried) }, [0; 0] ]
+
 let run_named () =
   List.iter (fun (name, sys) ->
       Printf.printf "\n%s\n  %s\n" name (show_sys sys);
@@ -328,7 +367,15 @@ let run_named () =
       let ends, was_cut, n = explore sys [0; 1] [0; 1] [] in
       List.iter (fun e -> Printf.printf "  M:  %s\n" (show_ending e)) ends;
       Printf.printf "      (%d states%s)\n" n (if was_cut then ", cut short" else ""))
-    named
+    named;
+  List.iter (fun (name, l, order) ->
+      Printf.printf "\n%s\n" name;
+      let ends, was_cut, n = explore_with l (lazy name) [] [0] order [] in
+      List.iter (fun e -> Printf.printf "  M:  %s\n" (show_ending e)) ends;
+      Printf.printf "      (%d states%s)\n" n (if was_cut then ", cut short" else "")) reach;
+  let runs, fails, first = !broken in
+  Printf.printf "\nnames one group each, holes one maker, no try after leaving: %d states, %d failures%s\n" runs fails
+    (match first with Some m -> "; first in: " ^ m | None -> "")
 
 (* ------------------------------------------------------------ sweeps *)
 
