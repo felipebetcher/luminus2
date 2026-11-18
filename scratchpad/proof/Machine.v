@@ -309,14 +309,17 @@ Definition made_around (m : machine) g (f : nat) : bool :=
   end.
 
 (* A fact as a task in [g] sees it: what the layers from Root in to [g]
-   hold of it, joined, but where a round has told a fact its frame made,
-   which stays the round's own until it is kept and is seen by no read
-   before: a round's writes to what is around it are provisional, and
-   nothing reads them while it may still run again. So no read sees less
-   after a step than before. *)
+   hold of it, joined, but where a round lies between a layer and the
+   group that made the fact. Inside a round, what is told of a fact made
+   outside it (by the round or by a trial in it) is judged against the
+   round only, and stays provisional until the round is kept: no read sees
+   it before. So every layer a read sees was told against the fact's
+   maker, and no read sees less after a step than before. *)
 Definition is_round (m : machine) g := match kind_of m g with Round _ _ _ _ => true | _ => false end.
+(* The innermost round at or around [h]. *)
+Definition round_around (m : machine) h := List.find (is_round m) (chain m h).
 Definition held (m : machine) g (f : nat) : option nat :=
-  held_in m (filter (fun h => negb (is_round m h) || made_inside m h f) (chain m g)) f.
+  held_in m (filter (fun h => match round_around m h with Some r => made_inside m r f | None => true end) (chain m g)) f.
 
 (* A block's fact is seen by its own block, and by the others once it has
    left. *)

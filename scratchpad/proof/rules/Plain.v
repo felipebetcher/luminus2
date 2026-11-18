@@ -31,11 +31,14 @@ Definition plain (m : machine) :=
 Lemma held_plain m g f : plain m -> held improve m g f = held_in improve m (chain m g) f.
 Proof.
   intros (_ & _ & K & _). unfold held. f_equal.
-  assert (E : forall l, (forall x, In x l -> is_round m x = false) -> filter (fun h => negb (is_round m h) || made_inside m h f) l = l).
-  { induction l as [| x l IH]; intro H; simpl; [reflexivity |]. rewrite (H x (or_introl eq_refl)). simpl. f_equal. apply IH.
-    intros; apply H; right; assumption. }
-  apply E. intros x _. unfold is_round, kind_of. destruct (find_group m x) as [h |] eqn:Eh; [| reflexivity].
-  apply find_group_some in Eh as [Hin _]. specialize (K h Hin). destruct (kind h); simpl in K; tauto.
+  assert (R : forall x, is_round m x = false).
+  { intro x. unfold is_round, kind_of. destruct (find_group m x) as [h |] eqn:Eh; [| reflexivity].
+    apply find_group_some in Eh as [Hin _]. specialize (K h Hin). destruct (kind h); simpl in K; tauto. }
+  assert (E : forall l, filter (fun h => match round_around m h with Some r => made_inside m r f | None => true end) l = l).
+  { induction l as [| x l IH]; simpl; [reflexivity |].
+    assert (Rn : round_around m x = None) by (unfold round_around; apply find_none_intro; intros y _; apply R).
+    rewrite Rn, IH. reflexivity. }
+  apply E.
 Qed.
 
 Hypothesis D : simple_decl.

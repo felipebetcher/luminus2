@@ -198,11 +198,21 @@ Proof.
     rewrite Hg, (within_alike m m' _ g H). f_equal. apply existsb_in_iff. assumption.
 Qed.
 
+Lemma find_ext {A} (p q : A -> bool) l : (forall x, p x = q x) -> List.find p l = List.find q l.
+Proof. intro H. induction l as [| x l IH]; simpl; [reflexivity |]. rewrite H, IH. reflexivity. Qed.
+
+Lemma round_around_alike m m' h : machines_alike m m' -> round_around m h = round_around m' h.
+Proof.
+  intro H. unfold round_around. rewrite (chain_alike m m' h H). apply find_ext. intro x. unfold is_round.
+  rewrite (kind_of_alike m m' x H). reflexivity.
+Qed.
+
 Lemma held_alike m m' g f : machines_alike m m' -> held improve m g f = held improve m' g f.
 Proof.
   intro H. unfold held. rewrite (chain_alike m m' g H).
-  rewrite (filter_ext_in (fun h => negb (is_round m h) || made_inside m h f) (fun h => negb (is_round m' h) || made_inside m' h f))
-    by (intros x _; unfold is_round; rewrite (kind_of_alike m m' x H), (made_inside_alike m m' x f H); reflexivity).
+  rewrite (filter_ext_in (fun h => match round_around m h with Some r => made_inside m r f | None => true end)
+                         (fun h => match round_around m' h with Some r => made_inside m' r f | None => true end))
+    by (intros x _; rewrite (round_around_alike m m' x H); destruct (round_around m' x); [apply made_inside_alike |]; auto).
   apply held_in_alike. assumption.
 Qed.
 
