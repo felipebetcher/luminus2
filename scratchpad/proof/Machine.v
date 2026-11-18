@@ -1,12 +1,29 @@
-(* A machine for the design: nothing is run again.
+(* The engine as it runs: the reference an implementation follows.
 
    The surface is Design.v's, unchanged for a rule's author: the five
    verbs (`prog`), the nine questions, the puts and the view, what a
    question declares, each fact's join and final answers, and blocks.
-   What changes is how work that cannot go on is kept and taken up. It is
+   How the engine runs them is this file's: work that cannot go on is
+   kept where it stands and taken up there, never run again. It is
    written as LVars' and concurrent constraint programming's semantics
-   are, so that the order theorems are Independence and two steps
-   commuting.
+   are, so that the order theorems are two steps commuting (rules/).
+
+   Where it gives another verdict than Design.v's run relations, this
+   file is the design:
+   - Design.v waits for ever on a fact nothing can tell; the machine
+     refuses the block as stuck and logs what it waited on.
+   - Design.v runs a check inline, so its verdict may follow the order of
+     the text; the machine runs it beside its maker, and follows no order.
+   - A check of a later stage made in a block with no try is chosen by
+     the block's group; Design.v leaves the block undecided.
+   - A tell of a hole made nowhere around the task waits until it is;
+     Design.v fails it. Only a program that names a hole before it is
+     made reaches either.
+   - Inside a round, a read does not see what the round told of a fact
+     made outside it until the round is kept; Design.v's round reads its
+     own tells. No program of the catalogue or the search tells them
+     apart.
+   - A block given as having left is not asked.
 
    - A task is a program running, with the frames it returns to. A task
      whose read cannot answer has no step: it is blocked, and it steps
@@ -23,7 +40,9 @@
      conflict is met (Oz merges a space into its parent so): a round run
      again leaves nothing in its frame, and a tell of the frame and one of
      the round meet at the keep in every order. Its own tells meet at
-     once.
+     once. What the round, or a trial in it, told of a fact made outside
+     the round is provisional, and no read sees it until the round is
+     kept: a read joins only the layers told against the fact's maker.
      Where it does not move, the round is kept as its rule answers, what
      still runs in it going on in its frame: a round is no attempt, so
      nothing in it can tell the two apart, and a conflict in it fails the
@@ -37,11 +56,13 @@
      are its frame's, the frame settles around it, and refuses it whole
      where it is stuck.
    - A check is a task of its own, beside the rule that made it. A check
-     of a later stage is an item, chosen later.
+     of a later stage is an item, chosen later by the attempt it was made
+     in (a round's items by the attempt around it, a block's with no try
+     by the block's group).
    - An attempt opens a group, named by the place its body starts at. A group
      has its own layer of the store: the join of what was told in it. A
-     read joins the layers from Root in; what is told in a group stays in
-     it. Kept, its layer is
+     read joins the layers from Root in, but those a round keeps
+     provisional; what is told in a group stays in it. Kept, its layer is
      joined into the group around fact by fact, by each fact's join, and
      where a join refuses the group around fails (Oz's merge); failed, it
      is dropped. So no read sees less after a step than before.

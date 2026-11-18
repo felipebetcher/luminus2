@@ -1,14 +1,22 @@
 # The least engine that meets the criteria
 
-`Design.v` is the design of the engine: one store, question -> answer,
-and rules the engine runs without looking inside. The other files prove
-what it does, and that it is the least design that meets the criteria
-below, with Rocq 9.2 in the opam switch `luminus-model` and only its
-standard library. `Assumptions.v` prints what each theorem rests on.
+The engine is two files. `Design.v` gives its surface: one store,
+question -> answer, and rules the engine runs without looking inside,
+with the verbs, questions, puts and declarations a rule's author writes
+against, and a relational semantics of running them. `Machine.v` is the
+engine as it runs, and the reference an implementation follows: where
+its verdict differs from `Design.v`'s relations, its header says where
+and why, and it is the design. The other files prove what the design
+does, and that it is the least design that meets the criteria below,
+with Rocq 9.2 in the opam switch `luminus-model` and only its standard
+library. `Assumptions.v` prints what each theorem rests on.
 
-`Design.v` and `DCore.v` build. Every other file here and in the
-directories below stands on the design as it was at `aae3a179` until it
-is ported; what each says of the design is true of that one.
+The theorems of this directory are over `Design.v`'s relations; which
+of them hold of the machine as they stand, which are restated for it,
+and which go, is "The root's theorems over the machine" below. The
+order theorems over the machine are in `rules/` ("The machine" below).
+Files in the directories below that are not about the machine stand on
+the design as it was at `aae3a179` until they are ported.
 
 `Model.v` is not the design. It is kept because `rules/` imports it.
 
