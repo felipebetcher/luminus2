@@ -15,8 +15,22 @@ use rules::{Asked, Cell, CellKind, Stage, ValueId};
 use structures::{Chains, Id, Intern, List, Persistent, Root};
 
 /// A place: the steps of the rule being run, then the places of the asks
-/// above it, innermost first.
-pub type Place = List<u32>;
+/// above it, innermost first. The innermost step is a counter beside the
+/// interned list of the others, so a step on is an addition and only
+/// entering a rule makes a link.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Place {
+    outer: List<u32>,
+    here: Option<u32>,
+}
+
+impl Place {
+    /// The place of nothing: Root's.
+    pub const EMPTY: Place = Place {
+        outer: None,
+        here: None,
+    };
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Binding {
@@ -27,10 +41,11 @@ pub struct Binding {
 
 /// A question asked: its question and the whole binding of each variable
 /// of its view.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct KeyName {
     pub question: Asked,
-    pub view: Vec<Binding>,
+    /// The view, as an interned scope: equal views are one handle.
+    pub view: List<Binding>,
 }
 
 pub type Key = Id<KeyName>;
@@ -86,7 +101,7 @@ impl Names {
     pub fn new() -> Names {
         Names {
             places: Chains::interned(),
-            scopes: Chains::new(),
+            scopes: Chains::interned(),
             forces: Chains::new(),
             opens: Persistent::new(),
             keys: Intern::new(),
@@ -97,44 +112,53 @@ impl Names {
     // ------------------------------------------------------------ places
 
     pub fn place(&mut self, outermost_first: &[u32]) -> Place {
-        outermost_first
-            .iter()
-            .fold(None, |below, step| Some(self.places.push(below, *step)))
+        let mut place = Place::EMPTY;
+        for step in outermost_first {
+            place = self.enter(place);
+            place.here = Some(*step);
+        }
+        place
     }
 
     /// One step on: Design.v `advance`.
     pub fn advance(&mut self, place: Place) -> Place {
-        match place {
-            None => Some(self.places.push(None, 1)),
-            Some(id) => {
-                let link = *self.places.link(id);
-                Some(self.places.push(link.below, link.value + 1))
-            }
+        Place {
+            outer: place.outer,
+            here: Some(place.here.map_or(1, |here| here + 1)),
         }
     }
 
     /// The first step of a rule asked at `place`: `0 :: place`.
     pub fn enter(&mut self, place: Place) -> Place {
-        Some(self.places.push(place, 0))
+        let outer = match place.here {
+            None => None,
+            Some(here) => Some(self.places.push(place.outer, here)),
+        };
+        Place {
+            outer,
+            here: Some(0),
+        }
     }
 
     pub fn here(&self, place: Place) -> u32 {
-        place.map_or(0, |id| self.places.link(id).value)
+        place.here.unwrap_or(0)
     }
 
     /// The steps, innermost first.
     pub fn steps(&self, place: Place) -> Vec<u32> {
-        self.places.values(place).collect()
+        place
+            .here
+            .into_iter()
+            .chain(self.places.values(place.outer))
+            .collect()
     }
 
     /// The place inside its block: the conductor's step, the last, left out.
     pub fn block_place(&mut self, place: Place) -> Place {
-        let steps = self.steps(place);
-        let inside = &steps[..steps.len().saturating_sub(1)];
-        inside
-            .iter()
-            .rev()
-            .fold(None, |below, step| Some(self.places.push(below, *step)))
+        let mut steps = self.steps(place);
+        steps.pop();
+        steps.reverse();
+        self.place(&steps)
     }
 
     /// Whether `a` comes before `b` in the text: Design.v `earlier`, the
@@ -183,13 +207,19 @@ impl Names {
         Some(self.scopes.push(scope, binding))
     }
 
-    /// The view of a question: the bindings at the levels it uses.
+    /// The view of a question: the bindings at the levels it uses, as a
+    /// scope of their own.
     pub fn view_of(
-        &self,
+        &mut self,
         scope: List<Binding>,
         levels: impl Iterator<Item = u32>,
-    ) -> Option<Vec<Binding>> {
-        levels.map(|level| self.binding(scope, level)).collect()
+    ) -> Option<List<Binding>> {
+        let mut view = None;
+        for level in levels {
+            let binding = self.binding(scope, level)?;
+            view = Some(self.scopes.push(view, binding));
+        }
+        Some(view)
     }
 
     // ------------------------------------------------------------ contexts
@@ -247,7 +277,7 @@ impl Names {
 
     // ------------------------------------------------------------ keys and cells
 
-    pub fn key(&mut self, question: Asked, view: Vec<Binding>) -> Key {
+    pub fn key(&mut self, question: Asked, view: List<Binding>) -> Key {
         self.keys.intern(KeyName { question, view })
     }
 

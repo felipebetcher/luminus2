@@ -119,7 +119,7 @@ impl Space {
             layer: Layer::new(),
             made: Vec::new(),
             answer: None,
-            ended_at: None,
+            ended_at: Place::EMPTY,
             waiter: None,
         }
     }

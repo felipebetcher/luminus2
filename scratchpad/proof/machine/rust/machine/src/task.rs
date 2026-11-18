@@ -424,7 +424,7 @@ impl<R: Rules> Machine<R> {
         let Some(view) = self.names.view_of(context.scope, uses.levels()) else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
-        let key = self.names.key(question, view.clone());
+        let key = self.names.key(question, view);
         match self.names.assumed(context.open, key) {
             Some(Some(assumed)) => return self.goes_on(id, Reply::Answer(Ok(assumed))),
             Some(None) => {
@@ -440,7 +440,7 @@ impl<R: Rules> Machine<R> {
         let Some(rule) = self.rules.start(&mut self.frames, question) else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
-        let scope = self.names.scope_of(&view);
+        let scope = view;
         let open = self.names.open(context.open, key, None);
         let place = self.names.enter(context.place);
         let stage = declared.map_or(Stage::PROPAGATION, |declared| declared.stage);

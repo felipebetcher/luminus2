@@ -827,8 +827,8 @@ fn key_tree<R: Rules>(machine: &Machine<R>, key: Key) -> Expression {
         None => number(0),
         Some(value) => successor(tree(machine, Code::of(value))),
     };
-    let view = name
-        .view
+    let view = machine
+        .key_view(key)
         .iter()
         .map(|binding| {
             list(vec![

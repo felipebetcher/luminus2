@@ -31,6 +31,9 @@ use spaces::Space;
 use task::{Bottom, State, Task, Wait};
 
 pub type SpaceId = Id<Space>;
+
+/// How many steps a task takes in a row before the others have a turn.
+const QUANTUM: u32 = 256;
 pub type TaskId = Id<Task>;
 
 pub struct Machine<R: Rules> {
@@ -73,11 +76,11 @@ impl<R: Rules> Machine<R> {
     pub fn conduct(rules: R, blocks: &[Asked]) -> Self {
         let mut names = Names::new();
         let mut spaces = Slots::new();
-        let root = spaces.insert(Space::new(None, None, SpaceKind::Root));
+        let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root));
         let mut tasks = Slots::new();
         let block_keys = blocks
             .iter()
-            .map(|block| (*block, names.key(*block, Vec::new())))
+            .map(|block| (*block, names.key(*block, None)))
             .collect();
         for (index, block) in blocks.iter().enumerate() {
             let place = names.place(&[index as u32]);
@@ -146,34 +149,43 @@ impl<R: Rules> Machine<R> {
         }
     }
 
-    /// A task off the queue steps, or waits on what it cannot go on
-    /// without; true where it stepped.
+    /// A task off the queue steps while it can, up to `QUANTUM` steps, and
+    /// then waits on what it cannot go on without; true where it stepped.
+    /// A task that goes on is stepped in place, so an ask and its answer do
+    /// not pass through the queue.
     fn take_up(&mut self, id: TaskId) -> bool {
         let Some(task) = self.tasks.get_mut(id) else {
             return true;
         };
         task.queued = false;
-        match self.waits(id) {
-            None => {
-                self.steps += 1;
-                self.step(id);
-                if let Some(task) = self.tasks.get(id)
-                    && !matches!(task.state, State::Waiting(_))
-                {
-                    self.ready(id);
+        for _ in 0..QUANTUM {
+            match self.waits(id) {
+                None => {
+                    self.steps += 1;
+                    self.step(id);
+                    match self.tasks.get(id) {
+                        None => return true,
+                        Some(task) if matches!(task.state, State::Waiting(_)) => return true,
+                        Some(_) => {}
+                    }
                 }
-            }
-            Some(Wait::Fact(fact)) => {
-                self.waiting.or_insert_with(fact, Vec::new).push(id);
-                if let Fact::Owned { block, .. } = fact {
-                    self.waiting_by_block
-                        .or_insert_with(block, Vec::new)
-                        .push(id);
+                Some(Wait::Fact(fact)) => {
+                    self.waiting.or_insert_with(fact, Vec::new).push(id);
+                    if let Fact::Owned { block, .. } = fact {
+                        self.waiting_by_block
+                            .or_insert_with(block, Vec::new)
+                            .push(id);
+                    }
+                    return true;
                 }
+                Some(Wait::Answering) => {
+                    self.answering.push(id);
+                    return true;
+                }
+                Some(Wait::Waiter) => return true,
             }
-            Some(Wait::Answering) => self.answering.push(id),
-            Some(Wait::Waiter) => {}
         }
+        self.ready(id);
         true
     }
 
@@ -268,6 +280,11 @@ impl<R: Rules> Machine<R> {
 
     pub fn key_name(&self, key: Key) -> &KeyName {
         self.names.key_name(key)
+    }
+
+    /// The bindings of a key's view, outermost first.
+    pub fn key_view(&self, key: Key) -> Vec<Binding> {
+        self.names.bindings(self.names.key_name(key).view)
     }
 
     pub fn cell_name(&self, cell: rules::Cell) -> CellName {
