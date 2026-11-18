@@ -189,8 +189,8 @@ Machine.v at 5abf4e5c. These hold in every sweep, with 0 failures:
 - criterion 7 for stuck groups: what a stuck group waited on is logged
   alike in every order.
 
-Where A and M both decide, they agree: 139,000 verdicts, 0 differ. M
-decides every block A leaves undecided: 7,180 in all.
+Where A and M both decide, they agree: 139,830 verdicts, 0 differ. M
+decides every block A leaves undecided: 9,180 in all.
 
 | Sweep | States | Local confluence (pairs) | Settled stays (steps) | Seconds |
 |---|---|---|---|---|
