@@ -521,4 +521,193 @@ Proof.
                  | apply H0 | apply Hm].
 Qed.
 
+(* ------------------------------------------------------------ telling *)
+
+Lemma same_path_refl a : same_path a a = true.
+Proof. apply same_path_true; reflexivity. Qed.
+
+(* A tell's edit: the group's layer with one more entry, or nothing. *)
+Lemma tell_in_groups m g f x :
+  groups (tell_in m g f x) =
+  match find_group m g with
+  | Some h => map (fun y => if same_path (gid y) (gid h) then Group (gid h) (up h) (kind h) ((f, x) :: layer h) (made h) (main h) (ends h) else y) (groups m)
+  | None => groups m end.
+Proof. unfold tell_in. destruct (find_group m g); reflexivity. Qed.
+
+Lemma find_map_set_other (l : list group) (h h' : group) g :
+  gid h' = gid h -> same_path (gid h) g = false ->
+  List.find (fun y => same_path (gid y) g) (map (fun y => if same_path (gid y) (gid h) then h' else y) l) =
+  List.find (fun y => same_path (gid y) g) l.
+Proof.
+  intros Hg Hn. induction l as [| y l IH]; simpl; [reflexivity |].
+  destruct (same_path (gid y) (gid h)) eqn:E; simpl.
+  - apply same_path_true in E. rewrite Hg, Hn, E, Hn. assumption.
+  - rewrite IH. reflexivity.
+Qed.
+
+Lemma find_map_set_same (l : list group) (h h' : group) g :
+  gid h' = gid h -> same_path (gid h) g = true -> In h l ->
+  List.find (fun y => same_path (gid y) g) (map (fun y => if same_path (gid y) (gid h) then h' else y) l) = Some h'.
+Proof.
+  intros Hg Hs Hin. apply same_path_true in Hs. induction l as [| y l IH]; simpl in *; [contradiction |].
+  destruct (same_path (gid y) (gid h)) eqn:E; simpl.
+  - rewrite Hg, Hs, same_path_refl. reflexivity.
+  - assert (Ey : same_path (gid y) g = false) by (rewrite <- Hs; assumption). rewrite Ey.
+    apply IH. destruct Hin as [-> | Hin]; [rewrite same_path_refl in E; discriminate | assumption].
+Qed.
+
+Definition told_group (h : group) f x := Group (gid h) (up h) (kind h) ((f, x) :: layer h) (made h) (main h) (ends h).
+
+Lemma find_group_set m h h' g :
+  gid h' = gid h -> In h (groups m) ->
+  find_group (set_group m h') g = if same_path (gid h) g then Some h' else find_group m g.
+Proof.
+  intros Hg Hin. unfold find_group at 1, set_group, with_groups; simpl. rewrite Hg.
+  destruct (same_path (gid h) g) eqn:E.
+  - apply (find_map_set_same _ h h' g Hg E Hin).
+  - apply (find_map_set_other _ h h' g Hg E).
+Qed.
+
+Lemma find_group_tell_in m u f x g :
+  find_group (tell_in m u f x) g =
+  match find_group m g with Some h0 => Some (if same_path g u then told_group h0 f x else h0) | None => None end.
+Proof.
+  unfold tell_in. destruct (find_group m u) as [h |] eqn:Eu.
+  - pose proof Eu as Eu'. apply find_group_some in Eu' as [Hin Hg].
+    change (Group (gid h) (up h) (kind h) ((f, x) :: layer h) (made h) (main h) (ends h)) with (told_group h f x).
+    rewrite (find_group_set m h (told_group h f x) g eq_refl Hin).
+    destruct (same_path (gid h) g) eqn:E.
+    + apply same_path_true in E. subst g. rewrite Hg, Eu, same_path_refl. reflexivity.
+    + destruct (find_group m g); [| reflexivity]. rewrite Hg in E.
+      destruct (same_path g u) eqn:E2; [| reflexivity]. apply same_path_true in E2. subst. rewrite same_path_refl in E. discriminate.
+  - destruct (find_group m g) eqn:Eg; [| reflexivity]. destruct (same_path g u) eqn:E2; [| reflexivity].
+    apply same_path_true in E2. subst. congruence.
+Qed.
+
+Lemma up_of_tell_in m u f x g : up_of (tell_in m u f x) g = up_of m g.
+Proof. unfold up_of. rewrite find_group_tell_in. destruct (find_group m g); [destruct (same_path g u) |]; reflexivity. Qed.
+
+Lemma kind_of_tell_in m u f x g : kind_of (tell_in m u f x) g = kind_of m g.
+Proof. unfold kind_of. rewrite find_group_tell_in. destruct (find_group m g); [destruct (same_path g u) |]; reflexivity. Qed.
+
+Lemma made_of_tell_in m u f x g : made_of (tell_in m u f x) g = made_of m g.
+Proof. unfold made_of. rewrite find_group_tell_in. destruct (find_group m g); [destruct (same_path g u) |]; reflexivity. Qed.
+
+Lemma layer_of_tell_in_other m u f x g f' : f' <> f -> find (layer_of (tell_in m u f x) g) f' = find (layer_of m g) f'.
+Proof.
+  intro Hf. unfold layer_of. rewrite find_group_tell_in. destruct (find_group m g); [| reflexivity].
+  destruct (same_path g u); [| reflexivity]. simpl. apply Nat.eqb_neq in Hf. rewrite Hf. reflexivity.
+Qed.
+
+Lemma length_groups_tell_in m u f x : length (groups (tell_in m u f x)) = length (groups m).
+Proof. unfold tell_in. destruct (find_group m u); [unfold set_group, with_groups; simpl; apply length_map | reflexivity]. Qed.
+
+Lemma chain_tell_in m u f x g : chain (tell_in m u f x) g = chain m g.
+Proof. unfold chain. rewrite length_groups_tell_in. apply climb_agree. intros y _. apply up_of_tell_in. Qed.
+
+Lemma upto_round_tell_in m u f x l : upto_round (tell_in m u f x) l = upto_round m l.
+Proof. induction l as [| y l IH]; simpl; [reflexivity |]. rewrite kind_of_tell_in, IH. reflexivity. Qed.
+
+Lemma held_in_tell_in_other m u f x gs f' : f' <> f -> held_in improve (tell_in m u f x) gs f' = held_in improve m gs f'.
+Proof.
+  intro Hf. unfold held_in. induction gs as [| y gs IH]; simpl; [reflexivity |]. rewrite IH, (layer_of_tell_in_other m u f x y f' Hf). reflexivity.
+Qed.
+
+(* A tell changes nothing a tell of another fact reads. *)
+Lemma told_in_shape m u f v m1 :
+  told_in improve m u f v = Some m1 -> m1 = m \/ exists x, m1 = tell_in m u f x.
+Proof.
+  unfold told_in. destruct (match held_in improve m (upto_round m (chain m u)) f with
+                           | Some w => match improve f w v with Some _ => true | None => false end | None => true end);
+    simpl; [| discriminate].
+  destruct (find (layer_of m u) f) as [o |].
+  - destruct (improve f o v) as [x |]; [| discriminate]. destruct (Nat.eqb x o); intro E; injection E as <-; [left | right; exists x]; reflexivity.
+  - intro E; injection E as <-. right. exists v. reflexivity.
+Qed.
+
+
+(* A tell decided: refused, nothing new, or a value to put in the layer. *)
+Definition told_decision m u f v : option (option nat) :=
+  let fits := match held_in improve m (upto_round m (chain m u)) f with
+              | Some w => match improve f w v with Some _ => true | None => false end
+              | None => true end in
+  if negb fits then None else
+  match find (layer_of m u) f with
+  | None => Some (Some v)
+  | Some o => match improve f o v with
+              | Some x => Some (if Nat.eqb x o then None else Some x)
+              | None => None
+              end
+  end.
+
+Lemma told_in_decision m u f v :
+  told_in improve m u f v =
+  match told_decision m u f v with None => None | Some None => Some m | Some (Some x) => Some (tell_in m u f x) end.
+Proof.
+  unfold told_in, told_decision.
+  destruct (match held_in improve m (upto_round m (chain m u)) f with
+            | Some w => match improve f w v with Some _ => true | None => false end | None => true end); simpl; [| reflexivity].
+  destruct (find (layer_of m u) f); [| reflexivity]. destruct (improve f n v); [| reflexivity]. destruct (Nat.eqb n0 n); reflexivity.
+Qed.
+
+Lemma told_decision_tell_in_other m u f x f' v' :
+  f' <> f -> told_decision (tell_in m u f x) u f' v' = told_decision m u f' v'.
+Proof.
+  intro Hf. unfold told_decision. rewrite chain_tell_in, upto_round_tell_in, held_in_tell_in_other by assumption.
+  rewrite (layer_of_tell_in_other m u f x u f' Hf). reflexivity.
+Qed.
+
+Lemma told_decision_alike m m' u f v : machines_alike m m' -> told_decision m u f v = told_decision m' u f v.
+Proof.
+  intro H. unfold told_decision. rewrite (chain_alike m m' u H), (upto_round_alike m m' _ H), (held_in_alike m m' _ f H),
+    (layer_of_alike m m' u f H). reflexivity.
+Qed.
+
+Lemma names_tell_in m u f x : names_once m -> names_once (tell_in m u f x).
+Proof. intro N. unfold tell_in. destruct (find_group m u); [apply names_set_group |]; assumption. Qed.
+
+Lemma find_app {A} (p : A -> bool) l l' :
+  List.find p (l ++ l') = match List.find p l with Some x => Some x | None => List.find p l' end.
+Proof. induction l as [| x l IH]; simpl; [reflexivity | destruct (p x); [reflexivity | assumption]]. Qed.
+
+Lemma find_none_intro {A} (p : A -> bool) l : (forall x, In x l -> p x = false) -> List.find p l = None.
+Proof. induction l as [| x l IH]; intro H; simpl; [reflexivity |]. rewrite (H x (or_introl eq_refl)). apply IH. intros; apply H; right; assumption. Qed.
+
+Lemma up_to_perm_r {A} (R : A -> A -> Prop) l l' l'' : up_to R l l' -> Permutation l' l'' -> up_to R l l''.
+Proof.
+  intros [l1 [P F]] P'. destruct (forall2_perm R l1 l' l'' F P') as [a [Pa Fa]].
+  exists a. split; [eapply Permutation_trans; eassumption | assumption].
+Qed.
+
+(* Group lists with names once are alike where each name finds alike
+   groups in both. *)
+Lemma up_to_groups_by_find (gs gs' : list group) :
+  NoDup (map gid gs) -> NoDup (map gid gs') ->
+  (forall g, opt_alike (List.find (fun h => same_path (gid h) g) gs) (List.find (fun h => same_path (gid h) g) gs')) ->
+  up_to group_alike gs gs'.
+Proof.
+  revert gs'. induction gs as [| h gs IH]; intros gs' N N' H.
+  - destruct gs' as [| h' gs']; [apply up_to_refl; intros; apply group_alike_refl |].
+    specialize (H (gid h')). simpl in H. rewrite same_path_refl in H. contradiction.
+  - pose proof (H (gid h)) as Hh. simpl in Hh. rewrite same_path_refl in Hh.
+    destruct (List.find (fun y => same_path (gid y) (gid h)) gs') as [h' |] eqn:E; [| contradiction].
+    apply find_some in E as [Hin Hg]. apply same_path_true in Hg.
+    apply in_split in Hin as [A [B ->]].
+    inversion N as [| ? ? Hn N1]; subst.
+    rewrite map_app in N'. simpl in N'.
+    assert (N2 : NoDup (map gid (A ++ B))) by (rewrite map_app; eapply NoDup_remove_1; eassumption).
+    assert (Hout : ~ In (gid h') (map gid (A ++ B))) by (rewrite map_app; eapply NoDup_remove_2; eassumption).
+    assert (Hr : up_to group_alike gs (A ++ B)).
+    { apply IH; [assumption | assumption |]. intro g. specialize (H g). simpl in H.
+      destruct (same_path (gid h) g) eqn:Eg.
+      - apply same_path_true in Eg. subst g.
+        rewrite !find_none_intro; [exact I | |].
+        + intros x Hx. destruct (same_path (gid x) (gid h)) eqn:E; [| reflexivity]. apply same_path_true in E.
+          exfalso. apply Hout. rewrite Hg, <- E. apply in_map. assumption.
+        + intros x Hx. destruct (same_path (gid x) (gid h)) eqn:E; [| reflexivity]. apply same_path_true in E.
+          exfalso. apply Hn. rewrite <- E. apply in_map. assumption.
+      - rewrite find_app in H |- *. simpl in H. rewrite Hg, Eg in H. exact H. }
+    eapply up_to_perm_r; [apply up_to_cons; [exact Hh | exact Hr] |]. apply Permutation_middle.
+Qed.
+
 End Respect.
