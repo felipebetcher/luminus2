@@ -379,7 +379,7 @@ impl<R: Rules> Machine<R> {
             .declared(question)
             .map_or(rules::Law::Override, |declared| declared.law);
         if law == rules::Law::Override {
-            candidates.sort_by(|a, b| b.rank.cmp(&a.rank));
+            candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.rank));
         }
         let first = *candidates.first()?;
         let frame = self.start_candidate(first, question);
