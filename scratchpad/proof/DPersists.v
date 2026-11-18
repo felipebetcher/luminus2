@@ -181,13 +181,13 @@ Definition persistence :=
    - conduct/'s blocks, whose `Locality.v` is the case where no check is
      kept. *)
 Definition check_monotone :=
-  forall s q a s1, checked improve final rule declare s q a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
+  forall s q us a s1, checked improve final rule declare s q us a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
   forall t, below s t ->
-  (exists t1, checked improve final rule declare t q a (Gives (Ok 0)) t1 /\ below s1 t1) \/
-  (exists d t1, checked improve final rule declare t q a (Gives (Refused d)) t1).
+  (exists t1, checked improve final rule declare t q us a (Gives (Ok 0)) t1 /\ below s1 t1) \/
+  (exists d t1, checked improve final rule declare t q us a (Gives (Refused d)) t1).
 
 Definition check_again_changes_nothing :=
-  forall s q a s1, checked improve final rule declare s q a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
-  checked improve final rule declare s1 q a (Gives (Ok 0)) s1.
+  forall s q us a s1, checked improve final rule declare s q us a (Gives (Ok 0)) s1 -> waiting s1 = waiting s ->
+  checked improve final rule declare s1 q us a (Gives (Ok 0)) s1.
 
 End Later.

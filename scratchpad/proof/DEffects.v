@@ -14,14 +14,13 @@ Hypothesis rule_ext : forall g g' q, (forall f, g f = g' f) -> rule g q = rule g
 Lemma asked_frame s q o s1 :
   asked improve final rule declare s q o s1 -> scope s1 = scope s /\ forces s1 = forces s /\ open s1 = open s.
 Proof.
-  intros H. inversion H as [? ? ? ? e | ? ? ? ? n R | ? ? ? ? ? n R | ? ? ? ? n R | |]; subst.
-  - destruct q; simpl in e; inversion e; subst; auto.
-  - destruct (extent_rounds _ _ _ _ _ _ _ _ _ R) as [e1 [e2 _]].
-    destruct (refused r); [rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R) |]; unfold closed, with_cells; simpl; auto.
-  - rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
-  - rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). unfold with_cells. simpl. auto.
-  - auto.
-  - auto.
+  intros H. inversion H; subst; auto.
+  - match goal with e : reading _ _ _ _ = _ |- _ => destruct q; simpl in e; inversion e; subst; auto end.
+  - match goal with R : rounds _ _ _ _ _ _ _ _ _ |- _ =>
+      destruct (extent_rounds _ _ _ _ _ _ _ _ _ R) as [e1 [e2 _]];
+      destruct (refused r); [rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ R) |]; unfold closed, viewed in *; simpl in *; auto end.
+  - match goal with R : rounds _ _ _ _ _ _ _ _ _ |- _ => rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ R) end. auto.
+  - match goal with R : rounds _ _ _ _ _ _ _ _ _ |- _ => rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ R) end. auto.
 Qed.
 
 Lemma find_front (w l m : list (nat * nat)) f : find l f = find m f -> find (w ++ l) f = find (w ++ m) f.
@@ -29,9 +28,9 @@ Proof. induction w as [|[g v] w IH]; simpl; auto. intros E. destruct (Nat.eqb f 
 
 (* The same answer, what it told, the cells made and the checks kept:
    the asker goes on alike. *)
-Theorem answer_and_change_suffice s t q r s1 t1 w n k o s2 :
+Theorem answer_and_change_suffice s t q us r s1 t1 w n k o s2 :
   alike s t ->
-  asked improve final rule declare s (Ruled q) (Gives r) s1 -> asked improve final rule declare t (Ruled q) (Gives r) t1 ->
+  asked improve final rule declare s (Ruled q us) (Gives r) s1 -> asked improve final rule declare t (Ruled q us) (Gives r) t1 ->
   facts s1 = w ++ facts s -> facts t1 = w ++ facts t -> cells s1 = cells s + n -> cells t1 = cells t + n ->
   waiting s1 = waiting t1 ->
   run improve final rule declare s1 (k r) o s2 -> exists t2, run improve final rule declare t1 (k r) o t2 /\ alike s2 t2.
@@ -50,9 +49,9 @@ End Effects.
    fact 0, and in both scopes it answers 0. The asker then reads fact 0:
    it is there in one scope and the asker waits in the other. *)
 Definition tells_where_one : (nat -> option nat) -> nat -> prog :=
-  fun _ _ => Ask (TypeAt 0) (fun r => match r with Ok 1 => Tell 0 1 (fun _ => Ret (Ok 0)) | _ => Ret (Ok 0) end).
+  fun _ _ => Ask (TypeAt 0) (fun r => match r with Ok 1 => Tell 0 1 (Ret (Ok 0)) | _ => Ret (Ok 0) end).
 
-Definition asks_then_reads : prog := Ask (Ruled 0) (fun _ => Ask (Final 0) Ret).
+Definition asks_then_reads : prog := Ask (Ruled 0 [0]) (fun _ => Ask (Final 0) Ret).
 
 Definition plain_question : nat -> declared := fun _ => Declared One (fun a b => if Nat.eqb a b then Some a else None) (fun _ => true) None.
 
@@ -65,25 +64,21 @@ Theorem answer_alone_is_not_enough :
   run same all_final tells_where_one plain_question t asks_then_reads (Stops (Waits 0)) t.
 Proof.
   cbv zeta. split.
-  - eapply run_ask.
-    + replace (State [(0, 1)] 0 [Binding 1 None None] [] [] []) with
-        (if refused (Ok 0) then undo (State [] 0 [Binding 1 None None] [] [] [])
-                                  (closed (State [] 0 [Binding 1 None None] [] [] []) (State [(0, 1)] 0 [Binding 1 None None] [] [(0, None)] []))
-         else closed (State [] 0 [Binding 1 None None] [] [] []) (State [(0, 1)] 0 [Binding 1 None None] [] [(0, None)] [])) by reflexivity.
-      change (Gives (Ok 0)) with (Gives (match Ok 0 with Ok v => if passes (plain_question 0) v then Ok v else Refused not_passed | r => r end)).
-      apply asked_ruled; [reflexivity | |].
+  - set (s := State [] 0 [Binding 1 None None] [] [] []).
+    set (v := [Binding 1 None None]).
+    set (s1 := State [(0, 1)] 0 v [] [(key_of 0 v, None)] []).
+    eapply run_ask.
+    + apply (asked_ruled _ _ _ _ s 0 [0] v (Ok 0) s1); [reflexivity | reflexivity | | intros e; discriminate].
       apply rounds_found; [| simpl; auto].
       eapply run_ask; [apply asked_here; reflexivity |]. simpl.
-      eapply run_tell; [reflexivity | apply wake_none; reflexivity | constructor].
-      intros; reflexivity.
+      eapply run_tell; [reflexivity | apply wake_none | constructor].
     + eapply run_ask; [apply asked_here; reflexivity | constructor].
-  - eapply run_ask.
-    + replace (State [] 0 [Binding 2 None None] [] [] []) with
-        (if refused (Ok 0) then undo (State [] 0 [Binding 2 None None] [] [] []) (closed (State [] 0 [Binding 2 None None] [] [] []) (opened 0 None (State [] 0 [Binding 2 None None] [] [] []))) else closed (State [] 0 [Binding 2 None None] [] [] []) (opened 0 None (State [] 0 [Binding 2 None None] [] [] []))) at 2 by reflexivity.
-      change (Gives (Ok 0)) with (Gives (match Ok 0 with Ok v => if passes (plain_question 0) v then Ok v else Refused not_passed | r => r end)).
-      apply asked_ruled; [reflexivity | |].
+  - set (s := State [] 0 [Binding 2 None None] [] [] []).
+    set (v := [Binding 2 None None]).
+    set (s1 := State [] 0 v [] [(key_of 0 v, None)] []).
+    eapply run_ask.
+    + apply (asked_ruled _ _ _ _ s 0 [0] v (Ok 0) s1); [reflexivity | reflexivity | | intros e; discriminate].
       apply rounds_found; [| simpl; auto].
       eapply run_ask; [apply asked_here; reflexivity | constructor].
-      intros; reflexivity.
-    + apply run_ask_stops. apply asked_here. reflexivity.
+    + apply run_ask_stops; apply asked_here; reflexivity.
 Qed.

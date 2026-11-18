@@ -16,7 +16,7 @@ Inductive behaviour :=
   | Read (q : question) (next : result -> behaviour)
   | Finish (answer : result) (tells : list (nat * nat)) (made : nat).
 
-Definition pure (q : question) : Prop := match q with Ruled _ | NewCell => False | _ => True end.
+Definition pure (q : question) : Prop := match q with Ruled _ _ | NewCell => False | _ => True end.
 
 Inductive pure_reads : behaviour -> Prop :=
   | pure_read q next : pure q -> (forall r, pure_reads (next r)) -> pure_reads (Read q next)
@@ -42,7 +42,7 @@ Fixpoint ending (b : behaviour) (s : state) : ends :=
   end.
 
 Fixpoint tells (ws : list (nat * nat)) (k : prog) : prog :=
-  match ws with [] => k | (f, v) :: rest => Tell f v (fun r => match r with Ok _ => tells rest k | _ => Ret r end) end.
+  match ws with [] => k | (f, v) :: rest => Tell f v (tells rest k) end.
 
 Fixpoint news (n : nat) (k : prog) : prog := match n with 0 => k | S n => Ask NewCell (fun _ => news n k) end.
 

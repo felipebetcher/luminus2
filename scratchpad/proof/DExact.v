@@ -50,17 +50,19 @@ Proof.
       unfold with_scope; us; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold restore. us; simpl; auto.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold with_cells. us; simpl; auto.
-  - intros a b q [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. rewrite Fo. auto.
-  - intros a b q x [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold opened. us; simpl; auto; congruence.
+  - intros a b q us [_ [_ [Fs _]]] _. rewrite Fs. auto.
+  - intros a b v [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold viewed. us; simpl; auto.
+  - intros a b q us v [_ [_ [_ [_ [Fo _]]]]] _ _. rewrite Fo. auto.
+  - intros a b k x [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold opened. us; simpl; auto; congruence.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold closed. us; simpl; auto.
   - intros a b f [Ff _]. unfold sealed_facts. destruct (Ff f) as [E|[N [w [E F]]]]; rewrite ?E, ?N; auto. rewrite F. auto.
-  - intros a b q x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
-  - intros a b a1 b1 q [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
-    destruct (kept_inside q (open b) (waiting b1)); auto.
+  - intros a b q us x f [Ff [Fc [Fs [Fx [Fo Fw]]]]] _. unfold keep. rewrite Fs, Fx. us; simpl; auto; congruence.
+  - intros a b a1 b1 k [_ [_ [_ [_ [Fo _]]]]] [_ [_ [_ [_ [_ Fw']]]]]. rewrite Fo, Fw'.
+    destruct (kept_inside k (open b) (waiting b1)); auto.
   - intros a b f [_ [_ [_ [Fx [_ Fw]]]]]. unfold woken. rewrite Fw. apply Forall2_same.
   - intros a b [_ [_ [_ [_ [_ Fw]]]]]. rewrite Fw. apply Forall2_same.
   - intros a b c c' [Ff [Fc [Fs [Fx [Fo Fw]]]]] E. subst.
-    split; [| split; [auto | split; [auto | simpl; auto]]].
+    split; [| split; [auto | split; [auto | split; [auto | simpl; auto]]]].
     unfold rescope. rewrite Fw. us; simpl; auto.
   - intros a b [Ff [Fc [Fs [Fx [Fo Fw]]]]]. unfold set_aside. us; simpl; auto.
   - intros a b a1 b1 [Ff [Fc [Fs [Fx [Fo Fw]]]]] [Ff' [Fc' [Fs' [Fx' [Fo' Fw']]]]]. unfold rejoined. us; simpl; auto; congruence.

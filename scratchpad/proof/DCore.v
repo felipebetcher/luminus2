@@ -5,6 +5,46 @@ From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design.
 Import ListNotations.
 
+(* What the join laws give (`join_laws`, Design.v). *)
+Section Laws.
+Variable improve : nat -> nat -> nat -> option nat.
+Hypothesis L : join_laws improve.
+
+Lemma up_refl f a : up improve f a a.
+Proof. destruct L as [I _]. apply I. Qed.
+
+Lemma up_trans f a b c : up improve f a b -> up improve f b c -> up improve f a c.
+Proof.
+  destruct L as [_ [_ A]]. unfold up. intros Hab Hbc. specialize (A f a b c). rewrite Hab, Hbc in A. auto.
+Qed.
+
+Lemma improve_up f a b c : improve f a b = Some c -> up improve f a c.
+Proof.
+  destruct L as [I [_ A]]. unfold up. intros E. specialize (A f a a b). rewrite (I f a), E in A. auto.
+Qed.
+
+Lemma improve_up_right f a b c : improve f a b = Some c -> up improve f b c.
+Proof. destruct L as [_ [C _]]. intros E. rewrite C in E. apply (improve_up f b a c E). Qed.
+
+Lemma improve_least f a b c d : improve f a b = Some c -> up improve f a d -> up improve f b d -> up improve f c d.
+Proof.
+  destruct L as [_ [_ A]]. unfold up. intros E Ha Hb. specialize (A f a b d). rewrite E, Hb, Ha in A. auto.
+Qed.
+
+(* A join refuses only where no common upper bound exists; so a conflict
+   stays a conflict higher up. *)
+Lemma refuses_without_bound f a b d : improve f a b = None -> up improve f a d -> up improve f b d -> False.
+Proof.
+  destruct L as [_ [_ A]]. unfold up. intros E Ha Hb. specialize (A f a b d). rewrite E, Hb, Ha in A. discriminate.
+Qed.
+
+Lemma conflict_stays f a b a' : improve f a b = None -> up improve f a a' -> improve f a' b = None.
+Proof.
+  intros E U. destruct (improve f a' b) as [c|] eqn:E'; auto. exfalso.
+  apply (refuses_without_bound f a b c E); [eapply up_trans; [exact U | eapply improve_up; eauto] | eapply improve_up_right; eauto].
+Qed.
+End Laws.
+
 Section Core.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
@@ -35,7 +75,7 @@ Qed.
 Ltac frame_auto :=
   unfold frame_same in *;
   repeat match goal with H : _ /\ _ |- _ => destruct H | H : exists _, _ |- _ => destruct H end;
-  unfold frame_same, restore, undo, closed, opened, keep, with_cells, set_aside, rejoined in *; simpl in *;
+  unfold frame_same, restore, undo, closed, opened, viewed, keep, with_cells, set_aside, rejoined in *; simpl in *;
   repeat split; congruence.
 
 (* What is put ends with its extent; the questions open after are those
@@ -46,8 +86,8 @@ Proof.
   apply (run_ind5 improve final rule declare
     (fun s p o s1 _ => frame_same s s1)
     (fun s q o s1 _ => frame_same s s1)
-    (fun s q a o s1 _ => scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (q, a') :: open s)
-    (fun s q a o s1 _ => frame_same s s1)
+    (fun s q a o s1 _ => scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (key_of q (scope s), a') :: open s)
+    (fun s q us a o s1 _ => frame_same s s1)
     (fun s f o s1 _ => frame_same s s1)); intros; try frame_auto.
   all: try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => destruct (tell_frame _ _ _ _ e) as [[? [? ?]] _] end; frame_auto).
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [? _] end; frame_auto).
@@ -61,13 +101,13 @@ Qed.
 
 Theorem extent_rounds :
   forall s q a o s1, rounds improve final rule declare s q a o s1 ->
-  scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (q, a') :: open s.
+  scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (key_of q (scope s), a') :: open s.
 Proof.
   apply (rounds_ind5 improve final rule declare
     (fun s p o s1 _ => frame_same s s1)
     (fun s q o s1 _ => frame_same s s1)
-    (fun s q a o s1 _ => scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (q, a') :: open s)
-    (fun s q a o s1 _ => frame_same s s1)
+    (fun s q a o s1 _ => scope s1 = scope s /\ forces s1 = forces s /\ exists a', open s1 = (key_of q (scope s), a') :: open s)
+    (fun s q us a o s1 _ => frame_same s s1)
     (fun s f o s1 _ => frame_same s s1)); intros; try frame_auto.
   all: try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => destruct (tell_frame _ _ _ _ e) as [[? [? ?]] _] end; frame_auto).
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [? _] end; frame_auto).
@@ -120,7 +160,7 @@ Theorem grows :
 Proof.
   apply (run_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
-    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q us a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
 Qed.
 
 (* A question's rounds count cells from none. *)
@@ -129,14 +169,14 @@ Theorem grows_rounds :
 Proof.
   apply (rounds_ind5 improve final rule declare
     (fun s p o s1 _ => grew s s1) (fun s q o s1 _ => grew s s1)
-    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
+    (fun s q a o s1 _ => grew (with_cells s 0) s1) (fun s q us a o s1 _ => grew s s1) (fun s f o s1 _ => grew s s1)); intros; grows_cases.
 Qed.
 
-Lemma undo_closed_rounds s q a o s1 :
-  rounds improve final rule declare s q a o s1 -> undo s (closed s s1) = s.
+Lemma undo_closed_rounds s v q a o s1 :
+  rounds improve final rule declare (viewed s v) q a o s1 -> undo s (closed s s1) = s.
 Proof.
   intros H. destruct (grows_rounds _ _ _ _ _ H) as [[l e] _]. destruct (extent_rounds _ _ _ _ _ H) as [e1 [e2 _]].
-  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, with_cells; simpl in *; subst.
+  destruct s as [F C S X O W], s1 as [F1 C1 S1 X1 O1 W1]; unfold undo, closed, viewed, with_cells in *; simpl in *; subst.
   rewrite length_app, Nat.add_sub, skip_front. reflexivity.
 Qed.
 
@@ -193,7 +233,7 @@ Theorem told_stays_told : forall s p o s1, run s p o s1 -> improved (facts s) (f
 Proof.
   apply (run_ind5 improve final rule declare
     (fun s p o s1 _ => improved (facts s) (facts s1)) (fun s q o s1 _ => improved (facts s) (facts s1))
-    (fun s q a o s1 _ => improved (facts s) (facts s1)) (fun s q a o s1 _ => improved (facts s) (facts s1))
+    (fun s q a o s1 _ => improved (facts s) (facts s1)) (fun s q us a o s1 _ => improved (facts s) (facts s1))
     (fun s f o s1 _ => improved (facts s) (facts s1))); intros.
   all: try (match goal with e : tell_fact _ _ _ _ = Some _ |- _ => pose proof (tell_improved _ _ _ _ e) end).
   all: try (match goal with e : enter _ _ = Some _ |- _ => destruct (enter_open _ _ _ e) as [_ [? _]] end).

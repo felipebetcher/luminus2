@@ -14,17 +14,17 @@ is closed under the global context: no axiom, nothing admitted.
 
 | What | Count | Of which kept for cost |
 |---|---|---|
-| verbs (`prog`, besides `Ret`) | 5: `Ask`, `Tell`, `Check`, `Put`, `Attempt` | `Attempt` |
-| questions (`question`) | 9 | `Depth` |
-| of which readings | 7: `AtLeast`, `Final`, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce` | `Depth` |
-| of which not readings | 2: `Ruled` (a rule answers it), `NewCell` (makes a cell) | |
+| verbs (`prog`, besides `Ret`) | 5: `Ask`, `Tell`, `Check`, `Put`, `Attempt`; `Tell` and `Check` give their rule no result | none |
+| questions (`question`) | 9 | none |
+| of which readings | 7: `AtLeast`, `Final`, `Depth`, `TypeAt`, `ValueAt`, `KnownAt`, `InForce`; the four of the scope read the rule's own view | none |
+| of which not readings | 2: `Ruled q uses` (a rule answers it, on the view of the variables it names), `NewCell` (makes a cell) | |
 | puts (`put`) | 4: `Bind`, `Define`, `Refine`, `Context` | none: each is needed (`each_put_is_the_one`) |
 | what a question declares (`declared`) | 4: `law_of`, `join_of`, `passes`, `assumed` | |
 | what a fact declares | 2: its join (`improve`) and its final answers (`final`) | |
-| outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`), which no rule sees | |
+| outcomes | a result (`Ok`, `Refused` with data) or a stop (`Waits`, `Bounded`, `Conflict`), which no rule sees; an attempt sees a conflict as a refusal | |
 | the engine's reasons for refusing | 6 | |
 | parts of the state (`state`) | 6: facts, the cells the rule being run has made, scope, contexts in force, questions open, checks kept | |
-| what a kept check holds (`pending`) | 6: its question, the answer told, the fact it waits on, its scope, its contexts, the questions open | |
+| what a kept check holds (`pending`) | 7: its question, the variables it names, the answer told, the fact it waits on, its scope, its contexts, the questions open | |
 | what a read records (`read`) | 7 kinds | `ReadDepth` |
 | the key (`key`) | 3: kind, canonical form, types of the variables used | |
 | the record of an answer (`kept`) | 2: its reads; for each question it asked, the key and what it gave | |
@@ -67,7 +67,7 @@ the design too.
 | waking in any order, also where attempts hold checks back | order of waking changes nothing | relative (checks monotone; abstract) | `every_order_ends_alike`, `held_back_ends_alike`, `the_end_is_least` (Wakes) |
 | that waking ends | a run ends | assumption on each fact's join | `every_order_ends` (Wakes) |
 | refusals met in waking join by union | the refusal reported is the same in every order | relative | `worse` in Design.v, with `every_order_ends_alike` |
-| an attempt sets aside the checks kept before it, and settles before it is kept | an attempt answers for its own work: no refusal of its checks reaches another block | relative | `run_attempt_unsettled` in Design.v; `verdict_on_return_depends_on_order` (conduct/); `attempt_is_an_unnamed_question` (DAttempt) where no check is kept |
+| an attempt sets aside the checks kept before it, and settles before it is kept | an attempt answers for its own work: no refusal of its checks reaches another block | relative | `run_attempt_unsettled` in Design.v; `verdict_on_return_depends_on_order` (conduct/) |
 | `assumed`, and rounds until nothing changes | a question that asks itself has an answer | over every design (abstract) | `cycle_answer_is_least`, `cycle_rounds_are_forced` (Joins) |
 | law `One`: the most precise rule | a narrower rule decides, in no order | relative (abstract) | `one_is_order_free`, `one_never_ambiguous`, `every_cannot_override` (Laws) |
 | law `Every`: a veto as a check; contributions checked with the unit, then asked and joined | features add to one question | relative (abstract) | `every_is_order_free`, `one_refuses_contributions` (Laws); rules/Listing.v `outcomes_order_free` |
@@ -83,8 +83,8 @@ the design too.
 | which records are kept | cost | a policy: changes no answer | `keeping_is_a_policy` (Persist) |
 | a tell writes one entry; taking back costs what was written | cost | relative | `tell_writes_one`, `undo_takes_back_what_was_written` (DWork) |
 | a check reads each item once; the key reads each variable used; cutoff finds each inner answer once | cost | over every design (lower bound) | `check_reads_every_item` (Lower); `key_reads_every_used_variable`, `cutoff_finds_every_inner_answer` (DCost) |
-| `Depth` | cost | cost only: a chain of `TypeAt` | `depth_by_types` (DDerived) |
-| `Attempt` | cost | cost only: an unnamed question, with no entry and no record | `attempt_is_an_unnamed_question` (DAttempt) |
+| `Depth` | every case can be written | relative: a question does not know where it stands, so no chain of questions can count its asker's variables, and a program is a finite tree | argued (the chain that counted by absolute levels is gone with them) |
+| `Attempt` | a language that searches can back out of a conflict | relative: the one place a conflict is seen; a question passes it through | `run_attempt_conflict` in Design.v; the case of two alternatives over a block's hole (#1038, catalogue) |
 | nothing about one feature | nothing is about one feature | no part: a feature is new questions and rules | `every_behaviour_is_a_program` (DHeadline) |
 
 What is out, and why:
@@ -132,7 +132,7 @@ last column.
 | joins and cycles | Joins.v | a join on answers; rounds from an assumption | `tell_fact` joins by `improve` into what is known; `rounds_found` and `rounds_again` are the iteration of `cycle_answer_is_least`, with `join_of` and `assumed` |
 | laws and declarations | Laws.v, Declares.v | rules as patterns over two kinds, listed in any order | `rule` in `Design.v` is the dispatch; rules/DRules.v writes it from a listing over the design (`rule_of`) |
 | records and cutoff | Records.v, Cutoff.v, Persist.v, Lower.v, DCost.v | a rule as a decision tree of looks | **proved over the design**: the record of the items read is sound (`reuse_is_sound`), and so is the record with cutoff, where each inner question is found again and nothing is asked of what its rule read (`cutoff_is_sound`, on `simulate_found`, DCutoff.v). That no record does with less: two states that differ in any item are told apart by a program (`readings_separate_store`, DForced.v). The lower bounds on what a check reads stay argued |
-| the key | Canonical.v, Persist.v | a question that mentions variables, read through their order of use | **does not hold as stated: a finding.** In `Design.v` a question is a number and a rule reads the scope by absolute level (`TypeAt level`), so the design has no notion of the variables a question uses. A key without levels is still sound, since the record is judged by value at the levels read; but an answer is found again only where its variables stand at the same levels (`positions_miss_it`). Holding for every position needs questions that carry their variables and readings of the scope by a question's own variables |
+| the key | Canonical.v, Persist.v | a question that mentions variables, read through their order of use | **proved over the design.** A question names the variables it uses (`Ruled q uses`) and its rule runs on their view; its key is its kind and the whole binding of each variable of the view (`key_of_injective`); two asks that make one view give the same outcome wherever their variables stand (`found_wherever_it_stands`, DKey.v). Forming the view reads each used variable once, the lower bound of `key_reads_every_used_variable` |
 | parts handed back | Parts.v | a rule answering part by part; a rider over it | a part's question and puts are an `Ask (Ruled q)` under `Put`s; the rider is another question's rule |
 
 `DSimulate.v` holds the one simulation the coverage, needed-reading,
@@ -146,12 +146,15 @@ what a run does to the state (`extent`, `grows`, `undo_restores`,
 |---|---|---|
 | A rule is a deterministic function of what it was given; the engine sees only its interactions | the engine, by construction | every theorem over rules |
 | A rule depends on what its guard sees only through the values (`rule_ext`) | the engine: it computes the guard and hands the rule its values | `simulate` and what rests on it |
-| Each fact's join is a semilattice | a feature's author, for each fact it declares | `order_free_iff`, `every_order_ends_alike`, `held_back_ends_alike` |
-| A join holds what it holds, and two answers each at least the other are one | the same | `readings_separate_store` |
+| Each fact's join is idempotent and commutative (`join_laws`) | the engine can check both on the values it meets | `order_free_iff`, `every_order_ends_alike`, `held_back_ends_alike` |
+| Each fact's join is associative as a partial operation (`join_laws`); with the two above it is the least upper bound of an order, and refuses only where no bound exists (`improve_least`, `conflict_stays`, DCore.v) | a feature's author | `reading_later`, `tell_later` (DPersists.v) |
+| Two answers each at least the other are one | a feature's author | `readings_separate_store` |
 | Each fact improves finitely often in a run | a feature's author; where it fails, the budget stops the run | `every_order_ends` |
 | `join_of b unit = Some b` for a question under `Every` with contributions | the question's author | the check with the unit before contributions are asked |
 | A rule's continuation depends only on what is final | the engine: no rule sees a wait or a bound, and a fact is read only by `AtLeast` or `Final`. A language that searches leaves the way it took as its question's answer (rules/Trying.v) | `need_is_monotone`, `at_least_is_monotone`, waking in any order |
-| A fact's join takes nothing above a final answer (`final_is_kept`) | the author of each fact | `final_is_frozen` |
+| A fact's join takes nothing above a final answer (`final_is_kept`) | the engine can check it when it joins a final answer | `final_is_frozen` |
+| A fact more than one block tells has a join that never refuses (a union); a disagreement in it is a question asked of its final value | the language's build, from what each feature declares (#1036: external symbols, shapes and admitted blocks are such) | that a conflict an attempt catches is a function of what is final |
+| A block tells only its own cells (and named facts are told by their owner) | a build check for named facts (#1038); for cells, today an argument: a cell a block can name belongs to its block | `more_facts_same_run` (conduct) and the order of blocks |
 | A rule sees a cell's name only by identity | the engine: a cell has no order and no number a rule can read | `kept_is_the_template` (terms) |
 | A fingerprint is exact on what it compares | the hash, with its probability, not by proof; within a run no print is needed | records judged across runs (`sound_iff_exact`, `no_print_is_exact`, disk) |
 | A version of the rules changes whenever the rules do | the build | records that cross versions (`version_as_a_look`, disk) |
@@ -178,66 +181,85 @@ item names the theorem that asks for it.
 
 1. **Outcomes.** A rule sees a result: an answer, or a refusal that
    carries data (what the question declares, or one of the engine's six
-   reasons). A wait and a bound are stops: they pass through `?`,
-   `attempt` and every continuation, and no rule can match on them. `Got`
-   is split this way.
+   reasons). A wait, a bound and a conflict are stops: they pass through
+   `?` and every continuation, and no rule can match on them; an attempt
+   lets a bound and a wait through and sees a conflict as a refusal.
+   `Got` is split this way.
    `caught_bound_changes_an_answer`, `budget_only_refuses` (DBounds);
-   `seeing_absence_breaks_it` (Monotone).
-2. **One kind of fact.** Each fact has its own join and its final
+   `seeing_absence_breaks_it` (Monotone); `blame_follows_the_order`
+   (boundary).
+2. **A tell and a check give their rule no result.** A tell stands, or
+   the run stops in conflict, with the union of the data met; the same
+   for a check, which passes, is kept, or fails. The places that branch
+   on a tell's refusal today become an attempt, or a reading of a final
+   answer (#1038's audit: 2.7, 11.2, 13.2 and 6.8 rewrite so; 4.6 is a
+   search).
+   `run_tell_refused`, `run_check_refused` in Design.v.
+3. **Questions name their variables.** An ask names the asker's variables
+   its question uses, in order of first use; the rule runs on exactly
+   those (its view) and reads its scope by position in it. A question is
+   its key: its kind and form and the whole binding of each variable of
+   its view. Questions open, cycles and cells' paths go by the key; the
+   asker's scope is given back when the question is answered.
+   `found_wherever_it_stands`, `key_of_injective` (DKey).
+4. **One kind of fact.** Each fact has its own join and its final
    answers. Sealing is telling a final answer; a cell is a fact whose
    every answer is final; the join takes nothing above a final answer.
    `order_free_iff`, `told_twice_iff` (Joins); `final_is_frozen`
    (conduct).
-3. **Reading a fact.** Only "at least v", waiting until it is, or its
+5. **Reading a fact.** Only "at least v", waiting until it is, or its
    final answer. Its value now is not a reading, and neither is "told
    yet?". A guard, read while a rule is chosen, sees only final facts.
    `at_least_is_needed`, `only_final_gives_values` (DExact);
    `at_least_is_monotone`, `now_breaks_it` (Monotone).
-4. **Waiting in place.** A rule that needs an absent fact stops. A check
+6. **Waiting in place.** A rule that needs an absent fact stops. A check
    that waits is kept with its question, the answer told, the fact it
    waits on, and the scope, contexts and questions open where it was
    told, and runs again there when the fact is told or improves.
    `waiting_is_forced`, `waiting_is_in_place`,
    `woken_once_depends_on_order` (Waiting); `woken_cells_are_named_by_their_maker`
    (conduct).
-5. **Waking.** Woken checks run in any order; where several refuse, the
+7. **Waking.** Woken checks run in any order; where several refuse, the
    tell is refused with the union of their data.
    `every_order_ends_alike` (Wakes); `worse` in Design.v.
-6. **Attempts.** An attempt sets aside the checks kept before it, so a
+8. **Attempts.** An attempt sets aside the checks kept before it, so a
    tell inside wakes only its own. It settles: where a check it kept
    still waits, it stops with that wait. A kept attempt wakes the checks
    set aside as it ends.
+   An attempt is the one place a conflict of its body, or of the checks
+   it wakes as it ends, is seen: as a refusal, with the attempt taken
+   back.
    `verdict_on_return_depends_on_order` (conduct); `held_back_ends_alike`
-   (Wakes); `attempt_is_an_unnamed_question` (DAttempt).
-7. **What is thrown away settles.** A refused attempt, a refused question
+   (Wakes); `run_attempt_conflict` in Design.v.
+9. **What is thrown away settles.** A refused attempt, a refused question
    and a round run again keep no check that still waits; otherwise the
    outcome is that check's wait. An answered question may leave checks
    kept.
    `refusal_over_a_kept_check_waits` (conduct).
-8. **Cells.** A cell is named by the questions open where it was made and
+10. **Cells.** A cell is named by the questions open where it was made and
    its place among the innermost rule's cells. A question's rule counts
    its cells from none. `Cell` has no `Ord` and no number open to rules.
    `identity_is_what_made_it`, `top_level_cells_alias` (conduct);
    `threads_name_cells_alike` (catalogue); `kept_is_the_template`
    (terms).
-9. **The verdict.** A run reports `Answered` only where it keeps no check;
+11. **The verdict.** A run reports `Answered` only where it keeps no check;
    otherwise `Undecided` with the facts its kept checks wait on.
    `settled_verdict` in Design.v; `done_iff_grounded`,
    `stuck_has_stuck_need` (conduct).
 
 ### What a rule's author writes
 
-10. **`otherwise` goes.** The question's author writes it as a rule that
+12. **`otherwise` goes.** The question's author writes it as a rule that
     names anything.
     `otherwise_is_a_rule` (Declares).
-11. **Postponing is a tell.** The places that match on a wait today
+13. **Postponing is a tell.** The places that match on a wait today
     (`argument`, an `attempt` with a fallback after a wait) tell a
     computed question instead, kept until what it waits on is told.
     `waiting_is_in_place` (Waiting); `need_is_monotone` (Monotone).
-12. **Refusals carry data.** Rules branch on what a refusal carries, never
+14. **Refusals carry data.** Rules branch on what a refusal carries, never
     on a stop.
     `caught_bound_changes_an_answer` (DBounds).
-13. **`Every`.** A veto runs as a check of a question its feature owns,
+15. **`Every`.** A veto runs as a check of a question its feature owns,
     decided when it runs, never kept. Contributions are first checked
     with the join's unit as the answer told, then asked and joined: a
     refusal over a wait over the joined answers.
@@ -252,10 +274,10 @@ item names the theorem that asks for it.
     forever on a cell that is not a block. A veto may read finished
     records and facts of blocks already admitted, and refuses where
     something is missing.
-14. **Whoever searches leaves the way it took** as the answer of its
+16. **Whoever searches leaves the way it took** as the answer of its
     question. The kernel follows that answer and checks it.
     `followed_order_free` (rules/Trying.v).
-15. **Terms.** A mention of a cell carries a term for each variable of its
+17. **Terms.** A mention of a cell carries a term for each variable of its
     scope. Whether a cell may be filled (a hole) or never (a name) is a
     fact told when it is made. Sites, blocks and defined cells are names,
     not data. `Value` equality is not open to rules. A step is taken only
@@ -265,24 +287,31 @@ item names the theorem that asks for it.
 
 ### What is checked when a language is built
 
-16. **One precision per pattern** for each subject a `One` question
+18. **One precision per pattern** for each subject a `One` question
     dispatches on.
     `one_never_ambiguous` (Laws).
-17. **A feature's rules name only its own kinds and tell only its own
+19. **A feature's rules name only its own kinds and tell only its own
     facts.**
     `extension_keeps_answers` (Laws); `untold_stays_untold` (catalogue).
-18. **Each kind's `map` is derived** from one number of variables per
+20. **Each kind's `map` is derived** from one number of variables per
     part, in place of piece, under and list.
     `slots_are_forced`, `used_is_forced` (terms).
-19. **A question under `Every` with contributions has a join whose unit
+21. **A question under `Every` with contributions has a join whose unit
     changes nothing** (`join_of b unit = Some b`), and a veto's question
     is owned by its feature.
     the check with the unit in item 13; `restriction_only_refuses_design`
     (rules).
 
+22. **A fact more than one block tells has a join that never refuses**
+   (a union). A disagreement in it is a question asked of its final
+   value, as LUS6006 is for external symbols (#1036). The join's laws:
+   idempotent and commutative, checked by the engine on the values it
+   meets; associative, promised by the author.
+   `join_laws`, `conflict_stays` (DCore).
+
 ### What the engine keeps across answers
 
-20. **The record of an answer** keeps what each read found, by value,
+23. **The record of an answer** keeps what each read found, by value,
     never by a run's handle, and for each question it asked, that
     question's key and what it gave (answer, tells, cells). A part hands
     back its question and its puts; `parts` and `FactsTold` are two
@@ -293,12 +322,12 @@ item names the theorem that asks for it.
     (DEffects); `question_is_forced`, `puts_are_forced`,
     `absolute_scope_is_wrong`, `told_is_forced` (Parts);
     `askers_share_no_hole` (terms).
-21. **The key** of a question is its kind (a name), its canonical form,
+24. **The key** of a question is its kind (a name), its canonical form,
     and the types of the variables it uses, numbered in order of use,
     with the answer translated back.
     `key_is_forced` (Persist); `found_wherever_it_stands`,
     `positions_miss_it` (Canonical); `canonical_renamed` (terms).
-22. **The index of readers.** For each look, the answers whose record
+25. **The index of readers.** For each look, the answers whose record
     holds it, kept across runs and written as the records are.
     `judging_reads_every_entry`, `index_finds_exactly_the_redone`
     (conduct).
@@ -325,7 +354,11 @@ item names the theorem that asks for it.
 ## Not proved
 
 - **That `Design.v` is a model of each part proved over a small model.**
-  See "Proved for a model of a part": seven families, argued.
+  See "Proved for a model of a part": records and the key are proved
+  over the design; the others are argued.
+- **A block tells only its own cells, by the engine.** It needs fact keys
+  that tell a made cell from a named fact (`Named n | Made name`); until
+  then it is an argument (a cell a block can name is its block's).
 - **Every effect with checks kept.** `every_behaviour_is_a_program` and
   `every_keeping_change_is_made` hold on a store with no check kept; with
   checks kept, a tell also wakes them, which the waking rows describe.
@@ -339,7 +372,7 @@ item names the theorem that asks for it.
 |---|---|
 | `Cx::ask` of a question a rule answers | `Ask (Ruled q)` |
 | `Cx::ask` of a fact | `Ask (AtLeast f v)`, `Ask (Final f)` |
-| `Depth`, `TypeAt`, `ValueOf`, `InForce`, `NewCell` | `Depth`, `TypeAt`, `ValueAt`, `InForce`, `NewCell` |
+| `Depth`, `TypeAt`, `ValueOf`, `InForce`, `NewCell` | `Depth`, `TypeAt`, `ValueAt`, `InForce`, `NewCell`, on the rule's view |
 | the step of a refined variable (`taken`), `Unfold` | `KnownAt` |
 | `Cx::tell` of a fact | `Tell` |
 | `Cx::tell` of a question a rule answers (a check) | `Check` |

@@ -30,7 +30,7 @@ Definition alike_seen (s t : state) :=
   (forall f, find (facts s) f = find (facts t) f) /\ cells s = cells t /\ scope s = scope t /\
   (forall c, inforce s c = inforce t c) /\ (forall q, find (open s) q = find (open t) q).
 
-Definition plain (q : question) := match q with Ruled _ => False | _ => True end.
+Definition plain (q : question) := match q with Ruled _ _ => False | _ => True end.
 
 Lemma ask_ret rule declare s q o s1 :
   reading improve final s q = Some (o, s1) -> run improve final rule declare s (Ask q Ret) o s1.
