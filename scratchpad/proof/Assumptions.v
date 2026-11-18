@@ -1,6 +1,6 @@
 (* What each theorem reported rests on: every one prints "Closed under the
    global context", that is no axiom and nothing admitted. *)
-Require Import Proof.Design Proof.DCore Proof.DPersists Proof.DSimulate Proof.DCutoff Proof.DKey Proof.DBlocks Proof.DOnce Proof.DWaiting Proof.DCoverage Proof.DExact Proof.DNeeded Proof.DHeadline Proof.DNet Proof.DPuts Proof.DBounds Proof.DForced Proof.DReuse Proof.DWork Proof.DEffects Proof.DChoosing Proof.DKept Proof.DUnique Proof.DFresh Proof.Records Proof.Lower Proof.DCost Proof.Cutoff Proof.Canonical Proof.Persist Proof.Waiting Proof.Wakes Proof.Monotone Proof.Joins Proof.Laws Proof.Declares Proof.Parts.
+Require Import Proof.Design Proof.DCore Proof.DPersists Proof.DSimulate Proof.DCutoff Proof.DKey Proof.DBlocks Proof.DOnce Proof.DWaiting Proof.DCoverage Proof.DExact Proof.DNeeded Proof.DHeadline Proof.DNet Proof.DPuts Proof.DBounds Proof.DForced Proof.DReuse Proof.DWork Proof.DEffects Proof.DChoosing Proof.DKept Proof.DUnique Proof.DFresh Proof.DFreshInstance Proof.Records Proof.Lower Proof.DCost Proof.Cutoff Proof.Canonical Proof.Persist Proof.Waiting Proof.Wakes Proof.Monotone Proof.Joins Proof.Laws Proof.Declares Proof.Parts.
 
 Print Assumptions extent.
 Print Assumptions grows.
@@ -49,6 +49,7 @@ Print Assumptions settled_apart.
 Print Assumptions renamed_runs_alike.
 Print Assumptions asked_again.
 Print Assumptions taken_again.
+Print Assumptions moved_is_identity.
 Print Assumptions at_least_reads_up.
 Print Assumptions conflict_stays.
 Print Assumptions improve_least.

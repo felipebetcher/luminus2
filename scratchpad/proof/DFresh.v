@@ -1,5 +1,8 @@
 (* A kept answer taken again with fresh holes is what running again
-   gives.
+   gives, for every renaming that meets the hypotheses below. The only
+   renaming of places that meets them is the identity
+   (`moved_is_identity`, DFreshInstance.v), so as stated a hole is renamed
+   only through its block's key, never through its place.
 
    A rule holds a cell only by identity (Design.v, above `path_code`), so
    renaming the cells of a run renames its answer and its store and

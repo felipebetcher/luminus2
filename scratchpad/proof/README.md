@@ -405,6 +405,16 @@ item names the theorem that asks for it.
 - **Every effect with checks kept.** `every_behaviour_is_a_program` and
   `every_keeping_change_is_made` hold on a store with no check kept; with
   checks kept, a tell also wakes them, which the waking rows describe.
+- **A kept answer taken again with fresh holes.** `asked_again`
+  (DFresh.v) is proved, but it is empty for holes renamed by place. Its
+  hypotheses ask the renaming of places to commute, at every place, with
+  beginning a rule and with a step on; `[1]` is a step on from both `[]`
+  and `[0]`, so the only such renaming is the identity
+  (`moved_is_identity`, DFreshInstance.v). So a hole is renamed only
+  through its block's key, and the theorem says nothing of the same
+  question asked at two steps, or under two stacks of questions open.
+  Closing it relates places only on the subtree the question's run
+  reaches.
 - **Restriction and relaxation over the settled verdict.** Proved over
   the design before settling (845efcf1); over `settled_verdict`, #1039's
   work in rules/.
