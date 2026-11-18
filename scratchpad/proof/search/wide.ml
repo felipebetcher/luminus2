@@ -480,7 +480,69 @@ let rec checks_of ?l (m : machine) =
   let layers_on_way = List.for_all (fun h -> h.gid = [] ||
       List.for_all (fun (f, _) -> List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
                                     (to_frame_ h.gid n_)) h.layer) m.groups in
-  let checks = places_fresh m @ [
+  let all_tasks = m.tasks @ List.map snd m.awaiting @ List.map snd m.items in
+  (* stage and level of every task (rules/Preserved.v, task_level) *)
+  let task_level = match l with
+    | None -> true
+    | Some l ->
+        let stage_of_key k = (l.declare (fst (Codes.of_nat k))).stage in
+        let at_stage o st = match o with (k, _) :: _ -> st = stage_of_key k | [] -> true in
+        let level o p = match o with
+          | [] -> List.length p = 1
+          | [ (k, _) ] -> stage_of_key k <> 0 || List.length p = 2
+          | _ -> true in
+        List.for_all (fun (t : task0) ->
+            at_stage t.open_of t.stage_of && level t.open_of t.place_of
+            && List.for_all (function
+                | Back (_, None, _, _, op, _, st) -> at_stage op st
+                | Back (_, Some _, _, _, op, pl, st) -> at_stage op st && level op pl
+                | _ -> true) t.stack) all_tasks in
+  (* the places a frame, try or round keeps for what runs inside it
+     (regions_fresh), clauses 1, 2 and 5 *)
+  let within_m x g = within_ x g n_ in
+  let regions_fresh = List.for_all (fun (((g, _), (u : task0)) as w) ->
+      match find g with
+      | Some h -> (match h.kind with
+          | Frame | Try _ | Round _ ->
+              let rt = match h.kind with Round (_, _, _, st) -> st | _ -> u in
+              ignore rt;
+              let outside_tasks = List.filter (fun (t : task0) -> not (within_m t.group_of g)) m.tasks in
+              let outside_waiters = List.filter (fun ((a, _), (t : task0)) -> a <> g && not (within_m t.group_of g)) m.awaiting in
+              let outside_items = List.filter (fun (_, (t : task0)) -> not (within_m t.group_of g)) m.items in
+              let froms = [ From g ] :: List.map (task_claim (fun p -> From p) m) outside_tasks
+                          @ List.map (waiter_claim (fun p -> From p) m) outside_waiters
+                          @ List.map (fun (_, t) -> task_claim (fun p -> From p) m t) outside_items in
+              let beyonds = [ Beyond g ] :: List.map (task_claim (fun p -> Beyond p) m) outside_tasks
+                            @ List.map (waiter_claim (fun p -> Beyond p) m) outside_waiters
+                            @ List.map (fun (_, t) -> task_claim (fun p -> Beyond p) m t) outside_items in
+              let fa = Array.of_list froms in
+              let ok = ref true in
+              for i = 0 to Array.length fa - 1 do for j = i + 1 to Array.length fa - 1 do
+                if List.exists (fun a -> List.exists (overlap a) fa.(j)) fa.(i) then ok := false done done;
+              let gs = List.filter (fun x -> not (within_m x.gid g)) m.groups in
+              !ok && List.for_all (fun x -> not (List.exists (List.exists (fun r -> in_region r x.gid)) beyonds)) gs
+              && List.for_all (fun (_, (t : task0)) -> not (List.exists (List.exists (fun r -> in_region r t.place_of)) froms)) outside_items
+              && (ignore w; true)
+          | _ -> true)
+      | None -> true) m.awaiting in
+  let mains_around = List.for_all (fun (t : task0) ->
+      List.for_all (function MainOf g -> within_m t.group_of g | _ -> true) t.stack) all_tasks in
+  let waiter_place = List.for_all (fun ((g, _), (u : task0)) -> match find g with
+      | Some h -> (match h.kind with
+          | Frame | Try _ | Trial -> u.place_of = Engine.advance g
+          | Round _ -> g = 0 :: u.place_of
+          | _ -> true)
+      | None -> true) m.awaiting in
+  let ends_level = List.for_all (fun h -> match h.kind, h.main with
+      | (Frame | Try _), Some _ -> (match h.gid, h.ends with
+          | g0 :: rest, j :: erest -> j >= g0 && erest = rest
+          | _ -> false)
+      | _ -> true) m.groups in
+  let no_block_waiter = List.for_all (fun ((g, _), _) -> match find g with
+      | Some h -> (match h.kind with Block _ -> false | _ -> true) | None -> true) m.awaiting in
+  let checks = places_fresh m @ [ ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
+    ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
+
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way);
     ("layers home", layers_home);
