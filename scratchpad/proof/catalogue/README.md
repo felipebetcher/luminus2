@@ -6,18 +6,25 @@ of `scratchpad/proof/Design.v`. Its smallest case is written as a
 program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
-`./check.sh` builds every file in about seven seconds. It takes the
-design's files as of the commit it names and prints (aae3a179), copies
-them into `build/`, and builds them there. Every count here stands on
+`./check.sh` builds every file in seconds. It takes the design's files
+as of the commit it names and prints (8faf46fa), copies them into
+`build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
 admitted.
 
-A theorem says `run improve final rule declare s p o s1`: from state `s`,
-program `p` ends with outcome `o` (an answer, a refusal with what it
-carries, or a stop no rule sees) in state `s1`. Most are proved by
-computing: `computes` (Library.v) turns a run of the evaluator of
+A theorem says `run improve final cells_of rule declare s p o s1`: from
+state `s`, program `p` ends with outcome `o` (an answer, a refusal with
+what it carries, or a stop no rule sees) in state `s1`. Most are proved
+by computing: `computes` (Library.v) turns a run of the evaluator of
 DBounds.v that does not run out into a run of the design.
+
+A case runs as one block (Library.v): the block is question 0, its rule
+is its try, an attempt of the block's work, and the conductor asks it in
+no frame. The block's facts are told in its try, never from an attempt
+inside it. A search is a question of stage 1, kept as a check and run
+when the block's propagation is done; its attempts are trials, which
+tell the block's holes and facts.
 
 The catalogue checks that the criteria the design is built from leave out
 nothing a real checker does. An entry has one of three outcomes:
@@ -73,10 +80,10 @@ nothing a real checker does. An entry has one of three outcomes:
 | Entry | Outcome | Theorem |
 |---|---|---|
 | 4.1 an attempt over everything | 1 | `attempt_over_everything` |
-| 4.2 what a failed attempt leaves | 1 | `what_a_failure_leaves`, `made_once` |
+| 4.2 what a failed attempt leaves | 1 | `what_a_failure_leaves`, `made_once`, `told_in_the_try_only`, `refusal_settles_over_its_holes`; under the rule where it waited, `refusal_waited_for_ever` (Forever.v) |
 | 4.3 a probe keeps a small answer | 1 | `probe` |
 | 4.4 a trial takes back answers, keeps cells | 1 | `trial` |
-| 4.5 backtracking over N choices | 1 | `backtracking` |
+| 4.5 backtracking over N choices | 1 | `backtracking`: one search, trial inside trial, admitted in both orders; split in two searches, refused in both |
 | 4.6 a tentative fact, withdrawn | 1 | `tentative_fact`: a search, its way the answer; `hole_tried_in_either_order` |
 
 ## Group 5: a refinement in a branch (`Refinement.v`)
@@ -94,7 +101,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 6.1 wait on an unknown, asked again when told | 1 | `wait_and_wake` |
 | 6.2 a walk taken up where it stopped | 1 | `taken_up_later` |
 | 6.3 the order of waking changes no answer | 1 | `order_of_waking`, `every_order_ends_alike` (Wakes.v) |
-| 6.4 an attempt settles only its own waits | 1 | `attempt_settles_its_own`; under the rule that took the attempt back, `undone_follows_the_order` (AttemptUndone.v) |
+| 6.4 an attempt settles only its own waits | 1 | `attempt_settles_its_own`: a block's facts reach the others as its try ends; under the rule that took the attempt back, `undone_follows_the_order` (AttemptUndone.v) |
 | 6.5 ordered stages at a statement's end | 1 | `stages` |
 | 6.6 a wait keeps its context | 1 | `kept_context` |
 | 6.7 lean now, settle at the block's end | 1 | `lean_then_settle` |
@@ -119,7 +126,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 8.2 analyses joined at branch meets | 1 | `branches_disagree` |
 | 8.3 the log in progress, as of a point on the path | 1 | `spent_on_the_path` |
 | 8.4 a walk whose uses are told nowhere | 1 | `quiet_walk` |
-| 8.5 a statement written in front | 1 | `in_front` |
+| 8.5 a statement written in front | 1 | `in_front`: the binding travels in the answer; told into an owned fact, the hole is refused |
 | 8.6 whole-block passes in a fixed order | 1 | `passes_in_order` |
 | 8.7 a work list of copies; growth refused | 1 | `copies` |
 | 8.8 fixpoints over a whole block | 1 | `actions` |
@@ -146,14 +153,14 @@ nothing a real checker does. An entry has one of three outcomes:
 | 10.1 budgets that only refuse | 1 | `loop_stops`, `budget_only_refuses` (DBounds.v) |
 | 10.2 a stopped answer is not kept | 1 | `stopped_not_answered` (Walks.v): a stop is no answer |
 | 11.1 frozen blocks shared across threads | 1 | `threads_name_cells_alike`: a cell is named by what made it, so two threads' stores join; what crosses frozen is what is final (`final_is_frozen`, `../conduct/`) |
-| 11.2 equal by shape across modules | 1 | `shape_is_its_key`; a name would not do: `a_name_is_its_blocks`, `a_told_once_fact_takes_one_name` |
+| 11.2 equal by shape across modules | 1 | `shape_is_its_key`; a hole would not do: `a_hole_is_its_blocks` |
 
 ## Group 12: reporting (`Reporting.v`)
 
 | Entry | Outcome | Theorem |
 |---|---|---|
 | 12.1 a refusal is data | 1 | `refusal_is_data` |
-| 12.2 each diagnostic once | 1 | `reported_once` |
+| 12.2 each diagnostic once | 1 | `reported_once`: carried in the parts' answers, told once by the block; what a conflict names, `conflict_names_both_tells` |
 | 12.3 what is blamed depends on the phase | 1 | `blame_by_phase` |
 
 ## Group 13: computing (`Computing.v`)
@@ -173,17 +180,45 @@ nothing a real checker does. An entry has one of three outcomes:
 | 14.2 the oracle: walk a mutant, then return | 1 | `oracle_try` (TakingBack.v) |
 | 14.3 no answer follows the order of a hash | 1 | `every_order_ends_alike` (Wakes.v) |
 
+## The programs whose verdict followed an order (`Orders.v`)
+
+Five programs gave a verdict that followed the order the work ran in.
+Over the design, the step that made it follow the order is refused or
+cannot be written, and the verdict is one.
+
+| Program | Over the design |
+|---|---|
+| `greedy_depends_on_order` (rules/Trying.v) | `greedy_is_unwritable`: a propagating question's attempt cannot tell the block's fact; a comparison that must try is a search, run in the order of the text |
+| `attempt_answer_depends_on_store`, `persistence_fails` | `store_does_not_decide_an_attempt`: an attempt's tell of a fact made outside it is refused from every store |
+| `waking_order_changes_the_verdict` | `waking_order_alike`: woken in either order, the same facts |
+| `shared_reading_changes_the_verdict` | `one_teller`: another block's tell of a block's fact is refused |
+| `undone_follows_the_order` (AttemptUndone.v) | `attempt_settles_its_own` (Waking.v): one check blamed in either order |
+
 ## What writing the entries shows of the design
 
-- **An attempt answers for its own work (6.4).** A tell inside an
-  attempt wakes none of the checks kept before it; they are taken up as
-  it ends, and where one refuses, the attempt is kept and the run stops
-  in conflict with the check's place. The verdict is the same whether the
-  check was kept before the attempt or made after it
-  (`attempt_settles_its_own`). Under the rule that took the attempt back
-  instead, the two orders give two verdicts: the search goes on to
-  another answer in one, and stops in conflict in the other
-  (`undone_follows_the_order`, a variant built by `undone_rule.py`).
+- **A block's tells reach the others as its try ends (6.4).** A check
+  of another block that reads a block's fact is woken when the block's
+  try is kept; where it refuses, the try is kept and the run stops in
+  conflict on that check. Checked before or after the block, the same
+  check is blamed (`attempt_settles_its_own`). Under the rule that took
+  the attempt back instead, the two orders blame two checks
+  (`undone_follows_the_order`, a variant built by `variant.py`).
+- **A search is a question of a later stage (4.3 to 4.6, 14.2).** A
+  propagating question cannot try: an attempt inside the block's try
+  tells none of the block's facts or holes (`told_in_the_try_only`). A
+  search runs when propagation is done, in the order of the text, and
+  backtracks within one search (`backtracking`); split in two, the
+  first one's choice stands, and the second finds none.
+- **What is thrown away settles against what lives on.** A rule that
+  makes a hole, keeps a check on it and refuses gives its refusal, as a
+  question and as a frame (`refusal_settles_over_its_holes`). Under the
+  rule where it waited, the block waits for ever on a hole nothing holds
+  (`refusal_waited_for_ever`, Forever.v).
+- **A refused block keeps nothing of its conflict.** The work's stop
+  names the fact, the value refused and its place, and the store at the
+  stop the value that stands (`conflict_names_both_tells`). The block's
+  question gives the fixed `Refused conflicted` and an empty store, so a
+  report made from the block's answer has none of this.
 - **A cell is named by what made it (11.1, 2.7).** Its name is the
   path of questions open where it was made and its place among that
   rule's cells, with no
@@ -200,12 +235,12 @@ nothing a real checker does. An entry has one of three outcomes:
   whatever is there" would make the join depend on the order of tells.
 - **Nothing reads what is not final.** No rule goes on from a tell or a
   check: a tell stands, or the run stops in conflict, which an attempt
-  sees as a refusal. A thing made once per key within a block is a name, the cell its
-  question makes, the same on every ask (2.7, 13.2); a shape across
-  blocks is its key, and nothing is made (11.2). A slot left
+  sees as a refusal. A thing made once per key is a name, the cell its question
+  makes, the same on every ask and in every block (2.7, 13.2); a shape
+  across blocks is its key (11.2). A slot left
   empty is read as final, and the block waits on it (6.8). A join
   refuses what contradicts (4.6, an interval), and choosing on that is
-  a search. A context is in force (2.6, the cycle in work). A fact is
+  a search, of a later stage. A context is in force (2.6, the cycle in work). A fact is
   sealed per point of a path once every part before it is walked (7.4,
   8.3).
 - **A sequence of statements is one extent.** Entering each put, running

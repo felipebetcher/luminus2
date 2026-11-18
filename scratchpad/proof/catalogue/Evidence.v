@@ -24,29 +24,29 @@ From Catalogue Require Import Library.
 Import ListNotations.
 
 Definition laws (_ : nat) := Once.
-Definition Runs := runs_in laws plain.
-Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
+Definition Runs rule s p o t := block_runs laws plain no_cells rule p s o t.
+Definition no_rule (_ : nat) := refuse.
 
 (* ------------------------------------------------------------- 9.1 *)
 
-Definition rank_a := 400.
-Definition rank_b := 401.
-Definition a_below_b := 402.
+Definition rank_a := 0.
+Definition rank_b := 1.
+Definition a_below_b := 2.
 
 Definition check_table : prog :=
   final_of rank_a (fun ra => final_of rank_b (fun rb => final_of a_below_b (fun n =>
     if Nat.leb (ra + n) rb then give 0 else refuse))).
 
 Theorem certificate_checked :
-  Runs no_rule (State [(named a_below_b, 1); (named rank_b, 0); (named rank_a, 0)] [0] [] [] [] []) check_table (Gives (Refused 0))
-    (State [(named a_below_b, 1); (named rank_b, 0); (named rank_a, 0)] [0] [] [] [] []) /\
-  Runs no_rule (State [(named a_below_b, 1); (named rank_b, 1); (named rank_a, 0)] [0] [] [] [] []) check_table (Gives (Ok 0))
-    (State [(named a_below_b, 1); (named rank_b, 1); (named rank_a, 0)] [0] [] [] [] []).
+  Runs no_rule (State [(named a_below_b, 1); (named rank_b, 0); (named rank_a, 0)] [0] [] [] [] [] []) check_table (Gives (Refused 0))
+    (State [(named a_below_b, 1); (named rank_b, 0); (named rank_a, 0)] [0] [] [] [] [] []) /\
+  Runs no_rule (State [(named a_below_b, 1); (named rank_b, 1); (named rank_a, 0)] [0] [] [] [] [] []) check_table (Gives (Ok 0))
+    (State [(named a_below_b, 1); (named rank_b, 1); (named rank_a, 0)] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.2 *)
 
-Definition hypotheses (_ : nat -> option nat) (i : nat) : prog := give (member i).
+Definition hypotheses (i : nat) : prog := give (member i).
 
 Fixpoint proof (used : list nat) (read_so_far : nat) : prog :=
   match used with
@@ -65,30 +65,30 @@ Proof. conj_split; runs. Qed.
 Definition reading := 1.
 Definition find_ := 2.
 Definition excluded := 8.
-Definition definition_m := 420.
+Definition definition_m := 20.
 Definition statement_m := 3.
 
 Definition shared : prog :=
   in_force excluded (fun e => if Nat.eqb e (S statement_m) then final_of definition_m give else give 5).
 
-Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
+Definition elaborator (q : nat) : prog :=
   if Nat.eqb q reading then shared else if Nat.eqb q find_ then give 7 else refuse.
-Definition kernel (_ : nat -> option nat) (q : nat) : prog :=
+Definition kernel (q : nat) : prog :=
   if Nat.eqb q reading then shared else refuse.
 
 Theorem same_reading :
   Runs elaborator empty (Ask (Ruled reading []) Ret) (Gives (Ok 5)) empty /\
   Runs kernel empty (Ask (Ruled reading []) Ret) (Gives (Ok 5)) empty /\
-  Runs kernel (State [(named definition_m, 6)] [0] [] [] [] [])
+  Runs kernel (State [(named definition_m, 6)] [0] [] [] [] [] [])
     (Put (Context excluded (Some statement_m)) (Ask (Ruled reading []) Ret) Ret) (Gives (Ok 6))
-    (State [(named definition_m, 6)] [0] [] [] [] []) /\
+    (State [(named definition_m, 6)] [0] [] [] [] [] []) /\
   Runs kernel empty (Ask (Ruled find_ []) Ret) (Gives (Refused 0)) empty.
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.4 *)
 
-Definition whole_token := 430.   (* Access(p, 1): 2 halves *)
-Definition taken (request : nat) := 431 + request.
+Definition whole_token := 30.   (* Access(p, 1): 2 halves *)
+Definition taken (request : nat) := 31 + request.
 
 Definition answer_requests (n : nat) : prog :=
   final_of whole_token (fun halves =>
@@ -96,10 +96,10 @@ Definition answer_requests (n : nat) : prog :=
     else each (seq 1 n) (fun r next => tell (taken r) 1 next) (give 0)).
 
 Theorem tokens_split :
-  Runs no_rule (State [(named whole_token, 2)] [0] [] [] [] []) (answer_requests 2) (Gives (Ok 0))
-    (State [(named (taken 2), 1); (named (taken 1), 1); (named whole_token, 2)] [0] [] [] [] []) /\
-  Runs no_rule (State [(named whole_token, 2)] [0] [] [] [] []) (answer_requests 3) (Gives (Refused 0))
-    (State [(named whole_token, 2)] [0] [] [] [] []).
+  Runs no_rule (State [(named whole_token, 2)] [0] [] [] [] [] []) (answer_requests 2) (Gives (Ok 0))
+    (State [(named (taken 2), 1); (named (taken 1), 1); (named whole_token, 2)] [0] [] [] [] [] []) /\
+  Runs no_rule (State [(named whole_token, 2)] [0] [] [] [] [] []) (answer_requests 3) (Gives (Refused 0))
+    (State [(named whole_token, 2)] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.5 *)

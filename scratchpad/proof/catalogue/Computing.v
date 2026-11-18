@@ -26,15 +26,15 @@ From Catalogue Require Import Library.
 Import ListNotations.
 
 Definition laws (_ : nat) := Once.
-Definition Runs := runs_in laws plain.
-Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
+Definition Runs rule s p o t := block_runs laws plain no_cells rule p s o t.
+Definition no_rule (_ : nat) := refuse.
 
 (* ------------------------------------------------------------ 13.1 *)
 
-Definition by_definition (a : nat) (_ : nat -> option nat) (b : nat) : prog :=
+Definition by_definition (a : nat) (b : nat) : prog :=
   match b with 0 => give a | S b' => ask (Ruled b' []) (fun v => give (S v)) end.
 
-Definition by_shortcut (a : nat) (_ : nat -> option nat) (b : nat) : prog := give (a + b).
+Definition by_shortcut (a : nat) (b : nat) : prog := give (a + b).
 
 Lemma closed_opened s s1 :
   facts s1 = facts s -> forces s1 = forces s -> waiting s1 = waiting s ->
@@ -49,55 +49,57 @@ Qed.
 
 Definition asked_from (s : state) := with_place s (advance (place s)).
 
-Lemma definition_sums improve final a : forall b s,
+Lemma definition_sums improve final cells a : forall b s,
   (forall q, q <= b -> find (open s) (key_of q []) = None) ->
-  asked improve final (by_definition a) plain s (Ruled b []) (Gives (Ok (a + b))) (asked_from s).
+  asked improve final cells (by_definition a) plain s (Ruled b []) (Gives (Ok (a + b))) (asked_from s).
 Proof.
   induction b as [|b IH]; intros s H.
-  - assert (R : rounds improve final (by_definition a) plain (viewed s []) 0 None (Gives (Ok a)) (opened (key_of 0 []) None (viewed s [])))
+  - assert (R : rounds improve final cells (by_definition a) plain (viewed s []) 0 None (Gives (Ok a)) (opened (key_of 0 []) None (viewed s [])))
       by (apply rounds_found; [constructor | exact I]).
-    pose proof (asked_ruled improve final (by_definition a) plain s 0 [] [] (Ok a) _ eq_refl (H 0 (le_n 0)) R) as A.
+    pose proof (asked_ruled improve final cells (by_definition a) plain s 0 [] [] (Ok a) _ eq_refl (H 0 (le_n 0)) R) as A.
     simpl in A. rewrite (closed_opened s) in A by reflexivity. rewrite Nat.add_0_r. apply A. discriminate.
   - set (t := opened (key_of (S b) []) None (viewed s [])).
-    assert (Rb : run improve final (by_definition a) plain t
-                   (by_definition a (sealed_facts final (viewed s [])) (S b)) (Gives (Ok (S (a + b)))) (asked_from t)).
-    { simpl. eapply run_ask; [apply IH | constructor].
+    assert (Rb : run improve final cells (by_definition a) plain t
+                   (by_definition a (S b)) (Gives (Ok (S (a + b)))) (asked_from t)).
+    { simpl. eapply run_ask; [reflexivity | apply IH | constructor].
       intros q L. unfold t. simpl. destruct (Nat.eqb (key_of q []) (key_of (S b) [])) eqn:e; [| apply H; lia].
       apply Nat.eqb_eq, key_injective in e. lia. }
-    assert (R : rounds improve final (by_definition a) plain (viewed s []) (S b) None (Gives (Ok (S (a + b)))) (asked_from t))
+    assert (R : rounds improve final cells (by_definition a) plain (viewed s []) (S b) None (Gives (Ok (S (a + b)))) (asked_from t))
       by (apply rounds_found; [exact Rb | exact I]).
-    pose proof (asked_ruled improve final (by_definition a) plain s (S b) [] [] _ _ eq_refl (H (S b) (le_n _)) R) as A.
+    pose proof (asked_ruled improve final cells (by_definition a) plain s (S b) [] [] _ _ eq_refl (H (S b) (le_n _)) R) as A.
     simpl in A. rewrite (closed_opened s) in A by reflexivity. rewrite Nat.add_succ_r. apply A. discriminate.
 Qed.
 
-Theorem shortcut_changes_nothing improve final a b :
-  run improve final (by_definition a) plain empty (Ask (Ruled b []) Ret) (Gives (Ok (a + b))) (asked_from empty) /\
-  run improve final (by_shortcut a) plain empty (Ask (Ruled b []) Ret) (Gives (Ok (a + b))) (asked_from empty).
+Theorem shortcut_changes_nothing improve final cells a b :
+  run improve final cells (by_definition a) plain empty (Ask (Ruled b []) Ret) (Gives (Ok (a + b))) (asked_from empty) /\
+  run improve final cells (by_shortcut a) plain empty (Ask (Ruled b []) Ret) (Gives (Ok (a + b))) (asked_from empty).
 Proof.
   split.
-  - eapply run_ask; [apply definition_sums; reflexivity | constructor].
-  - eapply run_ask; [| constructor].
-    assert (R : rounds improve final (by_shortcut a) plain (viewed empty []) b None (Gives (Ok (a + b)))
+  - eapply run_ask; [reflexivity | apply definition_sums; reflexivity | constructor].
+  - eapply run_ask; [reflexivity | | constructor].
+    assert (R : rounds improve final cells (by_shortcut a) plain (viewed empty []) b None (Gives (Ok (a + b)))
                   (opened (key_of b []) None (viewed empty [])))
       by (apply rounds_found; [constructor | exact I]).
-    pose proof (asked_ruled improve final (by_shortcut a) plain empty b [] [] _ _ eq_refl eq_refl R) as A.
+    pose proof (asked_ruled improve final cells (by_shortcut a) plain empty b [] [] _ _ eq_refl eq_refl R) as A.
     simpl in A. rewrite (closed_opened empty) in A by reflexivity. apply A. discriminate.
 Qed.
 
 (* ------------------------------------------------------------ 13.2 *)
 
-Definition allocated (level : nat) := 540 + level.
+Definition allocated (level : nat) := 40 + level.
 
-Definition allocating (_ : nat -> option nat) (level : nat) : prog :=
+Definition allocating (level : nat) : prog :=
   ask (NewCell Name) (fun c => tell (allocated level) c (give c)).
+
+Definition name_of (level : nat) := cell_name Name [key_of level []; the_block] [0].
 
 Theorem generative_call :
   Runs allocating empty
-    (ask (Ruled 0 []) (fun a => ask (Ruled 1 []) (fun b => ask (Ruled 0 []) (fun a' =>
+    (ask (Ruled 1 []) (fun a => ask (Ruled 2 []) (fun b => ask (Ruled 1 []) (fun a' =>
        give (10 * (if Nat.eqb a b then 1 else 0) + (if Nat.eqb a a' then 1 else 0))))))
-    (Gives (Ok 1)) (State [(named (allocated 1), cell_name Name [key_of 1 []] [0]); (named (allocated 0), cell_name Name [key_of 0 []] [0])] [0] [] [] [] []) /\
-  Runs allocating empty (Attempt (ask (Ruled 0 []) (fun _ => refuse)) (fun _ => ask (Ruled 0 []) give))
-    (Gives (Ok (cell_name Name [key_of 0 []] [0]))) (State [(named (allocated 0), cell_name Name [key_of 0 []] [0])] [0] [] [] [] []).
+    (Gives (Ok 1)) (with_facts [(named (allocated 2), name_of 2); (named (allocated 1), name_of 1)]) /\
+  Runs allocating empty (Attempt (ask (Ruled 1 []) (fun _ => refuse)) (fun _ => ask (Ruled 1 []) give))
+    (Gives (Ok (name_of 1))) (with_facts [(named (allocated 1), name_of 1)]).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.3 *)
@@ -105,10 +107,10 @@ Proof. conj_split; runs. Qed.
 Definition mode := 3.
 Definition as_message := 1.
 Definition as_solution := 2.
-Definition unknown_u2 := 560.
+Definition unknown_u2 := 60.
 Definition quote := 1.
 
-Definition quoting (_ : nat -> option nat) (q : nat) : prog :=
+Definition quoting (q : nat) : prog :=
   if Nat.eqb q quote then
     in_force mode (fun m => if Nat.eqb m (S as_solution) then final_of unknown_u2 (fun v => give (100 + v)) else give 1)
   else refuse.
@@ -116,8 +118,8 @@ Definition quoting (_ : nat -> option nat) (q : nat) : prog :=
 Theorem quoted_in_modes :
   Runs quoting empty (Put (Context mode (Some as_message)) (Ask (Ruled quote []) Ret) Ret) (Gives (Ok 1)) empty /\
   Runs quoting empty (Put (Context mode (Some as_solution)) (Ask (Ruled quote []) Ret) Ret) (Stops (Waits (named unknown_u2))) empty /\
-  Runs quoting (State [(named unknown_u2, 4)] [0] [] [] [] [])
-    (Put (Context mode (Some as_solution)) (Ask (Ruled quote []) Ret) Ret) (Gives (Ok 104)) (State [(named unknown_u2, 4)] [0] [] [] [] []).
+  Runs quoting (State [(named unknown_u2, 4)] [0] [] [] [] [] [])
+    (Put (Context mode (Some as_solution)) (Ask (Ruled quote []) Ret) Ret) (Gives (Ok 104)) (State [(named unknown_u2, 4)] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.4 *)
@@ -146,7 +148,7 @@ Definition pair (x y : nat) := (x + y) * (x + y + 1) / 2 + y.
 Fixpoint code (t : term) : nat :=
   match t with Var l => 3 * l | Bound i => 3 * i + 1 | Add x y => 3 * pair (code x) (code y) + 2 end.
 
-Definition solution_f := 570.
+Definition solution_f := 70.
 
 (* ?F(spine) == rhs. *)
 Definition unify (spine : list nat) (rhs : term) : prog :=
@@ -159,7 +161,7 @@ Definition unify (spine : list nat) (rhs : term) : prog :=
 
 Theorem pattern_unification :
   Runs no_rule empty (unify [0; 1] (Add (Var 0) (Var 1))) (Gives (Ok 0))
-    (State [(named solution_f, code (Add (Bound 0) (Bound 1)))] [0] [] [] [] []) /\
+    (State [(named solution_f, code (Add (Bound 0) (Bound 1)))] [0] [] [] [] [] []) /\
   Runs no_rule empty (unify [0; 0] (Add (Var 0) (Var 1))) (Stops (Waits (named solution_f))) empty /\
   Runs no_rule empty (unify [0] (Add (Var 0) (Var 1))) (Gives (Refused 0)) empty.
 Proof. conj_split; runs. Qed.

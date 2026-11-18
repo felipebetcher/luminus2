@@ -43,24 +43,24 @@ From Proof Require Import Design.
 From Catalogue Require Import Library.
 Import ListNotations.
 
-Definition names_of_module := 742.
+Definition names_of_module := 42.
 Definition laws (f : nat) := if Nat.eqb f names_of_module then Collection else Once.
-Definition Runs := runs_in laws plain.
-Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
+Definition Runs rule s p o t := block_runs laws plain no_cells rule p s o t.
+Definition no_rule (_ : nat) := refuse.
 
 (* ------------------------------------------------------------- 2.1 *)
 
 Definition reads_a := 1.
-Definition fact_a := 700.
-Definition fact_b := 701.
+Definition fact_a := 0.
+Definition fact_b := 1.
 
-Definition memo_rule (_ : nat -> option nat) (q : nat) : prog :=
+Definition memo_rule (q : nat) : prog :=
   if Nat.eqb q reads_a then final_of fact_a (fun v => give (S v)) else refuse.
 
 Theorem kept_while_read_same :
-  let s := State [(named fact_b, 1); (named fact_a, 1)] [0] [] [] [] [] in
-  let t := State [(named fact_b, 2); (named fact_a, 1)] [0] [] [] [] [] in
-  let u := State [(named fact_b, 1); (named fact_a, 2)] [0] [] [] [] [] in
+  let s := State [(named fact_b, 1); (named fact_a, 1)] [0] [] [] [] [] [] in
+  let t := State [(named fact_b, 2); (named fact_a, 1)] [0] [] [] [] [] [] in
+  let u := State [(named fact_b, 1); (named fact_a, 2)] [0] [] [] [] [] [] in
   Runs memo_rule s (Ask (Ruled reads_a []) Ret) (Gives (Ok 2)) s /\
   Runs memo_rule t (Ask (Ruled reads_a []) Ret) (Gives (Ok 2)) t /\
   Runs memo_rule u (Ask (Ruled reads_a []) Ret) (Gives (Ok 3)) u.
@@ -68,18 +68,19 @@ Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.3 *)
 
-Definition opaque_x := 710.
-Definition unrelated := 711.
+Definition opaque_x := 10.
+Definition unrelated := 11.
 
-Definition stuck_rule (_ : nat -> option nat) (q : nat) : prog :=
-  match q with 0 => final_of opaque_x give | S n => ask (Ruled n []) (fun v => give (S v)) end.
+(* f applied n times to x is question n + 1; question 0 is the block's. *)
+Definition stuck_rule (q : nat) : prog :=
+  match q with 0 => refuse | 1 => final_of opaque_x give | S n => ask (Ruled n []) (fun v => give (S v)) end.
 
 Theorem stuck_until_told :
-  Runs stuck_rule empty (Ask (Ruled 3 []) Ret) (Stops (Waits (named opaque_x))) empty /\
-  Runs stuck_rule (State [(named unrelated, 0)] [0] [] [] [] []) (Ask (Ruled 3 []) Ret) (Stops (Waits (named opaque_x)))
-    (State [(named unrelated, 0)] [0] [] [] [] []) /\
-  Runs stuck_rule (State [(named opaque_x, 5)] [0] [] [] [] []) (Ask (Ruled 3 []) Ret) (Gives (Ok 8))
-    (State [(named opaque_x, 5)] [0] [] [] [] []).
+  Runs stuck_rule empty (Ask (Ruled 4 []) Ret) (Stops (Waits (named opaque_x))) empty /\
+  Runs stuck_rule (State [(named unrelated, 0)] [0] [] [] [] [] []) (Ask (Ruled 4 []) Ret) (Stops (Waits (named opaque_x)))
+    (State [(named unrelated, 0)] [0] [] [] [] [] []) /\
+  Runs stuck_rule (State [(named opaque_x, 5)] [0] [] [] [] [] []) (Ask (Ruled 4 []) Ret) (Gives (Ok 8))
+    (State [(named opaque_x, 5)] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.4 *)
@@ -88,7 +89,7 @@ Definition f_of_x := 1.
 Definition g_alone := 2.
 Definition succ_ := 1.
 
-Definition refined_rule (_ : nat -> option nat) (q : nat) : prog :=
+Definition refined_rule (q : nat) : prog :=
   if Nat.eqb q f_of_x then ask (KnownAt 0) (fun k => give (if Nat.eqb k (S succ_) then 1 else 0))
   else if Nat.eqb q g_alone then give 5
   else refuse.
@@ -115,23 +116,23 @@ Definition can_be_built (t : nat) := 20 + t.
 (* "Can be built" assumes "never" (0) of itself, and its answers join by
    the larger: the least answer. *)
 Definition building_declared (q : nat) : declared :=
-  if Nat.leb 20 q then Declared One (fun a b => Some (Nat.max a b)) (fun _ => true) (Some 0) else plain q.
+  if Nat.leb 20 q then Declared One (fun a b => Some (Nat.max a b)) (fun _ => true) (Some 0) 0 else plain q.
 
-Definition building (_ : nat -> option nat) (q : nat) : prog :=
+Definition building (q : nat) : prog :=
   match q - 20 with
   | 0 => ask (Ruled (can_be_built type_l) []) give                               (* L = { .Cons(L) } *)
   | 1 => ask (Ruled (can_be_built type_b) []) (fun b => give (Nat.max b 1))     (* A = { .Wrap(B) | .Base } *)
   | _ => ask (Ruled (can_be_built type_a) []) give                               (* B = { .Node(A) } *)
   end.
 
-Definition Cycles := runs_in laws building_declared.
+Definition Cycles rule s p o t := block_runs laws building_declared no_cells rule p s o t.
 
 Theorem cycles :
   Cycles building empty (Ask (Ruled (can_be_built type_l) []) Ret) (Gives (Ok 0)) empty /\
   Cycles building empty (Ask (Ruled (can_be_built type_a) []) Ret) (Gives (Ok 1)) empty /\
   Cycles building empty (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 1)) empty /\
-  Cycles building (State [] [0] [] [] [(key_of (can_be_built type_a) [], Some 0)] [])
-    (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 0)) (State [] [0] [] [] [(key_of (can_be_built type_a) [], Some 0)] []).
+  Cycles building (State [] [0] [] [] [(key_of (can_be_built type_a) [], Some 0)] [] [])
+    (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 0)) (State [] [0] [] [] [(key_of (can_be_built type_a) [], Some 0)] [] []).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.6 *)
@@ -142,7 +143,7 @@ Definition cycle_in_work := 6.
 Definition cycle_of_f := 3.
 Definition f_at_0 := 1.
 
-Definition unfolding (_ : nat -> option nat) (q : nat) : prog :=
+Definition unfolding (q : nat) : prog :=
   if Nat.eqb q f_at_0 then
     in_force phase (fun p => if Nat.eqb p (S of_types) then give 0
       else in_force cycle_in_work (fun c => give (if Nat.eqb c (S cycle_of_f) then 0 else 1)))
@@ -156,27 +157,27 @@ Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.7 *)
 
-Definition made_for (key : nat) := 730 + key.
+Definition made_for (key : nat) := 30 + key.
 
-Definition making (_ : nat -> option nat) (q : nat) : prog :=
+Definition making (q : nat) : prog :=
   ask (NewCell Name) (fun c => tell (made_for q) c (give c)).
 
 Theorem made_once :
   Runs making empty
     (ask (Ruled 1 []) (fun c1 => ask (Ruled 1 []) (fun c2 => give (if Nat.eqb c1 c2 then 1 else 0))))
-    (Gives (Ok 1)) (State [(named (made_for 1), cell_name Name [key_of 1 []] [0])] [0] [] [] [] []) /\
-  Runs making empty (Attempt (ask (Ruled 0 []) (fun _ => refuse)) (fun _ => ask (Ruled 0 []) give))
-    (Gives (Ok (cell_name Name [key_of 0 []] [0]))) (State [(named (made_for 0), cell_name Name [key_of 0 []] [0])] [0] [] [] [] []).
+    (Gives (Ok 1)) (State [(named (made_for 1), cell_name Name [key_of 1 []] [0])] [0] [] [] [] [] []) /\
+  Runs making empty (Attempt (ask (Ruled 2 []) (fun _ => refuse)) (fun _ => ask (Ruled 2 []) give))
+    (Gives (Ok (cell_name Name [key_of 2 []] [0]))) (State [(named (made_for 2), cell_name Name [key_of 2 []] [0])] [0] [] [] [] [] []).
 Proof. conj_split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.8 *)
 
-Definition type_of_m := 740.
-Definition body_of_m := 741.
+Definition type_of_m := 40.
+Definition body_of_m := 41.
 Definition name_n := 3.
 Definition block_check := 1.
 
-Definition checking (_ : nat -> option nat) (q : nat) : prog :=
+Definition checking (q : nat) : prog :=
   if Nat.eqb q block_check then
     final_of type_of_m (fun t => final_of names_of_module (fun ns =>
       give (if existsb (Nat.eqb name_n) (members ns) then 0 else S t)))
@@ -185,10 +186,10 @@ Definition checking (_ : nat -> option nat) (q : nat) : prog :=
 Theorem reads_by_part :
   let names_without := sealed (set_of [1]) in
   let names_with := sealed (set_of [1; name_n]) in
-  let before := State [(named names_of_module, names_without); (named body_of_m, 1); (named type_of_m, 1)] [0] [] [] [] [] in
-  let body_changed := State [(named names_of_module, names_without); (named body_of_m, 2); (named type_of_m, 1)] [0] [] [] [] [] in
-  let type_changed := State [(named names_of_module, names_without); (named body_of_m, 1); (named type_of_m, 2)] [0] [] [] [] [] in
-  let name_added := State [(named names_of_module, names_with); (named body_of_m, 1); (named type_of_m, 1)] [0] [] [] [] [] in
+  let before := State [(named names_of_module, names_without); (named body_of_m, 1); (named type_of_m, 1)] [0] [] [] [] [] [] in
+  let body_changed := State [(named names_of_module, names_without); (named body_of_m, 2); (named type_of_m, 1)] [0] [] [] [] [] [] in
+  let type_changed := State [(named names_of_module, names_without); (named body_of_m, 1); (named type_of_m, 2)] [0] [] [] [] [] [] in
+  let name_added := State [(named names_of_module, names_with); (named body_of_m, 1); (named type_of_m, 1)] [0] [] [] [] [] [] in
   Runs checking before (Ask (Ruled block_check []) Ret) (Gives (Ok 2)) before /\
   Runs checking body_changed (Ask (Ruled block_check []) Ret) (Gives (Ok 2)) body_changed /\
   Runs checking type_changed (Ask (Ruled block_check []) Ret) (Gives (Ok 3)) type_changed /\

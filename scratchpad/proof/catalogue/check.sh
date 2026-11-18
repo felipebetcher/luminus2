@@ -5,21 +5,27 @@
 # it moves forward only on purpose.
 set -e
 cd "$(dirname "$0")"
-design=aae3a179
+design=8faf46fa
 echo "design as of $design"
-model="Design DBounds DCore Wakes DSimulate DCoverage DExact DPuts DNeeded DCutoff DReuse Records"
+model="Design DBounds DCore Wakes DSimulate DPuts Records"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }
 rm -rf build && mkdir -p build
 for file in $model; do git show "$design:scratchpad/proof/$file.v" > "build/$file.v"; done
 (cd build && for file in $model; do coqc -Q . Proof "$file.v"; done)
-# The rule that took an attempt back, for the counterexample of 6.4.
-mkdir -p build/undone
-git show "$design:scratchpad/proof/Design.v" | python3 undone_rule.py Design > build/undone/Design.v
-git show "$design:scratchpad/proof/DBounds.v" | python3 undone_rule.py DBounds > build/undone/DBounds.v
-cp Library.v build/undone/
-(cd build/undone && for file in Design DBounds Library; do coqc -Q . Proof "$file.v"; done)
+# Two rules as they were before, each the counterexample for the rule
+# the design keeps: an attempt taken back (AttemptUndone.v), and a
+# refusal that waited on its own holes (Forever.v).
+for variant in undone forever; do
+  mkdir -p "build/$variant"
+  for file in Design DBounds; do
+    git show "$design:scratchpad/proof/$file.v" | python3 variant.py "$variant" "$file" > "build/$variant/$file.v"
+  done
+  cp Library.v "build/$variant/"
+  (cd "build/$variant" && for file in Design DBounds Library; do coqc -Q . Proof "$file.v"; done)
+done
 coqc -w -overriding-logical-loadpath -Q build/undone Proof AttemptUndone.v
-for file in Library Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Limits Reporting Computing Assumptions; do
+coqc -w -overriding-logical-loadpath -Q build/forever Proof Forever.v
+for file in Library Context Remembering Improving TakingBack Refinement Waking Choosing Walks Evidence Limits Reporting Computing Orders Assumptions; do
   [ -f "$file.v" ] || continue
   coqc -w -overriding-logical-loadpath -Q . Catalogue -Q build Proof "$file.v"
 done
