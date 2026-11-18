@@ -49,8 +49,77 @@ impl<R: Rules> Machine<R> {
         })
     }
 
-    /// Stable against its frame: nothing outside the frame can move it.
-    fn stable(&self, space: SpaceId) -> bool {
+    /// The spaces the task is active in, from its own out: all of them
+    /// where it can step; where it waits on a fact, those whose frame does
+    /// not hold the fact's maker, which are the innermost ones; none where
+    /// it waits on nothing outside, or waits for an attempt or a trial.
+    fn active_in(&self, id: TaskId) -> Vec<SpaceId> {
+        let task = self.task(id);
+        if matches!(task.state, State::Waiting(_)) {
+            return Vec::new();
+        }
+        match self.waits(id) {
+            None => self.chain(task.space),
+            Some(Wait::Fact(fact)) if !self.untold(fact) && !self.has_left(fact) => self
+                .chain(task.space)
+                .into_iter()
+                .take_while(|space| !self.made_inside(self.frame_of(*space), fact))
+                .collect(),
+            Some(_) => Vec::new(),
+        }
+    }
+
+    /// The task counted again in the spaces it is active in.
+    pub(crate) fn recount(&mut self, id: TaskId) {
+        if self.tasks.get(id).is_none() {
+            return;
+        }
+        self.uncount(id);
+        let active: Vec<(SpaceId, u64)> = self
+            .active_in(id)
+            .into_iter()
+            .map(|space| (space, self.space(space).born))
+            .collect();
+        for (space, _) in &active {
+            self.space_mut(*space).active += 1;
+        }
+        self.task_mut(id).counted = active;
+    }
+
+    /// The tasks inside `space` counted again: what is inside it moved.
+    pub(crate) fn recount_inside(&mut self, space: SpaceId) {
+        let inside: Vec<TaskId> = self
+            .tasks
+            .ids()
+            .filter(|id| self.within(self.task(*id).space, space))
+            .collect();
+        for id in inside {
+            self.recount(id);
+        }
+    }
+
+    /// The task counted in no space; a space gone, or made again at its
+    /// handle, is passed over.
+    pub(crate) fn uncount(&mut self, id: TaskId) {
+        let counted = std::mem::take(&mut self.task_mut(id).counted);
+        for (space, born) in counted {
+            if let Some(space) = self.spaces.get_mut(space)
+                && space.born == born
+            {
+                space.active -= 1;
+            }
+        }
+    }
+
+    /// Stable against its frame: nothing outside the frame can move it. It
+    /// is read off the count of active tasks.
+    pub(crate) fn stable(&self, space: SpaceId) -> bool {
+        self.space(space).active == 0
+    }
+
+    /// Machine.v's `stable`, by a scan of every task: what the audit holds
+    /// the count to.
+    pub(crate) fn stable_by_scan(&self, space: SpaceId) -> bool {
         self.stable_in(space, self.frame_of(space))
     }
 
@@ -77,12 +146,13 @@ impl<R: Rules> Machine<R> {
         }
     }
 
-    /// Stable, with no stable space inside it but a round that defers.
-    fn settled(&self, space: SpaceId) -> bool {
+    /// Stable, with no stable space inside it but a round that defers;
+    /// `stable` are the stable spaces.
+    fn settled(&self, space: SpaceId, stable: &[SpaceId]) -> bool {
         self.stable(space)
-            && self.spaces.ids().all(|inner| {
-                !self.strictly(inner, space) || !self.stable(inner) || self.deferring(inner)
-            })
+            && stable
+                .iter()
+                .all(|inner| !self.strictly(*inner, space) || self.deferring(*inner))
     }
 
     /// The spaces a stuck `space` may refuse: those inside it with nothing
@@ -135,8 +205,8 @@ impl<R: Rules> Machine<R> {
     }
 
     /// The step of a settled space; false where it has none.
-    pub(crate) fn step_space(&mut self, space: SpaceId) -> bool {
-        if !self.settled(space) || self.deferring(space) {
+    pub(crate) fn step_space(&mut self, space: SpaceId, stable: &[SpaceId]) -> bool {
+        if !self.settled(space, stable) || self.deferring(space) {
             return false;
         }
         if let Some(opener) = self.least_opener(space) {
@@ -295,6 +365,7 @@ impl<R: Rules> Machine<R> {
             }
         }
         self.asides.push((trial, saved));
+        self.recount_inside(frame);
         // The opener's body runs in the trial, under it; the opener waits.
         let caller = self.task(opener).frames.len() - 1;
         let live = self.task(opener).frames[caller].rule;
@@ -437,12 +508,15 @@ impl<R: Rules> Machine<R> {
     /// A failed trial's frame gets back what was set aside: the frame is as
     /// it was.
     pub(crate) fn give_back(&mut self, saved: Saved) {
-        for (id, space) in saved.spaces {
+        for (id, mut space) in saved.spaces {
+            space.active = 0;
             self.spaces.restore(id, space);
             self.index_space(id);
         }
-        for (id, task) in saved.tasks {
+        for (id, mut task) in saved.tasks {
+            task.counted = Vec::new();
             self.tasks.restore(id, task);
+            self.recount(id);
             self.ready(id);
         }
         self.items.extend(saved.items);

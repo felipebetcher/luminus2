@@ -246,6 +246,7 @@ impl<R: Rules> Machine<R> {
         }
         self.unindex_space(space);
         let committed = self.spaces.remove(space).expect("a live space");
+        self.recount_inside(around);
         // A kept trial's frame forgets what was set aside.
         if let Some(at) = self.asides.iter().position(|(trial, _)| *trial == space) {
             let (_, saved) = self.asides.remove(at);

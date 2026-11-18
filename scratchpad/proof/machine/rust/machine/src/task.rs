@@ -130,6 +130,8 @@ pub enum State {
 pub struct Task {
     /// Whether it is on the queue of tasks that may step.
     pub queued: bool,
+    /// The spaces it is counted as active in, each with when it was made.
+    pub counted: Vec<(SpaceId, u64)>,
     pub frames: Vec<Frame>,
     pub bottom: Bottom,
     pub context: Context,
@@ -144,6 +146,7 @@ impl Task {
     pub fn shallow(&self) -> Task {
         Task {
             queued: false,
+            counted: Vec::new(),
             frames: self
                 .frames
                 .iter()
@@ -166,6 +169,7 @@ impl Task {
     pub fn asking(verb: Verb, bottom: Bottom, context: Context, space: SpaceId) -> Task {
         Task {
             queued: false,
+            counted: Vec::new(),
             frames: Vec::new(),
             bottom,
             context,
@@ -429,6 +433,7 @@ impl<R: Rules> Machine<R> {
     }
 
     pub(crate) fn remove_task(&mut self, id: TaskId) {
+        self.uncount(id);
         let task = self.tasks.remove(id).expect("a live task");
         self.wake_answering();
         for frame in task.frames {

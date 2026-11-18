@@ -177,7 +177,8 @@ impl<R: Rules> Machine<R> {
     /// A task off the queue steps while it can, up to `QUANTUM` steps, and
     /// then waits on what it cannot go on without; true where it stepped.
     /// A task that goes on is stepped in place, so an ask and its answer do
-    /// not pass through the queue.
+    /// not pass through the queue. Where it stops, the spaces it counts as
+    /// active in are counted again.
     fn take_up(&mut self, id: TaskId) -> bool {
         let Some(task) = self.tasks.get_mut(id) else {
             return true;
@@ -190,8 +191,8 @@ impl<R: Rules> Machine<R> {
                     self.step(id);
                     match self.tasks.get(id) {
                         None => return true,
-                        Some(task) if matches!(task.state, State::Waiting(_)) => return true,
-                        Some(_) => {}
+                        Some(task) if matches!(task.state, State::Waiting(_)) => break,
+                        Some(_) => continue,
                     }
                 }
                 Some(Wait::Fact(fact)) => {
@@ -201,16 +202,23 @@ impl<R: Rules> Machine<R> {
                             .or_insert_with(block, Vec::new)
                             .push(id);
                     }
-                    return true;
+                    break;
                 }
                 Some(Wait::Answering) => {
                     self.answering.push(id);
-                    return true;
+                    break;
                 }
-                Some(Wait::Waiter | Wait::Opener) => return true,
+                Some(Wait::Waiter | Wait::Opener) => break,
             }
         }
-        self.ready(id);
+        if let Some(task) = self.tasks.get(id)
+            && !task.queued
+            && self.waits(id).is_none()
+            && !matches!(task.state, State::Waiting(_))
+        {
+            self.ready(id);
+        }
+        self.recount(id);
         true
     }
 
@@ -247,10 +255,19 @@ impl<R: Rules> Machine<R> {
         }
     }
 
+    /// A step of a settled space: only a stable space may have one, and the
+    /// innermost first.
     fn step_any_space(&mut self) -> bool {
-        let ids: Vec<SpaceId> = self.space_ids();
-        for id in ids {
-            if id != self.root && self.spaces.get(id).is_some() && self.step_space(id) {
+        let mut stable: Vec<(usize, SpaceId)> = self
+            .spaces
+            .ids()
+            .filter(|id| *id != self.root && self.space(*id).active == 0)
+            .map(|id| (self.chain(id).len(), id))
+            .collect();
+        stable.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let stable: Vec<SpaceId> = stable.into_iter().map(|(_, id)| id).collect();
+        for id in stable.clone() {
+            if self.spaces.get(id).is_some() && self.step_space(id, &stable) {
                 self.steps += 1;
                 return true;
             }
@@ -259,8 +276,20 @@ impl<R: Rules> Machine<R> {
     }
 
     /// The replacements against Machine.v's scans: no task that can step
-    /// is off the queue.
+    /// is off the queue; the index of makers is what the spaces hold; and,
+    /// where the queue is empty, a space with no active task is stable.
     pub fn audit(&self) -> Result<(), String> {
+        if self.runnable.is_empty() {
+            for space in self.spaces.ids() {
+                if (self.space(space).active == 0) != self.stable_by_scan(space) {
+                    return Err(format!(
+                        "space {space:?} counts {} active tasks, and is stable: {}",
+                        self.space(space).active,
+                        self.stable_by_scan(space)
+                    ));
+                }
+            }
+        }
         let mut holes = 0;
         for space in self.spaces.ids() {
             for cell in &self.space(space).made {
@@ -297,10 +326,6 @@ impl<R: Rules> Machine<R> {
             }
         }
         Ok(())
-    }
-
-    fn space_ids(&self) -> Vec<SpaceId> {
-        self.spaces.ids().collect()
     }
 
     // ------------------------------------------------------------ what a test reads

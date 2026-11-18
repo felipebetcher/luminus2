@@ -134,6 +134,10 @@ pub struct Space {
     pub waiter: Option<TaskId>,
     /// When it was made: a space made later at the same handle is another.
     pub born: u64,
+    /// How many tasks inside it are active: they can step, or wait on a
+    /// fact something outside its frame can still tell. It is stable where
+    /// none is.
+    pub active: u32,
 }
 
 impl Space {
@@ -148,6 +152,7 @@ impl Space {
             ended_at: Place::EMPTY,
             waiter: None,
             born: 0,
+            active: 0,
         }
     }
 }
