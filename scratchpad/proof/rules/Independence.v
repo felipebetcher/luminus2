@@ -116,7 +116,7 @@ Inductive reaches : machine -> machine -> Prop :=
    machine (each group named once, a trial holding what its frame held,
    a waiter in its group's parent) holds of these, and of no arbitrary
    machine. *)
-Definition reached (m : machine) := exists blocks given gone, reaches (conductor blocks given gone) m.
+Definition reached (m : machine) := exists blocks given gone, NoDup blocks /\ reaches (conductor blocks given gone) m.
 
 (* More told: each fact of [d] joined into its group's layer, each block
    of [l] left. None where a join refuses. *)
