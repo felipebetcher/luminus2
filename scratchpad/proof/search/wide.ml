@@ -540,7 +540,13 @@ let rec checks_of ?l (m : machine) =
       | _ -> true) m.groups in
   let no_block_waiter = List.for_all (fun ((g, _), _) -> match find g with
       | Some h -> (match h.kind with Block _ -> false | _ -> true) | None -> true) m.awaiting in
-  let checks = places_fresh m @ [ ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
+  (* tries_shape (rules/DiamondGroups.v): a cell made is a hole, and a
+     try lies inside its block's group *)
+  let made_holes = List.for_all (fun h -> List.for_all Engine.is_hole h.made) m.groups in
+  let try_in_block = List.for_all (fun h -> match h.kind with
+      | Try b -> List.exists (fun hb -> (match hb.kind with Block q -> key_of q [] = b | _ -> false) && within_ h.gid hb.gid n_) m.groups
+      | _ -> true) m.groups in
+  let checks = places_fresh m @ [ ("cells made are holes", made_holes); ("a try inside its block", try_in_block); ("task level", task_level); ("regions fresh", regions_fresh); ("mains around", mains_around);
     ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
