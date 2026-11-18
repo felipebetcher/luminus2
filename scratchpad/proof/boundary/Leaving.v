@@ -41,7 +41,7 @@ Variable rule : (nat -> option nat) -> nat -> prog.
 Variable declare : nat -> declared.
 Variable admitted : fact.
 
-Definition tells_not (st : step) : Prop := st <> STell admitted.
+Definition tells_not (st : step) : Prop := match st with STell f _ => f <> admitted | _ => True end.
 Hypothesis rules_tell_not : forall g q, only tells_not (rule g q).
 
 Definition kept (s s1 : state) := find (facts s1) (fact_code admitted) = find (facts s) (fact_code admitted).
@@ -59,7 +59,7 @@ Qed.
 Lemma reading_keeps s q o s1 : reading improve final s q = Some (o, s1) -> kept s s1.
 Proof. unfold kept. destruct q; simpl; intros e; inversion e; subst; auto. Qed.
 
-Lemma told_other f : tells_not (STell f) -> fact_code f <> fact_code admitted.
+Lemma told_other f v : tells_not (STell f v) -> fact_code f <> fact_code admitted.
 Proof. intros T e. apply fact_code_injective in e. subst. apply T. reflexivity. Qed.
 
 Theorem untold_stays_untold :
@@ -76,9 +76,9 @@ Proof.
   - intros s q k r s1 o s2 _ IH1 _ IH2 O. inversion O; subst. rewrite IH2; auto.
   - auto.
   - intros s f v k s1 s2 o s3 _ e _ IHw _ IHr O. inversion O; subst.
-    rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
+    rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). eapply told_other. eauto.
   - intros s f v k s1 d s2 _ e _ IHw O. inversion O; subst.
-    rewrite IHw. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
+    rewrite IHw. apply (tell_keeps _ _ _ _ e). eapply told_other. eauto.
   - auto.
   - auto.
   - intros s q us a k s1 o s2 _ IHc _ IHr O. inversion O; subst. rewrite IHr; auto.
@@ -164,7 +164,7 @@ Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
 Ltac onlies :=
   repeat match goal with
   | |- only _ (Ret _) => apply only_ret
-  | |- only _ (Tell (Named _) _ _) => apply only_tell; [unfold tells_not; discriminate |]
+  | |- only _ (Tell (Named _) _ _) => apply only_tell; [unfold tells_not, admitted_b, body_b, way_b; discriminate |]
   end.
 
 Lemma elaborator_tells_not g q : only (tells_not (Named admitted_b)) (elaborator g q).
