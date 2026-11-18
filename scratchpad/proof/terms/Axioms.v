@@ -35,3 +35,6 @@ Print Assumptions names_are_stable.
 Print Assumptions terms_stay_where_moved.
 Print Assumptions levels_in_terms_move.
 Print Assumptions indices_in_values_move.
+From Proof Require Import Forms.
+Print Assumptions canonical_pays_the_body.
+Print Assumptions closures_are_not_canonical.
