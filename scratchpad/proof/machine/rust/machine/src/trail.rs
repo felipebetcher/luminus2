@@ -70,10 +70,14 @@ impl<R: Rules> Machine<R> {
     }
 
     /// Before a task is first written in a trial, its copy is kept.
+    #[inline]
     pub(crate) fn touch_task(&mut self, id: TaskId) {
-        if self.trails.is_empty() {
-            return;
+        if !self.trails.is_empty() {
+            self.touch_task_in_trial(id);
         }
+    }
+
+    fn touch_task_in_trial(&mut self, id: TaskId) {
         let Some(task) = self.tasks.get(id) else {
             return;
         };
@@ -96,10 +100,14 @@ impl<R: Rules> Machine<R> {
     }
 
     /// Before a space is first written in a trial, its copy is kept.
+    #[inline]
     pub(crate) fn touch_space(&mut self, id: SpaceId) {
-        if self.trails.is_empty() {
-            return;
+        if !self.trails.is_empty() {
+            self.touch_space_in_trial(id);
         }
+    }
+
+    fn touch_space_in_trial(&mut self, id: SpaceId) {
         let Some(space) = self.spaces.get(id) else {
             return;
         };

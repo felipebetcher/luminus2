@@ -38,6 +38,13 @@ pub struct Recording {
 
 impl Recording {
     fn absorb(&mut self, other: &Recording) {
+        if other.reads.is_empty()
+            && other.forces.is_empty()
+            && other.open.is_empty()
+            && other.tells.is_empty()
+        {
+            return;
+        }
         self.reads.extend_from_slice(&other.reads);
         self.forces.extend_from_slice(&other.forces);
         self.open.extend_from_slice(&other.open);
@@ -61,9 +68,36 @@ pub enum Event {
     Unkept,
 }
 
+/// The records of a key: most keys have one, kept in place.
+enum Records {
+    One(Record),
+    Many(Vec<Record>),
+}
+
+impl Records {
+    fn all(&self) -> &[Record] {
+        match self {
+            Records::One(record) => std::slice::from_ref(record),
+            Records::Many(records) => records,
+        }
+    }
+
+    fn push(&mut self, record: Record) {
+        match self {
+            Records::Many(records) => records.push(record),
+            Records::One(_) => {
+                let Records::One(first) = std::mem::replace(self, Records::Many(Vec::new())) else {
+                    unreachable!()
+                };
+                *self = Records::Many(vec![first, record]);
+            }
+        }
+    }
+}
+
 pub struct Memory {
     pub remembers: bool,
-    records: Map<Key, Vec<Record>>,
+    records: Map<Key, Records>,
     pub taken: u64,
 }
 
@@ -118,10 +152,13 @@ impl<R: Rules> Machine<R> {
             outer.absorb(&recording);
         }
         if self.memory.remembers {
-            self.memory
-                .records
-                .or_insert_with(key, Vec::new)
-                .push(Record { answer, recording });
+            let record = Record { answer, recording };
+            match self.memory.records.get_mut(&key) {
+                Some(records) => records.push(record),
+                None => {
+                    self.memory.records.insert(key, Records::One(record));
+                }
+            }
         }
     }
 
@@ -134,10 +171,19 @@ impl<R: Rules> Machine<R> {
         let Some(records) = self.memory.records.get(&key) else {
             return false;
         };
-        let Some(at) = records.iter().position(|record| self.holds(id, record)) else {
+        let Some(at) = records
+            .all()
+            .iter()
+            .position(|record| self.holds(id, record))
+        else {
             return false;
         };
-        let record = &self.memory.records.get(&key).expect("records of the key")[at];
+        let record = &self
+            .memory
+            .records
+            .get(&key)
+            .expect("records of the key")
+            .all()[at];
         let (answer, recording) = (record.answer, record.recording.clone());
         self.memory.taken += 1;
         for (fact, value) in &recording.tells {

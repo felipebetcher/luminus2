@@ -148,7 +148,35 @@ fn best(times: u32, mut run: impl FnMut() -> f64) -> f64 {
     (0..times).map(|_| run()).fold(f64::MAX, f64::min)
 }
 
+/// `SPEED=rules`: only the rules on the tree, twenty times, for a
+/// profiler.
+fn rules_only() {
+    let (term, type_) = bound(&mut Ruled, 14);
+    for _ in 0..20 {
+        let expected = lambda::types_of_empty(type_);
+        let question = lambda::Check {
+            term,
+            context: lambda::empty(),
+            expected,
+        };
+        let block = asked(question);
+        let mut machine = Machine::conduct(
+            rules::Nothing.rule(lambda::infer).rule(lambda::check),
+            &[block],
+        );
+        assert_eq!(machine.run(u64::MAX), Ending::Done);
+    }
+}
+
 fn main() {
+    if std::env::var_os("SPEED").is_some_and(|only| only == "rules") {
+        return std::thread::Builder::new()
+            .stack_size(1 << 28)
+            .spawn(rules_only)
+            .expect("a thread")
+            .join()
+            .expect("the run");
+    }
     let run = || {
         let nothing = direct::Constants(Vec::new());
         let (term, type_) = bound(&mut Direct, 14);

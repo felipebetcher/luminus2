@@ -268,7 +268,16 @@ impl<R: Rules> Machine<R> {
 
     /// Whether `id` is `around` or inside it.
     pub(crate) fn within(&self, id: SpaceId, around: SpaceId) -> bool {
-        self.chain(id).contains(&around)
+        let mut at = id;
+        loop {
+            if at == around {
+                return true;
+            }
+            match self.space(at).around {
+                Some(outer) => at = outer,
+                None => return false,
+            }
+        }
     }
 
     pub(crate) fn strictly(&self, id: SpaceId, around: SpaceId) -> bool {
