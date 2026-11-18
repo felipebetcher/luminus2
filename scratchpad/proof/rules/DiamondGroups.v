@@ -2991,7 +2991,140 @@ Lemma fails_absorb m t i g hg why m2 i2 :
   m2 = apply_plan m g (said_of m g hg) (plan_of m g hg) -> reached m2 -> nth_error (tasks m2) i2 = Some t ->
   reached (conflict m (group_of t) why) -> reached (conflict m2 (group_of t) why) ->
   alike (conflict m (group_of t) why) (conflict m2 (group_of t) why).
-Admitted.
+Proof.
+  intros D R Hi Xg Hg Ng Gx E2 R2 Hi2 R1 R4.
+  destruct (reached_all m D R) as (W & P & L & S). pose proof W as (T & Nm & _).
+  destruct (reached_all m2 D R2) as (W2 & P2 & _). destruct (reached_all _ D R1) as (W1 & P1 & _). destruct (reached_all _ D R4) as (W4 & P4 & _).
+  rewrite (conflict_plan m _ why P) in W1, P1 |- *. rewrite (conflict_plan m2 _ why P2) in W4, P4 |- *.
+  set (x := group_of t) in *.
+  assert (Hin : In t (tasks m)) by (eapply nth_error_In; eassumption).
+  assert (Fx : find_group m x <> None) by (apply (in_groups_task m W); assumption).
+  assert (Fg : find_group m g <> None) by congruence.
+  assert (Nxg : x <> g) by (intro E; subst; rewrite within_refl in Xg; discriminate).
+  assert (In_x : forall y, find_group m y <> None -> within m y g = true -> within m y x = true)
+    by (intros y Fy Wy; apply (within_trans m y g x T Fy Wy Gx)).
+  assert (Ug : within m (up_of m g) x = true).
+  { apply within_up in Gx; [| exact T | assumption | assumption]. destruct Gx as [E | E]; [congruence | assumption]. }
+  pose proof P as (_ & Px & _). pose proof P2 as (_ & Px2 & _).
+  destruct (ended_said_parts m (said m) x (Some why) (Refused taken_back) Px) as (At1 & Aw1 & Af1 & Av1 & _).
+  destruct (ended_said_parts m2 (said m2) x (Some why) (Refused taken_back) Px2) as (At4 & Aw4 & Af4 & Av4 & _).
+  rewrite ended_awaiting_one in Aw1, Aw4.
+  pose proof (plan_of_ok m W P g hg Hg) as Og.
+  destruct (plan_of m g hg) as [c w r | v] eqn:Pg; simpl in E2, Og.
+  { destruct Og as [Fc Cg].
+    destruct (ended_said_parts m (said_of m g hg) c w r Px) as (At2 & Aw2 & Af2 & Av2 & _); rewrite <- E2 in At2, Aw2, Af2, Av2.
+    rewrite ended_awaiting_one in Aw2.
+    assert (Cx : within m c x = true) by (apply In_x; assumption).
+    assert (Nc : c <> []) by (apply (group_ne_root m W g Fg Ng c Cg)).
+    assert (Xc : within m x c = false) by (destruct (within m x c) eqn:E; [rewrite <- Xg; symmetry; apply (within_trans m x c g T Fx E Cg) | reflexivity]).
+    assert (Wi : forall y a, find_group m y <> None -> within m y c = false -> within m2 y a = within m y a)
+      by (intros y a Fy Wy; unfold within; rewrite (chain_ends m m2 c y T (proj1 W2) Af2 Fy Wy); reflexivity).
+    apply alike_parts; try assumption; try apply W1; try apply W4.
+  - (* tasks, a group ended *)
+    rewrite At1, At4, At2, Aw2.
+    rewrite resumed_filter.
+    2: { intros e He Ek. rewrite Ek. destruct (same_path x c) eqn:Es; [apply same_path_true in Es; subst; rewrite within_refl in Xc; discriminate |].
+         destruct (find_group_found m x Fx) as [hx Hx]. rewrite (waiter_group m W x hx e Hx He Ek).
+         assert (Ux : up hx = up_of m x) by (unfold up_of; rewrite Hx; reflexivity). rewrite Ux.
+         destruct (within m (up_of m x) c) eqn:E; [| reflexivity]. exfalso.
+         assert (within m x c = true) by (apply within_up; [exact T | assumption | destruct S as (_ & _ & _ & S4 & _); apply S4; assumption | right; assumption]).
+         congruence. }
+    rewrite filter_app. rewrite (filter_none _ (resumed _ c _ _)).
+    2: { intros u Hu. destruct (find_group_found m c Fc) as [hc Hc].
+         rewrite (resumed_group m W _ c hc r None u Hc (fun e He => He) Hu).
+         assert (U : up hc = up_of m c) by (unfold up_of; rewrite Hc; reflexivity). rewrite U.
+         assert (Fu : find_group m (up_of m c) <> None) by (apply (chain_found m c T Fc); rewrite (chain_up m c T Fc Nc); right; apply chain_head).
+         rewrite (Wi _ x Fu (up_not_within m c T Fc Nc)).
+         apply within_up in Cx; [| exact T | assumption | assumption].
+         destruct Cx as [E | E]; [subst; rewrite within_refl in Xc; discriminate | rewrite E; reflexivity]. }
+    simpl. rewrite (filter_compose _ _ (fun u => negb (within m (group_of u) x))); [reflexivity |].
+    intros u Hu. assert (Fu : find_group m (group_of u) <> None) by (apply (in_groups_task m W); assumption).
+    destruct (within m (group_of u) c) eqn:E; simpl.
+    + rewrite andb_false_r. rewrite (within_trans m _ c x T Fu E Cx). reflexivity.
+    + rewrite andb_true_r, (Wi _ x Fu E). reflexivity.
+  - (* waiters, a group ended *)
+    rewrite Aw1, Aw4, Aw2. rewrite (filter_compose _ _ (fun e => negb (same_path (fst (fst e)) x) && negb (within m (group_of (snd e)) x))); [reflexivity |].
+    intros e He. pose proof (waiter_task_found m W e He) as Fe.
+    destruct (negb (same_path (fst (fst e)) c) && negb (within m (group_of (snd e)) c)) eqn:K; simpl.
+    + apply andb_true_iff in K as [_ K]. apply negb_true_iff in K. rewrite (Wi _ x Fe K), andb_true_r. reflexivity.
+    + rewrite andb_false_r. apply andb_false_iff in K as [K | K]; apply negb_false_iff in K.
+      * apply same_path_true in K. destruct (find_group_found m c Fc) as [hc Hc].
+        rewrite (waiter_group m W c hc e Hc He K).
+        assert (U : up hc = up_of m c) by (unfold up_of; rewrite Hc; reflexivity). rewrite U.
+        apply within_up in Cx; [| exact T | assumption | assumption].
+        destruct Cx as [E | E]; [subst; rewrite within_refl in Xc; discriminate | rewrite E, andb_false_r; reflexivity].
+      * rewrite (within_trans m _ c x T Fe K Cx), andb_false_r. reflexivity.
+  - (* verdicts, a group ended *)
+    rewrite Av1, Av4, Av2.
+    assert (V : verdict_of m c r = []).
+    { pose proof Cx as Cx'. apply within_up in Cx'; [| exact T | assumption | assumption].
+      destruct Cx' as [E | E]; [subst; rewrite within_refl in Xc; discriminate |].
+      unfold verdict_of, kind_of. destruct (find_group m c) as [hc |] eqn:Hc; [| reflexivity].
+      destruct (kind hc) eqn:Kc; try reflexivity. exfalso. apply find_group_some in Hc as [Hcin Hid].
+      destruct S as (_ & _ & _ & S4 & S6 & _). pose proof (S6 hc q Hcin Kc) as Uc.
+      unfold up_of in E. rewrite <- Hid, (find_group_in m hc Nm Hcin), Uc in E.
+      apply within_chain in E. unfold chain in E. destruct (length (groups m)); simpl in E; [destruct E as [E | []]; apply (S4 t Hin); auto |].
+      pose proof T as (_ & Hr & _). rewrite Hr in E. simpl in E. destruct E as [E | []]. apply (S4 t Hin). auto. }
+    assert (Vx : verdict_of m2 x (Refused taken_back) = verdict_of m x (Refused taken_back))
+      by (unfold verdict_of, kind_of; rewrite Af2, Xc; reflexivity).
+    rewrite V, Vx. reflexivity.
+  - (* groups, a group ended *)
+    intro y. rewrite Af1, Af4, Af2.
+    destruct (find_group m y) as [hy |] eqn:Fy; [| destruct (within m2 y x), (within m y x), (within m y c); exact I].
+    destruct (within m y c) eqn:Yc.
+    + assert (Yx : within m y x = true) by (apply (within_trans m y c x T ltac:(congruence) Yc Cx)). rewrite Yx.
+      destruct (within m2 y x); exact I.
+    + rewrite (Wi y x ltac:(congruence) Yc). apply opt_alike_refl.
+  }
+  { assert (B : busy m g = false) by assumption.
+    destruct (find_group_found m (up hg)) as [hu Hu].
+    { pose proof T as (_ & _ & Ht & _). apply find_group_some in Hg as Hg'. destruct Hg' as [Hgin Hid]. apply (Ht hg Hgin). congruence. }
+    destruct (keep_parts m g v hg hu (wf_keepable m W) P Hg Ng Hu B) as (At2 & Aw2 & Av2 & _ & _ & L2 & Lf2 & Af2).
+    rewrite <- E2 in At2, Aw2, Av2, Af2.
+    assert (Eu : up_of m g = up hg) by (unfold up_of; rewrite Hg; reflexivity).
+    assert (Wi : forall y a, find_group m y <> None -> within m y g = false -> within m2 y a = within m y a)
+      by (intros y a Fy Wy; unfold within;
+          rewrite (chain_keeps m m2 g (up hg) hu (Group (gid hu) (up hu) (kind hu) L2 (made hg ++ made hu) (main hu) (ends hu)) y T (proj1 W2) Hu eq_refl Af2 Fy Wy);
+          reflexivity).
+    apply alike_parts; try assumption; try apply W1; try apply W4.
+  - (* tasks, a group kept *)
+    rewrite At1, At4, At2, Aw2.
+    rewrite resumed_filter by (intros e _ Ek; rewrite Ek; destruct (same_path x g) eqn:Es; [apply same_path_true in Es; contradiction | reflexivity]).
+    rewrite filter_app. rewrite (filter_none _ (resumed _ g _ _)).
+    2: { intros u Hu'. rewrite (resumed_group m W _ g hg (Ok v) _ u Hg (fun e He => He) Hu'). rewrite <- Eu.
+         assert (Fu : find_group m (up_of m g) <> None) by (rewrite Eu, Hu; discriminate).
+         rewrite (Wi _ x Fu (up_not_within m g T Fg Ng)), Ug. reflexivity. }
+    simpl. rewrite (filter_ext_in (fun u => negb (within m2 (group_of u) x)) (fun u => negb (within m (group_of u) x))); [reflexivity |].
+    intros u Hu'. assert (Fu : find_group m (group_of u) <> None) by (apply (in_groups_task m W); assumption).
+    destruct (busy_false m g B) as [Bt _]. rewrite (Wi _ x Fu (Bt u Hu')). reflexivity.
+  - (* waiters, a group kept *)
+    rewrite Aw1, Aw4, Aw2. rewrite (filter_compose _ _ (fun e => negb (same_path (fst (fst e)) x) && negb (within m (group_of (snd e)) x))); [reflexivity |].
+    intros e He. pose proof (waiter_task_found m W e He) as Fe.
+    destruct (same_path (fst (fst e)) g) eqn:K; simpl.
+    + rewrite andb_false_r. apply same_path_true in K. rewrite (waiter_group m W g hg e Hg He K), <- Eu, Ug, andb_false_r. reflexivity.
+    + rewrite andb_true_r. assert (Ne : fst (fst e) <> g) by (intro E; rewrite E, same_path_refl in K; discriminate).
+      rewrite (Wi _ x Fe (waiter_outside_empty m W g e Fg Ng B He Ne)). reflexivity.
+  - (* verdicts, a group kept *)
+    rewrite Av1, Av4, Av2.
+    assert (Vx : verdict_of m2 x (Refused taken_back) = verdict_of m x (Refused taken_back)).
+    { unfold verdict_of, kind_of. rewrite Af2. destruct (same_path x g) eqn:E; [apply same_path_true in E; contradiction |].
+      destruct (same_path x (up hg)) eqn:E'; [| reflexivity]. apply same_path_true in E'. rewrite E', Hu. reflexivity. }
+    rewrite Vx. reflexivity.
+  - (* groups, a group kept *)
+    intro y. rewrite Af1, Af4, Af2.
+    destruct (same_path y g) eqn:Yg.
+    + apply same_path_true in Yg. subst y. rewrite Gx. destruct (within m2 g x); exact I.
+    + destruct (same_path y (up hg)) eqn:Yu.
+      * apply same_path_true in Yu. subst y. rewrite <- Eu, Ug.
+        assert (Fu : find_group m (up_of m g) <> None) by (rewrite Eu, Hu; discriminate).
+        rewrite (Wi _ x Fu (up_not_within m g T Fg Ng)), Ug. exact I.
+      * destruct (find_group m y) as [hy |] eqn:Fy; [| destruct (within m2 y x), (within m y x); exact I].
+        assert (Fy' : find_group m y <> None) by congruence.
+        assert (Yg' : within m y g = false).
+        { destruct (within m y g) eqn:E; [| reflexivity]. rewrite (empty_inside m g y B Fy' E), same_path_refl in Yg. discriminate. }
+        rewrite (Wi y x Fy' Yg'). apply opt_alike_refl.
+  }
+Qed.
 
 Theorem diamond_task_group_plain_proof m i t h m1 m2 :
   simple_decl declare -> reached m ->
