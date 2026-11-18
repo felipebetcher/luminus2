@@ -46,10 +46,10 @@ Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
   else give 0.
 
 Theorem opened_by_steps :
-  Runs comparing empty (Ask (Ruled (compare name_d name_d)) Ret) (Gives (Ok 1)) empty /\
-  Runs comparing empty (Ask (Ruled (compare name_d (number 3))) Ret) (Gives (Ok 1))
+  Runs comparing empty (Ask (Ruled (compare name_d name_d) []) Ret) (Gives (Ok 1)) empty /\
+  Runs comparing empty (Ask (Ruled (compare name_d (number 3)) []) Ret) (Gives (Ok 1))
     (State [(opened_d, rising 2); (opened_d, rising 1)] 0 [] [] [] []) /\
-  Runs comparing empty (Ask (Ruled (compare name_d (number 4))) Ret) (Gives (Ok 0))
+  Runs comparing empty (Ask (Ruled (compare name_d (number 4)) []) Ret) (Gives (Ok 0))
     (State [(opened_d, rising 2); (opened_d, rising 1)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
@@ -65,11 +65,11 @@ Definition before_last := State [(kind_t, rising 1)] 0 [] [] [] [].
 Definition last_constructor : prog := tell kind_t (rising_final 2) (give 0).
 
 Theorem least_then_final :
-  Runs branching before_last (Ask (Ruled branches) Ret) (Stops (Waits kind_t)) before_last /\
+  Runs branching before_last (Ask (Ruled branches []) Ret) (Stops (Waits kind_t)) before_last /\
   Runs branching before_last (at_least kind_t (rising 1) (give 0)) (Gives (Ok 0)) before_last /\
-  Runs branching before_last (Check branches 2 (fun _ => last_constructor)) (Gives (Ok 0))
+  Runs branching before_last (Check branches [] 2 ( last_constructor)) (Gives (Ok 0))
     (State [(kind_t, rising_final 2); (kind_t, rising 1)] 0 [] [] [] []) /\
-  Runs branching before_last (Attempt (tell kind_t (rising_final 2) refuse) (fun _ => Ask (Ruled branches) Ret))
+  Runs branching before_last (Attempt (tell kind_t (rising_final 2) refuse) (fun _ => Ask (Ruled branches []) Ret))
     (Stops (Waits kind_t)) before_last.
 Proof. repeat split; runs. Qed.
 
@@ -98,11 +98,11 @@ Definition sorting (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q t_below_u then final_of sort_t (fun v => tell at_least_u (rising (v / 2)) (give 0)) else refuse.
 
 Theorem defined_at_the_end :
-  Runs sorting empty (tell sort_t (rising 0) (ask (Ruled t_below_u) give)) (Stops (Waits sort_t))
+  Runs sorting empty (tell sort_t (rising 0) (ask (Ruled t_below_u []) give)) (Stops (Waits sort_t))
     (State [(sort_t, rising 0)] 0 [] [] [] []) /\
   Runs sorting empty
     (tell sort_t (rising 0) (tell sort_t (rising 1) (tell sort_t (rising_final 1)
-       (ask (Ruled t_below_u) (fun _ => at_least at_least_u (rising 1) (give 0))))))
+       (ask (Ruled t_below_u []) (fun _ => at_least at_least_u (rising 1) (give 0))))))
     (Gives (Ok 0))
     (State [(at_least_u, rising 1); (sort_t, rising_final 1); (sort_t, rising 1); (sort_t, rising 0)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.

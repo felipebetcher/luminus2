@@ -52,7 +52,7 @@ Fixpoint proof (used : list nat) (read_so_far : nat) : prog :=
   match used with
   | [] => let unread := filter (fun i => negb (existsb (Nat.eqb i) (members read_so_far))) [1; 2; 3] in
           match unread with [] => give 0 | i :: _ => Ret (Refused i) end
-  | i :: rest => ask (Ruled i) (fun r => proof rest (Nat.lor read_so_far r))
+  | i :: rest => ask (Ruled i []) (fun r => proof rest (Nat.lor read_so_far r))
   end.
 
 Theorem every_part_read :
@@ -77,12 +77,12 @@ Definition kernel (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q reading then shared else refuse.
 
 Theorem same_reading :
-  Runs elaborator empty (Ask (Ruled reading) Ret) (Gives (Ok 5)) empty /\
-  Runs kernel empty (Ask (Ruled reading) Ret) (Gives (Ok 5)) empty /\
+  Runs elaborator empty (Ask (Ruled reading []) Ret) (Gives (Ok 5)) empty /\
+  Runs kernel empty (Ask (Ruled reading []) Ret) (Gives (Ok 5)) empty /\
   Runs kernel (State [(definition_m, 6)] 0 [] [] [] [])
-    (Put (Context excluded (Some statement_m)) (Ask (Ruled reading) Ret) Ret) (Gives (Ok 6))
+    (Put (Context excluded (Some statement_m)) (Ask (Ruled reading []) Ret) Ret) (Gives (Ok 6))
     (State [(definition_m, 6)] 0 [] [] [] []) /\
-  Runs kernel empty (Ask (Ruled find_) Ret) (Gives (Refused 0)) empty.
+  Runs kernel empty (Ask (Ruled find_ []) Ret) (Gives (Refused 0)) empty.
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------- 9.4 *)

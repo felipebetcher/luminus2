@@ -35,7 +35,7 @@ Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q comparison then Ret (Refused (100 * place + 10 * nat_type + bool_type)) else refuse.
 
 Definition driver : prog :=
-  Attempt (Ask (Ruled comparison) Ret) (fun r => match r with
+  Attempt (Ask (Ruled comparison []) Ret) (fun r => match r with
     | Refused why => tell reported why (give 0)
     | Ok _ => give 1
     end).
@@ -43,7 +43,7 @@ Definition driver : prog :=
 Theorem refusal_is_data :
   Runs comparing empty driver (Gives (Ok 0)) (State [(reported, 478)] 0 [] [] [] []) /\
   Runs comparing empty (Ask (TypeAt 0) Ret) (Gives (Refused no_entry)) empty /\
-  Runs (fun _ q => Ask (Ruled q) Ret) empty (Ask (Ruled 5) Ret) (Gives (Refused asks_itself)) empty.
+  Runs (fun _ q => Ask (Ruled q []) Ret) empty (Ask (Ruled 5 []) Ret) (Gives (Refused asks_itself)) empty.
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------ 12.2 *)
@@ -55,7 +55,7 @@ Definition reporting (_ : nat -> option nat) (q : nat) : prog :=
 
 Theorem reported_once :
   Runs reporting empty
-    (Put (Bind 0) (Ask (Ruled the_part) Ret) (fun _ => Put (Bind 1) (Ask (Ruled the_part) Ret) (fun _ => Ask (Ruled the_part) Ret)))
+    (Put (Bind 0) (Ask (Ruled the_part []) Ret) (fun _ => Put (Bind 1) (Ask (Ruled the_part []) Ret) (fun _ => Ask (Ruled the_part []) Ret)))
     (Gives (Ok 0)) (State [(diagnostics, member 3)] 0 [] [] [] []).
 Proof. runs. Qed.
 

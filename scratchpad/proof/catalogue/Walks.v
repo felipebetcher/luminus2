@@ -59,7 +59,7 @@ Definition replay (parts : list nat) : prog :=
   (fix gather (ps : list nat) (acc : nat) : prog :=
      match ps with
      | [] => match members acc with [_] => give 0 | _ => Ret (Refused acc) end
-     | p :: rest => ask (Ruled p) (fun u => gather rest (Nat.lor acc u))
+     | p :: rest => ask (Ruled p []) (fun u => gather rest (Nat.lor acc u))
      end) parts 0.
 
 Theorem replay_once :
@@ -81,7 +81,7 @@ Definition branches (uses_1 uses_2 : nat) (_ : nat -> option nat) (q : nat) : pr
   if Nat.eqb q branch_1 then give uses_1 else give uses_2.
 
 Definition meeting : prog :=
-  ask (Ruled branch_1) (fun a => ask (Ruled branch_2) (fun b =>
+  ask (Ruled branch_1 []) (fun a => ask (Ruled branch_2 []) (fun b =>
     if Nat.eqb a b then give 0 else Ret (Refused (100 * end_1 + end_2)))).
 
 Theorem branches_disagree :
@@ -128,10 +128,10 @@ Definition hoisting (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q g_of_x then ask NewCell (fun t => tell t 9 (give t)) else refuse.
 
 Definition statement : prog :=
-  ask (Ruled g_of_x) (fun t => tell in_front_of t (give t)).
+  ask (Ruled g_of_x []) (fun t => tell in_front_of t (give t)).
 
 Theorem in_front :
-  let t := cell_name [g_of_x] 0 in
+  let t := cell_name [key_of g_of_x []] 0 in
   Runs hoisting empty statement (Gives (Ok t)) (State [(in_front_of, t); (t, 9)] 0 [] [] [] []).
 Proof. intros t. runs. Qed.
 
@@ -167,12 +167,12 @@ Definition growing (_ : nat -> option nat) (q : nat) : prog :=
   let n := q - 10 in
   in_force copies_in_work (fun w =>
     if andb (negb (Nat.eqb w 0)) (Nat.ltb (pred w) n) then refuse
-    else Put (Context copies_in_work (Some n)) (Ask (Ruled (copy (S n))) Ret) Ret).
+    else Put (Context copies_in_work (Some n)) (Ask (Ruled (copy (S n)) []) Ret) Ret).
 
 Theorem copies :
-  Runs copying empty (ask (Ruled (copy 0)) (fun _ => ask (Ruled (copy 1)) (fun _ => ask (Ruled (copy 0)) give)))
+  Runs copying empty (ask (Ruled (copy 0) []) (fun _ => ask (Ruled (copy 1) []) (fun _ => ask (Ruled (copy 0) []) give)))
     (Gives (Ok 0)) (State [(walked 1, 1); (walked 0, 1)] 0 [] [] [] []) /\
-  Runs growing empty (Ask (Ruled (copy 0)) Ret) (Gives (Refused 0)) empty.
+  Runs growing empty (Ask (Ruled (copy 0) []) Ret) (Gives (Refused 0)) empty.
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------- 8.8 *)
@@ -263,9 +263,9 @@ Qed.
 (* ------------------------------------------------------------ 8.11 *)
 
 Definition nested (_ : nat -> option nat) (q : nat) : prog :=
-  match q with 0 => give 0 | S n => ask (Ruled n) (fun v => give (S v)) end.
+  match q with 0 => give 0 | S n => ask (Ruled n []) (fun v => give (S v)) end.
 
 Theorem stopped_not_answered :
-  go (improve_by laws) (final_by laws) nested plain false 10 (TRun (Ask (Ruled 50) Ret)) empty = Some (Stops Bounded, empty) /\
-  go (improve_by laws) (final_by laws) nested plain false 1000 (TRun (Ask (Ruled 50) Ret)) empty = Some (Gives (Ok 50), empty).
+  go (improve_by laws) (final_by laws) nested plain false 10 (TRun (Ask (Ruled 50 []) Ret)) empty = Some (Stops Bounded, empty) /\
+  go (improve_by laws) (final_by laws) nested plain false 1000 (TRun (Ask (Ruled 50 []) Ret)) empty = Some (Gives (Ok 50), empty).
 Proof. split; vm_compute; reflexivity. Qed.

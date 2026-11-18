@@ -66,18 +66,19 @@ Proof.
     (fun s p o s1 _ => only tells_not p -> kept s s1)
     (fun s q o s1 _ => kept s s1)
     (fun s q a o s1 _ => kept s s1)
-    (fun s q a o s1 _ => kept s s1)
+    (fun s q us a o s1 _ => kept s s1)
     (fun s cs o s1 _ => kept s s1)); unfold kept.
+  (* run *)
   - auto.
   - intros s q k r s1 o s2 _ IH1 _ IH2 O. inversion O; subst. rewrite IH2; auto.
   - auto.
   - intros s f v k s1 s2 o s3 e _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
-  - intros s f v k s1 r s2 o s3 e _ IHw _ _ IHr O. inversion O; subst.
-    rewrite IHr, IHw by auto. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
-  - intros s f v k o s2 _ _ IHr O. inversion O; subst. auto.
-  - intros s q a k s1 o s2 _ IHc _ IHr O. inversion O; subst. rewrite IHr; auto.
-  - intros s q a k r s1 o s2 _ IHc _ _ IHr O. inversion O; subst. rewrite IHr; auto.
+  - intros s f v k s1 d s2 e _ IHw O. inversion O; subst.
+    rewrite IHw. apply (tell_keeps _ _ _ _ e). apply told_other. auto.
+  - auto.
+  - intros s q us a k s1 o s2 _ IHc _ IHr O. inversion O; subst. rewrite IHr; auto.
+  - auto.
   - auto.
   - intros s p body k s0 r s1 o s2 e _ IHb _ IHr O. inversion O; subst.
     rewrite IHr by auto. simpl. rewrite IHb by auto. destruct (enter_open _ _ _ e) as [_ [F _]]. rewrite F. auto.
@@ -86,28 +87,36 @@ Proof.
   - intros s p body k o s2 _ _ IHr O. inversion O; subst. auto.
   - intros s body k v s1 s2 o s3 _ IHb _ _ IHw _ IHr O. inversion O; subst.
     rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
-  - intros s body k v s1 d s2 o s3 _ IHb _ _ IHw _ IHr O. inversion O; subst.
-    rewrite IHr, IHw by auto. simpl. rewrite IHb by auto. auto.
+  - intros s body k v s1 d s2 o s3 B _ _ _ _ _ IHr O. inversion O; subst.
+    rewrite IHr by auto. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s body k r s1 c cs B _ _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
   - intros s body k d s1 o s2 B _ _ _ IHr O. inversion O; subst. rewrite IHr by auto.
     rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
-  - intros s body k t s1 B _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
+  - intros s body k d s1 o s2 B _ _ IHr O. inversion O; subst. rewrite IHr by auto.
+    rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
+  - intros s body k t s1 B _ _ O. rewrite (undo_set_aside _ _ _ _ _ _ _ _ B). auto.
+  (* asked *)
   - intros s q o s1 e. apply (reading_keeps _ _ _ _ e).
-  - intros s q r s1 _ R IH _. destruct (refused r).
-    + rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
+  - intros s q us v r s1 _ _ R IH _. destruct (refused r).
+    + rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ R). auto.
     + simpl. auto.
-  - intros s q d s1 c _ R _ _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
-  - intros s q t s1 _ R _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ R). auto.
+  - intros s q us v d s1 c _ _ R _ _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ R). auto.
+  - intros s q us v t s1 _ _ R _. rewrite (undo_closed_rounds _ _ _ _ _ _ _ _ _ _ R). auto.
   - auto.
   - auto.
+  - auto.
+  (* rounds *)
   - intros s q a r s1 _ IH _. rewrite IH by apply rules_tell_not. auto.
   - intros s q x v s1 y o s2 _ _ _ _ _ _ IH. auto.
   - intros s q x v s1 y c _ IH _ _ _. rewrite IH by apply rules_tell_not. auto.
   - intros s q a t s1 _ IH. rewrite IH by apply rules_tell_not. auto.
+  (* checked *)
   - auto.
   - auto.
   - auto.
   - auto.
+  - auto.
+  (* wake *)
   - auto.
   - intros s c cs s1 o s2 _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
   - intros s c cs d s1 o s2 _ IHc _ IHw. rewrite IHw. simpl. rewrite IHc. auto.
@@ -151,14 +160,14 @@ Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
 Ltac onlies :=
   repeat match goal with
   | |- only _ (Ret _) => apply only_ret
-  | |- only _ (Tell _ _ _) => apply only_tell; [unfold tells_not; discriminate | intros [?|?]; simpl]
+  | |- only _ (Tell _ _ _) => apply only_tell; [unfold tells_not; discriminate |]
   end.
 
 Lemma elaborator_tells_not g q : only (tells_not admitted_b) (elaborator g q).
 Proof. unfold elaborator, tell, give, refuse, on_ok. destruct q as [|[|q]]; onlies. Qed.
 
 Theorem only_the_kernel_admits :
-  Runs kernel (State [(body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled admit) Ret) (Gives (Ok 0))
+  Runs kernel (State [(body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled admit []) Ret) (Gives (Ok 0))
     (State [(admitted_b, 1); (body_b, 4); (type_b, 1)] 0 [] [] [] []) /\
   (forall s p o s1, Runs elaborator s p o s1 -> only (tells_not admitted_b) p ->
      find (facts s1) admitted_b = find (facts s) admitted_b).
@@ -170,17 +179,17 @@ Qed.
 Definition leaves (t v r : nat) := State [(rank_b, r); (body_b, v); (type_b, t)] 0 [] [] [] [].
 
 Theorem what_leaves_is_read :
-  Runs kernel (leaves 1 4 2) (Ask (Ruled later) Ret) (Gives (Ok 142)) (leaves 1 4 2) /\
-  Runs kernel (leaves 2 4 2) (Ask (Ruled later) Ret) (Gives (Ok 242)) (leaves 2 4 2) /\
-  Runs kernel (leaves 1 5 2) (Ask (Ruled later) Ret) (Gives (Ok 152)) (leaves 1 5 2) /\
-  Runs kernel (leaves 1 4 3) (Ask (Ruled later) Ret) (Gives (Ok 143)) (leaves 1 4 3) /\
-  Runs kernel (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled later) Ret)
+  Runs kernel (leaves 1 4 2) (Ask (Ruled later []) Ret) (Gives (Ok 142)) (leaves 1 4 2) /\
+  Runs kernel (leaves 2 4 2) (Ask (Ruled later []) Ret) (Gives (Ok 242)) (leaves 2 4 2) /\
+  Runs kernel (leaves 1 5 2) (Ask (Ruled later []) Ret) (Gives (Ok 152)) (leaves 1 5 2) /\
+  Runs kernel (leaves 1 4 3) (Ask (Ruled later []) Ret) (Gives (Ok 143)) (leaves 1 4 3) /\
+  Runs kernel (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []) (Ask (Ruled later []) Ret)
     (Gives (Ok 142)) (State [(950, 7); (rank_b, 2); (body_b, 4); (type_b, 1)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
 Theorem the_way_leaves :
-  Runs kernel (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) (Ask (Ruled again) Ret) (Gives (Ok 0))
+  Runs kernel (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) (Ask (Ruled again []) Ret) (Gives (Ok 0))
     (State [(way_b, 4); (body_b, 4)] 0 [] [] [] []) /\
-  Runs kernel (State [(body_b, 4)] 0 [] [] [] []) (Ask (Ruled again) Ret) (Stops (Waits way_b))
+  Runs kernel (State [(body_b, 4)] 0 [] [] [] []) (Ask (Ruled again []) Ret) (Stops (Waits way_b))
     (State [(body_b, 4)] 0 [] [] [] []).
 Proof. split; runs. Qed.

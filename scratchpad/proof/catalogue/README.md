@@ -7,7 +7,7 @@ program of the design's verbs, and a theorem says what the program gives
 and leaves.
 
 `./check.sh` builds every file in about seven seconds. It takes the
-design's files as of the commit it names and prints (bb532b42), copies
+design's files as of the commit it names and prints (8b11b8bc), copies
 them into `build/`, and builds them there. Every count here stands on
 that commit. `Assumptions.v` prints what each theorem cited below rests on,
 and each prints "Closed under the global context": no axiom, nothing
@@ -30,8 +30,8 @@ nothing a real checker does. An entry has one of three outcomes:
 
 | Outcome | Entries |
 |---|---|
-| 1, written | 71 |
-| 2, not sayable in Design.v | 0 |
+| 1, written | 70 |
+| 2, not sayable in Design.v | 1 (6.4) |
 | 3, implementation | 3 (5.3, 8.12, 8.13) |
 
 ## Group 1: context that flows down a walk (`Context.v`)
@@ -77,7 +77,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 4.3 a probe keeps a small answer | 1 | `probe` |
 | 4.4 a trial takes back answers, keeps cells | 1 | `trial` |
 | 4.5 backtracking over N choices | 1 | `backtracking` |
-| 4.6 a tentative fact, withdrawn | 1 | `tentative_fact` |
+| 4.6 a tentative fact, withdrawn | 1 | `tentative_fact`: a search, its way the answer; `hole_tried_in_either_order` |
 
 ## Group 5: a refinement in a branch (`Refinement.v`)
 
@@ -94,7 +94,7 @@ nothing a real checker does. An entry has one of three outcomes:
 | 6.1 wait on an unknown, asked again when told | 1 | `wait_and_wake` |
 | 6.2 a walk taken up where it stopped | 1 | `taken_up_later` |
 | 6.3 the order of waking changes no answer | 1 | `order_of_waking`, `every_order_ends_alike` (Wakes.v) |
-| 6.4 an attempt settles only its own waits | 1 | `attempt_settles_its_own` |
+| 6.4 an attempt settles only its own waits | 2 | `outside_check_takes_the_attempt_back` shows what differs |
 | 6.5 ordered stages at a statement's end | 1 | `stages` |
 | 6.6 a wait keeps its context | 1 | `kept_context` |
 | 6.7 lean now, settle at the block's end | 1 | `lean_then_settle` |
@@ -175,12 +175,15 @@ nothing a real checker does. An entry has one of three outcomes:
 
 ## What writing the entries shows of the design
 
-- **An attempt answers for its own work (6.4).** A tell inside an
-  attempt wakes none of the checks kept before it; they are taken up as
-  it ends, and a refusal of theirs is reported, the attempt kept
-  (`attempt_settles_its_own`). Otherwise an outside check's refusal
-  would refuse the attempt, and a search would give up a candidate that
-  the real elaborator keeps.
+- **An attempt does not answer for its own work (6.4).** A tell inside
+  an attempt wakes none of the checks kept before it; they are taken up
+  as it ends. Where one refuses there, the design takes the attempt back
+  and gives its continuation the refusal
+  (`outside_check_takes_the_attempt_back`). The real elaborator keeps
+  the attempt and reports the comparison; here a search gives up a
+  candidate a comparison outside it refuses. The least change: a
+  refusal of a check kept before the attempt is the run's conflict,
+  reported, and the attempt is kept.
 - **A cell is named by what made it (11.1, 2.7).** Its name is the
   path of questions open where it was made and its place among that
   rule's cells, with no
@@ -195,12 +198,15 @@ nothing a real checker does. An entry has one of three outcomes:
   what it logged, and the end rule joins what its parts gave
   (`owed_to_the_end`, `replay_once`, `branches_disagree`). A "seal
   whatever is there" would make the join depend on the order of tells.
-- **Nothing reads what is not final.** Each case that read a fact not
-  told was written another way. A tell that may refuse fills a fact
-  where it is empty (1.2, 2.7, 6.8, 11.2, 13.2). A join refuses what
-  contradicts (4.6, an interval). A context is in force (2.6, the cycle
-  in work). A late cell is waited on (6.7). A fact is sealed per point
-  of a path once every part before it is walked (7.4, 8.3).
+- **Nothing reads what is not final.** No rule goes on from a tell or a
+  check: a tell stands, or the run stops in conflict, which an attempt
+  sees as a refusal. A thing made once per key is a name, the cell its
+  question makes, the same on every ask (2.7, 11.2, 13.2). A slot left
+  empty is read as final, and the block waits on it (6.8). A join
+  refuses what contradicts (4.6, an interval), and choosing on that is
+  a search. A context is in force (2.6, the cycle in work). A fact is
+  sealed per point of a path once every part before it is walked (7.4,
+  8.3).
 - **A sequence of statements is one extent.** Entering each put, running
   the body and giving back the scope once is the same run, for every
   outcome (`tail_puts_are_one_extent`), so an implementation may keep

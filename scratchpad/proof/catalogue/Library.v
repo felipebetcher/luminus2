@@ -16,7 +16,10 @@
      goes on once it says at least something (`AtLeast`). What is not
      final is never read: a fact that may still be told is waited on.
    - The helpers of programs pass a refusal up and go on with an answer,
-     as a rule written in Rust does with `?`. *)
+     as a rule written in Rust does with `?`. A tell and a check give
+     their rule no result: a tell the join refuses, or a check that
+     fails, stops the run in conflict, which an attempt sees as a
+     refusal. *)
 From Stdlib Require Import List Arith Lia.
 From Proof Require Import Design DBounds.
 Import ListNotations.
@@ -74,7 +77,7 @@ Definition on_ok (k : nat -> prog) (r : result) : prog :=
 Definition give v := Ret (Ok v).
 Definition refuse := Ret (Refused 0).
 Definition ask q (k : nat -> prog) := Ask q (on_ok k).
-Definition tell f v (k : prog) := Tell f v (on_ok (fun _ => k)).
+Definition tell f v (k : prog) := Tell f v k.
 Definition put p (body : prog) (k : nat -> prog) := Put p body (on_ok k).
 Definition final_of f (k : nat -> prog) := ask (Final f) k.
 Definition at_least f v (k : prog) := ask (AtLeast f v) (fun _ => k).
@@ -88,10 +91,3 @@ Fixpoint first_of (choices : list nat) (try : nat -> prog) : prog :=
   | [] => refuse
   | c :: rest => Attempt (try c) (fun r => match r with Ok v => give v | Refused _ => first_of rest try end)
   end.
-
-(* A fact told once, filled where it is empty: what `make` gives is told;
-   where another value is told already, the tell refuses, what was made
-   is taken back, and the value told is read. *)
-Definition fill_once (f : nat) (make : (nat -> prog) -> prog) (k : nat -> prog) : prog :=
-  Attempt (make (fun v => tell f v (give v)))
-    (fun r => match r with Ok v => k v | Refused _ => final_of f k end).

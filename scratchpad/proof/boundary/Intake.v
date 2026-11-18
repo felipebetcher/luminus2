@@ -24,7 +24,8 @@
      that refused; of two parts that refuse, the first asked is blamed.
    - `kept_check_keeps_its_place`: a check kept where a part stands and
      woken from another place is run again under the contexts it was
-     kept with, and its refusal carries its own place.
+     kept with; its refusal stops the run in conflict, carrying its own
+     place.
 
    So the written tree carries one datum beside each node: where it
    stands, from which the parser derives its name's text and its place in
@@ -112,12 +113,12 @@ Definition parts (_ : nat -> option nat) (q : nat) : prog :=
   end.
 
 (* A part asked where it stands; a call of two parts. *)
-Definition at_ (p q : nat) (k : nat -> prog) : prog := put (Context place (Some p)) (Ask (Ruled q) Ret) k.
+Definition at_ (p q : nat) (k : nat -> prog) : prog := put (Context place (Some p)) (Ask (Ruled q []) Ret) k.
 Definition call_of (first second : nat) : prog :=
   at_ 1 first (fun a => at_ 2 second (fun b => give (a + b))).
 
 Theorem place_of_a_shared_part :
-  Runs parts empty (Ask (Ruled bad_unplaced) Ret) (Gives (Refused 100)) empty /\
+  Runs parts empty (Ask (Ruled bad_unplaced []) Ret) (Gives (Refused 100)) empty /\
   Runs parts empty (call_of bad_unplaced good) (Gives (Refused 100)) empty /\
   Runs parts empty (call_of good bad_unplaced) (Gives (Refused 100)) empty.
 Proof. repeat split; runs. Qed.
@@ -133,7 +134,7 @@ Proof. repeat split; runs. Qed.
 
 Theorem kept_check_keeps_its_place :
   Runs parts empty
-    (Put (Context place (Some 3)) (Check comparison 0 Ret) (fun _ =>
-     Put (Context place (Some 9)) (Tell unknown_a 2 Ret) Ret))
-    (Gives (Refused (200 + S 3))) (State [(unknown_a, 2)] 0 [] [] [] []).
+    (Put (Context place (Some 3)) (Check comparison [] 0 (give 0)) (fun _ =>
+     Put (Context place (Some 9)) (Tell unknown_a 2 (give 0)) Ret))
+    (Stops (Conflict (200 + S 3))) (State [(unknown_a, 2)] 0 [] [] [] []).
 Proof. runs. Qed.

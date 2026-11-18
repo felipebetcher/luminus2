@@ -7,10 +7,10 @@
    - 1.1 `positions`: a position in force; a part made at one position
      and taken at another is refused; an erased position logs nothing,
      and a part may stand there twice; standing twice where counted is
-     refused, by the join of a fact told once.
+     a conflict, by the join of a fact told once: the run stops.
    - 1.2 `modes`: the mode `solving` changes the answer of the same
      question: without it Equal(?u, 3) waits on ?u; with it ?u is solved,
-     by a tell, which a value told before would refuse. The mode is
+     by a tell, which conflicts with a value told before: the run stops. The mode is
      restored after a refusal inside. Every mode and guard (1.2, 2.9) is
      this one mechanism.
    - 1.3 `frames`: the innermost frame of a kind is the latest context of
@@ -65,7 +65,7 @@ Definition counted_twice : prog :=
 Theorem positions :
   (exists s1, Runs no_rule empty misplaced (Gives (Refused 0)) s1) /\
   Runs no_rule empty erased_twice (Gives (Ok 0)) (State [(made 2, S erased)] 0 [] [] [] []) /\
-  (exists s1, Runs no_rule empty counted_twice (Gives (Refused tell_refused)) s1).
+  (exists s1, Runs no_rule empty counted_twice (Stops (Conflict tell_refused)) s1).
 Proof. split; [eexists | split; [| eexists]]; runs. Qed.
 
 (* ------------------------------------------------------------- 1.2 *)
@@ -82,11 +82,11 @@ Definition comparing (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem modes :
-  Runs comparing empty (Ask (Ruled equal_u_3) Ret) (Stops (Waits unknown_u)) empty /\
-  Runs comparing empty (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3) Ret) Ret)
+  Runs comparing empty (Ask (Ruled equal_u_3 []) Ret) (Stops (Waits unknown_u)) empty /\
+  Runs comparing empty (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3 []) Ret) Ret)
     (Gives (Ok 1)) (State [(unknown_u, 3)] 0 [] [] [] []) /\
-  Runs comparing (State [(unknown_u, 4)] 0 [] [] [] []) (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3) Ret) Ret)
-    (Gives (Refused tell_refused)) (State [(unknown_u, 4)] 0 [] [] [] []) /\
+  Runs comparing (State [(unknown_u, 4)] 0 [] [] [] []) (Put (Context solving (Some 1)) (Ask (Ruled equal_u_3 []) Ret) Ret)
+    (Stops (Conflict tell_refused)) (State [(unknown_u, 4)] 0 [] [] [] []) /\
   Runs comparing empty
     (Attempt (Put (Context solving (Some 1)) refuse Ret) (fun _ => Ask (InForce solving) Ret)) (Gives (Ok 0)) empty.
 Proof. repeat split; runs. Qed.
@@ -133,14 +133,14 @@ Definition elaborator (_ : nat -> option nat) (q : nat) : prog :=
   else if Nat.eqb q find_ then give 7
   else refuse.
 
-Definition type_pair : prog := ask (Ruled write_pair) give.
+Definition type_pair : prog := ask (Ruled write_pair []) give.
 
 Theorem languages :
-  Runs kernel (State [(table, 0)] 0 [] [] [] []) (Ask (Ruled hook) Ret) (Gives (Ok 0)) (State [(table, 0)] 0 [] [] [] []) /\
-  Runs elaborator empty (Ask (Ruled hook) Ret) (Gives (Ok 1)) empty /\
+  Runs kernel (State [(table, 0)] 0 [] [] [] []) (Ask (Ruled hook []) Ret) (Gives (Ok 0)) (State [(table, 0)] 0 [] [] [] []) /\
+  Runs elaborator empty (Ask (Ruled hook []) Ret) (Gives (Ok 1)) empty /\
   Runs elaborator empty type_pair (Gives (Ok 0)) (State [(node, pair_shape)] 0 [] [] [] []) /\
   Runs kernel (State [(node, other_shape)] 0 [] [] [] []) type_pair (Gives (Refused 0)) (State [(node, other_shape)] 0 [] [] [] []) /\
   Runs kernel (State [(node, pair_shape)] 0 [] [] [] []) type_pair (Gives (Ok 0)) (State [(node, pair_shape)] 0 [] [] [] []) /\
-  Runs kernel empty (Ask (Ruled find_) Ret) (Gives (Refused 0)) empty /\
-  Runs elaborator empty (Ask (Ruled find_) Ret) (Gives (Ok 7)) empty.
+  Runs kernel empty (Ask (Ruled find_ []) Ret) (Gives (Refused 0)) empty /\
+  Runs elaborator empty (Ask (Ruled find_ []) Ret) (Gives (Ok 7)) empty.
 Proof. repeat split; runs. Qed.

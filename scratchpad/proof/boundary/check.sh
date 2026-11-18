@@ -5,9 +5,9 @@
 # reports stands on that commit, and it moves forward only on purpose.
 set -e
 cd "$(dirname "$0")"
-design=bb532b42
+design=8b11b8bc
 echo "design as of $design"
-model="Design DBounds DCore Wakes DSimulate DCoverage DNeeded DReuse"
+model="Design DBounds DCore Wakes DSimulate DCoverage DNeeded DCutoff DReuse"
 coqc() { opam exec --switch=luminus-model -- coqc "$@"; }
 rm -rf build && mkdir -p build
 for file in $model; do git show "$design:scratchpad/proof/$file.v" > "build/$file.v"; done

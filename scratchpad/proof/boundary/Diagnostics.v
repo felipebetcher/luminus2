@@ -13,26 +13,25 @@
      taken back is gone with it; carried in the part's answer, it reaches
      the end. A warning is part of an answer, never a refusal.
    - `waking_keeps_every_refusal`: one tell wakes two checks kept at two
-     places, and both refuse; the tell is refused with the data of both,
-     joined by union (`worse`), so no diagnostic is lost.
+     places, and both refuse; the run stops in conflict with the data of
+     both, joined by union (`worse`), so no diagnostic is lost.
 
-   - `blame_follows_the_order`: two checks woken by one tell each tell a
-     fact, and their values conflict; whichever is told second is refused,
-     with its own place. In the two orders of waking the design allows,
-     the verdict is the same and the place blamed is not. A refusal of a
-     tell by its join is about two tells, so a diagnostic that names one
-     follows the order. `blame_naming_both_is_order_free`: one that names
-     both, the place of the tell that stands (told beside the fact, keyed
-     by the value told) and the place of the tell refused, is the same in
-     every order; it needs nothing new of the design, only that a tell
-     says where it was made beside what it tells.
+   - `conflict_names_one_tell_by_order`: two checks woken by one tell
+     each tell a fact, and their values conflict. In both orders of waking
+     the run stops in conflict with the engine's reason alone: a tell
+     gives its rule no result, so no rule names the tell refused, and the
+     check whose tell conflicted is taken back with what it told. What is
+     left names the tell that stood (what it told beside its value), and
+     which one stood follows the order. To name both, the conflict must
+     carry the data of the tell refused: the engine's, since no rule can.
 
    What the design owes, beyond "a refusal carries data": the place in
    force (a convention of the walk, no new part); the data of the
    refusals one waking meets joined so that none is lost (union, in the
-   design); a tell that says where it was made beside what it tells, so a
-   refusal by the join names both tells and the place blamed does not
-   follow the order of waking (a convention of the rules); and, in the
+   design); a conflict between two tells that carries the data of the
+   tell refused (the place in force where it was told), so that a report
+   can name both tells and not the one the order of waking left standing;
+   and, in the
    typed design, a refusal type a question declares, rich enough for a
    reason, its data, and its places. *)
 From Stdlib Require Import List Arith Lia.
@@ -83,57 +82,40 @@ Definition two_comparisons (_ : nat -> option nat) (q : nat) : prog :=
   end.
 
 Definition kept_at_two_places : prog :=
-  Put (Context place (Some 3)) (Check 1 0 Ret) (fun _ =>
-  Put (Context place (Some 5)) (Check 2 0 Ret) (fun _ =>
-  Tell unknown_a 2 Ret)).
+  Put (Context place (Some 3)) (Check 1 [] 0 (give 0)) (fun _ =>
+  Put (Context place (Some 5)) (Check 2 [] 0 (give 0)) (fun _ =>
+  Tell unknown_a 2 (give 0))).
 
 Theorem waking_keeps_every_refusal :
-  Runs two_comparisons empty kept_at_two_places (Gives (Refused (2 ^ 3 + 2 ^ 5))) (State [(unknown_a, 2)] 0 [] [] [] []).
+  Runs two_comparisons empty kept_at_two_places (Stops (Conflict (2 ^ 3 + 2 ^ 5))) (State [(unknown_a, 2)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------- blame and the order *)
 
-(* Two checks kept at places 3 and 5, each telling g a value of its own
-   when ?a is told. The two values conflict: whichever is told second is
-   refused, with its own place. Kept in one order or the other, which the
-   design leaves free, the verdict is the same, a refusal, and the place
-   it names is not. *)
+(* Two checks kept at places 3 and 5. Woken by one tell, each first tells,
+   beside the value it will tell g, the place it stands at, then tells g
+   its value. The two values conflict: the second tell of g stops the run.
+   A tell gives its rule no result, so no rule can name the tell refused;
+   the conflict carries the engine's reason alone, and the check whose
+   tell conflicted is taken back with what it told. What is left names
+   the tell that stood, and which one stood follows the order of waking. *)
 Definition g := 620.
+Definition told_at (v : nat) := 630 + v.
 
 Definition conflicting (_ : nat -> option nat) (q : nat) : prog :=
   match q with
-  | 1 | 2 => final_of unknown_a (fun _ =>
-      Tell g q (fun r => match r with Ok _ => give 0 | Refused _ => in_force place (fun p => Ret (Refused (2 ^ pred p))) end))
+  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p => tell (told_at q) p (Tell g q (give 0))))
   | _ => refuse
   end.
 
 Definition kept_in_order (first second : nat * nat) : prog :=
-  Put (Context place (Some (snd first))) (Check (fst first) 0 Ret) (fun _ =>
-  Put (Context place (Some (snd second))) (Check (fst second) 0 Ret) (fun _ =>
-  Tell unknown_a 1 Ret)).
+  Put (Context place (Some (snd first))) (Check (fst first) [] 0 (give 0)) (fun _ =>
+  Put (Context place (Some (snd second))) (Check (fst second) [] 0 (give 0)) (fun _ =>
+  Tell unknown_a 1 (give 0))).
 
-Theorem blame_follows_the_order :
-  (exists s1, Runs conflicting empty (kept_in_order (1, 3) (2, 5)) (Gives (Refused (2 ^ 3))) s1) /\
-  (exists s2, Runs conflicting empty (kept_in_order (2, 5) (1, 3)) (Gives (Refused (2 ^ 5))) s2).
-Proof. split; eexists; runs. Qed.
-
-(* Naming both: each tell of g first tells its own place beside the value
-   it tells (a fact keyed by that value, told once); a tell refused reads
-   the value that stands and the place told beside it, and names both.
-   Then the place blamed is the same in either order. *)
-Definition told_at (v : nat) := 630 + v.
-
-Definition naming_both (_ : nat -> option nat) (q : nat) : prog :=
-  match q with
-  | 1 | 2 => final_of unknown_a (fun _ => in_force place (fun p =>
-      tell (told_at q) p (Tell g q (fun r => match r with
-        | Ok _ => give 0
-        | Refused _ => final_of g (fun v => final_of (told_at v) (fun p' => Ret (Refused (2 ^ pred p + 2 ^ pred p'))))
-        end))))
-  | _ => refuse
-  end.
-
-Theorem blame_naming_both_is_order_free :
-  (exists s1, Runs naming_both empty (kept_in_order (1, 3) (2, 5)) (Gives (Refused (2 ^ 3 + 2 ^ 5))) s1) /\
-  (exists s2, Runs naming_both empty (kept_in_order (2, 5) (1, 3)) (Gives (Refused (2 ^ 3 + 2 ^ 5))) s2).
-Proof. split; eexists; runs. Qed.
+Theorem conflict_names_one_tell_by_order :
+  (exists s1, Runs conflicting empty (kept_in_order (1, 3) (2, 5)) (Stops (Conflict tell_refused)) s1 /\
+     find (facts s1) (told_at 2) = Some (S 5) /\ find (facts s1) (told_at 1) = None) /\
+  (exists s2, Runs conflicting empty (kept_in_order (2, 5) (1, 3)) (Stops (Conflict tell_refused)) s2 /\
+     find (facts s2) (told_at 1) = Some (S 3) /\ find (facts s2) (told_at 2) = None).
+Proof. split; (eexists; split; [runs | split; reflexivity]). Qed.

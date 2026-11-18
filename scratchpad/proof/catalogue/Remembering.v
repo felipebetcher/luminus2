@@ -11,8 +11,10 @@
    - 2.1 `kept_while_read_same`: an answer that read one fact.
    - 2.3 `stuck_until_told`: a neutral stuck on an opaque variable waits
      on it while nothing it waits on is told, and reduces once it is.
-   - 2.4 `refinement_read`: an answer that read a refined variable
-     differs outside the branch; one that read nothing of it is the same.
+   - 2.4 `refinement_read`: f(x) names x; asked in the branch and after
+     it, it is two questions, since x's binding is part of its key, and
+     the answers differ. g names nothing: one question, one answer, in
+     both.
    - 2.5 `cycles`: a question that meets itself gets what it assumes
      (`assumed`, here "never"), and its rule is run again from what it
      found, joined, until that holds: a type built only from itself is
@@ -59,9 +61,9 @@ Theorem kept_while_read_same :
   let s := State [(fact_b, 1); (fact_a, 1)] 0 [] [] [] [] in
   let t := State [(fact_b, 2); (fact_a, 1)] 0 [] [] [] [] in
   let u := State [(fact_b, 1); (fact_a, 2)] 0 [] [] [] [] in
-  Runs memo_rule s (Ask (Ruled reads_a) Ret) (Gives (Ok 2)) s /\
-  Runs memo_rule t (Ask (Ruled reads_a) Ret) (Gives (Ok 2)) t /\
-  Runs memo_rule u (Ask (Ruled reads_a) Ret) (Gives (Ok 3)) u.
+  Runs memo_rule s (Ask (Ruled reads_a []) Ret) (Gives (Ok 2)) s /\
+  Runs memo_rule t (Ask (Ruled reads_a []) Ret) (Gives (Ok 2)) t /\
+  Runs memo_rule u (Ask (Ruled reads_a []) Ret) (Gives (Ok 3)) u.
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.3 *)
@@ -70,13 +72,13 @@ Definition opaque_x := 710.
 Definition unrelated := 711.
 
 Definition stuck_rule (_ : nat -> option nat) (q : nat) : prog :=
-  match q with 0 => final_of opaque_x give | S n => ask (Ruled n) (fun v => give (S v)) end.
+  match q with 0 => final_of opaque_x give | S n => ask (Ruled n []) (fun v => give (S v)) end.
 
 Theorem stuck_until_told :
-  Runs stuck_rule empty (Ask (Ruled 3) Ret) (Stops (Waits opaque_x)) empty /\
-  Runs stuck_rule (State [(unrelated, 0)] 0 [] [] [] []) (Ask (Ruled 3) Ret) (Stops (Waits opaque_x))
+  Runs stuck_rule empty (Ask (Ruled 3 []) Ret) (Stops (Waits opaque_x)) empty /\
+  Runs stuck_rule (State [(unrelated, 0)] 0 [] [] [] []) (Ask (Ruled 3 []) Ret) (Stops (Waits opaque_x))
     (State [(unrelated, 0)] 0 [] [] [] []) /\
-  Runs stuck_rule (State [(opaque_x, 5)] 0 [] [] [] []) (Ask (Ruled 3) Ret) (Gives (Ok 8))
+  Runs stuck_rule (State [(opaque_x, 5)] 0 [] [] [] []) (Ask (Ruled 3 []) Ret) (Gives (Ok 8))
     (State [(opaque_x, 5)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
@@ -91,8 +93,10 @@ Definition refined_rule (_ : nat -> option nat) (q : nat) : prog :=
   else if Nat.eqb q g_alone then give 5
   else refuse.
 
-Definition in_branch (q : nat) : prog := Put (Bind 0) (Put (Refine 0 succ_) (Ask (Ruled q) Ret) Ret) Ret.
-Definition after_match (q : nat) : prog := Put (Bind 0) (Ask (Ruled q) Ret) Ret.
+(* f(x) names x, the variable it uses; g names none. *)
+Definition uses_of (q : nat) : list nat := if Nat.eqb q f_of_x then [0] else [].
+Definition in_branch (q : nat) : prog := Put (Bind 0) (Put (Refine 0 succ_) (Ask (Ruled q (uses_of q)) Ret) Ret) Ret.
+Definition after_match (q : nat) : prog := Put (Bind 0) (Ask (Ruled q (uses_of q)) Ret) Ret.
 
 Theorem refinement_read :
   Runs refined_rule empty (in_branch f_of_x) (Gives (Ok 1)) empty /\
@@ -115,19 +119,19 @@ Definition building_declared (q : nat) : declared :=
 
 Definition building (_ : nat -> option nat) (q : nat) : prog :=
   match q - 20 with
-  | 0 => ask (Ruled (can_be_built type_l)) give                               (* L = { .Cons(L) } *)
-  | 1 => ask (Ruled (can_be_built type_b)) (fun b => give (Nat.max b 1))     (* A = { .Wrap(B) | .Base } *)
-  | _ => ask (Ruled (can_be_built type_a)) give                               (* B = { .Node(A) } *)
+  | 0 => ask (Ruled (can_be_built type_l) []) give                               (* L = { .Cons(L) } *)
+  | 1 => ask (Ruled (can_be_built type_b) []) (fun b => give (Nat.max b 1))     (* A = { .Wrap(B) | .Base } *)
+  | _ => ask (Ruled (can_be_built type_a) []) give                               (* B = { .Node(A) } *)
   end.
 
 Definition Cycles := runs_in laws building_declared.
 
 Theorem cycles :
-  Cycles building empty (Ask (Ruled (can_be_built type_l)) Ret) (Gives (Ok 0)) empty /\
-  Cycles building empty (Ask (Ruled (can_be_built type_a)) Ret) (Gives (Ok 1)) empty /\
-  Cycles building empty (Ask (Ruled (can_be_built type_b)) Ret) (Gives (Ok 1)) empty /\
-  Cycles building (State [] 0 [] [] [(can_be_built type_a, Some 0)] [])
-    (Ask (Ruled (can_be_built type_b)) Ret) (Gives (Ok 0)) (State [] 0 [] [] [(can_be_built type_a, Some 0)] []).
+  Cycles building empty (Ask (Ruled (can_be_built type_l) []) Ret) (Gives (Ok 0)) empty /\
+  Cycles building empty (Ask (Ruled (can_be_built type_a) []) Ret) (Gives (Ok 1)) empty /\
+  Cycles building empty (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 1)) empty /\
+  Cycles building (State [] 0 [] [] [(key_of (can_be_built type_a) [], Some 0)] [])
+    (Ask (Ruled (can_be_built type_b) []) Ret) (Gives (Ok 0)) (State [] 0 [] [] [(key_of (can_be_built type_a) [], Some 0)] []).
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.6 *)
@@ -145,9 +149,9 @@ Definition unfolding (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem position_moves :
-  Runs unfolding empty (Put (Context cycle_in_work (Some cycle_of_f)) (Ask (Ruled f_at_0) Ret) Ret) (Gives (Ok 0)) empty /\
-  Runs unfolding empty (Ask (Ruled f_at_0) Ret) (Gives (Ok 1)) empty /\
-  Runs unfolding empty (Put (Context phase (Some of_types)) (Ask (Ruled f_at_0) Ret) Ret) (Gives (Ok 0)) empty.
+  Runs unfolding empty (Put (Context cycle_in_work (Some cycle_of_f)) (Ask (Ruled f_at_0 []) Ret) Ret) (Gives (Ok 0)) empty /\
+  Runs unfolding empty (Ask (Ruled f_at_0 []) Ret) (Gives (Ok 1)) empty /\
+  Runs unfolding empty (Put (Context phase (Some of_types)) (Ask (Ruled f_at_0 []) Ret) Ret) (Gives (Ok 0)) empty.
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.7 *)
@@ -155,14 +159,14 @@ Proof. repeat split; runs. Qed.
 Definition made_for (key : nat) := 730 + key.
 
 Definition making (_ : nat -> option nat) (q : nat) : prog :=
-  fill_once (made_for q) (fun k => ask NewCell k) give.
+  ask NewCell (fun c => tell (made_for q) c (give c)).
 
 Theorem made_once :
   Runs making empty
-    (ask (Ruled 1) (fun c1 => ask (Ruled 1) (fun c2 => give (if Nat.eqb c1 c2 then 1 else 0))))
-    (Gives (Ok 1)) (State [(made_for 1, cell_name [1] 0)] 0 [] [] [] []) /\
-  Runs making empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
-    (Gives (Ok (cell_name [2] 0))) (State [(made_for 2, cell_name [2] 0)] 0 [] [] [] []).
+    (ask (Ruled 1 []) (fun c1 => ask (Ruled 1 []) (fun c2 => give (if Nat.eqb c1 c2 then 1 else 0))))
+    (Gives (Ok 1)) (State [(made_for 1, cell_name [key_of 1 []] 0)] 0 [] [] [] []) /\
+  Runs making empty (Attempt (ask (Ruled 2 []) (fun _ => refuse)) (fun _ => ask (Ruled 2 []) give))
+    (Gives (Ok (cell_name [key_of 2 []] 0))) (State [(made_for 2, cell_name [key_of 2 []] 0)] 0 [] [] [] []).
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------- 2.8 *)
@@ -185,8 +189,8 @@ Theorem reads_by_part :
   let body_changed := State [(names_of_module, names_without); (body_of_m, 2); (type_of_m, 1)] 0 [] [] [] [] in
   let type_changed := State [(names_of_module, names_without); (body_of_m, 1); (type_of_m, 2)] 0 [] [] [] [] in
   let name_added := State [(names_of_module, names_with); (body_of_m, 1); (type_of_m, 1)] 0 [] [] [] [] in
-  Runs checking before (Ask (Ruled block_check) Ret) (Gives (Ok 2)) before /\
-  Runs checking body_changed (Ask (Ruled block_check) Ret) (Gives (Ok 2)) body_changed /\
-  Runs checking type_changed (Ask (Ruled block_check) Ret) (Gives (Ok 3)) type_changed /\
-  Runs checking name_added (Ask (Ruled block_check) Ret) (Gives (Ok 0)) name_added.
+  Runs checking before (Ask (Ruled block_check []) Ret) (Gives (Ok 2)) before /\
+  Runs checking body_changed (Ask (Ruled block_check []) Ret) (Gives (Ok 2)) body_changed /\
+  Runs checking type_changed (Ask (Ruled block_check []) Ret) (Gives (Ok 3)) type_changed /\
+  Runs checking name_added (Ask (Ruled block_check []) Ret) (Gives (Ok 0)) name_added.
 Proof. repeat split; runs. Qed.

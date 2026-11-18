@@ -47,8 +47,8 @@ Definition optioned (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q reads_option then in_force option_slot (fun o => give (if Nat.eqb o 0 then 1 else 2)) else refuse.
 
 Theorem option_is_read :
-  Runs optioned empty (Ask (Ruled reads_option) Ret) (Gives (Ok 1)) empty /\
-  Runs optioned empty (Put (Context option_slot (Some 1)) (Ask (Ruled reads_option) Ret) Ret) (Gives (Ok 2)) empty.
+  Runs optioned empty (Ask (Ruled reads_option []) Ret) (Gives (Ok 1)) empty /\
+  Runs optioned empty (Put (Context option_slot (Some 1)) (Ask (Ruled reads_option []) Ret) Ret) (Gives (Ok 2)) empty.
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------ assumed *)
@@ -60,9 +60,9 @@ Definition kernel (_ : nat -> option nat) (q : nat) : prog :=
   if Nat.eqb q uses_external then final_of polarity_of_external (fun p => if Nat.eqb p 1 then give 0 else refuse) else refuse.
 
 Theorem assumed_is_an_input :
-  Runs kernel (State [(polarity_of_external, 1)] 0 [] [] [] []) (Ask (Ruled uses_external) Ret) (Gives (Ok 0))
+  Runs kernel (State [(polarity_of_external, 1)] 0 [] [] [] []) (Ask (Ruled uses_external []) Ret) (Gives (Ok 0))
     (State [(polarity_of_external, 1)] 0 [] [] [] []) /\
-  Runs kernel (State [(polarity_of_external, 2)] 0 [] [] [] []) (Ask (Ruled uses_external) Ret) (Gives (Refused 0))
+  Runs kernel (State [(polarity_of_external, 2)] 0 [] [] [] []) (Ask (Ruled uses_external []) Ret) (Gives (Refused 0))
     (State [(polarity_of_external, 2)] 0 [] [] [] []).
 Proof. split; runs. Qed.
 
@@ -93,8 +93,8 @@ Definition resolving (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem exports_leave :
-  Runs resolving (State [(exports, sealed (set_of [name_n]))] 0 [] [] [] []) (Ask (Ruled resolves_n) Ret) (Gives (Ok 1))
+  Runs resolving (State [(exports, sealed (set_of [name_n]))] 0 [] [] [] []) (Ask (Ruled resolves_n []) Ret) (Gives (Ok 1))
     (State [(exports, sealed (set_of [name_n]))] 0 [] [] [] []) /\
-  Runs resolving (State [(exports, sealed (set_of [1]))] 0 [] [] [] []) (Ask (Ruled resolves_n) Ret) (Gives (Refused 0))
+  Runs resolving (State [(exports, sealed (set_of [1]))] 0 [] [] [] []) (Ask (Ruled resolves_n []) Ret) (Gives (Refused 0))
     (State [(exports, sealed (set_of [1]))] 0 [] [] [] []).
 Proof. split; runs. Qed.

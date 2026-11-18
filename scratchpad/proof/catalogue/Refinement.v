@@ -43,7 +43,7 @@ Definition branch_check (_ : nat -> option nat) (q : nat) : prog :=
 
 Definition match_n : prog :=
   Put (Bind 0)
-    (put (Refine variable_n zero_) (Check made_in_branch_1 0 (fun _ => give 0)) (fun _ =>
+    (put (Refine variable_n zero_) (Check made_in_branch_1 [variable_n] 0 ( give 0)) (fun _ =>
      put (Refine variable_n succ_) (tell unknown_k 1 (ask (KnownAt variable_n) give)) (fun in_branch_2 =>
      ask (KnownAt variable_n) (fun after => give (10 * in_branch_2 + after)))))
     Ret.
@@ -72,9 +72,9 @@ Definition make_x (k : prog) : prog := ask (KnownAt variable_n) (fun now => tell
 
 Theorem outside_unknown :
   Runs solving empty
-    (Put (Bind 0) (make_x (Put (Refine variable_n zero_) (Ask (Ruled x_is_n) Ret) Ret)) Ret)
+    (Put (Bind 0) (make_x (Put (Refine variable_n zero_) (Ask (Ruled x_is_n [variable_n]) Ret) Ret)) Ret)
     (Gives (Ok 0)) (State [(unknown_x, term_n); (born_x, 0)] 0 [] [] [] []) /\
   Runs solving empty
-    (Put (Bind 0) (Put (Refine variable_n zero_) (make_x (Ask (Ruled x_is_n) Ret)) Ret) Ret)
+    (Put (Bind 0) (Put (Refine variable_n zero_) (make_x (Ask (Ruled x_is_n [variable_n]) Ret)) Ret) Ret)
     (Gives (Ok 0)) (State [(unknown_x, term_zero); (born_x, S zero_)] 0 [] [] [] []).
 Proof. split; runs. Qed.

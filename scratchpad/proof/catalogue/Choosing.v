@@ -52,7 +52,7 @@ Definition chained (_ : nat -> option nat) (q : nat) : prog :=
 Fixpoint first_answer (rules : list nat) : prog :=
   match rules with
   | [] => refuse
-  | r :: rest => ask (Ruled r) (fun a => match a with 0 => first_answer rest | S v => give v end)
+  | r :: rest => ask (Ruled r []) (fun a => match a with 0 => first_answer rest | S v => give v end)
   end.
 
 Theorem chain :
@@ -77,10 +77,10 @@ Definition vetoing (view : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem vetoes :
-  Runs vetoing (State [(lemma_f, 1)] 0 [] [] [] []) (Ask (Ruled unfolds_f) Ret) (Gives (Ok 0)) (State [(lemma_f, 1)] 0 [] [] [] []) /\
-  Runs vetoing (State [(lemma_f, 0)] 0 [] [] [] []) (Put (Context cycle_in_work (Some cycle_of_f)) (Ask (Ruled unfolds_f) Ret) Ret)
+  Runs vetoing (State [(lemma_f, 1)] 0 [] [] [] []) (Ask (Ruled unfolds_f []) Ret) (Gives (Ok 0)) (State [(lemma_f, 1)] 0 [] [] [] []) /\
+  Runs vetoing (State [(lemma_f, 0)] 0 [] [] [] []) (Put (Context cycle_in_work (Some cycle_of_f)) (Ask (Ruled unfolds_f []) Ret) Ret)
     (Gives (Ok 0)) (State [(lemma_f, 0)] 0 [] [] [] []) /\
-  Runs vetoing (State [(lemma_f, 0)] 0 [] [] [] []) (Ask (Ruled unfolds_f) Ret) (Gives (Ok 1)) (State [(lemma_f, 0)] 0 [] [] [] []).
+  Runs vetoing (State [(lemma_f, 0)] 0 [] [] [] []) (Ask (Ruled unfolds_f []) Ret) (Gives (Ok 1)) (State [(lemma_f, 0)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------- 7.3 *)
@@ -101,11 +101,11 @@ Definition choosing (view : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem chosen_by_data :
-  Runs choosing empty (Ask (Ruled (equal function_kind function_kind)) Ret) (Gives (Ok 1)) empty /\
-  Runs choosing empty (Ask (Ruled (equal tuple_kind tuple_kind)) Ret) (Gives (Ok 2)) empty /\
-  Runs choosing (State [(role_m, layout)] 0 [] [] [] []) (Ask (Ruled call_of_m) Ret) (Gives (Ok 100))
+  Runs choosing empty (Ask (Ruled (equal function_kind function_kind) []) Ret) (Gives (Ok 1)) empty /\
+  Runs choosing empty (Ask (Ruled (equal tuple_kind tuple_kind) []) Ret) (Gives (Ok 2)) empty /\
+  Runs choosing (State [(role_m, layout)] 0 [] [] [] []) (Ask (Ruled call_of_m []) Ret) (Gives (Ok 100))
     (State [(role_m, layout)] 0 [] [] [] []) /\
-  Runs choosing (State [(role_m, from_bits)] 0 [] [] [] []) (Ask (Ruled call_of_m) Ret) (Gives (Ok 200))
+  Runs choosing (State [(role_m, from_bits)] 0 [] [] [] []) (Ask (Ruled call_of_m []) Ret) (Gives (Ok 200))
     (State [(role_m, from_bits)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
@@ -125,10 +125,10 @@ Definition stepping (_ : nat -> option nat) (q : nat) : prog :=
 Definition stated := State [(rules_at 2, sealed (set_of [succ_rule])); (rules_at 1, sealed 0)] 0 [] [] [] [].
 
 Theorem stated_rules :
-  Runs stepping stated (Ask (Ruled (step_f 1 succ_ctor 2)) Ret) (Gives (Ok 0)) stated /\
-  Runs stepping stated (Ask (Ruled (step_f 2 succ_ctor 2)) Ret) (Gives (Ok (g_of 2))) stated /\
-  Runs stepping stated (Ask (Ruled (step_f 2 zero_ctor 2)) Ret) (Gives (Ok 0)) stated /\
-  Runs stepping empty (Ask (Ruled (step_f 3 succ_ctor 2)) Ret) (Stops (Waits (rules_at 3))) empty.
+  Runs stepping stated (Ask (Ruled (step_f 1 succ_ctor 2) []) Ret) (Gives (Ok 0)) stated /\
+  Runs stepping stated (Ask (Ruled (step_f 2 succ_ctor 2) []) Ret) (Gives (Ok (g_of 2))) stated /\
+  Runs stepping stated (Ask (Ruled (step_f 2 zero_ctor 2) []) Ret) (Gives (Ok 0)) stated /\
+  Runs stepping empty (Ask (Ruled (step_f 3 succ_ctor 2) []) Ret) (Stops (Waits (rules_at 3))) empty.
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------- 7.5 *)

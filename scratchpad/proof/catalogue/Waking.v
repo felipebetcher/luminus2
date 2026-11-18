@@ -6,8 +6,8 @@
    refusal is refused with the least datum met (`worse`).
 
    - 6.1 `wait_and_wake`: Equal(T, ?a) waits; ?a told Nat wakes it and it
-     passes; told Bool, it is refused with its own place, and so is the
-     tell; a check waiting on another fact is not run; a check still
+     passes; told Bool, it is refused with its own place, and the run
+     stops in conflict, carrying that place; a check waiting on another fact is not run; a check still
      stuck after waking is kept on the next fact.
    - 6.2 `taken_up_later`: the body of a lambda whose parameter's type is
      not known waits; the argument's type solves it; the check is taken
@@ -16,11 +16,12 @@
    - 6.3 `order_of_waking`: two checks woken by one fact, kept in either
      order, leave stores that give the same answer for every fact. In
      general: `every_order_ends_alike` (Wakes.v).
-   - 6.4 `attempt_settles_its_own`: a tell inside an attempt wakes only
-     the checks kept inside it; a check kept before the attempt is not
-     woken there, so its refusal does not refuse the attempt; the attempt
-     is kept, and as it ends the check kept before it is taken up, and
-     refused at its own place.
+   - 6.4 `outside_check_takes_the_attempt_back`: a tell inside an attempt
+     wakes none of the checks kept before it; as the attempt ends they
+     are taken up, and where one refuses, the attempt is taken back and
+     its continuation is given the refusal. The real elaborator keeps the
+     attempt and reports the refusal: here a search gives up a candidate
+     that a comparison outside it refuses. See the README.
    - 6.5 `stages`: at a statement's end the deciders run before the
      defaults; ?b's decider waits on ?a, ?a's default solves it, and ?b
      is decided.
@@ -28,12 +29,13 @@
      both end; what it waits on is solved deeper, under another variable;
      the check runs in its own scope and context, and sees the
      hypothesis and the context.
-   - 6.7 `lean_then_settle`: x = f(1) is a late cell while it is not known
-     whether f acts; a comparison on x waits on it; the block's end seals
-     the acts, tells the cell, and the comparison passes.
-   - 6.8 `reserved_slot`: a slot reserved now and filled later is read at
-     the end; left empty, the end's tell of "none" is taken, and the end
-     reports that slot's own diagnostic.
+   - 6.7 `lean_then_settle`: in the block's question, x = f(1) is a late
+     cell while it is not known whether f acts; a comparison on x waits
+     on it; the block's end tells the acts and the cell, and the
+     comparison passes.
+   - 6.8 `reserved_slot`: a slot the block's question reserves and fills
+     later is read at the end as final; left empty, the block stops
+     waiting on that slot, and the report names the slot from the wait.
    - 6.9 `owed_to_the_end`: a token thawed in a statement is owed to its
      end: the answer of the statement's parts carries what is owed, and
      the end freezes each again; in a statement that failed nothing is
@@ -64,15 +66,15 @@ Definition checks_61 (_ : nat -> option nat) (q : nat) : prog :=
   | _ => refuse
   end.
 
-Definition kept_then_solved (q v : nat) : prog := Check q 0 (fun _ => Check 2 0 (fun _ => Tell unknown_a v Ret)).
+Definition kept_then_solved (q v : nat) : prog := Check q [] 0 ( Check 2 [] 0 ( Tell unknown_a v (give 0))).
 
 Theorem wait_and_wake :
   Runs checks_61 empty (kept_then_solved 1 nat_type) (Gives (Ok 0))
-    (State [(unknown_a, nat_type)] 0 [] [] [] [Pending 2 0 unknown_b [] [] []]) /\
-  Runs checks_61 empty (kept_then_solved 1 bool_type) (Gives (Refused place_1))
-    (State [(unknown_a, bool_type)] 0 [] [] [] [Pending 2 0 unknown_b [] [] []]) /\
+    (State [(unknown_a, nat_type)] 0 [] [] [] [Pending 2 0 unknown_b [] [] [] []]) /\
+  Runs checks_61 empty (kept_then_solved 1 bool_type) (Stops (Conflict place_1))
+    (State [(unknown_a, bool_type)] 0 [] [] [] [Pending 2 0 unknown_b [] [] [] []]) /\
   (exists s1, Runs checks_61 empty (kept_then_solved 3 nat_type) (Gives (Ok 0)) s1 /\
-     waiting s1 = [Pending 3 0 unknown_b [] [] []; Pending 2 0 unknown_b [] [] []]).
+     waiting s1 = [Pending 3 0 unknown_b [] [] [] []; Pending 2 0 unknown_b [] [] [] []]).
 Proof. split; [runs | split; [runs | eexists; split; [runs | reflexivity]]]. Qed.
 
 (* ------------------------------------------------------------- 6.2 *)
@@ -82,6 +84,7 @@ Definition lambda_term := 611.
 Definition used_x := 612.
 Definition used_rec := 613.
 Definition record_type := 9.
+Definition unknown_type := 2.  (* the code of the type ?T, as written in the binder *)
 Definition lambda_body := 1.
 
 Definition lambda_rule (_ : nat -> option nat) (q : nat) : prog :=
@@ -90,12 +93,12 @@ Definition lambda_rule (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Definition application : prog :=
-  Put (Bind parameter_type) (Check lambda_body 0 Ret) (fun _ =>
+  Put (Bind unknown_type) (Check lambda_body [0] 0 (give 0)) (fun _ =>
   tell used_rec 1 (tell parameter_type record_type (final_of lambda_term give))).
 
 Theorem taken_up_later :
-  Runs lambda_rule empty application (Gives (Ok parameter_type))
-    (State [(used_x, 1); (lambda_term, parameter_type); (parameter_type, record_type); (used_rec, 1)] 0 [] [] [] []).
+  Runs lambda_rule empty application (Gives (Ok unknown_type))
+    (State [(used_x, 1); (lambda_term, unknown_type); (parameter_type, record_type); (used_rec, 1)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 6.3 *)
@@ -111,7 +114,7 @@ Definition two_checks (_ : nat -> option nat) (q : nat) : prog :=
   end.
 
 Definition kept_in_order (first second : nat) : prog :=
-  Check first 0 (fun _ => Check second 0 (fun _ => Tell unknown_a 1 Ret)).
+  Check first [] 0 ( Check second [] 0 ( Tell unknown_a 1 (give 0))).
 
 Theorem order_of_waking :
   exists s1 s2,
@@ -133,11 +136,12 @@ Definition outside_rule (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Definition with_attempt : prog :=
-  Check outside 0 (fun _ =>
-    Attempt (Tell unknown_a nat_type Ret) (fun r => match r with Ok _ => give 1 | Refused d => give (100 + d) end)).
+  Check outside [] 0 (
+    Attempt (Tell unknown_a nat_type (give 0)) (fun r => match r with Ok _ => give 1 | Refused d => give (100 + d) end)).
 
-Theorem attempt_settles_its_own :
-  Runs outside_rule empty with_attempt (Gives (Ok (100 + place_1))) (State [(unknown_a, nat_type)] 0 [] [] [] []).
+Theorem outside_check_takes_the_attempt_back :
+  Runs outside_rule empty with_attempt (Gives (Ok (100 + place_1)))
+    (State [] 0 [] [] [] [Pending outside 0 unknown_a [] [] [] []]).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------- 6.5 *)
@@ -150,7 +154,7 @@ Definition deciding (_ : nat -> option nat) (q : nat) : prog :=
     final_of unknown_a (fun v => if Nat.eqb v 1 then tell decided_b 1 (give 0) else refuse)
   else refuse.
 
-Definition statement_end : prog := Check decider_b 0 (fun _ => tell unknown_a 1 (give 0)).
+Definition statement_end : prog := Check decider_b [] 0 ( tell unknown_a 1 (give 0)).
 
 Theorem stages :
   Runs deciding empty statement_end (Gives (Ok 0)) (State [(decided_b, 1); (unknown_a, 1)] 0 [] [] [] []).
@@ -173,7 +177,7 @@ Definition goal_rule (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Definition hypothesis_ends : prog :=
-  put (Bind h_type) (Put (Context place (Some 7)) (Check goal 0 Ret) Ret) (fun _ =>
+  put (Bind h_type) (Put (Context place (Some 7)) (Check goal [0] 0 (give 0)) Ret) (fun _ =>
   put (Bind y_type) (tell unknown_k 1 (give 0)) give).
 
 Theorem kept_context :
@@ -184,38 +188,42 @@ Proof. runs. Qed.
 (* ------------------------------------------------------------- 6.7 *)
 
 Definition f_acts := 660.
-Definition compare_x := 1.
+Definition late_block := 2.
+Definition compare_x (x : nat) := 100 + x.
 
-(* x = f(1) is the late cell 0; the comparison x == 2 waits on it. *)
+(* The block's question: x = f(1) is a late cell it makes; the comparison
+   x == 2 waits on it; at the block's end, whether f acts is told, and
+   the cell with it. *)
 Definition late_rule (_ : nat -> option nat) (q : nat) : prog :=
-  if Nat.eqb q compare_x then final_of 0 (fun v => if Nat.eqb v 2 then give 0 else refuse) else refuse.
-
-Definition block : prog :=
-  ask NewCell (fun x => Check compare_x 0 (fun _ =>
-    tell f_acts 1 (final_of f_acts (fun acts => tell x (if Nat.eqb acts 1 then 2 else 1) (give 0))))).
+  if Nat.leb 100 q then final_of (q - 100) (fun v => if Nat.eqb v 2 then give 0 else refuse)
+  else if Nat.eqb q late_block then
+    ask NewCell (fun x => Check (compare_x x) [] 0 (
+      tell f_acts 1 (final_of f_acts (fun acts => tell x (if Nat.eqb acts 1 then 2 else 1) (give 0)))))
+  else refuse.
 
 Theorem lean_then_settle :
-  Runs late_rule empty block (Gives (Ok 0)) (State [(0, 2); (f_acts, 1)] 1 [] [] [] []).
-Proof. runs. Qed.
+  let x := cell_name [key_of late_block []] 0 in
+  Runs late_rule empty (Ask (Ruled late_block []) Ret) (Gives (Ok 0)) (State [(x, 2); (f_acts, 1)] 0 [] [] [] []).
+Proof. intros x. runs. Qed.
 
 (* ------------------------------------------------------------- 6.8 *)
 
-Definition empty_slot := 670.
-Definition none_ := 99.
+Definition filled_block := 3.
+Definition unfilled_block := 4.
 
-(* The end tells the slot "none": taken where it is empty, refused where
-   it was filled, and then the value is read. *)
-Definition at_the_end (slot : nat) : prog :=
-  Attempt (tell slot none_ (give 0)) (fun r => match r with
-    | Ok _ => tell empty_slot slot (give 0)
-    | Refused _ => final_of slot give
-    end).
+(* A block's question reserves a slot; the walk that waited fills it, or
+   does not; the block's end reads it as final. Left empty, the block
+   stops waiting on that slot, and whoever reports reads, in the wait,
+   the slot left empty. *)
+Definition slots (_ : nat -> option nat) (q : nat) : prog :=
+  if Nat.eqb q filled_block then ask NewCell (fun c => tell c 4 (final_of c give))
+  else if Nat.eqb q unfilled_block then ask NewCell (fun c => final_of c give)
+  else refuse.
 
 Theorem reserved_slot :
-  Runs (fun _ _ => refuse) empty (ask NewCell (fun c => tell c 4 (at_the_end c))) (Gives (Ok 4))
-    (State [(0, 4)] 1 [] [] [] []) /\
-  Runs (fun _ _ => refuse) empty (ask NewCell (fun c => at_the_end c)) (Gives (Ok 0))
-    (State [(empty_slot, 0); (0, none_)] 1 [] [] [] []).
+  Runs slots empty (Ask (Ruled filled_block []) Ret) (Gives (Ok 4))
+    (State [(cell_name [key_of filled_block []] 0, 4)] 0 [] [] [] []) /\
+  Runs slots empty (Ask (Ruled unfilled_block []) Ret) (Stops (Waits (cell_name [key_of unfilled_block []] 0))) empty.
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------- 6.9 *)
@@ -234,6 +242,6 @@ Definition statement (part : prog) : prog :=
     end).
 
 Theorem owed_to_the_end :
-  Runs thawing empty (statement (Ask (Ruled (thaw 2)) Ret)) (Gives (Ok 0)) (State [(refrozen 2, 1)] 0 [] [] [] []) /\
-  Runs thawing empty (statement (ask (Ruled (thaw 2)) (fun _ => refuse))) (Gives (Ok 0)) empty.
+  Runs thawing empty (statement (Ask (Ruled (thaw 2) []) Ret)) (Gives (Ok 0)) (State [(refrozen 2, 1)] 0 [] [] [] []) /\
+  Runs thawing empty (statement (ask (Ruled (thaw 2) []) (fun _ => refuse))) (Gives (Ok 0)) empty.
 Proof. split; runs. Qed.

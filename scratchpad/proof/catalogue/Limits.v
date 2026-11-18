@@ -30,25 +30,25 @@ Definition Runs := runs_in laws plain.
 
 (* ------------------------------------------------------------ 10.1 *)
 
-Definition looping (_ : nat -> option nat) (q : nat) : prog := Ask (Ruled (S q)) Ret.
+Definition looping (_ : nat -> option nat) (q : nat) : prog := Ask (Ruled (S q) []) Ret.
 
 Theorem loop_stops :
-  (exists s, go (improve_by laws) (final_by laws) looping plain false 10 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)) /\
-  (exists s, go (improve_by laws) (final_by laws) looping plain false 200 (TRun (Ask (Ruled 0) Ret)) empty = Some (Stops Bounded, s)).
+  (exists s, go (improve_by laws) (final_by laws) looping plain false 10 (TRun (Ask (Ruled 0 []) Ret)) empty = Some (Stops Bounded, s)) /\
+  (exists s, go (improve_by laws) (final_by laws) looping plain false 200 (TRun (Ask (Ruled 0 []) Ret)) empty = Some (Stops Bounded, s)).
 Proof. split; eexists; vm_compute; reflexivity. Qed.
 
 (* ------------------------------------------------------------ 11.2 *)
 
 Definition block_of (shape : nat) := 500 + shape.
-Definition shape_a_b := 7.
+Definition shape_a_b := 1.
 
 Definition admitting (_ : nat -> option nat) (shape : nat) : prog :=
-  fill_once (block_of shape) (fun k => ask NewCell k) give.
+  ask NewCell (fun c => tell (block_of shape) c (give c)).
 
 Theorem one_block_per_shape :
   Runs admitting empty
-    (ask (Ruled shape_a_b) (fun first => ask (Ruled shape_a_b) (fun second => give (if Nat.eqb first second then 1 else 0))))
-    (Gives (Ok 1)) (State [(block_of shape_a_b, cell_name [shape_a_b] 0)] 0 [] [] [] []).
+    (ask (Ruled shape_a_b []) (fun first => ask (Ruled shape_a_b []) (fun second => give (if Nat.eqb first second then 1 else 0))))
+    (Gives (Ok 1)) (State [(block_of shape_a_b, cell_name [key_of shape_a_b []] 0)] 0 [] [] [] []).
 Proof. runs. Qed.
 
 (* ------------------------------------------------------------ 11.1 *)
@@ -67,13 +67,13 @@ Definition cell_making (_ : nat -> option nat) (q : nat) : prog :=
 Definition frozen := State [(1, 1)] 0 [] [] [] [].
 
 Theorem threads_name_cells_alike :
-  let c7 := cell_name [7] 0 in
-  let c8 := cell_name [8] 0 in
-  Runs cell_making frozen (Ask (Ruled 7) Ret) (Gives (Ok c7)) (State [(made_by 7, c7); (1, 1)] 0 [] [] [] []) /\
-  Runs cell_making frozen (Ask (Ruled 8) Ret) (Gives (Ok c8)) (State [(made_by 8, c8); (1, 1)] 0 [] [] [] []) /\
-  Runs cell_making frozen (ask (Ruled 7) (fun _ => Ask (Ruled 8) Ret)) (Gives (Ok c8))
-    (State [(made_by 8, c8); (made_by 7, c7); (1, 1)] 0 [] [] [] []) /\
-  Runs cell_making frozen (ask (Ruled 8) (fun _ => Ask (Ruled 7) Ret)) (Gives (Ok c7))
-    (State [(made_by 7, c7); (made_by 8, c8); (1, 1)] 0 [] [] [] []) /\
+  let c7 := cell_name [key_of 1 []] 0 in
+  let c8 := cell_name [key_of 2 []] 0 in
+  Runs cell_making frozen (Ask (Ruled 1 []) Ret) (Gives (Ok c7)) (State [(made_by 1, c7); (1, 1)] 0 [] [] [] []) /\
+  Runs cell_making frozen (Ask (Ruled 2 []) Ret) (Gives (Ok c8)) (State [(made_by 2, c8); (1, 1)] 0 [] [] [] []) /\
+  Runs cell_making frozen (ask (Ruled 1 []) (fun _ => Ask (Ruled 2 []) Ret)) (Gives (Ok c8))
+    (State [(made_by 2, c8); (made_by 1, c7); (1, 1)] 0 [] [] [] []) /\
+  Runs cell_making frozen (ask (Ruled 2 []) (fun _ => Ask (Ruled 1 []) Ret)) (Gives (Ok c7))
+    (State [(made_by 1, c7); (made_by 2, c8); (1, 1)] 0 [] [] [] []) /\
   c7 <> c8.
 Proof. intros c7 c8. repeat split; try runs. vm_compute. discriminate. Qed.

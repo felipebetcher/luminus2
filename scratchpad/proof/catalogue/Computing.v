@@ -32,42 +32,52 @@ Definition no_rule (_ : nat -> option nat) (_ : nat) := refuse.
 (* ------------------------------------------------------------ 13.1 *)
 
 Definition by_definition (a : nat) (_ : nat -> option nat) (b : nat) : prog :=
-  match b with 0 => give a | S b' => ask (Ruled b') (fun v => give (S v)) end.
+  match b with 0 => give a | S b' => ask (Ruled b' []) (fun v => give (S v)) end.
 
 Definition by_shortcut (a : nat) (_ : nat -> option nat) (b : nat) : prog := give (a + b).
 
-Lemma closed_opened q x s : closed s (opened q x s) = s.
+Lemma closed_opened q x s : closed s (opened q x (viewed s [])) = s.
 Proof. destruct s; reflexivity. Qed.
 
+Lemma key_injective q q' : key_of q [] = key_of q' [] -> q = q'.
+Proof.
+  unfold key_of. intros e. apply (f_equal Cantor.of_nat) in e. rewrite !Cantor.cancel_of_to in e.
+  inversion e. auto.
+Qed.
+
 Lemma definition_sums improve final a : forall b s,
-  (forall q, q <= b -> find (open s) q = None) ->
-  asked improve final (by_definition a) plain s (Ruled b) (Gives (Ok (a + b))) s.
+  (forall q, q <= b -> find (open s) (key_of q []) = None) ->
+  asked improve final (by_definition a) plain s (Ruled b []) (Gives (Ok (a + b))) s.
 Proof.
   induction b as [|b IH]; intros s H.
-  - assert (R : rounds improve final (by_definition a) plain s 0 None (Gives (Ok a)) (opened 0 None s))
+  - assert (R : rounds improve final (by_definition a) plain (viewed s []) 0 None (Gives (Ok a)) (opened (key_of 0 []) None (viewed s [])))
       by (apply rounds_found; [constructor | exact I]).
-    pose proof (asked_ruled improve final (by_definition a) plain s 0 (Ok a) _ (H 0 (le_n 0)) R) as A.
+    pose proof (asked_ruled improve final (by_definition a) plain s 0 [] [] (Ok a) _ eq_refl (H 0 (le_n 0)) R) as A.
     simpl in A. rewrite closed_opened in A. rewrite Nat.add_0_r. apply A. discriminate.
-  - assert (Rb : run improve final (by_definition a) plain (opened (S b) None s)
-                   (by_definition a (sealed_facts final s) (S b)) (Gives (Ok (S (a + b)))) (opened (S b) None s)).
+  - assert (Rb : run improve final (by_definition a) plain (opened (key_of (S b) []) None (viewed s []))
+                   (by_definition a (sealed_facts final (viewed s [])) (S b)) (Gives (Ok (S (a + b))))
+                   (opened (key_of (S b) []) None (viewed s []))).
     { simpl. eapply run_ask; [apply IH | constructor].
-      intros q L. simpl. destruct (Nat.eqb q (S b)) eqn:e; [apply Nat.eqb_eq in e; lia | apply H; lia]. }
-    assert (R : rounds improve final (by_definition a) plain s (S b) None (Gives (Ok (S (a + b)))) (opened (S b) None s))
+      intros q L. simpl. destruct (Nat.eqb (key_of q []) (key_of (S b) [])) eqn:e; [| apply H; lia].
+      apply Nat.eqb_eq, key_injective in e. lia. }
+    assert (R : rounds improve final (by_definition a) plain (viewed s []) (S b) None (Gives (Ok (S (a + b))))
+                  (opened (key_of (S b) []) None (viewed s [])))
       by (apply rounds_found; [exact Rb | exact I]).
-    pose proof (asked_ruled improve final (by_definition a) plain s (S b) _ _ (H (S b) (le_n _)) R) as A.
+    pose proof (asked_ruled improve final (by_definition a) plain s (S b) [] [] _ _ eq_refl (H (S b) (le_n _)) R) as A.
     simpl in A. rewrite closed_opened in A. rewrite Nat.add_succ_r. apply A. discriminate.
 Qed.
 
 Theorem shortcut_changes_nothing improve final a b :
-  run improve final (by_definition a) plain empty (Ask (Ruled b) Ret) (Gives (Ok (a + b))) empty /\
-  run improve final (by_shortcut a) plain empty (Ask (Ruled b) Ret) (Gives (Ok (a + b))) empty.
+  run improve final (by_definition a) plain empty (Ask (Ruled b []) Ret) (Gives (Ok (a + b))) empty /\
+  run improve final (by_shortcut a) plain empty (Ask (Ruled b []) Ret) (Gives (Ok (a + b))) empty.
 Proof.
   split.
   - eapply run_ask; [apply definition_sums; reflexivity | constructor].
   - eapply run_ask; [| constructor].
-    assert (R : rounds improve final (by_shortcut a) plain empty b None (Gives (Ok (a + b))) (opened b None empty))
+    assert (R : rounds improve final (by_shortcut a) plain (viewed empty []) b None (Gives (Ok (a + b)))
+                  (opened (key_of b []) None (viewed empty [])))
       by (apply rounds_found; [constructor | exact I]).
-    apply (asked_ruled improve final (by_shortcut a) plain empty b _ _ eq_refl R). discriminate.
+    apply (asked_ruled improve final (by_shortcut a) plain empty b [] [] _ _ eq_refl eq_refl R). discriminate.
 Qed.
 
 (* ------------------------------------------------------------ 13.2 *)
@@ -75,15 +85,15 @@ Qed.
 Definition allocated (level : nat) := 540 + level.
 
 Definition allocating (_ : nat -> option nat) (level : nat) : prog :=
-  fill_once (allocated level) (fun k => ask NewCell k) give.
+  ask NewCell (fun c => tell (allocated level) c (give c)).
 
 Theorem generative_call :
   Runs allocating empty
-    (ask (Ruled 0) (fun a => ask (Ruled 1) (fun b => ask (Ruled 0) (fun a' =>
+    (ask (Ruled 0 []) (fun a => ask (Ruled 1 []) (fun b => ask (Ruled 0 []) (fun a' =>
        give (10 * (if Nat.eqb a b then 1 else 0) + (if Nat.eqb a a' then 1 else 0))))))
-    (Gives (Ok 1)) (State [(allocated 1, cell_name [1] 0); (allocated 0, cell_name [0] 0)] 0 [] [] [] []) /\
-  Runs allocating empty (Attempt (ask (Ruled 2) (fun _ => refuse)) (fun _ => ask (Ruled 2) give))
-    (Gives (Ok (cell_name [2] 0))) (State [(allocated 2, cell_name [2] 0)] 0 [] [] [] []).
+    (Gives (Ok 1)) (State [(allocated 1, cell_name [key_of 1 []] 0); (allocated 0, cell_name [key_of 0 []] 0)] 0 [] [] [] []) /\
+  Runs allocating empty (Attempt (ask (Ruled 2 []) (fun _ => refuse)) (fun _ => ask (Ruled 2 []) give))
+    (Gives (Ok (cell_name [key_of 2 []] 0))) (State [(allocated 2, cell_name [key_of 2 []] 0)] 0 [] [] [] []).
 Proof. split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.3 *)
@@ -100,10 +110,10 @@ Definition quoting (_ : nat -> option nat) (q : nat) : prog :=
   else refuse.
 
 Theorem quoted_in_modes :
-  Runs quoting empty (Put (Context mode (Some as_message)) (Ask (Ruled quote) Ret) Ret) (Gives (Ok 1)) empty /\
-  Runs quoting empty (Put (Context mode (Some as_solution)) (Ask (Ruled quote) Ret) Ret) (Stops (Waits unknown_u2)) empty /\
+  Runs quoting empty (Put (Context mode (Some as_message)) (Ask (Ruled quote []) Ret) Ret) (Gives (Ok 1)) empty /\
+  Runs quoting empty (Put (Context mode (Some as_solution)) (Ask (Ruled quote []) Ret) Ret) (Stops (Waits unknown_u2)) empty /\
   Runs quoting (State [(unknown_u2, 4)] 0 [] [] [] [])
-    (Put (Context mode (Some as_solution)) (Ask (Ruled quote) Ret) Ret) (Gives (Ok 104)) (State [(unknown_u2, 4)] 0 [] [] [] []).
+    (Put (Context mode (Some as_solution)) (Ask (Ruled quote []) Ret) Ret) (Gives (Ok 104)) (State [(unknown_u2, 4)] 0 [] [] [] []).
 Proof. repeat split; runs. Qed.
 
 (* ------------------------------------------------------------ 13.4 *)
