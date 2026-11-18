@@ -116,7 +116,7 @@ These are proved in `conduct/`, `disk/`, `terms/` and `rules/`, over
 | a hole and a name are two kinds | a refusal is not overturned; a wait is not left where nothing can come | over every design | `one_kind_cannot`, `two_kinds_can` (terms) |
 | an index in a term, a level in a value; a canonical term and a value with closures | equal by shape, and a step costs what it reads | over every design | `terms_stay_where_moved`, `canonical_pays_the_body`, `closures_are_not_canonical` (terms) |
 | the canonical key as a function of terms: cells, names and variables numbered by first appearance | answers kept across runs, by shape | over every design | `canonical_renamed`, `canonical_translated_back`, `data_hides_it` (terms), with `found_wherever_it_stands` (Canonical) |
-| a veto is decided when it runs, never kept | a restriction only refuses | relative | `restriction_only_refuses_design` (rules) |
+| a veto is decided when it runs, never kept | a restriction only refuses; a relaxation only admits | relative; proved over the design before settling (845efcf1). With settling the claim is about the verdict once every check has settled, not yet proved | `restriction_only_refuses_design`, `common_answers_agree` (rules) |
 
 `DSimulate.v` holds the one simulation the coverage, needed-reading,
 reuse and attempt proofs are instances of (`simulate`). `DCore.v` holds
