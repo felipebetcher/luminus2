@@ -5410,12 +5410,12 @@ Lemma group_step_shape m g m1 :
   (exists i t body k, nth_error (tasks m) i = Some t /\ prog_of t = Attempt body k /\ m1 = attempted m i t body k Trial) \/
   (exists why r, m1 = ended m g why r) \/
   (exists v, m1 = keep improve m g v) \/
-  (exists q key y start, m1 = again m g q key y start) \/
+  (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
   (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
   (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None).
 Proof.
   unfold Machine.group_step. cbv zeta. destruct (negb (settled _ _ _ _ _ m g)); [discriminate |].
-  destruct (find_group m g) as [h |]; [| discriminate]. destruct (deferring _ _ _ _ _ m h); [discriminate |].
+  destruct (find_group m g) as [h |] eqn:Fh; [| discriminate]. destruct (deferring _ _ _ _ _ m h); [discriminate |].
   destruct (least_at _ _ (tasks m)) as [i |].
   { destruct (nth_error (tasks m) i) as [t |] eqn:Hi; [| discriminate].
     destruct (prog_of t) as [| | | | | body k] eqn:P; try discriminate. intro E; injection E as <-. left. exists i, t, body, k. auto. }
@@ -5437,12 +5437,13 @@ Proof.
                  (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
                  o = Some m1).
   { intros o m2 E. destruct choose as [x |] eqn:Ec; [left; apply Hc; assumption | right; assumption]. }
-  intro E. destruct (main h) as [[v | d] |]; destruct (kind h) as [| q | b | | | q key x start]; cbv beta in E.
+  intro E. destruct (main h) as [[v | d] |]; destruct (kind h) as [| q | b | | | q key x start] eqn:Kh; cbv beta in E.
   all: first [ discriminate
     | (injection E as <-; right; left; eexists; eexists; reflexivity)
     | (injection E as <-; right; right; left; eexists; reflexivity)
     | (destruct (join_of _ _ _); injection E as <-;
-         [right; right; right; left; eexists _, _, _, _; reflexivity | right; left; eexists; eexists; reflexivity])
+         [right; right; right; left; exists h; eexists; eexists; exists x; eexists; exists start; split; [reflexivity | split; [exact Kh | reflexivity]] |
+          right; left; eexists; eexists; reflexivity])
     | (destruct (Hr _ E) as [c ->]; right; right; right; right; right; exists c; reflexivity)
     | (destruct (Ho _ _ E) as [C | C]; [right; right; right; right; left; exact C |];
        first [ (destruct (Hr _ C) as [c ->]; right; right; right; right; right; exists c; reflexivity)
@@ -5488,6 +5489,44 @@ Lemma upto_frame_ext m m' l : (forall y, In y l -> through m' y = through m y) -
 Proof.
   induction l as [| y l IH]; intro H; simpl; [reflexivity |].
   rewrite H by (left; reflexivity). rewrite IH by (intros z Hz; apply H; right; exact Hz). reflexivity.
+Qed.
+
+
+Lemma apart_filter {A} (h : A -> list nat -> Prop) (p : A -> bool) l : apart (map h l) -> apart (map h (filter p l)).
+Proof.
+  induction l as [| a l IH]; simpl; [auto |]. intros [H1 H2]. destruct (p a); simpl; [split; [| apply IH, H2] | apply IH, H2].
+  intros b Hb. apply H1. apply in_map_iff in Hb as (z & <- & Hz). apply filter_In in Hz as [Hz _]. apply in_map, Hz.
+Qed.
+
+Lemma apart_filter_map {A} (f : A -> triple) p l : apart (map tfrom (map f l)) -> apart (map tfrom (map f (filter p l))).
+Proof. rewrite !map_map. apply apart_filter. Qed.
+
+Lemma in_filter_map {A} (f : A -> triple) p l a : In a (map tfrom (map f (filter p l))) -> In a (map tfrom (map f l)).
+Proof.
+  rewrite !map_map. intro H. apply in_map_iff in H as (z & <- & Hz). apply filter_In in Hz as [Hz _].
+  apply (in_map (fun x => tfrom (f x))), Hz.
+Qed.
+
+(* The discipline holds of what stays when each kind of claimant is
+   filtered. *)
+Lemma fresh_list_filter3 {A B C} (f1 : A -> triple) (f2 : B -> triple) (f3 : C -> triple) l1 l2 l3 p1 p2 p3 G I :
+  fresh_list (map f1 l1 ++ map f2 l2 ++ map f3 l3) G I ->
+  fresh_list (map f1 (filter p1 l1) ++ map f2 (filter p2 l2) ++ map f3 (filter p3 l3)) G I.
+Proof.
+  intros (A0 & B0 & C0 & D0 & E0).
+  assert (S : forall x, In x (map f1 (filter p1 l1) ++ map f2 (filter p2 l2) ++ map f3 (filter p3 l3)) ->
+                        In x (map f1 l1 ++ map f2 l2 ++ map f3 l3)).
+  { intros x H. rewrite !in_app_iff in H |- *.
+    destruct H as [H | [H | H]]; apply in_map_iff in H as (z & <- & Hz); apply filter_In in Hz as [Hz _];
+      [left | right; left | right; right]; apply in_map, Hz. }
+  split; [| split; [intros x h Hx; apply B0, S, Hx | split; [intros x q h Hx; apply C0, S, Hx |
+          split; [intros x y q q' Hx Hy; apply D0; apply S; assumption | intros x e Hx; apply E0, S, Hx]]]].
+  rewrite !map_app in A0 |- *. apply apart_app in A0 as (A1 & A2 & X1). apply apart_app in A2 as (A2 & A3 & X2).
+  apply apart_app. split; [apply apart_filter_map, A1 |]. split.
+  - apply apart_app. split; [apply apart_filter_map, A2 | split; [apply apart_filter_map, A3 |]].
+    intros a b q Ha Hb. apply (X2 a b q); [apply (in_filter_map _ _ _ _ Ha) | apply (in_filter_map _ _ _ _ Hb)].
+  - intros a b q Ha Hb. apply (X1 a b q); [apply (in_filter_map _ _ _ _ Ha) |].
+    apply in_app_iff in Hb as [Hb | Hb]; apply in_or_app; [left | right]; apply (in_filter_map _ _ _ _ Hb).
 Qed.
 
 (* A round whose answer moved what it assumes starts again: [g] is
@@ -5917,6 +5956,137 @@ Proof.
     + rewrite ga_kind_out in Kb by exact W0. apply (TK g0 k u b Hw' Kb).
 Qed.
 
+Lemma ga_frame_of z : ga_out z -> frame_of M z = frame_of m z.
+Proof.
+  intro O. unfold frame_of. rewrite ga_chain by exact O. f_equal. apply filter_ext_in. intros w Hw.
+  rewrite ga_through by apply (ga_out_chain z w O Hw). reflexivity.
+Qed.
+
+Lemma ga_is_block z : ga_out z -> is_block M z = is_block m z.
+Proof.
+  intros [-> | W]; unfold is_block; [rewrite ga_kind_g, ga_kind_hg; reflexivity | rewrite ga_kind_out by exact W; reflexivity].
+Qed.
+
+(* Admitted: a round restarted from a start that may open its block's
+   try finds no try of the block outside it. The block's try is opened
+   only inside the round; what this needs is the place the round's start
+   is at (one level under its block's place), which no invariant carried
+   yet records for a start whose question is not of stage 0. *)
+Lemma ga_try_begun h : try_opener M begun -> In h (groups M) -> kind h <> Try (block_of begun).
+Admitted.
+
+Lemma ga_try_fresh : try_fresh M.
+Proof.
+  destruct Fx as ((PF & _) & _). apply places_fresh_list in PF as (_ & Tt).
+  intros u h Hu Ou Hh. destruct (ga_tasks_in u Hu) as [-> | [Hu' Wu]]; [apply (ga_try_begun h Ou Hh) |].
+  destruct (ga_groups_in h Hh) as [-> | [Hh' _]]; [cbn [kind G kd]; discriminate |]. apply (Tt u h Hu'); [| exact Hh'].
+  destruct Ou as (O1 & O2 & O3 & O4 & O5). split; [exact O1 | split; [| split; [exact O3 | split; [exact O4 |]]]].
+  - assert (Of : ga_out (frame_of m (group_of u))) by (apply (ga_out_chain (group_of u)); [right; exact Wu | apply frame_of_in]).
+    rewrite ga_frame_of in O2 by (right; exact Wu). rewrite ga_is_block in O2 by exact Of. exact O2.
+  - apply (ga_tclaim from u _ (or_introl Hu') Wu), O5.
+Qed.
+
+Lemma ga_fresh_list : fresh_list (triples M) (groups M) (items M).
+Proof.
+  pose proof I as ((T & N & _ & _ & _ & W1 & W2 & W3 & W4 & _) & _ & Xr & Xi & _).
+  destruct Fx as ((PF & TS & Fit & _) & _ & (RF & _ & WP & _ & _ & _ & _ & HA & _)).
+  apply places_fresh_list in PF as (FL & _).
+  destruct ga_wg as (kg & ug & Hwg).
+  set (Pt := fun t => negb (within m (group_of t) g)).
+  set (Pw := fun e : waiter => same_path (fst (fst e)) g || negb (within m (group_of (snd e)) g)).
+  set (Pi := fun e : item => negb (within m (fst (fst e)) g)).
+  set (LM := map (trip m) (filter Pt (tasks m)) ++ map (wtrip m) (filter Pw (awaiting m)) ++ map (fun e => trip m (snd e)) (filter Pi (items m))).
+  assert (FLM : fresh_list LM (groups m) (items m)) by (unfold LM; apply fresh_list_filter3; rewrite <- triples_eq; exact FL).
+  assert (LMt : forall z, In z LM -> In z (triples m)).
+  { intros z H. rewrite triples_eq. unfold LM in H. rewrite !in_app_iff in H |- *.
+    destruct H as [H | [H | H]]; apply in_map_iff in H as (w & <- & Hw); apply filter_In in Hw as [Hw _];
+      [left; apply in_map, Hw | right; left; apply in_map, Hw | right; right; apply (in_map (fun e => trip m (snd e))), Hw]. }
+  (* the region of [g] in [m] *)
+  assert (RFg := RF (g, kg, ug) Hwg). cbn [fst] in RFg. rewrite ga_kind_hg in RFg. specialize (RFg Logic.I).
+  unfold region_task in RFg. cbn [fst] in RFg. rewrite ga_kind_hg in RFg.
+  destruct RFg as (RA & RB & RC & RD & RE). cbn [apart map] in RA. destruct RA as [RA _].
+  assert (LMc : forall z, In z LM -> (exists w, In w (awaiting m) /\ fst (fst w) = g /\ z = wtrip m w) \/ In z (outside_triples m g)).
+  { intros z H. unfold LM in H. rewrite !in_app_iff in H. unfold outside_triples.
+    destruct H as [H | [H | H]]; apply in_map_iff in H as (w & <- & Hw); apply filter_In in Hw as [Hw P].
+    - right. apply in_or_app. left. apply in_map, filter_In. split; [exact Hw | exact P].
+    - destruct (same_path (fst (fst w)) g) eqn:E; [left; exists w; split; [exact Hw | split; [apply same_path_true, E | reflexivity]] |].
+      right. apply in_or_app. right. apply in_or_app. left. apply in_map, filter_In. split; [exact Hw |]. unfold Pw in P. rewrite E in P |- *. exact P.
+    - right. apply in_or_app. right. apply in_or_app. right. apply (in_map (fun e => trip m (snd e))), filter_In. split; [exact Hw |]. unfold Pi in P. rewrite <- (Xi w Hw). exact P. }
+  set (n := trip M begun).
+  assert (Nf : forall q0, tfrom n q0 -> from g q0) by (intros q0 H; apply (ga_begun_claim from), H).
+  assert (Nb : forall q0, tbeyond n q0 -> beyond g q0) by (intros q0 H; apply (ga_begun_claim beyond), H).
+  assert (Gm : forall h1, In h1 (groups M) -> gid h1 = g \/ (In h1 (groups m) /\ within m (gid h1) g = false /\ made h1 <> [] -> False) \/
+                                                 (In h1 (groups m) /\ within m (gid h1) g = false)).
+  { intros h1 H. destruct (ga_groups_in h1 H) as [-> | H']; [left; reflexivity | right; right; exact H']. }
+  apply (fresh_list_equiv (n :: LM)).
+  { rewrite triples_eq, ga_tasks, ga_awaiting, ga_items. cbn [map]. constructor; [apply triple_equiv_refl |]. unfold LM.
+    repeat apply Forall2_app; apply forall2_map_same; intros z Hz; apply filter_In in Hz as [Hz P];
+      (split; [reflexivity | split; intro q0; unfold tfrom, tbeyond, trip, wtrip; cbn [fst snd]]).
+    all: first [ symmetry; apply (ga_wclaim _ z q0); rewrite ga_awaiting; apply filter_In; split; assumption
+               | symmetry; apply (ga_tclaim _ _ q0); [left; exact Hz | apply negb_true_iff, P]
+               | symmetry; apply (ga_tclaim _ _ q0); [right; right; apply in_map, Hz | rewrite <- (Xi z Hz); apply negb_true_iff, P] ]. }
+  split; [| split; [| split; [| split]]].
+  - (* apart *)
+    cbn [map apart]. split; [| apply FLM].
+    intros b Hb q0 Nq Bq. apply Nf in Nq. apply in_map_iff in Hb as (z & <- & Hz). destruct (LMc z Hz) as [(w & Hw & Ew & ->) | Ho].
+    + destruct w as [[g0 k0] u0]. cbn [fst] in Ew. subst g0. cbn [tfrom wtrip fst snd] in Bq. unfold waiter_claim in Bq.
+      rewrite ga_kind_hg in Bq. cbn beta iota in Bq. destruct Bq as [[] | Bq].
+      assert (Hu0 : in_machine m u0) by (right; left; apply (in_map snd _ _ Hw)).
+      pose proof (WP g k0 u0 Hw) as Pg. rewrite ga_kind_hg in Pg. cbn beta iota in Pg.
+      destruct (Fit u0 Hu0) as (F1 & F2 & _). destruct (TS u0 Hu0) as (_ & Ns).
+      rewrite Pg in Nq. apply from_first_under in Nq.
+      apply (frames_avoid m (stack u0) (place_of u0) (fun _ => False) q0 Ns F2 (under_before_at _ _ F1 Nq) (fun H => H) Bq).
+    + apply (RA (tfrom z) (in_map _ _ _ Ho) q0 Nq Bq).
+  - (* names *)
+    intros z h1 Hz Hh1 Zb. destruct (ga_groups_in h1 Hh1) as [-> | [Hh1' W1']].
+    + cbn [gid G] in Zb. destruct Hz as [<- | Hz]; [destruct (Nb _ Zb) as [_ E]; apply E; reflexivity |].
+      apply (proj1 (proj2 FLM) z hg Hz Hin Zb).
+    + destruct Hz as [<- | Hz]; [| apply (proj1 (proj2 FLM) z h1 Hz Hh1' Zb)].
+      apply (RB _ h1 (or_introl eq_refl)); [apply filter_In; split; [exact Hh1' | rewrite W1'; reflexivity] | apply Nb, Zb].
+  - (* holes not made *)
+    intros z q0 h1 Hz Zq Hh1 Hc. destruct (ga_groups_in h1 Hh1) as [-> | [Hh1' W1']]; [destruct Hc |].
+    destruct Hz as [<- | Hz]; [| apply (proj1 (proj2 (proj2 FLM)) z q0 h1 Hz Zq Hh1' Hc)].
+    cbn [ttask trip fst] in Hc. rewrite ga_begun_hole in Hc.
+    apply (RC _ q0 h1 (or_introl eq_refl) (Nf _ Zq)); [apply filter_In; split; [exact Hh1' | rewrite W1'; reflexivity] | exact Hc].
+  - (* holes apart *)
+    assert (Up : forall z q0, In z (n :: LM) -> tfrom z q0 ->
+               exists a, In a (triples m ++ region_triples m) /\ tfrom a q0 /\ hole_at (ttask z) q0 = hole_at (ttask a) q0).
+    { intros z q0 [<- | Hz] Zq.
+      - exists (start, from g, beyond g). split; [apply (ga_region_g kg ug Hwg) | split; [apply Nf, Zq | apply ga_begun_hole]].
+      - exists z. split; [apply in_or_app; left; apply LMt, Hz | auto]. }
+    intros z z' q0 q1 Hz Hz' Zq Zq' Nq E. destruct (Up z q0 Hz Zq) as (a & Ha & Aq & Ea). destruct (Up z' q1 Hz' Zq') as (a' & Ha' & Aq' & Ea').
+    apply (names_apart_holes _ a a' q0 q1 HA Ha Ha' Aq Aq' Nq). rewrite <- Ea, <- Ea'. exact E.
+  - (* items *)
+    intros z e Hz He Ze. apply ga_items_in in He as [He W'].
+    destruct Hz as [<- | Hz]; [| apply (proj2 (proj2 (proj2 (proj2 FLM))) z e Hz He Ze)].
+    apply (RE _ e (or_introl eq_refl)); [apply filter_In; split; [exact He | rewrite <- (Xi e He), W'; reflexivity] | apply Nf, Ze].
+Qed.
+
+Lemma ga_fresh_core : fresh_core M.
+Proof.
+  destruct Fx as ((_ & TS & Fit & Un) & _). pose proof ga_begun_fit as (Sb & Fb). pose proof ga_start as (Ss & _).
+  split; [apply places_fresh_list; split; [apply ga_fresh_list | apply ga_try_fresh] |].
+  split; [| split].
+  - intros u Hu. destruct (ga_in_machine u Hu) as [-> | [Hu' _]]; [split; [exact Sb | apply fit_nested, Fb] | apply TS, Hu'].
+  - intros u Hu. destruct (ga_in_machine u Hu) as [-> | [Hu' _]]; [exact Fb | apply Fit, Hu'].
+  - intros u b h Hu Su Ou NR Hh. destruct (ga_tasks_in u Hu) as [-> | [Hu' _]].
+    + cbn [stack begun] in Su. rewrite Ss in Su. discriminate.
+    + destruct (ga_groups_in h Hh) as [-> | [Hh' _]]; [cbn [kind G kd]; discriminate | apply (Un u b h Hu' Su Ou NR Hh')].
+Qed.
+
+(* Admitted: each region stays fresh once the round starts again: the
+   round's own region from its start (the region of [m] refined to the
+   start begun again), and every other region with the round's start
+   added where the round lies outside it. *)
+Lemma ga_regions_fresh : regions_fresh M.
+Admitted.
+
+Lemma ga_full : full M.
+Proof.
+  split; [apply ga_inv | split; [apply ga_fresh_core | split; [apply ga_bodied |]]].
+  split; [apply ga_regions_fresh | apply ga_extra_rest].
+Qed.
+
 End Again.
 
 (* The steps of a settled group. Choosing an item is proved; opening a
@@ -5938,8 +6108,9 @@ Admitted.
 Lemma gstep_keep v : m1 = keep improve m (gid h) v -> full m1.
 Admitted.
 
-Lemma gstep_again q key y start : m1 = again m (gid h) q key y start -> full m1.
-Admitted.
+(* Restated with the round's kind, which [group_step] reads. *)
+Lemma gstep_again q key x y start : kind h = Round q key x start -> m1 = again m (gid h) q key y start -> full m1.
+Proof. intros K E. subst m1. destruct Fm as (I & Fx). apply (ga_full m h q key x y start I Fx Hin Hne K). Qed.
 
 Lemma gstep_choose j a s t :
   nth_error (items m) j = Some (a, s, t) -> m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m)) -> full m1.
@@ -6070,11 +6241,11 @@ Lemma group_step_full m h m1 :
 Proof.
   intros R Fm Hin Hne S.
   destruct (group_step_shape m (gid h) m1 S) as
-    [(i & t & body & k & Hi & P & E) | [(why & r & E) | [(v & E) | [(q & key & y & start & E) | [(j & a & s & t & Hj & E) | (c & E)]]]]].
+    [(i & t & body & k & Hi & P & E) | [(why & r & E) | [(v & E) | [(h' & q & key & x & y & start & Fh & K & E) | [(j & a & s & t & Hj & E) | (c & E)]]]]].
   - eapply gstep_trial; eassumption.
   - eapply gstep_ended; eassumption.
   - eapply gstep_keep; eassumption.
-  - eapply gstep_again; eassumption.
+  - rewrite (find_gid m h (proj1 (proj2 (proj1 (proj1 Fm)))) Hin) in Fh. injection Fh as <-. eapply gstep_again; eassumption.
   - eapply gstep_choose; eassumption.
   - eapply gstep_refuse; eassumption.
 Qed.
