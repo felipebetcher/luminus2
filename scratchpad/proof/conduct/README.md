@@ -11,7 +11,8 @@ every one is closed under the global context, with no axiom and nothing
 admitted.
 
 Two kinds of file:
-- `Verdict.v`, `Cells.v` and `Frozen.v` are about `Design.v` itself.
+- `Verdict.v`, `Optimism.v`, `Reports.v`, `Determinism.v`, `Cells.v`
+  and `Frozen.v` are about `Design.v` itself.
 - `Order.v` and `Threads.v` are about the model of `../Wakes.v`: a store
   that joins, and checks that are monotone. `Kernel.v` and `Change.v`
   are about small models of their own, stated at the top of each.
@@ -25,17 +26,28 @@ Two kinds of file:
   order (`done_iff_grounded`). An order bought from the mentions only
   saves the runs of blocks that wait (`ordered_never_waits`). It is a
   policy over cost, like which records to keep.
-- **Two things must hold for that to be true of the design, and neither
-  does yet.**
-  - A block's verdict must be read where its own checks have run. The
-    design hands a refusal to whoever's tell or attempt wakes the check,
-    so the verdict read when a block's question returns depends on the
-    order (`verdict_on_return_depends_on_order`,
+- **Three things must hold for that to be true of the design.** #1037
+  is taking all three into `Design.v`; the first is in (42a8a8e7).
+  - An attempt settles: it does not end with a check of its own still
+    kept. Without it the verdict read when a block's question returns
+    depends on the order (`verdict_on_return_depends_on_order`,
     `attempt_end_receives_the_refusal`).
-  - A cell must be named by what made it, not by a count. With a count,
-    the store at the end depends on the order checks were told in
+  - A refusal settles too. A kept check lets the program go on as if it
+    held; where the program then refuses, the design takes the attempt
+    back with the kept check in it, and the refusal stands though the
+    check never ran (`refusal_over_a_kept_check_depends_on_order`, over
+    the design with attempts that settle). Wherever the design throws a
+    state away (an attempt refused, a question refused, a round found
+    again), a check kept in it must make the outcome its wait.
+  - A cell is named by what made it, not by a count. With a count, the
+    store at the end depends on the order checks were told in
     (`woken_cells_depend_on_order`), and two threads' stores cannot be
     joined (`numbering_on_threads_aliases`).
+- **Where a refusal is reported.** With attempts that settle and blocks
+  run as checks that tell their verdicts, waking blocks gives no refusal
+  to whoever woke them (`block_check_never_refuses`,
+  `waking_blocks_never_refuses`): every refusal is received in the block
+  whose program made the check, at the check's own place.
 - **Threads.** Any number of threads, any division of the blocks, any
   number of rounds of running apart and joining: one result, the one a
   single thread reaches (`sound_stores_end_alike`). A conflict refuses
@@ -70,6 +82,9 @@ by construction, a feature's author, or whoever conducts the run.
 | Where every block comes after those it needs, no block waits | `ordered_never_waits`, `unordered_waits` | the order is read from the mentions | whoever conducts (a policy over cost) | — |
 | The verdict read when a block's question returns depends on the order of blocks | `verdict_on_return_depends_on_order`, `attempt_end_receives_the_refusal` (Verdict.v, over the design) | — | — | design: an attempt settles (see below) |
 | Run as checks of questions that try the block and tell its verdict, the verdicts are the same in both orders | `settled_verdicts_are_order_free` (over the design) | a block's question does not return while a check of its own is kept; the conductor's check of a block never refuses | engine (an attempt settles); whoever conducts (the verdict is a fact the block's own question tells) | prototype: `program.rs` checks one `Admit`-like question per block instead of calling `verdict` in a loop |
+| A refusal decided while a check of the block is still kept depends on the order, even where attempts settle | `refusal_over_a_kept_check_depends_on_order` (Optimism.v, over the design at 42a8a8e7) | — | — | design: a refusal settles (see below) |
+| The conductor's check of a block holds or stops whatever the block's verdict; waking such checks refuses nothing | `block_check_never_refuses`, `waking_blocks_never_refuses` (Reports.v, over the design) | the check's rule tries the block and tells its verdict; its answer 0 passes and joins with itself; it assumes 0 where it meets itself | whoever conducts | — |
+| A run of the design is a function of where it starts | `deterministic` (Determinism.v) | — | engine | — |
 
 **There is no part for ordering work.** The least conductor:
 1. tells the inputs (the text of each file);
@@ -90,7 +105,8 @@ tell a cycle from a missing block, the report needs which block tells a
 fact. That is the fact's question: `GlobalOf { name }` names the block
 by its name.
 
-**What the design lacks for this.** Two things.
+**What the design lacks for this.** Three things, the first in the
+design since 42a8a8e7.
 
 1. **An attempt that settles.** In the design since 42a8a8e7, as in the
    prototype (`settled` in `engine.rs`): an attempt does not end with a
@@ -98,11 +114,35 @@ by its name.
    (`run_attempt_unsettled`). A block that waits stops whole, is kept by
    the conductor's check, and runs again when woken. Its first run's
    answers are found in its records.
-2. **A verdict that is the block's own.** The conductor's check of a
-   block must hold whatever the block's verdict is. The verdict is a
-   fact the block's own question tells, so no refusal is delivered to a
-   block other than the one it belongs to. That is how the run is
-   conducted, not a part of the engine.
+2. **A refusal that settles.** A check that waits is kept and the
+   program goes on as if it held. Where the program then refuses, the
+   design takes the attempt back, and the kept check with it; the
+   refusal stands, though it was decided on a check that never ran
+   (`refusal_over_a_kept_check_depends_on_order`). The design's single
+   principle, applied wherever it throws a state away: a refusal, like an
+   answer, is final only where no check kept since it began still waits;
+   where one does, the outcome is that check's wait. The places are an
+   attempt refused, a question whose rule refuses, and a round found
+   again. Proposed to #1037.
+3. **A verdict that is the block's own.** The conductor's check of a
+   block must hold whatever the block's verdict is
+   (`block_check_never_refuses`). The verdict is a fact the block's own
+   question tells, so no refusal is delivered to a block other than the
+   one it belongs to (`waking_blocks_never_refuses`). That is how the run
+   is conducted, not a part of the engine.
+
+**Where a refusal is reported.** With 1 and 3, every refusal of a check
+is received inside the block whose program made the check, in every
+order of blocks:
+- inside a block's attempt only its own checks are woken (`set_aside`),
+  and none outlives the attempt (1);
+- the only checks of one block that another's program wakes are the
+  conductor's checks of whole blocks, and those refuse nothing (3).
+
+Its place is the check's own, also in every order: a woken check runs
+under the contexts it was kept with (`rescope`), and a rule reads its
+place from the context in force (#1038, `boundary/Intake.v`,
+`place_in_force`, `kept_check_keeps_its_place`).
 
 **How far it holds.** `every_conductor_ends_alike` is over the model of
 `Wakes.v`: checks are monotone functions of a store that joins, and a
@@ -110,10 +150,12 @@ check makes no cells. Under that model, the conductor's order is not
 forced over every design. Two conductors that differ only in their
 order end in the same store, so no later step tells them apart. Over
 `Design.v`, the counterexamples show where the model's assumptions fail:
-a verdict read too early, and numbered cells. With the two changes
-above, the model's assumptions are what the design gives. The
-settled-form example proves this for one program over the design; for
-all programs it is argued.
+a verdict read too early, a refusal decided over a kept check, and
+numbered cells. With the changes above, a block that completes has read
+only facts that were there, and the model's assumptions are what the
+design gives. The settled-form example proves this for one program over
+the design; for every program it waits on the design (see "Not
+proved").
 
 ## 2. Several threads
 
@@ -301,7 +343,9 @@ fact it waits on), kept across runs.
 | a conductor's order of blocks | none | **not forced**: a policy over cost, read from the mentions | `every_conductor_ends_alike`, `ordered_never_waits` |
 | the report of what waits at the end: the checks still kept, with their facts | a run says why a block was not checked | over the model of `Wakes.v` | `done_iff_grounded`, `stuck_has_stuck_need` |
 | an attempt settles: it does not return while a check told inside it is kept | a block's verdict is the same in every order | over the design, by counterexample and one example | `verdict_on_return_depends_on_order`, `attempt_end_receives_the_refusal`, `settled_verdicts_are_order_free` |
-| a block's verdict, a fact its own question tells | the same | how a run is conducted, no part | `settled_verdicts_are_order_free` |
+| a refusal settles: an attempt refused, a question refused or a round found again with a check kept since it began gives that check's wait | a block's verdict is the same in every order | over the design, by counterexample | `refusal_over_a_kept_check_depends_on_order` |
+| a block's verdict, a fact its own question tells | the same; every refusal reported at the block and place of its check | how a run is conducted, no part | `settled_verdicts_are_order_free`, `block_check_never_refuses`, `waking_blocks_never_refuses` |
+| a run is a function of where it starts | a block does one thing wherever it is woken | over the design | `deterministic` |
 | a cell named by what made it (its occurrence), not by a count | the store at the end is the same in every order, on any number of threads | over every naming, given that criterion | `identity_is_what_made_it`, `woken_cells_depend_on_order`, `numbering_on_threads_aliases` |
 | the join of two stores over one frozen store | threads | over the model of `Wakes.v` | `sound_stores_end_alike` |
 | what crosses frozen is what is final | what is finished does not change | over the design (if); by example (only if) | `final_is_frozen`, `unfinished_snapshot_waits` |
@@ -309,21 +353,19 @@ fact it waits on), kept across runs.
 
 ## Not proved
 
-- **That the settled form makes verdicts order-free for every program
-  over the design.** It is proved for one program in both orders
-  (`settled_verdicts_are_order_free`) and for every program in the
-  model (`every_conductor_ends_alike`). Over the design it is blocked
-  by the design: an attempt there does not settle, and cells are
-  numbered. With both changed, it is the model's theorem.
-- **That cells named by occurrence make `every_order_ends_alike` hold
-  over the design literally.** `identity_is_what_made_it` shows that
-  nothing less does. That the occurrence is the same in every schedule
-  rests on a rule being deterministic in what it read, which is the
-  design's one assumption on rules.
+- **That any order of blocks ends alike over the design, for every
+  program.** False at 42a8a8e7 (`refusal_over_a_kept_check_depends_on_order`).
+  Once refusals settle and cells are named by their path (with #1037),
+  the proof is: `deterministic` makes each block's run one thing; a
+  block whose run completes read only facts that were there, so it does
+  the same from any store that has them (the locality lemma, by the
+  simulation of `DSimulate.v`); so each block is a monotone check, and
+  `every_order_ends_alike` and `sound_stores_end_alike` apply. Proved in
+  the model and for one program over the design; for every program over
+  the design, what blocks it is the design's change.
 - **A cell that escapes the question that made it.** If a question's
   answer holds a hole that its asker decides, two askers of one key
-  would share it. #1040's answer (`../terms/`, argued there too): a hole
-  an answer leaves open is a parameter of the answer, never a cell shared
-  through it. The kept answer is abstracted over the holes it left
-  unfilled. Each asker instantiates it with fresh holes made at its own
-  occurrence. Two askers of one key share the answer and not the holes.
+  would share it. #1040's answer (`../terms/`, being proved there): a
+  hole an answer leaves open is a parameter of the answer, never a cell
+  shared through it. Each asker instantiates it with fresh holes made at
+  its own occurrence.

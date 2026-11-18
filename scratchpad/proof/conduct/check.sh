@@ -14,6 +14,6 @@ for model in Wakes Records Design DCore; do
 done
 cp "$here"/*.v "$build/"
 cd "$build"
-for file in Wakes Records Design DCore Order Verdict Threads Cells Frozen Kernel Change Index Reports Assumptions; do
+for file in Wakes Records Design DCore Order Verdict Optimism Determinism Threads Cells Frozen Kernel Change Index Reports Assumptions; do
   opam exec --switch=luminus-model -- coqc -Q . Proof "$file.v"
 done
