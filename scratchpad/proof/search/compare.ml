@@ -44,7 +44,9 @@ let conduct_a sys blocks order start : ended option =
       Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts;
              report = List.map (fun b -> (b, None)) blocks; steps; waits = List.length e.waiting }
 
-let conduct_b ?pick sys blocks order start = Some (B.conduct ?pick (lang sys) blocks order start)
+let variant = function
+  | "B1" -> { B.plain with b1 = true } | "B2" -> { B.plain with b2 = true } | "B3" -> { B.plain with b3 = true } | _ -> B.plain
+let conduct_b ?pick ?(d = "B") sys blocks order start = Some (B.conduct ?pick ~v:(variant d) (lang sys) blocks order start)
 let conduct_c sys blocks order start = Some (C.conduct (lang sys) blocks order start)
 
 (* ------------------------------------------------------------ the criteria *)
@@ -62,7 +64,8 @@ let show_ended e =
   Printf.sprintf "%s; facts %s" (String.concat ", " (List.map (fun (b, v) -> Printf.sprintf "block%d %s" b (show_said (said v))) e.verdicts))
     (show_facts e.owned)
 
-let designs = [ "A"; "B"; "C" ]
+let designs = [ "A"; "B"; "B1"; "B2"; "B3"; "C" ]
+let is_b d = String.length d >= 1 && d.[0] = 'B'
 let criteria = [ "2 blocks in any order"; "3 ready work in any order"; "4 more facts change no answer";
                  "5 nothing waits on what nothing provides"; "7 a refusal says what, alike" ]
 let table = Hashtbl.create 16
@@ -70,10 +73,16 @@ let t d c = match Hashtbl.find_opt table (d, c) with Some x -> x | None -> let x
 let undecided = Hashtbl.create 4
 let note_undecided d e = if List.exists (fun (_, v) -> v = Undecided) e.verdicts then
     Hashtbl.replace undecided d (1 + try Hashtbl.find undecided d with Not_found -> 0)
-let agree = tally () and both = ref 0
+type versus = { mutable both : int; mutable differ : int; mutable first_diff : string option;
+                mutable decides_open : int; mutable leaves_open : int; mutable answers_refused : int }
+let versus = Hashtbl.create 8
+let vs d = match Hashtbl.find_opt versus d with
+  | Some x -> x
+  | None -> let x = { both = 0; differ = 0; first_diff = None; decides_open = 0; leaves_open = 0; answers_refused = 0 } in
+            Hashtbl.replace versus d x; x
 
 let run_design d sys blocks order start =
-  match d with "A" -> conduct_a sys blocks order start | "B" -> conduct_b sys blocks order start | _ -> conduct_c sys blocks order start
+  match d with "A" -> conduct_a sys blocks order start | "C" -> conduct_c sys blocks order start | d -> conduct_b ~d sys blocks order start
 
 let check_system sys =
   let blocks = [0; 1] in
@@ -99,16 +108,17 @@ let check_system sys =
             if e1.report <> e2.report then fail c7 (Printf.sprintf "%s" (show_sys sys))
           end
       | _ -> ()) results;
-  (* 3, for B: the ready work in other orders *)
-  (match conduct_b sys blocks [0; 1] [] with
+  (* 3, for each B: the ready work in other orders *)
+  List.iter (fun d -> if is_b d then
+  (match conduct_b ~d sys blocks [0; 1] [] with
    | Some e ->
        List.iter (fun pick ->
-           let c3 = t "B" (List.nth criteria 1) in c3.runs <- c3.runs + 1;
-           match conduct_b ~pick sys blocks [0; 1] [] with
+           let c3 = t d (List.nth criteria 1) in c3.runs <- c3.runs + 1;
+           match conduct_b ~d ~pick sys blocks [0; 1] [] with
            | Some e' -> if List.map (fun (b, v) -> (b, said v)) e.verdicts <> List.map (fun (b, v) -> (b, said v)) e'.verdicts || e.owned <> e'.owned
                then fail c3 (Printf.sprintf "%s\n      first ready first: %s\n      other: %s" (show_sys sys) (show_ended e) (show_ended e'))
            | None -> ()) [ (fun n -> n - 1); (fun n -> if n > 1 then 1 else 0) ]
-   | None -> ());
+   | None -> ())) designs;
   (* 4: block 0 alone, then with block 1's facts there, final *)
   List.iter (fun d ->
       match run_design d sys [0] [0] [] with
@@ -121,15 +131,27 @@ let check_system sys =
               | None -> ())
             [ [ (fact_code (Owned (block_key 1, 0)), 2) ]; [ (fact_code (Owned (block_key 1, 1)), 2) ] ]
       | _ -> ()) designs;
-  (* A and B where both decide *)
-  (match List.assoc_opt "A" (List.map (fun (d, e, _) -> (d, e)) results), List.assoc_opt "B" (List.map (fun (d, e, _) -> (d, e)) results) with
-   | Some (Some ea), Some (Some eb) ->
-       List.iter2 (fun (b, va) (_, vb) ->
-           if va <> Undecided && vb <> Undecided then begin
-             incr both; agree.runs <- agree.runs + 1;
-             if said va <> said vb then fail agree (Printf.sprintf "%s\n      A: %s\n      B: %s" (show_sys sys) (show_ended ea) (show_ended eb))
-           end; ignore b) ea.verdicts eb.verdicts
-   | _ -> ())
+  (* A against each other design: where both decide, the same verdict;
+     and what the other decides that A leaves undecided or refuses *)
+  let a1 = List.assoc "A" (List.map (fun (d, e, _) -> (d, e)) results) in
+  List.iter (fun (d, e, _) ->
+      if d <> "A" then match a1, e with
+        | Some ea, Some eo ->
+            List.iter2 (fun (_, va) (_, vo) ->
+                let x = vs d in
+                (match va, vo with
+                 | Undecided, Decided _ -> x.decides_open <- x.decides_open + 1
+                 | Decided _, Undecided -> x.leaves_open <- x.leaves_open + 1
+                 | Decided _, Decided _ ->
+                     x.both <- x.both + 1;
+                     if said va = Refusal && said vo <> Refusal then x.answers_refused <- x.answers_refused + 1;
+                     if said va <> said vo then begin
+                       x.differ <- x.differ + 1;
+                       if x.first_diff = None then
+                         x.first_diff <- Some (Printf.sprintf "%s\n      A: %s\n      %s: %s" (show_sys sys) (show_ended ea) d (show_ended eo))
+                     end
+                 | Undecided, Undecided -> ())) ea.verdicts eo.verdicts
+        | _ -> ()) results
 
 (* 6: block 0 does [k] steps of its own, then needs block 1's fact; the
    steps of the order where the fact comes late, less those where it is
@@ -161,7 +183,11 @@ let () =
             Printf.printf "  %-42s %9d runs, %6d failures\n" c x.runs x.fails;
             match x.first with Some m -> Printf.printf "    smallest: %s\n" m | None -> ()
           end) criteria) designs;
-  Printf.printf "\nA and B, where both decide: %d verdicts, %d differ\n" agree.runs agree.fails;
-  (match agree.first with Some m -> Printf.printf "  smallest: %s\n" m | None -> ());
+  List.iter (fun d -> if d <> "A" then begin
+      let x = vs d in
+      Printf.printf "\nA and %s: both decide %d verdicts, %d differ; %s decides %d A leaves undecided, leaves %d A decides; answers %d A refuses\n"
+        d x.both x.differ d x.decides_open x.leaves_open x.answers_refused;
+      match x.first_diff with Some m -> Printf.printf "  smallest difference: %s\n" m | None -> ()
+    end) designs;
   Printf.printf "\n6 steps where the fact comes late less where it is there, after k steps of the block's own (k = 0 1 2 4 8 16):\n";
   List.iter (fun (d, l) -> Printf.printf "  %s: %s\n" d (String.concat " " (List.map string_of_int l))) (late_cost ())

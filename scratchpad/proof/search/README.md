@@ -116,6 +116,30 @@ facts and verbs, and the same rule for where a tell stands (C1).
   back, and the conductor runs the block again whole once another block
   has ended.
 
-`compare.ml` runs the three over every pair of blocks up to a size,
-against the criteria #1027 set. The results are in the report of the
-run.
+B has three variants (`execution-rules.md`):
+- **B1:** a body that refuses or conflicts gives one fixed refusal at
+  once, with no settling.
+- **B2:** inside an attempt, a tell of a fact made outside it, in the
+  same block, is an ask. It stands where the fact holds the value
+  already, and waits otherwise.
+- **B3:** later items are chosen in the order they were kept.
+
+`compare.ml` runs all of them over every pair of blocks: block 0's work
+up to size 4 (44,524 programs), block 1's up to size 2, and q0's rule of
+size 1. That is 13.5M pairs, each in both orders.
+
+| Criterion | A | B, B1, B2, B3 | C |
+|---|---|---|---|
+| 2 blocks in any order: same verdicts and facts | pass | pass | pass |
+| 3 ready work in two other orders | (the search's (W)) | pass | nothing ready |
+| 4 another block's facts, final, change no answer | pass | pass | pass |
+| 5 no block left waiting on what nothing provides | 4.25M left | pass, 0 left | 4.10M left |
+| 6 extra steps when a fact comes late, after k = 0, 1, 2, 4, 8, 16 steps | 8, 10, 12, 16, 24, 40 | 1 each | 3, 4, 5, 7, 11, 19 |
+| 7 a refusal names the same conflict in every order | its verdict names none | pass | pass |
+
+Where A and a B variant both decide (22.8M verdicts), they agree. Each B
+variant decides every block A leaves undecided, by refusing it.
+
+The smallest program that fails criterion 5 under A and C is a block that
+waits on its own fact, which nothing will tell. Within these bounds no
+program tells the variants of B apart.

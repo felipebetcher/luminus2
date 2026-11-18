@@ -53,6 +53,8 @@ let reads l facts q =
 let read_fact = function Final f | AtLeast (f, _) -> fact_code f | _ -> 0
 let owner f = match fact_of_code f with Owned (b, _) -> Some b | Made _ -> None
 let passed l q r = match r with Ok w when not ((l.declare q).passes w) -> Refused not_passed | r -> r
+(* A block's fact holds no hole: a value that mentions one is refused. *)
+let holds_hole f v = owner f <> None && v >= Codes.offset && fst (Codes.of_nat v) > 0
 
 (* ------------------------------------------------------------ C *)
 
@@ -88,7 +90,7 @@ module C = struct
     | Tell (f, v, rest) ->
         let code = fact_code f in
         let inside = match f with Owned (b, _) -> ctx.in_try && b = ctx.block | Made n -> List.mem n !(ctx.mine) in
-        if not inside then raise (Clash (code, v));
+        if not inside || holds_hole code v then raise (Clash (code, v));
         (match List.assoc_opt code st.facts with
          | None -> st.facts <- (code, v) :: st.facts
          | Some w -> (match st.l.improve code w v with
@@ -139,6 +141,19 @@ end
 (* ------------------------------------------------------------ B *)
 
 module B = struct
+  (* Variants (execution-rules.md):
+     - [b1]: a body that refuses or conflicts gives its continuation one
+       fixed refusal, at once, with no settling;
+     - [b2]: inside an attempt, a tell of a fact made outside it (a cell,
+       or the block's own fact, made in the block) is an ask: it stands
+       where the fact holds the value already, conflicts where the join
+       refuses, and waits for the outside otherwise. Another block's fact
+       has one teller, and a tell of it stays a conflict;
+     - [b3]: what is chosen first is what was kept first, not the
+       earliest place in the text. *)
+  type variant = { b1 : bool; b2 : bool; b3 : bool }
+  let plain = { b1 = false; b2 = false; b3 = false }
+  let kept = ref 0
   type group = {
     parent : group option;
     depth : int;
@@ -156,6 +171,7 @@ module B = struct
   }
   type st = {
     l : lang;
+    v : variant;
     mutable facts : (int * int) list;
     mutable steps : int;
     mutable waits : int;
@@ -178,6 +194,8 @@ module B = struct
     | Made n -> List.mem n g.mine
   let visible st g f = match owner f with Some b -> b = g.block || Hashtbl.mem st.left b | None -> true
   let enqueue st g t = g.live <- g.live + 1; st.ready <- st.ready @ [ (g, t) ]
+
+  let finish_hook : (st -> group -> outcome -> unit) ref = ref (fun _ _ _ -> ())
 
   (* Run a task's program until it ends or parks. [k] gets its answer. *)
   let rec run st g (p : prog) (place : int list) (k : result -> unit) : unit =
@@ -202,7 +220,15 @@ module B = struct
       | Ask (_, kq) -> run st g (kq (Refused no_entry)) next k
       | Tell (f, v, rest) ->
           let code = fact_code f in
-          if not (told_here g code) then clash st g code v
+          if holds_hole code v then clash st g code v
+          else if not (told_here g code) && st.v.b2 && not g.is_try && g.parent <> None
+                  && (match owner code with Some b -> b = g.block | None -> true) then
+            (match List.assoc_opt code st.facts with
+             | Some w when st.l.improve code w v = Some w -> run st g rest next k
+             | Some w when st.l.improve code w v = None -> clash st g code v
+             | _ -> st.waits <- st.waits + 1; g.live <- g.live - 1;
+                    g.parked <- (code, fun () -> run st g p place k) :: g.parked)
+          else if not (told_here g code) then clash st g code v
           else (match List.assoc_opt code st.facts with
                 | None -> write st g code None v; run st g rest next k
                 | Some w -> (match st.l.improve code w v with
@@ -213,7 +239,11 @@ module B = struct
           let item () = run st g (st.l.rule q) (0 :: place) (fun r ->
               if agrees st.l q a (passed st.l q r) then g.live <- g.live - 1 else clash st g q a) in
           if (st.l.declare q).stage = 0 then (g.live <- g.live + 1; item ())
-          else g.later <- ((st.l.declare q).stage, place, item) :: g.later;
+          else begin
+            incr kept;
+            let order = if st.v.b3 then [ !kept ] else place in
+            g.later <- ((st.l.declare q).stage, order, item) :: g.later
+          end;
           run st g rest next k
       | Put (_, _, kp) -> run st g (kp (Refused put_refused)) next k
       | Attempt (body, ka) ->
@@ -225,7 +255,8 @@ module B = struct
               run st g (ka (match o with Gives r -> r | Stops _ -> Refused conflicted)) next k));
           (* the task that opened the attempt waits for it, in it *)
           g.live <- g.live - 1;
-          run st c body [0] (fun r -> c.main <- Some r; c.live <- c.live - 1)
+          run st c body [0] (fun r -> c.main <- Some r; c.live <- c.live - 1;
+            match r with Refused _ when st.v.b1 && not c.ended -> finish_now st c (Gives (Refused conflicted)) | _ -> ())
     end
 
   and write st g code old v =
@@ -238,7 +269,13 @@ module B = struct
           List.iter (fun (_, t) -> enqueue st h t) woken
         end) (g :: st.groups)
 
-  and clash st g code v = if g.clash = None then g.clash <- Some (code, v)
+  and clash st g code v =
+    if g.clash = None then g.clash <- Some (code, v);
+    if st.v.b1 && g.parent <> None && not g.ended then finish_now st g (Stops (Conflict (code, v, [])))
+
+  (* For [b1]: the group ends at once, taken back. *)
+  and finish_now st g o = !finish_hook st g o
+
 
   (* A group ends: kept, or taken back. A block's try kept lets its facts
      leave, and wakes what other blocks parked on them. *)
@@ -263,6 +300,7 @@ module B = struct
          st.groups <- List.filter (fun h -> not h.ended) st.groups);
     g.on_end o
 
+  let () = finish_hook := finish
   let subtree st g = g :: List.filter (fun h -> h != g && within h g) st.groups
 
   (* With nothing ready: the deepest group that nothing outside it can
@@ -279,7 +317,7 @@ module B = struct
     match List.sort (fun a b -> compare b.depth a.depth) candidates with
     | [] -> false
     | g :: _ ->
-        let items = List.concat_map (fun h -> List.map (fun (s, p, t) -> (s, List.rev p, h, t)) h.later) (subtree st g) in
+        let items = List.concat_map (fun h -> List.map (fun (s, p, t) -> (s, (if st.v.b3 then p else List.rev p), h, t)) h.later) (subtree st g) in
         (match List.sort (fun (s, p, _, _) (s', p', _, _) -> compare (s, p) (s', p')) items with
          | (_, _, h, t) :: _ ->
              h.later <- List.filter (fun (_, _, t') -> t' != t) h.later;
@@ -307,8 +345,8 @@ module B = struct
       | [] -> if step_stuck st then loop () in
     loop ()
 
-  let conduct ?(pick = fun _ -> 0) l blocks order start : ended =
-    let st = { l; facts = start; steps = 0; waits = 0; cells = 0; ready = []; pick; left = Hashtbl.create 4;
+  let conduct ?(pick = fun _ -> 0) ?(v = plain) l blocks order start : ended =
+    let st = { l; v; facts = start; steps = 0; waits = 0; cells = 0; ready = []; pick; left = Hashtbl.create 4;
                finished = Hashtbl.create 4; groups = [];
                clashes = Hashtbl.create 4 } in
     List.iter (fun (f, _) -> match owner f with Some b -> Hashtbl.replace st.left b () | None -> ()) start;
