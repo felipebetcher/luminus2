@@ -47,7 +47,16 @@
    Outcomes are related, not equal: an answer by its renaming, a wait by
    the renamed fact, a conflict by the renamed value and the moved place,
    its subject renamed as a fact (a tell) or as a form (a check)
-   (`rstop`). *)
+   (`rstop`).
+
+   Outside it: an answer taken again under an asker with other questions
+   open. Two cases are the design's own. A question that meets a cycle
+   through the asker answers by what the asker assumes: `q` asking `q0`
+   answers `Ok 7` where `q0` is not open and `Refused asks_itself` where
+   it is, and the design records no such read. A rule that tells its
+   block's owned fact stands in that block and is a conflict in another.
+   The rest is a limit of this proof: the outer questions open are mapped
+   by the renaming of keys, not by any injective map. *)
 From Stdlib Require Import List Arith Bool Lia.
 From Proof Require Import Design DCore DKey.
 Import ListNotations.
