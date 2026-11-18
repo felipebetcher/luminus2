@@ -61,7 +61,8 @@ Inductive occurs_run : state -> prog -> event -> Prop :=
       run (set_aside s) b (Gives (Ok v)) s1 -> waiting s1 = [] -> wake (rejoined s s1) (waiting s) (Gives (Refused d)) s2 ->
       occurs_run s2 (k (Refused d)) e -> occurs_run s (Attempt b k) e
   | o_attempt_refused s b k d s1 e :
-      run (set_aside s) b (Gives (Refused d)) s1 -> occurs_run (undo s (rejoined s s1)) (k (Refused d)) e -> occurs_run s (Attempt b k) e
+      run (set_aside s) b (Gives (Refused d)) s1 -> waiting s1 = [] ->
+      occurs_run (undo s (rejoined s s1)) (k (Refused d)) e -> occurs_run s (Attempt b k) e
 with occurs_asked : state -> question -> event -> Prop :=
   | o_asked_rounds s q e : find (open s) q = None -> occurs_rounds s q (assumed (declare q)) e -> occurs_asked s (Ruled q) e
 with occurs_rounds : state -> nat -> option nat -> event -> Prop :=
@@ -69,7 +70,8 @@ with occurs_rounds : state -> nat -> option nat -> event -> Prop :=
   | o_rounds_in s q a e : occurs_run (opened q a s) (rule (sealed_facts final s) q) e -> occurs_rounds s q a e
   | o_rounds_again s q x v s1 y e :
       run (opened q (Some x) s) (rule (sealed_facts final s) q) (Gives (Ok v)) s1 ->
-      join_of (declare q) x v = Some y -> y <> x -> occurs_rounds s q (Some y) e -> occurs_rounds s q (Some x) e
+      join_of (declare q) x v = Some y -> y <> x -> kept_inside q (open s) (waiting s1) = None ->
+      occurs_rounds s q (Some y) e -> occurs_rounds s q (Some x) e
 with occurs_checked : state -> nat -> nat -> event -> Prop :=
   | o_checked_step s q a : occurs_checked s q a (Did (SAsk (Ruled q)) s)
   | o_checked_in s q a e : occurs_asked s (Ruled q) e -> occurs_checked s q a e
@@ -112,7 +114,8 @@ Hypothesis R_open : forall s t q, R s t -> allowed (SAsk (Ruled q)) -> find (ope
 Hypothesis R_opened : forall s t q a, R s t -> R (opened q a s) (opened q a t).
 Hypothesis R_closed : forall s t s1 t1, R s t -> R s1 t1 -> R (closed s s1) (closed t t1).
 Hypothesis R_keep : forall s t q a f,
-  R s t -> allowed (SAsk (Ruled q)) -> R (keep s (Pending q a f (scope s) (forces s))) (keep t (Pending q a f (scope t) (forces t))).
+  R s t -> allowed (SAsk (Ruled q)) ->
+  R (keep s (Pending q a f (scope s) (forces s) (open s))) (keep t (Pending q a f (scope t) (forces t) (open t))).
 (* What the checks kept may differ in. *)
 Variable RP : pending -> pending -> Prop.
 Hypothesis R_woken : forall s t f, R s t -> Forall2 RP (woken s f) (woken t f).
@@ -122,6 +125,11 @@ Hypothesis R_rescope : forall s t c c', R s t -> RP c c' ->
 Hypothesis R_set_aside : forall s t, R s t -> R (set_aside s) (set_aside t).
 Hypothesis R_rejoined : forall s t s1 t1, R s t -> R s1 t1 -> R (rejoined s s1) (rejoined t t1).
 Hypothesis RP_on : forall c c', RP c c' -> on c' = on c.
+(* What a run kept inside a question is found alike. *)
+Hypothesis R_kept_inside : forall s t s1 t1 q, R s t -> R s1 t1 ->
+  match kept_inside q (open s) (waiting s1), kept_inside q (open t) (waiting t1) with
+  | None, None => True | Some c, Some c' => RP c c' | _, _ => False
+  end.
 
 (* What the run under the first map must meet at each event. *)
 Definition good (e : event) :=
@@ -219,17 +227,18 @@ Proof.
     destruct (IH2 (fun e E => G e (o_attempt_wake _ _ _ _ _ _ _ _ _ _ Hb W E)) _ _ (R_rejoined _ _ _ _ A Rel1) (R_waiting _ _ A)) as [t2 [Run2 Rel2]].
     destruct (IH3 (fun e E => G e (o_attempt_kept_refused _ _ _ _ _ _ _ _ _ _ _ _ Hb W Hw E)) t2 Rel2) as [t3 [Run3 Rel3]].
     exists t3. split; [eapply run_attempt_kept_refused; eauto | auto].
-  - intros s body k v s1 c cs Hb IH1 W G t A.
+  - intros s body k r s1 c cs Hb IH1 W G t A.
     destruct (IH1 (fun e E => G e (o_attempt_body _ _ _ _ _ _ _ _ E)) _ (R_set_aside _ _ A)) as [t1 [Run1 Rel1]].
     pose proof (R_waiting _ _ Rel1) as Wt. rewrite W in Wt.
     destruct (waiting t1) as [|c' cs'] eqn:Wt1; inversion Wt as [|? ? ? ? Pc]; subst.
     exists (undo t (rejoined t t1)). rewrite <- (RP_on _ _ Pc). split; [eapply run_attempt_unsettled; eauto |].
     rewrite (undo_set_aside improve final rule1 declare _ _ _ _ Hb), (undo_set_aside improve final rule2 declare _ _ _ _ Run1). apply R_undo; auto.
-  - intros s body k d s1 o s2 Hb IH1 _ IH2 G t A.
+  - intros s body k d s1 o s2 Hb IH1 W _ IH2 G t A.
     destruct (IH1 (fun e E => G e (o_attempt_body _ _ _ _ _ _ _ _ E)) _ (R_set_aside _ _ A)) as [t1 [Run1 Rel1]].
+    pose proof (R_waiting _ _ Rel1) as Wt. rewrite W in Wt. inversion Wt as [Wt1|]; clear Wt.
     pose proof (R_undo _ _ _ _ A Rel1) as U.
     rewrite <- (undo_set_aside improve final rule1 declare _ _ _ _ Hb), <- (undo_set_aside improve final rule2 declare _ _ _ _ Run1) in U.
-    destruct (IH2 (fun e E => G e (o_attempt_refused _ _ _ _ _ _ _ _ _ _ Hb E)) _ U) as [t2 [Run2 Rel2]].
+    destruct (IH2 (fun e E => G e (o_attempt_refused _ _ _ _ _ _ _ _ _ _ Hb W E)) _ U) as [t2 [Run2 Rel2]].
     exists t2. split; [eapply run_attempt_refused; eauto | auto].
   - intros s body k t0 s1 Hb IH G t A.
     destruct (IH (fun e E => G e (o_attempt_body _ _ _ _ _ _ _ _ E)) _ (R_set_aside _ _ A)) as [t1 [Run1 Rel1]].
@@ -237,11 +246,21 @@ Proof.
     rewrite (undo_set_aside improve final rule1 declare _ _ _ _ Hb), (undo_set_aside improve final rule2 declare _ _ _ _ Run1). apply R_undo; auto.
   - intros s q o s1 e G P t A. destruct (R_reading s t q o s1 A P e) as [t1 [e1 Rel1]].
     exists t1. split; [apply asked_here; auto | auto].
-  - intros s q r s1 n Hr IH G P t A.
+  - intros s q r s1 n Hr IH Ks G P t A.
     assert (n' : find (open t) q = None) by (rewrite <- (R_open s t q A P); auto).
     destruct (IH (fun e E => G e (o_asked_rounds _ _ _ _ _ _ _ n E)) t A) as [t1 [Run1 Rel1]].
-    exists (if refused r then undo t (closed t t1) else closed t t1). split; [apply asked_ruled; auto |].
+    exists (if refused r then undo t (closed t t1) else closed t t1). split.
+    { apply asked_ruled; auto. intros Rr. pose proof (R_kept_inside _ _ _ _ q A Rel1) as K. rewrite (Ks Rr) in K.
+      destruct (kept_inside q (open t) (waiting t1)); [contradiction | auto]. }
     destruct (refused r); [| apply R_closed; auto].
+    rewrite (undo_closed_rounds improve final rule1 declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule2 declare _ _ _ _ _ Run1).
+    exact A.
+  - intros s q d s1 c n Hr IH Kc G P t A.
+    assert (n' : find (open t) q = None) by (rewrite <- (R_open s t q A P); auto).
+    destruct (IH (fun e E => G e (o_asked_rounds _ _ _ _ _ _ _ n E)) t A) as [t1 [Run1 Rel1]].
+    pose proof (R_kept_inside _ _ _ _ q A Rel1) as K. rewrite Kc in K.
+    destruct (kept_inside q (open t) (waiting t1)) as [c'|] eqn:Kt; [| contradiction].
+    exists (undo t (closed t t1)). rewrite <- (RP_on _ _ K). split; [eapply asked_ruled_unsettled; eauto |].
     rewrite (undo_closed_rounds improve final rule1 declare _ _ _ _ _ Hr), (undo_closed_rounds improve final rule2 declare _ _ _ _ _ Run1).
     exact A.
   - intros s q t0 s1 n Hr IH G P t A.
@@ -256,11 +275,19 @@ Proof.
     pose proof (G _ (o_rounds_choice _ _ _ _ _ _ _)) t A as Eq. simpl in Eq.
     destruct (IH (fun e E => G e (o_rounds_in _ _ _ _ _ _ _ _ E)) _ (R_opened _ _ q a A)) as [t1 [Run1 Rel1]].
     rewrite Eq in Run1. exists t1. split; [apply rounds_found; auto |]; auto.
-  - intros s q x v s1 y o s2 H IH J N _ IH2 G t A.
+  - intros s q x v s1 y o s2 H IH J N Ks _ IH2 G t A.
     pose proof (G _ (o_rounds_choice _ _ _ _ _ _ _)) t A as Eq. simpl in Eq.
     destruct (IH (fun e E => G e (o_rounds_in _ _ _ _ _ _ _ _ E)) _ (R_opened _ _ q (Some x) A)) as [t1 [Run1 Rel1]].
-    destruct (IH2 (fun e E => G e (o_rounds_again _ _ _ _ _ _ _ _ _ _ _ H J N E)) t A) as [t2 [Run2 Rel2]].
+    pose proof (R_kept_inside _ _ _ _ q A Rel1) as K. rewrite Ks in K.
+    destruct (kept_inside q (open t) (waiting t1)) eqn:Kt; [contradiction |].
+    destruct (IH2 (fun e E => G e (o_rounds_again _ _ _ _ _ _ _ _ _ _ _ H J N Ks E)) t A) as [t2 [Run2 Rel2]].
     rewrite Eq in Run1. exists t2. split; [eapply rounds_again; eauto | auto].
+  - intros s q x v s1 y c H IH J N Kc G t A.
+    pose proof (G _ (o_rounds_choice _ _ _ _ _ _ _)) t A as Eq. simpl in Eq.
+    destruct (IH (fun e E => G e (o_rounds_in _ _ _ _ _ _ _ _ E)) _ (R_opened _ _ q (Some x) A)) as [t1 [Run1 Rel1]].
+    pose proof (R_kept_inside _ _ _ _ q A Rel1) as K. rewrite Kc in K.
+    destruct (kept_inside q (open t) (waiting t1)) as [c'|] eqn:Kt; [| contradiction].
+    rewrite Eq in Run1. exists t1. rewrite <- (RP_on _ _ K). split; [eapply rounds_unsettled; eauto | auto].
   - intros s q a t0 s1 H IH G t A.
     pose proof (G _ (o_rounds_choice _ _ _ _ _ _ _)) t A as Eq. simpl in Eq.
     destruct (IH (fun e E => G e (o_rounds_in _ _ _ _ _ _ _ _ E)) _ (R_opened _ _ q a A)) as [t1 [Run1 Rel1]].
@@ -273,7 +300,7 @@ Proof.
     exists t1. split; [apply checked_refused; auto | auto].
   - intros s q a f s1 _ IH G t A.
     destruct (IH (fun e E => G e (o_checked_in _ _ _ _ _ _ _ _ E)) (G _ (o_checked_step _ _ _ _ _ _ _)) t A) as [t1 [Run1 Rel1]].
-    exists (keep t (Pending q a f (scope t) (forces t))). split; [eapply checked_kept; eauto | apply R_keep; auto].
+    exists (keep t (Pending q a f (scope t) (forces t) (open t))). split; [eapply checked_kept; eauto | apply R_keep; auto].
     apply (G _ (o_checked_step _ _ _ _ _ _ _)).
   - intros s q a s1 _ IH G t A.
     destruct (IH (fun e E => G e (o_checked_in _ _ _ _ _ _ _ _ E)) (G _ (o_checked_step _ _ _ _ _ _ _)) t A) as [t1 [Run1 Rel1]].

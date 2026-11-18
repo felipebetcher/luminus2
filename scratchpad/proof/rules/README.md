@@ -72,11 +72,13 @@ way on a "no".
 - A veto may ask questions of the base and of its own and tell facts of
   its own, as long as what it asks of the base tells nothing new of the
   base: the condition is on its run, not its text.
-- The extension, the restriction and the relaxation are proved over
-  both models; "both" over `../Model.v`. Over `../Design.v` a veto is a
-  check of a question the restriction owns, as `Every` runs there, and
-  must be decided when it runs: a veto kept where it waits, inside an
-  attempt, leaves the attempt unsettled where the base's settles.
+- The extension is proved over both models; the restriction and the
+  relaxation over `../Model.v` and over `../Design.v` before a refusal
+  settled (845efcf1, built apart by `check.sh`); "both" over
+  `../Model.v`. Over `../Design.v` a veto is a check of a question the
+  restriction owns, as `Every` runs there, and must be decided when it
+  runs: a veto kept where it waits, inside an attempt, leaves the attempt
+  unsettled where the base's settles.
 - A veto's question of the base that tells a fact of the base earlier
   than the base would cannot change an answer over `../Design.v`. There
   no rule sees that a fact is absent (`AtLeast` and `Final` wait), so a
@@ -89,6 +91,15 @@ way on a "no".
 ## Not proved
 
 - "Both" over `../Design.v`.
+- The restriction and the relaxation over the design where a refusal
+  settles. There a question refused while a check it kept still waits
+  stops with that wait, as a question that waits does. A relaxation
+  turns such a refusal into an answer, a restriction an answer into such
+  a refusal, so one run stops where the other answers, and a check
+  around it is kept in one and answered in the other. The two runs then
+  hold different checks kept, and meet, if at all, only when every check
+  has settled: there the claim is about the verdict at the end, not the
+  store at each step.
 - A restriction whose vetoes wait: there the two runs part step by step
   and could meet again only at the end, by waking.
 
