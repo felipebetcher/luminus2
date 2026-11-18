@@ -1,0 +1,100 @@
+(* Two steps from a reached machine meet again: the diamond.
+
+   A step is a task's (`step_task` at a position) or a group's
+   (`group_step`). Two of them from one machine meet within at most one
+   step each, up to `alike` (Independence.v). The proof splits by the two
+   steps' kinds:
+   - task and task: each step's decision reads its task, the layers on
+     its chain, the cells made around it and the verdicts; a step only
+     grows those for the other, so the other decides alike, and the two
+     edits commute; a conflict takes with it a step inside what it drops;
+   - task and group: a group with a step is settled, so every task inside
+     it is blocked, and the task's step is outside it;
+   - group and group: two groups with a step are never one inside the
+     other (`steps_apart`), and their edits meet only in a group around
+     both, where joins and waiters commute.
+   Each case is a lemma below. *)
+From Stdlib Require Import List Arith Bool Permutation Lia.
+From Proof Require Import Design Machine Invariants Independence Alike Respect.
+Import ListNotations.
+
+Section Diamond.
+Variable improve : nat -> nat -> nat -> option nat.
+Variable final : nat -> nat -> bool.
+Variable cells_of : nat -> list nat.
+Variable rule : nat -> prog.
+Variable declare : nat -> declared.
+Hypothesis laws : join_laws improve.
+Hypothesis kept : final_is_kept improve final.
+
+Local Abbreviation step_task := (step_task improve final cells_of rule declare).
+Local Abbreviation group_step := (group_step improve final cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final cells_of rule declare).
+Local Abbreviation settled := (settled improve final cells_of rule declare).
+Local Abbreviation stable := (stable improve final cells_of rule declare).
+Local Abbreviation deferring := (deferring improve final cells_of rule declare).
+
+(* A step, by the task at a position or the group by its name. *)
+Inductive does (m : machine) : machine -> Prop :=
+  | does_task i t m' : nth_error (tasks m) i = Some t -> step_task m i t = Some m' -> does m m'
+  | does_group h m' : In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m' -> does m m'.
+
+Lemma enabled_does m m' : In m' (enabled m) <-> does m m'.
+Proof.
+  split.
+  - intro H. destruct (in_enabled improve final cells_of rule declare m m' H) as [[i [t [Hi St]]] | [h [Hin [Hr Gs]]]].
+    + eapply does_task; eassumption.
+    + eapply does_group; eassumption.
+  - intros [i t m'' Hi St | h m'' Hin Hr Gs].
+    + eapply enabled_task; eassumption.
+    + eapply enabled_group; eassumption.
+Qed.
+
+(* One step, or none. *)
+Definition at_most_one (m m' : machine) := m' = m \/ In m' (enabled m).
+
+Definition meet (m1 m2 : machine) := exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
+
+Lemma meet_refl m : meet m m.
+Proof. exists m, m. split; [left; reflexivity | split; [left; reflexivity | apply (proj1 (alike_equiv cells_of rule declare))]]. Qed.
+
+Lemma meet_sym m1 m2 : meet m1 m2 -> meet m2 m1.
+Proof.
+  intros (m3 & m4 & H1 & H2 & H). exists m4, m3. split; [assumption | split; [assumption |]].
+  apply (proj1 (proj2 (alike_equiv cells_of rule declare))). assumption.
+Qed.
+
+(* ------------------------------------------------------------ the three diamonds *)
+
+Lemma diamond_tasks m i t j u m1 m2 :
+  wf m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  step_task m i t = Some m1 -> step_task m j u = Some m2 -> meet m1 m2.
+Admitted.
+
+Lemma diamond_task_group m i t h m1 m2 :
+  wf m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
+  In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m2 -> meet m1 m2.
+Admitted.
+
+Lemma diamond_groups m h k m1 m2 :
+  wf m -> gid h <> gid k -> In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
+  group_step m (gid h) = Some m1 -> group_step m (gid k) = Some m2 -> meet m1 m2.
+Admitted.
+
+Theorem local_confluence_wf m m1 m2 :
+  wf m -> In m1 (enabled m) -> In m2 (enabled m) ->
+  exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
+Proof.
+  intros W E1 E2. apply enabled_does in E1, E2. fold (meet m1 m2).
+  destruct E1 as [i t m1' Hi S1 | h m1' Hh Rh G1]; destruct E2 as [j u m2' Hj S2 | k m2' Hk Rk G2].
+  - destruct (Nat.eq_dec i j) as [<- | Ne].
+    + rewrite Hi in Hj. injection Hj as <-. rewrite S1 in S2. injection S2 as <-. apply meet_refl.
+    + eapply diamond_tasks; eassumption.
+  - eapply diamond_task_group; eassumption.
+  - apply meet_sym. eapply diamond_task_group; eassumption.
+  - destruct (list_eq_dec Nat.eq_dec (gid h) (gid k)) as [E | Ne].
+    + rewrite E in G1. rewrite G1 in G2. injection G2 as <-. apply meet_refl.
+    + eapply diamond_groups; eassumption.
+Qed.
+
+End Diamond.
