@@ -3379,6 +3379,55 @@ Proof.
 Qed.
 
 
+(* ------------------------------------------------------------ for the steps that clear a group (to be checked) *)
+
+(* Not yet used: stated for the search to check before the steps that
+   clear, keep or resume a group rest on them. *)
+
+(* The claimants outside [g], [g]'s own waiter left out. *)
+Definition outside_triples (m : machine) (g : list nat) : list triple :=
+  map (trip m) (filter (fun t => negb (within m (group_of t) g)) (tasks m)) ++
+  map (wtrip m) (filter (fun e => negb (same_path (fst (fst e)) g || within m (group_of (snd e)) g)) (awaiting m)) ++
+  map (fun e => trip m (snd e)) (filter (fun e => negb (within m (group_of (snd e)) g)) (items m)).
+
+(* The task whose keys name the holes of a group's places: a round's
+   start, else the waiter's task. *)
+Definition region_task (m : machine) (w : waiter) : task :=
+  match kind_of m (fst (fst w)) with Round _ _ _ s => s | _ => snd w end.
+
+(* An open frame, try or round keeps the places from its name on for what
+   runs inside it, even those its body has gone past: no claimant
+   outside it claims there, names a hole there, or is named there. A
+   waiter refused goes on at the place after the frame, and a round
+   started again at its name, so these places must still be free. *)
+Definition regions_fresh (m : machine) :=
+  forall w, In w (awaiting m) ->
+  match kind_of m (fst (fst w)) with Frame | Try _ | Round _ _ _ _ => True | _ => False end ->
+  fresh_list ((region_task m w, from (fst (fst w)), beyond (fst (fst w))) :: outside_triples m (fst (fst w)))
+             (filter (fun h => negb (within m (gid h) (fst (fst w)))) (groups m))
+             (filter (fun e => negb (within m (group_of (snd e)) (fst (fst w)))) (items m)).
+
+(* A group's body that a task, waiting or not, returns to is around it:
+   clearing a group then leaves no frame naming a group gone. *)
+Definition mains_around (m : machine) :=
+  forall t g, in_machine m t -> In (MainOf g) (stack t) -> within m (group_of t) g = true.
+
+(* Where a waiter goes on: after the frame, try or trial, or at the place
+   its round was asked from. *)
+Definition waiter_place (m : machine) :=
+  forall g k u, In (g, k, u) (awaiting m) ->
+  match kind_of m g with
+  | Frame | Try _ | Trial => place_of u = advance g
+  | Round _ _ _ _ => g = 0 :: place_of u
+  | _ => True
+  end.
+
+(* A frame's or a try's body ends on the level it started on, at or after
+   its start. *)
+Definition ends_level (m : machine) :=
+  forall h, In h (groups m) -> match kind h with Frame | Try _ => True | _ => False end -> main h <> None ->
+  exists j, hd 0 (gid h) <= j /\ ends h = j :: tl (gid h).
+
 (* ------------------------------------------------------------ the induction *)
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
