@@ -21,6 +21,7 @@ Print Assumptions committed_is_by_told.
 Print Assumptions committed_is_what_was_told.
 Print Assumptions next_item_reads_only.
 Print Assumptions waits_outside_reads_only.
+Print Assumptions settles_reads_only.
 Print Assumptions sorting_needs_height.
 From Proof Require Import Frame.
 Print Assumptions at_or_after_iff.

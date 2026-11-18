@@ -391,6 +391,20 @@ Proof.
   destruct (made_inside s (fact_of_code f)) eqn:M; simpl; auto. rewrite O, M. auto.
 Qed.
 
+(* A body taken back settles by the same reading: whether a check it
+   kept waits on a fact made outside the frame. *)
+Theorem settles_reads_only s1 o :
+  settles s1 o = match o with
+                 | Gives (Refused _) | Stops (Conflict _ _ _) =>
+                     waits_outside s1 (filter (fun c => match on c with Some f => negb (made_inside s1 (fact_of_code f)) | None => false end) (waiting s1))
+                 | _ => None
+                 end.
+Proof. destruct o as [[v|d]|[f| |a b p]]; simpl; auto; apply waits_outside_reads_only. Qed.
+
+(* Settling: one look, the first check kept that waits outside, held in
+   the order kept beside the count. *)
+Definition settle_cost := look.
+
 (* The fixpoint before a choice: the count of checks waiting outside and
    whether anything is ready, each one look. *)
 Definition fixpoint_cost := Counts 2 0 0 0.

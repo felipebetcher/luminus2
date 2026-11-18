@@ -281,16 +281,10 @@ Proof.
   - destruct H as [M1 A1]. split; [simpl; congruence |]. intros A. apply undo_after; auto.
   (* tried *)
   - auto.
-  - auto.
-  - auto.
   - destruct H as [M1 A1]. destruct H0 as [M2 A2]. simpl in M1. split; [simpl; auto |].
     intros A. apply rejoined_after; [exact A | | congruence]. apply A2, A1, framed_after; auto.
   - destruct H as [M1 A1]. simpl in M1. split; [simpl; auto |].
-    intros A. apply rejoined_after; auto. apply A1, framed_after; auto.
-  - destruct H as [M1 A1]. simpl in M1. split; [simpl; auto |].
-    intros A. apply rejoined_after; auto. apply A1, framed_after; auto.
-  - destruct H as [M1 A1]. simpl in M1. split; [simpl; auto |].
-    intros A. apply rejoined_after; auto. apply A1, framed_after; auto.
+    intros A. apply rejoined_after; [exact A | | congruence]. apply A1, framed_after; auto.
   (* labels *)
   - split; auto.
   - split; auto.
