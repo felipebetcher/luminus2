@@ -82,7 +82,7 @@ the design too.
 | the key: kind, canonical form, types of the variables used | the same shape is found wherever it stands, in any run | over every design (abstract) | `key_is_forced`, `run_numbering_is_excluded` (Persist); `found_wherever_it_stands`, `translated_back`, `positions_miss_it` (Canonical) |
 | which records are kept | cost | a policy: changes no answer | `keeping_is_a_policy` (Persist) |
 | a tell writes one entry; taking back costs what was written | cost | relative | `tell_writes_one`, `undo_takes_back_what_was_written` (DWork) |
-| a question asked again is answered once, by its record: what it read as it was, what it told untold or already told that value | a made-once thing is made once, and `run` keeps no memory | over the design, for a rule that makes names and no hole | `answered_once` (DOnce); `memory_asks_again` (DReuse) |
+| a question asked again is answered once, by its record: what it read as it was, what it told untold or already told that value | a made-once thing is made once, and `run` keeps no memory | proved over the design for a leaf (a rule that asks no question, keeps no check and makes no hole); argued for the rest | `answered_once` (DOnce); `memory_asks_again` (DReuse) |
 | a check reads each item once; the key reads each variable used; cutoff finds each inner answer once | cost | over every design (lower bound) | `check_reads_every_item` (Lower); `key_reads_every_used_variable`, `cutoff_finds_every_inner_answer` (DCost) |
 | `Depth` | every case can be written | relative: a question does not know where it stands, so no chain of questions can count its asker's variables, and a program is a finite tree | argued (the chain that counted by absolute levels is gone with them) |
 | `Attempt` | a language that searches can back out of a conflict | relative: the one place a conflict is seen; a question passes it through | `run_attempt_conflict` in Design.v; the case of two alternatives over a block's hole (#1038, catalogue) |
@@ -128,7 +128,7 @@ last column.
 | Family | Files | The model | Why `Design.v` is one |
 |---|---|---|---|
 | waking in any order | Wakes.v | a store that joins, checks as monotone functions from the store to what they tell, steps in any order | a fact's `improve` is the join; a kept check run by `checked` tells what its question's rule tells; it is monotone because it reads facts only by `AtLeast` and `Final` (Monotone.v) and what a run throws away settles. Attempts holding checks back are `held_back` steps |
-| what waiting keeps | Waiting.v | facts that join, checks as black boxes on one fact | a `pending` holds the check (question and answer told), the fact it waits on (`on`), and that it has not run (it is in `waiting`); its scope, contexts and questions open are what it is run in again |
+| what waiting keeps | Waiting.v | facts that join, checks as black boxes on one fact | **waiting in place is proved over the design**: a check kept until its fact is told ends where telling first and checking after ends (`waiting_is_in_place`, DWaiting.v). That any system must keep the check, its fact and that it has not run stays argued: a `pending` holds each |
 | monotone by construction | Monotone.v | readings `Need`, `See`, `AtLeast`, `Now` over facts | `Final` is `Need` of a sealed fact, `AtLeast` is `AtLeast`; the design has no `See` and no `Now` (`only_final_gives_values`, `at_least_is_needed` are over the design) |
 | joins and cycles | Joins.v | a join on answers; rounds from an assumption | `tell_fact` joins by `improve` into what is known; `rounds_found` and `rounds_again` are the iteration of `cycle_answer_is_least`, with `join_of` and `assumed` |
 | laws and declarations | Laws.v, Declares.v | rules as patterns over two kinds, listed in any order | `rule` in `Design.v` is the dispatch; rules/DRules.v writes it from a listing over the design (`rule_of`) |
@@ -375,18 +375,20 @@ item names the theorem that asks for it.
   key from one rule make cells of one name, where every take should get
   fresh cells (terms/Kept.v). Naming an ask by its place among its
   asker's steps, as a cell is, closes it.
-- **A rule that tells of a name a value mentioning a hole of its own
-  run is refused at its second ask, not unwritable.** The second ask
-  makes the same name and another hole, and the told-once fact refuses
-  the other value (`asked_twice_names_alike_holes_apart`); a sound memory
-  runs it again too (`memory_asks_again`). Refusing it at its first ask
-  needs the engine to read which cells a value mentions: one function,
-  a parameter of the design like `improve` and `final`, and one premise
-  of a tell. The parameter changes the signature of every relation and
-  every theorem over them, so it is left out; the real elaborator keeps
-  the condition by its order (a member's type is told whole, after its
-  unknowns are settled, #1036), and every made-once case of catalogue/
-  tells a name only a value with no hole in it (#1038).
+- **What cells a value mentions.** One function from a value to the cells
+  it mentions, a parameter of the design like `improve` and `final`, at
+  one price: the signature of every relation and theorem changes, and
+  every peer ports once. It would buy three things: refusing at its first
+  ask a rule that tells a name a value mentioning a hole of its own run
+  (today it is refused at its second ask, which makes another hole);
+  `answered_once` for rules that make holes, up to the names of the holes;
+  and terms/Kept.v over the design. The real elaborator keeps the first
+  by its order (a member's type is told whole, after its unknowns are
+  settled, #1036), and every made-once case of catalogue/ tells a name
+  only a value with no hole in it (#1038).
+- **`answered_once` beyond a leaf.** For a rule that asks questions whose
+  rules meet the same conditions, and for checks kept and settled within
+  the run.
 - **Every effect with checks kept.** `every_behaviour_is_a_program` and
   `every_keeping_change_is_made` hold on a store with no check kept; with
   checks kept, a tell also wakes them, which the waking rows describe.
