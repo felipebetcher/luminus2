@@ -563,6 +563,21 @@ Fixpoint kept_inside (start : list nat) (q : nat) (o : list (nat * option nat)) 
       end
   end.
 
+(* An attempt's body that is taken back, by a refusal or by a conflict,
+   takes back the checks it kept. That is final only where none of them
+   waits on a fact made outside the frame: with that fact told sooner the
+   check would have run, and could have turned a refusal into a conflict
+   or told more before the same conflict. Where one waits so, the outcome
+   is that wait, and the body is run again once the fact is told. A wait
+   on a cell the body made is taken back with it. *)
+Definition settles (s1 : state) (o : outcome) : option nat :=
+  match o with
+  | Gives (Refused _) | Stops (Conflict _ _ _) => waits_outside s1 (waiting s1)
+  | _ => None
+  end.
+Definition settled (s1 : state) (o : outcome) : outcome :=
+  match settles s1 o with Some f => Stops (Waits f) | None => o end.
+
 Definition refused (r : result) := match r with Refused _ => true | Ok _ => false end.
 
 (* A check's answer: what was asked joined with what was told is what
@@ -623,36 +638,17 @@ Inductive run : state -> prog -> outcome -> state -> Prop :=
 
 (* An attempt's body: a trial runs it among the frame's work; a frame
    runs it set apart, then chooses what it kept, and puts back what it
-   set aside. *)
+   set aside. A body that refuses or conflicts is taken back whole and
+   chooses nothing. Either way its outcome is given only once it is
+   settled (`settled`). *)
 with tried : state -> prog -> outcome -> state -> Prop :=
-  | tried_trial s body o s1 :
-      staged s = true -> run s body o s1 -> (forall d, o <> Gives (Refused d)) -> tried s body o s1
-  (* A trial that refuses is taken back, and the checks it kept with it.
-     Its refusal is final only where none of them waits on a fact made
-     outside the frame: with that fact told sooner the check would have
-     run, and could have turned the refusal into a conflict. Choosing
-     starts with nothing waiting outside, so any such wait is the
-     trial's. A wait on the frame's own cells does not stop it: a later
-     item may fill them, in the order of the text. *)
-  | tried_trial_refused s body d s1 :
-      staged s = true -> run s body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = None ->
-      tried s body (Gives (Refused d)) s1
-  | tried_trial_unsettled s body d s1 f :
-      staged s = true -> run s body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = Some f ->
-      tried s body (Stops (Waits f)) s1
+  | tried_trial s body o s1 : staged s = true -> run s body o s1 -> tried s body (settled s1 o) s1
   | tried_frame s body v s1 o s2 :
       staged s = false -> run (framed s) body (Gives (Ok v)) s1 -> labels s1 o s2 ->
-      tried s body (match o with Gives _ => Gives (Ok v) | Stops t => Stops t end) (rejoined s s2)
-  (* A body that refuses is taken back whole, and chooses nothing; it
-     waits only where a check it kept waits on a fact made outside it. *)
-  | tried_frame_refused s body d s1 :
-      staged s = false -> run (framed s) body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = None ->
-      tried s body (Gives (Refused d)) (rejoined s s1)
-  | tried_frame_unsettled s body d s1 f :
-      staged s = false -> run (framed s) body (Gives (Refused d)) s1 -> waits_outside s1 (waiting s1) = Some f ->
-      tried s body (Stops (Waits f)) (rejoined s s1)
-  | tried_frame_stops s body t s1 :
-      staged s = false -> run (framed s) body (Stops t) s1 -> tried s body (Stops t) (rejoined s s1)
+      tried s body (settled s2 (match o with Gives _ => Gives (Ok v) | Stops t => Stops t end)) (rejoined s s2)
+  | tried_frame_back s body o s1 :
+      staged s = false -> run (framed s) body o s1 -> (forall v, o <> Gives (Ok v)) ->
+      tried s body (settled s1 o) (rejoined s s1)
 
 (* Choosing, where the frame's body is done and its propagation with it:
    the least ready check runs, its trials fill the frame's open cells,
