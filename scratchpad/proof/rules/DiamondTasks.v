@@ -11,7 +11,14 @@
      into Root.
    A step that is not a drop only grows what another task's step reads,
    so the other task decides the same edit after it, and two such edits
-   commute. A drop absorbs a step inside the group it drops. *)
+   commute. A drop absorbs a step inside the group it drops. Where a tell
+   could be refused only after the other step (a tell of the same fact, or
+   a leave joining that fact into Root), the machine with both steps is
+   reached, so consistent, and that rules the refusal out.
+
+   Beyond `wf`, the proof uses `shaped` (Invariants.v) and four facts of
+   every machine plain rules reach (`extra`), admitted here as
+   `reached_extra`. *)
 From Stdlib Require Import List Arith Bool Permutation Lia Cantor.
 From Proof Require Import Design Machine Invariants Independence Alike Respect Diamond.
 Import ListNotations.
@@ -48,29 +55,21 @@ Proof.
   - eapply reaches_step; [eassumption | apply IH; assumption].
 Qed.
 
-(* A machine one task step from a reached machine is reached. *)
-Lemma reached_task m i t m1 : reached m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 -> reached m1.
-Proof.
-  intros (bs & gv & an & R) Hi S. exists bs, gv, an. eapply reaches_snoc; [eassumption |].
-  eapply enabled_task; eassumption.
-Qed.
-
 (* What reached machines keep under plain rules beyond `wf`:
    - no task runs in Root;
    - a task that answers a block's question has nothing under that frame,
      and runs in a group directly under Root;
    - a task that answers a group's body runs in that group;
-   - a block's group is directly under Root;
    - two tasks never both answer one group's body.
    Each follows from the conductor and the steps of plain rules: tasks are
    made in their asker's group or in a new attempt's group, with the frame
    they answer at the bottom of their stack; a group's body is one task;
-   and a group is kept only once nothing runs in it. *)
+   and a group is kept only once nothing runs in it. That a block's group
+   is directly under Root is `shaped` (Invariants.v). *)
 Definition extra (m : machine) :=
   (forall t, In t (tasks m) -> group_of t <> []) /\
   (forall t b rest, In t (tasks m) -> stack t = BlockOf b :: rest -> rest = [] /\ up_of m (group_of t) = []) /\
   (forall t g rest, In t (tasks m) -> stack t = MainOf g :: rest -> group_of t = g) /\
-  (forall h q, In h (groups m) -> kind h = Block q -> up h = []) /\
   (forall i j t u g r1 r2, i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
                            stack t = MainOf g :: r1 -> stack u = MainOf g :: r2 -> False).
 
@@ -186,17 +185,6 @@ Proof.
     assert (U0 : below f w0 z) by (apply IH; [reflexivity | intros; apply H; right; assumption]).
     destruct (join_least f w0 x z U0 (H x (or_introl eq_refl))) as [y' [Ey' U]]. congruence.
   - injection E as <-. apply H. left. reflexivity.
-Qed.
-
-(* A list whose every value is under one bound joins. *)
-Lemma join_all_bounded f l z : (forall v, In v l -> below f v z) -> exists o, join_all f l = Some o /\ forall w, o = Some w -> below f w z.
-Proof.
-  induction l as [| x l IH]; intro H; simpl.
-  - exists None. split; [reflexivity | discriminate].
-  - destruct IH as [o [E U]]; [intros; apply H; right; assumption |]. rewrite E. destruct o as [w0 |].
-    + destruct (join_least f w0 x z (U w0 eq_refl) (H x (or_introl eq_refl))) as [y [Ey Uy]]. rewrite Ey.
-      exists (Some y). split; [reflexivity | intros w Ew; injection Ew as <-; assumption].
-    + exists (Some x). split; [reflexivity | intros w Ew; injection Ew as <-; apply H; left; reflexivity].
 Qed.
 
 Lemma join_all_some_in f l w : join_all f l = Some (Some w) -> l <> [].
@@ -731,9 +719,6 @@ Proof.
   destruct p; [| simpl in L; lia]. simpl in E.
   destruct (chain_hd m x) as [r1 E1], (chain_hd m y) as [r2 E2]. rewrite E, E2 in E1. injection E1 as ->. reflexivity.
 Qed.
-
-Lemma within_root m x : tree m -> found m x -> within m x [] = true.
-Proof. intros T F. apply within_iff. apply tree_root_in; assumption. Qed.
 
 Lemma within_step m x g : tree m -> found m x -> x <> [] -> within m x g = same_path g x || within m (up_of m x) g.
 Proof. intros T F N. unfold within at 1. rewrite (chain_cons m x T F N). reflexivity. Qed.
@@ -1346,9 +1331,6 @@ Proof.
   first [assumption | reflexivity].
 Qed.
 
-Lemma decide_open m j u body k kd : decide m j u = Some (eOpen body k kd) -> kd <> Trial.
-Proof. unfold decide, tell_effect. intro H. split_matches H; inversion H; subst; discriminate. Qed.
-
 (* ------------------------------------------------------------ two simple edits *)
 
 Lemma edit_groups_map gn k gs : edit_groups gn k gs = map (at_name gn k) gs.
@@ -1595,13 +1577,6 @@ Proof.
   destruct (told_decision m (group_of t) c0 v) as [[x0 |] |]; try discriminate; inversion H; subst. eexists; eexists; reflexivity.
 Qed.
 
-Lemma resolve_main m t e ts gn r p ng nw : resolve m t e = Simple ts gn (gMain r p) ng nw -> exists g, e = eMain g r p /\ gn = g.
-Proof.
-  destruct e; simpl; intro H; try discriminate.
-  - destruct (told_decision m (group_of t) c v) as [[x0 |] |]; discriminate.
-  - inversion H; subst. exists gn. split; reflexivity.
-Qed.
-
 Lemma compat_cases k1 k2 :
   compatible k1 k2 \/ (exists c x x', k1 = gTold c x /\ k2 = gTold c x') \/ (exists r p r' p', k1 = gMain r p /\ k2 = gMain r' p').
 Proof.
@@ -1707,7 +1682,7 @@ Proof.
       * subst k1 k2. destruct Sf1 as (_ & _ & _ & [E1 | E1] & _ & _ & M1); [discriminate |].
         destruct Sf2 as (_ & _ & _ & [E2 | E2] & _ & _ & M2); [discriminate |].
         destruct (M1 r p eq_refl) as [r1 S1]. destruct (M2 r' p' eq_refl) as [r2 S2].
-        destruct X as (_ & _ & _ & _ & X5). apply (X5 i j t u (group_of t) r1 r2 Ne Hi Hj S1).
+        destruct X as (_ & _ & _ & X5). apply (X5 i j t u (group_of t) r1 r2 Ne Hi Hj S1).
         rewrite S2. do 2 f_equal. congruence.
 Qed.
 
@@ -1943,9 +1918,6 @@ Qed.
 Lemma resolve_not_leave m t e g why : resolve m t e = Drop g why -> forall b r, e <> eLeave b r.
 Proof. intros H b r ->. discriminate. Qed.
 
-Lemma drop_some_eq m g w : drop m g (Some w) = do_edit m 0 (Drop g w).
-Proof. reflexivity. Qed.
-
 (* A drop of a group meets a step inside it: the drop alone. *)
 Lemma meet_absorb m i t j u e1 e2 why E2 :
   simple_decl -> reached m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
@@ -1957,7 +1929,7 @@ Proof.
   intros Dl R Ne Hi Hj D1 D2 R1 R2 In_.
   destruct (ctx m Dl R) as (W & P & X).
   pose proof W as (T & N & O & _ & _ & Wp & Wo & Wl & _ & G & Xo & _ & Fr & _ & _ & _ & C).
-  pose proof X as (X1 & X2 & X3 & X4 & X5).
+  pose proof X as (X1 & X2 & X3 & X5). pose proof (reached_shaped improve final cells_of rule declare m R) as (_ & _ & X4).
   assert (Ft : found m (group_of t)) by (apply (tasks_found m t G); eapply nth_error_In; eassumption).
   assert (Fu : found m (group_of u)) by (apply (tasks_found m u G); eapply nth_error_In; eassumption).
   assert (Nt : group_of t <> []) by (apply X1; eapply nth_error_In; eassumption).
@@ -2021,12 +1993,6 @@ Proof. induction l as [| x l IH]; simpl; [reflexivity |]. destruct (p (f x)); si
 
 Lemma filter_keep_one {A} (p : A -> bool) l i x :
   nth_error l i = Some x -> p x = true -> Permutation (filter p l) (x :: filter p (without i l)).
-Proof.
-  intros H Px. eapply Permutation_trans; [apply Permutation_filter, (without_perm l i x H) |]. simpl. rewrite Px. apply Permutation_refl.
-Qed.
-
-Lemma filter_drop_one {A} (p : A -> bool) l i x :
-  nth_error l i = Some x -> p x = false -> Permutation (filter p l) (filter p (without i l)).
 Proof.
   intros H Px. eapply Permutation_trans; [apply Permutation_filter, (without_perm l i x H) |]. simpl. rewrite Px. apply Permutation_refl.
 Qed.
@@ -2471,13 +2437,6 @@ Proof.
   destruct (improve f o b) as [y |] eqn:Ey; [| exfalso; apply (Hb o b eq_refl eq_refl Ey)].
   pose proof (A f o a b) as A1. pose proof (A f o b a) as A2. rewrite Ex in A1. rewrite Ey in A2.
   rewrite A1, A2, (Cm f a b). reflexivity.
-Qed.
-
-Lemma find_group_member m x h : names_once m -> In h (groups m) -> gid h = x -> find_group m x = Some h.
-Proof.
-  intros N Hin Hg. destruct (find_group m x) as [h' |] eqn:E.
-  - apply find_group_some in E as [Hin' Hg']. f_equal. apply (names_in_eq m h' h N Hin' Hin). congruence.
-  - exfalso. assert (found m x) by (apply found_iff; exists h; split; assumption). contradiction.
 Qed.
 
 (* Two blocks leave, in either order. *)
@@ -3269,4 +3228,64 @@ Proof.
     exact (Tr _ _ _ A1 (Tr _ _ _ A3 (Sy _ _ A2))).
 Qed.
 
+(* ------------------------------------------------------------ the diamond *)
+
+Lemma resolve_tell_some m t c v ts ts' gn k ng nw :
+  resolve m t (eTell c v ts) = Simple ts' gn k ng nw -> exists d, told_decision m (group_of t) c v = Some d.
+Proof. simpl. destruct (told_decision m (group_of t) c v) as [d |]; [exists d; reflexivity | discriminate]. Qed.
+
+Theorem diamond_tasks_plain_proof m i t j u m1 m2 :
+  simple_decl -> reached m -> i <> j ->
+  nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  step_task m i t = Some m1 -> step_task m j u = Some m2 -> meet m1 m2.
+Proof.
+  intros Dl R Ne Hi Hj S1 S2.
+  destruct (ctx m Dl R) as (W & P & X). assert (N : names_once m) by apply W.
+  rewrite (step_decide m i t Dl P N) in S1. rewrite (step_decide m j u Dl P N) in S2.
+  destruct (decide m i t) as [e1 |] eqn:D1; [| discriminate]. destruct (decide m j u) as [e2 |] eqn:D2; [| discriminate].
+  injection S1 as <-. injection S2 as <-.
+  pose proof (meet_sym improve final cells_of rule declare) as Sym.
+  destruct (resolve m t e1) as [ts1 gn1 k1 ng1 nw1 | g1 w1 | g1 b1 r1] eqn:R1;
+    destruct (resolve m u e2) as [ts2 gn2 k2 ng2 nw2 | g2 w2 | g2 b2 r2] eqn:R2;
+    try (pose proof (resolve_drop_group m t e1 _ _ R1) as ->);
+    try (pose proof (resolve_drop_group m u e2 _ _ R2) as ->);
+    try (destruct (resolve_leave m t e1 _ _ _ R1) as [_ ->]);
+    try (destruct (resolve_leave m u e2 _ _ _ R2) as [_ ->]).
+  - (* two simple steps *)
+    assert (Dec : (exists c v1 v2 ts ts', e1 = eTell c v1 ts /\ e2 = eTell c v2 ts') \/
+                  (forall c v1 v2 ts ts', e1 = eTell c v1 ts -> e2 = eTell c v2 ts' -> False)).
+    { destruct e1; try (right; intros; discriminate). destruct e2; try (right; intros; discriminate).
+      destruct (Nat.eq_dec c c0) as [<- | Nc]; [left; do 5 eexists; split; reflexivity | right; intros; congruence]. }
+    destruct Dec as [(c & v1 & v2 & ts & ts' & -> & ->) | NS].
+    + destruct (resolve_tell_some m t c v1 ts _ _ _ _ _ R1) as [d1 Td1].
+      destruct (resolve_tell_some m u c v2 ts' _ _ _ _ _ R2) as [d2 Td2].
+      rewrite <- R1, <- R2. apply (meet_tell_tell m i t j u c v1 v2 ts ts' d1 d2); assumption.
+    + apply (meet_simple_simple m i t j u e1 e2); assumption.
+  - (* a simple step and a drop *)
+    destruct (within m (group_of t) (group_of u)) eqn:Wt.
+    + apply Sym. apply (meet_absorb m j u i t e2 e1 w2 _); try assumption; congruence.
+    + apply (meet_simple_drop m i t j u e1 e2); assumption.
+  - (* a simple step and a leave *)
+    apply (meet_simple_leave m i t j u e1 e2); assumption.
+  - (* a drop and a simple step *)
+    destruct (within m (group_of u) (group_of t)) eqn:Wu.
+    + apply (meet_absorb m i t j u e1 e2 w1 _); assumption.
+    + apply Sym. apply (meet_simple_drop m j u i t e2 e1); try assumption; congruence.
+  - (* two drops *)
+    destruct (within m (group_of u) (group_of t)) eqn:Wu; [apply (meet_absorb m i t j u e1 e2 w1 _); assumption |].
+    destruct (within m (group_of t) (group_of u)) eqn:Wt; [apply Sym; apply (meet_absorb m j u i t e2 e1 w2 _); try assumption; congruence |].
+    apply (meet_drop_drop m i t j u e1 e2); assumption.
+  - (* a drop and a leave *)
+    destruct (within m (group_of u) (group_of t)) eqn:Wu; [apply (meet_absorb m i t j u e1 e2 w1 _); assumption |].
+    apply (meet_drop_leave m i t j u e1 e2); assumption.
+  - (* a leave and a simple step *)
+    apply Sym. apply (meet_simple_leave m j u i t e2 e1); try assumption; congruence.
+  - (* a leave and a drop *)
+    destruct (within m (group_of t) (group_of u)) eqn:Wt; [apply Sym; apply (meet_absorb m j u i t e2 e1 w2 _); try assumption; congruence |].
+    apply Sym. apply (meet_drop_leave m j u i t e2 e1); try assumption; congruence.
+  - (* two leaves *)
+    apply (meet_leave_leave m i t j u e1 e2); assumption.
+Qed.
+
 End DiamondTasks.
+
