@@ -452,6 +452,224 @@ Proof.
   - exists t'. split; [apply (in_without _ i); assumption | reflexivity].
 Qed.
 
+(* An item added in a group a task is in. *)
+Lemma inv_add_item m e :
+  inv m -> find_group m (fst (fst e)) <> None -> find_group m (group_of (snd e)) <> None ->
+  (forall h, In h (groups m) -> kind h = Trial -> fst (fst e) <> up h) ->
+  items_apart (with_items m (e :: items m)) -> inv (with_items m (e :: items m)).
+Proof.
+  intros ((T & N & O & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C) & L) F1 F2 Ftr Ia.
+  set (m' := with_items m (e :: items m)). assert (G : groups m' = groups m) by reflexivity.
+  split; [| apply (sg_layers_home m m' G L)].
+  split; [apply (sg_tree m m' G T) |]. split; [apply (sg_names m m' G N) |]. split; [apply (sg_one_maker m m' G O) |].
+  split; [exact B |].
+  split.
+  { intros h Hin Hk. destruct (F h Hin Hk) as (X1 & X2 & X3). split; [exact X1 | split; [exact X2 |]].
+    intros e' [<- | He]; [apply Ftr; assumption | apply X3; assumption]. }
+  split; [exact W1 |]. split; [exact W2 |]. split; [exact W3 |]. split; [exact W4 |].
+  split.
+  { destruct IG as (I1 & I2). split; [exact I1 |]. intros e' [<- | He]; [split; assumption | apply I2; assumption]. }
+  split; [exact A1 |]. split; [exact A2 |]. split; [exact A3 |]. split; [exact OA |]. split; [exact Ia |].
+  split; [exact OT | apply (sg_consistent m m' G C)].
+Qed.
+
+Lemma task_group_found m t : inv m -> In t (tasks m) -> find_group m (group_of t) <> None.
+Proof. intros ((_ & _ & _ & _ & _ & _ & _ & _ & _ & (I1 & _) & _) & _) Ht. apply I1. assumption. Qed.
+
+Lemma task_not_trial_frame m t h : inv m -> In t (tasks m) -> In h (groups m) -> kind h = Trial -> group_of t <> up h.
+Proof. intros ((_ & _ & _ & _ & F & _) & _) Ht Hin Hk. apply (proj1 (F h Hin Hk)). assumption. Qed.
+
+(* ------------------------------------------------------------ groups edited in place *)
+
+Lemma find_map_gid (l : list group) (phi : group -> group) g :
+  (forall x, In x l -> gid (phi x) = gid x) ->
+  List.find (fun y => same_path (gid y) g) (map phi l) = option_map phi (List.find (fun y => same_path (gid y) g) l).
+Proof.
+  induction l as [| x l IH]; intro H; simpl; [reflexivity |].
+  rewrite (H x (or_introl eq_refl)). destruct (same_path (gid x) g); [reflexivity |].
+  apply IH. intros y Hy. apply H. right. assumption.
+Qed.
+
+(* Each group edited in place: its name, its up and its kind kept, and
+   nothing it made forgotten. *)
+Section Reshape.
+Variables (m m' : machine) (phi : group -> group).
+Hypotheses (G : groups m' = map phi (groups m))
+  (Pid : forall x, In x (groups m) -> gid (phi x) = gid x)
+  (Pup : forall x, In x (groups m) -> up (phi x) = up x)
+  (Pkind : forall x, In x (groups m) -> kind (phi x) = kind x)
+  (Pmade : forall x, In x (groups m) -> incl (made x) (made (phi x)))
+  (Ts : tasks m' = tasks m) (Aw : awaiting m' = awaiting m) (It : items m' = items m) (As : aside m' = aside m)
+  (V : verdicts m' = verdicts m).
+
+Lemma rs_find g : find_group m' g = option_map phi (find_group m g).
+Proof. unfold find_group. rewrite G. apply find_map_gid. assumption. Qed.
+
+Lemma rs_found g : find_group m' g <> None <-> find_group m g <> None.
+Proof. rewrite rs_find. destruct (find_group m g); simpl; split; intros H E; try discriminate; apply H; reflexivity. Qed.
+
+Lemma rs_in h' : In h' (groups m') -> exists x, In x (groups m) /\ h' = phi x.
+Proof. rewrite G. intro H. apply in_map_iff in H as (x & <- & Hx). exists x. auto. Qed.
+
+Lemma rs_up_of g : up_of m' g = up_of m g.
+Proof.
+  unfold up_of. rewrite rs_find. destruct (find_group m g) as [x |] eqn:E; [| reflexivity].
+  simpl. apply find_group_some in E as [Hx _]. apply Pup. assumption.
+Qed.
+
+Lemma rs_kind_of g : kind_of m' g = kind_of m g.
+Proof.
+  unfold kind_of. rewrite rs_find. destruct (find_group m g) as [x |] eqn:E; [| reflexivity].
+  simpl. apply find_group_some in E as [Hx _]. apply Pkind. assumption.
+Qed.
+
+Lemma rs_chain g : chain m' g = chain m g.
+Proof. unfold chain. rewrite G, length_map. apply climb_agree. intros x _. apply rs_up_of. Qed.
+
+Lemma rs_within g a : within m' g a = within m g a.
+Proof. unfold within. rewrite rs_chain. reflexivity. Qed.
+
+Lemma rs_through g : through m' g = through m g.
+Proof. unfold through. rewrite rs_kind_of. reflexivity. Qed.
+
+Lemma rs_frame_of g : frame_of m' g = frame_of m g.
+Proof. unfold frame_of. rewrite rs_chain. f_equal. apply filter_ext. intro x. rewrite rs_through. reflexivity. Qed.
+
+Lemma rs_upto_round l : upto_round m' l = upto_round m l.
+Proof. induction l as [| x l IH]; simpl; [reflexivity |]. rewrite rs_kind_of, IH. reflexivity. Qed.
+
+Lemma rs_made_inside g f : made_inside m g f = true -> made_inside m' g f = true.
+Proof.
+  unfold made_inside. rewrite G. destruct (fact_of_code f) as [b n | c]; intro H; apply existsb_exists in H as (x & Hx & Hp);
+    apply existsb_exists; exists (phi x); (split; [apply in_map; assumption |]).
+  - rewrite (Pkind x Hx), (Pid x Hx), rs_within. assumption.
+  - rewrite (Pid x Hx), rs_within. apply andb_prop in Hp as [H1 H2]. rewrite H1. simpl.
+    apply existsb_exists in H2 as (y & Hy & Ey). apply existsb_exists. exists y. split; [apply (Pmade x Hx); assumption | assumption].
+Qed.
+
+Lemma rs_tree : tree m -> tree m'.
+Proof.
+  intros (A & B & C & D). apply tree_intro.
+  - apply rs_found. assumption.
+  - rewrite rs_up_of. assumption.
+  - intros h' Hh' Hne. destruct (rs_in h' Hh') as (x & Hx & ->). rewrite (Pid x Hx) in *. rewrite (Pup x Hx).
+    rewrite rs_found. apply C; assumption.
+  - intros h' Hh'. destruct (rs_in h' Hh') as (x & Hx & ->). exists (length (groups m')).
+    change (In [] (chain m' (gid (phi x)))). rewrite rs_chain, (Pid x Hx). apply D. assumption.
+Qed.
+
+Lemma rs_gids : map gid (groups m') = map gid (groups m).
+Proof. rewrite G, map_map. apply map_ext_in. assumption. Qed.
+
+Lemma rs_names : names_once m -> names_once m'.
+Proof. unfold names_once. rewrite rs_gids. auto. Qed.
+
+Lemma rs_one_try : one_try m -> one_try m'.
+Proof.
+  unfold one_try. rewrite G, !flat_map_concat_map, !map_map.
+  replace (map (fun x => match kind (phi x) with Try b => [b] | _ => [] end) (groups m))
+    with (map (fun x => match kind x with Try b => [b] | _ => [] end) (groups m)) by (apply map_ext_in; intros x Hx; rewrite Pkind; auto).
+  replace (map (fun x => match kind (phi x) with Block q => [q] | _ => [] end) (groups m))
+    with (map (fun x => match kind x with Block q => [q] | _ => [] end) (groups m)) by (apply map_ext_in; intros x Hx; rewrite Pkind; auto).
+  auto.
+Qed.
+
+(* Everything but where a layer's facts are made, and whether layers
+   join. *)
+Lemma rs_wf_parts :
+  wf improve m ->
+  tree m' /\ names_once m' /\ no_block_after_verdict m' /\ trial_holds_frame m' /\
+  waiter_in_parent m' /\ waiters_once m' /\ waiters_live m' /\ waited_for m' /\ in_groups m' /\
+  asides_once m' /\ asides_live m' /\ asides_fresh m' /\ openers_apart m' /\ items_apart m' /\ one_try m'.
+Proof.
+  intros (T & N & O & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C).
+  split; [apply rs_tree; assumption |]. split; [apply rs_names; assumption |].
+  split; [intros h' q Hh' Hk; destruct (rs_in h' Hh') as (x & Hx & ->); rewrite V; apply (B x q Hx); rewrite <- (Pkind x Hx); assumption |].
+  split.
+  { intros h' Hh' Hk. destruct (rs_in h' Hh') as (x & Hx & ->). rewrite (Pkind x Hx) in Hk.
+    destruct (F x Hx Hk) as (F1 & F2 & F3). rewrite (Pup x Hx). split; [| split].
+    - rewrite Ts. assumption.
+    - intros y' Hy' Hu Hg. destruct (rs_in y' Hy') as (y & Hy & ->). rewrite (Pup y Hy) in Hu. rewrite (Pid y Hy) in *.
+      rewrite (Pid x Hx). apply F2; assumption.
+    - rewrite It. assumption. }
+  split.
+  { intros g k t h' Hw Hf. rewrite Aw in Hw. rewrite rs_find in Hf. destruct (find_group m g) as [x |] eqn:E; [| discriminate].
+    injection Hf as <-. pose proof E as E'. apply find_group_some in E' as [Hx _]. rewrite (Pup x Hx). apply (W1 g k t x Hw E). }
+  split; [unfold waiters_once; rewrite Aw; assumption |].
+  split; [intros e He; rewrite Aw in He; apply rs_found, W3, He |].
+  split; [intros h' Hh'; destruct (rs_in h' Hh') as (x & Hx & ->); rewrite (Pkind x Hx), (Pid x Hx), Aw; apply W4, Hx |].
+  split.
+  { destruct IG as (I1 & I2). split.
+    - intros t Ht. rewrite Ts in Ht. apply rs_found, I1, Ht.
+    - intros e He. rewrite It in He. rewrite !rs_found. apply I2, He. }
+  split; [unfold asides_once; rewrite As; assumption |].
+  split.
+  { destruct A2 as (X1 & X2). split.
+    - intros e He. rewrite As in He. destruct (X1 e He) as (x & E & Hk). exists (phi x). rewrite rs_find, E.
+      apply find_group_some in E as [Hx _]. rewrite (Pkind x Hx). auto.
+    - intros h' Hh' Hk. destruct (rs_in h' Hh') as (x & Hx & ->). rewrite (Pkind x Hx) in Hk. rewrite (Pid x Hx), As. apply X2; assumption. }
+  split; [intros x ts gs ws its xs Hx; rewrite As in Hx; apply (A3 x ts gs ws its xs Hx) |].
+  split; [unfold openers_apart; rewrite Ts; assumption |]. split; [unfold items_apart; rewrite It; assumption |].
+  apply rs_one_try. assumption.
+Qed.
+
+(* Where no layer changes, the layers stay home and join. *)
+Hypothesis Play : forall x, In x (groups m) -> layer (phi x) = layer x.
+
+Lemma rs_layer_of g : layer_of m' g = layer_of m g.
+Proof.
+  unfold layer_of. rewrite rs_find. destruct (find_group m g) as [x |] eqn:E; [| reflexivity].
+  simpl. apply find_group_some in E as [Hx _]. apply Play. assumption.
+Qed.
+
+Lemma rs_consistent : consistent improve m -> consistent improve m'.
+Proof.
+  intros C g f. unfold on_groups. rewrite rs_chain, rs_upto_round.
+  replace (flat_map _ _) with (on_groups m (upto_round m (chain m g)) f); [apply C |].
+  unfold on_groups. apply flat_map_ext. intro x. rewrite rs_layer_of. reflexivity.
+Qed.
+
+Lemma rs_layers_home : layers_home m -> layers_home m'.
+Proof.
+  intros L h' f v Hh' Hne Hf. destruct (rs_in h' Hh') as (x & Hx & ->). rewrite (Pid x Hx) in *. rewrite (Play x Hx) in Hf.
+  rewrite rs_frame_of. apply rs_made_inside. apply (L x f v); assumption.
+Qed.
+
+Lemma rs_inv : inv m -> one_maker m' -> inv m'.
+Proof.
+  intros [W L] O. pose proof (rs_wf_parts W) as (T & N & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT).
+  split; [| apply rs_layers_home, L].
+  repeat (split; [assumption |]). apply rs_consistent. apply W.
+Qed.
+
+End Reshape.
+
+(* One group set in place. *)
+Lemma set_group_reshape m h h' :
+  names_once m -> In h (groups m) -> gid h' = gid h ->
+  groups (set_group m h') = map (fun x => if same_path (gid x) (gid h') then h' else x) (groups m) /\
+  (forall x, In x (groups m) -> gid ((fun x => if same_path (gid x) (gid h') then h' else x) x) = gid x) /\
+  (forall x, In x (groups m) -> (fun x => if same_path (gid x) (gid h') then h' else x) x = x \/ x = h).
+Proof.
+  intros N Hin Hg. split; [reflexivity |]. split.
+  - intros x Hx. destruct (same_path (gid x) (gid h')) eqn:E; [apply same_path_true in E; congruence | reflexivity].
+  - intros x Hx. destruct (same_path (gid x) (gid h')) eqn:E; [right | left; reflexivity].
+    apply same_path_true in E. rewrite Hg in E. apply (nodup_map_inj gid (groups m)); assumption.
+Qed.
+
+(* A group set in place, keeping its name, up and kind and what it made,
+   and its layer. *)
+Lemma inv_set_group m h h' :
+  inv m -> In h (groups m) -> gid h' = gid h -> up h' = up h -> kind h' = kind h -> incl (made h) (made h') ->
+  layer h' = layer h -> one_maker (set_group m h') -> inv (set_group m h').
+Proof.
+  intros I Hin Hg Hu Hk Hm Hl O. pose proof (proj1 (proj2 (proj1 I))) as N.
+  destruct (set_group_reshape m h h' N Hin Hg) as (G & Pid & P).
+  apply (rs_inv m _ _ G Pid); try reflexivity; try assumption;
+    intros x Hx; destruct (P x Hx) as [-> | ->]; try reflexivity; try (apply incl_refl);
+    destruct (same_path (gid h) (gid h')) eqn:E; try (rewrite Hg, same_path_refl in E; discriminate); assumption.
+Qed.
+
 (* ------------------------------------------------------------ the induction *)
 
 Local Abbreviation enabled := (enabled improve final cells_of rule declare).
@@ -487,14 +705,16 @@ Lemma openers_step m m1 : reached m -> In m1 (enabled m) -> openers_apart m1.
 Admitted.
 Lemma items_step m m1 : reached m -> In m1 (enabled m) -> items_apart m1.
 Admitted.
+Lemma one_try_step m m1 : reached m -> In m1 (enabled m) -> one_try m1.
+Admitted.
 
 (* What a step must keep of the four above, given to each case. *)
-Definition placed (m1 : machine) := names_once m1 /\ one_maker m1 /\ openers_apart m1 /\ items_apart m1.
+Definition placed (m1 : machine) := names_once m1 /\ one_maker m1 /\ openers_apart m1 /\ items_apart m1 /\ one_try m1.
 
 Lemma placed_step m m1 : reached m -> In m1 (enabled m) -> placed m1.
 Proof.
-  intros R E. split; [apply (names_step m) | split; [apply (one_maker_step m) | split; [apply (openers_step m) | apply (items_step m)]]];
-    assumption.
+  intros R E. split; [apply (names_step m) | split; [apply (one_maker_step m) | split; [apply (openers_step m) |
+    split; [apply (items_step m) | apply (one_try_step m)]]]]; assumption.
 Qed.
 
 (* A task's step that leaves one task in its group, at its place or
@@ -503,11 +723,11 @@ Lemma step_one_task m i t t' :
   inv m -> nth_error (tasks m) i = Some t -> group_of t' = group_of t -> placed (replace m i [t']) ->
   inv (replace m i [t']).
 Proof.
-  intros I Hi G (_ & _ & Op & _). apply (inv_replace m i t); try assumption. intros u [<- | []]. assumption.
+  intros I Hi G (_ & _ & Op & _ & _). apply (inv_replace m i t); try assumption. intros u [<- | []]. assumption.
 Qed.
 
 Lemma step_no_task m i t : inv m -> nth_error (tasks m) i = Some t -> placed (replace m i []) -> inv (replace m i []).
-Proof. intros I Hi (_ & _ & Op & _). apply (inv_replace m i t); try assumption. intros u []. Qed.
+Proof. intros I Hi (_ & _ & Op & _ & _). apply (inv_replace m i t); try assumption. intros u []. Qed.
 
 Lemma step_back_to m i t r m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> back_to improve declare m i t r = m1 ->
@@ -524,7 +744,20 @@ Admitted.
 Lemma step_new_cell m i t kd k m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Ask (NewCell kd) k ->
   step_task m i t = Some m1 -> placed m1 -> inv m1.
-Admitted.
+Proof.
+  intros _ I Hi P S Pl. unfold Machine.step_task in S. rewrite P in S. injection S as <-.
+  set (n := cell_name kd (map fst (open_of t)) (place_of t)) in *.
+  set (m0 := match kd, find_group m (group_of t) with
+             | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h))
+             | _, _ => m end) in *.
+  assert (I0 : inv m0 /\ tasks m0 = tasks m).
+  { unfold m0. destruct kd; [| split; [assumption | reflexivity]]. destruct (find_group m (group_of t)) as [h |] eqn:E;
+      [| split; [assumption | reflexivity]].
+    split; [| reflexivity]. apply find_group_some in E as [Hin _].
+    apply (inv_set_group m h); try assumption; try reflexivity; [intros c Hc; right; assumption |].
+    apply Pl. }
+  destruct I0 as [I0 T0]. apply (step_one_task m0 i t); try assumption; [rewrite T0; assumption | reflexivity].
+Qed.
 
 Lemma step_tell m i t f v k m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Tell f v k ->
@@ -534,7 +767,19 @@ Admitted.
 Lemma step_check m i t q us a k m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Check q us a k ->
   step_task m i t = Some m1 -> placed m1 -> inv m1.
-Admitted.
+Proof.
+  intros _ I Hi P S Pl. pose proof (nth_error_In _ _ Hi) as Ht. unfold Machine.step_task in S. rewrite P in S.
+  destruct (Nat.eqb (stage (declare q)) 0); injection S as <-.
+  - apply (inv_replace m i t); [assumption | assumption | | apply Pl]. intros u [<- | [<- | []]]; reflexivity.
+  - match goal with |- inv (with_items ?m' (?e :: _)) => change (inv (with_items m' (e :: items m'))) end.
+    apply inv_add_item; [apply (step_one_task m i t); [assumption | assumption | reflexivity |] | | | | apply Pl].
+    + destruct Pl as (P1 & P2 & P3 & P4 & P5). split; [exact P1 | split; [exact P2 | split; [| split; [| exact P5]]]].
+      * exact P3.
+      * unfold items_apart in P4 |- *. simpl in P4. inversion P4. assumption.
+    + simpl. apply (task_group_found m t); assumption.
+    + simpl. apply (task_group_found m t); assumption.
+    + intros h Hin Hk. simpl in *. apply (task_not_trial_frame m t h); assumption.
+Qed.
 
 Lemma step_attempt m i t body k kd m1 :
   reached m -> inv m -> nth_error (tasks m) i = Some t -> prog_of t = Attempt body k -> stage_of t = 0 ->
