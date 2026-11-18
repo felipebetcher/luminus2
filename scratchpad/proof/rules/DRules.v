@@ -6,8 +6,10 @@
    question and whose guard is told stand; under `One` the one first by
    rank answers (precision, then a guarded rule above an unguarded one,
    Listing.v), and where none stands the question is refused; under
-   `Every` the engine runs those that stand as checks (`every`, which
-   Listing.v and Wakes.v require to be free of order).
+   `Every` the engine runs those that stand (`every`): a veto as a check
+   of a question its feature owns, a contribution checked with the
+   join's unit and then asked and joined, as Design.v says; Listing.v
+   and Wakes.v are why this is free of order.
 
    - `dispatch_equal`: a feature that leaves a question alone (each of
      its rules that names it is guarded by a fact of its own about it)
@@ -159,7 +161,7 @@ Theorem runs_alike (first second : list drule) s p o s1 :
 Proof.
   intros Eq A G H.
   destruct (simulate_two improve final (rule_of first) (rule_of second) declare its_own_untold alike) with
-    (s := s) (p := p) (o := o) (s1 := s1) (t := s) as [t1 [H2 [<- _]]]; auto.
+    (RP := @eq pending) (s := s) (p := p) (o := o) (s1 := s1) (t := s) as [t1 [H2 [<- _]]]; auto.
   - intros s0 t q o0 s2 [<- A0] _ e. exists s2. split; [auto |]. split; auto.
     intros f O. rewrite (reading_facts _ _ _ _ e). auto.
   - intros s0 t f v [<- A0] N. destruct (tell_fact improve s0 f v) eqn:e; auto. split; auto. eapply absent_tell; eauto.
@@ -170,9 +172,12 @@ Proof.
   - intros s0 t q [<- _] _. auto.
   - intros s0 t q a [<- A0]. split; auto.
   - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
-  - intros s0 t q a f [<- A0]. split; auto.
-  - intros s0 t f [<- _] E. auto.
-  - intros s0 t f c [<- A0] I. exists c. repeat split; auto.
+  - intros s0 t q a f [<- A0] _. split; auto.
+  - intros s0 t f [<- _]. apply Forall2_same.
+  - intros s0 t [<- _]. apply Forall2_same.
+  - intros s0 t c c' [<- A0] <-. repeat split; auto.
+  - intros s0 t [<- A0]. split; auto.
+  - intros s0 t s2 t1 [<- _] [<- A1]. split; auto.
   - intros e E. specialize (G e E). destruct e as [st s0|q s0]; simpl; auto.
     intros t [<- A0]. apply Eq; auto. apply sealed_absent. auto.
   - split; auto.

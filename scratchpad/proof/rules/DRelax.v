@@ -61,7 +61,7 @@ Proof.
     (fun s q o s1 _ => (forall x, q = Ruled x -> not_refused o) -> asked improve final relaxed declare s q o s1)
     (fun s q a o s1 _ => not_refused o -> rounds improve final relaxed declare s q a o s1)
     (fun s q a o s1 _ => not_refused o -> checked improve final relaxed declare s q a o s1)
-    (fun s f o s1 _ => o = Gives (Ok 0) -> wake improve final relaxed declare s f o s1)).
+    (fun s cs o s1 _ => o = Gives (Ok 0) -> wake improve final relaxed declare s cs o s1)).
   - intros s r N S p2 Rl. inversion Rl; subst; [constructor | simpl in N; contradiction].
   - intros s q k r s1 o s2 Ha IHa Hk IHk N S p2 Rl.
     assert (Sk : forall x, strict (k x)) by (inversion S; auto).
@@ -100,9 +100,12 @@ Proof.
   - intros s p body k o s2 e Hk IHk N S p2 Rl.
     inversion S as [| | | | |p0 b0 k0 Sb Wk Sk|]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
-  - intros s body k v s1 o s2 Hb IHb Hk IHk N S p2 Rl.
+  - intros s body k v s1 s2 o s3 Hb IHb Hw IHw Hk IHk N S p2 Rl.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
-    inversion Rl; subst; (eapply run_attempt_ok; [apply IHb; simpl; auto | apply IHk; auto]).
+    inversion Rl; subst; (eapply run_attempt_ok; [apply IHb; simpl; auto | apply IHw; reflexivity | apply IHk; auto]).
+  - intros s body k v s1 d s2 o s3 Hb IHb Hw IHw Hk IHk N S p2 Rl.
+    inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
+    rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
   - intros s body k d s1 o s2 Hb IHb Hk IHk N S p2 Rl.
     inversion S as [| | | | | |b0 k0 Sb Wk Sk]; subst.
     rewrite Wk in Hk. inversion Hk; subst. simpl in N. contradiction.
@@ -124,9 +127,9 @@ Proof.
   - intros s q a d s1 Ha IHa N. simpl in N. contradiction.
   - intros s q a f s1 Ha IHa N. eapply checked_kept. apply IHa. intros. simpl. auto.
   - intros s q a s1 Ha IHa N. apply checked_bounded. apply IHa. intros. simpl. auto.
-  - intros s f e N. apply wake_none. auto.
-  - intros s f c s1 o s2 I Hc IHc Hw IHw N. eapply wake_some; eauto. apply IHc. simpl. auto.
-  - intros s f c d s1 o s2 I Hc IHc Hw IHw N. destruct o as [[v|e]|t0]; simpl in N; discriminate.
+  - intros s N. apply wake_none.
+  - intros s c cs s1 o s2 Hc IHc Hw IHw N. eapply wake_some; [apply IHc; simpl; auto | apply IHw; auto].
+  - intros s c cs d s1 o s2 Hc IHc Hw IHw N. destruct o as [[v|e]|t0]; simpl in N; discriminate.
 Qed.
 
 (* What the base does without being refused, the relaxed language does

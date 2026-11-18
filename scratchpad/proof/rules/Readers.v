@@ -39,10 +39,21 @@
      about the shared texts cannot be dropped: where it fails, a text
      exists whose readers disagree.
 
-   What is assumed: values are compared after the elaborator's cells are
-   filled, as the engine reads a value through its filled cells; and what
-   every answer passes (`fits`) is one test for both readers, the
-   elaborator's told and checked before the term is handed on. *)
+   What is assumed:
+   - a value here is a value up to its read-back: two values that read
+     back to one term are one value (`quote_eval` holds of them, not of
+     handles: terms/ shows two handles with one read-back). So a text
+     must not tell apart two values with one read-back: it sees a value
+     only through its kind, its data, its parts and what a closure gives.
+     A text that compares handles for equality, other than as a shortcut
+     whose two branches agree, is outside the theorem;
+   - values are compared after the elaborator's cells are filled, as the
+     engine reads a value through its filled cells;
+   - what every answer passes (`fits`) is one test for both readers, the
+     elaborator's told and checked before the term is handed on.
+   `postponed_confirmed` is, for terms as the engine makes them, the
+   kernel confirming the argument with its filled cells written in place
+   (terms/): a substitution of holes, not a step of computing. *)
 From Stdlib Require Import List.
 Import ListNotations.
 Set Warnings "-register-all".

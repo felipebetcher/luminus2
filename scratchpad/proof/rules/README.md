@@ -17,7 +17,7 @@ do to the base's answers, it is one of these.
 | Kind | What it keeps | Theorem | Condition | Who makes the condition true | In the prototype |
 |---|---|---|---|---|---|
 | Extension | no run of a program that does not use it changes | `extension` (Features.v), `extension_design` and `extension_design_back` (DRules.v) | *confined*: each rule answers a question the feature owns, names a kind it owns, or is guarded by a fact it owns; the program asks and tells nothing of it | the engine, when the language is built, from what each feature declares it owns | `generative`; `opacity`, `equations`, `records` once their guards are the engine's; the rules of `levels` for the universe, once the base asserts no universe |
-| Restriction | no answer changes; it only refuses | `restriction_only_refuses` (Restriction.v) | the base is strict (a refusal or a wait of what a rule asked ends the rule) and blind to the feature's facts; each veto answers the unit of its question's join, refuses or waits, and changes only facts the feature owns | blind: types (a rule generic over the language cannot name the feature's facts); strict: the language, a kernel that follows the way each comparison took; the veto's run: its author | `classes` (`count_block`); `levels` (`check_levels`) |
+| Restriction | no answer changes; it only refuses | `restriction_only_refuses` (Restriction.v), `restriction_only_refuses_design` (DRestrict.v) | the base is strict (a refusal or a wait of what a rule asked ends the rule) and blind to the feature's facts; each veto answers the unit of its question's join, refuses or waits, and changes only facts the feature owns | blind: types (a rule generic over the language cannot name the feature's facts); strict: the language, a kernel that follows the way each comparison took; the veto's run: its author | `classes` (`count_block`); `levels` (`check_levels`) |
 | Relaxation | no answer changes; it only admits | `relaxation_only_admits` (Relaxation.v), `relaxation_only_admits_design` (DRelax.v) | the base is strict; the feature's rules are the base's except where the base refuses; the question it relaxes is one whose "no" is a refusal, never an answer the base goes another way on | its author, for its rules; the language, for strictness and for using the question only as a check | none today; cumulativity, eta, proof irrelevance, coercions would be |
 | Both | no answer both languages give changes, only whether there is one | `common_answers_agree` (Relaxation.v) | both strict; the two languages' rules differ only where one of them refuses | its author | none today |
 | Alternatives | one is in a language | each is an extension of the base without the questions they share | two features that own one question are not both in a language | the engine, when the language is built | "one level for everything" and `levels` |
@@ -69,7 +69,12 @@ way on a "no".
   its own, as long as what it asks of the base tells nothing new of the
   base: the condition is on its run, not its text.
 - The extension and the relaxation are proved over both models; the
-  restriction and "both" over `../Model.v`.
+  restriction over `../Model.v` and over `../Design.v` as it was before
+  an attempt kept a floor of the checks kept (6464fbb0, built apart by
+  `check.sh`); "both" over `../Model.v`. Over `../Design.v` a veto is a
+  check of a question the restriction owns, as `Every` runs there, and
+  each check of a veto passes or refuses and leaves the store as it
+  found it but for the restriction's facts and checks.
 - A veto's question of the base that tells a fact of the base earlier
   than the base would cannot change an answer over `../Design.v`. There
   no rule sees that a fact is absent (`AtLeast` and `Final` wait), so a
@@ -90,12 +95,11 @@ way on a "no".
 
 ## Not proved
 
-- The restriction and "both" over `../Design.v`. They need the way
-  `Every` runs there, which `../Design.v` leaves to `rule`: a veto that
-  answers the unit or refuses can run as a check of a question of the
-  restriction's own, kept where it waits and woken with the rest, and
-  the proof then skips, in the run without the restriction, the checks
-  of those questions.
+- "Both" over `../Design.v`, and the restriction over its floor of
+  checks. The floor is a count of the checks kept when an attempt began,
+  in force on a slot: a restriction's own checks change that count, so
+  the base's store and the restricted one differ in their contexts, not
+  only in the restriction's part.
 - Patterns deeper than the part a subject uses (see above for what
   would make depth one enough).
 
