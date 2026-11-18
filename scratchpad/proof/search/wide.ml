@@ -16,13 +16,21 @@ open Designs
 
 (* A block's fact 0 joins by the greatest, final at 2; its fact 1 by the
    union of bits, final at 3; a cell is told once. *)
+(* Where a run joins two codes of the Cantor table by their order, or a
+   code by its bits, its ending follows the order the table gave out its
+   codes, which another engine cannot know: the corpus leaves such a
+   system out (`dump`). *)
+let by_codes = ref false
+let note_codes ~bits a b =
+  let big v = v >= Codes.offset in
+  if a <> b && ((big a && big b) || (bits && (big a || big b) && a <> 0 && b <> 0)) then by_codes := true
 let improve f a b = match fact_of_code f with
-  | Owned (_, 1) -> Some (a lor b)
-  | Owned _ -> Some (max a b)
+  | Owned (_, 1) -> note_codes ~bits:true a b; Some (a lor b)
+  | Owned _ -> note_codes ~bits:false a b; Some (max a b)
   | Made _ -> if a = b then Some a else None
 let final f v = match fact_of_code f with Owned (_, 1) -> v = 3 | Owned _ -> v >= 2 | Made _ -> true
 let cells_of v = if v >= Codes.offset then [v] else []
-let decl ?assumed ?(law = One) stage = { law_of = law; join_of = (fun a b -> Some (max a b)); passes = (fun _ -> true); assumed; stage }
+let decl ?assumed ?(law = One) stage = { law_of = law; join_of = (fun a b -> note_codes ~bits:false a b; Some (max a b)); passes = (fun _ -> true); assumed; stage }
 (* 0 propagates; 1 and 4 are of stage 1; 2 asks itself, assuming 0; 3 is
    every contribution of 0 and 2, joined; 5 propagates, and its answers
    join only where equal. *)
@@ -628,11 +636,87 @@ let check_invariants ?l name (m : machine) =
 
 (* Whether each state reached is checked for local confluence and
    settled_stays. *)
+(* ------------------------------------------------------------ the corpus *)
+
+(* `./wide dump FILE` writes, for each system of the quick check whose
+   every order ends alike, the system and how it ends, for another
+   engine to run and compare (../machine/RUST.md, "What checks it").
+   A value is written as the tree of Cantor pairs it codes, `(p A B)`, and
+   one more than a code as `(s A)`, so it reads the same whatever number
+   the table gave it. *)
+let dump : out_channel option ref = ref None
+let rec tree v =
+  let code = Hashtbl.find_opt Codes.back in
+  if v < Codes.offset then string_of_int v
+  else match code v with
+    (* a code is made after its parts; one that is not came from a value
+       that met a code by chance *)
+    | Some (a, b) when a >= v || b >= v -> by_codes := true; Printf.sprintf "(raw %d)" v
+    | Some (a, b) -> Printf.sprintf "(p %s %s)" (tree a) (tree b)
+    (* a few more than a code: codes are 16 apart *)
+    | None -> match List.find_opt (fun k -> code (v - k) <> None) (List.init 15 (fun k -> k + 1)) with
+      | Some k -> List.fold_left (fun t _ -> Printf.sprintf "(s %s)" t) (tree (v - k)) (List.init k Fun.id)
+      | None -> by_codes := true; Printf.sprintf "(raw %d)" v
+let block_index k = List.find_opt (fun b -> block_key b = k) [0; 1; 2; 3]
+let dump_fact f = match fact_of_code f with
+  | Owned (b, n) -> (match block_index b with Some i -> Printf.sprintf "(own %d %d)" i n | None -> Printf.sprintf "(own %s %d)" (tree b) n)
+  | Made c -> Printf.sprintf "(cell %s)" (tree c)
+let sv = function Lit n -> Printf.sprintf "(lit %d)" n | Var i -> Printf.sprintf "(var %d)" i
+let sf = function Own (b, n) -> Printf.sprintf "(own %d %d)" b n | Cell i -> Printf.sprintf "(cell %d)" i | Coded i -> Printf.sprintf "(coded %d)" i
+let sq = function
+  | QFinal f -> "(final " ^ sf f ^ ")" | QAtLeast (f, v) -> Printf.sprintf "(at-least %s %s)" (sf f) (sv v)
+  | QHole -> "hole" | QName -> "name" | QRuled k -> Printf.sprintf "(ruled %d)" k
+  | QDepth -> "depth" | QForce -> "force" | QValue -> "value" | QRuledIn k -> Printf.sprintf "(ruled-in %d)" k
+let rec sp = function
+  | PRet (Some v) -> Printf.sprintf "(ok %d)" v | PRet None -> "refused" | PRefuse d -> Printf.sprintf "(refuse %d)" d
+  | PAsk (q, a, b) -> Printf.sprintf "(ask %s %s %s)" (sq q) (sp a) (sp b)
+  | PTell (f, v, k) -> Printf.sprintf "(tell %s %s %s)" (sf f) (sv v) (sp k)
+  | PCheck (q, v, k) -> Printf.sprintf "(check %d %s %s)" q (sv v) (sp k)
+  | PCheckIn (q, v, k) -> Printf.sprintf "(check-in %d %s %s)" q (sv v) (sp k)
+  | PAttempt (b, a, c) -> Printf.sprintf "(attempt %s %s %s)" (sp b) (sp a) (sp c)
+  | PDefine (v, b, k) -> Printf.sprintf "(define %s %s %s)" (sv v) (sp b) (sp k)
+  | PPut (pe, b, k) -> Printf.sprintf "(put %s %s %s)" (match pe with PBind -> "bind" | PContext -> "context") (sp b) (sp k)
+(* How a machine ended: the verdicts and the blocks' facts in Root; the
+   facts waited on; what the tries met. *)
+let dump_ending blocks (m : machine) =
+  let verdict b = match List.assoc_opt (block_kind b) m.verdicts with
+    | Some (Ok v) -> if v >= 1 then Printf.sprintf "(%d answer %d)" b (v - 1) else Printf.sprintf "(%d refused)" b
+    | Some (Refused _) -> Printf.sprintf "(%d refused)" b | None -> Printf.sprintf "(%d open)" b in
+  let root = match List.find_opt (fun g -> g.gid = []) m.groups with Some g -> g.layer | None -> [] in
+  let owned = List.map (fun (f, v) -> Printf.sprintf "(%s %s)" (dump_fact f) (tree v)) (owned_only root) in
+  let said f = List.sort compare (List.filter_map (fun (k, w) -> match block_index k with
+      | Some b when List.mem b blocks -> Option.map (fun s -> Printf.sprintf "(%d %s)" b s) (f w) | _ -> None) m.said) in
+  let waited = said (function Waited f -> Some (dump_fact f) | _ -> None) in
+  let met = said (function
+      | Clash (f, v) -> Some (Printf.sprintf "clash %s %s" (dump_fact f) (tree v))
+      | Unmet (q, a) -> Some (Printf.sprintf "unmet %d %s" q (tree a))
+      | Gave d -> Some (Printf.sprintf "gave %s" (tree d)) | Waited _ -> None) in
+  (Printf.sprintf "(verdicts %s) (owned %s)" (String.concat " " (List.map verdict blocks)) (String.concat " " (List.sort compare owned)),
+   "(waited " ^ String.concat " " waited ^ ")", "(met " ^ String.concat " " met ^ ")")
+let dumped : (string * string * string) list ref = ref []
+let dumps = ref 0 and written : (string, unit) Hashtbl.t = Hashtbl.create 4096
+(* The system and how it ends, where every order ends alike in its
+   verdicts and facts; a log that follows the order is written `varies`. *)
+let dump_system sys was_cut =
+  match !dump, !dumped with
+  | Some out, ((core, _, _) as first) :: rest when not was_cut && not !by_codes && List.for_all (fun (c, _, _) -> c = core) rest ->
+      let (_, waited, met) = first in
+      let same f = List.for_all (fun e -> f e = f first) rest in
+      let system = String.concat " " (List.map (fun (k, w) -> Printf.sprintf "(%d %s)" k (sp w)) (List.sort compare sys)) in
+      if not (Hashtbl.mem written system) then begin
+        Hashtbl.add written system ();
+        incr dumps;
+        Printf.fprintf out "(case (system %s) %s %s %s)\n" system
+          core (if same (fun (_, w, _) -> w) then waited else "(waited varies)") (if same (fun (_, _, m) -> m) then met else "(met varies)")
+      end
+  | _ -> ()
+
 let checking = ref (Sys.getenv_opt "CONFLUENCE" <> None)
 let cap = ref 1_000_000
 (* Every ending of every order, and whether the search was cut short. *)
 let rec explore sys blocks order start = explore_with (lang sys) (lazy (show_sys sys)) sys blocks order start
 and explore_with l name sys blocks order start =
+  dumped := [];
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
   let seen = Hashtbl.create 256 and ends = ref [] and cut = ref false in
   let rec go m depth =
@@ -643,7 +727,8 @@ and explore_with l name sys blocks order start =
         Hashtbl.add seen k ();
         check_invariants ~l name m;
         match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
-        | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends
+        | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
+                let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped
         | es ->
             if !checking then begin check_confluence l sys m es; check_settled l sys m end;
             List.iter (fun m' -> go m' (depth + 1)) es
@@ -681,7 +766,9 @@ let by_design = ref false
 
 let check_system sys =
   let blocks = [0; 1] in
+  by_codes := false;
   let ends, was_cut, n = explore sys blocks [0; 1] [] in
+  dump_system sys was_cut;
   states := !states + n; most := max !most n;
   if n > 5000 && Sys.getenv_opt "BIG" <> None then Printf.printf "big %d: %s\n%!" n (show_sys sys);
   if was_cut then incr cut;
@@ -907,7 +994,7 @@ let reach : (string * lang * int list) list =
 let witnesses : (string * lang * bool) list =
   let flat _ a b = if a = b then Some a else if a = 0 then Some b else if b = 0 then Some a else None in
   let plain = { law_of = One; join_of = (fun a b -> if a = b then Some a else None); passes = (fun _ -> true); assumed = None; stage = 0 } in
-  let round = { plain with join_of = (fun a b -> Some (max a b)); assumed = Some 0 } in
+  let round = { plain with join_of = (fun a b -> note_codes ~bits:false a b; Some (max a b)); assumed = Some 0 } in
   let k = [ key_of (block_kind 0) [] ] in
   let in_try = cell_name Hole k [ 1; 0 ] and bare_hole = cell_name Hole k [ 0; 0 ] in
   let make rule = { improve = flat; final = (fun _ _ -> false); rule; declare = (fun q -> if q = 3 then round else plain) } in
@@ -1198,7 +1285,12 @@ let quick () =
   match firsts () with [] -> () | l -> Printf.printf "\nfirst failures:\n  %s\n" (String.concat "\n  " l)
 
 let () =
-  if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
+  if Array.length Sys.argv > 2 && Sys.argv.(1) = "dump" then begin
+    let out = open_out Sys.argv.(2) in
+    dump := Some out; quick (); close_out out;
+    Printf.printf "%d systems written to %s\n" !dumps Sys.argv.(2)
+  end
+  else if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
   else begin
     let name = if Array.length Sys.argv > 1 then Sys.argv.(1) else "verbs" in

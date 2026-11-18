@@ -12,7 +12,10 @@ It then prints, for each run, how the two end.
 `check.sh` builds the design's files and the catalogue once, and again
 only where the pin or the catalogue changes; a later run builds Machine.v
 and the cases, in about ten seconds. `quick.sh` runs it with the search's
-quick check (`../search/README.md`).
+quick check (`../search/README.md`). `dump.sh` writes the quick check's
+systems whose every order ends alike, with how they end, to
+`rust/machine/tests/corpus/quick.txt`: what the Rust machine is
+compared against (`RUST.md`).
 
 `Library.v` holds the harness:
 - `on_design` runs a case as the catalogue does.

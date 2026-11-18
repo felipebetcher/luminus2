@@ -12,7 +12,10 @@ let next = ref offset
 let to_nat (x, y) =
   match Hashtbl.find_opt pairs (x, y) with
   | Some n -> n
-  | None -> let n = !next in incr next; Hashtbl.add pairs (x, y) n; Hashtbl.add back n (x, y); n
+  (* Codes are 16 apart: the design takes one or two more than a code as
+     a value (`code (Some v)`, a hole's name), which must not be a later
+     code. *)
+  | None -> let n = !next in next := !next + 16; Hashtbl.add pairs (x, y) n; Hashtbl.add back n (x, y); n
 
 let of_nat n =
   if n < offset then (0, n)
