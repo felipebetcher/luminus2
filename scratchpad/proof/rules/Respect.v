@@ -974,4 +974,185 @@ Proof.
   - apply conflict_alike; assumption.
 Qed.
 
+(* ------------------------------------------------------------ positions *)
+
+Lemma in_combine_seq {A} (l : list A) k i x : In (i, x) (combine (seq k (length l)) l) -> k <= i /\ nth_error l (i - k) = Some x.
+Proof.
+  revert k. induction l as [| y l IH]; intros k H; simpl in H; [contradiction |].
+  destruct H as [E | H]; [injection E as -> ->; rewrite Nat.sub_diag; split; [lia | reflexivity] |].
+  destruct (IH (S k) H) as [Hk Hn]. split; [lia |]. replace (i - k) with (S (i - S k)) by lia. assumption.
+Qed.
+
+Lemma in_indexed {A} (l : list A) i x : In (i, x) (indexed l) -> nth_error l i = Some x.
+Proof. intro H. apply in_combine_seq in H as [_ H]. rewrite Nat.sub_0_r in H. assumption. Qed.
+
+Lemma nth_in_combine_seq {A} (l : list A) k i x : nth_error l i = Some x -> In (k + i, x) (combine (seq k (length l)) l).
+Proof.
+  revert k i. induction l as [| y l IH]; intros k [| i] H; simpl in *; try discriminate.
+  - injection H as ->. left. f_equal. lia.
+  - right. replace (k + S i) with (S k + i) by lia. apply IH. assumption.
+Qed.
+
+Lemma nth_in_indexed {A} (l : list A) i x : nth_error l i = Some x -> In (i, x) (indexed l).
+Proof. intro H. apply (nth_in_combine_seq l 0 i x H). Qed.
+
+Lemma existsb_combine_past {A} (P : A -> bool) l k i :
+  i < k -> existsb (fun e => negb (Nat.eqb (fst e) i) && P (snd e)) (combine (seq k (length l)) l) = existsb P l.
+Proof.
+  revert k. induction l as [| x l IH]; intros k Hk; simpl; [reflexivity |].
+  assert (E : Nat.eqb k i = false) by (apply Nat.eqb_neq; lia). rewrite E, IH by lia. reflexivity.
+Qed.
+
+Lemma existsb_other_from {A} (P : A -> bool) l k i :
+  k <= i -> existsb (fun e => negb (Nat.eqb (fst e) i) && P (snd e)) (combine (seq k (length l)) l) =
+            existsb P (firstn (i - k) l ++ skipn (S (i - k)) l).
+Proof.
+  revert k. induction l as [| x l IH]; intros k Hk; [destruct (i - k); reflexivity |].
+  simpl. destruct (Nat.eq_dec k i) as [-> | Hne].
+  - rewrite Nat.eqb_refl, Nat.sub_diag. simpl. apply existsb_combine_past. lia.
+  - assert (E : Nat.eqb k i = false) by (apply Nat.eqb_neq; assumption). rewrite E. simpl.
+    rewrite IH by lia. replace (i - k) with (S (i - S k)) by lia. reflexivity.
+Qed.
+
+Lemma existsb_other_index {A} (P : A -> bool) l i :
+  existsb (fun e => negb (Nat.eqb (fst e) i) && P (snd e)) (indexed l) = existsb P (without i l).
+Proof. unfold indexed, without. rewrite existsb_other_from by lia. rewrite Nat.sub_0_r. reflexivity. Qed.
+
+(* ------------------------------------------------------------ the least *)
+
+Lemma earlier_place_irrefl p : earlier_place p p = false.
+Proof. induction p as [| h p IH]; simpl; [reflexivity |]. rewrite Nat.ltb_irrefl, Nat.eqb_refl, IH. reflexivity. Qed.
+
+Lemma earlier_place_asym p q : earlier_place p q = true -> earlier_place q p = false.
+Proof.
+  revert q. induction p as [| h p IH]; intros [| h' q]; simpl; try discriminate; [reflexivity |].
+  intro H. apply orb_true_iff in H as [H | H].
+  - apply Nat.ltb_lt in H. apply orb_false_iff. split; [apply Nat.ltb_ge; lia |].
+    apply andb_false_iff. left. apply Nat.eqb_neq. lia.
+  - apply andb_prop in H as [E H]. apply Nat.eqb_eq in E. subst. rewrite Nat.ltb_irrefl, Nat.eqb_refl. simpl. apply IH. assumption.
+Qed.
+
+Lemma earlier_place_total p q : p <> q -> earlier_place p q = true \/ earlier_place q p = true.
+Proof.
+  revert q. induction p as [| h p IH]; intros [| h' q] Hne; simpl; auto; try (exfalso; apply Hne; reflexivity).
+  destruct (Nat.lt_trichotomy h h') as [Hl | [-> | Hl]].
+  - left. apply orb_true_iff. left. apply Nat.ltb_lt. assumption.
+  - rewrite Nat.ltb_irrefl, Nat.eqb_refl. simpl. apply IH. intro E. apply Hne. congruence.
+  - right. apply orb_true_iff. left. apply Nat.ltb_lt. assumption.
+Qed.
+
+Lemma earlier_place_trans p q r : earlier_place p q = true -> earlier_place q r = true -> earlier_place p r = true.
+Proof.
+  revert q r. induction p as [| h p IH]; intros [| h' q] [| h'' r]; simpl; try discriminate; auto.
+  intros H1 H2. apply orb_true_iff in H1, H2. apply orb_true_iff.
+  destruct H1 as [H1 | H1], H2 as [H2 | H2].
+  - left. apply Nat.ltb_lt in H1, H2. apply Nat.ltb_lt. lia.
+  - left. apply Nat.ltb_lt in H1. apply andb_prop in H2 as [E _]. apply Nat.eqb_eq in E. apply Nat.ltb_lt. lia.
+  - left. apply Nat.ltb_lt in H2. apply andb_prop in H1 as [E _]. apply Nat.eqb_eq in E. apply Nat.ltb_lt. lia.
+  - right. apply andb_prop in H1 as [E1 H1], H2 as [E2 H2]. apply Nat.eqb_eq in E1, E2. subst.
+    rewrite Nat.eqb_refl. simpl. eapply IH; eassumption.
+Qed.
+
+(* A strict total order on keys. *)
+Record strict (K : Type) (lt : K -> K -> bool) : Prop := Strict {
+  st_asym : forall a b, lt a b = true -> lt b a = false;
+  st_total : forall a b, a <> b -> lt a b = true \/ lt b a = true;
+  st_trans : forall a b c, lt a b = true -> lt b c = true -> lt a c = true }.
+
+Lemma earlier_strict : strict (list nat) earlier.
+Proof.
+  unfold earlier. constructor.
+  - intros a b. apply earlier_place_asym.
+  - intros a b H. apply earlier_place_total. intro E. apply H. rewrite <- (rev_involutive a), <- (rev_involutive b), E. reflexivity.
+  - intros a b c. apply earlier_place_trans.
+Qed.
+
+Section Least.
+Variable A K : Type.
+Variable key : A -> K.
+Variable ltk : K -> K -> bool.
+Hypothesis S : strict K ltk.
+Hypothesis key_dec : forall a b : K, {a = b} + {a <> b}.
+
+Definition least_step (acc : option A) (x : A) :=
+  match acc with Some y => if ltk (key x) (key y) then Some x else acc | None => Some x end.
+
+Lemma step_low acc z w :
+  least_step acc z = Some w ->
+  (forall y, (acc = Some y \/ y = z) -> key y <> key w -> ltk (key w) (key y) = true) /\ (acc = Some w \/ w = z).
+Proof.
+  destruct S as [Asym Tot Tr]. unfold least_step. destruct acc as [y0 |].
+  - destruct (ltk (key z) (key y0)) eqn:E; intro H; injection H as Hw; subst w.
+    + split; [| right; reflexivity]. intros y [Ey | Ey] Hk; [injection Ey as Ey; subst y; assumption | subst y; contradiction].
+    + split; [| left; reflexivity]. intros y [Ey | Ey] Hk; [injection Ey as Ey; subst y; contradiction | subst y].
+      destruct (Tot (key z) (key y0) Hk) as [H | H]; [congruence | assumption].
+  - intro H; injection H as Hw; subst w. split; [| right; reflexivity].
+    intros y [Ey | Ey] Hk; [discriminate | subst y; contradiction].
+Qed.
+
+Lemma low_through (w x : A) (P Q : A -> Prop) :
+  (forall y, (Some w = Some y \/ Q y) -> key y <> key x -> ltk (key x) (key y) = true) ->
+  (forall y, P y -> key y <> key w -> ltk (key w) (key y) = true) ->
+  forall y, P y -> key y <> key x -> ltk (key x) (key y) = true.
+Proof.
+  destruct S as [Asym Tot Tr]. intros Low SLow y Hy Hk.
+  destruct (key_dec (key y) (key w)) as [Eyw | Nyw].
+  - rewrite Eyw. apply Low; [left; reflexivity | congruence].
+  - destruct (key_dec (key w) (key x)) as [Ewx | Nwx].
+    + rewrite <- Ewx. apply SLow; assumption.
+    + eapply Tr; [apply Low; [left; reflexivity | congruence] | apply SLow; assumption].
+Qed.
+
+Lemma least_low l acc x :
+  fold_left least_step l acc = Some x ->
+  (forall y, (acc = Some y \/ In y l) -> key y <> key x -> ltk (key x) (key y) = true) /\ (acc = Some x \/ In x l).
+Proof.
+  destruct S as [Asym Tot Tr].
+  revert acc. induction l as [| z l IH]; intros acc H; simpl in H.
+  - subst. split; [intros y [E | []] Hk; injection E as ->; contradiction | left; reflexivity].
+  - destruct (least_step acc z) as [w |] eqn:Ew.
+    2: { exfalso. unfold least_step in Ew. destruct acc; [destruct (ltk _ _); discriminate | discriminate]. }
+    destruct (IH _ H) as [Low Mem]. destruct (step_low acc z w Ew) as [SLow SMem]. split.
+    + intros y Hy Hk. destruct Hy as [Hy | [Hy | Hy]].
+      * apply (low_through w x (fun y => acc = Some y \/ y = z) (fun y => In y l)); auto.
+      * apply (low_through w x (fun y => acc = Some y \/ y = z) (fun y => In y l)); auto.
+      * apply Low; [right |]; assumption.
+    + destruct Mem as [Mem | Mem]; [| right; right; assumption].
+      injection Mem as ->. destruct SMem as [SMem | SMem]; [left; assumption | right; left; symmetry; assumption].
+Qed.
+
+Lemma least_none l acc : fold_left least_step l acc = None -> acc = None /\ l = [].
+Proof.
+  revert acc. induction l as [| z l IH]; intros acc H; simpl in H; [split; [assumption | reflexivity] |].
+  destruct (IH _ H) as [E _]. unfold least_step in E. destruct acc; [destruct (ltk _ _); discriminate | discriminate].
+Qed.
+
+Lemma key_inj (l : list A) x y : NoDup (map key l) -> In x l -> In y l -> key x = key y -> x = y.
+Proof.
+  induction l as [| z l IH]; intros N Hx Hy E; [contradiction |]. inversion N as [| ? ? Hz N1]; subst.
+  destruct Hx as [<- | Hx], Hy as [<- | Hy]; [reflexivity | | | apply IH; assumption].
+  - exfalso. apply Hz. rewrite E. apply in_map. assumption.
+  - exfalso. apply Hz. rewrite <- E. apply in_map. assumption.
+Qed.
+
+(* Over a list and a permutation of it, keyed once, the least is one. *)
+Lemma least_perm l l' : Permutation l l' -> NoDup (map key l) -> fold_left least_step l None = fold_left least_step l' None.
+Proof.
+  intros P N. destruct S as [Asym Tot Tr].
+  destruct (fold_left least_step l None) as [x |] eqn:E, (fold_left least_step l' None) as [x' |] eqn:E'.
+  - destruct (least_low l None x E) as [Low [D | Mx]]; [discriminate |].
+    destruct (least_low l' None x' E') as [Low' [D' | Mx']]; [discriminate |].
+    assert (Hx' : In x' l) by (apply Permutation_in with l'; [apply Permutation_sym |]; assumption).
+    assert (Hx : In x l') by (apply Permutation_in with l; assumption).
+    destruct (key_dec (key x) (key x')) as [Ek | Nk].
+    + f_equal. apply (key_inj l); assumption.
+    + exfalso. pose proof (Low x' (or_intror Hx') (fun e => Nk (eq_sym e))) as L1.
+      pose proof (Low' x (or_intror Hx) Nk) as L2. rewrite (Asym _ _ L1) in L2. discriminate.
+  - apply least_none in E' as [_ ->]. apply Permutation_sym, Permutation_nil in P. subst. discriminate.
+  - apply least_none in E as [_ ->]. apply Permutation_nil in P. subst. discriminate.
+  - reflexivity.
+Qed.
+
+End Least.
+
 End Respect.
