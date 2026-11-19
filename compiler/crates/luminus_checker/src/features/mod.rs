@@ -3,6 +3,7 @@
 //! values through evaluation, and answers what its term is.
 
 pub mod block;
+pub mod casts;
 pub mod decided;
 pub mod functions;
 pub mod levels;
@@ -38,10 +39,17 @@ impl<'w, 'b> Here<'w, 'b> {
     }
 
     pub(crate) fn reader(self) -> Reader<'w, 'b> {
+        self.reader_in(self.asked.context)
+    }
+
+    /// What a computation reads at this question's clock, in `context`.
+    pub(crate) fn reader_in(self, context: Context) -> Reader<'w, 'b> {
         Reader {
             world: self.world,
             clock: self.asked.clock,
-            refinements: self.world.refinements(self.asked.context),
+            refinements: self.world.refinements(context),
+            context,
+            depth: self.world.depth(context),
         }
     }
 
@@ -68,7 +76,7 @@ impl<'w, 'b> Here<'w, 'b> {
         term: Term,
     ) -> Result<Value, Refusal> {
         let environment = self.world.environment(context);
-        self.reader()
+        self.reader_in(context)
             .evaluate(
                 &mut budget.work(),
                 Source::Work,
@@ -83,6 +91,14 @@ impl<'w, 'b> Here<'w, 'b> {
     pub(crate) fn weak_head(self, budget: &mut Budget, value: Value) -> Result<Value, Refusal> {
         self.reader()
             .weak_head(&mut budget.work(), value)
+            .map_err(|wrong| self.refuse(wrong))
+    }
+
+    /// The type a value of `type_` is read as: its weak head, an `Equal`
+    /// read as what it stands for (`equality.rs`).
+    pub(crate) fn read_type(self, budget: &mut Budget, type_: Value) -> Result<Value, Refusal> {
+        self.reader()
+            .read_type(&mut budget.work(), type_)
             .map_err(|wrong| self.refuse(wrong))
     }
 
@@ -126,7 +142,7 @@ impl<'w, 'b> Here<'w, 'b> {
         (found, expected): (Value, Value),
         comparison: Comparison,
     ) -> Result<Needed, Refusal> {
-        let mut converting = Converting::new(self.reader());
+        let mut converting = Converting::new(self.reader_in(context));
         let depth = self.world.depth(context);
         match converting.compare(&mut budget.work(), depth, found, expected, comparison) {
             Ok(true) => Ok(self.world.needed(self.asked, converting.needs())),

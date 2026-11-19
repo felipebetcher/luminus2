@@ -28,7 +28,7 @@ use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Re
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
@@ -169,12 +169,17 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
                 return Err(here.refuse(Wrong::Hypothesis));
             }
         }
-        // A motive not known to be a proposition with no proof, and a
-        // proof whose type is a cast, wait on the class of a type and on
-        // equality.
-        (true, None) | (false, Some(_)) => {
-            return Err(here.refuse(Wrong::Missing(Missing::QuotientMatched)));
+        (true, None) => {
+            let at = motive_at(here, &mut budget, motive, scrutinee_value)?;
+            if !here
+                .reader()
+                .is_proposition(&mut budget.work(), at)
+                .map_err(|wrong| here.refuse(wrong))?
+            {
+                return Err(here.refuse(Wrong::Hypothesis));
+            }
         }
+        (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
     let type_ = motive_at(here, &mut budget, motive, scrutinee_value)?;
     Ok(here.typed(type_))
@@ -600,10 +605,7 @@ fn one_typed(
 /// A comparison read in `context`, its levels aside: what a branch
 /// states is at every level.
 fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b> {
-    Converting::levels_aside(Reader {
-        refinements: here.world.refinements(context),
-        ..here.reader()
-    })
+    Converting::levels_aside(here.reader_in(context))
 }
 
 /// The type, the left and the right side of an `Equal`, where `value`
@@ -807,8 +809,9 @@ fn states_exclusion(
 /// What the proof of a `match` on a class owes: the context of two
 /// values of the quotient's type and a proof that they are related, and
 /// the equation of the branch at each, at the motive
-/// (`language/syntax.md`, A `match` on a quotient). A motive that reads
-/// the class asks a cast, which waits on equality.
+/// (`language/syntax.md`, A `match` on a quotient). Where the motive
+/// reads the class, the branch at the one is cast to the motive at the
+/// other.
 fn respected(
     here: Here<'_, '_>,
     budget: &mut Budget,
@@ -852,7 +855,7 @@ fn respected(
     let at_one = motive_at(here, budget, motive, classed(one))?;
     let at_other = motive_at(here, budget, motive, classed(other))?;
     let mut converting = converting(here, inside);
-    if !converting
+    let one_motive = converting
         .compare(
             &mut budget.work(),
             depth + 3,
@@ -860,10 +863,7 @@ fn respected(
             at_other,
             Comparison::Same,
         )
-        .map_err(refuse)?
-    {
-        return Err(refuse(Wrong::Missing(Missing::QuotientMatched)));
-    }
+        .map_err(refuse)?;
     let branch = branches
         .get(0)
         .or(default)
@@ -887,13 +887,20 @@ fn respected(
     };
     let left = branch_at(one)?;
     let right = branch_at(other)?;
+    // Where the motive reads the class, the branch at the one is cast to
+    // the motive at the other.
+    let left = if one_motive {
+        left
+    } else {
+        reader.cast(at_one, at_other, left)
+    };
     Ok((
         inside,
         Equation {
             left,
             right,
-            left_type: at_one,
-            right_type: at_one,
+            left_type: at_other,
+            right_type: at_other,
         },
     ))
 }

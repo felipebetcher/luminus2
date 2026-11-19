@@ -63,7 +63,7 @@ use crate::questions::{Check, Infer};
 use crate::values::{
     Closure, Global, Head, Instance, Node, Source, Spine, StatementClosure, Value,
 };
-use crate::world::{Asked, Context, Missing, Typed, Wrong};
+use crate::world::{Asked, Context, Typed, Wrong};
 
 pub struct Sequences;
 impl Feature for Sequences {}
@@ -326,12 +326,8 @@ fn opened(
     let store = &world.store;
     let reader = here.reader();
     let refuse = |wrong| here.refuse(wrong);
-    let head = here.weak_head(budget, type_)?;
-    // An `Equal` is taken apart as what the type of its sides computes
-    // it to, which is the feature of equality.
-    if reader.is_equality(head) {
-        return Err(refuse(Wrong::Missing(Missing::Equality)));
-    }
+    // An `Equal` is taken apart as what it stands for.
+    let head = here.read_type(budget, type_)?;
     // The binders of the fields, the values read before the first, and
     // the value of a constructor applied to the fields.
     let (closure, parameters, constructor) = match store.node(head) {

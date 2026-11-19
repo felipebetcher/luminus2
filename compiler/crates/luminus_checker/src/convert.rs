@@ -34,11 +34,13 @@ pub enum Comparison {
     Fits,
 }
 
-/// A comparison in work: what it reads, and the facts it needs.
+/// A comparison in work: what it reads, the facts it needs, and the
+/// pairs of equalities it is comparing by their rows.
 pub struct Converting<'w, 'b> {
     pub reader: Reader<'w, 'b>,
     /// None where the levels are aside.
     needs: Option<Vec<AtMost>>,
+    rows: Vec<(Value, Value)>,
 }
 
 impl<'w, 'b> Converting<'w, 'b> {
@@ -47,6 +49,7 @@ impl<'w, 'b> Converting<'w, 'b> {
         Converting {
             reader,
             needs: Some(Vec::new()),
+            rows: Vec::new(),
         }
     }
 
@@ -58,6 +61,7 @@ impl<'w, 'b> Converting<'w, 'b> {
         Converting {
             reader,
             needs: None,
+            rows: Vec::new(),
         }
     }
 
@@ -81,6 +85,7 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
+        self.reader.depth = depth;
         let mark = self.needs.as_ref().map_or(0, Vec::len);
         if work.nested(|work| self.written_same(work, depth, left, right))? {
             return Ok(true);
@@ -94,8 +99,14 @@ impl Converting<'_, '_> {
             return Ok(true);
         }
         self.forget(mark);
-        if self.reader.is_equality(left) != self.reader.is_equality(right) {
-            return Err(Wrong::Missing(Missing::Equality));
+        if work.nested(|work| self.equalities(work, depth, left, right))? {
+            return Ok(true);
+        }
+        self.forget(mark);
+        // Two proofs of one proposition.
+        self.reader.depth = depth;
+        if self.known_proof(work, left)? && self.known_proof(work, right)? {
+            return Ok(true);
         }
         for side in [left, right] {
             if let Some(missing) = self.waits_on_missing(work, side)? {
@@ -103,6 +114,57 @@ impl Converting<'_, '_> {
             }
         }
         Ok(false)
+    }
+
+    /// Two values of which one at least is an `Equal`, by what each
+    /// stands for (`equality.rs`): two equalities that did not compare as
+    /// written by their rows, and an equality and any other value by its
+    /// row. Two equalities met again inside their own rows are one: the
+    /// rows are unfoldings, and no finite depth tells them apart.
+    fn equalities(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, Wrong> {
+        let left = self.reader.weak_head(work, left)?;
+        let right = self.reader.weak_head(work, right)?;
+        let (one, other) = (
+            self.reader.as_equality(left),
+            self.reader.as_equality(right),
+        );
+        if one.is_none() && other.is_none() {
+            return Ok(false);
+        }
+        if self.rows.contains(&(left, right)) {
+            return Ok(true);
+        }
+        // A side that is no equality, or whose row does not open, is
+        // compared as it is.
+        let row = |converting: &mut Self, work: &mut Work<'_>, equality| match equality {
+            Some(equality) => converting.reader.row(work, equality),
+            None => Ok(None),
+        };
+        let (left_row, right_row) = (row(self, work, one)?, row(self, work, other)?);
+        if left_row.is_none() && right_row.is_none() {
+            return Ok(false);
+        }
+        let (left_row, right_row) = (left_row.unwrap_or(left), right_row.unwrap_or(right));
+        self.rows.push((left, right));
+        let same = self.compare(work, depth, left_row, right_row, Comparison::Same);
+        self.rows.pop();
+        same
+    }
+
+    /// Whether a value is known to be a proof; a value whose type is not
+    /// found is not.
+    fn known_proof(&self, work: &mut Work<'_>, value: Value) -> Result<bool, Wrong> {
+        match self.reader.is_proof(work, value) {
+            Err(Wrong::Bound) => Err(Wrong::Bound),
+            Err(_) => Ok(false),
+            answer => answer,
+        }
     }
 
     /// Drops the facts a comparison that failed asked past `mark`.
@@ -276,24 +338,32 @@ impl Converting<'_, '_> {
                 if left_kind != right_kind {
                     return Ok(false);
                 }
-                let Some(variables) =
-                    self.binders_same(work, depth, left_closure, right_closure)?
-                else {
-                    return Ok(false);
+                let kept = self.reader;
+                let same = match self.binders_same(work, depth, left_closure, right_closure)? {
+                    Some(variables) => {
+                        let left_result = self.reader.result(work, left_closure, &variables)?;
+                        let right_result = self.reader.result(work, right_closure, &variables)?;
+                        self.compare(
+                            work,
+                            depth + variables.len() as u32,
+                            left_result,
+                            right_result,
+                            comparison,
+                        )?
+                    }
+                    None => false,
                 };
-                let left_result = self.reader.result(work, left_closure, &variables)?;
-                let right_result = self.reader.result(work, right_closure, &variables)?;
-                self.compare(
-                    work,
-                    depth + variables.len() as u32,
-                    left_result,
-                    right_result,
-                    comparison,
-                )
+                self.reader = kept;
+                Ok(same)
             }
-            (Node::TupleType(left_closure), Node::TupleType(right_closure)) => Ok(self
-                .binders_same(work, depth, left_closure, right_closure)?
-                .is_some()),
+            (Node::TupleType(left_closure), Node::TupleType(right_closure)) => {
+                let kept = self.reader;
+                let same = self
+                    .binders_same(work, depth, left_closure, right_closure)?
+                    .is_some();
+                self.reader = kept;
+                Ok(same)
+            }
             (Node::Function { closure, .. }, _) => {
                 self.eta(work, depth, closure, left, right, false)
             }
@@ -370,7 +440,7 @@ impl Converting<'_, '_> {
                 let right_arguments = store.list(right_arguments).to_vec();
                 // An equality is at every level (`language/theory.md`,
                 // Universes): two are one by their shapes.
-                if self.reader.is_equality(left) {
+                if self.reader.as_equality(left).is_some() {
                     let kept = self.needs.take();
                     let same = self.all_same(work, depth, &left_arguments, &right_arguments);
                     self.needs = kept;
@@ -430,10 +500,28 @@ impl Converting<'_, '_> {
                     (Head::Join(left), Head::Join(right)) => {
                         self.statements_same(work, depth, left, right)?
                     }
+                    // Two casts that wait, by their types and their
+                    // values: no rule reads the proof.
+                    (Head::Cast(left), Head::Cast(right)) => {
+                        self.compare(work, depth, left.from, right.from, Comparison::Same)?
+                            && self.compare(work, depth, left.to, right.to, Comparison::Same)?
+                            && self.compare(
+                                work,
+                                depth,
+                                left.value,
+                                right.value,
+                                Comparison::Same,
+                            )?
+                    }
                     (left, right) => left == right,
                 };
                 if !same_head {
-                    return Ok(false);
+                    return self.proofs_matched(
+                        work,
+                        depth,
+                        (left_head, left_spine),
+                        (right_head, right_spine),
+                    );
                 }
                 self.spines_same(work, depth, left_spine, right_spine)
             }
@@ -468,7 +556,10 @@ impl Converting<'_, '_> {
             )? {
                 return Ok(None);
             }
-            variables.push(self.reader.store().variable(depth + index as u32));
+            self.reader.depth = depth + index as u32;
+            let (inside, variable) = self.reader.bound(left_type);
+            self.reader = inside;
+            variables.push(variable);
         }
         Ok(Some(variables))
     }
@@ -484,10 +575,11 @@ impl Converting<'_, '_> {
         other: Value,
         swapped: bool,
     ) -> Result<bool, Wrong> {
-        let count = self.reader.binders(closure) as u32;
-        let variables: Vec<Value> = (0..count)
-            .map(|index| self.reader.store().variable(depth + index))
-            .collect();
+        let kept = self.reader;
+        self.reader.depth = depth;
+        let (inside, variables) = self.reader.under_binders(work, closure)?;
+        self.reader = inside;
+        let count = variables.len() as u32;
         let applied = self.reader.apply(work, function, &variables)?;
         let other = self.reader.apply(work, other, &variables)?;
         let (left, right) = if swapped {
@@ -495,7 +587,9 @@ impl Converting<'_, '_> {
         } else {
             (applied, other)
         };
-        self.compare(work, depth + count, left, right, Comparison::Same)
+        let same = self.compare(work, depth + count, left, right, Comparison::Same);
+        self.reader = kept;
+        same
     }
 
     fn tuple_eta(
@@ -847,6 +941,42 @@ impl Converting<'_, '_> {
         Ok(true)
     }
 
+    /// Two `match`es on proofs of one proposition, by their motives and
+    /// branches only: each value that waits at its first `match` on a
+    /// proof, and what is done to each after it.
+    fn proofs_matched(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        (left_head, left_spine): (Head, Spine),
+        (right_head, right_spine): (Head, Spine),
+    ) -> Result<bool, Wrong> {
+        let store = self.reader.store();
+        let left = store.eliminations(left_spine);
+        let right = store.eliminations(right_spine);
+        let first = |eliminations: &[Elimination]| {
+            eliminations
+                .iter()
+                .position(|elimination| matches!(elimination, Elimination::Match(_)))
+        };
+        let (Some(left_at), Some(right_at)) = (first(&left), first(&right)) else {
+            return Ok(false);
+        };
+        let scrutinee = |head, eliminations: &[Elimination]| {
+            let mut spine = Spine::NONE;
+            for elimination in eliminations {
+                spine = store.extend(spine, *elimination);
+            }
+            store.value(Node::Waits { head, spine })
+        };
+        if !self.known_proof(work, scrutinee(left_head, &left[..left_at]))?
+            || !self.known_proof(work, scrutinee(right_head, &right[..right_at]))?
+        {
+            return Ok(false);
+        }
+        self.eliminations_same(work, depth, &left[left_at..], &right[right_at..])
+    }
+
     fn spines_same(
         &mut self,
         work: &mut Work<'_>,
@@ -857,10 +987,21 @@ impl Converting<'_, '_> {
         let store = self.reader.store();
         let left = store.eliminations(left);
         let right = store.eliminations(right);
+        self.eliminations_same(work, depth, &left, &right)
+    }
+
+    fn eliminations_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: &[Elimination],
+        right: &[Elimination],
+    ) -> Result<bool, Wrong> {
+        let store = self.reader.store();
         if left.len() != right.len() {
             return Ok(false);
         }
-        for (left, right) in left.into_iter().zip(right) {
+        for (&left, &right) in left.iter().zip(right) {
             let same = match (left, right) {
                 (Elimination::Apply(left), Elimination::Apply(right)) => {
                     let left = store.list(left).to_vec();

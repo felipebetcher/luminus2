@@ -33,7 +33,7 @@ use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
 use crate::questions::Infer;
 use crate::reading::Hole;
-use crate::values::{Node, Refinements, Value};
+use crate::values::{Node, Value};
 use crate::world::{Context, Missing, Typed, Wrong};
 
 pub struct Decided;
@@ -56,11 +56,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let mut budget = Budget::new();
     here.sort_level(&mut budget, world.answer(typed).type_)?;
     let goal = here.evaluate(&mut budget, Context::EMPTY, goal)?;
-    let reader = Reader {
-        world,
-        clock: asked.clock,
-        refinements: Refinements::NONE,
-    };
+    let reader = here.reader_in(Context::EMPTY);
     refuted(reader, &mut budget.work(), goal, locals, &certificate)
         .map_err(|wrong| here.refuse(wrong))?;
     Ok(here.typed(goal))
@@ -85,13 +81,22 @@ fn refuted(
     }
     let mut values = Vec::with_capacity(count);
     let mut hypotheses = Vec::with_capacity(count - locals as usize);
+    let mut context = reader.context;
     for place in 0..count {
         let type_ = reader.binder_type(work, closure, &values)?;
         if place >= locals as usize {
             hypotheses.push(type_);
         }
         values.push(store.variable(place as u32));
+        context = reader.world.bind(context, type_, None);
     }
+    // The binders are the variables of what is read, typed in its context.
+    let reader = Reader {
+        context,
+        depth: count as u32,
+        refinements: reader.world.refinements(context),
+        ..reader
+    };
     let proved = reader.result(work, closure, &values)?;
     if is_judgment(reader, work, proved)? {
         return Err(Wrong::Missing(Missing::Judgment));

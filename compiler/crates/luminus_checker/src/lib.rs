@@ -10,20 +10,27 @@
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
 //! the conversion of numbers by linear forms (`arithmetic.rs`); the levels
-//! a block states, read (`universes.rs`). A decided hole is read into a
-//! problem of arithmetic (`reading.rs`) that its certificate refutes
+//! a block states, read (`universes.rs`); what an `Equal` stands for and
+//! how a `cast` computes (`equality.rs`); what is known of a value with no
+//! type inferred, which the irrelevance of proofs reads
+//! (`propositions.rs`); and the rules of computation a block states
+//! (`computation.rs`). A decided hole is read into a problem of
+//! arithmetic (`reading.rs`) that its certificate refutes
 //! (`certificate.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
 mod arithmetic;
 pub mod certificate;
+mod computation;
 mod convert;
 mod declared;
 mod describe;
+mod equality;
 mod evaluate;
 mod features;
 mod number_values;
+mod propositions;
 mod questions;
 mod reading;
 mod unify;
@@ -37,13 +44,13 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, decided, functions, levels, matches, mentions, numbers, sequences, sorts, tuples,
+    block, casts, decided, functions, levels, matches, mentions, numbers, sequences, sorts, tuples,
     typing, variables,
 };
 use crate::questions::{
-    ApplicationForm, DecidedForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm,
-    NumberForm, OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm, TupleTypeForm,
-    Typing, VariableForm,
+    ApForm, ApplicationForm, CastForm, DecidedForm, FunctionForm, FunctionTypeForm, ListForm,
+    MatchForm, MentionForm, NumberForm, OffsetForm, ProjectionForm, SequenceForm, SortForm,
+    TupleForm, TupleTypeForm, Typing, VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -112,6 +119,11 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
         })
         .feature::<decided::Decided, _>(|feature| {
             feature.rule_for::<DecidedForm, _, _, _>(decided::infer_decided)
+        })
+        .feature::<casts::Casts, _>(|feature| {
+            feature
+                .rule_for::<CastForm, _, _, _>(casts::infer_cast)
+                .rule_for::<ApForm, _, _, _>(casts::infer_ap)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

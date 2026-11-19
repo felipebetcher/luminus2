@@ -13,7 +13,7 @@ use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
-use crate::world::{Missing, Typed, Wrong};
+use crate::world::{Typed, Wrong};
 
 pub struct Tuples;
 impl Feature for Tuples {}
@@ -51,15 +51,11 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
-    let expected_head = here.weak_head(&mut budget, expected)?;
+    let expected_head = here.read_type(&mut budget, expected)?;
     let Node::TupleType(closure) = world.store.node(expected_head) else {
-        return Err(here.refuse(if here.reader().is_equality(expected_head) {
-            Wrong::Missing(Missing::Equality)
-        } else {
-            Wrong::Mismatch {
-                found: None,
-                expected,
-            }
+        return Err(here.refuse(Wrong::Mismatch {
+            found: None,
+            expected,
         }));
     };
     let reader = here.reader();
@@ -90,7 +86,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     };
     let typed = ask(world.infer(here.part(value, asked.context, None))).await?;
     let mut budget = Budget::new();
-    let type_ = here.weak_head(&mut budget, world.answer(typed).type_)?;
+    let type_ = here.read_type(&mut budget, world.answer(typed).type_)?;
     let reader = here.reader();
     // The binders the fields are read from, and the values they are
     // read under before the first field: none for a tuple type, the
@@ -105,11 +101,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         _ => return Err(here.refuse(Wrong::Malformed)),
     };
     if before.len() + field as usize >= reader.binders(closure) {
-        return Err(here.refuse(if reader.is_equality(type_) {
-            Wrong::Missing(Missing::Equality)
-        } else {
-            Wrong::Malformed
-        }));
+        return Err(here.refuse(Wrong::Malformed));
     }
     let whole = here.evaluate(&mut budget, asked.context, value)?;
     for index in 0..field {

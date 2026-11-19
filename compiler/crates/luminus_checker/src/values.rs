@@ -14,6 +14,12 @@
 //! the closure of their whole form, and each binder is read by
 //! instantiating it.
 //!
+//! A `cast` that waits is the head of a value, as a variable is, and its
+//! rules open it where the head is read (`equality.rs`). A type an
+//! `Equal` stands for that no term writes is a closure of a term the
+//! checker writes, read under functions applied by computing
+//! (`Family`).
+//!
 //! What a branch of a `match` learned of a variable is no part of a
 //! value: it is a list of refinements the context holds, read where the
 //! head of a value is read (`evaluate.rs`, `weak_head`). So one value
@@ -164,6 +170,53 @@ pub enum Head {
     /// A join point: its function opens where it is called
     /// (`evaluate.rs`, `join_opened`).
     Join(Statement),
+    /// A `cast` its rules do not open yet (`equality.rs`).
+    Cast(Cast),
+}
+
+/// A value of the type `from` seen at the type `to`. The proof that the
+/// two are equal is no part of it: no rule reads it
+/// (`language/theory.md`, Cast).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Cast {
+    pub(crate) from: Value,
+    pub(crate) to: Value,
+    pub(crate) value: Value,
+}
+
+/// A function no term writes, applied by computing (`equality.rs`): what
+/// the binders and the results of the types an `Equal` stands for are
+/// read from.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Family {
+    /// The type of the binder `index` of the form of `closure`, a
+    /// function type, a tuple type or the type of a constructor, the
+    /// binders before it being `given` and then the arguments.
+    Binder {
+        closure: Closure,
+        given: Values,
+        index: u32,
+    },
+    /// At the arguments, `Equal(result, left(arguments),
+    /// right(arguments))`, `result` that of the function type of
+    /// `closure`: the equality of two functions at a point.
+    Pointwise {
+        equal: (Global, Instance),
+        closure: Closure,
+        left: Value,
+        right: Value,
+    },
+    /// The equality of the part `index` of two types of one shape, at
+    /// the arguments as the binders of the left one before it, the right
+    /// one read at them cast: `Equal(sort, left part, right part)`. A
+    /// part past the binders is the result.
+    Part {
+        equal: (Global, Instance),
+        sort: Value,
+        left: (Closure, Values),
+        right: (Closure, Values),
+        index: u32,
+    },
 }
 
 /// What is done to a value that waits.
@@ -231,6 +284,15 @@ pub enum Node {
     Proof {
         proposition: Value,
     },
+    /// A proof `ap` writes, that `family` gives equal types at `left` and
+    /// `right` (`language/theory.md`, Ap). No rule reads it.
+    Ap {
+        family: Value,
+        left: Value,
+        right: Value,
+    },
+    /// A function no term writes (`Family`).
+    Family(Id<Family>),
     /// A closed number of the `Natural` that `natural` is, in binary
     /// (`number_values.rs`): `.Zero` and `.Successor` of a closed number are
     /// made as one.
@@ -291,6 +353,7 @@ pub struct Store {
     pub(crate) refinements: Interned<RefinementNode>,
     pub(crate) statements: Interned<StatementClosure>,
     pub(crate) magnitudes: Interned<Box<[u32]>>,
+    pub(crate) families: Interned<Family>,
 }
 
 impl Store {
@@ -306,6 +369,7 @@ impl Store {
             refinements: Interned::new(),
             statements: Interned::new(),
             magnitudes: Interned::new(),
+            families: Interned::new(),
         }
     }
 
@@ -412,6 +476,14 @@ impl Store {
             at = node.rest;
         }
         None
+    }
+
+    pub fn family(&self, family: Family) -> Value {
+        self.value(Node::Family(self.families.intern(family)))
+    }
+
+    pub fn family_of(&self, id: Id<Family>) -> Family {
+        *self.families.get(id)
     }
 
     pub fn statement(&self, statement: StatementClosure) -> Statement {
