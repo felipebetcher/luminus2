@@ -109,6 +109,13 @@ way on a "no".
   every order of telling and waking ends at the same store
   (`every_order_ends_alike`, Wakes.v; `stages_end_alike`, Stages.v).
 
+## Proved over the machine
+
+| Property | Theorem | Rests on |
+|---|---|---|
+| Two runs that end, end alike, for rules with no round and no later stage (attempts, tries, checks) | `ends_alike_plain` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_shaped`, `reached_bodies`, `reached_tries`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
+| A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
+
 ## Not proved
 
 - The persistence of a question over `../Design.v` (`persistence`,

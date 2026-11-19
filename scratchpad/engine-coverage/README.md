@@ -89,10 +89,19 @@ Each is checked in Rust, not proved:
 ## What is proved
 
 1. **An answer taken from the memory is the answer the run would give.**
-   Over the machine.
+   Over the machine. Proved: a step of a question's run is a function of
+   what it reads (`step_moves`, `scratchpad/proof/rules/Memory.v`), so a
+   record holding those reads holds every step. It found that a record
+   did not note the questions its run entered that were not open, and
+   that a task restored from a trial's copy broke the counts of its runs
+   (both fixed, each with a test in `luminus_machine/tests/rules.rs`).
+   Left: that a record replays as the run's steps, and that a read made
+   through a space answers alike later inside it.
 2. **Every order of the steps ends alike**, with the decisions of a space
    taken where it is stable, in three degrees: attempts, then choices,
    then rounds. Each degree checked first by the search of the model.
+   Proved for attempts (`ends_alike_plain`, `rules/Closing.v`). Left:
+   choices with their trials, and rounds.
 What is measured, not proved: the same complexity as the direct
 algorithm, per kind of work above and in worst cases built on purpose
 (deep nesting of attempts, many stages, long chains of facts, a block of

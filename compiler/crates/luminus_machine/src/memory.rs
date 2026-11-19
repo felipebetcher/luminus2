@@ -195,9 +195,13 @@ impl Memory {
         self.recordings.remove(id.slot)
     }
 
-    /// What the run `from` did becomes part of the run `into`.
+    /// What the run `from` did becomes part of the run `into`; where `from`
+    /// was dropped, `into` is not kept.
     fn absorb(&mut self, from: RecordingId, into: RecordingId) {
         let Some(child) = self.get(from) else {
+            if let Some(into) = self.get(into) {
+                into.absorb(None, true);
+            }
             return;
         };
         let (noted, unkept) = (std::mem::take(&mut child.noted), child.unkept);
@@ -286,13 +290,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .collect()
     }
 
-    /// The task's runs are not kept: its state is copied, so they would be
-    /// told twice what it does.
+    /// The task's runs are dropped: its state is copied, so they would be
+    /// told twice what it does, and a requirement of theirs may pass twice.
+    /// A run that would take one in is not kept (`Memory::absorb`).
     pub(crate) fn unkeep_runs(&mut self, id: TaskId) {
         for run in self.runs_of(id) {
-            if let Some(recording) = self.memory.get(run) {
-                recording.unkept = true;
-            }
+            self.memory.remove(run);
         }
     }
 

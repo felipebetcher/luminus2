@@ -4,8 +4,8 @@
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Cell, Question, Refusal, Rules, ScopeChange, Value, ValueId, ask, asked, attempt, fill,
-    final_value, hole, rule, under, variable_type,
+    Cell, Question, Refusal, Rules, ScopeChange, Stage, Value, ValueId, ask, asked, attempt, fill,
+    final_value, hole, require, rule, under, variable_type,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -350,4 +350,178 @@ fn an_answer_is_not_taken_where_a_question_it_entered_is_open() {
         .collect();
     assert_eq!(verdicts[0], Some(Ok(ValueId(50))));
     assert_eq!(verdicts[1], verdicts[0], "the answer kept or not");
+}
+
+/// Two holes, as one question.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Holes {
+    h: Cell,
+    g: Cell,
+}
+
+impl Value for Holes {
+    fn id(self) -> ValueId {
+        ValueId(self.h.id().0 << 32 | self.g.id().0)
+    }
+    fn of(id: ValueId) -> Holes {
+        Holes {
+            h: Cell::of(ValueId(id.0 >> 32)),
+            g: Cell::of(ValueId(id.0 & 0xffff_ffff)),
+        }
+    }
+}
+
+macro_rules! on_holes {
+    ($type:ident, $stage:expr) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        struct $type(Holes);
+        impl Value for $type {
+            fn id(self) -> ValueId {
+                self.0.id()
+            }
+            fn of(id: ValueId) -> Self {
+                $type(Holes::of(id))
+            }
+        }
+        impl Question for $type {
+            type Answer = u32;
+            fn join(self, first: u32, second: u32) -> Option<u32> {
+                Some(first.max(second))
+            }
+            fn stage(self) -> Stage {
+                Stage($stage)
+            }
+        }
+    };
+}
+on_holes!(Opens, 0);
+on_holes!(First, 0);
+on_holes!(Second, 0);
+on_holes!(FirstTry, 1);
+on_holes!(SecondTry, 1);
+on_holes!(Read, 0);
+
+/// What `h` holds.
+#[rule]
+fn read(question: Read) -> Result<u32, Refusal> {
+    Ok(final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await)
+}
+
+/// The frame of the trials: the holes, an attempt that waits on them, and
+/// two choices, each a trial.
+#[rule]
+fn trials(_: Block) -> Result<u32, Refusal> {
+    let holes = Holes {
+        h: hole().await,
+        g: hole().await,
+    };
+    require(Opens(holes), &[], 0).await;
+    require(FirstTry(holes), &[], 0).await;
+    require(SecondTry(holes), &[], 0).await;
+    Ok(0)
+}
+
+#[rule]
+fn opens(question: Opens) -> Result<u32, Refusal> {
+    attempt(waits(question.0, world)).await
+}
+
+/// A space of its own, made before the trials, with a task waiting on
+/// each hole.
+#[rule]
+fn waits(holes: Holes) -> Result<u32, Refusal> {
+    require(First(holes), &[], 0).await;
+    require(Second(holes), &[], 0).await;
+    Ok(0)
+}
+
+/// Once `h` holds, a hole made (the space written), and `Read` asked: it
+/// must answer what `h` holds.
+#[rule]
+fn first(question: First) -> Result<u32, Refusal> {
+    let held = final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await;
+    hole().await;
+    let read = ask(Read(question.0)).await?;
+    if read == held {
+        Ok(0)
+    } else {
+        Err(luminus_rules::refusal(read))
+    }
+}
+
+/// Once `g` holds, the same.
+#[rule]
+fn second(question: Second) -> Result<u32, Refusal> {
+    final_value::<u32>(luminus_rules::FactRef::Made(question.0.g)).await;
+    let held = final_value::<u32>(luminus_rules::FactRef::Made(question.0.h)).await;
+    let read = ask(Read(question.0)).await?;
+    if read == held {
+        Ok(0)
+    } else {
+        Err(luminus_rules::refusal(read))
+    }
+}
+
+#[rule]
+fn tells_one_and_fails(holes: Holes) -> Result<u32, Refusal> {
+    fill(holes.h, 1u32).await;
+    Err(luminus_rules::refusal(0u32))
+}
+
+/// A trial that fills `h` with 1, and fails.
+#[rule]
+fn first_try(question: FirstTry) -> Result<u32, Refusal> {
+    let _ = attempt(tells_one_and_fails(question.0, world)).await;
+    Ok(0)
+}
+
+#[rule]
+fn tells_two(holes: Holes) -> Result<u32, Refusal> {
+    fill(holes.g, 1u32).await;
+    fill(holes.h, 2u32).await;
+    Ok(0)
+}
+
+/// A trial that fills `g` with 1 and `h` with 2.
+#[rule]
+fn second_try(question: SecondTry) -> Result<u32, Refusal> {
+    match attempt(tells_two(question.0, world)).await {
+        Ok(_) => Ok(0),
+        Err(_) => Ok(1),
+    }
+}
+
+#[rule]
+fn in_trials(question: Block) -> Result<u32, Refusal> {
+    attempt(trials(question, world)).await
+}
+
+/// A trial that fails gives its frame back as it was: an answer kept
+/// inside it, read through a space it wrote, is not taken after, and a
+/// requirement that passed in it, back from its copy, passes again.
+#[test]
+fn an_answer_read_in_a_failed_trial_is_not_taken_after() {
+    let verdicts: Vec<_> = [false, true]
+        .into_iter()
+        .map(|remembers| {
+            let language = luminus_rules::Nothing
+                .rule(read)
+                .rule(opens)
+                .rule(first)
+                .rule(second)
+                .rule(first_try)
+                .rule(second_try)
+                .rule(in_trials);
+            let world = ();
+            let mut machine = Machine::conduct(language, &world, &[asked(Block(4))]);
+            machine.remembers(remembers);
+            assert_eq!(
+                machine.run_checking(100_000, Machine::audit),
+                Ok(Ending::Done)
+            );
+            (machine.verdict(asked(Block(4))), machine.answers_taken())
+        })
+        .collect();
+    assert_eq!(verdicts[0].0, Some(Ok(ValueId(0))));
+    assert_eq!(verdicts[1].0, verdicts[0].0, "the answer kept or not");
 }
