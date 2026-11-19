@@ -29,7 +29,10 @@
    - `one_try`: one try and one group for each block.
    - `consistent`: what the layers from a group out to the innermost
      round hold of a fact joins; a round meets its frame only where it is
-     kept, so past a round nothing is asked. *)
+     kept, so past a round nothing is asked.
+   - `reads_join`: what a read sees of a fact joins.
+   - `gives_back_inside`: what a trial gives back, where it fails, lands
+     inside its frame. *)
 From Stdlib Require Import List Arith Bool.
 From Proof Require Import Design Machine.
 Import ListNotations.
@@ -271,6 +274,21 @@ Definition visible (m : machine) g f :=
 Definition reads_join (m : machine) := forall g f, join_all f (on_groups m (visible m g f) f) <> None.
 
 Theorem reached_reads_join m : reached m -> reads_join m.
+Admitted.
+
+(* What a trial gives back, where it fails, lands inside its frame: what
+   it set aside was inside the frame when it opened. The search checks it
+   on every state reached. *)
+Definition gives_back_inside (m : machine) :=
+  forall x ts gs ws its xs, In (Aside x (Saved ts gs ws its xs)) (aside m) ->
+  let inside g := within (drop m x None) g (up_of m x) = true in
+  let strictly g := inside g /\ g <> up_of m x in
+  (forall h, In h gs -> strictly (gid h)) /\ (forall t, In t ts -> inside (group_of t)) /\
+  (forall e, In e ws -> strictly (fst (fst e)) /\ inside (group_of (snd e))) /\
+  (forall e, In e its -> inside (fst (fst e)) /\ inside (group_of (snd e))) /\
+  (forall e, In e xs -> strictly (trial_of e)).
+
+Theorem reached_gives_back_inside m : reached m -> gives_back_inside m.
 Admitted.
 
 End Invariants.

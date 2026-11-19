@@ -32,7 +32,7 @@ Proof.
   destruct E1 as [i t m1' Hi S1 | h m1' Hh Rh G1]; destruct E2 as [j u m2' Hj S2 | k m2' Hk Rk G2].
   - destruct (Nat.eq_dec i j) as [<- | Ne].
     + rewrite Hi in Hj. injection Hj as <-. rewrite S1 in S2. injection S2 as <-. apply meet_refl.
-    + eapply diamond_tasks_plain_proof; eassumption.
+    + eapply diamond_tasks_unrounded; try eassumption. exact (proj1 D).
   - eapply diamond_task_group_plain_proof; eassumption.
   - apply meet_sym. eapply diamond_task_group_plain_proof; eassumption.
   - destruct (list_eq_dec Nat.eq_dec (gid h) (gid k)) as [E | Ne].

@@ -643,7 +643,17 @@ let rec checks_of ?l (m : machine) =
   (* what a trial set aside gives back is sound too (rules/Preserved.v, sound) *)
   let restored = List.concat_map (fun (Aside (x, _)) ->
       List.map (fun (k, v) -> ("restored: " ^ k, v)) (checks_of ?l (Engine.ended m x None (Refused Engine.taken_back)))) m.aside in
-  checks @ restored
+  (* what a trial gives back lands inside its frame (rules/Invariants.v,
+     gives_back_inside) *)
+  let back_inside = List.for_all (fun (Aside (x, Saved (ts, gs, ws, its, xs))) ->
+      let back = Engine.drop m x None in
+      let inside g = Engine.within back g (Engine.up_of m x) in
+      let strictly g = inside g && g <> Engine.up_of m x in
+      List.for_all (fun h -> strictly h.gid) gs && List.for_all (fun (t : task0) -> inside t.group_of) ts
+      && List.for_all (fun ((g, _), (t : task0)) -> strictly g && inside t.group_of) ws
+      && List.for_all (fun ((g, _), (t : task0)) -> inside g && inside t.group_of) its
+      && List.for_all (fun (Aside (y, _)) -> strictly y) xs) m.aside in
+  checks @ restored @ [ ("what a trial gives back lands in its frame", back_inside) ]
 
 let check_invariants ?l name (m : machine) =
   let checks = checks_of ?l m in

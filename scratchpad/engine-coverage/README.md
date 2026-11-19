@@ -105,8 +105,11 @@ Each is checked in Rust, not proved:
 2. **Every order of the steps ends alike**, with the decisions of a space
    taken where it is stable, in three degrees: attempts, then choices,
    then rounds. Each degree checked first by the search of the model.
-   Proved for attempts (`ends_alike_plain`, `rules/Closing.v`). Left:
-   choices with their trials, and rounds.
+   Proved for attempts (`ends_alike_plain`, `rules/Closing.v`). For
+   choices with their trials, two task steps meet again
+   (`diamond_tasks_unrounded`, `rules/DiamondTasks.v`). Left: a task step
+   beside a group's step, two groups' steps (`rules/DiamondGroups.v`),
+   and rounds. The route is `order.md`.
 What is measured, not proved: the same complexity as the direct
 algorithm, per kind of work above and in worst cases built on purpose
 (deep nesting of attempts, many stages, long chains of facts, a block of
