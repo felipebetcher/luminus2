@@ -64,8 +64,11 @@ apart is proved once over it, for both.
   after the other in one order only, which the consistent machine past
   both rules out (`kept_joins_after`), or both refuse after the other,
   which happens only where both are kept into one group, and both drop
-  the attempt around it. One inside the other, left
-  (`meet_kept_kept_inside`).
+  the attempt around it. One inside the other, proved
+  (`meet_kept_kept_inside`): kept right into the outer round, the three
+  layers join in either grouping (`merged_assoc`, `kept_kept_under_as`);
+  kept deeper, the two keeps touch apart groups (`kept_kept_nested_as`),
+  and each is judged as it was after the other.
 - `meet_kept_plan`: a group's step. Apart, proved: the group's step
   leaves the round and its joins as they were (`planned_round`; a group
   kept holds none of the round's facts, `round_apart_layers`), and the

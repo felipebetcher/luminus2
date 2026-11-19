@@ -412,8 +412,7 @@ a set-aside trial gives back. `rules/check.sh` builds the proofs.
 
 - **Runs end alike with rounds.** Local confluence for every rule is
   proved but for some cases where a round is kept as its rule answers
-  (rules/DiamondRounds.v), admitted: a round or a group's step inside
-  the round. Each attempt at the
+  (rules/DiamondRounds.v), admitted: a group's step inside the round. Each attempt at the
   rounds so far found a defect of the machine, now fixed (a round's reads
   could shrink; a trial's in a round; a body a trial took answered its
   group from inside the trial). The search checks it on its programs.

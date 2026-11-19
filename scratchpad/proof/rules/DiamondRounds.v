@@ -14,8 +14,7 @@
    steps that write into one group meet there: the joins give one value
    in either order, and where one order refuses and the other does not,
    the machine the other order reaches is consistent and holds both
-   values, so they join. Admitted: a round or a group's step inside the
-   round. *)
+   values, so they join. Admitted: a group's step inside the round. *)
 From Stdlib Require Import List Arith Bool Permutation Lia Cantor.
 From Proof Require Import Design Machine Invariants Independence Alike Respect Diamond Unrounded DiamondTasks DiamondGroups.
 From Proof Require Preserved.
@@ -100,7 +99,7 @@ Local Abbreviation ended_absorbs_kept_as := (DiamondGroups.ended_absorbs_kept_as
 Local Abbreviation ended_kept_as := (DiamondGroups.ended_kept_as improve cells_of rule declare).
 Local Abbreviation back_not_apart := (DiamondGroups.back_not_apart improve).
 Local Abbreviation back_not_holder := (DiamondGroups.back_not_holder improve).
-Local Abbreviation open_kept_as := (DiamondGroups.open_kept_as improve final cells_of rule declare laws kept).
+Local Abbreviation open_kept_as := (DiamondGroups.open_kept_as improve cells_of rule declare).
 Local Abbreviation again_kept_as := (DiamondGroups.again_kept_as improve cells_of rule declare).
 Local Abbreviation choose_kept_as := (DiamondGroups.choose_kept_as improve cells_of rule declare).
 Local Abbreviation keep_joins_layers := (DiamondGroups.keep_joins_layers improve laws).
@@ -1350,19 +1349,19 @@ Proof.
   apply held_in_layers. intros y Hy. apply upto_round_within in Hy. unfold layer_of. rewrite (F y Hy). reflexivity.
 Qed.
 
-(* A round started again beside a round apart from it kept as its rule
-   answers. *)
+(* A round started again beside a round kept as its rule answers, the
+   kept round not inside it. *)
 Lemma again_kept_alike m k q key y st i u g p v hg hu qg keyg xg sg i' :
   let mA := again m k q key y st in let mK := do_edit m i (Kept g (Ok v) p v) in
   wf improve m -> wf improve mA -> wf improve mK -> k <> [] -> found m k ->
   nth_error (tasks m) i = Some u -> group_of u = g -> nth_error (tasks mA) i' = Some u ->
   find_group m g = Some hg -> kind hg = Round qg keyg xg sg -> g <> [] -> find_group m (up hg) = Some hu ->
   (forall f w, find (layer hg) f = Some w -> joins_well (answered m i g (Ok v) p) (up hg) hu f w) ->
-  within m g k = false -> within m k g = false ->
+  within m g k = false -> k <> g ->
   names_once (again mK k q key y st) -> names_once (do_edit mA i' (Kept g (Ok v) p v)) ->
   alike (again mK k q key y st) (do_edit mA i' (Kept g (Ok v) p v)).
 Proof.
-  intros mA mK W WA WK Nk Fk Hi Gu Hi' Hg Kh Ng Hu AW Ogk Okg NL NR.
+  intros mA mK W WA WK Nk Fk Hi Gu Hi' Hg Kh Ng Hu AW Ogk Nkg NL NR.
   pose proof W as (T & _). pose proof WA as (TA & _). pose proof WK as (TK & _).
   pose proof (wf_keepable m W) as Kp. pose proof (wf_keepable mA WA) as KpA.
   set (u0 := up hg) in *.
@@ -1370,7 +1369,6 @@ Proof.
   assert (Eu : up_of m g = u0) by (unfold up_of; rewrite Hg; reflexivity).
   assert (Fu : found m u0) by (unfold found; rewrite Hu; discriminate).
   assert (Ouk : within m u0 k = false) by (rewrite <- Eu; apply up_outside; assumption).
-  assert (Nkg : k <> g) by (intro E; rewrite E, within_refl in Okg; discriminate).
   destruct (again_outside m k q key y st T TA Nk) as (Sm & Ch). fold mA in Sm, Ch.
   assert (HgA : find_group mA g = Some hg) by (rewrite Sm; assumption).
   assert (HuA : find_group mA u0 = Some hu) by (rewrite Sm; assumption).
@@ -1388,7 +1386,7 @@ Proof.
   { apply (without_of_perm _ _ i' u Hi'). unfold mA. rewrite (proj1 (again_fields m k q key y st)). fold P.
     eapply Permutation_trans; [apply perm_skip, PT | apply perm_swap]. }
   apply (again_kept_as m k q key y st mK (do_edit mA i' (Kept g (Ok v) p v)) g hg hu v None (without i (tasks m)) (without i' (tasks mA))
-           W TA Nk Fk Hg Ng Hu Ogk Okg (kept_fields m i g (Ok v) p v hg hu qg keyg xg sg Kp Hg Kh Ng Hu AW)
+           W TA Nk Fk Hg Ng Hu Ogk Nkg (kept_fields m i g (Ok v) p v hg hu qg keyg xg sg Kp Hg Kh Ng Hu AW)
            (kept_fields mA i' g (Ok v) p v hg hu qg keyg xg sg KpA HgA Kh Ng HuA AWA));
     [intros x0 Fx Nx; apply (kept_within m i g (Ok v) p v hg hu qg keyg xg sg k x0 Kp Hg Kh Ng Hu AW TK Fk Nkg Fx Nx) |
      intros x0 Hx; apply (tasks_in m x0 W); eapply in_without_in; exact Hx | exact PA | exact NL | exact NR].
@@ -1397,8 +1395,10 @@ Qed.
 Local Abbreviation keep_fields := (DiamondGroups.keep_fields improve final cells_of rule declare laws).
 Local Abbreviation woken_keep := (DiamondGroups.woken_keep improve final cells_of rule declare laws).
 Local Abbreviation saved_kept := (DiamondGroups.saved_kept improve final cells_of rule declare laws kept).
+Local Abbreviation kept_for_inside := (DiamondGroups.kept_for_inside improve final cells_of rule declare laws kept).
 
-(* A trial opened beside a round kept as its rule answers, apart from it. *)
+(* A trial opened beside a round kept as its rule answers, the round not
+   inside the trial's group. *)
 Lemma open_kept_alike m i t b kk i1 j u c p v hc hu qc keyc xc sc jO :
   let mK := do_edit m j (Kept c (Ok v) p v) in let mO := attempted m i t b kk Trial in
   wf improve m -> wf improve mK -> wf improve mO -> kind_of m [] = Root ->
@@ -1407,11 +1407,11 @@ Lemma open_kept_alike m i t b kk i1 j u c p v hc hu qc keyc xc sc jO :
   (forall f w, find (layer hc) f = Some w -> joins_well (answered m j c (Ok v) p) (up hc) hu f w) ->
   names_once (attempted mK i1 t b kk Trial) -> names_once (do_edit mO jO (Kept c (Ok v) p v)) ->
   nth_error (tasks m) i = Some t -> nth_error (tasks mK) i1 = Some t ->
-  found m (group_of t) -> group_of t <> [] -> within m (group_of t) c = false -> within m c (group_of t) = false ->
-  kept_for m mK (group_of t) ->
+  found m (group_of t) -> group_of t <> [] -> within m c (group_of t) = false ->
+  inside_kept m mK (group_of t) ->
   alike (attempted mK i1 t b kk Trial) (do_edit mO jO (Kept c (Ok v) p v)).
 Proof.
-  intros mK mO W WK WO Rt Hj Gu HjO Hc Kh Nc Hu AW NA NB Hi Hi1 Fg Ng Ogk Okg K0.
+  intros mK mO W WK WO Rt Hj Gu HjO Hc Kh Nc Hu AW NA NB Hi Hi1 Fg Ng Okg K0.
   pose proof W as (T & _). pose proof WO as (TO & NmO & _).
   pose proof (wf_keepable m W) as Kp. pose proof (wf_keepable mO WO) as KpO.
   set (g := group_of t) in *. set (n := advance (place_of t)).
@@ -1609,13 +1609,38 @@ Local Abbreviation gctx_rounds := (gctx_rounds improve final cells_of rule decla
 Local Abbreviation plan_facts := (DiamondGroups.plan_facts improve final cells_of rule declare).
 Local Abbreviation keep_outside := (DiamondGroups.keep_outside improve final cells_of rule declare laws).
 
-(* A round apart from a group, after the group's step: found as it was,
+(* A step that changes neither a round nor any group on its way out, nor
+   that way: the round is found as it was, its keep joins as it did, and
+   the attempt around it is the same. *)
+Lemma round_after_step m P c hc hu :
+  tree m -> find_group m c = Some hc -> c <> [] -> find_group m (up hc) = Some hu ->
+  (forall y, y = c \/ In y (chain m (up hc)) -> find_group P y = find_group m y) ->
+  (forall y, y = c \/ In y (chain m (up hc)) -> chain P y = chain m y) ->
+  find_group P c = Some hc /\
+  (exists hb, find_group P (up hc) = Some hb /\
+     forall j j' v pp f w, find (layer hc) f = Some w ->
+       (joins_well (answered P j' c (Ok v) pp) (up hc) hb f w <-> joins_well (answered m j c (Ok v) pp) (up hc) hu f w)) /\
+  attempt_of P (up hc) = attempt_of m (up hc) /\ (forall a0, within P c a0 = within m c a0).
+Proof.
+  intros T Hc Nc Hu Sm Ch.
+  set (u0 := up hc) in *.
+  assert (Hu0 : In u0 (chain m u0)) by (destruct (chain_hd m u0) as [r E]; rewrite E; left; reflexivity).
+  assert (Fy : forall y, In y (chain m u0) -> find_group P y = find_group m y) by (intros y Hy; apply Sm; right; exact Hy).
+  split; [rewrite Sm; [exact Hc | left; reflexivity] | split; [| split]].
+  - exists hu. split; [rewrite Sm; [exact Hu | right; exact Hu0] |].
+    intros j j' v pp f w _. rewrite !joins_well_answered. apply (joins_same_chain m P u0 hu f w (Ch u0 (or_intror Hu0)) Fy).
+  - apply attempt_of_same; [apply Ch; right; exact Hu0 |]. intros y Hy. unfold kind_of. rewrite (Fy y Hy). reflexivity.
+  - intro a0. unfold within. rewrite (Ch c (or_introl eq_refl)). reflexivity.
+Qed.
+
+(* A round not inside a group, after the group's step: found as it was,
    its chain out as it was, and its keep joining as it did. *)
 Lemma planned_round m g h p c hc hu :
   let P := do_plan m g p in
   reached m -> reached P -> find_group m g = Some h -> g <> [] -> plan_of m g h = Some p ->
   find_group m c = Some hc -> c <> [] -> find_group m (up hc) = Some hu ->
-  within m c g = false -> within m g c = false -> within m c (home m g) = false ->
+  within m c g = false ->
+  (forall v, p = pKeep v -> (c <> up h /\ ~ In (up h) (chain m (up hc))) \/ (within m g c = false /\ within m c (home m g) = false)) ->
   find_group P c = Some hc /\
   (exists hb, find_group P (up hc) = Some hb /\
      forall j j' v pp f w, find (layer hc) f = Some w ->
@@ -1623,7 +1648,7 @@ Lemma planned_round m g h p c hc hu :
   attempt_of P (up hc) = attempt_of m (up hc) /\
   (forall a, within P c a = within m c a).
 Proof.
-  intros P R R2 Hg Ng Pl Hc Nc Hu Ocg Ogc OcH.
+  intros P R R2 Hg Ng Pl Hc Nc Hu Ocg Hk.
   destruct (gctx m R) as (W & Ps & X & L & Tr & I & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & Lw).
   pose proof (reached_owned_in_try improve final cells_of rule declare m R) as Ot.
   destruct (gctx P R2) as (W2 & _). pose proof W as (T & Nm & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & A & _).
@@ -1654,13 +1679,10 @@ Proof.
                  (joins_well (answered P j' c (Ok v) pp) u0 hb f w <-> joins_well (answered m j c (Ok v) pp) u0 hu f w)) /\
             attempt_of P u0 = attempt_of m u0 /\ (forall a0, within P c a0 = within m c a0)).
   { intros a Wa Sm Ch.
-    assert (Fy : forall y, In y (chain m u0) -> find_group P y = find_group m y)
-      by (intros y Hy; destruct (OnU a Wa y Hy) as [Fy' Oy]; apply Sm; assumption).
-    split; [rewrite Sm; [exact Hc | exact Fc | apply Fc0, Wa] | split; [| split]].
-    - exists hu. split; [rewrite Sm; [exact Hu | exact Fu | apply Fu0, Wa] |].
-      intros j j' v pp f w _. rewrite !joins_well_answered. apply (joins_same_chain m P u0 hu f w (Ch u0 Fu (Fu0 a Wa)) Fy).
-    - apply attempt_of_same; [apply Ch; [exact Fu | apply Fu0, Wa] |]. intros y Hy. unfold kind_of. rewrite (Fy y Hy). reflexivity.
-    - intro a0. unfold within. rewrite (Ch c Fc (Fc0 a Wa)). reflexivity. }
+    assert (Off : forall y, y = c \/ In y (chain m u0) -> found m y /\ within m y a = false).
+    { intros y [-> | Hy]; [split; [exact Fc | apply Fc0, Wa] | exact (OnU a Wa y Hy)]. }
+    apply (round_after_step m P c hc hu T Hc Nc Hu);
+      intros y Hy; destruct (Off y Hy) as [Fy Oy]; [apply Sm | apply Ch]; assumption. }
   unfold P in *. destruct p as [i t b kk | j0 t | sa c' w r | v | q key y st]; cbn [do_plan] in *.
   - (* a trial opened inside [g] *)
     destruct Pf as (Hi & _ & Gt & _).
@@ -1691,31 +1713,37 @@ Proof.
       rewrite (joins_same_groups E (ended (with_said m sa) c' w r) u0 hu f w0 Eg). exact J.
     + rewrite <- Ad. apply attempt_of_same; [apply ChE |]. intros x0 _. unfold kind_of. rewrite FE. reflexivity.
     + intro a0. rewrite <- Wd. unfold within. rewrite ChE. reflexivity.
-  - (* [g] kept: its facts are none of the round's *)
+  - (* [g] kept: into a group off the round's way, or its facts are none of the round's *)
     pose proof Hg as Hg'. apply find_group_some in Hg' as [Ing Gg].
     assert (Fug : found m (up h)) by (destruct T as (_ & _ & Tu & _); apply (Tu h Ing); rewrite Gg; exact Ng).
     destruct (find_group m (up h)) as [hg' |] eqn:Hug; [| contradiction].
     pose proof (wf_keepable m W) as Kp.
     destruct (keep_outside m g v h hg' Kp Pf T2 Hg Ng Hug) as (Sm & Ch & Kd).
-    destruct (keep_fields m g v h hg' Kp Pf Hg Ng Hug) as (_ & _ & _ & _ & _ & L1 & FL1 & K1f).
-    assert (Ncu : c <> up h).
-    { intro E. assert (W' : within m g c = true) by (rewrite (within_step m g c T Fg Ng); unfold up_of; rewrite Hg, <- E, within_refl, orb_true_r; reflexivity).
-      rewrite W' in Ogc. discriminate. }
-    assert (Ou0g : within m u0 g = false) by (apply Fu0, within_refl).
-    assert (Ocg' : within m c g = false) by exact Ocg.
-    split; [rewrite Sm; [exact Hc | exact Fc | exact Ocg' | exact Ncu] | split; [| split]].
-    + assert (Nu0g : u0 <> g) by (intro E; rewrite E, within_refl in Ou0g; discriminate).
-      destruct (find_group (keep m g v) u0) as [hb |] eqn:Hb.
-      2: { exfalso. rewrite K1f, (same_path_ne u0 g Nu0g) in Hb. destruct (same_path u0 (up h)); [discriminate |]. rewrite Hu in Hb. discriminate. }
-      exists hb. split; [reflexivity |]. intros j j' v0 pp f w0 Hf.
-      apply (joins_after_keep m g v h hg' c j j' (Ok v0) pp f w0 u0 hu hb Kp Pf Hg Ng Hug T2 Fu Ou0g Hu Hb).
-      destruct (find (layer h) f) as [a |] eqn:Ea; [exfalso | reflexivity].
-      pose proof Hc as Hc'. apply find_group_some in Hc' as [Inc Gc].
-      rewrite (round_apart_layers m g h hc f W Tr Lw Ot L Rt Hg Pf Ng Inc ltac:(rewrite Gc; exact Nc) ltac:(rewrite Gc; exact OcH)
-                 ltac:(rewrite Ea; discriminate)) in Hf. discriminate.
-    + apply attempt_of_same; [apply Ch; [exact Fu | apply Fu0, within_refl] |]. intros y0 Hy.
-      destruct (OnU g (within_refl m g) y0 Hy) as [Fy Oy]. apply Kd; assumption.
-    + intro a0. unfold within. rewrite (Ch c Fc Ocg'). reflexivity.
+    destruct (Hk v eq_refl) as [[Ncu Nuh] | [Ogc OcH]].
+    + apply (round_after_step m (keep m g v) c hc hu T Hc Nc Hu); intros y Hy.
+      * assert (Oy : found m y /\ within m y g = false) by (destruct Hy as [-> | Hy]; [split; [exact Fc | apply Fc0, within_refl] | exact (OnU g (within_refl m g) y Hy)]).
+        apply Sm; [apply Oy | apply Oy |]. intro E. subst y. destruct Hy as [E | Hy]; [exact (Ncu (eq_sym E)) | exact (Nuh Hy)].
+      * assert (Oy : found m y /\ within m y g = false) by (destruct Hy as [-> | Hy]; [split; [exact Fc | apply Fc0, within_refl] | exact (OnU g (within_refl m g) y Hy)]).
+        apply Ch; apply Oy.
+    + destruct (keep_fields m g v h hg' Kp Pf Hg Ng Hug) as (_ & _ & _ & _ & _ & L1 & FL1 & K1f).
+      assert (Ncu : c <> up h).
+      { intro E. assert (W' : within m g c = true) by (rewrite (within_step m g c T Fg Ng); unfold up_of; rewrite Hg, <- E, within_refl, orb_true_r; reflexivity).
+        rewrite W' in Ogc. discriminate. }
+      assert (Ou0g : within m u0 g = false) by (apply Fu0, within_refl).
+      assert (Ocg' : within m c g = false) by exact Ocg.
+      split; [rewrite Sm; [exact Hc | exact Fc | exact Ocg' | exact Ncu] | split; [| split]].
+      * assert (Nu0g : u0 <> g) by (intro E; rewrite E, within_refl in Ou0g; discriminate).
+        destruct (find_group (keep m g v) u0) as [hb |] eqn:Hb.
+        2: { exfalso. rewrite K1f, (same_path_ne u0 g Nu0g) in Hb. destruct (same_path u0 (up h)); [discriminate |]. rewrite Hu in Hb. discriminate. }
+        exists hb. split; [reflexivity |]. intros j j' v0 pp f w0 Hf.
+        apply (joins_after_keep m g v h hg' c j j' (Ok v0) pp f w0 u0 hu hb Kp Pf Hg Ng Hug T2 Fu Ou0g Hu Hb).
+        destruct (find (layer h) f) as [a |] eqn:Ea; [exfalso | reflexivity].
+        pose proof Hc as Hc'. apply find_group_some in Hc' as [Inc Gc].
+        rewrite (round_apart_layers m g h hc f W Tr Lw Ot L Rt Hg Pf Ng Inc ltac:(rewrite Gc; exact Nc) ltac:(rewrite Gc; exact OcH)
+                   ltac:(rewrite Ea; discriminate)) in Hf. discriminate.
+      * apply attempt_of_same; [apply Ch; [exact Fu | apply Fu0, within_refl] |]. intros y0 Hy.
+        destruct (OnU g (within_refl m g) y0 Hy) as [Fy Oy]. apply Kd; assumption.
+      * intro a0. unfold within. rewrite (Ch c Fc Ocg'). reflexivity.
   - (* the round [g] started again *)
     destruct (again_outside m g q key y st T T2 Ng) as (Sm & Ch).
     apply (Gen g (within_refl m g) Sm Ch).
@@ -2601,6 +2629,1398 @@ Proof.
   destruct (improve c b' v) as [y |] eqn:Ey; [| contradiction].
   destruct (join_least improve laws c b' v o' U1 U2) as (y' & Ey' & U). rewrite Ey in Ey'. injection Ey' as <-.
   exists o'. split; [reflexivity | exact U].
+Qed.
+
+Lemma filter_none_false {A} (p : A -> bool) l : (forall x, In x l -> p x = false) -> filter p l = [].
+Proof. induction l as [| x l IH]; intro H; cbn; [reflexivity |]. rewrite (H x (or_introl eq_refl)). apply IH. intros y Hy. apply H. right. exact Hy. Qed.
+
+(* Kept whole, a round leaves what is inside a group inside it as it was:
+   only what stands right in the round moves. *)
+Lemma kept_inside_kept m j u c r p v h hu q key x s y :
+  wf improve m -> wf improve (do_edit m j (Kept c r p v)) -> (forall e, In e (items m) -> fst (fst e) = group_of (snd e)) ->
+  find_group m c = Some h -> kind h = Round q key x s -> c <> [] -> find_group m (up h) = Some hu ->
+  (forall f w, find (layer h) f = Some w -> joins_well (answered m j c r p) (up h) hu f w) ->
+  nth_error (tasks m) j = Some u -> group_of u = c ->
+  found m y -> within m y c = true -> y <> c ->
+  inside_kept m (do_edit m j (Kept c r p v)) y.
+Proof.
+  intros W WK Sh Hc Kh Nc Hu AW Hj Gu Fy Wy Nyc.
+  pose proof (wf_keepable m W) as Kp. pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & _).
+  pose proof WK as (TK & NmK & _).
+  pose proof (kept_fields m j c r p v h hu q key x s Kp Hc Kh Nc Hu AW) as KA. cbv zeta in KA.
+  destruct KA as (Kt & Kw & Ki & Kx & _ & L & _ & Kf).
+  set (K := do_edit m j (Kept c r p v)) in *.
+  set (u0 := up h) in *.
+  assert (Fc : found m c) by (unfold found; rewrite Hc; discriminate).
+  assert (Eu : up_of m c = u0) by (unfold up_of; rewrite Hc; reflexivity).
+  assert (Fu : found m u0) by (unfold found; rewrite Hu; discriminate).
+  assert (Ouc : within m u0 c = false) by (rewrite <- Eu; apply up_not_within; assumption).
+  assert (Nuc : u0 <> c) by (intro E; rewrite E, within_refl in Ouc; discriminate).
+  assert (Ocy : within m c y = false).
+  { destruct (within m c y) eqn:E; [| reflexivity]. exfalso. apply Nyc. apply (within_antisym m y c T Fy Wy E). }
+  assert (Ouy : within m u0 y = false).
+  { destruct (within m u0 y) eqn:E; [| reflexivity]. rewrite (within_trans m u0 y c T Fu E Wy) in Ouc. discriminate. }
+  assert (WiK : forall z, found m z -> z <> c -> within K z y = within m z y)
+    by (intros z Fz Nz; apply (kept_within m j c r p v h hu q key x s y z Kp Hc Kh Nc Hu AW TK Fy Nyc Fz Nz)).
+  (* a group inside [y] is not the round, and its up is not the round *)
+  assert (In_y : forall z, found m z -> within m z y = true -> z <> c /\ z <> u0).
+  { intros z Fz Wz. split; intro E; subst z; [rewrite Wz in Ocy | rewrite Wz in Ouy]; discriminate. }
+  assert (Up_y : forall z, found m z -> within m z y = true -> z <> y -> up_of m z <> c).
+  { intros z Fz Wz Nz E. assert (Nz0 : z <> []) by (intro E0; subst z; apply Nc; rewrite <- E; unfold up_of; destruct T as (_ & Ru & _); exact Ru).
+    rewrite (within_step m z y T Fz Nz0), (same_path_ne y z (fun E' => Nz (eq_sym E')))  in Wz. rewrite E, Ocy in Wz. discriminate. }
+  unfold inside_kept. split; [| split; [| split; [| split]]].
+  - (* tasks *)
+    match goal with |- Permutation ?a ?b => enough (Eq : a = b) by (rewrite Eq; reflexivity) end. rewrite Kt, filter_app.
+    rewrite (filter_none_false _ (woken (awaiting m) c (Ok v) None)).
+    2: { intros w Hw. rewrite (woken_group m c (Ok v) None w Wp Hw ltac:(rewrite Hc; discriminate)), Eu, (WiK u0 Fu Nuc). exact Ouy. }
+    cbn [app]. rewrite filter_map_swap.
+    rewrite (filter_ext_in (fun w => within K (group_of (rehome_task c u0 w)) y) (fun w => within m (group_of w) y)).
+    2: { intros w Hw. assert (Fw : found m (group_of w)) by (apply (tasks_in m w W); eapply in_without_in; exact Hw).
+         unfold rehome_task, into. cbn [group_of moved]. destruct (same_path (group_of w) c) eqn:E.
+         - apply same_path_true in E. rewrite E, (WiK u0 Fu Nuc), Ouy, Ocy. reflexivity.
+         - apply WiK; [exact Fw | intro E'; rewrite E', same_path_refl in E; discriminate]. }
+    rewrite map_id_in.
+    2: { intros w Hw. apply filter_In in Hw as [Hw Ww]. apply rehome_task_same.
+         apply (proj1 (In_y _ (tasks_in m w W (in_without_in _ _ _ Hw)) Ww)). }
+    apply (filter_without_out _ _ j u Hj). rewrite Gu. exact Ocy.
+  - (* groups strictly inside *)
+    apply NoDup_Permutation; [apply NoDup_filter, (NoDup_map_inv gid), NmK | apply NoDup_filter, (NoDup_map_inv gid), Nm |].
+    intro h'. rewrite !filter_In. split.
+    + intros [Hin Hs]. pose proof (find_group_in K h' NmK Hin) as Eh. rewrite Kf in Eh.
+      destruct (same_path (gid h') c) eqn:E1; [discriminate |]. assert (N1 : gid h' <> c) by (intro E; rewrite E, same_path_refl in E1; discriminate).
+      destruct (same_path (gid h') u0) eqn:E2.
+      * exfalso. apply same_path_true in E2. apply strictly_iff in Hs as [Hw _]. rewrite E2, (WiK u0 Fu Nuc), Ouy in Hw. discriminate.
+      * destruct (find_group m (gid h')) as [h0 |] eqn:E0; [| discriminate]. cbn in Eh. injection Eh as Eh.
+        assert (F0 : found m (gid h')) by (unfold found; rewrite E0; discriminate).
+        unfold strictly in Hs |- *. rewrite (WiK _ F0 N1) in Hs. apply andb_true_iff in Hs as [Ws Ns].
+        apply find_group_some in E0 as [In0 G0].
+        assert (Up0 : up h0 <> c).
+        { intro E. apply (Up_y (gid h') F0 Ws). { intro E'; rewrite E', same_path_refl in Ns; discriminate. }
+          unfold up_of. rewrite <- G0, (find_group_in m h0 Nm In0). exact E. }
+        rewrite reup_same in Eh by exact Up0. subst h'. split; [exact In0 |]. rewrite Ws, Ns. reflexivity.
+    + intros [Hin Hs]. assert (F0 : found m (gid h')) by (apply group_found; assumption).
+      apply strictly_iff in Hs as [Ws Ns'].
+      destruct (In_y _ F0 Ws) as [N1 N2].
+      assert (Up0 : up h' <> c).
+      { intro E. apply (Up_y (gid h') F0 Ws Ns'). unfold up_of. rewrite (find_group_in m h' Nm Hin). exact E. }
+      split.
+      * assert (EK : find_group K (gid h') = Some h').
+        { rewrite Kf, (same_path_ne _ _ N1), (same_path_ne _ _ N2), (find_group_in m h' Nm Hin). cbn [option_map].
+          rewrite reup_same by exact Up0. reflexivity. }
+        apply find_group_some in EK as [EK _]. exact EK.
+      * unfold strictly. rewrite (WiK _ F0 N1), Ws, (same_path_ne _ _ Ns'). reflexivity.
+  - (* waiters strictly inside *)
+    match goal with |- Permutation ?a ?b => enough (Eq : a = b) by (rewrite Eq; reflexivity) end. rewrite Kw. unfold unwaited. rewrite filter_filter_and, filter_map_swap.
+    transitivity (map (rehome_waiter c u0) (filter (fun e => strictly m (fst (fst e)) y) (awaiting m))).
+    { f_equal. apply filter_ext_in. intros [[a0 k0] w0] He. cbn [fst snd rehome_waiter rehome_item]. assert (Fa : found m a0) by (apply (Wl _ He)).
+         destruct (same_path a0 c) eqn:E.
+         - apply same_path_true in E. subst a0. unfold strictly. rewrite Ocy. reflexivity.
+         - cbn [fst snd rehome_waiter rehome_item]. unfold strictly. rewrite (WiK a0 Fa ltac:(intro E'; rewrite E', same_path_refl in E; discriminate)). reflexivity. }
+    apply map_id_in. intros [[a0 k0] w0] He. apply filter_In in He as [He Hs]. cbn [fst snd] in Hs.
+    assert (Fa : found m a0) by (apply (Wl _ He)). apply strictly_iff in Hs as [Ws Ns].
+    unfold rehome_waiter. rewrite rehome_task_same; [reflexivity |].
+    pose proof (waiter_up m ((a0, k0), w0) a0 Wp He eq_refl Fa) as Ew. cbn [snd] in Ew. rewrite Ew. apply (Up_y a0 Fa Ws Ns).
+  - (* items inside *)
+    match goal with |- Permutation ?a ?b => enough (Eq : a = b) by (rewrite Eq; reflexivity) end. rewrite Ki, filter_map_swap.
+    transitivity (map (rehome_item c u0) (filter (fun e => within m (fst (fst e)) y) (items m))).
+    { f_equal. apply filter_ext_in. intros [[a0 s0] w0] He. cbn [fst snd rehome_waiter rehome_item]. destruct G as [_ Gi]. destruct (Gi _ He) as [Fa _]. cbn [fst snd] in Fa. unfold into.
+         destruct (same_path a0 c) eqn:E.
+         - apply same_path_true in E. subst a0. rewrite (WiK u0 Fu Nuc), Ouy, Ocy. reflexivity.
+         - apply WiK; [exact Fa | intro E'; rewrite E', same_path_refl in E; discriminate]. }
+    apply map_id_in. intros [[a0 s0] w0] He. apply filter_In in He as [He Wa]. cbn [fst snd] in Wa.
+    destruct G as [_ Gi]. destruct (Gi _ He) as [Fa _]. cbn [fst snd] in Fa.
+    destruct (In_y a0 Fa Wa) as [N1 _]. unfold rehome_item, into. rewrite (same_path_ne _ _ N1).
+    rewrite rehome_task_same; [reflexivity |]. pose proof (Sh _ He) as Es. cbn [fst snd] in Es. rewrite <- Es. exact N1.
+  - (* asides strictly inside *)
+    match goal with |- Permutation ?a ?b => enough (Eq : a = b) by (rewrite Eq; reflexivity) end. rewrite Kx, filter_filter_and. apply filter_ext_in. intros e He.
+    assert (Fe : found m (trial_of e)) by (destruct (proj1 Al e He) as (h1 & Eh1 & _); unfold found; rewrite Eh1; discriminate).
+    destruct (same_path (trial_of e) c) eqn:E; cbn [negb andb].
+    + apply same_path_true in E. unfold strictly. rewrite E, Ocy. reflexivity.
+    + unfold strictly. rewrite (WiK _ Fe ltac:(intro E'; rewrite E', same_path_refl in E; discriminate)). reflexivity.
+Qed.
+
+(* ------------------------------------------------------------ a group's step inside a round kept *)
+
+Local Abbreviation reads_kept := (DiamondGroups.reads_kept improve).
+Local Abbreviation group_after_reads := (DiamondGroups.group_after_reads improve final cells_of rule declare laws kept).
+
+(* A read takes only the layers that hold the fact. *)
+Lemma held_in_holding n l f :
+  held_in improve n l f = held_in improve n (filter (fun y => match find (layer_of n y) f with Some _ => true | None => false end) l) f.
+Proof.
+  unfold held_in. induction l as [| y l IH]; [reflexivity |]. cbn [map fold_right filter].
+  destruct (find (layer_of n y) f) eqn:E; cbn [map fold_right]; rewrite ?E, <- ?IH; reflexivity.
+Qed.
+
+(* Two reads alike: the same layers hold the fact, alike. *)
+Lemma held_in_alike n n1 l l1 f :
+  filter (fun y => match find (layer_of n1 y) f with Some _ => true | None => false end) l1 =
+  filter (fun y => match find (layer_of n y) f with Some _ => true | None => false end) l ->
+  (forall z, In z l -> find (layer_of n z) f <> None -> find (layer_of n1 z) f = find (layer_of n z) f) ->
+  held_in improve n1 l1 f = held_in improve n l f.
+Proof.
+  intros E L. rewrite (held_in_holding n1), (held_in_holding n), E. apply held_in_layers. intros z Hz.
+  apply filter_In in Hz as [Hz Hh]. apply L; [exact Hz |]. destruct (find (layer_of n z) f); [discriminate | discriminate Hh].
+Qed.
+
+Lemma find_filter {A} (p r : A -> bool) l : List.find p (filter r l) = List.find (fun a => r a && p a) l.
+Proof. induction l as [| a l IH]; cbn; [reflexivity |]. destruct (r a); cbn; [destruct (p a) |]; [reflexivity | exact IH | exact IH]. Qed.
+
+(* The line to a frame without a group seen through on it. *)
+Lemma upto_frame_without n n1 c l :
+  through n c = true -> (forall z, z <> c -> through n1 z = through n z) ->
+  upto_frame n1 (filter (fun z => negb (same_path z c)) l) = filter (fun z => negb (same_path z c)) (upto_frame n l).
+Proof.
+  intros Tc Th. induction l as [| a l IH]; [reflexivity |].
+  destruct (list_eq_dec Nat.eq_dec a c) as [-> | N].
+  - cbn [filter upto_frame]. rewrite same_path_refl, Tc. cbn [negb filter]. rewrite same_path_refl. cbn [negb]. exact IH.
+  - cbn [filter upto_frame]. rewrite (same_path_ne a c N). cbn [negb upto_frame]. rewrite (Th a N).
+    destruct (through n a); cbn [filter]; rewrite (same_path_ne a c N); cbn [negb]; [rewrite IH |]; reflexivity.
+Qed.
+
+(* A round kept leaves what a settled group strictly inside it reads: the
+   group's home is inside the round and is not the round
+   (`task_off_line`), so the round is seen through between them and holds
+   none of the facts the group may wait on (`layer_irrelevant`); a layer
+   that holds such a fact holds one made inside the home (`layers_home`),
+   so a read that took the round as the round around takes the next one
+   alike. *)
+Lemma kept_reads_inside m j u c v pp hc hu q key x s g :
+  let K := do_edit m j (Kept c (Ok v) pp v) in
+  reached m -> reached K -> nth_error (tasks m) j = Some u -> step_task m j u <> None -> group_of u = c ->
+  find_group m c = Some hc -> kind hc = Round q key x s -> c <> [] -> find_group m (up hc) = Some hu ->
+  (forall f w, find (layer hc) f = Some w -> joins_well (answered m j c (Ok v) pp) (up hc) hu f w) ->
+  found m g -> within m c g = false -> within m g c = true ->
+  reads_kept m K g.
+Proof.
+  intros K R RK Hj St Gu Hc Kh Nc Hu AW Fg Ocg Ogc.
+  destruct (gctx m R) as (W & Ps & _ & Lh & Tr & _ & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & Lw).
+  pose proof (reached_owned_in_try improve final cells_of rule declare m R) as Ot.
+  destruct (gctx K RK) as (WK & _). pose proof WK as (TK & NmK & _).
+  pose proof W as (T & Nm & One & _ & _ & Wp & _ & Wl & _ & G & _).
+  pose proof (wf_keepable m W) as Kp.
+  destruct (kept_fields m j c (Ok v) pp v hc hu q key x s Kp Hc Kh Nc Hu AW) as (Kt & Kw & Ki & Kx & Kv & L & FL & Kf).
+  fold K in Kt, Kw, Ki, Kx, Kv, Kf.
+  pose proof Hc as Hc'. apply find_group_some in Hc' as [Inc Gc].
+  assert (Fc : found m c) by (unfold found; rewrite Hc; discriminate).
+  set (u0 := up hc) in *.
+  assert (Eu : up_of m c = u0) by (unfold up_of; rewrite Hc; reflexivity).
+  assert (Fu : found m u0) by (unfold found; rewrite Hu; discriminate).
+  assert (Wi : forall y a, found m y -> y <> c -> found m a -> a <> c -> within K y a = within m y a)
+    by (intros y a Fy Ny Fa Na; apply (kept_within m j c (Ok v) pp v hc hu q key x s a y Kp Hc Kh Nc Hu AW TK Fa Na Fy Ny)).
+  assert (ChK : forall y, found m y -> y <> c -> chain K y = filter (fun z => negb (same_path z c)) (chain m y))
+    by (intros y Fy Ny; apply (chain_kept m j c (Ok v) pp v hc hu q key x s y Kp Hc Kh Nc Hu AW TK Fy Ny)).
+  assert (KdK : forall z, z <> c -> kind_of K z = kind_of m z)
+    by (intros z Nz; apply (kind_kept m j c (Ok v) pp v hc hu q key x s z Kp Hc Kh Nc Hu AW Nz)).
+  assert (ThK : forall z, z <> c -> through K z = through m z) by (intros z Nz; unfold through; rewrite (KdK z Nz); reflexivity).
+  assert (Kc : kind_of m c = Round q key x s) by (unfold kind_of; rewrite Hc; exact Kh).
+  assert (Thc : through m c = true) by (unfold through; rewrite Kc; reflexivity).
+  set (F := home m g).
+  assert (OutF : within m c F = false) by (rewrite <- Gu; apply (task_off_line m g j u W Sb Fg Hj St); rewrite Gu; exact Ocg).
+  assert (gF : within m g F = true) by (apply within_iff; apply home_in).
+  assert (FF : found m F) by (apply (chain_found m g F T Fg (home_in m g))).
+  assert (Fin : within m F c = true).
+  { destruct (comparable_within m g F c T Fg gF Ogc) as [E | E]; [exact E | rewrite E in OutF; discriminate]. }
+  assert (Ngc : g <> c) by (intro E; rewrite E, within_refl in Ocg; discriminate).
+  assert (Ng0 : g <> []).
+  { intro E. rewrite E in Ogc. apply within_iff in Ogc. rewrite (chain_root m T) in Ogc. destruct Ogc as [E' | []]. apply Nc. symmetry. exact E'. }
+  assert (Wuc : within m c u0 = true) by (rewrite (within_step m c u0 T Fc Nc), Eu, within_refl, orb_true_r; reflexivity).
+  assert (Ouc : within m u0 c = false) by (rewrite <- Eu; apply up_not_within; assumption).
+  assert (Nu0c : u0 <> c) by (intro E; rewrite E, within_refl in Ouc; discriminate).
+  assert (Ou0g : within m u0 g = false).
+  { destruct (within m u0 g) eqn:E; [| reflexivity]. rewrite (within_trans m c u0 g T Fc Wuc E) in Ocg. discriminate. }
+  assert (Nu0 : u0 <> []).
+  { intro E. destruct (sees_under m Ps hc Inc ltac:(rewrite Gc; exact Nc) E) as [q' Kq]. rewrite Kh in Kq. discriminate. }
+  assert (InC : forall y, found m y -> within m y g = true -> within m y c = true /\ y <> c /\ y <> u0).
+  { intros y Fy Wy. assert (Wyc : within m y c = true) by (apply (within_trans m y g c T Fy Wy Ogc)).
+    split; [exact Wyc | split].
+    - intro E. rewrite E, Ocg in Wy. discriminate.
+    - intro E. rewrite E, Ouc in Wyc. discriminate. }
+  set (HU := Group (gid hu) (up hu) (kind hu) L (made hc ++ made hu) (main hu) (ends hu)).
+  assert (FKy : forall y, y <> c -> find_group K y = if same_path y u0 then Some HU else option_map (reup c u0) (find_group m y))
+    by (intros y Ny; rewrite Kf, (same_path_ne y c Ny); reflexivity).
+  assert (HuK : find_group K u0 = Some HU) by (rewrite (FKy u0 Nu0c), same_path_refl; reflexivity).
+  (* the round's layer holds no fact the group may wait on, and the round makes no cell made in the home *)
+  assert (Lc : forall f, relevant m F f = true -> find (layer hc) f = None).
+  { intros f Rf. destruct (find (layer hc) f) as [w |] eqn:Ef; [| reflexivity]. exfalso.
+    rewrite (layer_irrelevant m hc f w F W Tr Lw Ot Inc ltac:(rewrite Gc; exact Nc) Ef ltac:(rewrite Gc; exact OutF)) in Rf. discriminate. }
+  assert (Mc : forall f c', fact_of_code f = Made c' -> made_inside m F f = true -> ~ In c' (made hc)).
+  { intros f c' Ec Mi Hm. unfold made_inside in Mi. rewrite Ec in Mi. apply existsb_exists in Mi as [h2 [Hin2 Hp2]].
+    apply andb_true_iff in Hp2 as [Wh2 C2]. apply existsb_eqb_in in C2.
+    pose proof (One c' hc h2 Inc Hin2 Hm C2) as Eq. rewrite <- Eq, Gc, OutF in Wh2. discriminate. }
+  (* what is made inside a group other than the round is as it was *)
+  assert (MI : forall z f, found m z -> z <> c -> made_inside K z f = made_inside m z f).
+  { intros z f Fz Nz.
+    assert (MkU : forall h0, (h0 = hc \/ h0 = hu) -> makes h0 f = true -> makes HU f = true).
+    { intros h0 Eh M. unfold makes in M |- *. destruct (fact_of_code f) as [b n | c'].
+      - destruct Eh as [-> | ->]; [rewrite Kh in M; discriminate | exact M].
+      - cbn [made HU]. rewrite existsb_app. destruct Eh as [-> | ->]; rewrite M; [reflexivity | apply orb_true_r]. }
+    assert (Wuz : within m c z = true -> within K u0 z = true).
+    { intro Wcz. rewrite (Wi u0 z Fu Nu0c Fz Nz). rewrite (within_step m c z T Fc Nc), Eu in Wcz.
+      rewrite (same_path_ne z c Nz) in Wcz. exact Wcz. }
+    destruct (made_inside m z f) eqn:E0, (made_inside K z f) eqn:E1; try reflexivity; exfalso.
+    - destruct (made_inside_maker m z f E0) as (h & Inh & Wh & Mh).
+      assert (Eh : find_group m (gid h) = Some h) by (apply find_group_in; assumption).
+      assert (Fh : found m (gid h)) by (apply (group_found m h Nm Inh)).
+      enough (Y : made_inside K z f = true) by congruence.
+      destruct (list_eq_dec Nat.eq_dec (gid h) c) as [Ehc | Nhc].
+      + rewrite Ehc, Hc in Eh. injection Eh as <-. rewrite Gc in Wh.
+        apply (made_inside_of_maker K z u0 HU f HuK (Wuz Wh)). apply (MkU hc (or_introl eq_refl) Mh).
+      + destruct (list_eq_dec Nat.eq_dec (gid h) u0) as [Ehu | Nhu].
+        * rewrite Ehu, Hu in Eh. injection Eh as <-. rewrite Ehu in Wh.
+          apply (made_inside_of_maker K z u0 HU f HuK); [rewrite (Wi u0 z Fu Nu0c Fz Nz); exact Wh | apply (MkU hu (or_intror eq_refl) Mh)].
+        * apply (made_inside_of_maker K z (gid h) (reup c u0 h) f).
+          -- rewrite (FKy (gid h) Nhc), (same_path_ne _ _ Nhu), Eh. reflexivity.
+          -- rewrite (Wi (gid h) z Fh Nhc Fz Nz). exact Wh.
+          -- exact Mh.
+    - destruct (made_inside_maker K z f E1) as (h & Inh & Wh & Mh).
+      assert (Eh : find_group K (gid h) = Some h) by (apply find_group_in; assumption).
+      enough (Y : made_inside m z f = true) by congruence.
+      assert (Nhc : gid h <> c) by (intro E; rewrite Kf, E, same_path_refl in Eh; discriminate).
+      rewrite (FKy (gid h) Nhc) in Eh. destruct (same_path (gid h) u0) eqn:Ehu.
+      + injection Eh as <-. apply same_path_true in Ehu. rewrite Ehu in Wh. rewrite (Wi u0 z Fu Nu0c Fz Nz) in Wh.
+        unfold makes in Mh. destruct (fact_of_code f) as [b n | c'] eqn:Ef.
+        * apply (made_inside_of_maker m z u0 hu f Hu Wh). unfold makes. rewrite Ef. exact Mh.
+        * cbn [made HU] in Mh. rewrite existsb_app in Mh. apply orb_true_iff in Mh as [Mh | Mh].
+          -- apply (made_inside_of_maker m z c hc f Hc (within_trans m c u0 z T Fc Wuc Wh)). unfold makes. rewrite Ef. exact Mh.
+          -- apply (made_inside_of_maker m z u0 hu f Hu Wh). unfold makes. rewrite Ef. exact Mh.
+      + destruct (find_group m (gid h)) as [h0 |] eqn:Eh0; [| discriminate]. injection Eh as Eh.
+        assert (Fh : found m (gid h)) by (unfold found; rewrite Eh0; discriminate).
+        apply (made_inside_of_maker m z (gid h) h0 f Eh0); [rewrite <- (Wi (gid h) z Fh Nhc Fz Nz); exact Wh |].
+        rewrite <- Eh in Mh. exact Mh. }
+  (* the frame and the attempt of a group other than the round *)
+  assert (FrK : forall y, found m y -> y <> c -> frame_of K y = frame_of m y).
+  { intros y Fy Ny. unfold frame_of. rewrite (ChK y Fy Ny), filter_filter_and. f_equal. apply filter_ext. intro z.
+    destruct (list_eq_dec Nat.eq_dec z c) as [-> | N]; [rewrite same_path_refl, Thc; reflexivity |].
+    rewrite (same_path_ne z c N), (ThK z N). reflexivity. }
+  assert (AtK : forall y, found m y -> y <> c -> attempt_of K y = attempt_of m y).
+  { intros y Fy Ny. unfold attempt_of. rewrite (ChK y Fy Ny), filter_filter_and. f_equal. apply filter_ext. intro z.
+    destruct (list_eq_dec Nat.eq_dec z c) as [-> | N]; [rewrite same_path_refl, Kc; reflexivity |].
+    rewrite (same_path_ne z c N), (KdK z N). reflexivity. }
+  assert (FrN : forall y, found m y -> frame_of m y <> c).
+  { intros y Fy E. pose proof (frame_not_through m y T (through_root m Rt) Fy) as Nt. rewrite E, Thc in Nt. discriminate. }
+  (* cells along a way without the round *)
+  assert (MoK : forall z, z <> c -> made_of K z = if same_path z u0 then made hc ++ made hu else made_of m z).
+  { intros z Nz. unfold made_of. rewrite (FKy z Nz). destruct (same_path z u0); [reflexivity |]. destruct (find_group m z); reflexivity. }
+  assert (Line : forall l c', ~ In c' (made hc) ->
+     existsb (fun z => existsb (Nat.eqb c') (made_of K z)) (filter (fun z => negb (same_path z c)) l) =
+     existsb (fun z => existsb (Nat.eqb c') (made_of m z)) l).
+  { intros l c' Nm'. assert (Ec : existsb (Nat.eqb c') (made hc) = false).
+    { apply not_true_iff_false. intro E. apply existsb_eqb_in in E. contradiction. }
+    induction l as [| a l IH]; [reflexivity |]. cbn [filter existsb].
+    destruct (list_eq_dec Nat.eq_dec a c) as [-> | N].
+    - rewrite same_path_refl. cbn [negb]. rewrite IH. unfold made_of at 2. rewrite Hc, Ec. reflexivity.
+    - rewrite (same_path_ne a c N). cbn [negb existsb]. rewrite IH, (MoK a N). f_equal.
+      destruct (same_path a u0) eqn:E; [| reflexivity]. apply same_path_true in E. rewrite E. unfold made_of. rewrite Hu, existsb_app, Ec. reflexivity. }
+  split.
+  - (* the groups strictly inside *)
+    intros y Fy Sy. apply strictly_iff in Sy as [Wy Nyg]. destruct (InC y Fy Wy) as (_ & Nyc & Nyu).
+    rewrite (FKy y Nyc), (same_path_ne y u0 Nyu). destruct (find_group m y) as [hy |] eqn:Ey; [| reflexivity]. cbn [option_map].
+    rewrite reup_same; [reflexivity |]. intro E.
+    assert (Ny0 : y <> []) by (apply (within_root_found m g y T Fg Ng0 Wy)).
+    rewrite (within_step m y g T Fy Ny0), (same_path_ne g y (fun E' => Nyg (eq_sym E'))) in Wy. cbn [orb] in Wy.
+    unfold up_of in Wy. rewrite Ey, E, Ocg in Wy. discriminate.
+  - (* the group itself, hung where the round hung *)
+    intros h0 Hg0. destruct (InC g Fg (within_refl m g)) as (_ & _ & Ngu).
+    exists (reup c u0 h0). rewrite (FKy g Ngc), (same_path_ne g u0 Ngu), Hg0. cbn [option_map].
+    split; [reflexivity | split; [reflexivity | split; [reflexivity | split; [reflexivity |]]]].
+    cbn [up reup]. unfold into. destruct (same_path (up h0) c); [intro E0; exfalso; exact (Nu0 E0) | exact (fun E0 => E0)].
+  - (* nothing new inside *)
+    intros y FyK Wy. unfold found in FyK. rewrite Kf in FyK. destruct (same_path y c) eqn:E1; [contradiction |].
+    assert (Ny : y <> c) by (intro E; rewrite E, same_path_refl in E1; discriminate).
+    assert (Fy : found m y).
+    { destruct (same_path y u0) eqn:E2; [apply same_path_true in E2; rewrite E2; exact Fu |].
+      destruct (find_group m y) eqn:E; [unfold found; rewrite E; discriminate | contradiction]. }
+    split; [exact Fy |]. rewrite <- (Wi y g Fy Ny Fg Ngc). exact Wy.
+  - intros y a Fy Wy Fa Wa. destruct (InC y Fy Wy) as (_ & Ny & _). destruct (InC a Fa Wa) as (_ & Na & _).
+    apply Wi; assumption.
+  - intros y Fy Wy. destruct (InC y Fy Wy) as (_ & Ny & _).
+    split; [apply FrK; assumption | split; [apply AtK; assumption | apply KdK, FrN, Fy]].
+  - (* the tasks inside *)
+    rewrite Kt, filter_app.
+    rewrite (filter_none_in _ (woken _ _ _ _)).
+    2: { intros t0 Ht0. rewrite (woken_group m c (Ok v) None t0 Wp Ht0 Fc), Eu, (Wi u0 g Fu Nu0c Fg Ngc). exact Ou0g. }
+    cbn [app]. rewrite filter_map_swap.
+    rewrite (filter_ext_in (fun t0 => within K (group_of (rehome_task c u0 t0)) g) (fun t0 => within m (group_of t0) g)).
+    2: { intros t0 Ht0. unfold rehome_task. cbn [group_of moved]. unfold into.
+         assert (Ft0 : found m (group_of t0)) by (apply (tasks_in m t0 W); eapply in_without_in; exact Ht0).
+         destruct (same_path (group_of t0) c) eqn:E.
+         - apply same_path_true in E. rewrite E, (Wi u0 g Fu Nu0c Fg Ngc), Ou0g, Ocg. reflexivity.
+         - apply Wi; [exact Ft0 | intro E'; rewrite E', same_path_refl in E; discriminate | exact Fg | exact Ngc]. }
+    rewrite (filter_without_out _ (tasks m) j u Hj) by (rewrite Gu; exact Ocg).
+    rewrite map_id_in; [apply Permutation_refl |].
+    intros t0 Ht0. apply filter_In in Ht0 as [_ Ht0]. apply rehome_task_same. intro E. rewrite E, Ocg in Ht0. discriminate.
+  - (* the items inside *)
+    rewrite Ki, filter_map_swap.
+    rewrite (filter_ext_in (fun e => within K (fst (fst (rehome_item c u0 e))) g) (fun e => within m (fst (fst e)) g)).
+    2: { intros [[a0 s0] t0] He. unfold rehome_item, into. cbn [fst].
+         assert (Fa : found m a0) by (destruct G as [_ Gi]; apply (proj1 (Gi _ He))).
+         destruct (same_path a0 c) eqn:E.
+         - apply same_path_true in E. rewrite E, (Wi u0 g Fu Nu0c Fg Ngc), Ou0g, Ocg. reflexivity.
+         - apply Wi; [exact Fa | intro E'; rewrite E', same_path_refl in E; discriminate | exact Fg | exact Ngc]. }
+    rewrite map_id_in; [apply Permutation_refl |].
+    intros [[a0 s0] t0] He. apply filter_In in He as [He Pe]. cbn [fst] in Pe. unfold rehome_item, into.
+    assert (Na : a0 <> c) by (intro E; rewrite E, Ocg in Pe; discriminate).
+    rewrite (same_path_ne a0 c Na), rehome_task_same; [reflexivity |]. pose proof (Sh _ He) as E2. cbn in E2. rewrite <- E2. exact Na.
+  - (* what is made inside the home, and around it *)
+    intros z f Fz Rz _. apply MI; [exact Fz |]. destruct Rz as [Wz | [_ Tz]].
+    + apply (InC z Fz Wz).
+    + intro E. rewrite E, Thc in Tz. discriminate.
+  - intros b E. unfold gone in *. rewrite Kv. exact E.
+  - intros f b n _ _. unfold gone. rewrite Kv. reflexivity.
+  - (* what a task inside sees *)
+    intros y f Fy Wy Rf. destruct (InC y Fy Wy) as (Wyc & Nyc & _).
+    assert (LB : forall z, z <> c -> find (layer_of K z) f = find (layer_of m z) f).
+    { intros z Nz. unfold layer_of. rewrite (FKy z Nz). destruct (same_path z u0) eqn:E.
+      - apply same_path_true in E. rewrite E, Hu. cbn [layer HU]. rewrite FL. unfold DiamondGroups.merged. rewrite (Lc f Rf). reflexivity.
+      - destruct (find_group m z); reflexivity. }
+    assert (PC : forall z w, In z (chain m y) -> z <> c -> find (layer_of m z) f = Some w ->
+               (match round_around K z with Some r => made_inside K r f | None => true end) =
+               (match round_around m z with Some r => made_inside m r f | None => true end)).
+    { intros z w Hz Nz Ez.
+      assert (Fz : found m z) by (apply (chain_found m y z T Fy Hz)).
+      assert (RKz : round_around K z = List.find (is_round m) (filter (fun r => negb (same_path r c)) (chain m z))).
+      { unfold round_around. rewrite (ChK z Fz Nz), !find_filter. apply find_ext_in. intros r _.
+        destruct (list_eq_dec Nat.eq_dec r c) as [-> | N]; [rewrite same_path_refl; reflexivity |].
+        rewrite (same_path_ne r c N). unfold is_round. rewrite (KdK r N). reflexivity. }
+      rewrite RKz. unfold round_around. destruct (within m z c) eqn:Wzc.
+      - (* inside the round: the layer holds a fact made inside the home *)
+        assert (Nz0 : z <> []).
+        { intro E. rewrite E in Wzc. apply within_iff in Wzc. rewrite (chain_root m T) in Wzc. destruct Wzc as [E' | []]. apply Nc. symmetry. exact E'. }
+        assert (Mf : made_inside m F f = true).
+        { destruct (find_group m z) as [hz |] eqn:Ez'; [| unfold found in Fz; contradiction].
+          pose proof Ez' as Ez''. apply find_group_some in Ez'' as [Inz Gz].
+          assert (Lz : find (layer hz) f = Some w) by (unfold layer_of in Ez; rewrite Ez' in Ez; exact Ez).
+          pose proof (Lh hz f w Inz ltac:(rewrite Gz; exact Nz0) Lz) as Mh.
+          unfold relevant in Rf. destruct (made_inside m F f) eqn:E; [reflexivity |].
+          rewrite (relevant_off_made improve m (frame_of m (gid hz)) f W Tr) in Mh; [discriminate |].
+          change (made_inside m (home m g) f) with (made_inside m F f) in Rf. rewrite E in Rf. exact Rf. }
+        destruct (chain_inside m c hc z T Hc Nc Fz Wzc) as (l & El & Cc & Nl & _). fold u0 in Cc.
+        rewrite El, Cc, filter_app, !find_first_app. cbn [filter List.find]. rewrite same_path_refl. cbn [negb].
+        assert (Ic : is_round m c = true) by (unfold is_round; rewrite Kc; reflexivity). rewrite Ic.
+        rewrite (filter_none_true _ l) by (intros r Hr; rewrite (same_path_ne r c); [reflexivity | intro E; rewrite E in Hr; exact (Nl Hr)]).
+        rewrite (filter_none_true _ (chain m u0)).
+        2: { intros r Hr. rewrite (same_path_ne r c); [reflexivity |]. intro E. rewrite E in Hr. apply within_iff in Hr. rewrite Hr in Ouc. discriminate. }
+        destruct (List.find (is_round m) l) as [r |] eqn:Er.
+        + apply find_some in Er as [Hr _]. apply MI; [| intro E; rewrite E in Hr; exact (Nl Hr)].
+          apply (chain_found m z r T Fz). rewrite El. apply in_or_app. left. exact Hr.
+        + rewrite (made_inside_mono m F c f T Nm Fin Mf).
+          destruct (List.find (is_round m) (chain m u0)) as [r |] eqn:Er'; [| reflexivity].
+          apply find_some in Er' as [Hr _].
+          assert (Nr : r <> c) by (intro E; rewrite E in Hr; apply within_iff in Hr; rewrite Hr in Ouc; discriminate).
+          rewrite (MI r f (chain_found m u0 r T Fu Hr) Nr). apply (made_inside_mono m F r f T Nm); [| exact Mf].
+          apply (within_trans m F u0 r T FF); [apply (within_trans m F c u0 T FF Fin Wuc) | apply within_iff, Hr].
+      - (* outside the round: its way out does not meet the round *)
+        rewrite (filter_none_true _ (chain m z)).
+        2: { intros r Hr. rewrite (same_path_ne r c); [reflexivity |]. intro E. rewrite E in Hr. apply within_iff in Hr. rewrite Hr in Wzc. discriminate. }
+        destruct (List.find (is_round m) (chain m z)) as [r |] eqn:Er; [| reflexivity].
+        apply find_some in Er as [Hr _]. apply MI; [apply (chain_found m z r T Fz Hr) |].
+        intro E. rewrite E in Hr. apply within_iff in Hr. rewrite Hr in Wzc. discriminate. }
+    unfold Machine.held. rewrite (ChK y Fy Nyc). apply held_in_alike.
+    + rewrite !filter_filter_and. apply filter_ext_in. intros z Hz.
+      destruct (list_eq_dec Nat.eq_dec z c) as [-> | N].
+      * rewrite same_path_refl. unfold layer_of at 2. rewrite Hc, (Lc f Rf). rewrite andb_false_r. reflexivity.
+      * rewrite (same_path_ne z c N), (LB z N). cbn [negb andb].
+        destruct (find (layer_of m z) f) as [w |] eqn:Ez; [| rewrite !andb_false_r; reflexivity].
+        rewrite (PC z w Hz N Ez). reflexivity.
+    + intros z Hz Hh. apply filter_In in Hz as [Hz _]. apply LB. intro E. rewrite E in Hh. apply Hh.
+      unfold layer_of. rewrite Hc. apply (Lc f Rf).
+  - (* what a task inside tells *)
+    intros y f Fy Wy Mf. destruct (InC y Fy Wy) as (_ & Nyc & _). unfold made_here. rewrite (FrK y Fy Nyc).
+    destruct (fact_of_code f) as [b n | c'] eqn:Ef.
+    + rewrite (KdK (frame_of m y) (FrN y Fy)). reflexivity.
+    + unfold to_frame. rewrite (ChK y Fy Nyc), (upto_frame_without m K c _ Thc ThK). apply Line. apply (Mc f c' Ef (Mf c' eq_refl)).
+  - intros y f c' Fy Wy Ef Mi. destruct (InC y Fy Wy) as (_ & Nyc & _). unfold made_around. rewrite Ef, (ChK y Fy Nyc).
+    apply Line. apply (Mc f c' Ef Mi).
+Qed.
+
+(* The step of a group strictly inside a round, after the round is kept
+   whole: settled still, and the same plan. *)
+Lemma group_after_kept_inside m j u e c v pp g h p hc hu :
+  reached m -> nth_error (tasks m) j = Some u -> decide m j u = Some e -> resolve m u e = Kept c (Ok v) pp v ->
+  find_group m c = Some hc -> find_group m (up hc) = Some hu ->
+  (forall f w, find (layer hc) f = Some w -> joins_well (answered m j c (Ok v) pp) (up hc) hu f w) ->
+  find_group m g = Some h -> g <> [] -> settled m g = true -> plan_of m g h = Some p ->
+  within m (group_of u) g = false -> within m g (group_of u) = true ->
+  exists p1, plan_like m (do_edit m j (Kept c (Ok v) pp v)) p p1 /\
+    In (do_plan (do_edit m j (Kept c (Ok v) pp v)) g p1) (enabled (do_edit m j (Kept c (Ok v) pp v))).
+Proof.
+  intros R Hj D Re Hc Hu AW Hg Ng Sg Pl Ou Ogu.
+  destruct (kept_facts m j u e c (Ok v) pp v R Hj D Re) as (hc' & q & key & x & s & _ & Gu & _ & Hc' & Kh & _).
+  rewrite Hc in Hc'. injection Hc' as <-.
+  destruct (gctx m R) as (W & _ & X & _). pose proof W as (_ & Nm & _).
+  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of rule declare m j u Nm), D; cbn; discriminate).
+  assert (R1 : reached (do_edit m j (Kept c (Ok v) pp v))) by (apply (reached_edit m j u e); assumption).
+  assert (Nc : c <> []) by (rewrite <- Gu; apply X; eapply nth_error_In; exact Hj).
+  assert (Fg : found m g) by (unfold found; rewrite Hg; discriminate).
+  rewrite Gu in Ou, Ogu.
+  apply (group_after_reads m _ g h p R R1); [| exact Hg | exact Ng | exact Sg | exact Pl].
+  apply (kept_reads_inside m j u c v pp hc hu q key x s g R R1 Hj St Gu Hc Kh Nc Hu AW Fg Ou Ogu).
+Qed.
+
+(* ------------------------------------------------------------ a round kept inside another *)
+
+(* Three values joined in either grouping give one value, where each
+   inner join goes through. *)
+Lemma merged_assoc c a b d :
+  (forall a' b', a = Some a' -> b = Some b' -> improve c a' b' <> None) ->
+  (forall b' d', b = Some b' -> d = Some d' -> improve c b' d' <> None) ->
+  merged c (merged c a b) d = merged c a (merged c b d).
+Proof.
+  intros N1 N2. unfold DiamondGroups.merged. pose proof laws as (_ & _ & As).
+  destruct a as [a' |], b as [b' |], d as [d' |]; cbn; try reflexivity.
+  - specialize (N1 a' b' eq_refl eq_refl). specialize (N2 b' d' eq_refl eq_refl).
+    destruct (improve c a' b') as [x |] eqn:Ex; [| contradiction]. destruct (improve c b' d') as [y |] eqn:Ey; [| contradiction].
+    pose proof (As c a' b' d') as A. rewrite Ex, Ey in A. exact A.
+  - destruct (improve c b' d'); reflexivity.
+Qed.
+
+Lemma into_away g n y : y <> g -> into g n y = y.
+Proof. intro N. unfold into. rewrite (same_path_ne y g N). reflexivity. Qed.
+
+(* A group kept into the group around, then that group kept into its
+   own: as the group around kept first, then the inner group kept where
+   it went. *)
+Lemma into_under g k u y : g <> k -> u <> g -> into g u (into k u y) = into k u (into g k y).
+Proof.
+  intros Ngk Nug. destruct (list_eq_dec Nat.eq_dec y k) as [-> | N1].
+  - rewrite into_own, (into_away g u u Nug), (into_away g k k (fun E => Ngk (eq_sym E))), into_own. reflexivity.
+  - rewrite (into_away k u y N1). destruct (list_eq_dec Nat.eq_dec y g) as [-> | N2].
+    + rewrite !into_own. reflexivity.
+    + rewrite (into_away g u y N2), (into_away g k y N2), (into_away k u y N1). reflexivity.
+Qed.
+
+Lemma reup_under g k u h : g <> k -> u <> g -> reup g u (reup k u h) = reup k u (reup g k h).
+Proof. intros. unfold reup. simpl. f_equal. apply into_under; assumption. Qed.
+
+Lemma rehome_task_under g k u t : g <> k -> u <> g -> rehome_task g u (rehome_task k u t) = rehome_task k u (rehome_task g k t).
+Proof. intros. unfold rehome_task, moved. simpl. f_equal. apply into_under; assumption. Qed.
+
+Lemma rehome_waiter_under g k u e : g <> k -> u <> g -> rehome_waiter g u (rehome_waiter k u e) = rehome_waiter k u (rehome_waiter g k e).
+Proof. intros. destruct e as [[a b] t]. unfold rehome_waiter. rewrite rehome_task_under by assumption. reflexivity. Qed.
+
+Lemma rehome_item_under g k u e : g <> k -> u <> g -> rehome_item g u (rehome_item k u e) = rehome_item k u (rehome_item g k e).
+Proof. intros. destruct e as [[a b] t]. unfold rehome_item. rewrite into_under, rehome_task_under by assumption. reflexivity. Qed.
+
+Lemma woken_rehomed ws g n c r a : woken (map (rehome_waiter g n) ws) c r a = map (rehome_task g n) (woken ws c r a).
+Proof.
+  unfold woken. rewrite find_rehome_waiters.
+  destruct (List.find (fun e => same_path (fst (fst e)) c) ws) as [[[a0 k0] t0] |]; [destruct a; reflexivity | reflexivity].
+Qed.
+
+(* Two groups kept, the first strictly inside the second but not right
+   under it: each keep joins into a group of its own, and what each
+   moves the other moves too. *)
+Lemma kept_kept_nested_as m K1 K2 A B k1 hk1 hu1 v1 a1 ts1 ts1' k2 hk2 hu2 v2 a2 ts2 ts2' R :
+  tree m -> waiter_in_parent m ->
+  find_group m k1 = Some hk1 -> k1 <> [] -> find_group m (up hk1) = Some hu1 ->
+  find_group m k2 = Some hk2 -> k2 <> [] -> find_group m (up hk2) = Some hu2 ->
+  within m k1 k2 = true -> k1 <> k2 -> up hk1 <> k2 ->
+  kept_as m K1 k1 hk1 hu1 v1 a1 ts1 -> kept_as m K2 k2 hk2 hu2 v2 a2 ts2 ->
+  kept_as K2 A k1 hk1 (reup k2 (up hk2) hu1) v1 a1 ts1' -> kept_as K1 B k2 hk2 hu2 v2 a2 ts2' ->
+  Permutation ts1' (woken (awaiting m) k2 (Ok v2) a2 ++ map (rehome_task k2 (up hk2)) R) ->
+  Permutation ts2' (woken (awaiting m) k1 (Ok v1) a1 ++ map (rehome_task k1 (up hk1)) R) ->
+  names_once A -> names_once B -> alike A B.
+Proof.
+  intros T Wp H1 N1 Hu1 H2 N2 Hu2 W12 N12 U12 KA1 KA2 KB1 KB2 PA PB NA NB.
+  pose proof H1 as H1'. apply find_group_some in H1' as [In1 G1]. pose proof H2 as H2'. apply find_group_some in H2' as [In2 G2].
+  assert (F1 : found m k1) by (unfold found; congruence). assert (F2 : found m k2) by (unfold found; congruence).
+  assert (E1 : up_of m k1 = up hk1) by (unfold up_of; rewrite H1; reflexivity).
+  assert (E2 : up_of m k2 = up hk2) by (unfold up_of; rewrite H2; reflexivity).
+  assert (O2u : within m (up hk2) k2 = false) by (rewrite <- E2; apply up_not_within; assumption).
+  assert (U21 : up hk2 <> k1) by (intro E; rewrite E, W12 in O2u; discriminate).
+  assert (W1u : within m (up hk1) k2 = true) by (rewrite <- E1; apply within_up_of; assumption).
+  assert (Nuu : up hk1 <> up hk2) by (intro E; rewrite E, O2u in W1u; discriminate).
+  assert (Uu2 : up hu2 <> k1).
+  { intro E. assert (Fu2 : found m (up hk2)) by (unfold found; congruence).
+    destruct (list_eq_dec Nat.eq_dec (up hk2) []) as [E0 | N0].
+    - pose proof T as (_ & Ru & _). unfold up_of in Ru. rewrite <- E0, Hu2 in Ru. rewrite Ru, E0 in E. apply N1. symmetry. exact E.
+    - assert (W : within m (up hk2) k1 = true) by (rewrite (within_step m (up hk2) k1 T Fu2 N0); unfold up_of; rewrite Hu2, E, within_refl, orb_true_r; reflexivity).
+      rewrite (within_trans m (up hk2) k1 k2 T Fu2 W W12) in O2u. discriminate. }
+  pose proof KA1 as (K1t & K1w & K1i & K1x & K1v & L1 & FL1 & K1f).
+  pose proof KA2 as (K2t & K2w & K2i & K2x & K2v & L2 & FL2 & K2f).
+  destruct KB1 as (At & Aw & Ai & Ax & Av & LA & FLA & Af).
+  destruct KB2 as (Bt & Bw & Bi & Bx & Bv & LB & FLB & Bf).
+  assert (W1k : woken (awaiting K2) k1 (Ok v1) a1 = woken (awaiting m) k1 (Ok v1) a1)
+    by (apply (woken_kept_as m K2 k2 hk2 hu2 v2 a2 ts2 k1 (Ok v1) a1 KA2 Wp F1 N12); rewrite E1; exact U12).
+  assert (W2k : woken (awaiting K1) k2 (Ok v2) a2 = woken (awaiting m) k2 (Ok v2) a2)
+    by (apply (woken_kept_as m K1 k1 hk1 hu1 v1 a1 ts1 k2 (Ok v2) a2 KA1 Wp F2 (fun E => N12 (eq_sym E))); rewrite E2; exact U21).
+  apply alike_by_find; [exact NA | exact NB | | | | | |].
+  - rewrite At, Bt, W1k, W2k.
+    set (Wa := woken (awaiting m) k1 (Ok v1) a1) in *. set (Wb := woken (awaiting m) k2 (Ok v2) a2) in *.
+    eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, PA |].
+    eapply Permutation_trans; [| apply Permutation_app_head, Permutation_map, Permutation_sym, PB].
+    rewrite !map_app.
+    rewrite (map_id_in (rehome_task k1 (up hk1)) Wb).
+    2: { intros y Hy. apply rehome_task_same. rewrite (woken_group m k2 (Ok v2) a2 y Wp Hy F2), E2. exact U21. }
+    rewrite (map_id_in (rehome_task k2 (up hk2)) Wa).
+    2: { intros y Hy. apply rehome_task_same. rewrite (woken_group m k1 (Ok v1) a1 y Wp Hy F1), E1. exact U12. }
+    rewrite !map_map. rewrite (map_ext (fun x => rehome_task k1 (up hk1) (rehome_task k2 (up hk2) x)) (fun x => rehome_task k2 (up hk2) (rehome_task k1 (up hk1) x)))
+      by (intro x; apply rehome_task_comm; congruence).
+    rewrite !app_assoc. apply Permutation_app_tail. apply Permutation_app_comm.
+  - rewrite Aw, Bw, K2w, K1w. unfold unwaited.
+    match goal with |- Permutation ?Lw ?Rw' =>
+      assert (EL : Lw = map (fun e => rehome_waiter k1 (up hk1) (rehome_waiter k2 (up hk2) e))
+                            (filter (fun e => negb (same_path (fst (fst e)) k2) && negb (same_path (fst (fst e)) k1)) (awaiting m)));
+      [| assert (ER : Rw' = map (fun e => rehome_waiter k1 (up hk1) (rehome_waiter k2 (up hk2) e))
+                                (filter (fun e => negb (same_path (fst (fst e)) k2) && negb (same_path (fst (fst e)) k1)) (awaiting m)));
+         [| rewrite EL, ER; apply Permutation_refl]] end.
+    + rewrite !filter_map_swap, filter_filter_and, map_map. f_equal. apply filter_ext. intros [[a0 b0] t0]. reflexivity.
+    + rewrite !filter_map_swap, filter_filter_and, map_map. rewrite (map_ext _ (fun e => rehome_waiter k1 (up hk1) (rehome_waiter k2 (up hk2) e)))
+        by (intro x; symmetry; apply rehome_waiter_comm; congruence).
+      f_equal. apply filter_ext. intros [[a0 b0] t0]. simpl. apply andb_comm.
+  - rewrite Ai, Bi, K2i, K1i. rewrite !map_map.
+    rewrite (map_ext (fun x => rehome_item k1 (up hk1) (rehome_item k2 (up hk2) x)) (fun x => rehome_item k2 (up hk2) (rehome_item k1 (up hk1) x)))
+      by (intro x; apply rehome_item_comm; congruence). apply Permutation_refl.
+  - rewrite Ax, Bx, K2x, K1x. rewrite filter_comm2. apply up_to_refl, aside_alike_refl.
+  - rewrite Av, Bv, K2v, K1v. apply Permutation_refl.
+  - intro x. rewrite Af, Bf, K2f, K1f. cbn [reup gid up layer made kind main ends] in *.
+    destruct (same_path x k1) eqn:Ek1.
+    + apply same_path_true in Ek1. subst x. rewrite (same_path_ne k1 k2 N12), (same_path_ne k1 (up hk2) (fun E => U21 (eq_sym E))). exact Logic.I.
+    + destruct (same_path x k2) eqn:Ek2.
+      * apply same_path_true in Ek2. subst x. rewrite (same_path_ne k2 (up hk1) (fun E => U12 (eq_sym E))). exact Logic.I.
+      * destruct (same_path x (up hk1)) eqn:Eu1.
+        -- apply same_path_true in Eu1. subst x. rewrite (same_path_ne (up hk1) (up hk2) Nuu). cbn.
+           unfold group_alike, layer_alike. cbn. repeat split; try reflexivity; try tauto.
+           intro f. rewrite FLA, FL1. reflexivity.
+        -- destruct (same_path x (up hk2)) eqn:Eu2.
+           ++ apply same_path_true in Eu2. subst x. cbn. unfold reup. cbn [gid up kind layer made main ends]. rewrite (into_away k1 (up hk1) (up hu2) Uu2).
+              unfold group_alike, layer_alike. cbn. repeat split; try reflexivity; try tauto.
+              intro f. rewrite FLB, FL2. reflexivity.
+           ++ destruct (find_group m x) as [h |]; [cbn [option_map]; rewrite reup_comm by congruence; apply opt_alike_refl | exact Logic.I].
+Qed.
+
+(* Two rounds kept, the first right under the second: in either order
+   the first's layer and the second's join into the group around the
+   second, and what each moves ends there. *)
+Lemma kept_kept_under_as m K1 K2 A B k1 hk1 v1 a1 ts1 ts1' k2 hk2 hu2 v2 a2 ts2 ts2' R :
+  tree m -> waiter_in_parent m ->
+  find_group m k1 = Some hk1 -> k1 <> [] -> up hk1 = k2 ->
+  find_group m k2 = Some hk2 -> k2 <> [] -> find_group m (up hk2) = Some hu2 ->
+  kept_as m K1 k1 hk1 hk2 v1 a1 ts1 -> kept_as m K2 k2 hk2 hu2 v2 a2 ts2 ->
+  (forall hb, find_group K2 (up hk2) = Some hb -> kept_as K2 A k1 (reup k2 (up hk2) hk1) hb v1 a1 ts1') ->
+  (forall hb, find_group K1 k2 = Some hb -> kept_as K1 B k2 hb hu2 v2 a2 ts2') ->
+  Permutation ts1' (woken (awaiting m) k2 (Ok v2) a2 ++ map (rehome_task k2 (up hk2)) R) ->
+  Permutation ts2' (woken (awaiting m) k1 (Ok v1) a1 ++ map (rehome_task k1 k2) R) ->
+  (forall f o a, find (layer hk2) f = Some o -> find (layer hk1) f = Some a -> improve f o a <> None) ->
+  (forall f o a, find (layer hu2) f = Some o -> find (layer hk2) f = Some a -> improve f o a <> None) ->
+  names_once A -> names_once B -> alike A B.
+Proof.
+  intros T Wp H1 N1 U1 H2 N2 Hu2 KA1 KA2 KB1 KB2 PA PB J1 J2 NA NB.
+  pose proof H1 as H1'. apply find_group_some in H1' as [In1 G1]. pose proof H2 as H2'. apply find_group_some in H2' as [In2 G2].
+  assert (F1 : found m k1) by (unfold found; congruence). assert (F2 : found m k2) by (unfold found; congruence).
+  assert (E1 : up_of m k1 = k2) by (unfold up_of; rewrite H1; exact U1).
+  assert (E2 : up_of m k2 = up hk2) by (unfold up_of; rewrite H2; reflexivity).
+  assert (O1u : within m k2 k1 = false) by (rewrite <- E1; apply up_not_within; assumption).
+  assert (N12 : k1 <> k2) by (intro E; rewrite E, within_refl in O1u; discriminate).
+  assert (O2u : within m (up hk2) k2 = false) by (rewrite <- E2; apply up_not_within; assumption).
+  assert (Nu2 : up hk2 <> k2) by (intro E; rewrite E, within_refl in O2u; discriminate).
+  assert (W12 : within m k1 k2 = true) by (rewrite (within_step m k1 k2 T F1 N1), E1, within_refl, orb_true_r; reflexivity).
+  assert (U21 : up hk2 <> k1).
+  { intro E. assert (W : within m (up hk2) k2 = true) by (rewrite E; exact W12). rewrite W in O2u. discriminate. }
+  pose proof KA1 as (K1t & K1w & K1i & K1x & K1v & L1 & FL1 & K1f).
+  pose proof KA2 as (K2t & K2w & K2i & K2x & K2v & L2 & FL2 & K2f).
+  rewrite U1 in K1t, K1w, K1i, K1f.
+  set (hb2 := Group (gid hu2) (up hu2) (kind hu2) L2 (made hk2 ++ made hu2) (main hu2) (ends hu2)).
+  assert (Hb2 : find_group K2 (up hk2) = Some hb2) by (rewrite K2f, (same_path_ne _ _ Nu2), same_path_refl; reflexivity).
+  set (hb1 := Group (gid hk2) (up hk2) (kind hk2) L1 (made hk1 ++ made hk2) (main hk2) (ends hk2)).
+  assert (Hb1 : find_group K1 k2 = Some hb1) by (rewrite K1f, (same_path_ne _ _ (fun E => N12 (eq_sym E))), same_path_refl; reflexivity).
+  destruct (KB1 hb2 Hb2) as (At & Aw & Ai & Ax & Av & LA & FLA & Af).
+  destruct (KB2 hb1 Hb1) as (Bt & Bw & Bi & Bx & Bv & LB & FLB & Bf).
+  assert (Eup : up (reup k2 (up hk2) hk1) = up hk2) by (unfold reup; cbn; rewrite U1; apply into_own).
+  rewrite Eup in At, Aw, Ai, Af. cbn [up hb1] in Bt, Bw, Bi, Bf.
+  set (u2 := up hk2) in *.
+  (* the waiter of the first: moved with the second's keep *)
+  assert (W1k : woken (awaiting K2) k1 (Ok v1) a1 = map (rehome_task k2 u2) (woken (awaiting m) k1 (Ok v1) a1)).
+  { rewrite K2w. unfold woken, unwaited. rewrite find_filter_keep_in.
+    - change (woken (map (rehome_waiter k2 u2) (awaiting m)) k1 (Ok v1) a1 = map (rehome_task k2 u2) (woken (awaiting m) k1 (Ok v1) a1)).
+      apply woken_rehomed.
+    - intros e _ Ee. apply same_path_true in Ee. rewrite Ee, (same_path_ne k1 k2 N12). reflexivity. }
+  assert (W2k : woken (awaiting K1) k2 (Ok v2) a2 = woken (awaiting m) k2 (Ok v2) a2)
+    by (apply (woken_kept_as m K1 k1 hk1 hk2 v1 a1 ts1 k2 (Ok v2) a2 KA1 Wp F2 (fun E => N12 (eq_sym E))); rewrite E2; exact U21).
+  apply alike_by_find; [exact NA | exact NB | | | | | |].
+  - rewrite At, Bt, W1k, W2k.
+    set (Wa := woken (awaiting m) k1 (Ok v1) a1) in *. set (Wb := woken (awaiting m) k2 (Ok v2) a2) in *.
+    eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, PA |].
+    eapply Permutation_trans; [| apply Permutation_app_head, Permutation_map, Permutation_sym, PB].
+    rewrite !map_app.
+    rewrite (map_id_in (rehome_task k1 u2) Wb).
+    2: { intros y Hy. apply rehome_task_same. rewrite (woken_group m k2 (Ok v2) a2 y Wp Hy F2), E2. exact U21. }
+    rewrite !map_map. rewrite (map_ext (fun x => rehome_task k1 u2 (rehome_task k2 u2 x)) (fun x => rehome_task k2 u2 (rehome_task k1 k2 x)))
+      by (intro x; apply rehome_task_under; [exact N12 | exact U21]).
+    rewrite !app_assoc. apply Permutation_app_tail. apply Permutation_app_comm.
+  - rewrite Aw, Bw, K2w, K1w. unfold unwaited.
+    match goal with |- Permutation ?Lw ?Rw' =>
+      assert (EL : Lw = map (fun e => rehome_waiter k1 u2 (rehome_waiter k2 u2 e))
+                            (filter (fun e => negb (same_path (fst (fst e)) k2) && negb (same_path (fst (fst e)) k1)) (awaiting m)));
+      [| assert (ER : Rw' = map (fun e => rehome_waiter k1 u2 (rehome_waiter k2 u2 e))
+                                (filter (fun e => negb (same_path (fst (fst e)) k2) && negb (same_path (fst (fst e)) k1)) (awaiting m)));
+         [| rewrite EL, ER; apply Permutation_refl]] end.
+    + rewrite !filter_map_swap, filter_filter_and, map_map. f_equal. apply filter_ext. intros [[a0 b0] t0]. reflexivity.
+    + rewrite !filter_map_swap, filter_filter_and, map_map. rewrite (map_ext _ (fun e => rehome_waiter k1 u2 (rehome_waiter k2 u2 e)))
+        by (intro x; symmetry; apply rehome_waiter_under; [exact N12 | exact U21]).
+      f_equal. apply filter_ext. intros [[a0 b0] t0]. simpl. apply andb_comm.
+  - rewrite Ai, Bi, K2i, K1i. rewrite !map_map.
+    rewrite (map_ext (fun x => rehome_item k1 u2 (rehome_item k2 u2 x)) (fun x => rehome_item k2 u2 (rehome_item k1 k2 x)))
+      by (intro x; apply rehome_item_under; [exact N12 | exact U21]). apply Permutation_refl.
+  - rewrite Ax, Bx, K2x, K1x. rewrite filter_comm2. apply up_to_refl, aside_alike_refl.
+  - rewrite Av, Bv, K2v, K1v. apply Permutation_refl.
+  - intro x. rewrite Af, Bf, K2f, K1f.
+    destruct (same_path x k1) eqn:Ek1.
+    + apply same_path_true in Ek1. subst x. rewrite (same_path_ne k1 k2 N12), (same_path_ne k1 u2 (fun E => U21 (eq_sym E))). exact Logic.I.
+    + destruct (same_path x k2) eqn:Ek2.
+      * apply same_path_true in Ek2. subst x. rewrite (same_path_ne k2 u2 (fun E => Nu2 (eq_sym E))). exact Logic.I.
+      * destruct (same_path x u2) eqn:Eu2.
+        -- apply same_path_true in Eu2. subst x. unfold hb2, hb1. cbn.
+           unfold group_alike, layer_alike. cbn. repeat split; try reflexivity.
+           ++ intro f. rewrite FLA, FLB. cbn. rewrite FL2, FL1.
+              apply merged_assoc; intros o' a' Eo Ea; first [exact (J2 f o' a' Eo Ea) | exact (J1 f o' a' Eo Ea)].
+           ++ intro Hc. rewrite !in_app_iff in Hc |- *. tauto.
+           ++ intro Hc. rewrite !in_app_iff in Hc |- *. tauto.
+        -- destruct (find_group m x) as [h |]; [cbn [option_map]; rewrite reup_under by first [exact N12 | exact U21]; apply opt_alike_refl | exact Logic.I].
+Qed.
+
+(* A layer that holds a fact made by a group other than a block's is
+   inside that group: a cell has one maker, on the way of every layer
+   that holds it, and a block's fact stays in its try. *)
+Lemma layer_inside_maker m x hx z f v :
+  wf improve m -> layers_on_way m -> owned_in_try m -> root_cells_home m ->
+  find_group m x = Some hx -> makes hx f = true -> (forall q, kind hx <> Block q) ->
+  find (layer_of m z) f = Some v -> within m z x = true.
+Proof.
+  intros W Lw Ot Rc Hx Mk Nb Ev. pose proof W as (T & Nm & One & _).
+  pose proof Hx as Hx'. apply find_group_some in Hx' as [Inx Gx].
+  assert (Ev0 := Ev). unfold layer_of in Ev. destruct (find_group m z) as [hz |] eqn:Ez; [| discriminate].
+  pose proof Ez as Ez'. apply find_group_some in Ez' as [Inz Gz].
+  unfold makes in Mk. destruct (fact_of_code f) as [b n | c0] eqn:Ef.
+  - destruct (kind hx) as [| q | b' | | | ] eqn:Kx; try discriminate.
+    + exfalso. exact (Nb q eq_refl).
+    + apply Nat.eqb_eq in Mk. subst b'. rewrite <- Gz, <- Gx. apply (Ot hx b hz f v n Inx Kx Inz Ev Ef).
+  - apply existsb_eqb_in in Mk.
+    assert (Mx : In c0 (made_of m x)) by (unfold made_of; rewrite Hx; exact Mk).
+    destruct (list_eq_dec Nat.eq_dec z []) as [-> | Nz].
+    + rewrite (one_maker_of m c0 x [] One Mx (Rc f v c0 Ev0 Ef)). apply within_refl.
+    + pose proof (Lw hz f v Inz ltac:(rewrite Gz; exact Nz) Ev) as M. rewrite Gz in M.
+      apply existsb_exists in M as [x1 [Hx1 Mx1]].
+      destruct (find_group m x1) as [h1 |] eqn:E1; [| discriminate].
+      unfold makes in Mx1. rewrite Ef in Mx1. apply existsb_eqb_in in Mx1.
+      assert (Mc1 : In c0 (made_of m x1)) by (unfold made_of; rewrite E1; exact Mx1).
+      rewrite (one_maker_of m c0 x x1 One Mx Mc1). apply within_iff, (upto_frame_in m (chain m z) x1 Hx1).
+Qed.
+
+(* A fact in the layer of a round right under [up hg0], a group strictly
+   inside [c] whose frame is inside [c]: no layer from [c] out holds it.
+   Its maker is the round or a group on the way to the frame, and every
+   layer that holds it is inside its maker. *)
+Lemma layer_fact_inside m c g0 hg0 l f v :
+  wf improve m -> layers_on_way m -> owned_in_try m -> root_cells_home m ->
+  (forall h q, In h (groups m) -> kind h = Block q -> up h = []) ->
+  c <> [] -> find_group m g0 = Some hg0 -> g0 <> [] -> through m g0 = true ->
+  chain m (up hg0) = l ++ chain m c -> (exists z, In z l /\ through m z = false) -> find (layer hg0) f = Some v ->
+  forall z, In z (chain m c) -> find (layer_of m z) f = None.
+Proof.
+  intros W Lw Ot Rc Bu Nc Hg0 Ng0 Tg0 El NT Ev z Hz.
+  pose proof W as (T & Nm & _).
+  pose proof Hg0 as Hg0'. apply find_group_some in Hg0' as [In0 G0].
+  assert (F0 : found m g0) by (unfold found; rewrite Hg0; discriminate).
+  assert (Eu0 : up_of m g0 = up hg0) by (unfold up_of; rewrite Hg0; reflexivity).
+  assert (Fu0 : found m (up hg0)) by (rewrite <- Eu0; apply found_up; assumption).
+  assert (Fc : found m c) by (apply (chain_found m (up hg0) c T Fu0); rewrite El; apply in_or_app; right; apply chain_head).
+  assert (C0 : chain m g0 = g0 :: l ++ chain m c) by (rewrite (chain_cons m g0 T F0 Ng0), Eu0, El; reflexivity).
+  pose proof (Preserved.chain_nodup m g0 T) as D. rewrite C0 in D.
+  apply NoDup_cons_iff in D as [Ng0c D].
+  pose proof (Lw hg0 f v In0 ltac:(rewrite G0; exact Ng0) Ev) as M. rewrite G0 in M.
+  apply existsb_exists in M as [x [Hx Mx]].
+  destruct (find_group m x) as [hx |] eqn:Ex; [| discriminate].
+  assert (Inx : x = g0 \/ In x l).
+  { unfold to_frame in Hx. rewrite C0 in Hx. cbn [upto_frame] in Hx. rewrite Tg0 in Hx. destruct Hx as [<- | Hx]; [left; reflexivity |].
+    right. apply (upto_frame_prefix m l (chain m c) NT x Hx). }
+  assert (Offx : ~ In x (chain m c)).
+  { destruct Inx as [-> | Hl]; [intro H; apply Ng0c, in_or_app; right; exact H |].
+    intro H. apply (nodup_app_apart l (chain m c) x D Hl H). }
+  destruct (find (layer_of m z) f) as [v0 |] eqn:Ez; [exfalso | reflexivity].
+  pose proof Ex as Ex'. apply find_group_some in Ex' as [Inhx Gx].
+  assert (Fx : found m x) by (unfold found; rewrite Ex; discriminate).
+  assert (Nb : forall q, kind hx <> Block q).
+  { intros q Kx. pose proof (Bu hx q Inhx Kx) as Ux.
+    destruct Inx as [-> | Hl].
+    - rewrite Hg0 in Ex. injection Ex as <-. unfold through, kind_of in Tg0. rewrite Hg0, Kx in Tg0. discriminate.
+    - assert (Wux : within m (up hg0) x = true) by (apply within_iff; rewrite El; apply in_or_app; left; exact Hl).
+      assert (Wuc : within m (up hg0) c = true) by (apply within_iff; rewrite El; apply in_or_app; right; apply chain_head).
+      destruct (comparable_within m (up hg0) x c T Fu0 Wux Wuc) as [Wxc | Wcx]; [| apply Offx, within_iff, Wcx].
+      assert (Nx : x <> []) by (intro E; apply Offx; rewrite E; apply (root_in_chain m c T Fc)).
+      assert (Ux' : up_of m x = []) by (unfold up_of; rewrite Ex; exact Ux).
+      apply within_iff in Wxc. rewrite (chain_under_root m x T Fx Nx Ux') in Wxc.
+      destruct Wxc as [E | [E | []]]; [apply Offx; rewrite E; apply chain_head | exact (Nc (eq_sym E))]. }
+  pose proof (layer_inside_maker m x hx z f v0 W Lw Ot Rc Ex Mx Nb Ez) as Wzx.
+  apply Offx, within_iff. apply (within_trans m c z x T Fc); [apply within_iff, Hz | exact Wzx].
+Qed.
+
+(* Kept whole, a round leaves what a group strictly inside it is judged
+   against as it was, for a fact no layer from the round out holds once
+   the group's frame is inside the round. Past a round inside the round
+   nothing changes; with none, the frame is inside the round: the group
+   right under the round is no trial, which would have taken the round's
+   body with it. *)
+Lemma held_kept_inside m j c r p v h hu q key x s y t0 f :
+  wf improve m -> In t0 (tasks m) -> group_of t0 = c ->
+  find_group m c = Some h -> kind h = Round q key x s -> c <> [] -> find_group m (up h) = Some hu ->
+  (forall f w, find (layer h) f = Some w -> joins_well (answered m j c r p) (up h) hu f w) ->
+  tree (do_edit m j (Kept c r p v)) -> found m y -> within m y c = true -> y <> c ->
+  (forall l, chain m y = l ++ chain m c -> (exists z, In z l /\ through m z = false) ->
+             forall z, In z (chain m c) -> find (layer_of m z) f = None) ->
+  held_in improve (do_edit m j (Kept c r p v)) (upto_round (do_edit m j (Kept c r p v)) (chain (do_edit m j (Kept c r p v)) y)) f =
+  held_in improve m (upto_round m (chain m y)) f.
+Proof.
+  intros W Ht0 Gt0 Hc Kh Nc Hu AW TK Fy Wy Nyc NoOut.
+  pose proof (wf_keepable m W) as Kp. pose proof W as (T & Nm & One & _ & Th & _).
+  pose proof (kept_fields m j c r p v h hu q key x s Kp Hc Kh Nc Hu AW) as KA. cbv zeta in KA.
+  destruct KA as (_ & _ & _ & _ & _ & L & FL & Kf).
+  set (K := do_edit m j (Kept c r p v)) in *.
+  assert (Fc : found m c) by (unfold found; rewrite Hc; discriminate).
+  assert (Fu : found m (up h)) by (unfold found; rewrite Hu; discriminate).
+  assert (Ouc : within m (up h) c = false).
+  { assert (Eu : up_of m c = up h) by (unfold up_of; rewrite Hc; reflexivity). rewrite <- Eu. apply up_not_within; assumption. }
+  assert (Nuc : up h <> c) by (intro E; rewrite E, within_refl in Ouc; discriminate).
+  destruct (chain_inside m c h y T Hc Nc Fy Wy) as (l & El & Cc & Nl & NlR).
+  pose proof (chain_kept_inside m j c r p v h hu q key x s y l Kp Hc Kh Nc Hu AW TK Fy El Nl) as CKy. fold K in CKy.
+  assert (Iy : into c (up h) y = y) by (unfold into; rewrite (same_path_ne y c Nyc); reflexivity). rewrite Iy in CKy.
+  set (R := chain m (up h)) in *.
+  destruct (chain_hd m (up h)) as [R1 ER]. fold R in ER.
+  assert (OffR : forall z, In z R -> z <> c) by (intros z Hz E; subst z; apply (proj2 (within_iff m (up h) c)) in Hz; congruence).
+  assert (Kd : forall z, z <> c -> kind_of K z = kind_of m z) by (intros z N; apply (kind_kept m j c r p v h hu q key x s z Kp Hc Kh Nc Hu AW N)).
+  assert (Ly : forall z, z <> c -> z <> up h -> layer_of K z = layer_of m z).
+  { intros z N1 N2. unfold layer_of. rewrite Kf, (same_path_ne z c N1), (same_path_ne z (up h) N2). destruct (find_group m z); reflexivity. }
+  assert (Lc : forall z, In z l -> z <> c /\ z <> up h).
+  { intros z Hz. split; [intro E; subst z; exact (Nl Hz) | intro E; subst z; apply (NlR (up h) Hz); rewrite ER; left; reflexivity]. }
+  assert (Hyl : In y l).
+  { destruct (chain_hd m y) as [Y EY]. rewrite El, Cc in EY.
+    destruct l as [| a l']; cbn in EY; injection EY as E _; [exfalso; exact (Nyc (eq_sym E)) | subst a; left; reflexivity]. }
+  rewrite CKy, El, Cc.
+  rewrite (upto_round_kinds_in m K (l ++ R)).
+  2: { intros z Hz. apply Kd. apply in_app_or in Hz as [Hz | Hz]; [apply (Lc z Hz) | apply OffR, Hz]. }
+  destruct (existsb (is_round m) l) eqn:Er.
+  - rewrite !upto_round_app_round by exact Er. apply held_in_layers. intros z Hz. apply upto_round_within in Hz.
+    destruct (Lc z Hz) as [N1 N2]. rewrite (Ly z N1 N2). reflexivity.
+  - rewrite !upto_round_app_none by exact Er. cbn [upto_round].
+    assert (Kc : kind_of m c = Round q key x s) by (unfold kind_of; rewrite Hc; exact Kh). rewrite Kc.
+    assert (NT : exists z, In z l /\ through m z = false).
+    { destruct (existsb (fun z => negb (through m z)) l) eqn:Ex.
+      - apply existsb_exists in Ex as [z [Hz Tz]]. exists z. split; [exact Hz |]. destruct (through m z); [discriminate | reflexivity].
+      - exfalso. assert (Nl0 : l <> []) by (intro E; rewrite E in Hyl; exact Hyl).
+        destruct (exists_last Nl0) as (l' & z0 & El').
+        assert (Hz0 : In z0 l) by (rewrite El'; apply in_or_app; right; left; reflexivity).
+        assert (Cz : chain m y = l' ++ z0 :: c :: R) by (rewrite El, Cc, El', <- app_assoc; reflexivity).
+        assert (Fz0 : found m z0) by (apply (chain_found m y z0 T Fy); rewrite Cz; apply in_or_app; right; left; reflexivity).
+        assert (Nz0 : z0 <> []) by (intro E; apply (NlR z0 Hz0); rewrite E; apply (root_in_chain m (up h) T Fu)).
+        destruct (Preserved.chain_suffix m y z0 T ltac:(rewrite Cz; apply in_or_app; right; left; reflexivity)) as (l1 & E1 & _).
+        rewrite (chain_cons m z0 T Fz0 Nz0), Cz in E1.
+        pose proof (Preserved.chain_nodup m y T) as D. rewrite Cz in D.
+        destruct (nodup_split l' (c :: R) l1 (chain m (up_of m z0)) z0 D E1) as [_ E2].
+        destruct (chain_hd m (up_of m z0)) as [Y EY]. rewrite <- E2 in EY. injection EY as Ez0 _.
+        assert (Tz0 : through m z0 = true).
+        { destruct (through m z0) eqn:E; [reflexivity |]. exfalso.
+          assert (H0 : existsb (fun z => negb (through m z)) l = true) by (apply existsb_exists; exists z0; split; [exact Hz0 | rewrite E; reflexivity]).
+          congruence. }
+        assert (Rz0 : is_round m z0 = false).
+        { destruct (is_round m z0) eqn:E; [| reflexivity]. exfalso.
+          assert (H0 : existsb (is_round m) l = true) by (apply existsb_exists; exists z0; split; [exact Hz0 | exact E]). congruence. }
+        unfold through, is_round, kind_of in Tz0, Rz0.
+        destruct (find_group m z0) as [hz |] eqn:Ez; [| discriminate].
+        pose proof Ez as Ez'. apply find_group_some in Ez' as [Inz Gz].
+        destruct (kind hz) eqn:Kz; try discriminate.
+        destruct (Th hz Inz Kz) as (Nt & _ & _). apply (Nt t0 Ht0). rewrite Gt0, Ez0. unfold up_of. rewrite Ez. reflexivity. }
+    assert (NoVal : forall z, In z (c :: R) -> find (layer_of m z) f = None) by (intros z Hz; apply (NoOut l El NT z); rewrite Cc; exact Hz).
+    rewrite (held_in_app_none K l (upto_round m R) f), (held_in_app_none m l [c] f).
+    + apply held_in_layers. intros z Hz. destruct (Lc z Hz) as [N1 N2]. rewrite (Ly z N1 N2). reflexivity.
+    + intros z [<- | []]. apply NoVal. left. reflexivity.
+    + intros z Hz. apply upto_round_within in Hz. destruct (list_eq_dec Nat.eq_dec z (up h)) as [-> | Nz].
+      * pose proof (NoVal c (or_introl eq_refl)) as N1. pose proof (NoVal (up h) ltac:(right; rewrite ER; left; reflexivity)) as N2.
+        unfold layer_of in N1, N2 |- *. rewrite Hc in N1. rewrite Hu in N2.
+        rewrite Kf, (same_path_ne (up h) c Nuc), same_path_refl. cbn. rewrite FL, N1, N2. reflexivity.
+      * rewrite (Ly z (OffR z Hz) Nz). apply NoVal. right. exact Hz.
+Qed.
+
+(* A value joins a group's chain where a consistent machine holds, along
+   the same chain, at least what each layer held, and the value in the
+   group's own layer: the machine past both orders holds both. *)
+Lemma joins_well_ahead n n' u hu f w :
+  consistent improve n -> consistent improve n' -> find_group n u = Some hu ->
+  upto_round n' (chain n' u) = upto_round n (chain n u) ->
+  (forall y, In y (upto_round n (chain n u)) -> opt_up f (find (layer_of n y) f) (find (layer_of n' y) f)) ->
+  opt_up f (Some w) (find (layer_of n' u) f) ->
+  joins_well n u hu f w.
+Proof.
+  intros Cn Cn' Hu E G Uw.
+  destruct (joins_well_dec n u hu f w) as [J | NJ]; [exact J | exfalso].
+  destruct (joins_refused n u hu f w Cn Hu NJ) as (z & Ez & Nz).
+  pose proof (judged_up n n' u f Cn Cn' E G) as Ub. rewrite Ez in Ub. destruct Ub as (Z & EZ & UZ).
+  destruct Uw as (o & Eo & Uo).
+  destruct (judged_above n' u f u o Cn' (upto_round_head n' u) Eo) as (Z' & EZ' & UZ'). rewrite EZ in EZ'. injection EZ' as <-.
+  destruct (join_least improve laws f z w Z UZ (up_trans improve laws f w o Z Uo UZ')) as (y & Ey & _). congruence.
+Qed.
+
+(* Judged against a round, a value joins where it joins the round's own
+   layer: a round is all its chain holds. *)
+Lemma joins_well_round n g h q key x s f w :
+  find_group n g = Some h -> kind h = Round q key x s ->
+  (forall o, find (layer h) f = Some o -> improve f o w <> None) -> joins_well n g h f w.
+Proof.
+  intros Hg Kh J. unfold DiamondGroups.joins_well.
+  destruct (chain_hd n g) as [Y EY]. rewrite EY. cbn [upto_round].
+  assert (Kg : kind_of n g = Round q key x s) by (unfold kind_of; rewrite Hg; exact Kh). rewrite Kg.
+  unfold held_in. cbn [map fold_right]. unfold layer_of. rewrite Hg.
+  split; destruct (find (layer h) f) as [o |] eqn:Eo; cbn; try exact Logic.I; apply J; reflexivity.
+Qed.
+
+(* One round right under the other, both kept. In either order the two
+   layers join into the group around the outer round, in either grouping.
+   Where one order refuses, so does the other: the machine past the other
+   order is consistent and holds both layers. *)
+Lemma meet_kept_kept_under m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 h1 :
+  reached m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  decide m i t = Some e1 -> decide m j u = Some e2 ->
+  resolve m t e1 = Kept g1 r1 p1 v1 -> resolve m u e2 = Kept g2 r2 p2 v2 ->
+  find_group m g1 = Some h1 -> up h1 = g2 ->
+  meet (do_edit m i (Kept g1 r1 p1 v1)) (do_edit m j (Kept g2 r2 p2 v2)).
+Proof.
+  intros R Nij Hi Hj D1 D2 R1 R2 H1 U1.
+  destruct (kept_facts m i t e1 g1 r1 p1 v1 R Hi D1 R1) as (h1' & q1 & key1 & x1 & s1 & Ee1 & Gt & Er1 & H1' & Kh1 & _).
+  rewrite H1 in H1'. injection H1' as <-.
+  destruct (kept_facts m j u e2 g2 r2 p2 v2 R Hj D2 R2) as (h2 & q2 & key2 & x2 & s2 & Ee2 & Gu & Er2 & H2 & Kh2 & _).
+  subst r1 r2.
+  destruct (ctx m R) as (W & P & X). pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _ & _ & _ & C).
+  pose proof W as (_ & _ & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & _ & _).
+  pose proof X as (X1 & _).
+  pose proof (reached_shaped m R) as (Rt & Sh & Bu).
+  pose proof (wf_keepable m W) as Kp.
+  assert (Ht_in : In t (tasks m)) by (eapply nth_error_In; eassumption).
+  assert (Hu_in : In u (tasks m)) by (eapply nth_error_In; eassumption).
+  assert (Ng1 : g1 <> []) by (rewrite <- Gt; apply X1, Ht_in).
+  assert (Ng2 : g2 <> []) by (rewrite <- Gu; apply X1, Hu_in).
+  assert (F1 : found m g1) by (unfold found; rewrite H1; discriminate).
+  assert (F2 : found m g2) by (unfold found; rewrite H2; discriminate).
+  pose proof H2 as H2'. apply find_group_some in H2' as [In2 Gh2].
+  assert (Hu1 : find_group m (up h1) = Some h2) by (rewrite U1; exact H2).
+  assert (E1 : up_of m g1 = g2) by (unfold up_of; rewrite H1; exact U1).
+  assert (O21 : within m g2 g1 = false) by (rewrite <- E1; apply up_not_within; assumption).
+  assert (N12 : g1 <> g2) by (intro E; rewrite E, within_refl in O21; discriminate).
+  assert (W12 : within m g1 g2 = true) by (rewrite (within_step m g1 g2 T F1 Ng1), E1, within_refl, orb_true_r; reflexivity).
+  set (u2 := up h2) in *.
+  assert (E2 : up_of m g2 = u2) by (unfold up_of; rewrite H2; reflexivity).
+  assert (Fu2 : found m u2) by (rewrite <- E2; apply found_up; assumption).
+  destruct (find_group m u2) as [hu2 |] eqn:Hu2; [| contradiction].
+  assert (Nu2 : u2 <> []).
+  { intro E. destruct (sees_under m P h2 In2 ltac:(rewrite Gh2; exact Ng2) E) as [q' Kq]. rewrite Kh2 in Kq. discriminate. }
+  assert (Ou2 : within m u2 g2 = false) by (rewrite <- E2; apply up_not_within; assumption).
+  assert (Ou21 : within m u2 g1 = false).
+  { destruct (within m u2 g1) eqn:E; [| reflexivity]. rewrite (within_trans m u2 g1 g2 T Fu2 E W12) in Ou2. discriminate. }
+  assert (Nu2g1 : u2 <> g1) by (intro E; rewrite E, within_refl in Ou21; discriminate).
+  assert (Nu2g2 : u2 <> g2) by (intro E; rewrite E, within_refl in Ou2; discriminate).
+  assert (OnU : forall y, In y (chain m u2) -> found m y /\ within m y g1 = false /\ within m y g2 = false /\ y <> g1 /\ y <> g2).
+  { intros y Hy. assert (Fy : found m y) by (apply (chain_found m u2 y T Fu2 Hy)).
+    assert (Oy2 : within m y g2 = false).
+    { destruct (within m y g2) eqn:E; [| reflexivity]. rewrite (within_trans m u2 y g2 T Fu2 (proj2 (within_iff m u2 y) Hy) E) in Ou2. discriminate. }
+    assert (Oy1 : within m y g1 = false).
+    { destruct (within m y g1) eqn:E; [| reflexivity]. rewrite (within_trans m y g1 g2 T Fy E W12) in Oy2. discriminate. }
+    split; [exact Fy | split; [exact Oy1 | split; [exact Oy2 | split]]];
+      intro E; subst y; [rewrite within_refl in Oy1 | rewrite within_refl in Oy2]; discriminate. }
+  (* the attempt around both *)
+  destruct (attempt_of_props m u2 T P Fu2) as (WR & FR & KR & NR0 & LR). set (Ar := attempt_of m u2) in *.
+  assert (NAr : Ar <> []) by (apply NR0, Nu2).
+  assert (Wg2u2 : within m g2 u2 = true) by (rewrite (within_step m g2 u2 T F2 Ng2), E2, within_refl, orb_true_r; reflexivity).
+  assert (W2R : within m g2 Ar = true) by (apply (within_trans m g2 u2 Ar T F2 Wg2u2 WR)).
+  assert (W1R : within m g1 Ar = true) by (apply (within_trans m g1 g2 Ar T F1 W12 W2R)).
+  assert (N1R : g1 <> Ar) by (intro E; rewrite <- E in KR; unfold kind_of in KR; rewrite H1, Kh1 in KR; exact KR).
+  assert (N2R : g2 <> Ar) by (intro E; rewrite <- E in KR; unfold kind_of in KR; rewrite H2, Kh2 in KR; exact KR).
+  assert (A1R : attempt_of m (up h1) = Ar).
+  { rewrite U1, (attempt_of_cons m g2 T Rt F2 Ng2). unfold kind_of. rewrite H2, Kh2, E2. reflexivity. }
+  set (K1 := do_edit m i (Kept g1 (Ok v1) p1 v1)). set (K2 := do_edit m j (Kept g2 (Ok v2) p2 v2)).
+  assert (Rm1 : reached K1) by (apply (reached_edit m i t e1); assumption).
+  assert (Rm2 : reached K2) by (apply (reached_edit m j u e2); assumption).
+  destruct (ctx K1 Rm1) as (W1 & P1 & _). destruct (ctx K2 Rm2) as (W2 & P2 & _).
+  pose proof W1 as (T1 & Nm1 & _ & _ & _ & _ & Wo1 & _ & _ & _ & Xo1 & _ & Af1 & _ & _ & _ & C1).
+  pose proof W2 as (T2 & Nm2 & _ & _ & _ & _ & Wo2 & _ & _ & _ & Xo2 & _ & Af2 & _ & _ & _ & C2).
+  pose proof (wf_keepable K1 W1) as Kp1. pose proof (wf_keepable K2 W2) as Kp2.
+  assert (Lm2 : layer_of m g2 = layer h2) by (unfold layer_of; rewrite H2; reflexivity).
+  (* what each keep leaves, where it joins *)
+  assert (After1 : (forall f w, find (layer h1) f = Some w -> joins_well (answered m i g1 (Ok v1) p1) (up h1) h2 f w) ->
+            exists hb1 j1, find_group K1 g2 = Some hb1 /\ kind hb1 = kind h2 /\ up hb1 = u2 /\ layer_of K1 g2 = layer hb1 /\
+              find_group K1 u2 = Some hu2 /\ nth_error (tasks K1) j1 = Some u /\
+              In (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)) (enabled K1) /\ reached (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)) /\
+              upto_round K1 (chain K1 u2) = upto_round m (chain m u2) /\ attempt_of K1 u2 = Ar /\ within K1 g2 Ar = true /\
+              chain K1 u2 = chain m u2 /\ (forall y, In y (chain m u2) -> kind_of K1 y = kind_of m y)).
+  { intro AW1.
+    destruct (kept_fields m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as (K1t & _ & _ & _ & _ & L1 & _ & K1f).
+    fold K1 in K1t, K1f. rewrite U1 in K1t, K1f.
+    destruct (kept_outside m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1 T1) as (Sm1 & Ch1 & Kd1). fold K1 in Sm1, Ch1, Kd1.
+    set (hb1 := Group (gid h2) (up h2) (kind h2) L1 (made h1 ++ made h2) (main h2) (ends h2)).
+    assert (Hb1 : find_group K1 g2 = Some hb1) by (rewrite K1f, (same_path_ne g2 g1 (fun E => N12 (eq_sym E))), same_path_refl; reflexivity).
+    assert (Hu2K1 : find_group K1 u2 = Some hu2) by (rewrite (Sm1 u2 Fu2 Ou21 ltac:(rewrite U1; exact Nu2g2)); exact Hu2).
+    assert (Ru : rehome_task g1 g2 u = u) by (apply rehome_task_same; rewrite Gu; exact (fun E => N12 (eq_sym E))).
+    assert (Hj1 : In u (tasks K1)) by (rewrite K1t; apply in_or_app; right; rewrite <- Ru; apply in_map, (in_without (tasks m) i j); [exact Nij | exact Hj]).
+    apply In_nth_error in Hj1 as [j1 Hj1].
+    assert (D21 : decide K1 j1 u = Some e2) by (rewrite Ee2 in D2 |- *; apply (decide_main_after m K1 j j1 u g2 (Ok v2) p2 D2)).
+    assert (R21 : resolve K1 u e2 = Kept g2 (Ok v2) p2 v2) by (apply (resolve_kept_after m K1 u e2 g2 (Ok v2) p2 v2 h2 hb1 R2 H2 Hb1 eq_refl)).
+    assert (ChU : chain K1 u2 = chain m u2) by (apply Ch1; [exact Fu2 | exact Ou21]).
+    assert (KdU : forall y, In y (chain m u2) -> kind_of K1 y = kind_of m y) by (intros y Hy; destruct (OnU y Hy) as (Fy & Oy & _); apply Kd1; assumption).
+    exists hb1, j1. split; [exact Hb1 | split; [reflexivity | split; [reflexivity | split; [unfold layer_of; rewrite Hb1; reflexivity |]]]].
+    split; [exact Hu2K1 | split; [exact Hj1 | split; [apply (step_from K1 j1 u e2 _ Nm1 Hj1 D21 R21) |]]].
+    split; [apply (reached_edit K1 j1 u e2); assumption |].
+    split; [rewrite ChU; apply upto_round_kinds_in, KdU |].
+    split; [apply attempt_of_same; [exact ChU | exact KdU] |].
+    split; [pose proof (kept_within m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Ar g2 Kp H1 Kh1 Ng1 Hu1 AW1 T1 FR (fun E => N1R (eq_sym E)) F2 (fun E => N12 (eq_sym E))) as E; fold K1 in E; rewrite E; exact W2R |].
+    split; [exact ChU | exact KdU]. }
+  assert (After2 : (forall f w, find (layer h2) f = Some w -> joins_well (answered m j g2 (Ok v2) p2) u2 hu2 f w) ->
+            exists hb2 i2, find_group K2 g1 = Some (reup g2 u2 h1) /\ up (reup g2 u2 h1) = u2 /\ find_group K2 u2 = Some hb2 /\
+              layer_of K2 u2 = layer hb2 /\ nth_error (tasks K2) i2 = Some t /\
+              In (do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)) (enabled K2) /\ reached (do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)) /\
+              upto_round K2 (chain K2 u2) = upto_round m (chain m u2) /\ attempt_of K2 u2 = Ar /\ within K2 g1 Ar = true /\
+              chain K2 u2 = chain m u2 /\ (forall y, In y (chain m u2) -> kind_of K2 y = kind_of m y) /\
+              (forall y, In y (chain m u2) -> chain K2 y = chain m y)).
+  { intro AW2.
+    destruct (kept_fields m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2) as (K2t & _ & _ & _ & _ & L2 & _ & K2f).
+    fold K2 u2 in K2t, K2f.
+    destruct (kept_outside m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2 T2) as (Sm2 & Ch2 & Kd2). fold K2 in Sm2, Ch2, Kd2.
+    assert (H1b : find_group K2 g1 = Some (reup g2 u2 h1)) by (rewrite K2f, (same_path_ne g1 g2 N12), (same_path_ne g1 u2 (fun E => Nu2g1 (eq_sym E))), H1; reflexivity).
+    assert (Eup : up (reup g2 u2 h1) = u2) by (unfold reup; cbn; rewrite U1; apply into_own).
+    destruct (find_group K2 u2) as [hb2 |] eqn:Hb2.
+    2: { exfalso. rewrite K2f, (same_path_ne u2 g2 Nu2g2), same_path_refl in Hb2. discriminate. }
+    assert (Rt0 : rehome_task g2 u2 t = t) by (apply rehome_task_same; rewrite Gt; exact N12).
+    assert (Hi2 : In t (tasks K2)) by (rewrite K2t; apply in_or_app; right; rewrite <- Rt0; apply in_map, (in_without (tasks m) j i); [congruence | exact Hi]).
+    apply In_nth_error in Hi2 as [i2 Hi2].
+    assert (D12 : decide K2 i2 t = Some e1) by (rewrite Ee1 in D1 |- *; apply (decide_main_after m K2 i i2 t g1 (Ok v1) p1 D1)).
+    assert (R12 : resolve K2 t e1 = Kept g1 (Ok v1) p1 v1) by (apply (resolve_kept_after m K2 t e1 g1 (Ok v1) p1 v1 h1 (reup g2 u2 h1) R1 H1 H1b eq_refl)).
+    assert (ChU : chain K2 u2 = chain m u2) by (apply Ch2; [exact Fu2 | exact Ou2]).
+    assert (KdU : forall y, In y (chain m u2) -> kind_of K2 y = kind_of m y) by (intros y Hy; destruct (OnU y Hy) as (Fy & _ & Oy & _); apply Kd2; assumption).
+    exists hb2, i2. split; [exact H1b | split; [exact Eup | split; [reflexivity | split; [unfold layer_of; rewrite Hb2; reflexivity |]]]].
+    split; [exact Hi2 | split; [apply (step_from K2 i2 t e1 _ Nm2 Hi2 D12 R12) |]].
+    split; [apply (reached_edit K2 i2 t e1); assumption |].
+    split; [rewrite ChU; apply upto_round_kinds_in, KdU |].
+    split; [apply attempt_of_same; [exact ChU | exact KdU] |].
+    split; [pose proof (kept_within m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Ar g1 Kp H2 Kh2 Ng2 Hu2 AW2 T2 FR (fun E => N2R (eq_sym E)) F1 N12) as E; fold K2 in E; rewrite E; exact W1R |].
+    split; [exact ChU | split; [exact KdU |]]. intros y Hy. destruct (OnU y Hy) as (Fy & _ & Oy & _). apply Ch2; assumption. }
+  destruct (kept_split m j g2 (Ok v2) p2 v2 h2 hu2 T H2 Ng2 Hu2) as [(NA2 & f2 & w2 & EK2) | AW2];
+    destruct (kept_split m i g1 (Ok v1) p1 v1 h1 h2 T H1 Ng1 Hu1) as [(NA1 & f1 & w1 & EK1) | AW1].
+  - (* both refused where they stand: the attempt around both fails *)
+    fold K1 in EK1. fold K2 in EK2. rewrite A1R, (drop_answered_eq m i t g1 (Ok v1) p1 Ar _ Hi ltac:(rewrite Gt; exact W1R) W1R) in EK1.
+    rewrite (drop_answered_eq m j u g2 (Ok v2) p2 Ar _ Hj ltac:(rewrite Gu; exact W2R) W2R) in EK2.
+    exists K1, K2. split; [left; reflexivity | split; [left; reflexivity |]].
+    rewrite EK1, EK2. apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+  - (* the outer round refused, the inner one kept: kept, its layer only raises the outer one's, which is refused again *)
+    fold K2 in EK2. rewrite (drop_answered_eq m j u g2 (Ok v2) p2 Ar _ Hj ltac:(rewrite Gu; exact W2R) W2R) in EK2.
+    destruct (After1 AW1) as (hb1 & j1 & Hb1 & Kb1 & Ub1 & Lb1 & Hu2K1 & Hj1 & S21 & RB & UpK1 & ArK1 & W2RK1 & _).
+    destruct (kept_layers m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as (L11 & _ & _). fold K1 in L11.
+    destruct (kept_split K1 j1 g2 (Ok v2) p2 v2 hb1 hu2 T1 Hb1 Ng2 ltac:(rewrite Ub1; exact Hu2K1)) as [(_ & f2' & w2' & EK21) | AW21].
+    2: { exfalso. apply NA2. intros f w Hw. rewrite joins_well_answered.
+         pose proof (L11 g2 f (fun E => N12 (eq_sym E))) as U. rewrite Lm2, Lb1, Hw in U. destruct U as (w' & Ew' & Uw).
+         pose proof (AW21 f w' Ew') as J. rewrite joins_well_answered, Ub1 in J.
+         apply (joins_well_down m K1 u2 hu2 hu2 f w C C1 UpK1); [| apply opt_up_refl | apply (joins_well_below K1 u2 hu2 f w w' Uw J)].
+         intros y Hy. destruct (OnU y (upto_round_within m _ y Hy)) as (_ & _ & _ & Ny & _). apply L11, Ny. }
+    rewrite Ub1, ArK1, (drop_answered_eq K1 j1 u g2 (Ok v2) p2 Ar _ Hj1 ltac:(rewrite Gu; exact W2RK1) W2RK1) in EK21.
+    destruct (ctx _ RB) as ((_ & NB & _) & _). rewrite EK21 in NB.
+    assert (NmA : names_once (ended m Ar (Some (Clash f2' w2')) (Refused taken_back))).
+    { unfold names_once. rewrite (groups_drop_w m Ar (Some (Clash f2' w2')) (Some (Clash f2 w2)) (Refused taken_back) (Refused taken_back) A).
+      rewrite EK2 in Nm2. exact Nm2. }
+    exists (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)), K2. split; [right; exact S21 | split; [left; reflexivity |]].
+    rewrite EK21, EK2. unfold drop.
+    eapply alike_trans'; [apply (ended_absorbs_kept m i t g1 p1 v1 h1 h2 q1 key1 x1 s1 Ar (Some (Clash f2' w2')) (Refused taken_back) W W1 Sh H1 Kh1 Ng1 Hu1 Hi Gt AW1 FR NAr W1R N1R NB NmA) |].
+    apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+  - (* the inner round refused, the outer one kept: the outer layer joined around only raises what the inner one meets *)
+    fold K1 in EK1. rewrite A1R, (drop_answered_eq m i t g1 (Ok v1) p1 Ar _ Hi ltac:(rewrite Gt; exact W1R) W1R) in EK1.
+    destruct (After2 AW2) as (hb2 & i2 & H1b & Eup & Hb2 & Lb2 & Hi2 & S12 & RA & UpK2 & ArK2 & W1RK2 & _).
+    destruct (kept_layers m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2) as (_ & L22 & _). fold K2 u2 in L22.
+    destruct (kept_split K2 i2 g1 (Ok v1) p1 v1 (reup g2 u2 h1) hb2 T2 H1b Ng1 ltac:(rewrite Eup; exact Hb2)) as [(_ & f1' & w1' & EK12) | AW12].
+    2: { exfalso. apply NA1. intros f w Hw. rewrite joins_well_answered, U1.
+         apply (joins_well_round m g2 h2 q2 key2 x2 s2 f w H2 Kh2). intros o Eo N.
+         pose proof (L22 f) as U. rewrite Eo, Lb2 in U. destruct U as (o' & Eo' & Uo).
+         pose proof (proj2 (AW12 f w Hw)) as J. cbv beta in J. rewrite Eo' in J. apply J.
+         apply (join_none_up improve laws f o w o' N Uo). }
+    rewrite Eup, ArK2, (drop_answered_eq K2 i2 t g1 (Ok v1) p1 Ar _ Hi2 ltac:(rewrite Gt; exact W1RK2) W1RK2) in EK12.
+    destruct (ctx _ RA) as ((_ & NA & _) & _). rewrite EK12 in NA.
+    assert (NmB : names_once (ended m Ar (Some (Clash f1' w1')) (Refused taken_back))).
+    { unfold names_once. rewrite (groups_drop_w m Ar (Some (Clash f1' w1')) (Some (Clash f1 w1)) (Refused taken_back) (Refused taken_back) A).
+      rewrite EK1 in Nm1. exact Nm1. }
+    exists K1, (do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)). split; [left; reflexivity | split; [right; exact S12 |]].
+    rewrite EK12, EK1. unfold drop. apply alike_sym'.
+    eapply alike_trans'; [apply (ended_absorbs_kept m j u g2 p2 v2 h2 hu2 q2 key2 x2 s2 Ar (Some (Clash f1' w1')) (Refused taken_back) W W2 Sh H2 Kh2 Ng2 Hu2 Hj Gu AW2 FR NAr W2R N2R NA NmB) |].
+    apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+  - (* both kept where they stand *)
+    destruct (After1 AW1) as (hb1 & j1 & Hb1 & Kb1 & Ub1 & Lb1 & Hu2K1 & Hj1 & S21 & RB & UpK1 & ArK1 & W2RK1 & ChK1 & KdK1).
+    destruct (After2 AW2) as (hb2 & i2 & H1b & Eup & Hb2 & Lb2 & Hi2 & S12 & RA & UpK2 & ArK2 & W1RK2 & ChK2 & KdK2 & ChyK2).
+    destruct (kept_layers m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as (L11 & L12 & L13). fold K1 in L11, L12, L13.
+    destruct (kept_layers m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2) as (L21 & L22 & L23). fold K2 u2 in L21, L22, L23.
+    rewrite U1 in L12, L13.
+    destruct (ctx _ RA) as (WA & _). pose proof WA as (TA & NA & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & CA).
+    destruct (ctx _ RB) as (WB & _). pose proof WB as (TB & NB & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & CB).
+    set (OA := do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)) in *. set (OB := do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)) in *.
+    assert (FuK1 : found K1 u2) by (unfold found; rewrite Hu2K1; discriminate).
+    assert (FuK2 : found K2 u2) by (unfold found; rewrite Hb2; discriminate).
+    assert (Kh1b : kind (reup g2 u2 h1) = Round q1 key1 x1 s1) by exact Kh1.
+    assert (Kb1' : kind hb1 = Round q2 key2 x2 s2) by (rewrite Kb1; exact Kh2).
+    (* the inner keep joining after the outer one, the outer one joins after the inner one *)
+    assert (JA : (forall f w, find (layer (reup g2 u2 h1)) f = Some w -> joins_well (answered K2 i2 g1 (Ok v1) p1) (up (reup g2 u2 h1)) hb2 f w) ->
+                 forall f w, find (layer hb1) f = Some w -> joins_well (answered K1 j1 g2 (Ok v2) p2) (up hb1) hu2 f w).
+    { intros AW12 f0 w0 Hf0. rewrite Ub1, joins_well_answered.
+      destruct (kept_layers K2 i2 g1 (Ok v1) p1 v1 (reup g2 u2 h1) hb2 q1 key1 x1 s1 Kp2 H1b Kh1b Ng1 ltac:(rewrite Eup; exact Hb2) AW12)
+        as (LA1 & LA2 & _). fold OA in LA1, LA2. rewrite Eup in LA2.
+      destruct (kept_outside K2 i2 g1 (Ok v1) p1 v1 (reup g2 u2 h1) hb2 q1 key1 x1 s1 Kp2 H1b Kh1b Ng1 ltac:(rewrite Eup; exact Hb2) AW12 TA)
+        as (_ & ChA & KdA). fold OA in ChA, KdA.
+      assert (OK2 : forall y, In y (chain m u2) -> found K2 y /\ within K2 y g1 = false).
+      { intros y Hy. split; [apply (chain_found K2 u2 y T2 FuK2); rewrite ChK2; exact Hy |].
+        destruct (OnU y Hy) as (_ & Oy & _). unfold within. rewrite (ChyK2 y Hy). exact Oy. }
+      apply (joins_well_ahead K1 OA u2 hu2 f0 w0 C1 CA Hu2K1).
+      - destruct (OK2 u2 (chain_head m u2)) as [Fa Oa]. rewrite (ChA u2 Fa Oa), ChK2, ChK1. apply upto_round_kinds_in.
+        intros y Hy. destruct (OK2 y Hy) as [Fy Oy]. rewrite (KdA y Fy Oy), (KdK2 y Hy), (KdK1 y Hy). reflexivity.
+      - intros y Hy. rewrite ChK1 in Hy. apply upto_round_within in Hy. destruct (OnU y Hy) as (_ & _ & _ & Ny1 & Ny2).
+        apply L13; [exact Ny1 | apply (opt_up_trans _ _ _ _ (L21 y f0 Ny2) (LA1 y f0 Ny1)) | intro E; exfalso; exact (Ny2 E)].
+      - rewrite <- Hf0, <- Lb1. apply L13; [exact (fun E => N12 (eq_sym E)) | | intros _; exact (LA2 f0)].
+        rewrite Lm2. apply (opt_up_trans _ _ _ _ (L22 f0) (LA1 u2 f0 Nu2g1)). }
+    (* and the other way *)
+    assert (JB : (forall f w, find (layer hb1) f = Some w -> joins_well (answered K1 j1 g2 (Ok v2) p2) (up hb1) hu2 f w) ->
+                 forall f w, find (layer (reup g2 u2 h1)) f = Some w -> joins_well (answered K2 i2 g1 (Ok v1) p1) (up (reup g2 u2 h1)) hb2 f w).
+    { intros AW21 f0 w0 Hf0. rewrite Eup, joins_well_answered.
+      destruct (kept_layers K1 j1 g2 (Ok v2) p2 v2 hb1 hu2 q2 key2 x2 s2 Kp1 Hb1 Kb1' Ng2 ltac:(rewrite Ub1; exact Hu2K1) AW21)
+        as (LB1 & LB2 & _). fold OB in LB1, LB2. rewrite Ub1 in LB2.
+      destruct (kept_outside K1 j1 g2 (Ok v2) p2 v2 hb1 hu2 q2 key2 x2 s2 Kp1 Hb1 Kb1' Ng2 ltac:(rewrite Ub1; exact Hu2K1) AW21 TB)
+        as (_ & ChB & KdB). fold OB in ChB, KdB.
+      assert (OK1 : forall y, In y (chain m u2) -> found K1 y /\ within K1 y g2 = false).
+      { intros y Hy. assert (Hy' : In y (chain K1 u2)) by (rewrite ChK1; exact Hy).
+        split; [apply (chain_found K1 u2 y T1 FuK1 Hy') |].
+        destruct (within K1 y g2) eqn:E; [| reflexivity]. exfalso.
+        assert (W' : within K1 u2 g2 = true) by (apply (within_trans K1 u2 y g2 T1 FuK1); [apply within_iff, Hy' | exact E]).
+        unfold within in W'. rewrite ChK1 in W'. fold (within m u2 g2) in W'. rewrite Ou2 in W'. discriminate. }
+      apply (joins_well_ahead K2 OB u2 hb2 f0 w0 C2 CB Hb2).
+      - destruct (OK1 u2 (chain_head m u2)) as [Fb Ob]. rewrite (ChB u2 Fb Ob), ChK1, ChK2. apply upto_round_kinds_in.
+        intros y Hy. destruct (OK1 y Hy) as [Fy Oy]. rewrite (KdB y Fy Oy), (KdK1 y Hy), (KdK2 y Hy). reflexivity.
+      - intros y Hy. rewrite ChK2 in Hy. apply upto_round_within in Hy. destruct (OnU y Hy) as (_ & _ & _ & Ny1 & Ny2).
+        apply L23; [exact Ny2 | apply (opt_up_trans _ _ _ _ (L11 y f0 Ny1) (LB1 y f0 Ny2)) |].
+        intro E. subst y. rewrite <- Lm2. apply (opt_up_trans _ _ _ _ (L11 g2 f0 (fun E => N12 (eq_sym E)))). rewrite Lb1. exact (LB2 f0).
+      - rewrite <- Hf0. cbn [reup layer]. apply (opt_up_trans _ _ _ _ (L12 f0)). rewrite Lb1. exact (LB2 f0). }
+    destruct (kept_split K1 j1 g2 (Ok v2) p2 v2 hb1 hu2 T1 Hb1 Ng2 ltac:(rewrite Ub1; exact Hu2K1)) as [(NA21 & f2' & w2' & EK21) | AW21];
+      destruct (kept_split K2 i2 g1 (Ok v1) p1 v1 (reup g2 u2 h1) hb2 T2 H1b Ng1 ltac:(rewrite Eup; exact Hb2)) as [(NA12 & f1' & w1' & EK12) | AW12].
+    + (* each refused after the other: the attempt around both fails *)
+      fold OB in EK21. fold OA in EK12.
+      rewrite Ub1, ArK1, (drop_answered_eq K1 j1 u g2 (Ok v2) p2 Ar _ Hj1 ltac:(rewrite Gu; exact W2RK1) W2RK1) in EK21.
+      rewrite Eup, ArK2, (drop_answered_eq K2 i2 t g1 (Ok v1) p1 Ar _ Hi2 ltac:(rewrite Gt; exact W1RK2) W1RK2) in EK12.
+      rewrite EK21 in NB. rewrite EK12 in NA. unfold drop in NA, NB.
+      destruct (kept_fields m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as (_ & _ & _ & K1x & _ & L1 & _ & K1f). fold K1 in K1x, K1f.
+      assert (Bk1 : back_of K1 Ar = back_of m Ar).
+      { unfold back_of. rewrite K1x, find_filter_keep_in; [reflexivity |]. intros e _ Ee. apply same_path_true in Ee. rewrite Ee.
+        rewrite (same_path_ne Ar g1 (fun E => N1R (eq_sym E))). reflexivity. }
+      assert (Inc1 : forall x, found m x -> within m x Ar = false -> found K1 x /\ within K1 x Ar = false).
+      { intros x0 Fx Ox. assert (Nx : x0 <> g1) by (intro E; rewrite E, W1R in Ox; discriminate). split.
+        - unfold found. rewrite K1f, (same_path_ne x0 g1 Nx). destruct (same_path x0 (up h1)); [discriminate |].
+          destruct (find_group m x0) eqn:E; [discriminate | contradiction].
+        - pose proof (kept_within m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Ar x0 Kp H1 Kh1 Ng1 Hu1 AW1 T1 FR (fun E => N1R (eq_sym E)) Fx Nx) as E. fold K1 in E. rewrite E. exact Ox. }
+      assert (NmA : names_once (ended m Ar (Some (Clash f2' w2')) (Refused taken_back))) by (apply (names_ended_from m K1 Ar _ _ _ _ A Af1 Nm Bk1 Inc1 NB)).
+      assert (NmB : names_once (ended m Ar (Some (Clash f1' w1')) (Refused taken_back)))
+        by (unfold names_once; rewrite (groups_drop_w m Ar (Some (Clash f1' w1')) (Some (Clash f2' w2')) (Refused taken_back) (Refused taken_back) A); exact NmA).
+      apply (meet_from K1 K2 _ _ S21 S12). rewrite EK21, EK12. unfold drop.
+      eapply alike_trans'; [apply (ended_absorbs_kept m i t g1 p1 v1 h1 h2 q1 key1 x1 s1 Ar (Some (Clash f2' w2')) (Refused taken_back) W W1 Sh H1 Kh1 Ng1 Hu1 Hi Gt AW1 FR NAr W1R N1R NB NmA) |].
+      eapply alike_trans'; [| apply alike_sym', (ended_absorbs_kept m j u g2 p2 v2 h2 hu2 q2 key2 x2 s2 Ar (Some (Clash f1' w1')) (Refused taken_back) W W2 Sh H2 Kh2 Ng2 Hu2 Hj Gu AW2 FR NAr W2R N2R NA NmB)].
+      apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+    + exfalso. apply NA21. apply JA, AW12.
+    + exfalso. apply NA12. apply JB, AW21.
+    + (* each joins after the other: the layers meet in either grouping *)
+      apply (meet_from K1 K2 _ _ S21 S12). apply alike_sym'.
+      assert (Hu' : In u (without i (tasks m))) by (apply (in_without (tasks m) i j); [exact Nij | exact Hj]).
+      apply In_nth_error in Hu' as [a Ha].
+      set (Rest := without a (without i (tasks m))).
+      assert (Pi : Permutation (without i (tasks m)) (u :: Rest)) by (apply without_perm; exact Ha).
+      assert (Pj : Permutation (without j (tasks m)) (t :: Rest)).
+      { apply (without_of_perm _ _ j u Hj). eapply Permutation_trans; [apply (without_perm _ i t Hi) |].
+        eapply Permutation_trans; [apply perm_skip, Pi | apply perm_swap]. }
+      pose proof (kept_fields m i g1 (Ok v1) p1 v1 h1 h2 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as KA1. fold K1 in KA1.
+      pose proof (kept_fields m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2) as KA2. fold K2 u2 in KA2.
+      assert (Rt1 : rehome_task g2 u2 t = t) by (apply rehome_task_same; rewrite Gt; exact N12).
+      assert (Ru2 : rehome_task g1 g2 u = u) by (apply rehome_task_same; rewrite Gu; intro E; apply N12; symmetry; exact E).
+      assert (PA : Permutation (without i2 (tasks K2)) (woken (awaiting m) g2 (Ok v2) None ++ map (rehome_task g2 u2) Rest)).
+      { apply (without_of_perm _ _ i2 t Hi2). rewrite (proj1 KA2).
+        eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pj |]. cbn [map]. fold u2. rewrite Rt1. apply Permutation_sym, Permutation_middle. }
+      assert (PB : Permutation (without j1 (tasks K1)) (woken (awaiting m) g1 (Ok v1) None ++ map (rehome_task g1 g2) Rest)).
+      { apply (without_of_perm _ _ j1 u Hj1). rewrite (proj1 KA1), U1.
+        eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pi |]. cbn [map]. rewrite Ru2. apply Permutation_sym, Permutation_middle. }
+      apply (kept_kept_under_as m K1 K2 OA OB g1 h1 v1 None (without i (tasks m)) (without i2 (tasks K2))
+               g2 h2 hu2 v2 None (without j (tasks m)) (without j1 (tasks K1)) Rest T Wp H1 Ng1 U1 H2 Ng2 Hu2 KA1 KA2);
+        [intros hb Hb; fold u2 in Hb; rewrite Hb2 in Hb; injection Hb as <-; apply (kept_fields K2 i2 g1 (Ok v1) p1 v1 (reup g2 u2 h1) hb2 q1 key1 x1 s1 Kp2 H1b Kh1b Ng1 ltac:(rewrite Eup; exact Hb2) AW12) |
+         intros hb Hb; rewrite Hb1 in Hb; injection Hb as <-; apply (kept_fields K1 j1 g2 (Ok v2) p2 v2 hb1 hu2 q2 key2 x2 s2 Kp1 Hb1 Kb1' Ng2 ltac:(rewrite Ub1; exact Hu2K1) AW21) |
+         exact PA | exact PB | | | exact NA | exact NB];
+        intros f o a0 Eo Ea; first [pose proof (proj2 (AW1 f a0 Ea)) as J | pose proof (proj2 (AW2 f a0 Ea)) as J]; cbv beta in J; rewrite Eo in J; exact J.
+Qed.
+
+(* One round strictly inside the other, not right under it. Each keep
+   joins into a group of its own, and each is judged after the other as
+   before: the outer keep reads nothing the inner one changes, and past
+   the outer round the inner one reads only facts no layer there holds
+   (`held_kept_inside`). So each refuses in either order or in neither.
+   The attempt the inner one fails is the outer one's, or a drop inside
+   the outer round, which meets its keep as a drop does. *)
+Lemma meet_kept_kept_below m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 h1 :
+  reached m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+  decide m i t = Some e1 -> decide m j u = Some e2 ->
+  resolve m t e1 = Kept g1 r1 p1 v1 -> resolve m u e2 = Kept g2 r2 p2 v2 ->
+  within m g1 g2 = true -> g1 <> g2 -> find_group m g1 = Some h1 -> up h1 <> g2 ->
+  meet (do_edit m i (Kept g1 r1 p1 v1)) (do_edit m j (Kept g2 r2 p2 v2)).
+Proof.
+  intros R Nij Hi Hj D1 D2 R1 R2 W12 N12 H1 U1.
+  destruct (kept_facts m i t e1 g1 r1 p1 v1 R Hi D1 R1) as (h1' & q1 & key1 & x1 & s1 & Ee1 & Gt & Er1 & H1' & Kh1 & _).
+  rewrite H1 in H1'. injection H1' as <-.
+  destruct (kept_facts m j u e2 g2 r2 p2 v2 R Hj D2 R2) as (h2 & q2 & key2 & x2 & s2 & Ee2 & Gu & Er2 & H2 & Kh2 & _).
+  subst r1 r2.
+  destruct (ctx m R) as (W & P & X). pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _ & _ & _ & C).
+  pose proof W as (_ & _ & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & _ & _).
+  pose proof X as (X1 & _).
+  pose proof (reached_shaped m R) as (Rt & Sh & Bu).
+  pose proof (reached_gives_back_inside m R) as I.
+  pose proof (reached_layers_on_way improve final cells_of rule declare m R) as Lw.
+  pose proof (reached_owned_in_try improve final cells_of rule declare m R) as Ot.
+  pose proof (reached_root_cells_home improve final cells_of rule declare m R) as Rc.
+  pose proof (wf_keepable m W) as Kp.
+  assert (Ht_in : In t (tasks m)) by (eapply nth_error_In; eassumption).
+  assert (Hu_in : In u (tasks m)) by (eapply nth_error_In; eassumption).
+  assert (Ng1 : g1 <> []) by (rewrite <- Gt; apply X1, Ht_in).
+  assert (Ng2 : g2 <> []) by (rewrite <- Gu; apply X1, Hu_in).
+  assert (F1 : found m g1) by (unfold found; rewrite H1; discriminate).
+  assert (F2 : found m g2) by (unfold found; rewrite H2; discriminate).
+  pose proof H2 as H2'. apply find_group_some in H2' as [In2 Gh2].
+  assert (Tg1 : through m g1 = true) by (unfold through, kind_of; rewrite H1, Kh1; reflexivity).
+  assert (O21 : within m g2 g1 = false).
+  { destruct (within m g2 g1) eqn:E; [| reflexivity]. exfalso. exact (N12 (within_antisym m g1 g2 T F1 W12 E)). }
+  set (u1 := up h1) in *. set (u2 := up h2) in *.
+  assert (E1 : up_of m g1 = u1) by (unfold up_of; rewrite H1; reflexivity).
+  assert (E2 : up_of m g2 = u2) by (unfold up_of; rewrite H2; reflexivity).
+  assert (Fu1 : found m u1) by (rewrite <- E1; apply found_up; assumption).
+  assert (Fu2 : found m u2) by (rewrite <- E2; apply found_up; assumption).
+  destruct (find_group m u1) as [hu1 |] eqn:Hu1; [| contradiction].
+  destruct (find_group m u2) as [hu2 |] eqn:Hu2; [| contradiction].
+  assert (Ou1 : within m u1 g1 = false) by (rewrite <- E1; apply up_not_within; assumption).
+  assert (Ou2 : within m u2 g2 = false) by (rewrite <- E2; apply up_not_within; assumption).
+  assert (Wu1 : within m u1 g2 = true) by (rewrite <- E1; apply within_up_of; assumption).
+  assert (Nu1 : u1 <> []).
+  { intro E. rewrite E in Wu1. apply within_iff in Wu1. rewrite (chain_root m T) in Wu1. destruct Wu1 as [E' | []]. exact (Ng2 (eq_sym E')). }
+  assert (Nu2 : u2 <> []).
+  { intro E. destruct (sees_under m P h2 In2 ltac:(rewrite Gh2; exact Ng2) E) as [q' Kq]. rewrite Kh2 in Kq. discriminate. }
+  assert (Ou21 : within m u2 g1 = false).
+  { destruct (within m u2 g1) eqn:E; [| reflexivity]. rewrite (within_trans m u2 g1 g2 T Fu2 E W12) in Ou2. discriminate. }
+  assert (Nu1g1 : u1 <> g1) by (intro E; rewrite E, within_refl in Ou1; discriminate).
+  assert (Nu2g1 : u2 <> g1) by (intro E; rewrite E, within_refl in Ou21; discriminate).
+  assert (Nu2g2 : u2 <> g2) by (intro E; rewrite E, within_refl in Ou2; discriminate).
+  assert (Nu2u1 : u2 <> u1) by (intro E; rewrite E, Wu1 in Ou2; discriminate).
+  assert (OnU : forall y, In y (chain m u2) -> found m y /\ within m y g1 = false /\ y <> u1).
+  { intros y Hy. assert (Fy : found m y) by (apply (chain_found m u2 y T Fu2 Hy)).
+    assert (Oy2 : within m y g2 = false).
+    { destruct (within m y g2) eqn:E; [| reflexivity]. rewrite (within_trans m u2 y g2 T Fu2 (proj2 (within_iff m u2 y) Hy) E) in Ou2. discriminate. }
+    split; [exact Fy | split].
+    - destruct (within m y g1) eqn:E; [| reflexivity]. rewrite (within_trans m y g1 g2 T Fy E W12) in Oy2. discriminate.
+    - intro E. rewrite E, Wu1 in Oy2. discriminate. }
+  (* the attempts around each round *)
+  destruct (attempt_of_props m u2 T P Fu2) as (WR & FR & KR & NR0 & LR). set (Ar := attempt_of m u2) in *.
+  destruct (attempt_of_props m u1 T P Fu1) as (WA1 & FA1 & KA1 & NA10 & LA1). set (A1 := attempt_of m u1) in *.
+  assert (NAr : Ar <> []) by (apply NR0, Nu2).
+  assert (NA1 : A1 <> []) by (apply NA10, Nu1).
+  assert (Wg1u1 : within m g1 u1 = true) by (rewrite (within_step m g1 u1 T F1 Ng1), E1, within_refl, orb_true_r; reflexivity).
+  assert (Wg2u2 : within m g2 u2 = true) by (rewrite (within_step m g2 u2 T F2 Ng2), E2, within_refl, orb_true_r; reflexivity).
+  assert (W2R : within m g2 Ar = true) by (apply (within_trans m g2 u2 Ar T F2 Wg2u2 WR)).
+  assert (W1R : within m g1 Ar = true) by (apply (within_trans m g1 g2 Ar T F1 W12 W2R)).
+  assert (W1A1 : within m g1 A1 = true) by (apply (within_trans m g1 u1 A1 T F1 Wg1u1 WA1)).
+  assert (WA1R : within m A1 Ar = true) by (apply LA1; [apply (within_trans m u1 g2 Ar T Fu1 Wu1 W2R) | exact KR]).
+  assert (NR : forall g h q key x s a, find_group m g = Some h -> kind h = Round q key x s -> no_round (kind_of m a) -> g <> a).
+  { intros g h q key x s a0 Hg Kh Ka E. rewrite <- E in Ka. unfold kind_of in Ka. rewrite Hg, Kh in Ka. exact Ka. }
+  assert (N1R : g1 <> Ar) by (apply (NR g1 h1 _ _ _ _ Ar H1 Kh1 KR)).
+  assert (N2R : g2 <> Ar) by (apply (NR g2 h2 _ _ _ _ Ar H2 Kh2 KR)).
+  assert (N1A1 : g1 <> A1) by (apply (NR g1 h1 _ _ _ _ A1 H1 Kh1 KA1)).
+  assert (N2A1 : g2 <> A1) by (apply (NR g2 h2 _ _ _ _ A1 H2 Kh2 KA1)).
+  (* the inner attempt is the outer one, or inside the outer round *)
+  assert (EA : A1 = Ar \/ (within m A1 g2 = true /\ within m g2 A1 = false)).
+  { destruct (within m A1 g2) eqn:E.
+    - right. split; [reflexivity |]. destruct (within m g2 A1) eqn:E'; [| reflexivity].
+      exfalso. exact (N2A1 (eq_sym (within_antisym m A1 g2 T FA1 E E'))).
+    - left. destruct (comparable_within m u1 g2 A1 T Fu1 Wu1 WA1) as [W' | W']; [| rewrite W' in E; discriminate].
+      assert (Wu2A1 : within m u2 A1 = true) by (rewrite <- E2; apply within_up_of; assumption).
+      apply (within_antisym m A1 Ar T FA1 WA1R). apply LR; [exact Wu2A1 | exact KA1]. }
+  set (K1 := do_edit m i (Kept g1 (Ok v1) p1 v1)). set (K2 := do_edit m j (Kept g2 (Ok v2) p2 v2)).
+  assert (Rm1 : reached K1) by (apply (reached_edit m i t e1); assumption).
+  assert (Rm2 : reached K2) by (apply (reached_edit m j u e2); assumption).
+  destruct (ctx K1 Rm1) as (W1 & P1 & _). destruct (ctx K2 Rm2) as (W2 & P2 & _).
+  pose proof W1 as (T1 & Nm1 & _ & _ & _ & _ & Wo1 & _ & _ & _ & Xo1 & _ & Af1 & _ & _ & _ & C1).
+  pose proof W2 as (T2 & Nm2 & _ & _ & _ & _ & Wo2 & _ & _ & _ & Xo2 & _ & Af2 & _ & _ & _ & C2).
+  pose proof (wf_keepable K1 W1) as Kp1. pose proof (wf_keepable K2 W2) as Kp2.
+  (* the inner round kept: the outer one is where it was, judged as it was *)
+  assert (After1 : (forall f w, find (layer h1) f = Some w -> joins_well (answered m i g1 (Ok v1) p1) u1 hu1 f w) ->
+            exists j1, find_group K1 g2 = Some h2 /\ find_group K1 u2 = Some hu2 /\ nth_error (tasks K1) j1 = Some u /\
+              In (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)) (enabled K1) /\ reached (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)) /\
+              (forall f w, joins_well (answered K1 j1 g2 (Ok v2) p2) u2 hu2 f w <-> joins_well (answered m j g2 (Ok v2) p2) u2 hu2 f w) /\
+              attempt_of K1 u2 = Ar /\ within K1 g2 Ar = true).
+  { intro AW1.
+    destruct (kept_fields m i g1 (Ok v1) p1 v1 h1 hu1 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as (K1t & _ & _ & _ & _ & L1 & _ & K1f).
+    fold K1 u1 in K1t, K1f.
+    destruct (kept_outside m i g1 (Ok v1) p1 v1 h1 hu1 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1 T1) as (Sm1 & Ch1 & Kd1). fold K1 in Sm1, Ch1, Kd1.
+    assert (H2K1 : find_group K1 g2 = Some h2) by (rewrite (Sm1 g2 F2 O21 (fun E => U1 (eq_sym E))); exact H2).
+    assert (Hu2K1 : find_group K1 u2 = Some hu2) by (rewrite (Sm1 u2 Fu2 Ou21 Nu2u1); exact Hu2).
+    assert (Ru : rehome_task g1 u1 u = u) by (apply rehome_task_same; rewrite Gu; exact (fun E => N12 (eq_sym E))).
+    assert (Hj1 : In u (tasks K1)) by (rewrite K1t; apply in_or_app; right; rewrite <- Ru; apply in_map, (in_without (tasks m) i j); [exact Nij | exact Hj]).
+    apply In_nth_error in Hj1 as [j1 Hj1].
+    assert (D21 : decide K1 j1 u = Some e2) by (rewrite Ee2 in D2 |- *; apply (decide_main_after m K1 j j1 u g2 (Ok v2) p2 D2)).
+    assert (R21 : resolve K1 u e2 = Kept g2 (Ok v2) p2 v2) by (apply (resolve_kept_after m K1 u e2 g2 (Ok v2) p2 v2 h2 h2 R2 H2 H2K1 eq_refl)).
+    assert (ChU : chain K1 u2 = chain m u2) by (apply Ch1; [exact Fu2 | exact Ou21]).
+    assert (KdU : forall y, In y (chain m u2) -> kind_of K1 y = kind_of m y) by (intros y Hy; destruct (OnU y Hy) as (Fy & Oy & _); apply Kd1; assumption).
+    exists j1. split; [exact H2K1 | split; [exact Hu2K1 | split; [exact Hj1 | split; [apply (step_from K1 j1 u e2 _ Nm1 Hj1 D21 R21) |]]]].
+    split; [apply (reached_edit K1 j1 u e2); assumption |].
+    split.
+    { intros f w. rewrite !joins_well_answered. apply joins_well_eq; [| reflexivity].
+      rewrite ChU, (upto_round_kinds_in m K1 (chain m u2) KdU). apply held_in_layers. intros y Hy. apply upto_round_within in Hy.
+      destruct (OnU y Hy) as (Fy & Oy & Ny). unfold layer_of. rewrite (Sm1 y Fy Oy Ny). reflexivity. }
+    split; [apply attempt_of_same; [exact ChU | exact KdU] |].
+    pose proof (kept_within m i g1 (Ok v1) p1 v1 h1 hu1 q1 key1 x1 s1 Ar g2 Kp H1 Kh1 Ng1 Hu1 AW1 T1 FR (fun E => N1R (eq_sym E)) F2 (fun E => N12 (eq_sym E))) as E.
+    fold K1 in E. rewrite E. exact W2R. }
+  (* the outer round kept: the inner one is where it was, judged as it was *)
+  assert (After2 : (forall f w, find (layer h2) f = Some w -> joins_well (answered m j g2 (Ok v2) p2) u2 hu2 f w) ->
+            exists i2, find_group K2 g1 = Some h1 /\ find_group K2 u1 = Some (reup g2 u2 hu1) /\ nth_error (tasks K2) i2 = Some t /\
+              In (do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)) (enabled K2) /\ reached (do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)) /\
+              (forall f w, find (layer h1) f = Some w ->
+                 joins_well (answered K2 i2 g1 (Ok v1) p1) u1 (reup g2 u2 hu1) f w <-> joins_well (answered m i g1 (Ok v1) p1) u1 hu1 f w) /\
+              attempt_of K2 u1 = A1 /\ within K2 g1 A1 = true).
+  { intro AW2.
+    destruct (kept_fields m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2) as (K2t & _ & _ & _ & _ & L2 & _ & K2f).
+    fold K2 u2 in K2t, K2f.
+    assert (H1K2 : find_group K2 g1 = Some h1).
+    { rewrite K2f, (same_path_ne g1 g2 N12), (same_path_ne g1 u2 (fun E => Nu2g1 (eq_sym E))), H1. cbn. rewrite reup_same; [reflexivity | exact U1]. }
+    assert (Hu1K2 : find_group K2 u1 = Some (reup g2 u2 hu1)).
+    { rewrite K2f, (same_path_ne u1 g2 (fun E => U1 E)), (same_path_ne u1 u2 (fun E => Nu2u1 (eq_sym E))), Hu1. reflexivity. }
+    assert (Rt0 : rehome_task g2 u2 t = t) by (apply rehome_task_same; rewrite Gt; exact N12).
+    assert (Hi2 : In t (tasks K2)) by (rewrite K2t; apply in_or_app; right; rewrite <- Rt0; apply in_map, (in_without (tasks m) j i); [congruence | exact Hi]).
+    apply In_nth_error in Hi2 as [i2 Hi2].
+    assert (D12 : decide K2 i2 t = Some e1) by (rewrite Ee1 in D1 |- *; apply (decide_main_after m K2 i i2 t g1 (Ok v1) p1 D1)).
+    assert (R12 : resolve K2 t e1 = Kept g1 (Ok v1) p1 v1) by (apply (resolve_kept_after m K2 t e1 g1 (Ok v1) p1 v1 h1 h1 R1 H1 H1K2 eq_refl)).
+    exists i2. split; [exact H1K2 | split; [exact Hu1K2 | split; [exact Hi2 | split; [apply (step_from K2 i2 t e1 _ Nm2 Hi2 D12 R12) |]]]].
+    split; [apply (reached_edit K2 i2 t e1); assumption |].
+    split.
+    { intros f w Hw. rewrite !joins_well_answered. apply joins_well_eq; [| reflexivity].
+      apply (held_kept_inside m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 u1 u f W Hu_in Gu H2 Kh2 Ng2 Hu2 AW2 T2 Fu1 Wu1 (fun E => U1 E)).
+      intros l El NT. apply (layer_fact_inside m g2 g1 h1 l f w W Lw Ot Rc Bu Ng2 H1 Ng1 Tg1 El NT Hw). }
+    split.
+    - pose proof (attempt_kept_inside m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 u1 Kp Rt H2 Kh2 Ng2 Hu2 AW2 T2 Fu1 Wu1) as E.
+      fold K2 u2 in E. rewrite (into_away g2 u2 u1 (fun E' => U1 E')) in E. exact E.
+    - pose proof (kept_within m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 A1 g1 Kp H2 Kh2 Ng2 Hu2 AW2 T2 FA1 (fun E => N2A1 (eq_sym E)) F1 N12) as E.
+      fold K2 in E. rewrite E. exact W1A1. }
+  destruct (kept_split m j g2 (Ok v2) p2 v2 h2 hu2 T H2 Ng2 Hu2) as [(NA2 & f2 & w2 & EK2) | AW2];
+    destruct (kept_split m i g1 (Ok v1) p1 v1 h1 hu1 T H1 Ng1 Hu1) as [(NA1' & f1 & w1 & EK1) | AW1].
+  - (* both refused where they stand *)
+    fold K1 u1 in EK1. fold K2 u2 in EK2. fold A1 in EK1.
+    rewrite (drop_answered_eq m i t g1 (Ok v1) p1 A1 _ Hi ltac:(rewrite Gt; exact W1A1) W1A1) in EK1.
+    rewrite (drop_answered_eq m j u g2 (Ok v2) p2 Ar _ Hj ltac:(rewrite Gu; exact W2R) W2R) in EK2.
+    assert (EK1d : K1 = ended m A1 (Some (Clash f1 w1)) (Refused taken_back)) by (rewrite EK1; reflexivity).
+    destruct EA as [EA | (WA1g2 & OA1g2)].
+    + (* one attempt fails *)
+      exists K1, K2. split; [left; reflexivity | split; [left; reflexivity |]].
+      rewrite EK1, EK2, EA. apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+    + (* the inner attempt is inside the outer round, which then fails as well *)
+      assert (Hj1 : In u (tasks K1)) by (rewrite EK1d; apply in_drop_tasks; [exact A | exact Hu_in | rewrite Gu; exact OA1g2]).
+      apply In_nth_error in Hj1 as [j1 Hj1].
+      destruct (dropped_round m A1 (Some (Clash f1 w1)) (Refused taken_back) g2 h2 hu2 j j1 v2 p2 W ltac:(rewrite <- EK1d; exact Nm1)
+                  ltac:(rewrite <- EK1d; exact T1) H2 Hu2 Ng2 OA1g2) as (H2d & Hu2d & Ad & Wd & Jd).
+      rewrite <- EK1d in H2d, Hu2d, Ad, Wd, Jd.
+      assert (S21 : In (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)) (enabled K1)).
+      { apply (step_from K1 j1 u e2 _ Nm1 Hj1).
+        - rewrite Ee2 in D2 |- *. apply (decide_main_after m K1 j j1 u g2 (Ok v2) p2 D2).
+        - apply (resolve_kept_after m K1 u e2 g2 (Ok v2) p2 v2 h2 h2 R2 H2 H2d eq_refl). }
+      destruct (kept_split K1 j1 g2 (Ok v2) p2 v2 h2 hu2 T1 H2d Ng2 Hu2d) as [(_ & f & w0 & E) | AW]; [| exfalso; apply NA2; intros f w0 H; apply Jd, AW, H].
+      fold u2 in E, Ad. fold Ar in Ad. rewrite Ad, (drop_answered_eq K1 j1 u g2 (Ok v2) p2 Ar _ Hj1 ltac:(rewrite Gu, Wd; exact W2R) ltac:(rewrite Wd; exact W2R)) in E.
+      assert (NA1R : A1 <> Ar) by (intro E'; rewrite E' in WA1g2; rewrite (within_antisym m Ar g2 T FR WA1g2 W2R) in N2R; exact (N2R eq_refl)).
+      assert (WK1' : wf improve (ended m A1 (Some (Clash f1 w1)) (Refused taken_back))) by (rewrite <- EK1d; exact W1).
+      exists (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)), K2. split; [right; exact S21 | split; [left; reflexivity |]].
+      rewrite E, EK2. unfold drop. rewrite EK1d.
+      apply (drop_absorbs_drop m Ar A1 (Some (Clash f w0)) (Some (Clash f2 w2)) (Some (Clash f1 w1)) (Refused taken_back) (Refused taken_back)
+               W WK1' I FR FA1 NAr WA1R NA1R).
+      intros qb Kb. unfold kind_of in Kb. destruct (find_group m A1) as [ha |] eqn:Ea; [| discriminate].
+      pose proof Ea as Ea'. apply find_group_some in Ea' as [Ina Ga].
+      assert (Ua : up_of m A1 = []) by (unfold up_of; rewrite Ea; exact (Bu ha qb Ina Kb)).
+      pose proof WA1R as Wa. apply within_iff in Wa. rewrite (chain_under_root m A1 T FA1 NA1 Ua) in Wa.
+      destruct Wa as [E' | [E' | []]]; [exact (NA1R E') | exact (NAr (eq_sym E'))].
+  - (* the outer round refused, the inner one kept: the outer one is refused again *)
+    fold K2 u2 in EK2. rewrite (drop_answered_eq m j u g2 (Ok v2) p2 Ar _ Hj ltac:(rewrite Gu; exact W2R) W2R) in EK2.
+    destruct (After1 AW1) as (j1 & H2K1 & Hu2K1 & Hj1 & S21 & RB & Jq & ArK1 & W2RK1).
+    destruct (kept_split K1 j1 g2 (Ok v2) p2 v2 h2 hu2 T1 H2K1 Ng2 Hu2K1) as [(_ & f2' & w2' & EK21) | AW21];
+      [| exfalso; apply NA2; intros f w H; apply Jq, AW21, H].
+    fold u2 in EK21. rewrite ArK1, (drop_answered_eq K1 j1 u g2 (Ok v2) p2 Ar _ Hj1 ltac:(rewrite Gu; exact W2RK1) W2RK1) in EK21.
+    destruct (ctx _ RB) as ((_ & NB & _) & _). rewrite EK21 in NB. unfold drop in NB.
+    assert (NmA : names_once (ended m Ar (Some (Clash f2' w2')) (Refused taken_back))).
+    { unfold names_once. rewrite (groups_drop_w m Ar (Some (Clash f2' w2')) (Some (Clash f2 w2)) (Refused taken_back) (Refused taken_back) A).
+      rewrite EK2 in Nm2. exact Nm2. }
+    exists (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2)), K2. split; [right; exact S21 | split; [left; reflexivity |]].
+    rewrite EK21, EK2. unfold drop.
+    eapply alike_trans'; [apply (ended_absorbs_kept m i t g1 p1 v1 h1 hu1 q1 key1 x1 s1 Ar (Some (Clash f2' w2')) (Refused taken_back) W W1 Sh H1 Kh1 Ng1 Hu1 Hi Gt AW1 FR NAr W1R N1R NB NmA) |].
+    apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+  - (* the inner round refused, the outer one kept: the inner one is refused again *)
+    fold K1 u1 in EK1. fold A1 in EK1.
+    rewrite (drop_answered_eq m i t g1 (Ok v1) p1 A1 _ Hi ltac:(rewrite Gt; exact W1A1) W1A1) in EK1.
+    assert (EK1d : K1 = ended m A1 (Some (Clash f1 w1)) (Refused taken_back)) by (rewrite EK1; reflexivity).
+    destruct (After2 AW2) as (i2 & H1K2 & Hu1K2 & Hi2 & S12 & RA & Jq & ArK2 & W1A1K2).
+    destruct (kept_split K2 i2 g1 (Ok v1) p1 v1 h1 (reup g2 u2 hu1) T2 H1K2 Ng1 Hu1K2) as [(_ & f1' & w1' & EK12) | AW12];
+      [| exfalso; apply NA1'; intros f w H; apply (Jq f w H), AW12, H].
+    fold u1 in EK12. rewrite ArK2, (drop_answered_eq K2 i2 t g1 (Ok v1) p1 A1 _ Hi2 ltac:(rewrite Gt; exact W1A1K2) W1A1K2) in EK12.
+    destruct (ctx _ RA) as ((_ & NA & _) & _). rewrite EK12 in NA. unfold drop in NA.
+    destruct EA as [EA | (WA1g2 & OA1g2)].
+    + (* one attempt: it takes the outer keep with it *)
+      assert (NmB : names_once (ended m Ar (Some (Clash f1' w1')) (Refused taken_back))).
+      { unfold names_once. rewrite (groups_drop_w m Ar (Some (Clash f1' w1')) (Some (Clash f1 w1)) (Refused taken_back) (Refused taken_back) A).
+        rewrite EK1, EA in Nm1. exact Nm1. }
+      rewrite EA in NA.
+      exists K1, (do_edit K2 i2 (Kept g1 (Ok v1) p1 v1)). split; [left; reflexivity | split; [right; exact S12 |]].
+      rewrite EK12, EK1, EA. unfold drop. apply alike_sym'.
+      eapply alike_trans'; [apply (ended_absorbs_kept m j u g2 p2 v2 h2 hu2 q2 key2 x2 s2 Ar (Some (Clash f1' w1')) (Refused taken_back) W W2 Sh H2 Kh2 Ng2 Hu2 Hj Gu AW2 FR NAr W2R N2R NA NmB) |].
+      apply (drop_alike m m Ar); [apply machines_alike_refl, Nm | split; [exact Wo | split; [exact Xo | exact A]] | split; discriminate].
+    + (* a drop inside the outer round: it meets the outer keep as a drop does *)
+      assert (WE : wf improve (ended m A1 (Some (Clash f1 w1)) (Refused taken_back))) by (rewrite <- EK1d; exact W1).
+      assert (Hj1 : In u (tasks K1)) by (rewrite EK1d; apply in_drop_tasks; [exact A | exact Hu_in | rewrite Gu; exact OA1g2]).
+      apply In_nth_error in Hj1 as [j1 Hj1].
+      destruct (dropped_round m A1 (Some (Clash f1 w1)) (Refused taken_back) g2 h2 hu2 j j1 v2 p2 W ltac:(rewrite <- EK1d; exact Nm1)
+                  ltac:(rewrite <- EK1d; exact T1) H2 Hu2 Ng2 OA1g2) as (H2d & Hu2d & _ & _ & Jd).
+      assert (D21 : decide K1 j1 u = Some e2) by (rewrite Ee2 in D2 |- *; apply (decide_main_after m K1 j j1 u g2 (Ok v2) p2 D2)).
+      assert (R21 : resolve K1 u e2 = Kept g2 (Ok v2) p2 v2) by (rewrite EK1d; apply (resolve_kept_after m _ u e2 g2 (Ok v2) p2 v2 h2 h2 R2 H2 H2d eq_refl)).
+      pose proof (step_from K1 j1 u e2 _ Nm1 Hj1 D21 R21) as S21.
+      assert (RB : reached (do_edit K1 j1 (Kept g2 (Ok v2) p2 v2))) by (apply (reached_edit K1 j1 u e2); assumption).
+      destruct (ctx _ RB) as ((_ & NB & _) & _).
+      assert (NB' : names_once (ended K2 A1 (Some (Clash f1 w1)) (Refused taken_back))).
+      { unfold names_once. rewrite (groups_drop_w K2 A1 (Some (Clash f1 w1)) (Some (Clash f1' w1')) (Refused taken_back) (Refused taken_back) Af2). exact NA. }
+      apply (meet_from K1 K2 _ _ S21 S12). rewrite EK12. unfold drop.
+      eapply alike_trans';
+        [| apply (drop_alike K2 K2 A1 (Some (Clash f1 w1)) (Some (Clash f1' w1'))); [apply machines_alike_refl, Nm2 | split; [exact Wo2 | split; [exact Xo2 | exact Af2]] | split; discriminate]].
+      rewrite EK1d in Hj1, NB |- *.
+      apply (ended_kept_alike m A1 (Some (Clash f1 w1)) (Refused taken_back) j u j1 g2 p2 v2 h2 hu2 q2 key2 x2 s2 W WE W2 I Sh H2 Kh2 Ng2 Hu2 Hj Gu Hj1 AW2
+               (fun f w0 H => proj2 (Jd f w0) (AW2 f w0 H)) NB NB' FA1 NA1 OA1g2
+               (back_not_holder m A1 (Some (Clash f1 w1)) (Refused taken_back) g2 u W WE FA1 Hu_in Gu WA1g2 OA1g2)).
+  - (* both kept where they stand: each joins after the other, into a group of its own *)
+    destruct (After1 AW1) as (j1 & H2K1 & Hu2K1 & Hj1 & S21 & RB & Jq1 & _ & _).
+    destruct (After2 AW2) as (i2 & H1K2 & Hu1K2 & Hi2 & S12 & RA & Jq2 & _ & _).
+    destruct (kept_split K1 j1 g2 (Ok v2) p2 v2 h2 hu2 T1 H2K1 Ng2 Hu2K1) as [(NA21 & _) | AW21];
+      [exfalso; apply NA21; intros f w H; apply Jq1, AW2, H |].
+    destruct (kept_split K2 i2 g1 (Ok v1) p1 v1 h1 (reup g2 u2 hu1) T2 H1K2 Ng1 Hu1K2) as [(NA12 & _) | AW12];
+      [exfalso; apply NA12; intros f w H; apply (Jq2 f w H), AW1, H |].
+    destruct (ctx _ RA) as ((_ & NA & _) & _). destruct (ctx _ RB) as ((_ & NB & _) & _).
+    apply (meet_from K1 K2 _ _ S21 S12). apply alike_sym'.
+    assert (Hu' : In u (without i (tasks m))) by (apply (in_without (tasks m) i j); [exact Nij | exact Hj]).
+    apply In_nth_error in Hu' as [a Ha].
+    set (Rest := without a (without i (tasks m))).
+    assert (Pi : Permutation (without i (tasks m)) (u :: Rest)) by (apply without_perm; exact Ha).
+    assert (Pj : Permutation (without j (tasks m)) (t :: Rest)).
+    { apply (without_of_perm _ _ j u Hj). eapply Permutation_trans; [apply (without_perm _ i t Hi) |].
+      eapply Permutation_trans; [apply perm_skip, Pi | apply perm_swap]. }
+    pose proof (kept_fields m i g1 (Ok v1) p1 v1 h1 hu1 q1 key1 x1 s1 Kp H1 Kh1 Ng1 Hu1 AW1) as KA1'. fold K1 u1 in KA1'.
+    pose proof (kept_fields m j g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp H2 Kh2 Ng2 Hu2 AW2) as KA2'. fold K2 u2 in KA2'.
+    assert (Rt1 : rehome_task g2 u2 t = t) by (apply rehome_task_same; rewrite Gt; exact N12).
+    assert (Ru2 : rehome_task g1 u1 u = u) by (apply rehome_task_same; rewrite Gu; intro E; apply N12; symmetry; exact E).
+    assert (PA : Permutation (without i2 (tasks K2)) (woken (awaiting m) g2 (Ok v2) None ++ map (rehome_task g2 u2) Rest)).
+    { apply (without_of_perm _ _ i2 t Hi2). rewrite (proj1 KA2').
+      eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pj |]. cbn [map]. fold u2. rewrite Rt1. apply Permutation_sym, Permutation_middle. }
+    assert (PB : Permutation (without j1 (tasks K1)) (woken (awaiting m) g1 (Ok v1) None ++ map (rehome_task g1 u1) Rest)).
+    { apply (without_of_perm _ _ j1 u Hj1). rewrite (proj1 KA1').
+      eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pi |]. cbn [map]. fold u1. rewrite Ru2. apply Permutation_sym, Permutation_middle. }
+    apply (kept_kept_nested_as m K1 K2 _ _ g1 h1 hu1 v1 None (without i (tasks m)) (without i2 (tasks K2))
+             g2 h2 hu2 v2 None (without j (tasks m)) (without j1 (tasks K1)) Rest T Wp H1 Ng1 Hu1 H2 Ng2 Hu2 W12 N12 U1 KA1' KA2'
+             (kept_fields K2 i2 g1 (Ok v1) p1 v1 h1 (reup g2 u2 hu1) q1 key1 x1 s1 Kp2 H1K2 Kh1 Ng1 Hu1K2 AW12)
+             (kept_fields K1 j1 g2 (Ok v2) p2 v2 h2 hu2 q2 key2 x2 s2 Kp1 H2K1 Kh2 Ng2 Hu2K1 AW21) PA PB NA NB).
 Qed.
 
 (* ------------------------------------------------------------ the cases *)
@@ -4046,7 +5466,30 @@ Lemma meet_kept_kept_inside m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 :
   resolve m t e1 = Kept g1 r1 p1 v1 -> resolve m u e2 = Kept g2 r2 p2 v2 ->
   within m g1 g2 = true \/ within m g2 g1 = true ->
   meet (do_edit m i (Kept g1 r1 p1 v1)) (do_edit m j (Kept g2 r2 p2 v2)).
-Admitted.
+Proof.
+  intros R Nij Hi Hj D1 D2 R1 R2 O.
+  assert (Inner : forall i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2,
+            i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
+            decide m i t = Some e1 -> decide m j u = Some e2 ->
+            resolve m t e1 = Kept g1 r1 p1 v1 -> resolve m u e2 = Kept g2 r2 p2 v2 -> within m g1 g2 = true ->
+            meet (do_edit m i (Kept g1 r1 p1 v1)) (do_edit m j (Kept g2 r2 p2 v2))).
+  { clear i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 Nij Hi Hj D1 D2 R1 R2 O.
+    intros i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 Nij Hi Hj D1 D2 R1 R2 W12.
+    destruct (kept_facts m i t e1 g1 r1 p1 v1 R Hi D1 R1) as (h1 & _ & _ & _ & _ & Ee1 & _ & _ & H1 & _).
+    destruct (kept_facts m j u e2 g2 r2 p2 v2 R Hj D2 R2) as (h2 & _ & _ & _ & _ & Ee2 & _ & _ & _ & _).
+    (* two rounds, since a group has one body *)
+    assert (N12 : g1 <> g2).
+    { intro E. subst g2. pose proof (reached_bodies improve final cells_of rule declare m R) as (_ & _ & _ & B1).
+      rewrite Ee1 in D1. rewrite Ee2 in D2.
+      destruct (decide_main improve final cells_of rule declare m i t g1 r1 p1 D1) as [rt St].
+      destruct (decide_main improve final cells_of rule declare m j u g1 r2 p2 D2) as [ru Su].
+      exact (B1 i j t u g1 rt ru Nij Hi Hj St Su). }
+    destruct (list_eq_dec Nat.eq_dec (up h1) g2) as [U | U].
+    - apply (meet_kept_kept_under m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 h1); assumption.
+    - apply (meet_kept_kept_below m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 h1); assumption. }
+  destruct O as [O | O]; [apply (Inner i t j u e1 e2); assumption |].
+  apply meet_sym. apply (Inner j u i t e2 e1); auto.
+Qed.
 
 Lemma meet_kept_kept m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 :
   reached m -> i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
@@ -4268,7 +5711,7 @@ Proof.
   assert (Fu0 : found m u0) by (replace u0 with (up_of m c) by (unfold up_of; rewrite Hc; reflexivity); apply found_up; assumption).
   destruct (find_group m u0) as [hu |] eqn:Hu; [| contradiction].
   assert (OcH : within m c (home m g) = false) by (rewrite <- Gu; apply (task_off_line m g j u W Sb Fg Hj St); rewrite Gu; exact Ou).
-  destruct (planned_round m g h p c hc hu R R2 Hg Nh Pl Hc Nc Hu Ou Ogu OcH) as (HcP & (hb & HbP & Jp) & AP & WP).
+  destruct (planned_round m g h p c hc hu R R2 Hg Nh Pl Hc Nc Hu Ou (fun v _ => or_intror (conj Ogu OcH))) as (HcP & (hb & HbP & Jp) & AP & WP).
   fold P0 u0 in HcP, HbP, Jp, AP, WP.
   destruct (attempt_of_props m u0 T Ps Fu0) as (WR & FR & KR & NR0 & LR). set (Ar := attempt_of m u0) in *.
   assert (Nu0 : u0 <> []).
@@ -4336,7 +5779,8 @@ Proof.
       { destruct (within m c (group_of t)) eqn:E; [| reflexivity]. rewrite (within_trans m c (group_of t) g T Fc E Wt) in Ou. discriminate. }
       assert (Kt : kept_for m K (group_of t))
         by (apply (kept_kept_for m j u c v pp hc hu q key x s (group_of t) W W1 Sb Tr Tr1 Lw Ot Sh Hj St Gu Hc Kh Nc Hu AW Ft Oct Otc)).
-      apply (open_kept_alike m i t b kk i1 j u c pp v hc hu q key x s j2 W W1 W2 Rt Hj Gu Hj2 Hc Kh Nc Hu AW N3 N4 Hi Hi1 Ft Nt Otc Oct Kt).
+      apply (open_kept_alike m i t b kk i1 j u c pp v hc hu q key x s j2 W W1 W2 Rt Hj Gu Hj2 Hc Kh Nc Hu AW N3 N4 Hi Hi1 Ft Nt Oct
+                               (kept_for_inside m K (group_of t) W W1 Rt Ft Kt)).
     + (* an item chosen *)
       destruct Lk as (-> & it & Ej0 & Ej1 & Et). destruct Pf as (it' & Ej0' & Et' & Eg').
       rewrite Ej0 in Ej0'. injection Ej0' as <-. rewrite <- Et in *.
@@ -4381,7 +5825,7 @@ Proof.
       intros hb' f0 w0 E H0. change (find_group (keep m g v1) u0 = Some hb') in E. rewrite HbP in E. injection E as <-. apply AWP, H0.
     + (* the round [g] started again *)
       destruct Lk as (-> & -> & -> & ->).
-      apply (again_kept_alike m g q1 key1 y1 st1 j u c pp v hc hu q key x s j2 W W2 W1 Nh Fg Hj Gu Hj2 Hc Kh Nc Hu AW Ou Ogu N3 N4).
+      apply (again_kept_alike m g q1 key1 y1 st1 j u c pp v hc hu q key x s j2 W W2 W1 Nh Fg Hj Gu Hj2 Hc Kh Nc Hu AW Ou ltac:(intro E; rewrite E, within_refl in Ogu; discriminate) N3 N4).
 Qed.
 
 End DiamondRounds.
