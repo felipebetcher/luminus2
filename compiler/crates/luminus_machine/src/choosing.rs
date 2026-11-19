@@ -41,23 +41,35 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         })
     }
 
-    /// The spaces the task is active in, from its own out: all of them
-    /// where it can step; where it waits on a fact, those whose frame does
-    /// not hold the fact's maker, which are the innermost ones; none where
-    /// it waits on nothing outside, or waits for an attempt or a trial.
+    /// The spaces the task is counted active in, from its own out: where
+    /// it waits on a fact, those whose frame does not hold the fact's
+    /// maker, which are the innermost ones; none otherwise.
+    ///
+    /// A task that can step is active in every space around it, and it is
+    /// counted in none. The counts are read only to choose a space's own
+    /// step, and a space steps only where no task can (`run`: the queue is
+    /// empty, and the audit holds that every task that can step is on it).
+    /// So the count of every space is right whenever it is read, and a task
+    /// stepping into a deeper space counts nothing again: what is counted
+    /// is what a wait spans.
     fn active_in(&self, id: TaskId) -> Vec<SpaceId> {
         let task = self.task(id);
         if matches!(task.state, State::Waiting(_)) {
             return Vec::new();
         }
         match self.waits(id) {
-            None => self.chain(task.space),
-            Some(Wait::Fact(fact)) if !self.untold(fact) && !self.has_left(fact) => self
-                .chain(task.space)
-                .into_iter()
-                .take_while(|space| !self.made_inside(self.frame_of(*space), fact))
-                .collect(),
-            Some(_) => Vec::new(),
+            Some(Wait::Fact(fact)) if !self.untold(fact) && !self.has_left(fact) => {
+                let mut spaces = Vec::new();
+                let mut at = Some(task.space);
+                while let Some(space) = at
+                    && !self.made_inside(self.frame_of(space), fact)
+                {
+                    spaces.push(space);
+                    at = self.space(space).around;
+                }
+                spaces
+            }
+            None | Some(_) => Vec::new(),
         }
     }
 

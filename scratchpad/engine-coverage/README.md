@@ -108,11 +108,11 @@ the bottom. Release, one machine:
 | | depth 100 | depth 1000 | depth 9000 |
 |---|---|---|---|
 | a read under attempts, before | 21 µs | 1.77 ms | |
-| a read under attempts, now | 0.11 µs | 0.12 µs | |
+| a read under attempts, now | 0.07 µs | 0.07 µs | |
 | 100 000 reads under kept asks, before | 43 ms | 564 ms | |
 | 100 000 reads under kept asks, now | 7 ms | 5.9 ms | |
 | opening the attempts, before | 1.1 ms | 412 ms | 8.4 s (2500) |
-| opening the attempts, now | 0.3 ms | 2.5 ms | 70 ms |
+| opening the attempts, now | 0.4 ms | 2.3 ms | 16 ms |
 
 What changed: each space has labels in one list kept in order, so "is
 inside" is two comparisons; each fact keeps the spaces whose layer holds
@@ -121,23 +121,12 @@ nearest frame, attempt, round and trial around it; the stable spaces are
 kept in the order of their labels, so a step of a space starts at the
 innermost and one comparison tells whether a stable space inside it
 holds it back; a run's events are frozen into a segment the runs around
-it name. The audit checks each against the walk of the spaces around, at
+it name; a task is counted active only where it waits on a fact, in the
+spaces its wait spans, since the counts are read only when no task can
+step. The audit checks each against the walk of the spaces around, at
 every step of the corpus.
 
 ## Open
 
-- **A task's count of activity costs the spaces it is active in.** A task
-  is counted in every space around it, out to the first whose frame holds
-  what it waits on; a step that moves it or changes what it waits on
-  counts it again in each. So a task deep inside pays the depth (9000
-  attempts deep: 70 ms to open them all, the square of the depth). Sums
-  by range over the labels (+1 at the task's space, -1 at the first space
-  it is not active in) make a count O(log n), but finding that first
-  space is the nearest space around the task at the level just inside the
-  innermost frame holding the maker: a level-ancestor query on a tree a
-  trial splices, which wants a tree with depths kept under a splice (an
-  Euler tour in a balanced tree, with depths added lazily). And a space
-  becoming stable would then be found by a query, not by a count reaching
-  zero.
 - Whether the elaborator needs a priority key before it writes default
   instances.
