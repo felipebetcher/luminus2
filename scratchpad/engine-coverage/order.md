@@ -28,6 +28,10 @@ question assumes anything of itself no round is kept.
 
 ## The six cases
 
+A round kept and a trial kept leave the machine alike: one account says
+what keeping a group leaves (`kept_as`, DiamondGroups.v), and each case
+apart is proved once over it, for both.
+
 - `meet_absorb_kept`: a drop of the attempt around the round; proved for
   a task outside the round (`ended_absorbs_kept`), left inside
   (`meet_absorb_kept_inside`).

@@ -89,6 +89,7 @@ Local Abbreviation kept_as := (DiamondGroups.kept_as improve).
 Local Abbreviation merged_comm := (DiamondGroups.merged_comm improve laws).
 Local Abbreviation kept_kept_as := (DiamondGroups.kept_kept_as improve cells_of rule declare laws).
 Local Abbreviation kept_as_found := (DiamondGroups.kept_as_found improve).
+Local Abbreviation leave_kept_as := (DiamondGroups.leave_kept_as improve final cells_of rule declare).
 Local Abbreviation grown_kept_as := (DiamondGroups.grown_kept_as improve laws).
 Local Abbreviation simple_kept_as := (DiamondGroups.simple_kept_as improve).
 Local Abbreviation kept_at_name_alike := (DiamondGroups.kept_at_name_alike improve cells_of rule declare).
@@ -637,20 +638,6 @@ Proof.
   apply (simple_kept_as m j u ts gn kc gn' kc' ng nw ni mK (do_edit mS jk1 (Kept k (Ok v) p v)) k hk hu v None (without jk (tasks m)) (without jk1 (tasks mS)) j2 Rest
            W WS Hj Sf Hk Nk Hu Ou KA (kept_fields mS jk1 k (Ok v) p v hk (at_name gn kc hu) q key xa s KpS HkS Kh Nk HuS AWS) Pa Pb Hoth Hu0 NA NB).
 Qed.
-
-
-(* A simple edit changes a layer only at what it tells. *)
-Lemma simple_layer_same gn k h f : (forall c x, k = gTold c x -> f <> c) -> find (layer (at_name gn k h)) f = find (layer h) f.
-Proof.
-  intro N. unfold at_name. destruct (same_path (gid h) gn); [| reflexivity].
-  destruct k as [| n | c x | r p]; cbn; try reflexivity.
-  destruct (Nat.eqb f c) eqn:E; [apply Nat.eqb_eq in E; exfalso; exact (N c x eq_refl E) | reflexivity].
-Qed.
-
-
-
-
-
 
 
 (* ------------------------------------------------------------ what a tell meets *)
@@ -2670,77 +2657,33 @@ Proof.
     assert (R21' : reached (do_edit mL j1 (Kept g2 (Ok v2) p2 v2))) by (apply (reached_edit mL j1 u e2); assumption).
     destruct (ctx _ R12') as (W12 & _). destruct (ctx _ R21') as (W21 & _).
     apply (meet_from mL K _ _ S21 S12).
-    pose proof PK as PK0. pose proof WK as (_ & _ & _ & _ & _ & WpK & _ & WlK & _ & _ & _ & _ & _ & _ & _ & _ & CK).
-    destruct (leave_obs K i2 t bt rt PK NmK TK CK WpK WlK Hi2 Ngt ltac:(unfold found; fold gt; rewrite FgtK; discriminate) UgtK BaK)
-      as (LL' & hr' & Er' & ELL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
-    fold gt in Et', Eg', Ew', Ei', Ex', Ev'.
-    assert (Hr' : hr' = hr).
-    { rewrite Kf in Er'. destruct (same_path [] g2) eqn:E1; [apply same_path_true in E1; symmetry in E1; contradiction |].
-      destruct (same_path [] u0) eqn:E2; [apply same_path_true in E2; symmetry in E2; contradiction |].
-      rewrite Er in Er'. injection Er' as <-. apply reup_same. apply find_group_some in Er as [Inr Gr].
-      pose proof T as (_ & Ur & _). unfold up_of in Ur. rewrite <- Gr, (find_group_in m hr Nm Inr) in Ur. rewrite Ur, Gr. intro E; apply Ng2; symmetry; exact E. }
-    subst hr'.
-    assert (Lgt : leave_at K gt = leave_at m gt) by (unfold leave_at, kind_of, ends_of; rewrite FgtK, Hgt; reflexivity).
-    assert (Wgt : woken (awaiting K) gt (Ok 0) (leave_at K gt) = woken (awaiting m) gt (Ok 0) (leave_at m gt)).
-    { rewrite Lgt, Kw. unfold woken, unwaited. rewrite find_filter_keep_in.
-      - rewrite find_rehome_waiters. destruct (List.find (fun e => same_path (fst (fst e)) gt) (awaiting m)) as [[[a0 k0] t0] |] eqn:Ef; [| reflexivity].
-        apply find_some in Ef as [He Ea]. cbn in Ea. apply same_path_true in Ea. subst a0.
-        unfold rehome_waiter. cbn [option_map]. rewrite (rehome_task_same g2 u0 t0); [reflexivity |]. rewrite (Wp gt k0 t0 hgt He Hgt), Uh. intro E; apply Ng2; symmetry; exact E.
-      - intros e _ Ee. apply same_path_true in Ee. rewrite Ee. destruct (same_path gt g2) eqn:E; [apply same_path_true in E; congruence | reflexivity]. }
-    assert (Wg2 : woken (awaiting mL) g2 (Ok v2) None = woken (awaiting m) g2 (Ok v2) None).
-    { rewrite Ew. unfold woken, unwaited. rewrite find_filter_keep_in; [reflexivity |].
-      intros e _ Ee. apply same_path_true in Ee. rewrite Ee. destruct (same_path g2 gt) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
-    assert (Mgt : map (rehome_task g2 u0) (woken (awaiting m) gt (Ok 0) (leave_at m gt)) = woken (awaiting m) gt (Ok 0) (leave_at m gt)).
-    { apply map_id_in. intros w0 Hw0. apply rehome_task_same. rewrite (woken_group m gt _ _ w0 Wp Hw0 ltac:(rewrite Hgt; discriminate)), Ugt.
-      intro E; apply Ng2; symmetry; exact E. }
-    apply alike_by_find; [apply W21 | apply W12 | | | | | |].
-    + (* tasks *)
-      rewrite At, Et, Et', Wgt, Wg2, Kt.
-      assert (Hu0 : In u (without i (tasks m))) by (apply (in_without (tasks m) i j); [congruence | exact Hj]).
-      apply In_nth_error in Hu0 as [j' Hj'].
-      pose proof (without_perm (without i (tasks m)) j' u Hj') as P0.
-      set (Rest := without j' (without i (tasks m))) in *.
-      assert (Pa : Permutation (without j1 (woken (awaiting m) gt (Ok 0) (leave_at m gt) ++ without i (tasks m)))
-                               (woken (awaiting m) gt (Ok 0) (leave_at m gt) ++ Rest)).
-      { rewrite <- Et. apply (without_of_perm _ _ j1 u Hj1). rewrite Et.
-        eapply Permutation_trans; [apply Permutation_app_head, P0 | apply Permutation_sym, Permutation_middle]. }
-      assert (Pj : Permutation (without j (tasks m)) (t :: Rest)).
-      { apply (without_of_perm _ _ j u Hj). eapply Permutation_trans; [apply (without_perm _ i t Hi) |].
-        eapply Permutation_trans; [apply perm_skip, P0 | apply perm_swap]. }
-      assert (Pb : Permutation (without i2 (woken (awaiting m) g2 (Ok v2) None ++ map (rehome_task g2 u0) (without j (tasks m))))
-                               (woken (awaiting m) g2 (Ok v2) None ++ map (rehome_task g2 u0) Rest)).
-      { rewrite <- Kt. apply (without_of_perm _ _ i2 t Hi2). rewrite Kt.
-        eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pj |]. cbn [map]. rewrite Rt.
-        apply Permutation_sym, Permutation_middle. }
-      eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pa |].
-      eapply Permutation_trans; [| apply Permutation_app_head, Permutation_sym, Pb].
-      rewrite map_app, Mgt. apply Permutation_app_swap_app.
-    + (* waiters *)
-      rewrite Aw, Ew, Ew', Kw. unfold unwaited.
-      rewrite !filter_map_swap, !filter_filter_and. apply Permutation_refl'. f_equal. apply filter_ext. intros [[a0 b0] t0]. cbn. apply andb_comm.
-    + rewrite Ai, Ei, Ei', Ki. apply Permutation_refl.
-    + rewrite Ax, Ex, Ex', Kx. rewrite filter_comm2. apply up_to_refl, aside_alike_refl.
-    + rewrite Av, Ev, Ev', Kv. apply Permutation_refl.
-    + (* groups *)
-      intro y. rewrite Af, Eg', Kf, Eg.
-      destruct (same_path y g2) eqn:Ey2.
-      * apply same_path_true in Ey2. subst y. destruct (same_path g2 gt) eqn:E1; [apply same_path_true in E1; contradiction |].
-        destruct (same_path g2 []) eqn:E2; [apply same_path_true in E2; contradiction |]. exact Logic.I.
-      * destruct (same_path y u0) eqn:Eyu.
-        -- apply same_path_true in Eyu. subst y. destruct (same_path u0 gt) eqn:E1; [apply same_path_true in E1; contradiction |].
-           destruct (same_path u0 []) eqn:E2; [apply same_path_true in E2; contradiction |].
-           cbn. unfold group_alike, layer_alike. cbn. repeat split; try reflexivity; try tauto. intro f. rewrite FLA, FLK. reflexivity.
-        -- destruct (same_path y gt) eqn:Eyt; [exact Logic.I |].
-           destruct (same_path y []) eqn:Eyr.
-           ++ apply same_path_true in Eyr. subst y. cbn [option_map]. rewrite reup_same.
-              ** apply root_after_alike.
-                 --- fold gt. unfold made_of. rewrite FgtK, Hgt. reflexivity.
-                 --- intro f. rewrite ELL, ELL'. fold gt. unfold root_joined, layer_of. rewrite FgtK, Hgt.
-                     rewrite Kf. destruct (same_path [] g2) eqn:E1; [apply same_path_true in E1; symmetry in E1; contradiction |].
-                     destruct (same_path [] u0) eqn:E2; [apply same_path_true in E2; symmetry in E2; contradiction |]. rewrite Er. reflexivity.
-              ** unfold root_after. cbn. apply find_group_some in Er as [Inr Gr]. pose proof T as (_ & Ur & _). unfold up_of in Ur.
-                 rewrite <- Gr, (find_group_in m hr Nm Inr) in Ur. rewrite Ur, Gr. intro E; apply Ng2; symmetry; exact E.
-           ++ apply opt_alike_refl.
+    pose proof WK as (_ & _ & _ & _ & _ & WpK & _ & WlK & _ & _ & _ & _ & _ & _ & _ & _ & CK).
+    assert (FgtK' : found K (group_of t)).
+    { unfold found. fold gt. rewrite FgtK. discriminate. }
+    assert (L2 : leave_ok K i2 t)
+      by (exact (conj PK (conj NmK (conj TK (conj CK (conj WpK (conj WlK (conj Hi2 (conj Ngt (conj FgtK' (conj UgtK BaK))))))))))).
+    assert (Otg : within m gt g2 = false).
+    { destruct (within m gt g2) eqn:E; [| reflexivity]. apply within_iff in E. rewrite (chain_under_root m gt T Fgt Ngt Ugt) in E.
+      destruct E as [E | [E | []]]; [exfalso; exact (Ng2t (eq_sym E)) | exfalso; exact (Ng2 (eq_sym E))]. }
+    assert (Hu0' : In u (without i (tasks m))) by (apply (in_without (tasks m) i j); [congruence | exact Hj]).
+    apply In_nth_error in Hu0' as [j' Hj'].
+    pose proof (without_perm (without i (tasks m)) j' u Hj') as P0.
+    set (Rest := without j' (without i (tasks m))) in *.
+    assert (Pa : Permutation (without j1 (tasks mL)) (woken (awaiting m) gt (Ok 0) (leave_at m gt) ++ Rest)).
+    { apply (without_of_perm _ _ j1 u Hj1). rewrite Et.
+      eapply Permutation_trans; [apply Permutation_app_head, P0 | apply Permutation_sym, Permutation_middle]. }
+    assert (Pj : Permutation (without j (tasks m)) (t :: Rest)).
+    { apply (without_of_perm _ _ j u Hj). eapply Permutation_trans; [apply (without_perm _ i t Hi) |].
+      eapply Permutation_trans; [apply perm_skip, P0 | apply perm_swap]. }
+    assert (Pb : Permutation (without i2 (tasks K)) (woken (awaiting m) g2 (Ok v2) None ++ map (rehome_task g2 u0) Rest)).
+    { apply (without_of_perm _ _ i2 t Hi2). rewrite Kt.
+      eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, Pj |]. cbn [map]. rewrite Rt.
+      apply Permutation_sym, Permutation_middle. }
+    apply (leave_kept_as m i t bt rt K (do_edit mL j1 (Kept g2 (Ok v2) p2 v2)) g2 h hu v2 None (without j (tasks m)) (without j1 (tasks mL)) i2 Rest
+             W WL WK Lt L2 Hg Ng2 Hu Ogt Otg (kept_fields m j g2 (Ok v2) p2 v2 h hu q key x s Kp Hg Kh Ng2 Hu AW));
+      [| exact Pa | exact Pb | | apply W21 | apply W12].
+    + intros huL E. rewrite (HuL : find_group (do_edit m i (Leave (group_of t) bt rt)) (up h) = Some hu) in E. injection E as <-. apply (kept_fields mL j1 g2 (Ok v2) p2 v2 h hu q key x s KpL HgL Kh Ng2 HuL AWL).
+    + intro E. exfalso. exact (Nu0 E).
 Qed.
 
 (* Two rounds apart, each joining where it stands: where the first joins
