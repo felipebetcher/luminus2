@@ -36,9 +36,12 @@ apart is proved once over it, for both.
 
 - `meet_absorb_kept`, proved: a drop of the attempt around the round, by
   a task outside the round or inside it (`ended_absorbs_kept`).
-- `meet_simple_kept`: a simple step; proved outside the round and in a
-  group inside it (`simple_kept_alike`), left for a task of the round
-  itself (`meet_simple_kept_round`). Inside the round, a tell is judged
+- `meet_simple_kept`, proved: a simple step outside the round and in a
+  group inside it (`simple_kept_alike`), and of a task of the round
+  itself (`meet_simple_kept_round`), which goes on in the group around
+  with what it makes and opens (`simple_in_kept_as`); its tell there
+  joins the round's value in either order (`merged_told`). Inside the
+  round, a tell is judged
   as it was (`told_kept_inside`): past a round inside the round nothing
   changes, and with none the task's frame is inside the round, so no
   layer outside it holds the fact. A tell
