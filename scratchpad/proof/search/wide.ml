@@ -501,6 +501,13 @@ let rec checks_of ?l (m : machine) =
   let layers_on_way = List.for_all (fun h -> h.gid = [] ||
       List.for_all (fun (f, _) -> List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
                                     (to_frame_ h.gid n_)) h.layer) m.groups in
+  (* while a block's try is open, every layer holding a fact the block
+     owns is inside the try (rules/Invariants.v, owned_in_try) *)
+  let owned_in_try = List.for_all (fun ht -> match ht.kind with
+      | Try b -> List.for_all (fun h -> List.for_all (fun (f, _) -> match fact_of_code f with
+                   | Owned (b', _) when b' = b -> within_ h.gid ht.gid n_
+                   | _ -> true) h.layer) m.groups
+      | _ -> true) m.groups in
   (* right under Root only blocks (rules/Invariants.v, only_blocks_under_root) *)
   let under_root = List.for_all (fun h -> h.gid = [] || h.up <> [] || (match h.kind with Block _ -> true | _ -> false)) m.groups in
   (* a round's layer, of a fact made inside the round, stands on a maker
@@ -638,6 +645,7 @@ let rec checks_of ?l (m : machine) =
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way); ("only blocks under Root", under_root); ("inner makers on the way", inner_makers);
+    ("owned facts in their try", owned_in_try);
     ("layers home", layers_home);
     ("consistent", consistent); ("reads join", reads_join);
     ("names once", distinct ids); ("holes one maker", distinct holes);

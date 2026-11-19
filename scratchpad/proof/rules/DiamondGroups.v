@@ -5560,16 +5560,16 @@ Lemma drop_plan_alike m g h p j u why p1 j2 :
   let D := attempt_of m (group_of u) in
   let m1 := do_edit m j (Drop D why) in
   let m2 := do_plan m g p in
-  reached m -> reached m1 -> reached m2 -> reached (do_plan m1 g p1) -> reached (do_edit m2 j2 (Drop D why)) ->
+  reached m -> reached m1 -> reached m2 -> reached (do_plan m1 g p1) -> names_once (do_edit m2 j2 (Drop D why)) ->
   find_group m g = Some h -> g <> [] -> plan_of m g h = Some p ->
   nth_error (tasks m) j = Some u -> step_task m j u <> None -> within m D g = false -> within m g D = false ->
   plan_like m m1 p p1 -> nth_error (tasks m2) j2 = Some u ->
   alike (do_plan m1 g p1) (do_edit m2 j2 (Drop D why)).
 Proof.
-  intros D m1 m2 R R1 R2 R3 R4 Hg Ng Pl Hj St Ou Og Lk Hj2.
+  intros D m1 m2 R R1 R2 R3 N4 Hg Ng Pl Hj St Ou Og Lk Hj2.
   destruct (gctx m R) as (W & P & X & L & Tr & I & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & _).
   destruct (gctx m1 R1) as (W1 & P1 & _ & _ & Tr1 & _). destruct (gctx m2 R2) as (W2 & P2 & _).
-  destruct (gctx _ R3) as (W3 & _). destruct (gctx _ R4) as (W4 & _).
+  destruct (gctx _ R3) as (W3 & _).
   pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _).
   assert (Fg : found m g) by (unfold found; congruence).
   assert (Hu : In u (tasks m)) by (eapply nth_error_In; eassumption).
@@ -5599,7 +5599,7 @@ Proof.
     assert (Kt : kept_for m (ended m D (Some why) (Refused taken_back)) (group_of t)).
     { apply kept_ended; [exact W | exact W1 | exact I | exact Tr | exact Tr1 | exact Rt | exact Ft | exact FD | exact ND | exact ODHt | exact OtD]. }
     apply (open_ended_alike m i t b kk i1 D (Some why) (Refused taken_back) W W1 W2 Rt I);
-      [apply W3 | apply W4 | exact Hi | exact Hi1 | exact Ft | exact Nt | exact FD | exact ND | exact OtD | exact ODt | exact Kt].
+      [apply W3 | exact N4 | exact Hi | exact Hi1 | exact Ft | exact Nt | exact FD | exact ND | exact OtD | exact ODt | exact Kt].
   - destruct Lk as (-> & e & Ej0 & Ej1 & Et). destruct Pf as (e' & Ej0' & Et' & Eg').
     rewrite Ej0 in Ej0'. injection Ej0' as <-. simpl. rewrite <- Et. unfold m1 in *. simpl in *.
     assert (Fe : found m (fst (fst e))) by (apply W; eapply nth_error_In; eassumption).
@@ -5624,9 +5624,9 @@ Proof.
     assert (Fu' : found m (up h)) by (destruct T as (_ & _ & Tu & _); apply (Tu h Hin); rewrite Gh; exact Ng).
     destruct (find_group m (up h)) as [hu |] eqn:Hu'; [| contradiction].
     apply (ended_keep_alike m D (Some why) (Refused taken_back) g v h hu W W1 W2 I Sh Pf Hg Ng Hu');
-      [apply W3 | apply W4 | exact FD | exact ND | exact Ou | exact Og].
+      [apply W3 | exact N4 | exact FD | exact ND | exact Ou | exact Og].
   - destruct Lk as (-> & -> & -> & ->). simpl. unfold m1 in *. simpl in *.
-    apply (again_ended_alike m g q key y st D (Some why) (Refused taken_back) W W2 W1 I Ng Fg FD ND Og Ou); [apply W3 | apply W4].
+    apply (again_ended_alike m g q key y st D (Some why) (Refused taken_back) W W2 W1 I Ng Fg FD ND Og Ou); [apply W3 | exact N4].
 Qed.
 
 (* A block's leave keeps what a group apart from the block reads. *)
@@ -5928,14 +5928,14 @@ Proof.
 Qed.
 
 Lemma drop_absorbs_plan m g h p c w r :
-  reached m -> reached (do_plan m g p) -> reached (ended m c w r) -> reached (ended (do_plan m g p) c w r) ->
+  reached m -> reached (do_plan m g p) -> names_once (ended m c w r) -> names_once (ended (do_plan m g p) c w r) ->
   find_group m g = Some h -> g <> [] -> plan_of m g h = Some p ->
   found m c -> c <> [] -> within m g c = true -> g <> c ->
   alike (ended (do_plan m g p) c w r) (ended m c w r).
 Proof.
-  intros R R2 R1 R4 Hg Ng Pl Fc Nc Wc Ngc.
+  intros R R2 N1 N4 Hg Ng Pl Fc Nc Wc Ngc.
   destruct (gctx m R) as (W & P & X & L & Tr & I & Rt & Sh).
-  destruct (gctx _ R2) as (W2 & _). destruct (gctx _ R1) as (W1 & _). destruct (gctx _ R4) as (W4 & _).
+  destruct (gctx _ R2) as (W2 & _).
   pose proof W as (T & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & A & _).
   assert (Fg : found m g) by (unfold found; congruence).
   pose proof (plan_facts m g h p T Fg Pl) as Pf.
@@ -5946,12 +5946,12 @@ Proof.
     assert (Nt : group_of t <> []) by (apply X; eapply nth_error_In; eassumption).
     assert (Ntc : group_of t <> c).
     { intro E. rewrite E in Wt. apply Ngc. apply (within_antisym m g c T Fg Wc Wt). }
-    apply (ended_absorbs_open m i t b0 kk c w r W W2 Sh); [apply W4 | apply W1 | exact Hi | exact Ft | exact Nt | exact Fc | exact Nc |
+    apply (ended_absorbs_open m i t b0 kk c w r W W2 Sh); [exact N4 | exact N1 | exact Hi | exact Ft | exact Nt | exact Fc | exact Nc |
                                                           exact (within_trans m _ g c T Ft Wt Wc) | exact Ntc].
   - destruct Pf as (e & Ej0 & Et & Eg). rewrite <- Et.
     assert (Fe : found m (fst (fst e))) by (apply W; eapply nth_error_In; eassumption).
     assert (We : within m (fst (fst e)) c = true) by (apply (within_trans m _ g c T Fe); [rewrite <- Eg; apply attempt_of_within | exact Wc]).
-    apply (ended_absorbs_choose m j0 e c w r A); [apply W1 | exact Ej0 | exact We |].
+    apply (ended_absorbs_choose m j0 e c w r A); [exact N1 | exact Ej0 | exact We |].
     rewrite <- (Sh e (nth_error_In _ _ Ej0)). exact We.
   - destruct Pf as [Cg Fc'].
     destruct (said_ended m sa c' w' r' A) as (_ & Eg & _).
@@ -5972,8 +5972,8 @@ Proof.
   - pose proof Hg as Hg'. apply find_group_some in Hg' as [Hin Gh].
     assert (Fu' : found m (up h)) by (destruct T as (_ & _ & Tu & _); apply (Tu h Hin); rewrite Gh; exact Ng).
     destruct (find_group m (up h)) as [hu |] eqn:Hu'; [| contradiction].
-    apply (ended_absorbs_keep m g v h hu c w r W W2 Sh Pf Hg Ng Hu'); [apply W4 | apply W1 | exact Fc | exact Nc | exact Wc | exact Ngc].
-  - apply (ended_absorbs_again m g q key y st c w r W W2 I Ng Fg Fc Nc Wc Ngc); [apply W4 | apply W1].
+    apply (ended_absorbs_keep m g v h hu c w r W W2 Sh Pf Hg Ng Hu'); [exact N4 | exact N1 | exact Fc | exact Nc | exact Wc | exact Ngc].
+  - apply (ended_absorbs_again m g q key y st c w r W W2 I Ng Fg Fc Nc Wc Ngc); [exact N4 | exact N1].
 Qed.
 
 Lemma chose_alike' x x' j j' e :
@@ -6637,7 +6637,7 @@ Proof.
       exists (do_edit m j (Drop (attempt_of m (group_of u)) why)), (do_edit (do_plan m g p) j2 (Drop (attempt_of m (group_of u)) why)).
       split; [left; reflexivity | split; [right; exact E4 |]].
       apply (proj1 (proj2 (alike_equiv cells_of rule declare))). simpl.
-      apply (drop_absorbs_plan m g h p _ (Some why) (Refused taken_back) R R2 R1 (reached_next _ _ R2 E4) Hg Nh Pl FD ND Wg).
+      apply (drop_absorbs_plan m g h p _ (Some why) (Refused taken_back) R R2 (proj1 (proj2 (proj1 (gctx _ R1)))) (proj1 (proj2 (proj1 (gctx _ (reached_next _ _ R2 E4))))) Hg Nh Pl FD ND Wg).
       intro E. rewrite <- E in WD. congruence.
     + assert (ODg : within m (attempt_of m (group_of u)) g = false).
       { destruct (within m (attempt_of m (group_of u)) g) eqn:E; [| reflexivity]. rewrite (within_trans m _ _ g T Fu WD E) in Ou. discriminate. }
@@ -6649,7 +6649,7 @@ Proof.
       destruct (group_after m _ g h p R R1 K Hg Nh Sg Pl) as (p1 & Lk & E3).
       exists (do_plan (do_edit m j (Drop (attempt_of m (group_of u)) why)) g p1), (do_edit (do_plan m g p) j2 (Drop (attempt_of m (group_of u)) why)).
       split; [right; exact E3 | split; [right; exact E4 |]].
-      apply (drop_plan_alike m g h p j u why p1 j2 R R1 R2 (reached_next _ _ R1 E3) (reached_next _ _ R2 E4) Hg Nh Pl Hj St ODg Wg Lk Hj2).
+      apply (drop_plan_alike m g h p j u why p1 j2 R R1 R2 (reached_next _ _ R1 E3) (proj1 (proj2 (proj1 (gctx _ (reached_next _ _ R2 E4))))) Hg Nh Pl Hj St ODg Wg Lk Hj2).
   - (* a block's question leaves *)
     unfold meet, at_most_one.
     destruct (resolve_leave improve declare m u e c b r Re) as [Ee Ec]. subst c e.

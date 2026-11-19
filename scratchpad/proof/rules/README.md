@@ -114,8 +114,8 @@ way on a "no".
 
 | Property | Theorem | Rests on |
 |---|---|---|
-| Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_layers_on_way`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, `reached_still_beside_trials`, `reached_rounds_throw`, `reached_only_blocks_under_root`, `reached_inner_makers_on_way`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
-| Two runs that end, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants, and the cases where a round is kept as its rule answers (DiamondRounds.v): proved with the other step's task or attempt outside the round (`meet_leave_kept`, `meet_drop_kept`, `meet_absorb_kept`, `meet_simple_kept`, `meet_kept_kept`); admitted where it is inside (`meet_drop_kept_inside`, `meet_absorb_kept_inside`, `meet_simple_kept_inside`, `meet_kept_kept_inside`), and `meet_kept_plan` |
+| Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_layers_on_way`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, `reached_still_beside_trials`, `reached_rounds_throw`, `reached_only_blocks_under_root`, `reached_inner_makers_on_way`, `reached_owned_in_try`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
+| Two runs that end, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants, and the cases where a round is kept as its rule answers (DiamondRounds.v): proved with the other step's task, attempt, round or group outside the round (`meet_leave_kept`, `meet_drop_kept`, `meet_absorb_kept`, `meet_simple_kept`, `meet_kept_kept`, `meet_kept_plan`); admitted where it is inside (`meet_drop_kept_inside`, `meet_absorb_kept_inside`, `meet_simple_kept_inside`, `meet_kept_kept_inside`, `meet_kept_plan_inside`) |
 | A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
@@ -135,10 +135,10 @@ way on a "no".
   for every program is `ROUTE.md`.
 - Over `../Machine.v`, the cases of local confluence where a round is
   kept as its rule answers, what still runs in it going on in its frame:
-  a group's step beside it, and a step of a task or a round inside the
-  round (`DiamondRounds.v`, admitted). A leave, a drop, a simple step of
-  a task outside the round, a tell of a fact the round holds among them,
-  and another round apart, are proved there. Every other case is proved, and for rules
+  a step of a task, a round or a group inside the round
+  (`DiamondRounds.v`, admitted). A leave, a drop, a simple step of a task
+  outside the round, a tell of a fact the round holds among them, another
+  round apart and a group's step apart, are proved there. Every other case is proved, and for rules
   with no round no round is kept, so `ends_alike_unrounded` rests on the
   invariants alone. With all six: every order of blocks ends alike
   (`../conduct/`), and the restriction, the relaxation and "both" over

@@ -234,6 +234,17 @@ Definition layers_on_way (m : machine) :=
 Theorem reached_shaped m : reached m -> shaped m.
 Admitted.
 
+(* While a block's try is open, every layer that holds a fact the block
+   owns is inside the try: the block's facts are told only in its try,
+   and leave it only when the try is kept. The search checks it on every
+   state reached. *)
+Definition owned_in_try (m : machine) :=
+  forall ht b h f v n, In ht (groups m) -> kind ht = Try b -> In h (groups m) -> find (layer h) f = Some v ->
+  fact_of_code f = Owned b n -> within m (gid h) (gid ht) = true.
+
+Theorem reached_owned_in_try m : reached m -> owned_in_try m.
+Admitted.
+
 (* Right under Root are only the blocks' groups: every other group opens
    inside a group a task runs in, and a block's group is kept into Root
    only once nothing is inside it. The search checks it on every state

@@ -3,7 +3,7 @@
 `rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove the diamonds for
 every rule, rounds in, but where a round is kept as its rule answers
 (`Kept`): those cases they take as given. `rules/DiamondRounds.v` states
-the six of them and proves five for the other step's task outside the
+the six of them and proves them all for the other step outside the
 round. `rules/Closing.v` gives `ends_alike` from
 them, and `ends_alike_unrounded` with nothing taken, since where no
 question assumes anything of itself no round is kept.
@@ -53,4 +53,11 @@ question assumes anything of itself no round is kept.
   which happens only where both are kept into one group, and both drop
   the attempt around it. One inside the other, left
   (`meet_kept_kept_inside`).
-- `meet_kept_plan`: a group's step, apart from the round or inside it.
+- `meet_kept_plan`: a group's step. Apart, proved: the group's step
+  leaves the round and its joins as they were (`planned_round`; a group
+  kept holds none of the round's facts, `round_apart_layers`), and the
+  round kept leaves what the group reads as it was (`kept_kept_for`; a
+  round's facts are of no matter to a home it stands outside,
+  `layer_irrelevant`, which takes `owned_in_try`). A refusal is a drop
+  of the attempt around the round, as for a task's drop. Inside the
+  round, left (`meet_kept_plan_inside`).
