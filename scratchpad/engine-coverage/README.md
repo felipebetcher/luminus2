@@ -106,10 +106,10 @@ Each is checked in Rust, not proved:
    taken where it is stable, in three degrees: attempts, then choices,
    then rounds. Each degree checked first by the search of the model.
    Proved for attempts and for choices with their trials
-   (`ends_alike_unrounded`, `rules/Closing.v`); for rounds, proved but
-   for some cases where a round is kept as its rule answers
-   (`ends_alike`, resting on `rules/DiamondRounds.v`). The route is
-   `order.md`.
+   (`ends_alike_unrounded`, `rules/Closing.v`), and for rounds
+   (`ends_alike`, with the cases of a round kept in
+   `rules/DiamondRounds.v`), resting on the invariants of a reached
+   machine. The route is `order.md`.
 What is measured, not proved: the same complexity as the direct
 algorithm, per kind of work above and in worst cases built on purpose
 (deep nesting of attempts, many stages, long chains of facts, a block of
