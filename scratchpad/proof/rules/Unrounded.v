@@ -230,7 +230,7 @@ Qed.
 
 Theorem reached_unrounded m : reached improve final cells_of rule declare m -> unrounded m.
 Proof.
-  intros (b & g & a & R). remember (conductor b g a) as c eqn:Ec. assert (U : unrounded c) by (subst; apply un_conductor).
+  intros (b & g & a & _ & R). remember (conductor b g a) as c eqn:Ec. assert (U : unrounded c) by (subst; apply un_conductor).
   clear Ec. induction R as [x | x y z E R IH]; [exact U |]. apply IH.
   destruct (in_enabled improve final cells_of rule declare x y E) as [[i [t [Hi St]]] | [h [_ [_ Gs]]]].
   - eapply un_step_task; eassumption.

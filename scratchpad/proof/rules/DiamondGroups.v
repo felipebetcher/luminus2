@@ -3560,7 +3560,7 @@ Qed.
 (* ------------------------------------------------------------ a task and a group *)
 
 Lemma reached_next m m' : reached m -> In m' (enabled m) -> reached m'.
-Proof. intros (bs & gv & an & R) E. exists bs, gv, an. eapply (reaches_snoc improve final cells_of rule declare); eassumption. Qed.
+Proof. intros (bs & gv & an & Gv & R) E. exists bs, gv, an. split; [exact Gv |]. eapply (reaches_snoc improve final cells_of rule declare); eassumption. Qed.
 
 (* A task that steps is outside every settled group. *)
 Lemma step_outside m g j u m1 :

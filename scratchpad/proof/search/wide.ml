@@ -508,6 +508,11 @@ let rec checks_of ?l (m : machine) =
                    | Owned (b', _) when b' = b -> within_ h.gid ht.gid n_
                    | _ -> true) h.layer) m.groups
       | _ -> true) m.groups in
+  (* Root holds a cell only where Root made it (rules/Invariants.v,
+     root_cells_home) *)
+  let root_cells_home = (match find [] with
+      | Some r -> List.for_all (fun (f, _) -> match fact_of_code f with Made c -> List.mem c r.made | Owned _ -> true) r.layer
+      | None -> true) in
   (* right under Root only blocks (rules/Invariants.v, only_blocks_under_root) *)
   let under_root = List.for_all (fun h -> h.gid = [] || h.up <> [] || (match h.kind with Block _ -> true | _ -> false)) m.groups in
   (* a round's layer, of a fact made inside the round, stands on a maker
@@ -645,7 +650,7 @@ let rec checks_of ?l (m : machine) =
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way); ("only blocks under Root", under_root); ("inner makers on the way", inner_makers);
-    ("owned facts in their try", owned_in_try);
+    ("owned facts in their try", owned_in_try); ("Root's cells its own", root_cells_home);
     ("layers home", layers_home);
     ("consistent", consistent); ("reads join", reads_join);
     ("names once", distinct ids); ("holes one maker", distinct holes);

@@ -34,7 +34,7 @@ Proof.
 Qed.
 
 Lemma reached_step a b : reached a -> In b (enabled a) -> reached b.
-Proof. intros [bl [gv [an R]]] E. exists bl, gv, an. eapply reaches_snoc; eassumption. Qed.
+Proof. intros [bl [gv [an [Gv R]]]] E. exists bl, gv, an. split; [exact Gv |]. eapply reaches_snoc; eassumption. Qed.
 
 Lemma reaches_runs a b : reaches a b -> clos_refl_trans machine (fun x y => In y (enabled x)) a b.
 Proof.

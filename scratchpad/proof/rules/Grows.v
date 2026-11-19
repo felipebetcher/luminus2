@@ -329,7 +329,7 @@ Local Abbreviation reached := (reached improve final cells_of rule declare).
 Local Abbreviation reaches := (reaches improve final cells_of rule declare).
 
 Lemma reached_reaches a b : reached a -> reaches a b -> reached b.
-Proof. intros (bl & gv & an & R) S. exists bl, gv, an. eapply Memory.reaches_trans; eassumption. Qed.
+Proof. intros (bl & gv & an & Gv & R) S. exists bl, gv, an. split; [exact Gv |]. eapply Memory.reaches_trans; eassumption. Qed.
 
 Lemma reached_parts m X : reached (with_tasks m X) -> names_once m /\ reads_join m.
 Proof.

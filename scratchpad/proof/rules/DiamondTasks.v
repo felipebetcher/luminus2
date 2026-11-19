@@ -1829,7 +1829,7 @@ Lemma reached_edit m i t e E :
   reached m -> names_once m -> nth_error (tasks m) i = Some t ->
   decide m i t = Some e -> resolve m t e = E -> reached (do_edit m i E).
 Proof.
-  intros R N Hi D Rs. destruct R as (bs & gv & an & R). exists bs, gv, an. eapply reaches_snoc; [eassumption |].
+  intros R N Hi D Rs. destruct R as (bs & gv & an & Gv & R). exists bs, gv, an. split; [exact Gv |]. eapply reaches_snoc; [eassumption |].
   apply (step_from m i t e E); assumption.
 Qed.
 
@@ -4268,7 +4268,7 @@ Proof.
     + rewrite Lo12, Lo21, Lo1, Lo2 by assumption. reflexivity.
   - exfalso. rewrite (resolve_tell m1 u c v2 ts2 d2') in S21 by (rewrite Eg; assumption). rewrite Eg in S21.
     assert (Rm12 : reached (do_edit m1 j1 (Simple ts2 g (tk d2' c) [] [] []))).
-    { destruct Rm1 as (bs & gv & an & Rr). exists bs, gv, an. eapply reaches_snoc; eassumption. }
+    { destruct Rm1 as (bs & gv & an & Gv & Rr). exists bs, gv, an. split; [exact Gv |]. eapply reaches_snoc; eassumption. }
     destruct (ctx _ Rm12) as (W12 & P12 & _).
     destruct (only_at_tell m1 j1 ts2 g c v2 d2' T1 ltac:(apply W12) Fg1 T12) as [OA12 _].
     pose proof (only_at_trans m m1 _ g c _ _ OA1 OA12) as OA. destruct OA1 as (_ & _ & A1 & _). rewrite A1 in OA.
@@ -4287,7 +4287,7 @@ Proof.
     + assumption.
   - exfalso. rewrite (resolve_tell m2 t c v1 ts1 d1') in S12 by assumption.
     assert (Rm21 : reached (do_edit m2 i2 (Simple ts1 g (tk d1' c) [] [] []))).
-    { destruct Rm2 as (bs & gv & an & Rr). exists bs, gv, an. eapply reaches_snoc; eassumption. }
+    { destruct Rm2 as (bs & gv & an & Gv & Rr). exists bs, gv, an. split; [exact Gv |]. eapply reaches_snoc; eassumption. }
     destruct (ctx _ Rm21) as (W21 & P21 & _).
     destruct (only_at_tell m2 i2 ts1 g c v1 d1' T2 ltac:(apply W21) Fg2 T21) as [OA21 _].
     pose proof (only_at_trans m m2 _ g c _ _ OA2 OA21) as OA. destruct OA2 as (_ & _ & A2 & _). rewrite A2 in OA.

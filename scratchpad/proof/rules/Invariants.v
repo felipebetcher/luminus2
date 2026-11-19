@@ -51,9 +51,15 @@ Inductive reaches : machine -> machine -> Prop :=
   | reaches_here m : reaches m m
   | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
 
+(* What a conductor is given: facts of blocks that have answered, as the
+   store holds them. A cell is never given: it is made by the run. *)
+Definition given_left (given : list (nat * nat)) (answered : list (nat * result)) :=
+  forall f v, In (f, v) given -> exists b n, fact_of_code f = Owned b n /\ existsb (fun e => Nat.eqb (key_of (fst e) []) b) answered = true.
+
 (* A machine a conductor's run comes to; a conductor asks each block
    once. *)
-Definition reached (m : machine) := exists blocks given answered, reaches (conductor blocks given answered) m.
+Definition reached (m : machine) :=
+  exists blocks given answered, given_left given answered /\ reaches (conductor blocks given answered) m.
 
 Definition tree (m : machine) :=
   find_group m [] <> None /\ up_of m [] = [] /\
@@ -243,6 +249,16 @@ Definition owned_in_try (m : machine) :=
   fact_of_code f = Owned b n -> within m (gid h) (gid ht) = true.
 
 Theorem reached_owned_in_try m : reached m -> owned_in_try m.
+Admitted.
+
+(* Root holds a cell only where Root made it: it is given no cell, and a
+   block's group kept into it brings the cells it made. So Root holds no
+   cell another group makes. The search checks it on every state
+   reached. *)
+Definition root_cells_home (m : machine) :=
+  forall f v c, find (layer_of m []) f = Some v -> fact_of_code f = Made c -> In c (made_of m []).
+
+Theorem reached_root_cells_home m : reached m -> root_cells_home m.
 Admitted.
 
 (* Right under Root are only the blocks' groups: every other group opens

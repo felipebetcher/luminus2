@@ -4282,7 +4282,7 @@ Proof.
 Qed.
 
 Lemma reached_step m m1 : reached m -> In m1 (enabled m) -> reached m1.
-Proof. intros (b & g & a & H) E. exists b, g, a. apply (reaches_snoc _ m); assumption. Qed.
+Proof. intros (b & g & a & Gv & H) E. exists b, g, a. split; [exact Gv |]. apply (reaches_snoc _ m); assumption. Qed.
 
 
 (* ------------------------------------------------------------ steps still admitted *)
@@ -6697,7 +6697,7 @@ Qed.
 
 Lemma reached_full m : reached m -> full m.
 Proof.
-  intros (b & g & a & H). apply (reaches_full _ m H); [exists b, g, a; apply reaches_here | apply conductor_full].
+  intros (b & g & a & Gv & H). apply (reaches_full _ m H); [exists b, g, a; split; [exact Gv | apply reaches_here] | apply conductor_full].
 Qed.
 
 Theorem reached_wf m : reached m -> wf improve m.
