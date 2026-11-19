@@ -19,7 +19,7 @@ use luminus_rules::Shareable;
 use luminus_rules::{Rules, Stage};
 
 use crate::names::Context;
-use crate::spaces::{Failure, Space, SpaceKind};
+use crate::spaces::{Failure, SpaceKind};
 use crate::task::{Opening, State, Task, Wait};
 use crate::{Machine, SpaceId, TaskId};
 
@@ -368,7 +368,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let frame_choices = self.space(frame).choices.clone();
         let context: Context = self.task(opener).context;
         let name = self.names.advance(context.place);
-        let trial = self.add_space(Space::new(name, Some(frame), SpaceKind::Trial));
+        let trial = self.add_space_around_inside(name, frame, SpaceKind::Trial);
         // What was inside the frame is inside the trial.
         let inside: Vec<TaskId> = self
             .tasks_within(frame)

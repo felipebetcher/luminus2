@@ -98,7 +98,38 @@ algorithm, per kind of work above and in worst cases built on purpose
 (deep nesting of attempts, many stages, long chains of facts, a block of
 a hundred thousand statements, reuse after a small change).
 
+## Measured
+
+`compiler/crates/luminus_machine/examples/nesting.rs`: a block tells a
+fact in its try, opens attempts `depth` deep, and reads the fact at the
+bottom. Per read, by depth (release, one machine):
+
+| depth | before | labels and holders |
+|---|---|---|
+| 1 | 0.44 µs | 0.15 µs |
+| 100 | 21 µs | 0.11 µs |
+| 1000 | 1.77 ms | 0.12 µs |
+
+Before, a read walked the chain around and, for each space of it, the
+chain again for the innermost round: the square of the depth. The memory
+also copied every event of a run up through each run around it, even
+where those runs would not be kept; a run that will not be kept now
+notes nothing.
+
 ## Open
 
+- **Opening nested attempts still costs the square of the depth** (1000
+  deep: 10 ms; 9000 deep: 0.5 s). Each step of a space gathers every
+  stable space and checks whether one inside it is stable: O(stable
+  spaces) per step. The structure that removes it: the stable spaces kept
+  in the order of their labels, with "a stable space inside this one"
+  a range query.
+- **A tell, finding a frame, and the attempt a conflict fails** still walk
+  the chain around: O(depth) each, not its square. The same labels and
+  holders serve a tell; the frame and the attempt need a way to name the
+  nearest space of a kind that a trial put between does not break.
+- **A run's events are copied into the run around it** where both may be
+  kept: O(events times the depth of kept runs). Events by reference, a
+  tree read once where a record is checked, remove the copy.
 - Whether the elaborator needs a priority key before it writes default
   instances.

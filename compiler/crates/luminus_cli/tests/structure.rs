@@ -1091,6 +1091,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          rules a listing holds, the number of the next: no bound",
     ),
     (
+        "luminus_structures/src/order.rs",
+        &["LOWEST", "HIGHEST"],
+        "the range of the tags of an order list: it holds about four billion elements, \
+         and past them it stops the run, as a stack too deep does",
+    ),
+    (
         "luminus_structures/src/shareable.rs",
         &["BLOCK"],
         "how many values a block of an arena holds: where a new block starts, not what \

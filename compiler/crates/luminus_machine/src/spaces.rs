@@ -15,6 +15,7 @@ use luminus_structures::Map;
 
 use crate::names::{Key, Place};
 use crate::{Machine, SpaceId, TaskId};
+use luminus_structures::Label;
 
 /// A fact as the store holds it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -119,11 +120,24 @@ impl Layer {
     }
 }
 
+/// Where a space stands among the others: its entry and its exit in one
+/// list kept in order (`luminus_structures::OrderList`). A space inside
+/// another has its entry and exit between the other's, so "is inside" is
+/// two comparisons. A space that ends leaves its labels in the list, where
+/// they change no answer about the spaces that stand: a space put back by
+/// a trial's trail comes back with them, where it was.
+#[derive(Clone, Copy, Debug)]
+pub struct Labels {
+    pub enter: Label,
+    pub exit: Label,
+}
+
 #[derive(Clone)]
 pub struct Space {
     /// The place its body starts at: orders choices, and nothing else.
     pub name: Place,
     pub around: Option<SpaceId>,
+    pub labels: Labels,
     pub kind: SpaceKind,
     pub layer: Layer,
     /// The holes made in it.
@@ -150,10 +164,11 @@ pub struct Space {
 }
 
 impl Space {
-    pub fn new(name: Place, around: Option<SpaceId>, kind: SpaceKind) -> Space {
+    pub fn new(name: Place, around: Option<SpaceId>, kind: SpaceKind, labels: Labels) -> Space {
         Space {
             name,
             around,
+            labels,
             kind,
             layer: Layer::new(),
             made: Vec::new(),
@@ -170,8 +185,31 @@ impl Space {
 }
 
 impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
-    /// A space made: it is born with the count of spaces made.
-    pub(crate) fn add_space(&mut self, mut space: Space) -> SpaceId {
+    /// A space made inside `around`, after what is inside it already: it is
+    /// born with the count of spaces made.
+    pub(crate) fn add_space(&mut self, name: Place, around: SpaceId, kind: SpaceKind) -> SpaceId {
+        let outer = self.space(around).labels;
+        let enter = self.order.insert_before(outer.exit);
+        let exit = self.order.insert_after(enter);
+        self.insert_space(Space::new(name, Some(around), kind, Labels { enter, exit }))
+    }
+
+    /// A space made between `around` and everything inside it: a trial,
+    /// which what is inside its frame moves into. Its labels hold the
+    /// labels of all that is inside, which keep theirs.
+    pub(crate) fn add_space_around_inside(
+        &mut self,
+        name: Place,
+        around: SpaceId,
+        kind: SpaceKind,
+    ) -> SpaceId {
+        let outer = self.space(around).labels;
+        let enter = self.order.insert_after(outer.enter);
+        let exit = self.order.insert_before(outer.exit);
+        self.insert_space(Space::new(name, Some(around), kind, Labels { enter, exit }))
+    }
+
+    fn insert_space(&mut self, mut space: Space) -> SpaceId {
         self.born += 1;
         space.born = self.born;
         let around = space.around;
@@ -267,8 +305,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         chain
     }
 
-    /// Whether `id` is `around` or inside it.
+    /// Whether `id` is `around` or inside it: two comparisons of labels.
     pub(crate) fn within(&self, id: SpaceId, around: SpaceId) -> bool {
+        if id == around {
+            return true;
+        }
+        let (inner, outer) = (self.space(id).labels, self.space(around).labels);
+        self.order.precedes(outer.enter, inner.enter) && self.order.precedes(inner.exit, outer.exit)
+    }
+
+    /// `within`, by the walk of the spaces around: what the audit checks
+    /// the labels against.
+    pub(crate) fn within_by_walk(&self, id: SpaceId, around: SpaceId) -> bool {
         let mut at = id;
         loop {
             if at == around {
@@ -388,6 +436,35 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// a round told of a fact made outside it is provisional until the
     /// round is kept.
     pub(crate) fn held(&self, id: SpaceId, fact: Fact) -> Option<ValueId> {
+        let mut seen: Vec<SpaceId> = self
+            .holders
+            .get(&fact)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|holder| self.within(id, *holder))
+            .filter(|holder| match self.round_around(*holder) {
+                Some(round) => self.made_inside(round, fact),
+                None => true,
+            })
+            .collect();
+        // Innermost first, as the chain of the spaces around is.
+        seen.sort_by(|a, b| {
+            if self
+                .order
+                .precedes(self.space(*b).labels.enter, self.space(*a).labels.enter)
+            {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        });
+        self.held_in(&seen, fact)
+    }
+
+    /// `held`, by the walk of the spaces around: what the audit checks the
+    /// index of holders against.
+    pub(crate) fn held_by_walk(&self, id: SpaceId, fact: Fact) -> Option<ValueId> {
         let seen: Vec<SpaceId> = self
             .chain(id)
             .into_iter()
@@ -435,6 +512,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         match self.space(id).layer.get(fact) {
             None => {
                 self.space_mut(id).layer.set(fact, value);
+                self.holders.entry(fact).or_default().push(id);
                 self.wake(fact);
                 true
             }
@@ -498,6 +576,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// What the index of makers holds, from the spaces as they stand: a
     /// space's holes, its try, its block.
     pub(crate) fn index_space(&mut self, id: SpaceId) {
+        for (fact, _) in self.space(id).layer.entries() {
+            let holders = self.holders.entry(fact).or_default();
+            if !holders.contains(&id) {
+                holders.push(id);
+            }
+        }
         let made = self.space(id).made.clone();
         for cell in made {
             self.makers.insert(cell, id);
@@ -516,6 +600,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// A space gone from the index of makers.
     pub(crate) fn unindex_space(&mut self, id: SpaceId) {
+        for (fact, _) in self.space(id).layer.entries() {
+            if let Some(holders) = self.holders.get_mut(&fact) {
+                holders.retain(|holder| *holder != id);
+            }
+        }
         let made = self.space(id).made.clone();
         for cell in made {
             if self.makers.get(&cell) == Some(&id) {

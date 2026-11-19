@@ -1,0 +1,155 @@
+//! What a read costs under attempts nested deep: a block tells a fact in
+//! its try, opens attempts `depth` deep, and reads the fact `reads` times
+//! at the bottom. A read must cost what was told of its fact around it,
+//! not the depth. `cargo run --release --example nesting -- DEPTH READS`.
+
+#![feature(coroutines, coroutine_clone, coroutine_trait)]
+
+use luminus_machine::{Ending, Machine};
+use luminus_rules::{
+    Fact, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least, attempt, owned,
+    rule, tells,
+};
+
+/// The block: how deep it nests, and how many reads it makes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Block {
+    depth: u32,
+    reads: u32,
+}
+
+impl Value for Block {
+    fn id(self) -> ValueId {
+        ValueId(u64::from(self.depth) << 32 | u64::from(self.reads))
+    }
+    fn of(id: ValueId) -> Block {
+        Block {
+            depth: (id.0 >> 32) as u32,
+            reads: id.0 as u32,
+        }
+    }
+}
+
+impl Question for Block {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+/// The fact read: a number that only grows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Count;
+
+impl Value for Count {
+    fn id(self) -> ValueId {
+        ValueId(0)
+    }
+    fn of(_: ValueId) -> Count {
+        Count
+    }
+}
+
+impl Fact for Count {
+    type Holds = u32;
+    fn join(self, old: u32, new: u32) -> Option<u32> {
+        Some(old.max(new))
+    }
+    fn is_final(self, _: u32) -> bool {
+        false
+    }
+}
+
+/// The attempts still to open under the block, with the reads at the
+/// bottom.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Nest {
+    block: Block,
+    left: u32,
+}
+
+impl Value for Nest {
+    fn id(self) -> ValueId {
+        ValueId(
+            u64::from(self.left) << 48
+                | u64::from(self.block.depth) << 32
+                | u64::from(self.block.reads),
+        )
+    }
+    fn of(id: ValueId) -> Nest {
+        Nest {
+            block: Block {
+                depth: (id.0 >> 32 & 0xffff) as u32,
+                reads: id.0 as u32,
+            },
+            left: (id.0 >> 48) as u32,
+        }
+    }
+}
+
+impl Question for Nest {
+    type Answer = u32;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[rule]
+fn nest(question: Nest) -> Result<u32, Refusal> {
+    if question.left == 0 {
+        for _ in 0..question.block.reads {
+            at_least(owned(question.block, Count), 1u32).await;
+        }
+        return Ok(question.block.reads);
+    }
+    attempt(deeper(question, world)).await
+}
+
+#[rule]
+fn deeper(question: Nest) -> Result<u32, Refusal> {
+    ask(Nest {
+        left: question.left - 1,
+        ..question
+    })
+    .await
+}
+
+/// The block's try: it tells the fact, then nests.
+#[rule]
+fn tried(block: Block) -> Result<u32, Refusal> {
+    tells::<Count>().tell(block, Count, 1).await;
+    ask(Nest {
+        block,
+        left: block.depth,
+    })
+    .await
+}
+
+#[rule]
+fn block(block: Block) -> Result<u32, Refusal> {
+    attempt(tried(block, world)).await
+}
+
+fn main() {
+    let mut arguments = std::env::args()
+        .skip(1)
+        .map(|word| word.parse::<u32>().expect("a depth and a number of reads"));
+    let depth = arguments.next().unwrap_or(100);
+    let reads = arguments.next().unwrap_or(10_000);
+    let question = Block { depth, reads };
+    let world = ();
+    let language = Nothing.fact::<Count>().rule(nest).rule(block);
+    let mut machine = Machine::conduct(language, &world, &[asked(question)]);
+    let start = std::time::Instant::now();
+    assert_eq!(machine.run(u64::MAX), Ending::Done);
+    assert_eq!(
+        machine.verdict(asked(question)),
+        Some(Ok(ValueId(u64::from(reads))))
+    );
+    println!(
+        "depth {depth}, reads {reads}: {} steps, {:.1} ms, {:.0} ns a read",
+        machine.steps_taken(),
+        start.elapsed().as_secs_f64() * 1e3,
+        start.elapsed().as_secs_f64() * 1e9 / f64::from(reads),
+    );
+}

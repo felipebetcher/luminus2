@@ -20,7 +20,7 @@ use luminus_rules::{
 
 use crate::memory::Event;
 use crate::names::{Binding, Context};
-use crate::spaces::{Fact, Failure, Space, SpaceKind};
+use crate::spaces::{Fact, Failure, SpaceKind};
 use crate::{Machine, SpaceId, TaskId};
 
 /// A frame: a rule running, and the asker it returns to.
@@ -807,16 +807,16 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 stage,
             };
             let around = self.task(id).space;
-            let round = self.add_space(Space::new(
+            let round = self.add_space(
                 place,
-                Some(around),
+                around,
                 SpaceKind::Round {
                     question,
                     key,
                     assumed,
                     start,
                 },
-            ));
+            );
             self.space_mut(round).waiter = Some(id);
             let task = self.task_mut(id);
             task.openings.push(Opening::Round {
@@ -1022,7 +1022,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         } else {
             SpaceKind::Attempt
         };
-        let space = self.add_space(Space::new(name, Some(around), kind));
+        let space = self.add_space(name, around, kind);
         self.index_space(space);
         let caller = self.task(id).frames.len() - 1;
         let live = self.task(id).frames[caller].rule;

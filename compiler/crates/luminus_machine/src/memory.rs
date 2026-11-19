@@ -70,9 +70,15 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// What another run noted becomes part of this one. A run that will not
+    /// be kept notes nothing more: no record is made of it.
     fn absorb(&mut self, noted: &[Noted], unkept: bool) {
-        self.noted.extend_from_slice(noted);
         self.unkept |= unkept;
+        if self.unkept {
+            self.noted = Vec::new();
+        } else {
+            self.noted.extend_from_slice(noted);
+        }
     }
 }
 
@@ -209,12 +215,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let Some(recording) = self.memory.get(current) else {
             return;
         };
+        if recording.unkept {
+            return;
+        }
         match event {
             Event::Read => recording.noted.push(Noted::Read(space, born)),
             Event::Force(slot, value) => recording.noted.push(Noted::Force(slot, value)),
             Event::Open(key, assumed) => recording.noted.push(Noted::Open(key, assumed)),
             Event::Tell(fact, value) => recording.noted.push(Noted::Tell(fact, value)),
-            Event::Unkept => recording.unkept = true,
+            Event::Unkept => {
+                recording.unkept = true;
+                recording.noted = Vec::new();
+            }
         }
     }
 

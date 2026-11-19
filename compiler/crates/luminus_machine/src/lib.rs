@@ -26,7 +26,7 @@ pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Plac
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
 use luminus_rules::{Answer, Asked, Reason, Refusal, Rules, Shareable, Stage, Uses, Verb};
-use luminus_structures::{Id, Map, Queue, Slots};
+use luminus_structures::{Id, Map, OrderList, Queue, Slots};
 
 use names::Names;
 use spaces::Space;
@@ -46,6 +46,10 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     names: Names,
     tasks: Slots<Task>,
     spaces: Slots<Space>,
+    /// The entries and exits of the spaces, in order: where each stands.
+    order: OrderList,
+    /// The spaces whose layer holds each fact: what a read joins.
+    holders: Map<Fact, Vec<SpaceId>>,
     root: SpaceId,
     /// Each block's answer: a block with one has left.
     verdicts: Vec<(Asked, Answer)>,
@@ -105,7 +109,10 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub fn conduct(rules: R, world: &'w W, blocks: &[Asked]) -> Self {
         let mut names = Names::new();
         let mut spaces = Slots::new();
-        let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root));
+        let (mut order, enter) = OrderList::new();
+        let exit = order.insert_after(enter);
+        let root_labels = crate::spaces::Labels { enter, exit };
+        let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root, root_labels));
         let mut tasks = Slots::new();
         let block_keys = blocks
             .iter()
@@ -113,7 +120,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .collect();
         for (index, block) in blocks.iter().enumerate() {
             let place = names.place(&[index as u32]);
-            let space = spaces.insert(Space::new(place, Some(root), SpaceKind::Block(*block)));
+            let enter = order.insert_before(root_labels.exit);
+            let exit = order.insert_after(enter);
+            let labels = crate::spaces::Labels { enter, exit };
+            let space = spaces.insert(Space::new(
+                place,
+                Some(root),
+                SpaceKind::Block(*block),
+                labels,
+            ));
             let context = Context {
                 scope: None,
                 forces: None,
@@ -135,6 +150,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             names,
             tasks,
             spaces,
+            order,
+            holders: Map::new(),
             root,
             verdicts: Vec::new(),
             failures: Vec::new(),
@@ -289,17 +306,26 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// innermost first.
     fn step_any_space(&mut self) -> bool {
         let mut seen = luminus_structures::Set::new();
-        let mut stable: Vec<(usize, SpaceId)> = std::mem::take(&mut self.stable_spaces)
+        let mut stable: Vec<SpaceId> = std::mem::take(&mut self.stable_spaces)
             .into_iter()
             .filter(|id| {
                 *id != self.root
                     && self.spaces.get(*id).is_some_and(|space| space.active == 0)
                     && seen.insert(*id)
             })
-            .map(|id| (self.chain(id).len(), id))
             .collect();
-        stable.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        let stable: Vec<SpaceId> = stable.into_iter().map(|(_, id)| id).collect();
+        // A space before every space around it: the later its entry, the
+        // sooner it steps.
+        stable.sort_by(|a, b| {
+            let (a, b) = (self.space(*a).labels.enter, self.space(*b).labels.enter);
+            if a == b {
+                std::cmp::Ordering::Equal
+            } else if self.order.precedes(b, a) {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        });
         self.stable_spaces = stable.clone();
         for id in stable.iter().copied() {
             if self.spaces.get(id).is_some() && self.step_space(id, &stable) {
@@ -314,6 +340,56 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// is off the queue; the index of makers is what the spaces hold; and,
     /// where the queue is empty, a space with no active task is stable.
     pub fn audit(&self) -> Result<(), String> {
+        // Where each space stands, by its labels, against the walk of the
+        // spaces around.
+        let spaces: Vec<SpaceId> = self.spaces.ids().collect();
+        for inner in &spaces {
+            for outer in &spaces {
+                if self.within(*inner, *outer) != self.within_by_walk(*inner, *outer) {
+                    return Err(format!(
+                        "space {inner:?} inside {outer:?}: the labels say {}",
+                        self.within(*inner, *outer)
+                    ));
+                }
+            }
+        }
+        // The holders of each fact are the spaces whose layer holds it, and a
+        // read through them is the read through the spaces around.
+        for space in &spaces {
+            for (fact, _) in self.space(*space).layer.entries() {
+                if !self
+                    .holders
+                    .get(&fact)
+                    .is_some_and(|holders| holders.contains(space))
+                {
+                    return Err(format!(
+                        "space {space:?} holds {fact:?} and is no holder of it"
+                    ));
+                }
+            }
+        }
+        for (fact, holders) in self.holders.iter() {
+            for holder in holders {
+                if self
+                    .spaces
+                    .get(*holder)
+                    .is_none_or(|space| space.layer.get(*fact).is_none())
+                {
+                    return Err(format!(
+                        "{holder:?} is a holder of {fact:?} and holds none of it"
+                    ));
+                }
+            }
+            for space in &spaces {
+                if self.held(*space, *fact) != self.held_by_walk(*space, *fact) {
+                    return Err(format!(
+                        "{fact:?} read in {space:?}: by its holders {:?}, by the walk {:?}",
+                        self.held(*space, *fact),
+                        self.held_by_walk(*space, *fact)
+                    ));
+                }
+            }
+        }
         for id in self.tasks.ids() {
             if !self.members_of(self.task(id).space).contains(&id) {
                 return Err(format!("task {id:?} is not listed in its space"));

@@ -126,16 +126,16 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             unreachable!("a round starts again")
         };
         self.clear(round);
-        let restarted = self.add_space(crate::spaces::Space::new(
+        let restarted = self.add_space(
             name,
-            around,
+            around.expect("a round stands in a space"),
             SpaceKind::Round {
                 question,
                 key,
                 assumed,
                 start,
             },
-        ));
+        );
         self.space_mut(restarted).waiter = waiter;
         if let Some(waiter) = waiter {
             let task = self.task_mut(waiter);
