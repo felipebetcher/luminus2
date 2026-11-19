@@ -2769,8 +2769,9 @@ Qed.
 
 (* Outside a group kept, every group is as it was, but the group around
    it; and every way out not through it is as it was. *)
-Lemma keep_outside m k v hk hu :
-  keepable m -> no_round (kind hk) -> tree (keep m k v) -> find_group m k = Some hk -> k <> [] -> find_group m (up hk) = Some hu ->
+Lemma keep_outside_joined m k v hk hu :
+  keepable m -> (forall f w, find (layer hk) f = Some w -> joins_well m (up hk) hu f w) ->
+  tree (keep m k v) -> find_group m k = Some hk -> k <> [] -> find_group m (up hk) = Some hu ->
   (forall y, found m y -> within m y k = false -> y <> up hk -> find_group (keep m k v) y = find_group m y) /\
   (forall y, found m y -> within m y k = false -> chain (keep m k v) y = chain m y) /\
   (forall y, found m y -> within m y k = false -> kind_of (keep m k v) y = kind_of m y).
@@ -2781,7 +2782,7 @@ Proof.
   assert (Eu : up_of m k = up hk) by (unfold up_of; rewrite Ek; reflexivity).
   assert (Fu : found m (up hk)) by (unfold found; congruence).
   assert (Ouk : within m (up hk) k = false) by (rewrite <- Eu; apply up_not_within; assumption).
-  destruct (keep_fields m k v hk hu Kp U Ek Nk Eu') as (_ & _ & _ & _ & _ & L0 & _ & Kf).
+  destruct (keep_fields_joined m k v hk hu Kp U Ek Nk Eu') as (_ & _ & _ & _ & _ & L0 & _ & Kf).
   assert (Kf1 : forall x, found m x -> within m x k = false -> x <> up hk -> find_group (keep m k v) x = find_group m x).
   { intros x Fx Ox Nu. rewrite Kf.
     assert (Nxk : x <> k) by (intro E; subst x; rewrite within_refl in Ox; discriminate).
@@ -2807,6 +2808,16 @@ Proof.
       rewrite (within_trans m x y k T Fx (proj2 (within_iff m x y) Hy) E) in Ox. discriminate. }
     destruct (Ups y Fy Oy) as (A & B & _). split; [exact B | exact A].
   - intros y Fy Oy. apply (Ups y Fy Oy).
+Qed.
+
+Lemma keep_outside m k v hk hu :
+  keepable m -> no_round (kind hk) -> tree (keep m k v) -> find_group m k = Some hk -> k <> [] -> find_group m (up hk) = Some hu ->
+  (forall y, found m y -> within m y k = false -> y <> up hk -> find_group (keep m k v) y = find_group m y) /\
+  (forall y, found m y -> within m y k = false -> chain (keep m k v) y = chain m y) /\
+  (forall y, found m y -> within m y k = false -> kind_of (keep m k v) y = kind_of m y).
+Proof.
+  intros Kp U T1 Ek Nk Eu'. apply (keep_outside_joined m k v hk hu Kp); try assumption.
+  intros f w Hw. apply (keep_joins_well m k hk hu f w Kp U Ek Nk Eu' Hw).
 Qed.
 
 (* Outside a round started again, every group is as it was, and so is

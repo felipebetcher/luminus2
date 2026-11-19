@@ -115,7 +115,7 @@ way on a "no".
 | Property | Theorem | Rests on |
 |---|---|---|
 | Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_layers_on_way`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, `reached_still_beside_trials`, `reached_rounds_throw`, `reached_only_blocks_under_root`, `reached_inner_makers_on_way`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
-| Two runs that end, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants, and the six cases where a round is kept as its rule answers (`meet_absorb_kept`, `meet_simple_kept`, `meet_drop_kept`, `meet_leave_kept`, `meet_kept_kept`, `meet_kept_plan`, DiamondRounds.v): admitted |
+| Two runs that end, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants, and the cases where a round is kept as its rule answers (DiamondRounds.v): `meet_leave_kept` proved, `meet_absorb_kept`, `meet_simple_kept`, `meet_drop_kept`, `meet_kept_kept` and `meet_kept_plan` admitted |
 | A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
@@ -133,10 +133,11 @@ way on a "no".
   but for some facts run alike, or the second conflicts) and
   `nothing_woken`; its two persistence theorems are admitted. The route
   for every program is `ROUTE.md`.
-- Over `../Machine.v`, the six cases of local confluence where a round is
-  kept as its rule answers, what still runs in it going on in its frame:
-  stated and admitted in `DiamondRounds.v`, with what they rest on
-  (`kept_split`, `kept_fields`). Every other case is proved, and for rules
+- Over `../Machine.v`, five of the six cases of local confluence where a
+  round is kept as its rule answers, what still runs in it going on in its
+  frame: stated and admitted in `DiamondRounds.v`, beside what they rest
+  on (`kept_split`, `kept_fields`, `grown_kept`); a block leaving beside a
+  round kept (`meet_leave_kept`) is proved. Every other case is proved, and for rules
   with no round no round is kept, so `ends_alike_unrounded` rests on the
   invariants alone. With all six: every order of blocks ends alike
   (`../conduct/`), and the restriction, the relaxation and "both" over

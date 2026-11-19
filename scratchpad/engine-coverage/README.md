@@ -107,7 +107,7 @@ Each is checked in Rust, not proved:
    then rounds. Each degree checked first by the search of the model.
    Proved for attempts and for choices with their trials
    (`ends_alike_unrounded`, `rules/Closing.v`); for rounds, proved but
-   for the six cases where a round is kept as its rule answers
+   for five cases where a round is kept as its rule answers
    (`ends_alike`, resting on `rules/DiamondRounds.v`). The route is
    `order.md`.
 What is measured, not proved: the same complexity as the direct
