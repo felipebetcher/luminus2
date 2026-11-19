@@ -3,7 +3,8 @@
 `rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove the diamonds for
 every rule, rounds in, but where a round is kept as its rule answers
 (`Kept`): those cases they take as given. `rules/DiamondRounds.v` states
-the six of them and proves one. `rules/Closing.v` gives `ends_alike` from
+the six of them and proves the leave, and the drops by a task outside
+the round. `rules/Closing.v` gives `ends_alike` from
 them, and `ends_alike_unrounded` with nothing taken, since where no
 question assumes anything of itself no round is kept.
 
@@ -27,10 +28,13 @@ question assumes anything of itself no round is kept.
 
 ## The six cases
 
-- `meet_absorb_kept`: a drop of the attempt around the round.
+- `meet_absorb_kept`: a drop of the attempt around the round; proved for
+  a task outside the round (`ended_absorbs_kept`), left inside
+  (`meet_absorb_kept_inside`).
 - `meet_simple_kept`: a simple step, outside the round or inside it.
-- `meet_drop_kept`: a drop apart from the round, or of an attempt inside
-  it.
+- `meet_drop_kept`: a drop apart from the round, proved
+  (`ended_kept_alike`); of an attempt inside it, left
+  (`meet_drop_kept_inside`).
 - `meet_leave_kept`, proved: a block leaves; its frame is apart from the
   round's, so the two joins never meet.
 - `meet_kept_kept`: another round kept, apart or one inside the other.
