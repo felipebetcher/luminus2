@@ -596,6 +596,30 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// a round told of a fact made outside it is provisional until the
     /// round is kept.
     pub(crate) fn held(&self, id: SpaceId, fact: Fact) -> Option<ValueId> {
+        let seen = self.seen_holders(id, fact);
+        self.held_in(&seen, fact)
+    }
+
+    /// Whether the layers a read in `id` sees of `fact` join with no
+    /// refusal, as Machine.v's read assumes of a reached machine
+    /// (`scratchpad/proof/rules/Invariants.v`, `reads_join`).
+    pub(crate) fn reads_join(&self, id: SpaceId, fact: Fact) -> bool {
+        self.seen_holders(id, fact)
+            .iter()
+            .rev()
+            .try_fold(None, |outer, space| {
+                match (self.space(*space).layer.get(fact), outer) {
+                    (Some(inner), Some(outer)) => self.improve(fact, outer, inner).map(Some),
+                    (Some(inner), None) => Some(Some(inner)),
+                    (None, outer) => Some(outer),
+                }
+            })
+            .is_some()
+    }
+
+    /// The spaces whose layer a read in `id` sees of `fact`, innermost
+    /// first.
+    fn seen_holders(&self, id: SpaceId, fact: Fact) -> Vec<SpaceId> {
         let mut seen: Vec<SpaceId> = self
             .holders
             .get(&fact)
@@ -609,7 +633,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             })
             .collect();
         self.innermost_first(&mut seen);
-        self.held_in(&seen, fact)
+        seen
     }
 
     /// What the layers from `id` out to the innermost round hold of `fact`:

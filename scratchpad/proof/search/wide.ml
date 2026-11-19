@@ -463,6 +463,24 @@ let rec checks_of ?l (m : machine) =
                   | v :: rest -> (match acc with None -> join (Some v) rest
                                  | Some w -> (match l.improve f w v with Some x -> join (Some x) rest | None -> false)) in
                 join None vs) facts) m.groups in
+  (* what a read sees of a fact, the layers from Root in to a group but
+     those a round keeps provisional, joins (rules/Invariants.v,
+     reads_join) *)
+  let reads_join = match l with
+    | None -> true
+    | Some l ->
+        List.for_all (fun g ->
+            let hs = Engine.chain m g.gid in
+            let facts = List.sort_uniq compare (List.concat_map (fun h -> List.map fst (Engine.layer_of m h)) hs) in
+            List.for_all (fun f ->
+                let seen = List.filter (fun h -> match Engine.round_around m h with
+                    | Some r -> Engine.made_inside0 m r f | None -> true) hs in
+                let vs = List.filter_map (fun h -> List.assoc_opt f (Engine.layer_of m h)) seen in
+                let rec join acc = function
+                  | [] -> true
+                  | v :: rest -> (match acc with None -> join (Some v) rest
+                                 | Some w -> (match l.improve f w v with Some x -> join (Some x) rest | None -> false)) in
+                join None vs) facts) m.groups in
   (* every fact in a group's layer, Root's aside, was made inside the
      group's frame (rules/Invariants.v, layers_home) *)
   let rec within_ g a n = g = a || (n > 0 && g <> [] && within_ (up_of g) a (n - 1)) in
@@ -615,7 +633,7 @@ let rec checks_of ?l (m : machine) =
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way);
     ("layers home", layers_home);
-    ("consistent", consistent);
+    ("consistent", consistent); ("reads join", reads_join);
     ("names once", distinct ids); ("holes one maker", distinct holes);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));
     ("tree", tree); ("waiters", waiters_ok); ("in groups", in_groups); ("trials set aside once", aside_once); ("set aside only for live trials", aside_live);

@@ -699,16 +699,17 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn ask(&mut self, id: TaskId, asking: Asking) {
         let context = self.task(id).context;
         match asking {
-            Asking::AtLeast(..) => {
-                self.note(id, Event::Read);
+            Asking::AtLeast(fact, value) => {
+                let fact = self.fact_seen(fact);
+                self.note(id, Event::AtLeast(fact, value));
                 self.stays(id, Reply::Done);
             }
             Asking::Final(fact) => {
                 let fact = self.fact_seen(fact);
-                self.note(id, Event::Read);
                 let held = self
                     .seen(id, fact)
                     .expect("a final read steps where the fact is held");
+                self.note(id, Event::Final(fact, held));
                 self.stays(id, Reply::Answer(Ok(held)));
             }
             Asking::Ruled(question, uses) => {

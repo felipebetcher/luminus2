@@ -4,11 +4,11 @@
 //!
 //! A run is kept where it opened no attempt or trial, made no hole, ran no
 //! round and made no choice: then what it depended on are threshold reads,
-//! and what it did are tells. A record holds:
-//! - each fact read (`AtLeast`, `Final`), by the space read through, and
-//!   when that space was made: a read that answered answers alike from a
-//!   space whose chain holds that one, while it stands, as the store only
-//!   grows along a chain;
+//! and what it did are tells. A record holds what a step of the run reads
+//! (`scratchpad/proof/rules/Memory.v`, `step_moves`), each where the record
+//! is taken checked to answer as it did:
+//! - each fact read, by its value: at least the value asked (`AtLeast`),
+//!   or the final value found (`Final`);
 //! - each context in force read, with what it found;
 //! - each question asked, with what the questions open said of its key:
 //!   not open, or open with what it assumed, since a question open where
@@ -36,8 +36,12 @@
 //! asked it, and its record, name the segment: nothing is copied from one
 //! run to the run around it.
 //!
-//! Time: a record is checked in O(what it holds), and taken in O(its
-//! tells); a run's events join the run around it in O(1). Space: each
+//! Taken where each holds, the record is the run done again
+//! (`scratchpad/proof/rules/Grows.v`, `takes`): its tells told in turn, as
+//! the asker would, only grow what the reads after them see.
+//!
+//! Time: a record is checked in O(what it holds), each read a read of the
+//! machine, and taken in O(its tells); a run's events join the run around it in O(1). Space: each
 //! event once.
 
 use luminus_rules::Shareable;
@@ -46,13 +50,15 @@ use luminus_structures::{Column, Id, Slots, Table};
 
 use crate::names::Key;
 use crate::spaces::Fact;
-use crate::{Machine, SpaceId, TaskId};
+use crate::{Machine, TaskId};
 
 /// One thing a run depended on or did, as a record holds it.
 #[derive(Clone, Copy)]
 enum Noted {
-    /// A fact read, through a space, made when it was.
-    Read(SpaceId, u64),
+    /// A fact read at least at a value.
+    AtLeast(Fact, ValueId),
+    /// A fact read final, with its value.
+    Final(Fact, ValueId),
     /// A context in force read, with what it found.
     Force(u32, Option<ValueId>),
     /// A question asked, with what the questions open said of its key.
@@ -105,8 +111,8 @@ pub struct Record {
 
 /// What a run did, as the record notes it.
 pub enum Event {
-    /// A fact read through the task's space.
-    Read,
+    AtLeast(Fact, ValueId),
+    Final(Fact, ValueId),
     Force(u32, Option<ValueId>),
     Open(Key, Option<Option<ValueId>>),
     Tell(Fact, ValueId),
@@ -258,8 +264,6 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let Some(current) = self.current_recording(id) else {
             return;
         };
-        let space = self.task(id).space;
-        let born = self.space(space).born;
         let Some(recording) = self.memory.get(current) else {
             return;
         };
@@ -267,7 +271,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return;
         }
         match event {
-            Event::Read => recording.noted.push(Noted::Read(space, born)),
+            Event::AtLeast(fact, value) => recording.noted.push(Noted::AtLeast(fact, value)),
+            Event::Final(fact, value) => recording.noted.push(Noted::Final(fact, value)),
             Event::Force(slot, value) => recording.noted.push(Noted::Force(slot, value)),
             Event::Open(key, assumed) => recording.noted.push(Noted::Open(key, assumed)),
             Event::Tell(fact, value) => recording.noted.push(Noted::Tell(fact, value)),
@@ -439,14 +444,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Whether what the record depended on holds where the task asks.
     fn holds(&self, id: TaskId, record: &Record) -> bool {
         let task = self.task(id);
-        let (space, context) = (task.space, task.context);
+        let context = task.context;
         self.memory.events(record.noted).all(|noted| match noted {
-            Noted::Read(read, born) => {
-                self.spaces
-                    .get(read)
-                    .is_some_and(|alive| alive.born == born)
-                    && self.within(space, read)
-            }
+            Noted::AtLeast(fact, value) => self
+                .seen(id, fact)
+                .is_some_and(|held| self.at_least(fact, value, held)),
+            Noted::Final(fact, value) => self.seen(id, fact) == Some(value),
             Noted::Force(slot, value) => {
                 self.names.in_force(context.forces, slot).flatten() == value
             }

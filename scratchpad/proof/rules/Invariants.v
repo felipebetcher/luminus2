@@ -260,4 +260,17 @@ Definition tries (m : machine) :=
 Theorem reached_tries m : reached m -> tries m.
 Admitted.
 
+(* What a read sees of a fact: the layers from Root in to the group, but
+   those a round keeps provisional (Machine.v `held`). They join: a tell
+   stands only on a fact made in its frame, so the layers holding a fact
+   lie on one stretch of the way out from its maker. The search checks it
+   on every state reached (`reads join`), and so does `Machine::audit`
+   at every step. *)
+Definition visible (m : machine) g f :=
+  filter (fun h => match round_around m h with Some r => made_inside m r f | None => true end) (chain m g).
+Definition reads_join (m : machine) := forall g f, join_all f (on_groups m (visible m g f) f) <> None.
+
+Theorem reached_reads_join m : reached m -> reads_join m.
+Admitted.
+
 End Invariants.

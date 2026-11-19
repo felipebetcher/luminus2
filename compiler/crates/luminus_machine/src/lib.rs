@@ -415,6 +415,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                         "{fact:?} judged in {space:?}: by its holders and by the walk differ"
                     ));
                 }
+                if !self.reads_join(*space, *fact) {
+                    return Err(format!(
+                        "{fact:?} read in {space:?}: the layers it sees do not join"
+                    ));
+                }
                 if self.held(*space, *fact) != self.held_by_walk(*space, *fact) {
                     return Err(format!(
                         "{fact:?} read in {space:?}: by its holders {:?}, by the walk {:?}",

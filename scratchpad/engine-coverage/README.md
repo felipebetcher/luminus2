@@ -84,7 +84,8 @@ Each is checked in Rust, not proved:
 - each fact's join is commutative, idempotent and associative (checked on
   the values met, in tests);
 - the invariants of a reached machine (`Machine::audit` at every step in
-  tests; the search on every state of the model).
+  tests; the search on every state of the model), among them that the
+  layers a read sees join (`reads_join`).
 
 ## What is proved
 
@@ -95,9 +96,12 @@ Each is checked in Rust, not proved:
    did not note the questions its run entered that were not open, and
    that a task restored from a trial's copy broke the counts of its runs
    (both fixed, each with a test in `luminus_machine/tests/rules.rs`).
-   A record taken where it holds is the run done again (`replays`).
-   Left: that a read made through a space answers alike later inside it
-   (what the record's condition on a read rests on).
+   A record taken where it holds is the run done again (`replays`), and
+   so it is where the Rust record holds (`takes`, `rules/Grows.v`): a
+   record keeps each read by its value, checked where it is taken, and
+   each tell it does again only grows what the reads after it see. Rests
+   on two invariants of a reached machine, checked by the search and by
+   `Machine::audit`.
 2. **Every order of the steps ends alike**, with the decisions of a space
    taken where it is stable, in three degrees: attempts, then choices,
    then rounds. Each degree checked first by the search of the model.
