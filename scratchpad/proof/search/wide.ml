@@ -341,11 +341,8 @@ let places_fresh (m : machine) =
   let unopened = List.for_all (fun (t : task0) -> t.open_of <> [] ||
       (match t.stack, t.prog_of with [ BlockOf _ ], _ -> true | [ _; BlockOf _ ], Ret _ -> true | _ -> false)) all_tasks in
   let no_root_task = List.for_all (fun (t : task0) -> t.group_of <> []) m.tasks in
-  let block_alone = List.for_all (fun (t : task0) -> match t.stack with
-      | BlockOf _ :: rest -> rest = [] && (match List.find_opt (fun h -> h.gid = t.group_of) m.groups with
-                                           | Some h -> h.up = [] | None -> false)
-      | _ -> true) m.tasks in
-  let main_home = List.for_all (fun (t : task0) -> match t.stack with MainOf g :: _ -> t.group_of = g | _ -> true) m.tasks in
+  let block_alone = List.for_all (fun (t : task0) -> match t.stack with BlockOf _ :: rest -> rest = [] | _ -> true) m.tasks in
+  let main_home = List.for_all (fun (t : task0) -> match t.stack with MainOf g :: _ -> Engine.within m t.group_of g | _ -> true) m.tasks in
   let mains = List.filter_map (fun (t : task0) -> match t.stack with MainOf g :: _ -> Some g | _ -> None) m.tasks in
   let main_once = List.length (List.sort_uniq compare mains) = List.length mains in
   (* the shape of every task (rules/Preserved.v, task_fit, unopened, bodied) *)
@@ -381,14 +378,12 @@ let places_fresh (m : machine) =
           not (List.exists (fun h -> h.kind = Try (key_of b [])) m.groups)
       | _ -> true) m.tasks in
   let has_main g (t : task0) = List.exists (function MainOf g' -> g' = g | _ -> false) t.stack in
-  let main_deep = List.for_all (fun (t : task0) -> List.for_all (function MainOf g -> t.group_of = g | _ -> true) t.stack) m.tasks in
+  let main_deep = List.for_all (fun (t : task0) -> List.for_all (function MainOf g -> Engine.within m t.group_of g | _ -> true) t.stack) m.tasks in
   let main_one = List.for_all (fun h -> List.length (List.filter (has_main h.gid) m.tasks) <= 1) m.groups in
   let rec backs_then_block = function
     | [ BlockOf _ ] -> true | Back _ :: rest -> backs_then_block rest | _ -> false in
   let block_deep = List.for_all (fun (t : task0) ->
-      not (List.exists (function BlockOf _ -> true | _ -> false) t.stack)
-      || (backs_then_block t.stack && (match List.find_opt (fun h -> h.gid = t.group_of) m.groups with
-                                       | Some h -> h.up = [] | None -> false))) m.tasks in
+      not (List.exists (function BlockOf _ -> true | _ -> false) t.stack) || backs_then_block t.stack) m.tasks in
   let items_checks = List.for_all (fun (_, (t : task0)) -> t.group_of <> [] && (match t.stack with [ CheckOf _ ] -> true | _ -> false)) m.items in
   let mains_live = List.for_all (fun (t : task0) ->
       List.for_all (function MainOf g -> List.exists (fun h -> h.gid = g) m.groups | _ -> true) t.stack) all_tasks in
@@ -400,11 +395,11 @@ let places_fresh (m : machine) =
   let body_key = List.for_all (fun ((n, _), (w : task0)) ->
       List.for_all (fun (t : task0) -> not (has_main n t) || block_key_of t = block_key_of w) m.tasks) m.awaiting in
   [ ("every MainOf names a live group", mains_live); ("a body and its waiter share the block", body_key);
-    ("task fit", fit); ("unopened", unopened_); ("a body's frames in its group", main_deep);
+    ("task fit", fit); ("unopened", unopened_); ("a body's frames within its group", main_deep);
     ("one body thread per group", main_one); ("a block's frames: returns, then the block", block_deep);
     ("an item is a check outside Root", items_checks);
-    ("no task in Root", no_root_task); ("a block's question alone on its frame, under Root", block_alone);
-    ("a body in its group", main_home); ("one body per group", main_once);
+    ("no task in Root", no_root_task); ("a block's question alone on its frame", block_alone);
+    ("a body within its group", main_home); ("one body per group", main_once);
     ("places nonempty", places_nonempty); ("a task with nothing open is its block's", unopened);
     ("claims apart", !apart); ("no name in a claim", names_free); ("no item in a claim", items_free);
     ("no try while a task may open it", opener_ok); ("frames nested", nest) ]
@@ -506,6 +501,17 @@ let rec checks_of ?l (m : machine) =
   let layers_on_way = List.for_all (fun h -> h.gid = [] ||
       List.for_all (fun (f, _) -> List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
                                     (to_frame_ h.gid n_)) h.layer) m.groups in
+  (* right under Root only blocks (rules/Invariants.v, only_blocks_under_root) *)
+  let under_root = List.for_all (fun h -> h.gid = [] || h.up <> [] || (match h.kind with Block _ -> true | _ -> false)) m.groups in
+  (* a round's layer, of a fact made inside the round, stands on a maker
+     on the layer's way out inside the round (rules/Invariants.v,
+     inner_makers_on_way) *)
+  let inner_makers = List.for_all (fun h ->
+      match Engine.round_around m h.gid with
+      | None -> true
+      | Some r -> List.for_all (fun (f, _) -> not (Engine.made_inside0 m r f) ||
+                    List.exists (fun x -> Engine.within m x r && (match find x with Some y -> makes y f | None -> false))
+                      (Engine.chain m h.gid)) h.layer) m.groups in
   let all_tasks = m.tasks @ List.map snd m.awaiting @ List.map snd m.items in
   (* stage and level of every task (rules/Preserved.v, task_level) *)
   let task_level = match l with
@@ -631,7 +637,7 @@ let rec checks_of ?l (m : machine) =
     ("waiter place", waiter_place); ("ends level", ends_level); ("no waiter for a block", no_block_waiter);
 
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
-    ("layers on way", layers_on_way);
+    ("layers on way", layers_on_way); ("only blocks under Root", under_root); ("inner makers on the way", inner_makers);
     ("layers home", layers_home);
     ("consistent", consistent); ("reads join", reads_join);
     ("names once", distinct ids); ("holes one maker", distinct holes);
@@ -997,6 +1003,21 @@ let named : (string * system) list = [
   [ (block_kind 0, PCheck (1, Lit 0, PCheck (0, Lit 0, ok 0)));
     (0, PAsk (QFinal (Own (0, 0)), PTell (Own (0, 1), Var 0, ok 0), ok 1));
     (1, PAttempt (PAttempt (PTell (Own (0, 0), Lit 2, ok 0), PTell (Own (0, 1), Lit 1, ok 0), ok 5), ok 0, ok 1));
+    (block_kind 1, ok 0) ];
+  (* A trial opened in a round takes the round's body with it: the body
+     answers its round only from the round itself, bare *)
+  "a trial in a round takes the round's body, bare (an answer comes from its group)",
+  [ (bare, PRet None);
+    (block_kind 0, PAsk (QRuled 2, PTell (Own (0, 0), Var 0, ok 0), ok 1));
+    (2, PCheck (1, Lit 0, PAsk (QFinal (Own (0, 1)), ok 0, ok 0)));
+    (1, PAttempt (ok 0, ok 0, ok 0));
+    (block_kind 1, ok 0) ];
+  (* A trial opened in a bare block's group takes the block's question *)
+  "a trial in a bare block takes its question (it leaves from the block's group)",
+  [ (bare, PRet None);
+    (block_kind 0, PCheck (1, Lit 0, ok 0));
+    (1, PAttempt (PCheck (0, Lit 0, PAsk (QFinal (Own (0, 1)), ok 0, ok 0)), ok 0, ok 0));
+    (0, PAttempt (ok 0, ok 0, ok 0));
     (block_kind 1, ok 0) ];
 ]
 

@@ -234,17 +234,65 @@ Definition layers_on_way (m : machine) :=
 Theorem reached_shaped m : reached m -> shaped m.
 Admitted.
 
+(* Right under Root are only the blocks' groups: every other group opens
+   inside a group a task runs in, and a block's group is kept into Root
+   only once nothing is inside it. The search checks it on every state
+   reached. *)
+Definition only_blocks_under_root (m : machine) :=
+  forall h, In h (groups m) -> gid h <> [] -> up h = [] -> exists q, kind h = Block q.
+
+Theorem reached_only_blocks_under_root m : reached m -> only_blocks_under_root m.
+Admitted.
+
+(* A value a round's read sees, of a fact made inside the round, stands on
+   a group on the layer's way out that is inside the round and makes the
+   fact: a tell in the round is of a fact made on its way, and a kept
+   group brings its cells with its layer. So a drop beside the layer
+   leaves what the read sees. The search checks it on every state
+   reached. *)
+Definition inner_makers_on_way (m : machine) :=
+  forall h f v r, In h (groups m) -> find (layer h) f = Some v -> round_around m (gid h) = Some r -> made_inside m r f = true ->
+  existsb (fun x => within m x r && match find_group m x with Some y => makes y f | None => false end) (chain m (gid h)) = true.
+
+Theorem reached_inner_makers_on_way m : reached m -> inner_makers_on_way m.
+Admitted.
+
+(* Nothing beside an open trial steps: a trial opens as a step of its
+   attempt, which was settled, so everything inside the trial's frame but
+   outside the trial's group around is blocked and stays so until the
+   trial ends. The search checks it on every state reached
+   (`still_beside_trials`). *)
+Definition still_beside_trials (m : machine) :=
+  forall h, In h (groups m) -> kind h = Trial ->
+  (forall i t, nth_error (tasks m) i = Some t -> within m (group_of t) (frame_of m (gid h)) = true ->
+               within m (group_of t) (up h) = false -> step_task improve final cells_of rule declare m i t = None) /\
+  (forall x, In x (groups m) -> gid x <> [] -> within m (gid x) (frame_of m (gid h)) = true ->
+             within m (gid x) (up h) = false -> group_step improve final cells_of rule declare m (gid x) = None).
+
+Theorem reached_still_beside_trials m : reached m -> still_beside_trials m.
+Admitted.
+
+(* A round whose rule answered and moved nothing is kept as it answers:
+   a round that holds an answer throws its work away. The search checks it
+   on every state reached (`rounds_throw`). *)
+Definition rounds_throw (m : machine) :=
+  forall h q key x s v, In h (groups m) -> kind h = Round q key x s -> main h = Some (Ok v) ->
+  match join_of (declare q) x v with Some y => y <> x | None => True end.
+
+Theorem reached_rounds_throw m : reached m -> rounds_throw m.
+Admitted.
+
 Theorem reached_layers_on_way m : reached m -> layers_on_way m.
 Admitted.
 
 (* Where tasks run and what they answer: no task runs in Root; a block's
-   question answers alone on its frame, in a group right under Root; a
-   group's body runs in it, and only one task answers a group. The
+   question answers alone on its frame; a group's body runs in it, or in
+   a trial inside it that took it, and only one task answers a group. The
    search checks it on every state reached. *)
 Definition bodies (m : machine) :=
   (forall t, In t (tasks m) -> group_of t <> []) /\
-  (forall t b rest, In t (tasks m) -> stack t = BlockOf b :: rest -> rest = [] /\ up_of m (group_of t) = []) /\
-  (forall t g rest, In t (tasks m) -> stack t = MainOf g :: rest -> group_of t = g) /\
+  (forall t b rest, In t (tasks m) -> stack t = BlockOf b :: rest -> rest = []) /\
+  (forall t g rest, In t (tasks m) -> stack t = MainOf g :: rest -> within m (group_of t) g = true) /\
   (forall i j t u g r1 r2, i <> j -> nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
                            stack t = MainOf g :: r1 -> stack u = MainOf g :: r2 -> False).
 

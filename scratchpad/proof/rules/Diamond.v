@@ -13,7 +13,8 @@
    - group and group: two groups with a step are never one inside the
      other (`steps_apart`), and their edits meet only in a group around
      both, where joins and waiters commute.
-   Each case is a lemma below. *)
+   The cases are in DiamondTasks.v and DiamondGroups.v, and those with a
+   round kept as its rule answers in DiamondRounds.v. *)
 From Stdlib Require Import List Arith Bool Permutation Lia.
 From Proof Require Import Design Machine Invariants Independence Alike Respect.
 Import ListNotations.
@@ -107,26 +108,5 @@ Lemma nth_replace_other m i j ts u :
 Proof.
   intros Ne Hj. unfold replace, with_tasks; simpl. apply In_nth_error. apply in_or_app. right. apply (in_without _ i j); assumption.
 Qed.
-
-(* ------------------------------------------------------------ the three diamonds *)
-
-(* The diamond for every rule: rounds, items and trials included. *)
-Lemma diamond_tasks m i t j u m1 m2 :
-  reached improve final cells_of rule declare m -> i <> j ->
-  nth_error (tasks m) i = Some t -> nth_error (tasks m) j = Some u ->
-  step_task m i t = Some m1 -> step_task m j u = Some m2 -> meet m1 m2.
-Admitted.
-
-Lemma diamond_task_group m i t h m1 m2 :
-  reached improve final cells_of rule declare m ->
-  nth_error (tasks m) i = Some t -> step_task m i t = Some m1 ->
-  In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m2 -> meet m1 m2.
-Admitted.
-
-Lemma diamond_groups m h k m1 m2 :
-  reached improve final cells_of rule declare m -> gid h <> gid k ->
-  In h (groups m) -> In k (groups m) -> gid h <> [] -> gid k <> [] ->
-  group_step m (gid h) = Some m1 -> group_step m (gid k) = Some m2 -> meet m1 m2.
-Admitted.
 
 End Diamond.

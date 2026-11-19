@@ -387,7 +387,9 @@ is a group with its own layer of the store, and a group takes a step of
 its own only where nothing inside it can move. A choice is the least
 stage, then the earliest place. Inside a round, what is told of a fact
 made outside it stays the round's until the round is kept, and no read
-sees it before, so no read sees less after a step than before.
+sees it before, so no read sees less after a step than before. A body,
+and a block's question, answer their group only from the group itself:
+one a trial took waits until the trial is kept or gives it back.
 
 `machine/quick.sh` checks it in about a minute: every case of the
 catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and
@@ -402,16 +404,19 @@ a set-aside trial gives back. `rules/check.sh` builds the proofs.
 |---|---|---|
 | alike machines step alike, for every rule | `alike_step` (rules/Respect.v) | nothing: closed |
 | two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
+| two runs that end, end alike, for every rule | `ends_alike` (rules/Closing.v) | the same invariants, and the six cases of a round kept as its rule answers (rules/DiamondRounds.v), admitted |
 | such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back |
 
 ## Not proved
 
 - **Runs end alike with rounds.** Local confluence for every rule is
-  stated in rules/Diamond.v and admitted. Each attempt at
-  its task case so far found a defect of the machine, now fixed (a
-  round's reads could shrink, then a trial's in a round). The search
-  checks it on its programs.
+  proved but for the six cases where a round is kept as its rule answers
+  (rules/DiamondRounds.v), admitted: a task still in the round goes on in
+  the group around, and must decide as it did. Each attempt at the
+  rounds so far found a defect of the machine, now fixed (a round's reads
+  could shrink; a trial's in a round; a body a trial took answered its
+  group from inside the trial). The search checks it on its programs.
 - **The invariants of a reached machine, in seven steps.** rules/Preserved.v
   proves them but for clearing, keeping and resuming a group and for
   trials. The search checks every invariant on every state, but for the

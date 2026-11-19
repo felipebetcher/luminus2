@@ -18,8 +18,8 @@ cp "$here"/codes.ml "$here"/lang.ml "$here"/main.ml "$here"/designs.ml "$here"/c
 cd "$build"
 if [ "$1" = wide ]; then
   shift
-  opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml 2>/dev/null \
-    || opam exec --switch=luminus-model -- ocamlfind ocamlopt -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml
+  opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -package unix -linkpkg -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml 2>/dev/null \
+    || opam exec --switch=luminus-model -- ocamlfind ocamlopt -package unix -linkpkg -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml
   ./wide "$@"
 elif [ "$1" = compare ]; then
   opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -o compare codes.ml engine.mli engine.ml lang.ml designs.ml compare.ml 2>/dev/null \

@@ -9,7 +9,8 @@ its own, in a few seconds, with Rocq 9.2 in the opam switch
 `luminus-model`. `Axioms.v` prints what each theorem of the rules rests
 on: every one is closed under the global context. The order theorems over
 `../Machine.v` (Invariants, Independence, Alike, Respect, Preserved,
-Tiling, Unrounded, Diamond, DiamondTasks, DiamondGroups, Closing) rest on
+Tiling, Unrounded, Diamond, DiamondTasks, DiamondGroups, DiamondRounds,
+Closing) rest on
 what `../README.md` says under "The machine".
 
 ## The kinds of feature
@@ -113,12 +114,13 @@ way on a "no".
 
 | Property | Theorem | Rests on |
 |---|---|---|
-| Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
+| Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_layers_on_way`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, `reached_still_beside_trials`, `reached_rounds_throw`, `reached_only_blocks_under_root`, `reached_inner_makers_on_way`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
+| Two runs that end, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants, and the six cases where a round is kept as its rule answers (`meet_absorb_kept`, `meet_simple_kept`, `meet_drop_kept`, `meet_leave_kept`, `meet_kept_kept`, `meet_kept_plan`, DiamondRounds.v): admitted |
 | A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
 | Rules where no question assumes anything of itself reach no round | `reached_unrounded` (Unrounded.v) | nothing |
-| Two task steps from a reached machine meet again, for rules where no question assumes anything of itself (later stages, items and trials in) | `diamond_tasks_unrounded` (DiamondTasks.v) | the invariants of a reached machine, among them `reads_join` and `gives_back_inside` (Invariants.v), checked by the search |
+| Two task steps from a reached machine meet again, two groups' steps, and a task's and a group's, a round started again among them | `diamond_tasks` (DiamondTasks.v), `diamond_groups`, `diamond_task_group` (DiamondGroups.v) | the invariants of a reached machine (Invariants.v), checked by the search; the cases where a round is kept as its rule answers, taken as given |
 
 ## Not proved
 
@@ -131,10 +133,12 @@ way on a "no".
   but for some facts run alike, or the second conflicts) and
   `nothing_woken`; its two persistence theorems are admitted. The route
   for every program is `ROUTE.md`.
-- Over `../Machine.v`, two runs that end, end alike for every rule:
-  local confluence with rounds is stated in `Diamond.v` and admitted;
-  for rules with no round it is proved (`Closing.v`). With it: every
-  order of blocks ends alike
+- Over `../Machine.v`, the six cases of local confluence where a round is
+  kept as its rule answers, what still runs in it going on in its frame:
+  stated and admitted in `DiamondRounds.v`, with what they rest on
+  (`kept_split`, `kept_fields`). Every other case is proved, and for rules
+  with no round no round is kept, so `ends_alike_unrounded` rests on the
+  invariants alone. With all six: every order of blocks ends alike
   (`../conduct/`), and the restriction, the relaxation and "both" over
   the design.
 - A guard that asks a question (`guard_question_total`) is total, but

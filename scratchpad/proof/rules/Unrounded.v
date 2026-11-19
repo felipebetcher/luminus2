@@ -178,7 +178,8 @@ Proof.
     - apply un_keep, un_verdicts, un_replace, U. }
   destruct (prog_of t) as [r | q k | f v k | q us a k | p body k | body k].
   - destruct (stack t) as [| [] [|]]; try (injection E as <-; apply Bt).
-    destruct (_ || _ || _); [discriminate | injection E as <-; apply Bt].
+    all: try (destruct (same_path _ _); [injection E as <-; apply Bt | discriminate]).
+    destruct (_ || _); [discriminate | injection E as <-; apply Bt].
   - destruct q as [f v | f | q us | | l | l | l | c | kd]; try (injection E as <-; apply un_replace, U).
     + destruct (seen improve m t (fact_code f)); [| discriminate]. destruct (at_least _ _ _ _); [| discriminate].
       injection E as <-. apply un_replace, U.

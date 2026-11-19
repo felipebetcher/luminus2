@@ -1,25 +1,37 @@
-# Theorem 2 for every rule: the route
+# Theorem 2 for every rule: what is left
 
-`rules/Diamond.v` states the three diamonds for every rule, admitted.
-`rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove them for rules
-where no question assumes anything of itself (`Unrounded.v`): later
-stages, items and trials are in, rounds are not. `rules/Closing.v` gives
-from them `ends_alike_unrounded`. The route generalizes those two files
-in place to rounds, so one proof stands.
+`rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove the diamonds for
+every rule, rounds in, but where a round is kept as its rule answers
+(`Kept`): those cases they take as given. `rules/DiamondRounds.v` states
+the six of them, admitted. `rules/Closing.v` gives `ends_alike` from
+them, and `ends_alike_unrounded` with nothing taken, since where no
+question assumes anything of itself no round is kept.
 
-## What a round adds to a task's step
+## A round kept
 
-- a question that assumes something of itself opens a round (`Simple`
-  with the round's group, its first task and the asker waiting);
-- a round's rule answering what it assumed keeps the round (`Kept`), with
-  tasks still inside it moving to the group around;
-- a conflict drops the attempt around the task's group, past rounds
-  (`attempt_of`);
-- a read sees the layers a round keeps provisional (`visible`,
-  Invariants.v), and a tell is judged out to the innermost round;
-  `made_here` and `is_block` read through rounds to the frame.
+- `Kept` is `answered` (the round's answer set and its body gone, a
+  simple edit), then `keep` of the round into the group around.
+- Its layer joins whole there (`kept_fields`: the fields as for a kept
+  group), or a join refuses and the attempt around fails (`kept_split`).
+  The failure takes the answer with it (`drop_answered_alike`): that case
+  is the one of a drop by the body.
+- The body answers from the round itself (`decide_main_group`). A task of
+  the other step outside the round decides as it did (`grown`). One inside
+  it goes on in the group around, or keeps its group with the round gone
+  from its chain, and must decide as it did: its reads see at least what
+  they saw (the round's provisional facts become visible), its tells are
+  judged out to the next round (a refusal there is the conflict the keep
+  meets in the other order), and `made_here` and `is_block` read through
+  rounds alike. This needs `grown` and `decide_grown` for a task moved
+  from one group to another.
 
-## What a round adds to a group's step
+## The six cases
 
-- start a round again (`again`);
-- a round that defers takes no step (`deferring`).
+- `meet_absorb_kept`: a drop of the attempt around the round.
+- `meet_simple_kept`: a simple step, outside the round or inside it.
+- `meet_drop_kept`: a drop apart from the round, or of an attempt inside
+  it.
+- `meet_leave_kept`: a block leaves; its frame is apart from the round's,
+  so the two joins never meet.
+- `meet_kept_kept`: another round kept, apart or one inside the other.
+- `meet_kept_plan`: a group's step, apart from the round or inside it.

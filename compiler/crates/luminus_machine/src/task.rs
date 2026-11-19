@@ -224,7 +224,9 @@ impl Task {
 pub enum Wait {
     /// A read or a tell of this fact.
     Fact(Fact),
-    /// A block's question has answered, and waits for the rest of its work.
+    /// A block's question has answered, and waits for the rest of its work;
+    /// or an answer waits to be back in the group it answers, from a trial
+    /// that took it.
     Answering,
     /// The attempt it opened.
     Waiter,
@@ -250,8 +252,17 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         match task.state {
             State::Resume(_) => None,
             State::Waiting(_) => Some(Wait::Waiter),
+            // An answer comes from the group it answers: a body or a block's
+            // question a trial took waits until it is back there.
             State::Return(_) => match task.bottom {
-                Bottom::Block(_) if task.frames.is_empty() && self.block_busy(id) => {
+                Bottom::Block(_)
+                    if task.frames.is_empty()
+                        && (self.block_busy(id)
+                            || self.space(task.space).around != Some(self.root)) =>
+                {
+                    Some(Wait::Answering)
+                }
+                Bottom::Body(round) if task.frames.is_empty() && task.space != round => {
                     Some(Wait::Answering)
                 }
                 _ => None,

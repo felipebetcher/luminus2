@@ -305,8 +305,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// Something of a block ended: its question, waiting for the rest of
-    /// its work, looks again.
+    /// Something of a block ended, or a trial: an answer waiting for the
+    /// rest of its work, or to be back in its group, looks again.
     pub(crate) fn wake_answering(&mut self) {
         for id in std::mem::take(&mut self.answering) {
             self.ready(id);

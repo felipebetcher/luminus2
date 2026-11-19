@@ -1278,6 +1278,7 @@ Proof.
   - (* Ret *)
     assert (Hb : alike (back_to improve declare m i t r) (back_to improve declare m' i' t r)) by (apply back_to_alike; assumption).
     destruct (stack t) as [| [] [|]]; simpl; try exact Hb.
+    all: try (destruct (same_path g _); [exact Hb | exact Logic.I]).
     rewrite (other_tasks_alike m m' i i' t (fun u => within m (group_of u) g) (fun u => within m' (group_of u) g) (proj1 H) Hi Hi')
       by (intro; apply within_alike; assumption).
     rewrite (existsb_groups_alike m m' (fun h => strictly m (gid h) g) (fun h => strictly m' (gid h) g) H)
@@ -1285,7 +1286,8 @@ Proof.
     rewrite (existsb_ext_in (fun e => within m (fst (fst e)) g) (fun e => within m' (fst (fst e)) g))
       by (intros; apply within_alike; assumption).
     rewrite (existsb_perm _ (items m) (items m')) by (apply up_to_eq, H).
-    destruct (_ || _ || _); simpl; [exact Logic.I | exact Hb].
+    rewrite (up_of_alike m m' g H).
+    destruct (_ || _ || _ || _); simpl; [exact Logic.I | exact Hb].
   - (* Ask *)
     destruct q as [f v | f | q us | | l | l | l | c | kd]; simpl; try (apply Hr).
     + rewrite (seen_alike m m' t (fact_code f) H). destruct (seen improve m' t (fact_code f)); [| exact Logic.I].

@@ -126,7 +126,10 @@
      around it, as its items are chosen), so
      everything in the frame is blocked when it opens. What is inside the
      frame, its items too, moves into the trial (Oz's search runs a
-     clone), and is set aside as it was. A trial whose body waits goes on
+     clone), and is set aside as it was. A body it takes, of a round or
+     of the trial around, and a block's question, answer their group only
+     from the group itself: they wait until the trial is kept or, failed,
+     gives them back as they were. A trial whose body waits goes on
      with the frame's next item, inside it. Kept, where its body answered
      and it is stable, what is in it goes back to the frame as it is,
      blocked tasks and items included. Failed, it is dropped and the
@@ -626,8 +629,15 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
           ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t)) :: awaiting m2)
           (items m2) (aside m2) (verdicts m2) (said m2) (steps m2).
 
-(* A block's question that has its answer waits for the rest of its work. *)
-Definition answering (t : task) : bool := match prog_of t, stack t with Ret _, [BlockOf _] => true | _, _ => false end.
+(* A block's question that has its answer waits for the rest of its work,
+   and a body a trial took waits to answer its group until it is back in
+   it. *)
+Definition answering (t : task) : bool :=
+  match prog_of t, stack t with
+  | Ret _, [BlockOf _] => true
+  | Ret _, MainOf g :: _ => negb (same_path (group_of t) g)
+  | _, _ => false
+  end.
 
 (* A task of a later stage at an attempt waits to open a trial. *)
 Definition opener (t : task) : bool :=
@@ -638,13 +648,16 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
   let g := group_of t in
   match prog_of t with
   | Ret r =>
-      (* a block's question answers once nothing else of the block runs
-         and no item of it is left to choose *)
+      (* a block's question answers once nothing else of the block runs,
+         no item of it is left to choose, and it is in the block's group;
+         a body answers its group from the group itself *)
       match stack t with
       | [BlockOf _] => if existsb (fun e => negb (Nat.eqb (fst e) i) && within m (group_of (snd e)) g) (indexed (tasks m))
                           || existsb (fun h => strictly m (gid h) g) (groups m)
                           || existsb (fun e => within m (fst (fst e)) g) (items m)
+                          || negb (same_path (up_of m g) [])
                        then None else Some (back_to m i t r)
+      | MainOf g' :: _ => if same_path g g' then Some (back_to m i t r) else None
       | _ => Some (back_to m i t r)
       end
   | Ask (AtLeast f v) k =>

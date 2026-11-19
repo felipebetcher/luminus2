@@ -52,7 +52,7 @@ fn every_case_reads_and_prints_back_as_it_was() {
         assert_eq!(case.expression().to_string(), line, "line {number}");
         count += 1;
     }
-    assert_eq!(count, 4469);
+    assert_eq!(count, 4471);
 }
 
 fn tagged(head: &str, items: Vec<Expression>) -> String {
