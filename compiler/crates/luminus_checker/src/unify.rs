@@ -32,7 +32,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Reader, Work};
 use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Value};
-use crate::world::{Context, Missing, Wrong};
+use crate::world::{Context, Wrong};
 use luminus_terms::{Declaration, Read as _};
 
 /// Two values a branch takes to be one, each with its type.
@@ -127,7 +127,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         };
         let depth = self.world().depth(self.context);
         match converting.compare(work, depth, left, right, Comparison::Same) {
-            Err(Wrong::Missing(Missing::Arithmetic | Missing::Equality)) => Ok(false),
+            Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,
         }
     }
@@ -173,18 +173,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             return Ok(Step::Waits);
         }
-        match (store.node(left), store.node(right)) {
+        match (
+            self.reader.rigid_parts(left),
+            self.reader.rigid_parts(right),
+        ) {
             (
-                Node::Rigid {
-                    global: one,
-                    instance,
-                    arguments: one_arguments,
-                },
-                Node::Rigid {
-                    global: other,
-                    instance: other_instance,
-                    arguments: other_arguments,
-                },
+                Some((one, instance, one_arguments)),
+                Some((other, other_instance, other_arguments)),
             ) => {
                 let (Some(one_former), Some(other_former)) =
                     (self.former_of(one), self.former_of(other))
@@ -212,8 +207,6 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 else {
                     return Ok(Step::Split(Vec::new()));
                 };
-                let one_arguments = store.list(one_arguments).to_vec();
-                let other_arguments = store.list(other_arguments).to_vec();
                 Ok(Step::Split(self.pairs(
                     work,
                     (left_closure, right_closure),
@@ -222,23 +215,25 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     &other_arguments,
                 )?))
             }
-            (Node::Tuple(one), Node::Tuple(other)) => {
-                let Node::TupleType(closure) =
-                    store.node(self.reader.weak_head(work, equation.left_type)?)
-                else {
-                    return Ok(Step::Waits);
-                };
-                let one = store.list(one).to_vec();
-                let other = store.list(other).to_vec();
-                Ok(Step::Split(self.pairs(
-                    work,
-                    (closure, closure),
-                    0,
-                    &one,
-                    &other,
-                )?))
-            }
-            _ => Ok(Step::Waits),
+            _ => match (store.node(left), store.node(right)) {
+                (Node::Tuple(one), Node::Tuple(other)) => {
+                    let Node::TupleType(closure) =
+                        store.node(self.reader.weak_head(work, equation.left_type)?)
+                    else {
+                        return Ok(Step::Waits);
+                    };
+                    let one = store.list(one).to_vec();
+                    let other = store.list(other).to_vec();
+                    Ok(Step::Split(self.pairs(
+                        work,
+                        (closure, closure),
+                        0,
+                        &one,
+                        &other,
+                    )?))
+                }
+                _ => Ok(Step::Waits),
+            },
         }
     }
 
@@ -357,6 +352,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             Node::Proof { proposition } => {
                 found = found.max(self.occurs(work, level, proposition, false, seen)?);
+            }
+            Node::Natural { .. } => {}
+            Node::Offset { rest, .. } => {
+                found = found.max(self.occurs(work, level, rest, constructors, seen)?);
+            }
+            Node::Word { type_, .. } => {
+                found = found.max(self.occurs(work, level, type_, false, seen)?);
             }
             Node::Waits { head, spine } => {
                 let eliminations = store.eliminations(spine);

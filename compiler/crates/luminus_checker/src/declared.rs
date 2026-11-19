@@ -1,0 +1,365 @@
+//! A declared function computed by the equation of its result
+//! (`language/values.md`, Constants and keys, What the checker
+//! evaluates).
+//!
+//! **A value an equation names.** A declared function has no body. Where
+//! its result is `(r: FixedInteger(s, w), same: P(r))` and `P(r)`, with
+//! `r` a new variable, comes to `Equal(T, number(r), n)` or
+//! `Equal(T, n, number(r))`, where `number` is the number of a word
+//! (`Known::NumberOf`), or that number modulo the size of the range of
+//! the type, and `n` a closed number, the call is `(k, p)`: `k` the word
+//! of the type whose number is `n`, where the type has one, and `p` a
+//! proof of `P(k)`. The number of a word is one to one within its range,
+//! so the equation names one value. The rule reads the type and nothing
+//! else, so the externals of `fixed_integers.lus` and any declared
+//! function of that shape compute on literals: `4000 + 96` is `4096`.
+//!
+//! **One side.** A result of a `type` of two constructors of one field
+//! each, a `Decision` or the `Result` of a checked form, is the first
+//! constructor whose field computes: a value an equation names, or a
+//! proposition that holds on closed values alone, its field then a proof
+//! of it. On literals a decision is one side or the other.
+//!
+//! A proposition holds on closed values alone where it computes to the
+//! `Unit`, is an `Equal` of two closed numbers that are one, a tuple of
+//! such, or the negation of one that fails: it computes to the `Empty`,
+//! is an `Equal` of two closed numbers that differ, or a tuple with such
+//! a field.
+//!
+//! Time: the binders of the declared type, and the steps that read the
+//! equation. Space: the values those make.
+
+use luminus_structures::{Integer, natural};
+use luminus_terms::{Declaration, Known, NumberOf, Operation, Read as _};
+
+use crate::evaluate::{Reader, Work};
+use crate::number_values::{NumberType, fits};
+use crate::values::{Closure, Environment, Global, Instance, Node, Value};
+use crate::world::Wrong;
+
+/// How one side of an equation reads the number of the value it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// As it is.
+    Number,
+    /// Modulo the size of the range of its type.
+    Modulo,
+}
+
+/// A closed value as a proposition reads it: a number, or a word.
+#[derive(PartialEq, Eq)]
+enum Closed {
+    Number(luminus_structures::Rational),
+    Word(bool, Vec<u32>),
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
+    /// What a call of the declared function `global` at every argument
+    /// computes to, where its result names it; none where it does not.
+    pub fn declared_value(
+        self,
+        work: &mut Work<'_>,
+        global: Global,
+        instance: Instance,
+        arguments: &[Value],
+    ) -> Result<Option<Value>, Wrong> {
+        let Some(declaration) = self.declaration(global) else {
+            return Ok(None);
+        };
+        let declared = self.evaluate(
+            work,
+            global.source,
+            instance,
+            Environment::EMPTY,
+            declaration.type_(),
+        )?;
+        let declared = self.weak_head(work, declared)?;
+        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+            return Ok(None);
+        };
+        if self.binders(closure) != arguments.len() {
+            return Ok(None);
+        }
+        let result = self.result(work, closure, arguments)?;
+        let result = self.weak_head(work, result)?;
+        match self.store().node(result) {
+            Node::TupleType(fields) => self.named_by_equation(work, fields),
+            Node::Rigid { .. } => self.one_side(work, result),
+            _ => Ok(None),
+        }
+    }
+
+    /// The value of a result type `(r: FixedInteger(s, w), same: P(r))`
+    /// whose equation names `r`.
+    fn named_by_equation(
+        self,
+        work: &mut Work<'_>,
+        fields: Closure,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        if self.binders(fields) != 2 {
+            return Ok(None);
+        }
+        let word_type = self.binder_type(work, fields, &[])?;
+        let word_type = self.weak_head(work, word_type)?;
+        let NumberType::Fixed { signed, bits } = self.number_type(work, word_type)? else {
+            return Ok(None);
+        };
+        // A variable no context holds: the value the equation is read at.
+        let named = store.variable(u32::MAX);
+        let equation = self.binder_type(work, fields, &[named])?;
+        let Some([_, left, right]) = self.equality(work, equation)? else {
+            return Ok(None);
+        };
+        let (side, number) = match self.number_side(work, left, named, bits)? {
+            Some(side) => (side, right),
+            None => match self.number_side(work, right, named, bits)? {
+                Some(side) => (side, left),
+                None => return Ok(None),
+            },
+        };
+        let Some(Closed::Number(number)) = self.closed(work, number)? else {
+            return Ok(None);
+        };
+        if !number.is_whole() {
+            return Ok(None);
+        }
+        let (mut negative, mut magnitude) = number.numerator().parts();
+        // The number modulo the size of the range: within the range one
+        // value has it, the number itself below half the size and that
+        // less the size above.
+        if side == Side::Modulo {
+            let size = natural::shifted_left(&[1], u64::from(bits));
+            let half = natural::shifted_left(&[1], u64::from(bits - 1));
+            if negative || !natural::compare(&magnitude, &size).is_lt() {
+                return Ok(None);
+            }
+            if !natural::compare(&magnitude, &half).is_lt() {
+                magnitude = natural::difference(&size, &magnitude).ok_or(Wrong::Malformed)?;
+                negative = true;
+            }
+        }
+        if !fits(signed, bits, negative, &magnitude) {
+            return Ok(None);
+        }
+        let word = store.value(Node::Word {
+            type_: word_type,
+            negative,
+            magnitude: store.magnitude(&magnitude),
+        });
+        let proposition = self.binder_type(work, fields, &[word])?;
+        let proof = store.value(Node::Proof { proposition });
+        Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
+    }
+
+    /// The type and the two sides of an `Equal`, where a value is one at
+    /// its weak head.
+    fn equality(self, work: &mut Work<'_>, value: Value) -> Result<Option<[Value; 3]>, Wrong> {
+        let value = self.weak_head(work, value)?;
+        let Some((global, _, arguments)) = self.rigid_parts(value) else {
+            return Ok(None);
+        };
+        if !matches!(self.known(global), Some(Known::Equal { .. })) {
+            return Ok(None);
+        }
+        Ok(match arguments[..] {
+            [type_, left, right] => Some([type_, left, right]),
+            _ => None,
+        })
+    }
+
+    /// How one side of an equation reads the number of `named`, a word of
+    /// `bits` bits: as it is, or modulo the size of the range of its
+    /// type. Each step the side opens to is looked at. None for a side
+    /// that reads it neither way.
+    fn number_side(
+        self,
+        work: &mut Work<'_>,
+        side: Value,
+        named: Value,
+        bits: u32,
+    ) -> Result<Option<Side>, Wrong> {
+        let mut at = side;
+        loop {
+            work.step()?;
+            if self.reads_number_of(at, named) {
+                return Ok(Some(Side::Number));
+            }
+            if let Some((global, _, arguments)) = self.applied(at)
+                && let Some(Known::Operation {
+                    operation: Operation::Modulo,
+                    ..
+                }) = self.known(global)
+                && let [read, by] = arguments[..]
+                && self.reads_number_of(read, named)
+            {
+                let size = natural::shifted_left(&[1], u64::from(bits));
+                let by = work.nested(|work| self.closed(work, by))?;
+                if by
+                    == Some(Closed::Number(luminus_structures::Rational::whole(
+                        Integer::from_natural(&size),
+                    )))
+                {
+                    return Ok(Some(Side::Modulo));
+                }
+            }
+            match self.open(work, at)? {
+                Some(opened) => at = opened,
+                None => return Ok(None),
+            }
+        }
+    }
+
+    /// Whether a value is the number of `named`: a call of a member
+    /// stated the number of a word, at it.
+    fn reads_number_of(self, value: Value, named: Value) -> bool {
+        let Some((global, _, arguments)) = self.applied(value) else {
+            return false;
+        };
+        matches!(
+            self.known(global),
+            Some(Known::NumberOf {
+                number: NumberOf::Natural { .. } | NumberOf::Integer { .. },
+                ..
+            })
+        ) && arguments.last() == Some(&named)
+    }
+
+    /// A value as a closed number or a closed word, where it is one.
+    fn closed(self, work: &mut Work<'_>, value: Value) -> Result<Option<Closed>, Wrong> {
+        let head = self.weak_head(work, value)?;
+        if let Node::Word {
+            negative,
+            magnitude,
+            ..
+        } = self.store().node(head)
+        {
+            return Ok(Some(Closed::Word(
+                negative,
+                self.store().words(magnitude).to_vec(),
+            )));
+        }
+        Ok(self.closed_number(work, value)?.map(Closed::Number))
+    }
+
+    /// The value of a result of a `type` of two constructors of one field
+    /// each: the first whose field computes.
+    fn one_side(self, work: &mut Work<'_>, result: Value) -> Result<Option<Value>, Wrong> {
+        let Some((former, instance, parameters)) = self.rigid_parts(result) else {
+            return Ok(None);
+        };
+        let block = self.world.source(former.source);
+        let Some(Declaration::Former {
+            parameters: count, ..
+        }) = block.declaration(former.member)
+        else {
+            return Ok(None);
+        };
+        let constructors = block.constructors(former.member);
+        if constructors.len() != 2 || parameters.len() != count as usize {
+            return Ok(None);
+        }
+        for member in constructors {
+            let constructor = Global {
+                source: former.source,
+                member: *member,
+            };
+            let Some(declaration) = block.declaration(*member) else {
+                return Ok(None);
+            };
+            let declared = self.evaluate(
+                work,
+                former.source,
+                instance,
+                Environment::EMPTY,
+                declaration.type_(),
+            )?;
+            let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+                return Ok(None);
+            };
+            if self.binders(closure) != parameters.len() + 1 {
+                return Ok(None);
+            }
+            let field = self.binder_type(work, closure, &parameters)?;
+            let head = self.weak_head(work, field)?;
+            let named = match self.store().node(head) {
+                Node::TupleType(fields) => {
+                    work.nested(|work| self.named_by_equation(work, fields))?
+                }
+                _ => None,
+            };
+            let value = match named {
+                Some(value) => value,
+                None if work.nested(|work| self.holds_closed(work, field, true))? => {
+                    self.store().value(Node::Proof { proposition: field })
+                }
+                None => continue,
+            };
+            let mut arguments = parameters.clone();
+            arguments.push(value);
+            return Ok(Some(self.constructed(constructor, instance, &arguments)));
+        }
+        Ok(None)
+    }
+
+    /// Whether a proposition holds (`wanted`) or fails on closed values
+    /// alone, as the module's head says.
+    fn holds_closed(
+        self,
+        work: &mut Work<'_>,
+        proposition: Value,
+        wanted: bool,
+    ) -> Result<bool, Wrong> {
+        let store = self.store();
+        let head = self.weak_head(work, proposition)?;
+        if let Some((global, _, arguments)) = self.rigid_parts(head) {
+            match (self.known(global), &arguments[..]) {
+                (Some(Known::Unit), []) => return Ok(wanted),
+                (Some(Known::Empty), []) => return Ok(!wanted),
+                (Some(Known::Equal { .. }), [_, left, right]) => {
+                    let left = self.closed(work, *left)?;
+                    let right = self.closed(work, *right)?;
+                    return Ok(match (left, right) {
+                        (Some(left), Some(right)) => (left == right) == wanted,
+                        _ => false,
+                    });
+                }
+                _ => return Ok(false),
+            }
+        }
+        match store.node(head) {
+            Node::TupleType(closure) => {
+                let mut proofs = Vec::new();
+                for _ in 0..self.binders(closure) {
+                    let field = self.binder_type(work, closure, &proofs)?;
+                    let field_holds = work.nested(|work| self.holds_closed(work, field, true))?;
+                    if wanted && !field_holds {
+                        return Ok(false);
+                    }
+                    if !wanted && work.nested(|work| self.holds_closed(work, field, false))? {
+                        return Ok(true);
+                    }
+                    proofs.push(store.value(Node::Proof { proposition: field }));
+                }
+                Ok(wanted)
+            }
+            // `Not(P)`: a function of one binder to the `Empty`.
+            Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
+                let negated = self.binder_type(work, closure, &[])?;
+                let proof = store.value(Node::Proof {
+                    proposition: negated,
+                });
+                let result = self.result(work, closure, &[proof])?;
+                let result = self.weak_head(work, result)?;
+                let empty = self
+                    .rigid_parts(result)
+                    .is_some_and(|(global, _, _)| self.known(global) == Some(Known::Empty));
+                if !empty {
+                    return Ok(false);
+                }
+                work.nested(|work| self.holds_closed(work, negated, !wanted))
+            }
+            _ => Ok(false),
+        }
+    }
+}

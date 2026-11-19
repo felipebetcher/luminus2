@@ -1,0 +1,679 @@
+//! Numbers as values (`language/values.md`, Literals): a closed number of
+//! the `Natural` in binary, a closed number more than a value, a number
+//! of an integer type, and a list as the constructors it stands for; and
+//! the calls the rules compute on closed numbers.
+//!
+//! **One shape for one number.** `.Zero` and `.Successor` of a closed
+//! number are made as the closed number, and `.Successor` of any other
+//! value as one more than it (`constructed`): so a number written as a
+//! literal and the same number written with constructors are one value
+//! of the store, and only a `match` and a unification read a number as
+//! the constructor it stands for (`rigid_parts`). A list is made of its
+//! constructors, each item once.
+//!
+//! **What is computed.** A type of numbers is known by what its block
+//! states of it (`luminus_terms`, `Known`), never by its name. A call of
+//! an operation of the `Natural` on closed numbers is computed in binary
+//! with `luminus_structures::natural`, where its definition unfolds: it
+//! gives what unfolding gives, by the equations the operation is stated
+//! to meet, in one step. Of those equations, the steps that peel a
+//! closed number more than a value are taken in one too: `k + x` is `k`
+//! more than `x`, and a difference or an order of two numbers each more
+//! than a value drops the lesser closed part from both. The number of a
+//! word (`NumberOf`) is the number of a literal word, and the bits of a
+//! float literal are the word it is made of.
+//!
+//! Time: O(1) to make a number; a computation O(the words of its
+//! numbers), a product and a quotient O(n·m), and the power of two
+//! O(the words of the result), each word a step of the budget. Space:
+//! the result.
+
+use luminus_structures::natural;
+use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
+
+use crate::evaluate::{Reader, Work};
+use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::world::Wrong;
+
+/// What a type is to a number written at it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NumberType {
+    /// The `Natural`.
+    Natural(Global),
+    /// An integer type of a closed sign and width.
+    Fixed { signed: bool, bits: u32 },
+    /// An integer type whose sign or width is not closed.
+    Open,
+    /// No type of numbers.
+    Other,
+}
+
+/// A number of the `Natural` read one layer deep: its closed part, and
+/// the value that is more than, where it is not closed.
+struct Layer {
+    closed: Vec<u32>,
+    rest: Option<Value>,
+}
+
+impl Layer {
+    fn is_zero(&self) -> bool {
+        self.closed.is_empty() && self.rest.is_none()
+    }
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
+    /// The name of the language a member is stated to be.
+    pub fn known(self, global: Global) -> Option<Known> {
+        self.world.source(global.source).known(global.member)
+    }
+
+    /// The closed number `words` of the `Natural` `natural`.
+    pub fn natural_number(self, natural: Global, words: &[u32]) -> Value {
+        let store = self.store();
+        store.value(Node::Natural {
+            natural,
+            magnitude: store.magnitude(words),
+        })
+    }
+
+    /// `by` more than `rest`, a value of the `Natural` `natural`.
+    pub fn more(self, natural: Global, by: &[u32], rest: Value) -> Value {
+        let store = self.store();
+        if by.is_empty() {
+            return rest;
+        }
+        match store.node(rest) {
+            Node::Natural {
+                natural: of,
+                magnitude,
+            } if of == natural => {
+                self.natural_number(natural, &natural::sum(by, store.words(magnitude)))
+            }
+            Node::Offset {
+                natural: of,
+                by: inner,
+                rest,
+            } if of == natural => store.value(Node::Offset {
+                natural,
+                by: store.magnitude(&natural::sum(by, store.words(inner))),
+                rest,
+            }),
+            _ => store.value(Node::Offset {
+                natural,
+                by: store.magnitude(by),
+                rest,
+            }),
+        }
+    }
+
+    /// A member of its own head applied to `arguments`, the parameters
+    /// of a constructor first: a constructor of the `Natural` applied is
+    /// the number it makes.
+    pub fn constructed(self, global: Global, instance: Instance, arguments: &[Value]) -> Value {
+        let store = self.store();
+        let block = self.world.source(global.source);
+        if let Some(Declaration::Constructor { former, number, .. }) =
+            block.declaration(global.member)
+            && block.known(former) == Some(Known::Natural)
+        {
+            let natural = Global {
+                source: global.source,
+                member: former,
+            };
+            match (number, arguments) {
+                (0, []) => return self.natural_number(natural, &[]),
+                (1, [predecessor]) => return self.more(natural, &[1], *predecessor),
+                _ => {}
+            }
+        }
+        store.value(Node::Rigid {
+            global,
+            instance,
+            arguments: store.values(arguments),
+        })
+    }
+
+    /// A value of its own head, read at its weak head, as the member
+    /// applied it is: a number of the `Natural` as the constructor it
+    /// stands for, `.Zero`, or `.Successor` of the number before it.
+    /// None for a value of another head.
+    pub fn rigid_parts(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
+        let store = self.store();
+        match store.node(value) {
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => Some((global, instance, store.list(arguments).to_vec())),
+            Node::Natural { natural, magnitude } => {
+                let words = store.words(magnitude);
+                if words.is_empty() {
+                    return Some((self.natural_constructor(natural, 0)?, Instance::OWN, vec![]));
+                }
+                let before = natural::difference(words, &[1])?;
+                Some((
+                    self.natural_constructor(natural, 1)?,
+                    Instance::OWN,
+                    vec![self.natural_number(natural, &before)],
+                ))
+            }
+            Node::Offset { natural, by, rest } => {
+                let before = natural::difference(store.words(by), &[1])?;
+                Some((
+                    self.natural_constructor(natural, 1)?,
+                    Instance::OWN,
+                    vec![self.more(natural, &before, rest)],
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn natural_constructor(self, natural: Global, number: usize) -> Option<Global> {
+        let constructors = self
+            .world
+            .source(natural.source)
+            .constructors(natural.member);
+        constructors.get(number).map(|member| Global {
+            source: natural.source,
+            member: *member,
+        })
+    }
+
+    /// A member applied to arguments, whatever its kind: a `type` or a
+    /// constructor, or a declared member called once.
+    pub fn applied(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
+        let store = self.store();
+        match store.node(value) {
+            Node::Waits {
+                head: Head::Global(global, instance),
+                spine,
+            } => match store.eliminations(spine)[..] {
+                [] => Some((global, instance, Vec::new())),
+                [Elimination::Apply(arguments)] => {
+                    Some((global, instance, store.list(arguments).to_vec()))
+                }
+                _ => None,
+            },
+            _ => self.rigid_parts(value),
+        }
+    }
+
+    /// What a type, at its weak head, is to a number written at it.
+    pub fn number_type(self, work: &mut Work<'_>, type_: Value) -> Result<NumberType, Wrong> {
+        let Some((global, instance, arguments)) = self.applied(type_) else {
+            return Ok(NumberType::Other);
+        };
+        Ok(match self.known(global) {
+            Some(Known::Natural) if arguments.is_empty() => NumberType::Natural(global),
+            Some(Known::FixedInteger { sign, width }) if arguments.len() == 2 => {
+                let mut numbers = [None; 2];
+                for (position, of) in [sign, width].into_iter().enumerate() {
+                    let (of, _) = self.global(global.source, instance, of, None);
+                    let argument = self.weak_head(work, arguments[position])?;
+                    if let Some((constructor, _, _)) = self.rigid_parts(argument)
+                        && let Some(Declaration::Constructor { former, number, .. }) = self
+                            .world
+                            .source(constructor.source)
+                            .declaration(constructor.member)
+                        && constructor.source == of.source
+                        && former == of.member
+                    {
+                        numbers[position] = Some(number);
+                    }
+                }
+                match numbers {
+                    [Some(sign), Some(width)] => NumberType::Fixed {
+                        signed: sign == 1,
+                        bits: 8 << width,
+                    },
+                    _ => NumberType::Open,
+                }
+            }
+            _ => NumberType::Other,
+        })
+    }
+
+    /// The value of a number, a number more than a value, or a list, as
+    /// the type its term states makes it.
+    pub fn literal(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
+        let store = self.store();
+        let block = self.world.source(closure.source);
+        let evaluate = |work: &mut Work<'_>, term| {
+            self.evaluate(
+                work,
+                closure.source,
+                closure.instance,
+                closure.environment,
+                term,
+            )
+        };
+        match block.form(closure.term) {
+            Form::Number {
+                type_,
+                negative,
+                magnitude,
+            } => {
+                let type_ = evaluate(work, type_)?;
+                let type_ = self.weak_head(work, type_)?;
+                Ok(match self.number_type(work, type_)? {
+                    NumberType::Natural(natural) if !negative => {
+                        self.natural_number(natural, magnitude)
+                    }
+                    NumberType::Natural(_) => return Err(Wrong::Malformed),
+                    _ => store.value(Node::Word {
+                        type_,
+                        negative: negative && !magnitude.is_empty(),
+                        magnitude: store.magnitude(magnitude),
+                    }),
+                })
+            }
+            Form::Offset { type_, by, rest } => {
+                let type_ = evaluate(work, type_)?;
+                let type_ = self.weak_head(work, type_)?;
+                let NumberType::Natural(natural) = self.number_type(work, type_)? else {
+                    return Err(Wrong::Malformed);
+                };
+                let rest = evaluate(work, rest)?;
+                Ok(self.more(natural, by, rest))
+            }
+            Form::List { type_, items } => {
+                let type_ = evaluate(work, type_)?;
+                let type_ = self.weak_head(work, type_)?;
+                let Some((former, instance, parameters)) = self.rigid_parts(type_) else {
+                    return Err(Wrong::Malformed);
+                };
+                let constructors = self.world.source(former.source).constructors(former.member);
+                let (Some(Known::List), [empty, prepend]) = (self.known(former), constructors)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let constructor = |member| Global {
+                    source: former.source,
+                    member,
+                };
+                let mut list = self.constructed(constructor(*empty), instance, &parameters);
+                let mut arguments = parameters.clone();
+                for index in (0..items.len()).rev() {
+                    let item = evaluate(work, items.get(index))?;
+                    arguments.truncate(parameters.len());
+                    arguments.extend([item, list]);
+                    list = self.constructed(constructor(*prepend), instance, &arguments);
+                }
+                Ok(list)
+            }
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// What a call of `global` given `spine` computes to where the rules
+    /// compute it (the module's head, and `declared.rs`): the call at its
+    /// first applications, which give every binder, computed, then what
+    /// the rest of the spine does to it. None where the rules do not
+    /// compute it, and the call opens as any other.
+    pub fn computed(
+        self,
+        work: &mut Work<'_>,
+        global: Global,
+        instance: Instance,
+        spine: Spine,
+    ) -> Result<Option<Value>, Wrong> {
+        let known = self.known(global);
+        let declared = matches!(self.declaration(global), Some(Declaration::External { .. }));
+        if !declared && !matches!(known, Some(Known::Operation { .. })) {
+            return Ok(None);
+        }
+        let Some(binders) = self.declared_binders(global) else {
+            return Ok(None);
+        };
+        let store = self.store();
+        let eliminations = store.eliminations(spine);
+        let mut arguments = Vec::with_capacity(binders);
+        let mut used = 0;
+        for elimination in &eliminations {
+            match elimination {
+                Elimination::Apply(given) if arguments.len() < binders => {
+                    arguments.extend_from_slice(store.list(*given));
+                    used += 1;
+                }
+                _ => break,
+            }
+        }
+        if arguments.len() != binders || binders == 0 {
+            return Ok(None);
+        }
+        let called = match known {
+            Some(known @ (Known::Operation { .. } | Known::NumberOf { .. })) => {
+                self.called(work, global, instance, known, &arguments)?
+            }
+            Some(Known::FromBits { .. }) => None,
+            _ if declared => self.declared_value(work, global, instance, &arguments)?,
+            _ => None,
+        };
+        match called {
+            Some(value) => self.eliminate(work, value, &eliminations[used..]).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// A call of an operation of the `Natural` or of the number of a
+    /// word, computed where the rules compute it.
+    fn called(
+        self,
+        work: &mut Work<'_>,
+        global: Global,
+        instance: Instance,
+        known: Known,
+        arguments: &[Value],
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        match known {
+            Known::Operation { operation, of } => {
+                let (system, _) = self.global(global.source, instance, of, None);
+                if self.known(system) != Some(Known::Natural) || !self.unfolds(global) {
+                    return Ok(None);
+                }
+                let call = Call {
+                    global,
+                    instance,
+                    natural: system,
+                };
+                self.operate(work, call, operation, arguments)
+            }
+            Known::NumberOf { number, of } => {
+                let Some(&word) = arguments.last() else {
+                    return Ok(None);
+                };
+                let mut word = self.weak_head(work, word)?;
+                // The bits of a float literal are the word it is made of.
+                if number == NumberOf::Bits {
+                    match self.float_literal(word) {
+                        Some(bits) => word = self.weak_head(work, bits)?,
+                        None => return Ok(None),
+                    }
+                }
+                let Node::Word {
+                    negative,
+                    magnitude,
+                    ..
+                } = store.node(word)
+                else {
+                    return Ok(None);
+                };
+                let words = store.words(magnitude).to_vec();
+                let (system, system_instance) = self.global(global.source, instance, of, None);
+                Ok(match number {
+                    NumberOf::Natural { .. } if !negative => {
+                        Some(self.natural_number(system, &words))
+                    }
+                    NumberOf::Integer { .. } => {
+                        self.integer(system, system_instance, negative, &words)
+                    }
+                    NumberOf::Natural { .. } if negative => None,
+                    NumberOf::Natural { .. } | NumberOf::Bits => {
+                        Some(self.natural_number(system, &words))
+                    }
+                })
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The bits a float literal is made of, where a value is one: the
+    /// float of a call of the member stated `from_bits`, at a precision
+    /// and a word (`language/values.md`, Literals, Floats).
+    pub fn float_literal(self, value: Value) -> Option<Value> {
+        let store = self.store();
+        let Node::Waits {
+            head: Head::Global(global, _),
+            spine,
+        } = store.node(value)
+        else {
+            return None;
+        };
+        if !matches!(self.known(global), Some(Known::FromBits { .. })) {
+            return None;
+        }
+        match store.eliminations(spine)[..] {
+            [Elimination::Apply(arguments), Elimination::Project(0)] => {
+                store.list(arguments).last().copied()
+            }
+            _ => None,
+        }
+    }
+
+    /// The integer of a sign and a magnitude, written with the
+    /// constructors of the `Integer` `integer`: `.NonNegative(m)`, or
+    /// `.Negative(p)` for `-(p + 1)`.
+    pub fn integer(
+        self,
+        integer: Global,
+        instance: Instance,
+        negative: bool,
+        words: &[u32],
+    ) -> Option<Value> {
+        let Some(Known::Integer { natural }) = self.known(integer) else {
+            return None;
+        };
+        let (natural, _) = self.global(integer.source, instance, natural, None);
+        let constructors = self
+            .world
+            .source(integer.source)
+            .constructors(integer.member);
+        let (number, field) = if negative && !words.is_empty() {
+            (1, natural::difference(words, &[1])?)
+        } else {
+            (0, words.to_vec())
+        };
+        let constructor = Global {
+            source: integer.source,
+            member: *constructors.get(number)?,
+        };
+        let field = self.natural_number(natural, &field);
+        Some(self.constructed(constructor, instance, &[field]))
+    }
+
+    /// A value of the `Natural` at its weak head, one layer deep.
+    fn layer(self, work: &mut Work<'_>, natural: Global, value: Value) -> Result<Layer, Wrong> {
+        let store = self.store();
+        let value = self.weak_head(work, value)?;
+        Ok(match store.node(value) {
+            Node::Natural {
+                natural: of,
+                magnitude,
+            } if of == natural => Layer {
+                closed: store.words(magnitude).to_vec(),
+                rest: None,
+            },
+            Node::Offset {
+                natural: of,
+                by,
+                rest,
+            } if of == natural => Layer {
+                closed: store.words(by).to_vec(),
+                rest: Some(rest),
+            },
+            _ => Layer {
+                closed: Vec::new(),
+                rest: Some(value),
+            },
+        })
+    }
+
+    /// An operation of the `Natural` on its operands, by the equations
+    /// it is stated to meet: computed where they are closed, and a step
+    /// that peels a closed part where one is.
+    fn operate(
+        self,
+        work: &mut Work<'_>,
+        call: Call,
+        operation: Operation,
+        arguments: &[Value],
+    ) -> Result<Option<Value>, Wrong> {
+        let natural = call.natural;
+        let mut layers = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            let layer = self.layer(work, natural, *argument)?;
+            charge(work, layer.closed.len())?;
+            layers.push(layer);
+        }
+        let closed: Option<Vec<&[u32]>> = layers
+            .iter()
+            .map(|layer| layer.rest.is_none().then_some(&layer.closed[..]))
+            .collect();
+        let number = |words: Vec<u32>| Some(self.natural_number(natural, &words));
+        let result = match (operation, &layers[..], closed.as_deref()) {
+            (Operation::Sum, _, Some([a, b])) => number(natural::sum(a, b)),
+            // sum(k + x, b) is k more than sum(x, b), and sum(k, b) is
+            // k more than b.
+            (Operation::Sum, [a, _], None) if !a.closed.is_empty() => {
+                let rest = match a.rest {
+                    Some(rest) => call.again(self, &[rest, arguments[1]]),
+                    None => arguments[1],
+                };
+                Some(self.more(natural, &a.closed, rest))
+            }
+            (Operation::Difference, _, Some([a, b])) => {
+                number(natural::difference(a, b).unwrap_or_default())
+            }
+            (Operation::Difference, [a, _], None) if a.is_zero() => number(Vec::new()),
+            (Operation::Difference, [_, b], None) if b.is_zero() => Some(arguments[0]),
+            (
+                Operation::Difference
+                | Operation::LessOrEqual { .. }
+                | Operation::SignedDifference { .. },
+                [a, b],
+                None,
+            ) if !a.closed.is_empty() && !b.closed.is_empty() => Some(self.cancelled(call, a, b)),
+            (Operation::Product { .. }, _, Some([a, b])) => {
+                charge(work, a.len() * b.len())?;
+                number(natural::product(a, b))
+            }
+            (Operation::Product { .. }, [a, _], None) if a.is_zero() => number(Vec::new()),
+            (Operation::Half, _, Some([n])) => number(natural::shifted_right(n, 1)),
+            (Operation::PowerOfTwo { .. }, _, Some([w])) => {
+                let Some(power) = natural::to_word(w) else {
+                    return Err(Wrong::Bound);
+                };
+                charge(work, usize::try_from(power / 32).unwrap_or(usize::MAX))?;
+                number(natural::shifted_left(&[1], power))
+            }
+            (Operation::QuotientCount, _, Some([a, d, q, u])) => {
+                charge(work, a.len() * d.len())?;
+                number(match counted(a, d, u) {
+                    Some((quotients, _)) => natural::sum(q, &quotients),
+                    None => q.to_vec(),
+                })
+            }
+            (Operation::RemainderCount, _, Some([a, d, u])) => {
+                charge(work, a.len() * d.len())?;
+                number(match counted(a, d, u) {
+                    Some((_, at)) => at,
+                    None => natural::difference(u, a).unwrap_or_default(),
+                })
+            }
+            (Operation::LessOrEqual { unit, empty }, _, Some([a, b])) => {
+                let holds = natural::compare(a, b) != std::cmp::Ordering::Greater;
+                let target = if holds { unit } else { empty };
+                let (global, instance) =
+                    self.global(call.global.source, call.instance, target, None);
+                Some(self.mention(global, instance)?)
+            }
+            (Operation::LessOrEqual { unit, empty }, [a, b], None)
+                if a.is_zero() || (b.is_zero() && !a.closed.is_empty()) =>
+            {
+                let target = if a.is_zero() { unit } else { empty };
+                let (global, instance) =
+                    self.global(call.global.source, call.instance, target, None);
+                Some(self.mention(global, instance)?)
+            }
+            (Operation::SignedDifference { integer }, _, Some([a, b])) => {
+                let (integer, instance) =
+                    self.global(call.global.source, call.instance, integer, None);
+                match natural::difference(a, b) {
+                    Some(difference) => self.integer(integer, instance, false, &difference),
+                    None => self.integer(
+                        integer,
+                        instance,
+                        true,
+                        &natural::difference(b, a).unwrap_or_default(),
+                    ),
+                }
+            }
+            _ => None,
+        };
+        Ok(result)
+    }
+
+    /// A call of a difference or an order of two numbers each above a
+    /// closed part, with the lesser closed part dropped from both.
+    fn cancelled(self, call: Call, one: &Layer, other: &Layer) -> Value {
+        let lesser = match natural::compare(&one.closed, &other.closed) {
+            std::cmp::Ordering::Greater => &other.closed,
+            _ => &one.closed,
+        };
+        let side = |layer: &Layer| {
+            let left = natural::difference(&layer.closed, lesser).unwrap_or_default();
+            match layer.rest {
+                Some(rest) => self.more(call.natural, &left, rest),
+                None => self.natural_number(call.natural, &left),
+            }
+        };
+        call.again(self, &[side(one), side(other)])
+    }
+}
+
+/// A call of an operation of the `Natural` in work.
+#[derive(Clone, Copy)]
+struct Call {
+    global: Global,
+    instance: Instance,
+    natural: Global,
+}
+
+impl Call {
+    /// The same function called on other operands.
+    fn again(self, reader: Reader<'_, '_>, arguments: &[Value]) -> Value {
+        let store = reader.store();
+        store.value(Node::Waits {
+            head: Head::Global(self.global, self.instance),
+            spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
+        })
+    }
+}
+
+/// A step of the budget for each word a computation reads or makes.
+fn charge(work: &mut Work<'_>, words: usize) -> Result<(), Wrong> {
+    for _ in 0..words {
+        work.step()?;
+    }
+    Ok(())
+}
+
+/// A division by `d + 1` that takes one unit of `a` a step, counting
+/// down from `u` and starting again at `d` (`library/prelude.lus`,
+/// `quotient_count`): where `a` is above `u`, it counts
+/// `1 + (a - u - 1) / (d + 1)` quotients and stands at
+/// `d - (a - u - 1) mod (d + 1)`; none where it never reaches zero.
+fn counted(a: &[u32], d: &[u32], u: &[u32]) -> Option<(Vec<u32>, Vec<u32>)> {
+    let past = natural::difference(a, &natural::sum(u, &[1]))?;
+    let divisor = natural::sum(d, &[1]);
+    let (quotient, remainder) = natural::quotient_and_remainder(&past, &divisor);
+    Some((
+        natural::sum(&quotient, &[1]),
+        natural::difference(d, &remainder)?,
+    ))
+}
+
+/// Whether an integer is within the range of a fixed sign and width:
+/// from zero to below `2^bits` unsigned, and from `-2^(bits-1)` to below
+/// `2^(bits-1)` signed. O(the words).
+pub fn fits(signed: bool, bits: u32, negative: bool, magnitude: &[u32]) -> bool {
+    let width = if signed { bits - 1 } else { bits };
+    let limit = natural::shifted_left(&[1], u64::from(width));
+    match (signed, negative) {
+        (false, true) => false,
+        (_, false) => natural::compare(magnitude, &limit).is_lt(),
+        (true, true) => natural::compare(magnitude, &limit).is_le(),
+    }
+}

@@ -104,6 +104,23 @@ impl World<'_> {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Node::Natural { magnitude, .. } => {
+                luminus_structures::natural::to_decimal(self.store.words(magnitude))
+            }
+            Node::Offset { by, rest, .. } => format!(
+                "{}+{}",
+                luminus_structures::natural::to_decimal(self.store.words(by)),
+                self.written_in(work, rest, depth, fuel - 1)
+            ),
+            Node::Word {
+                negative,
+                magnitude,
+                ..
+            } => format!(
+                "{}{}w",
+                if negative { "-" } else { "" },
+                luminus_structures::natural::to_decimal(self.store.words(magnitude))
+            ),
             Node::Proof { proposition } => {
                 format!(
                     "proof({})",

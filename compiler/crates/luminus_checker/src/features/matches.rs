@@ -402,11 +402,7 @@ fn constructed(
         }
         None => return Err(refuse(Wrong::Malformed)),
     };
-    let value = store.value(Node::Rigid {
-        global: constructor,
-        instance: taken.instance,
-        arguments: store.values(&arguments),
-    });
+    let value = reader.constructed(constructor, taken.instance, &arguments);
     Ok(Constructed {
         value,
         type_,
