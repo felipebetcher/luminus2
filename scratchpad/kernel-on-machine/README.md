@@ -30,6 +30,11 @@ the real language, before its speed is worked on.
   The whole suite only at a milestone. The machine is not tuned yet.
 - **The compiler moves to `nightly-2026-11-17`**, for coroutines.
 
+## Waiting on
+
+`scratchpad/engine-coverage/`: what the engine must hold, the changes of
+the model it asks for, and the theorems, settled before any rule moves.
+
 ## Phases
 
 Done: the compiler on the nightly; the machine's crates in
