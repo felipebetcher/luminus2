@@ -30,6 +30,67 @@ read, and a tell of that fact wakes it. `Machine::audit` checks every
 structure kept in step against the scan it replaces; the tests run it
 after every step.
 
+## What it holds
+
+Any algorithm runs inside one rule, with any data structure, at its own
+time and space: a rule is plain Rust, and its own state is its own. The
+engine costs only where rules meet: a question, an answer, a fact. So no
+check needs another model; at worst it is one large rule, which loses
+what the engine adds (reuse of parts, no dependence on order, waiting)
+and nothing else. Using what the engine adds, each kind of work keeps the
+cost of its direct algorithm:
+
+| Work | Channel |
+|---|---|
+| typing a node from its parts | a question per part |
+| a log accumulated over a member (uses, mentions, reasons, captures) | carried up in answers, spliced in source order, joined by handle |
+| an analysis over a member's log (count of uses, termination) | a rule at the member's end, the analysis local |
+| order fixed by the text (the clock, members declared before) | part of the question |
+| refinements in force under a branch | put on the way down |
+| memos of pure computations | questions; a comparison of values that mention holes stays a cache local to its rule |
+| lazy cells filled once in place | the store of values |
+| a provisional answer under an assumption (classes, judgments) | a round |
+| a loop until stable over a block (positivity) | local to one rule, or a round |
+| facts about levels, a cycle a refusal | facts that only grow; the ranks a round; the least ranks a final stage |
+| whether two mentions are one level | a choice, tried in a trial |
+| an unknown solved by unification | a hole; a second producer reads the final value and asks definitional equality |
+| work postponed until an unknown is solved | a rule waiting on what it read |
+| phases at the end (defaults, report what is stuck) | stages |
+| "is this unknown solved now?" answered "no" | a wait, a stage, or a read of what only grows |
+| alternatives tried in order, first success wins | attempts in sequence; a wait in an earlier one blocks the choice |
+| a search with several states alive (instances, overloads) | one rule with its own forkable store; the query a question |
+| arithmetic, congruence closure, case splits | local to one rule; nested quiet goals as attempts |
+| budgets | the engine's bound; a limit only refuses |
+| a goal asked under itself | the questions open (`AsksItself`) |
+
+A hole's solution is fixed up to definitional equality, the verdict
+exactly: two producers of one hole, in two orders, may leave two terms
+equal by definition. The order of choices is a total order the program
+fixes (stage, then place).
+
+A read costs what was told of its fact around it, never the depth: each
+space has labels in one list kept in order (`luminus_structures`,
+`order.rs`), so "is inside" is two comparisons, and each fact keeps the
+spaces whose layer holds it. `examples/nesting.rs` measures a read, a
+memory hit and the opening of attempts at depths up to 9000.
+
+## What is proved and what is assumed
+
+Proved over Machine.v (`scratchpad/proof/rules/`):
+- an answer taken from the memory is the answer the run would give
+  (`step_moves`, `replays` in Memory.v; `takes` in Grows.v, for the record
+  as this crate keeps it);
+- every order of the steps ends alike, attempts, choices and rounds in
+  (`ends_alike`, Closing.v).
+
+Both rest on what is assumed, and checked rather than proved: the
+invariants of a reached machine (`Machine::audit` at every step of the
+tests, the search on every state of the model); that every run ends (the
+budget refuses where one would not); that a rule is a deterministic
+function of its question and its replies (nothing shared but
+`Shareable`); and that each fact's join is commutative, idempotent and
+associative (checked on the values met, in tests).
+
 ## How it is checked
 
 `tests/corpus.rs` runs the programs of `tests/corpus/quick.txt` and

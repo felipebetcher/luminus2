@@ -6,6 +6,11 @@ rule of the machine, written in the machine's model, and the suite of
 `tests/` judges each step. It answers whether the machine's design holds
 the real language, before its speed is worked on.
 
+What the engine holds, and what is proved of it, is in the crate's
+`CLAUDE.md`. The surveys this round reads: `kernel.md` (the kernel's
+checks), `elaborator.md` (the elaborator's mechanisms), `lean-rocq.md`
+(how Lean 4 and Rocq elaborate), each against the engine's channels.
+
 ## Settled
 
 - **The rules move, rule by rule, in the compiler.** A rule moved is
@@ -29,11 +34,6 @@ the real language, before its speed is worked on.
 - **Tests:** while a rule moves, the programs it concerns, by filter.
   The whole suite only at a milestone. The machine is not tuned yet.
 - **The compiler moves to `nightly-2026-11-17`**, for coroutines.
-
-## Waiting on
-
-`scratchpad/engine-coverage/`: what the engine must hold, the changes of
-the model it asks for, and the theorems, settled before any rule moves.
 
 ## Phases
 
@@ -155,6 +155,8 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 - Whether the elaborator's driver moves in this round, or only reads the
   rules inline (a driver that resumes a rule and answers each verb at
   once).
+- Whether the elaborator needs a priority key before it writes default
+  instances.
 - The kernel collects its arenas (`Collection`), which moves values a
   waiting rule holds by handle: on the machine it runs with no
   collection, as `tunings=all` already does.
