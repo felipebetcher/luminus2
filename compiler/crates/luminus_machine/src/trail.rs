@@ -32,7 +32,7 @@ use std::collections::BinaryHeap;
 use luminus_rules::Rules;
 use luminus_structures::Set;
 
-use crate::spaces::{Space, SpaceKind};
+use crate::spaces::Space;
 use crate::task::{ChoiceKey, Opening, State, Task};
 use crate::{Machine, SpaceId, TaskId};
 
@@ -54,18 +54,16 @@ pub struct Trail {
 }
 
 impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
-    /// The trails of the trials `space` stands in, the innermost first.
-    fn trails_around(&self, space: SpaceId) -> Vec<usize> {
-        if self.trails.is_empty() {
-            return Vec::new();
-        }
+    /// The trials `space` stands in, the innermost first: a walk of the
+    /// trials around, by the nearest each names.
+    fn trails_around(&self, space: SpaceId) -> Vec<SpaceId> {
         let mut found = Vec::new();
-        for around in self.chain(space) {
-            if matches!(self.space(around).kind, SpaceKind::Trial)
-                && let Some(at) = self.trails.iter().position(|trail| trail.trial == around)
-            {
-                found.push(at);
+        let mut at = self.trial_around(space);
+        while let Some(trial) = at {
+            if self.trails.contains_key(&trial) {
+                found.push(trial);
             }
+            at = self.space(trial).nearest.trial;
         }
         found
     }
@@ -84,7 +82,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         };
         let (space, born) = (task.space, task.born);
         for at in self.trails_around(space) {
-            let trail = &self.trails[at];
+            let trail = &self.trails[&at];
             if trail.opener == id {
                 // The opener goes on from the frame as it opened the trial.
                 continue;
@@ -94,7 +92,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             self.unkeep_runs(id);
             let copy = self.copy_task(id);
-            let trail = &mut self.trails[at];
+            let trail = self.trails.get_mut(&at).expect("an open trial's trail");
             trail.touched_tasks.insert(id);
             trail.tasks.push((id, copy));
             return;
@@ -117,12 +115,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let Some(&at) = self.trails_around(id).first() else {
             return;
         };
-        let trail = &self.trails[at];
+        let trail = &self.trails[&at];
         if trail.trial == id || born > trail.spaces_before || trail.touched_spaces.contains(&id) {
             return;
         }
         let copy = self.space(id).clone();
-        let trail = &mut self.trails[at];
+        let trail = self.trails.get_mut(&at).expect("an open trial's trail");
         trail.touched_spaces.insert(id);
         trail.spaces.push((id, copy));
     }
@@ -139,30 +137,39 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         spaces_before: u64,
         choices: BinaryHeap<Reverse<ChoiceKey>>,
     ) {
-        let inside: Vec<usize> = (0..self.trails.len())
-            .filter(|at| self.strictly(self.trails[*at].trial, frame))
+        let inside: Vec<SpaceId> = self
+            .trails
+            .keys()
+            .copied()
+            .filter(|open| self.strictly(*open, frame))
             .collect();
         let trails = inside.into_iter().map(|at| self.copy_trail(at)).collect();
-        self.trails.push(Trail {
+        self.trails.insert(
             trial,
-            frame,
-            opener,
-            tasks_before,
-            spaces_before,
-            tasks: Vec::new(),
-            touched_tasks: Set::new(),
-            spaces: Vec::new(),
-            touched_spaces: Set::new(),
-            choices,
-            trails,
-        });
+            Trail {
+                trial,
+                frame,
+                opener,
+                tasks_before,
+                spaces_before,
+                tasks: Vec::new(),
+                touched_tasks: Set::new(),
+                spaces: Vec::new(),
+                touched_spaces: Set::new(),
+                choices,
+                trails,
+            },
+        );
     }
 
-    /// A copy of the trail at `at`, its copies copied.
-    fn copy_trail(&mut self, at: usize) -> Trail {
-        let trail = std::mem::replace(&mut self.trails[at], Self::empty_trail());
+    /// A copy of the trail of the trial `at`, its copies copied.
+    fn copy_trail(&mut self, at: SpaceId) -> Trail {
+        let trail = std::mem::replace(
+            self.trails.get_mut(&at).expect("an open trial's trail"),
+            Self::empty_trail(),
+        );
         let copy = self.duplicate(&trail);
-        self.trails[at] = trail;
+        *self.trails.get_mut(&at).expect("an open trial's trail") = trail;
         copy
     }
 
@@ -249,19 +256,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A trial failed: its frame gets back what it held when the trial
     /// opened. The trial's waiter is left waiting, for `end` to resume.
     pub(crate) fn fail_trial(&mut self, trial: SpaceId) {
-        let at = self
-            .trails
-            .iter()
-            .position(|trail| trail.trial == trial)
-            .expect("a trial has a trail");
-        let trail = self.trails.remove(at);
+        let trail = self.trails.remove(&trial).expect("a trial has a trail");
         let region = self.subtree(trial);
         let tasks = self.tasks_within(trial);
         // The trials opened inside it end with it.
-        let inner: Vec<Trail> = self
-            .trails
-            .extract_if(.., |inner| region.contains(&inner.trial))
-            .collect();
+        let inner: Vec<Trail> = self.take_trails(|inner| region.contains(&inner));
         for inner in inner {
             self.forget_trail(inner);
         }
@@ -290,7 +289,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
         }
         // What it touched comes back from its copy.
+        let mut restored = Vec::new();
         for (id, mut space) in trail.spaces {
+            restored.push(id);
             if space.around == Some(trial) {
                 space.around = Some(frame);
             }
@@ -320,6 +321,19 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.move_space(*id, frame);
             }
         }
+        // What named the trial as its nearest names the frame's: what it
+        // never touched, and what came back from a copy.
+        let back: Vec<SpaceId> = spaces
+            .iter()
+            .chain(restored.iter())
+            .copied()
+            .filter(|id| {
+                self.spaces
+                    .get(*id)
+                    .is_some_and(|space| space.around == Some(frame))
+            })
+            .collect();
+        self.name_around_instead(trial, back, frame);
         // No answer kept while the trial ran, read through a space of it,
         // is taken again: each is made anew.
         for id in spaces {
@@ -332,7 +346,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             self.stable_spaces.push(id);
         }
         self.space_mut(frame).choices = trail.choices;
-        self.trails.extend(trail.trails);
+        for inner in trail.trails {
+            self.trails.insert(inner.trial, inner);
+        }
         for id in kept {
             if let Some(task) = self.tasks.get_mut(id) {
                 Self::home(task, trial, frame);
@@ -395,19 +411,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A trial kept: the copies it holds of what was there when the trial
     /// around it opened, and that trial has not copied, go to that trial.
     pub(crate) fn keep_trail(&mut self, trial: SpaceId) {
-        let Some(at) = self.trails.iter().position(|trail| trail.trial == trial) else {
+        let Some(trail) = self.trails.remove(&trial) else {
             return;
         };
-        let trail = self.trails.remove(at);
         let outer = self.trails_around(trail.frame).first().copied();
         for (id, task) in trail.tasks {
             match outer {
                 Some(outer)
-                    if self.trails[outer].opener != id
-                        && task.born <= self.trails[outer].tasks_before
-                        && !self.trails[outer].touched_tasks.contains(&id) =>
+                    if self.trails[&outer].opener != id
+                        && task.born <= self.trails[&outer].tasks_before
+                        && !self.trails[&outer].touched_tasks.contains(&id) =>
                 {
-                    let outer = &mut self.trails[outer];
+                    let outer = self.trails.get_mut(&outer).expect("an open trial's trail");
                     outer.touched_tasks.insert(id);
                     outer.tasks.push((id, task));
                 }
@@ -416,10 +431,10 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         for (id, space) in trail.spaces {
             if let Some(outer) = outer
-                && space.born <= self.trails[outer].spaces_before
-                && !self.trails[outer].touched_spaces.contains(&id)
+                && space.born <= self.trails[&outer].spaces_before
+                && !self.trails[&outer].touched_spaces.contains(&id)
             {
-                let outer = &mut self.trails[outer];
+                let outer = self.trails.get_mut(&outer).expect("an open trial's trail");
                 outer.touched_spaces.insert(id);
                 outer.spaces.push((id, space));
             }
@@ -432,13 +447,24 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The trails of the trials inside `space`, which is cleared: their
     /// copies go.
     pub(crate) fn forget_trails_inside(&mut self, inside: &[SpaceId]) {
-        let gone: Vec<Trail> = self
-            .trails
-            .extract_if(.., |trail| inside.contains(&trail.trial))
-            .collect();
+        let gone: Vec<Trail> = self.take_trails(|trial| inside.contains(&trial));
         for trail in gone {
             self.forget_trail(trail);
         }
+    }
+
+    /// The trails of the trials `chosen` takes, taken out.
+    fn take_trails(&mut self, chosen: impl Fn(SpaceId) -> bool) -> Vec<Trail> {
+        let trials: Vec<SpaceId> = self
+            .trails
+            .keys()
+            .copied()
+            .filter(|trial| chosen(*trial))
+            .collect();
+        trials
+            .into_iter()
+            .filter_map(|trial| self.trails.remove(&trial))
+            .collect()
     }
 
     /// A trail and the trails inside it dropped, in a loop.

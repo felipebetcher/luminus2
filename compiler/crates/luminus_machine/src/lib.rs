@@ -76,7 +76,8 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     choices: Map<u64, Task>,
     choices_made: u64,
     /// How each open trial gives its frame back, where it fails.
-    trails: Vec<trail::Trail>,
+    /// The trail of each trial open, by its space.
+    trails: Map<SpaceId, trail::Trail>,
     /// How many tasks were made: each is born with the count.
     tasks_born: u64,
     memory: memory::Memory,
@@ -112,7 +113,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let (mut order, enter) = OrderList::new();
         let exit = order.insert_after(enter);
         let root_labels = crate::spaces::Labels { enter, exit };
-        let root = spaces.insert(Space::new(Place::EMPTY, None, SpaceKind::Root, root_labels));
+        let root = spaces.insert(Space::new(
+            Place::EMPTY,
+            None,
+            SpaceKind::Root,
+            root_labels,
+            crate::spaces::Nearest::NONE,
+        ));
         let mut tasks = Slots::new();
         let block_keys = blocks
             .iter()
@@ -128,6 +135,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 Some(root),
                 SpaceKind::Block(*block),
                 labels,
+                crate::spaces::Nearest::NONE,
             ));
             let context = Context {
                 scope: None,
@@ -164,7 +172,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             answering: Vec::new(),
             choices: Map::new(),
             choices_made: 0,
-            trails: Vec::new(),
+            trails: Map::new(),
             tasks_born: 0,
             memory: memory::Memory::new(),
             makers: Map::new(),
@@ -353,6 +361,23 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             }
         }
+        // The nearest spaces of each kind, against the walk.
+        for space in &spaces {
+            if self.frame_of(*space) != self.frame_of_by_walk(*space)
+                || self.attempt_of(*space) != self.attempt_of_by_walk(*space)
+                || self.round_around(*space) != self.round_around_by_walk(*space)
+                || self.trial_around(*space) != self.trial_around_by_walk(*space)
+            {
+                return Err(format!(
+                    "space {space:?} names {:?}, and the walk finds frame {:?}, attempt {:?}, round {:?}, trial {:?}",
+                    self.space(*space).nearest,
+                    self.frame_of_by_walk(*space),
+                    self.attempt_of_by_walk(*space),
+                    self.round_around_by_walk(*space),
+                    self.trial_around_by_walk(*space),
+                ));
+            }
+        }
         // The holders of each fact are the spaces whose layer holds it, and a
         // read through them is the read through the spaces around.
         for space in &spaces {
@@ -381,6 +406,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             }
             for space in &spaces {
+                if self.held_upto_round(*space, *fact)
+                    != self.held_in(&self.upto_round_by_walk(*space), *fact)
+                {
+                    return Err(format!(
+                        "{fact:?} judged in {space:?}: by its holders and by the walk differ"
+                    ));
+                }
                 if self.held(*space, *fact) != self.held_by_walk(*space, *fact) {
                     return Err(format!(
                         "{fact:?} read in {space:?}: by its holders {:?}, by the walk {:?}",

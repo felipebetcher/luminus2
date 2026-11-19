@@ -132,12 +132,42 @@ pub struct Labels {
     pub exit: Label,
 }
 
+/// The nearest spaces of each kind around a space, kept so that none is
+/// found by a walk of the spaces around. Each is the nearest strictly
+/// around, where the space is not itself of that kind. A space made takes
+/// them from the space around it; a trial put between a frame and what is
+/// inside it, and a space that ends while what is inside it stands, change
+/// them for the spaces that named what changed, and for no other.
+#[derive(Clone, Copy, Debug)]
+pub struct Nearest {
+    /// The frame around, where the space is seen through (a trial, a
+    /// round); none where it is a frame itself.
+    pub frame: Option<SpaceId>,
+    /// The attempt around, where the space is a round; none where it is
+    /// not.
+    pub attempt: Option<SpaceId>,
+    /// The innermost round strictly around.
+    pub round: Option<SpaceId>,
+    /// The innermost trial strictly around.
+    pub trial: Option<SpaceId>,
+}
+
+impl Nearest {
+    pub const NONE: Nearest = Nearest {
+        frame: None,
+        attempt: None,
+        round: None,
+        trial: None,
+    };
+}
+
 #[derive(Clone)]
 pub struct Space {
     /// The place its body starts at: orders choices, and nothing else.
     pub name: Place,
     pub around: Option<SpaceId>,
     pub labels: Labels,
+    pub nearest: Nearest,
     pub kind: SpaceKind,
     pub layer: Layer,
     /// The holes made in it.
@@ -164,11 +194,18 @@ pub struct Space {
 }
 
 impl Space {
-    pub fn new(name: Place, around: Option<SpaceId>, kind: SpaceKind, labels: Labels) -> Space {
+    pub fn new(
+        name: Place,
+        around: Option<SpaceId>,
+        kind: SpaceKind,
+        labels: Labels,
+        nearest: Nearest,
+    ) -> Space {
         Space {
             name,
             around,
             labels,
+            nearest,
             kind,
             layer: Layer::new(),
             made: Vec::new(),
@@ -191,7 +228,27 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let outer = self.space(around).labels;
         let enter = self.order.insert_before(outer.exit);
         let exit = self.order.insert_after(enter);
-        self.insert_space(Space::new(name, Some(around), kind, Labels { enter, exit }))
+        let nearest = self.nearest_inside(around, kind);
+        self.insert_space(Space::new(
+            name,
+            Some(around),
+            kind,
+            Labels { enter, exit },
+            nearest,
+        ))
+    }
+
+    /// The nearest spaces of each kind around a space of `kind` made in
+    /// `around`.
+    fn nearest_inside(&self, around: SpaceId, kind: SpaceKind) -> Nearest {
+        let through = matches!(kind, SpaceKind::Trial | SpaceKind::Round { .. });
+        let round = matches!(kind, SpaceKind::Round { .. });
+        Nearest {
+            frame: through.then(|| self.frame_of(around)),
+            attempt: round.then(|| self.attempt_of(around)),
+            round: self.round_around(around),
+            trial: self.trial_around(around),
+        }
     }
 
     /// A space made between `around` and everything inside it: a trial,
@@ -206,7 +263,82 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let outer = self.space(around).labels;
         let enter = self.order.insert_after(outer.enter);
         let exit = self.order.insert_before(outer.exit);
-        self.insert_space(Space::new(name, Some(around), kind, Labels { enter, exit }))
+        let nearest = self.nearest_inside(around, kind);
+        let between = self.insert_space(Space::new(
+            name,
+            Some(around),
+            kind,
+            Labels { enter, exit },
+            nearest,
+        ));
+        // What named `around` as its nearest attempt, or the trial around
+        // `around` as its nearest trial, now names the trial between.
+        let (attempt, trial) = (around, self.trial_around(around));
+        let mut pending: Vec<SpaceId> = self
+            .children_of(around)
+            .into_iter()
+            .filter(|child| *child != between)
+            .collect();
+        while let Some(inner) = pending.pop() {
+            let nearest = self.space(inner).nearest;
+            let mut changed = nearest;
+            if nearest.attempt == Some(attempt) {
+                changed.attempt = Some(between);
+            }
+            if nearest.trial == trial {
+                changed.trial = Some(between);
+            }
+            let deeper = (nearest.attempt == Some(attempt))
+                || (nearest.trial == trial && !matches!(self.space(inner).kind, SpaceKind::Trial));
+            self.space_mut(inner).nearest = changed;
+            if deeper {
+                pending.extend(self.children_of(inner));
+            }
+        }
+        between
+    }
+
+    /// `gone` ends while what was inside it, `inside`, stands, now inside
+    /// `around`: what named `gone` as its nearest of a kind names
+    /// `around`'s. A loop over the spaces that named it.
+    pub(crate) fn name_around_instead(
+        &mut self,
+        gone: SpaceId,
+        inside: Vec<SpaceId>,
+        around: SpaceId,
+    ) {
+        let replacement = Nearest {
+            frame: Some(self.frame_of(around)),
+            attempt: Some(self.attempt_of(around)),
+            round: self.round_around(around),
+            trial: self.trial_around(around),
+        };
+        let mut pending = inside;
+        while let Some(inner) = pending.pop() {
+            let nearest = self.space(inner).nearest;
+            let mut changed = nearest;
+            let mut deeper = false;
+            if nearest.frame == Some(gone) {
+                changed.frame = replacement.frame;
+                deeper = true;
+            }
+            if nearest.attempt == Some(gone) {
+                changed.attempt = replacement.attempt;
+                deeper = true;
+            }
+            if nearest.round == Some(gone) {
+                changed.round = replacement.round;
+                deeper = true;
+            }
+            if nearest.trial == Some(gone) {
+                changed.trial = replacement.trial;
+                deeper = true;
+            }
+            if deeper {
+                self.space_mut(inner).nearest = changed;
+                pending.extend(self.children_of(inner));
+            }
+        }
     }
 
     fn insert_space(&mut self, mut space: Space) -> SpaceId {
@@ -349,43 +481,71 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// The space a tell is judged by: the nearest that is seen through by
     /// nothing.
     pub(crate) fn frame_of(&self, id: SpaceId) -> SpaceId {
+        self.space(id).nearest.frame.unwrap_or(id)
+    }
+
+    /// The attempt `id` is in: the nearest space around it that is not a
+    /// round. A conflict fails it, and it chooses the choices made in it.
+    pub(crate) fn attempt_of(&self, id: SpaceId) -> SpaceId {
+        self.space(id).nearest.attempt.unwrap_or(id)
+    }
+
+    /// The innermost round at or around `id`.
+    pub(crate) fn round_around(&self, id: SpaceId) -> Option<SpaceId> {
+        match self.space(id).kind {
+            SpaceKind::Round { .. } => Some(id),
+            _ => self.space(id).nearest.round,
+        }
+    }
+
+    /// The innermost trial at or around `id`.
+    pub(crate) fn trial_around(&self, id: SpaceId) -> Option<SpaceId> {
+        match self.space(id).kind {
+            SpaceKind::Trial => Some(id),
+            _ => self.space(id).nearest.trial,
+        }
+    }
+
+    /// Whether `inner` is between `id` and its frame: `id`, its frame, or
+    /// a space between the two.
+    pub(crate) fn to_frame_holds(&self, id: SpaceId, inner: SpaceId) -> bool {
+        self.within(id, inner) && self.within(inner, self.frame_of(id))
+    }
+
+    /// `frame_of`, by the walk of the spaces around: what the audit checks
+    /// the nearest spaces against.
+    pub(crate) fn frame_of_by_walk(&self, id: SpaceId) -> SpaceId {
         self.chain(id)
             .into_iter()
             .find(|space| !self.through(*space))
             .unwrap_or(id)
     }
 
-    /// The spaces from `id` out to its frame.
-    pub(crate) fn to_frame(&self, id: SpaceId) -> Vec<SpaceId> {
-        let mut spaces = Vec::new();
-        for space in self.chain(id) {
-            spaces.push(space);
-            if !self.through(space) {
-                break;
-            }
-        }
-        spaces
-    }
-
-    /// The attempt `id` is in: the nearest space around it that is not a
-    /// round. A conflict fails it, and it chooses the choices made in it.
-    pub(crate) fn attempt_of(&self, id: SpaceId) -> SpaceId {
+    /// `attempt_of`, by the walk of the spaces around.
+    pub(crate) fn attempt_of_by_walk(&self, id: SpaceId) -> SpaceId {
         self.chain(id)
             .into_iter()
             .find(|space| !matches!(self.space(*space).kind, SpaceKind::Round { .. }))
             .unwrap_or(id)
     }
 
-    /// The innermost round at or around `id`.
-    pub(crate) fn round_around(&self, id: SpaceId) -> Option<SpaceId> {
+    /// `round_around`, by the walk of the spaces around.
+    pub(crate) fn round_around_by_walk(&self, id: SpaceId) -> Option<SpaceId> {
         self.chain(id)
             .into_iter()
             .find(|space| matches!(self.space(*space).kind, SpaceKind::Round { .. }))
     }
 
-    /// The spaces a tell in `id` is judged against: from `id` out to the
-    /// innermost round, or to Root where there is none.
-    pub(crate) fn upto_round(&self, id: SpaceId) -> Vec<SpaceId> {
+    /// `trial_around`, by the walk of the spaces around.
+    pub(crate) fn trial_around_by_walk(&self, id: SpaceId) -> Option<SpaceId> {
+        self.chain(id)
+            .into_iter()
+            .find(|space| matches!(self.space(*space).kind, SpaceKind::Trial))
+    }
+
+    /// The spaces a tell in `id` is judged against, by the walk: from `id`
+    /// out to the innermost round, or to Root where there is none.
+    pub(crate) fn upto_round_by_walk(&self, id: SpaceId) -> Vec<SpaceId> {
         let mut spaces = Vec::new();
         for space in self.chain(id) {
             spaces.push(space);
@@ -448,8 +608,31 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 None => true,
             })
             .collect();
-        // Innermost first, as the chain of the spaces around is.
-        seen.sort_by(|a, b| {
+        self.innermost_first(&mut seen);
+        self.held_in(&seen, fact)
+    }
+
+    /// What the layers from `id` out to the innermost round hold of `fact`:
+    /// what a tell in `id` is judged against. By the holders of the fact.
+    pub(crate) fn held_upto_round(&self, id: SpaceId, fact: Fact) -> Option<ValueId> {
+        let round = self.round_around(id);
+        let mut seen: Vec<SpaceId> = self
+            .holders
+            .get(&fact)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|holder| self.within(id, *holder))
+            .filter(|holder| round.is_none_or(|round| self.within(*holder, round)))
+            .collect();
+        self.innermost_first(&mut seen);
+        self.held_in(&seen, fact)
+    }
+
+    /// Spaces on one chain, innermost first: the later its entry, the
+    /// sooner.
+    fn innermost_first(&self, spaces: &mut [SpaceId]) {
+        spaces.sort_by(|a, b| {
             if self
                 .order
                 .precedes(self.space(*b).labels.enter, self.space(*a).labels.enter)
@@ -459,7 +642,6 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 std::cmp::Ordering::Greater
             }
         });
-        self.held_in(&seen, fact)
     }
 
     /// `held`, by the walk of the spaces around: what the audit checks the
@@ -468,7 +650,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let seen: Vec<SpaceId> = self
             .chain(id)
             .into_iter()
-            .filter(|space| match self.round_around(*space) {
+            .filter(|space| match self.round_around_by_walk(*space) {
                 Some(round) => self.made_inside(round, fact),
                 None => true,
             })
@@ -504,7 +686,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// the spaces it is judged against hold; else `id`'s layer holds the
     /// join of what was told in it.
     pub(crate) fn told_in(&mut self, id: SpaceId, fact: Fact, value: ValueId) -> bool {
-        if let Some(held) = self.held_in(&self.upto_round(id), fact)
+        if let Some(held) = self.held_upto_round(id, fact)
             && self.improve(fact, held, value).is_none()
         {
             return false;
@@ -539,7 +721,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Fact::Made(cell) => self
                 .makers
                 .get(&cell)
-                .is_some_and(|maker| self.to_frame(id).contains(maker)),
+                .is_some_and(|maker| self.to_frame_holds(id, *maker)),
             Fact::Unmade(_) => false,
         }
     }

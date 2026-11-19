@@ -198,9 +198,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             }
         }
-        for inner in self.children_of(space) {
+        let inner_spaces = self.children_of(space);
+        for inner in inner_spaces.iter().copied() {
             self.move_space(inner, around);
         }
+        self.name_around_instead(space, inner_spaces, around);
         let choices = std::mem::take(&mut self.space_mut(space).choices);
         self.space_mut(around).choices.extend(choices);
         self.touch_space(space);
