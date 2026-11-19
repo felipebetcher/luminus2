@@ -3,7 +3,7 @@
 `rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove the diamonds for
 every rule, rounds in, but where a round is kept as its rule answers
 (`Kept`): those cases they take as given. `rules/DiamondRounds.v` states
-the six of them and proves four for the other step's task outside the
+the six of them and proves five for the other step's task outside the
 round. `rules/Closing.v` gives `ends_alike` from
 them, and `ends_alike_unrounded` with nothing taken, since where no
 question assumes anything of itself no round is kept.
@@ -34,7 +34,7 @@ question assumes anything of itself no round is kept.
 - `meet_simple_kept`: a simple step; proved outside the round
   (`simple_kept_alike`), left inside (`meet_simple_kept_inside`). A tell
   into the group the round is kept into meets the keep there: the two
-  joins give one value in either order (`merged_swap`), and where one
+  joins give one value in either order (`merged_comm`), and where one
   order refuses and the other does not, the machine the other order
   reaches is consistent and holds both values, so they join
   (`told_refused`, `joins_refused`). Both refuse only where the tell's
@@ -45,5 +45,12 @@ question assumes anything of itself no round is kept.
   (`meet_drop_kept_inside`).
 - `meet_leave_kept`, proved: a block leaves; its frame is apart from the
   round's, so the two joins never meet.
-- `meet_kept_kept`: another round kept, apart or one inside the other.
+- `meet_kept_kept`: another round kept. Apart, proved: each joins whole
+  after the other (`kept_kept_alike`), or one refuses where it stands and
+  its attempt fails in either order (`meet_kept_refused`), or one joins
+  after the other in one order only, which the consistent machine past
+  both rules out (`kept_joins_after`), or both refuse after the other,
+  which happens only where both are kept into one group, and both drop
+  the attempt around it. One inside the other, left
+  (`meet_kept_kept_inside`).
 - `meet_kept_plan`: a group's step, apart from the round or inside it.
