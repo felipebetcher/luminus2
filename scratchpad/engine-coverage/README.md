@@ -101,35 +101,43 @@ a hundred thousand statements, reuse after a small change).
 ## Measured
 
 `compiler/crates/luminus_machine/examples/nesting.rs`: a block tells a
-fact in its try, opens attempts `depth` deep, and reads the fact at the
-bottom. Per read, by depth (release, one machine):
+fact in its try, opens attempts `depth` deep (or, with `asks`, asks
+questions `depth` deep, each kept by the memory), and reads the fact at
+the bottom. Release, one machine:
 
-| depth | before | labels and holders |
-|---|---|---|
-| 1 | 0.44 µs | 0.15 µs |
-| 100 | 21 µs | 0.11 µs |
-| 1000 | 1.77 ms | 0.12 µs |
+| | depth 100 | depth 1000 | depth 9000 |
+|---|---|---|---|
+| a read under attempts, before | 21 µs | 1.77 ms | |
+| a read under attempts, now | 0.11 µs | 0.12 µs | |
+| 100 000 reads under kept asks, before | 43 ms | 564 ms | |
+| 100 000 reads under kept asks, now | 7 ms | 5.9 ms | |
+| opening the attempts, before | 1.1 ms | 412 ms | 8.4 s (2500) |
+| opening the attempts, now | 0.3 ms | 2.5 ms | 70 ms |
 
-Before, a read walked the chain around and, for each space of it, the
-chain again for the innermost round: the square of the depth. The memory
-also copied every event of a run up through each run around it, even
-where those runs would not be kept; a run that will not be kept now
-notes nothing.
+What changed: each space has labels in one list kept in order, so "is
+inside" is two comparisons; each fact keeps the spaces whose layer holds
+it, so a read and a tell join those around them; each space names the
+nearest frame, attempt, round and trial around it; the stable spaces are
+kept in the order of their labels, so a step of a space starts at the
+innermost and one comparison tells whether a stable space inside it
+holds it back; a run's events are frozen into a segment the runs around
+it name. The audit checks each against the walk of the spaces around, at
+every step of the corpus.
 
 ## Open
 
-- **Opening nested attempts still costs the square of the depth** (1000
-  deep: 10 ms; 9000 deep: 0.5 s). Each step of a space gathers every
-  stable space and checks whether one inside it is stable: O(stable
-  spaces) per step. The structure that removes it: the stable spaces kept
-  in the order of their labels, with "a stable space inside this one"
-  a range query.
-- **A tell, finding a frame, and the attempt a conflict fails** still walk
-  the chain around: O(depth) each, not its square. The same labels and
-  holders serve a tell; the frame and the attempt need a way to name the
-  nearest space of a kind that a trial put between does not break.
-- **A run's events are copied into the run around it** where both may be
-  kept: O(events times the depth of kept runs). Events by reference, a
-  tree read once where a record is checked, remove the copy.
+- **A task's count of activity costs the spaces it is active in.** A task
+  is counted in every space around it, out to the first whose frame holds
+  what it waits on; a step that moves it or changes what it waits on
+  counts it again in each. So a task deep inside pays the depth (9000
+  attempts deep: 70 ms to open them all, the square of the depth). Sums
+  by range over the labels (+1 at the task's space, -1 at the first space
+  it is not active in) make a count O(log n), but finding that first
+  space is the nearest space around the task at the level just inside the
+  innermost frame holding the maker: a level-ancestor query on a tree a
+  trial splices, which wants a tree with depths kept under a splice (an
+  Euler tour in a balanced tree, with depths added lazily). And a space
+  becoming stable would then be found by a query, not by a count reaching
+  zero.
 - Whether the elaborator needs a priority key before it writes default
   instances.

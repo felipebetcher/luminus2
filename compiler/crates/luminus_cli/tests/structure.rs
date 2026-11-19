@@ -89,6 +89,18 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each key of the map whose 64 bits of hash are equal to another's",
     ),
     (
+        "luminus_structures/src/order.rs merge",
+        "one level for each level of a treap: its height, O(log n) expected, as its priorities are hashes of its labels",
+    ),
+    (
+        "luminus_structures/src/order.rs split",
+        "one level for each level of a treap: its height, O(log n) expected, as its priorities are hashes of its labels",
+    ),
+    (
+        "luminus_structures/src/order.rs split_first",
+        "one level for each level of a treap: its height, O(log n) expected, as its priorities are hashes of its labels",
+    ),
+    (
         "luminus_rule/src/lib.rs awaits",
         "one level for each group of tokens nested in the body of a rule, as written",
     ),

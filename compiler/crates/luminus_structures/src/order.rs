@@ -230,3 +230,256 @@ mod tests {
         ));
     }
 }
+
+/// A set of values, each under a label of an order list, kept in the order
+/// of the labels: a treap (Seidel and Aragon, "Randomized search trees",
+/// 1996) whose priorities are hashes of the labels, so the shape follows
+/// the labels and not a run's chance. A label's place against another
+/// never changes, so the tree stays ordered while the list is labelled
+/// anew.
+///
+/// Time: O(log n) expected to insert, to remove, and to find the value
+/// under the greatest label before another. Space: a node for each value.
+pub struct LabelSet<V> {
+    nodes: Table<SetNode<V>>,
+    free: Vec<Id<SetNode<V>>>,
+    root: Tree<V>,
+}
+
+/// A tree of a label set: its root, or none.
+type Tree<V> = Option<Id<SetNode<V>>>;
+
+pub struct SetNode<V> {
+    label: Label,
+    value: V,
+    priority: u64,
+    left: Tree<V>,
+    right: Tree<V>,
+}
+
+impl<V: Copy> LabelSet<V> {
+    #[must_use]
+    pub fn new() -> Self {
+        LabelSet {
+            nodes: Table::new(),
+            free: Vec::new(),
+            root: None,
+        }
+    }
+
+    fn priority(label: Label) -> u64 {
+        let mut word = u64::from(label.word()).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        word ^= word >> 29;
+        word.wrapping_mul(0xBF58_476D_1CE4_E5B9)
+    }
+
+    /// Whether a value is under `label`.
+    #[must_use]
+    pub fn contains(&self, order: &OrderList, label: Label) -> bool {
+        let mut at = self.root;
+        while let Some(node) = at {
+            let held = self.nodes[node].label;
+            if held == label {
+                return true;
+            }
+            at = if order.precedes(label, held) {
+                self.nodes[node].left
+            } else {
+                self.nodes[node].right
+            };
+        }
+        false
+    }
+
+    /// `value` under `label`, where no value is under it yet.
+    pub fn insert(&mut self, order: &OrderList, label: Label, value: V) {
+        if self.contains(order, label) {
+            return;
+        }
+        let node = SetNode {
+            label,
+            value,
+            priority: Self::priority(label),
+            left: None,
+            right: None,
+        };
+        let new = match self.free.pop() {
+            Some(id) => {
+                self.nodes[id] = node;
+                id
+            }
+            None => self.nodes.push(node),
+        };
+        let (left, right) = self.split(order, self.root, label);
+        let joined = self.merge(left, Some(new));
+        self.root = self.merge(joined, right);
+    }
+
+    /// The value under `label` taken out, where there is one.
+    pub fn remove(&mut self, order: &OrderList, label: Label) {
+        let (left, rest) = self.split(order, self.root, label);
+        // `rest` begins with `label`'s node where it is there.
+        let (found, right) = self.split_first(rest, label);
+        if let Some(found) = found {
+            self.free.push(found);
+        }
+        self.root = self.merge(left, right);
+    }
+
+    /// The value under the greatest label, and that label.
+    #[must_use]
+    pub fn last(&self) -> Option<(Label, V)> {
+        let mut at = self.root?;
+        while let Some(right) = self.nodes[at].right {
+            at = right;
+        }
+        Some((self.nodes[at].label, self.nodes[at].value))
+    }
+
+    /// The value under the greatest label before `label`, and that label.
+    #[must_use]
+    pub fn before(&self, order: &OrderList, label: Label) -> Option<(Label, V)> {
+        let mut at = self.root;
+        let mut found = None;
+        while let Some(node) = at {
+            let held = self.nodes[node].label;
+            if order.precedes(held, label) {
+                found = Some((held, self.nodes[node].value));
+                at = self.nodes[node].right;
+            } else {
+                at = self.nodes[node].left;
+            }
+        }
+        found
+    }
+
+    /// The values in the order of their labels.
+    #[must_use]
+    pub fn values(&self) -> Vec<V> {
+        let mut values = Vec::new();
+        let mut pending = Vec::new();
+        let mut at = self.root;
+        loop {
+            while let Some(node) = at {
+                pending.push(node);
+                at = self.nodes[node].left;
+            }
+            let Some(node) = pending.pop() else {
+                return values;
+            };
+            values.push(self.nodes[node].value);
+            at = self.nodes[node].right;
+        }
+    }
+
+    /// The tree of `at` split into the labels before `label`, and the rest.
+    fn split(&mut self, order: &OrderList, at: Tree<V>, label: Label) -> (Tree<V>, Tree<V>) {
+        let Some(node) = at else {
+            return (None, None);
+        };
+        if order.precedes(self.nodes[node].label, label) {
+            let (left, right) = self.split(order, self.nodes[node].right, label);
+            self.nodes[node].right = left;
+            (Some(node), right)
+        } else {
+            let (left, right) = self.split(order, self.nodes[node].left, label);
+            self.nodes[node].left = right;
+            (left, Some(node))
+        }
+    }
+
+    /// The tree of `at`, all at or after `label`, with `label`'s node taken
+    /// off its least end where it is there.
+    fn split_first(&mut self, at: Tree<V>, label: Label) -> (Tree<V>, Tree<V>) {
+        let Some(node) = at else {
+            return (None, None);
+        };
+        match self.nodes[node].left {
+            Some(left) => {
+                let (found, rest) = self.split_first(Some(left), label);
+                self.nodes[node].left = rest;
+                (found, Some(node))
+            }
+            None if self.nodes[node].label == label => (Some(node), self.nodes[node].right),
+            None => (None, Some(node)),
+        }
+    }
+
+    /// Two trees, every label of the first before every label of the
+    /// second, joined.
+    fn merge(&mut self, left: Tree<V>, right: Tree<V>) -> Tree<V> {
+        match (left, right) {
+            (None, tree) | (tree, None) => tree,
+            (Some(left), Some(right)) => {
+                if self.nodes[left].priority > self.nodes[right].priority {
+                    let joined = self.merge(self.nodes[left].right, Some(right));
+                    self.nodes[left].right = joined;
+                    Some(left)
+                } else {
+                    let joined = self.merge(Some(left), self.nodes[right].left);
+                    self.nodes[right].left = joined;
+                    Some(right)
+                }
+            }
+        }
+    }
+}
+
+impl<V: Copy> Default for LabelSet<V> {
+    fn default() -> Self {
+        LabelSet::new()
+    }
+}
+
+#[cfg(test)]
+mod set_tests {
+    use super::*;
+
+    #[test]
+    fn a_label_set_keeps_the_order_of_its_labels() {
+        let (mut list, first) = OrderList::new();
+        let mut labels = vec![first];
+        for n in 0..2000u32 {
+            let at = labels[(n as usize * 7919) % labels.len()];
+            labels.push(if n % 3 == 0 {
+                list.insert_before(at)
+            } else {
+                list.insert_after(at)
+            });
+        }
+        let mut set = LabelSet::new();
+        for (n, label) in labels.iter().enumerate() {
+            if n % 2 == 0 {
+                set.insert(&list, *label, n);
+            }
+        }
+        for (n, label) in labels.iter().enumerate() {
+            if n % 4 == 0 {
+                set.remove(&list, *label);
+            }
+        }
+        let kept: Vec<usize> = set.values();
+        let mut expected: Vec<usize> = (0..labels.len())
+            .filter(|n| n % 2 == 0 && n % 4 != 0)
+            .collect();
+        expected.sort_by(|a, b| {
+            if list.precedes(labels[*a], labels[*b]) {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        });
+        assert_eq!(kept, expected);
+        // Walking down from the last, by `before`, meets every value.
+        let mut walked = Vec::new();
+        let mut at = set.last();
+        while let Some((label, value)) = at {
+            walked.push(value);
+            at = set.before(&list, label);
+        }
+        walked.reverse();
+        assert_eq!(walked, expected);
+        assert!(set.contains(&list, labels[2]));
+        assert!(!set.contains(&list, labels[4]));
+    }
+}

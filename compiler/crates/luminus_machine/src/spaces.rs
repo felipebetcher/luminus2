@@ -346,7 +346,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         space.born = self.born;
         let around = space.around;
         let id = self.spaces.insert(space);
-        self.stable_spaces.push(id);
+        self.mark_stable(id);
         if let Some(around) = around {
             self.space_mut(around).children.push(id);
         }
@@ -781,7 +781,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// A space gone from the index of makers.
+    /// `id` among the spaces that may be stable.
+    pub(crate) fn mark_stable(&mut self, id: SpaceId) {
+        let entry = self.space(id).labels.enter;
+        self.stable.insert(&self.order, entry, id);
+    }
+
     pub(crate) fn unindex_space(&mut self, id: SpaceId) {
+        let entry = self.space(id).labels.enter;
+        self.stable.remove(&self.order, entry);
         for (fact, _) in self.space(id).layer.entries() {
             if let Some(holders) = self.holders.get_mut(&fact) {
                 holders.retain(|holder| *holder != id);

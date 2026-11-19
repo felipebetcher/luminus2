@@ -343,7 +343,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 space.born = born;
                 space.active = 0;
             }
-            self.stable_spaces.push(id);
+            self.mark_stable(id);
         }
         self.space_mut(frame).choices = trail.choices;
         for inner in trail.trails {

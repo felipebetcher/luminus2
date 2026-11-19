@@ -86,7 +86,8 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     makers: Map<luminus_rules::Cell, SpaceId>,
     /// The spaces whose count of active tasks came to zero, as it came:
     /// one counted again since is passed over where they are read.
-    stable_spaces: Vec<SpaceId>,
+    /// The spaces that may be stable, by their entries.
+    stable: luminus_structures::LabelSet<SpaceId>,
     tries: Map<Key, SpaceId>,
     block_spaces: Map<Key, SpaceId>,
     /// How many spaces were made: each is born with the count.
@@ -176,7 +177,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             tasks_born: 0,
             memory: memory::Memory::new(),
             makers: Map::new(),
-            stable_spaces: Vec::new(),
+            stable: luminus_structures::LabelSet::new(),
             tries: Map::new(),
             block_spaces: Map::new(),
             born: 0,
@@ -187,7 +188,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             machine.ready(id);
         }
         let spaces: Vec<SpaceId> = machine.spaces.ids().collect();
-        machine.stable_spaces = spaces.clone();
+        for space in spaces.iter().copied() {
+            machine.mark_stable(space);
+        }
         for space in spaces {
             machine.index_space(space);
             if space != root {
@@ -311,34 +314,33 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// A step of a settled space: only a stable space may have one, and the
-    /// innermost first.
+    /// innermost first. The spaces that may be stable are walked from the
+    /// latest entry down, so a space comes after every space inside it; a
+    /// stable space that did not step and does not defer keeps every space
+    /// around it from settling, and the one met last of those is the least,
+    /// so one comparison tells whether one is inside. A space found no
+    /// longer stable leaves the set.
     fn step_any_space(&mut self) -> bool {
-        let mut seen = luminus_structures::Set::new();
-        let mut stable: Vec<SpaceId> = std::mem::take(&mut self.stable_spaces)
-            .into_iter()
-            .filter(|id| {
-                *id != self.root
-                    && self.spaces.get(*id).is_some_and(|space| space.active == 0)
-                    && seen.insert(*id)
-            })
-            .collect();
-        // A space before every space around it: the later its entry, the
-        // sooner it steps.
-        stable.sort_by(|a, b| {
-            let (a, b) = (self.space(*a).labels.enter, self.space(*b).labels.enter);
-            if a == b {
-                std::cmp::Ordering::Equal
-            } else if self.order.precedes(b, a) {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Greater
+        let mut lowest_blocking: Option<luminus_structures::Label> = None;
+        let mut at = self.stable.last();
+        while let Some((label, id)) = at {
+            at = self.stable.before(&self.order, label);
+            let live = self
+                .spaces
+                .get(id)
+                .is_some_and(|space| space.labels.enter == label && space.active == 0);
+            if !live || id == self.root {
+                if id != self.root {
+                    self.stable.remove(&self.order, label);
+                }
+                continue;
             }
-        });
-        self.stable_spaces = stable.clone();
-        for id in stable.iter().copied() {
-            if self.spaces.get(id).is_some() && self.step_space(id, &stable) {
+            if self.step_space(id, lowest_blocking) {
                 self.steps += 1;
                 return true;
+            }
+            if self.spaces.get(id).is_some() && !self.deferring(id) {
+                lowest_blocking = Some(label);
             }
         }
         false
@@ -440,7 +442,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             for space in self.spaces.ids() {
                 if space != self.root
                     && self.space(space).active == 0
-                    && !self.stable_spaces.contains(&space)
+                    && !self
+                        .stable
+                        .contains(&self.order, self.space(space).labels.enter)
                 {
                     return Err(format!(
                         "stable space {space:?} is not among the stable spaces"

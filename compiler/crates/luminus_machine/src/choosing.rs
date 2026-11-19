@@ -108,7 +108,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             {
                 counted.active -= 1;
                 if counted.active == 0 {
-                    self.stable_spaces.push(space);
+                    self.mark_stable(space);
                 }
             }
         }
@@ -134,7 +134,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// A round that cannot take its step yet: its rule has not answered, or
     /// its answer throws its work away while a fact of its frame could
     /// still wake that work.
-    fn deferring(&self, space: SpaceId) -> bool {
+    pub(crate) fn deferring(&self, space: SpaceId) -> bool {
         match (self.space(space).kind, self.space(space).answer) {
             (SpaceKind::Round { .. }, None) => true,
             (SpaceKind::Round { .. }, Some(_)) => {
@@ -150,13 +150,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
     }
 
-    /// Stable, with no stable space inside it but a round that defers;
-    /// `stable` are the stable spaces.
-    fn settled(&self, space: SpaceId, stable: &[SpaceId]) -> bool {
+    /// Stable, with no stable space inside it but a round that defers:
+    /// `blocking` is the least entry of the stable spaces met before it
+    /// that do not defer, every one after its entry, so one inside it is
+    /// before its exit.
+    fn settled(&self, space: SpaceId, blocking: Option<luminus_structures::Label>) -> bool {
         self.stable(space)
-            && stable
-                .iter()
-                .all(|inner| !self.strictly(*inner, space) || self.deferring(*inner))
+            && blocking
+                .is_none_or(|entry| !self.order.precedes(entry, self.space(space).labels.exit))
     }
 
     /// The spaces a stuck `space` may refuse: those inside it with nothing
@@ -201,8 +202,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// The step of a settled space; false where it has none.
-    pub(crate) fn step_space(&mut self, space: SpaceId, stable: &[SpaceId]) -> bool {
-        if !self.settled(space, stable) || self.deferring(space) {
+    pub(crate) fn step_space(
+        &mut self,
+        space: SpaceId,
+        blocking: Option<luminus_structures::Label>,
+    ) -> bool {
+        if !self.settled(space, blocking) || self.deferring(space) {
             return false;
         }
         if let Some(opener) = self.least_opener(space) {

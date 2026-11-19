@@ -30,13 +30,17 @@
 //! copy of a task that names a run already ended finds nothing, even where
 //! its slot holds a later run.
 //!
-//! Time: a record is checked in O(what it holds, times the depth of the
-//! spaces read through), and taken in O(its tells); a requirement that
-//! ends adds what its run did to each run it belongs to.
+//! A run's events are frozen into a segment when it ends, and the run that
+//! asked it, and its record, name the segment: nothing is copied from one
+//! run to the run around it.
+//!
+//! Time: a record is checked in O(what it holds), and taken in O(its
+//! tells); a run's events join the run around it in O(1). Space: each
+//! event once.
 
 use luminus_rules::Shareable;
 use luminus_rules::{Answer, Asked, Rules, ValueId};
-use luminus_structures::{Column, Id, Slots};
+use luminus_structures::{Column, Id, Slots, Table};
 
 use crate::names::Key;
 use crate::spaces::Fact;
@@ -53,7 +57,14 @@ enum Noted {
     Open(Key, Option<ValueId>),
     /// A tell.
     Tell(Fact, ValueId),
+    /// What a run noted, frozen when it ended: every event of it, named
+    /// and not copied.
+    Segment(Segment),
 }
+
+/// The events of a run, frozen once it ends: what the runs around it and
+/// its record name.
+type Segment = Id<Vec<Noted>>;
 
 /// What a run has depended on and done so far.
 #[derive(Default)]
@@ -70,23 +81,24 @@ pub struct Recording {
 }
 
 impl Recording {
-    /// What another run noted becomes part of this one. A run that will not
-    /// be kept notes nothing more: no record is made of it.
-    fn absorb(&mut self, noted: &[Noted], unkept: bool) {
+    /// What another run noted, frozen, becomes part of this one: named, in
+    /// O(1). A run that will not be kept notes nothing more: no record is
+    /// made of it.
+    fn absorb(&mut self, noted: Option<Noted>, unkept: bool) {
         self.unkept |= unkept;
         if self.unkept {
             self.noted = Vec::new();
         } else {
-            self.noted.extend_from_slice(noted);
+            self.noted.extend(noted);
         }
     }
 }
 
-/// An answer, with what its run depended on and did; most hold nothing,
-/// and then take no more than the answer and an empty slice.
+/// An answer, with what its run depended on and did, frozen: none where it
+/// depended on nothing.
 pub struct Record {
     answer: Answer,
-    noted: Box<[Noted]>,
+    noted: Option<Noted>,
 }
 
 /// What a run did, as the record notes it.
@@ -138,6 +150,8 @@ pub struct Memory {
     pub remembers: bool,
     /// The records of each key, by the key's handle.
     records: Column<crate::names::KeyName, Records>,
+    /// The events of the runs that ended, frozen.
+    segments: Table<Vec<Noted>>,
     recordings: Slots<Recording>,
     made: u64,
     pub taken: u64,
@@ -148,6 +162,7 @@ impl Memory {
         Memory {
             remembers: true,
             records: Column::new(),
+            segments: Table::new(),
             recordings: Slots::new(),
             made: 0,
             taken: 0,
@@ -184,13 +199,40 @@ impl Memory {
             return;
         };
         let (noted, unkept) = (std::mem::take(&mut child.noted), child.unkept);
+        let frozen = self.freeze(noted);
         if let Some(into) = self.get(into) {
-            into.absorb(&noted, unkept);
+            into.absorb(frozen, unkept);
         }
         self.recordings
             .get_mut(from.slot)
             .expect("the run just read")
-            .noted = noted;
+            .noted = frozen.into_iter().collect();
+    }
+
+    /// Events frozen, to be named: none where there are none, the one
+    /// segment where they are one.
+    fn freeze(&mut self, noted: Vec<Noted>) -> Option<Noted> {
+        match noted.as_slice() {
+            [] => None,
+            [Noted::Segment(segment)] => Some(Noted::Segment(*segment)),
+            _ => Some(Noted::Segment(self.segments.push(noted))),
+        }
+    }
+
+    /// The events a frozen event names, in order, segments opened: a loop
+    /// with a stack of its own.
+    fn events(&self, noted: Option<Noted>) -> impl Iterator<Item = Noted> + '_ {
+        let mut pending: Vec<Noted> = noted.into_iter().collect();
+        std::iter::from_fn(move || {
+            loop {
+                match pending.pop()? {
+                    Noted::Segment(segment) => {
+                        pending.extend(self.segments[segment].iter().rev().copied());
+                    }
+                    event => return Some(event),
+                }
+            }
+        })
     }
 }
 
@@ -271,13 +313,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         own: Option<RecordingId>,
         belongs_to: &[RecordingId],
     ) {
-        let done = own.and_then(|own| self.memory.remove(own));
+        let done = own
+            .and_then(|own| self.memory.remove(own))
+            .map(|done| (self.memory.freeze(done.noted), done.unkept));
         for run in belongs_to {
             let Some(recording) = self.memory.get(*run) else {
                 continue;
             };
-            match &done {
-                Some(done) => recording.absorb(&done.noted, done.unkept),
+            match done {
+                Some((noted, unkept)) => recording.absorb(noted, unkept),
                 None => recording.unkept = true,
             }
             recording.outstanding -= 1;
@@ -328,7 +372,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         let record = Record {
             answer,
-            noted: recording.noted.into_boxed_slice(),
+            noted: self.memory.freeze(recording.noted),
         };
         match self.memory.records.get_mut(key) {
             Some(records) => records.push(record),
@@ -360,12 +404,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .get(key)
             .expect("records of the key")
             .all()[at];
-        let (answer, noted) = (record.answer, record.noted.clone());
+        let (answer, noted) = (record.answer, record.noted);
         self.memory.taken += 1;
-        for noted in &noted {
-            if let Noted::Tell(fact, value) = *noted
-                && !self.tell_fact(id, fact, value)
-            {
+        let tells: Vec<(Fact, ValueId)> = self
+            .memory
+            .events(noted)
+            .filter_map(|event| match event {
+                Noted::Tell(fact, value) => Some((fact, value)),
+                _ => None,
+            })
+            .collect();
+        for (fact, value) in tells {
+            if !self.tell_fact(id, fact, value) {
                 // The tell conflicted, as it would have run: the task is gone.
                 return true;
             }
@@ -374,7 +424,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .current_recording(id)
             .and_then(|asker| self.memory.get(asker))
         {
-            asker.absorb(&noted, false);
+            asker.absorb(noted, false);
         }
         let passed = self.passed(question, answer);
         self.goes_on_with(id, luminus_rules::Reply::Answer(passed));
@@ -385,7 +435,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn holds(&self, id: TaskId, record: &Record) -> bool {
         let task = self.task(id);
         let (space, context) = (task.space, task.context);
-        record.noted.iter().all(|noted| match *noted {
+        self.memory.events(record.noted).all(|noted| match noted {
             Noted::Read(read, born) => {
                 self.spaces
                     .get(read)
@@ -397,6 +447,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             Noted::Open(key, assumed) => self.names.assumed(context.open, key) == Some(assumed),
             Noted::Tell(fact, value) => self.tell_waits(id, fact, value).is_none(),
+            Noted::Segment(_) => unreachable!("segments are opened by `events`"),
         })
     }
 

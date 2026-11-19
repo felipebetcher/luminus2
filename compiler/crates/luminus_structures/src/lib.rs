@@ -37,7 +37,7 @@ pub use map::{Bucket, Entry, Map, OccupiedEntry, Set, VacantEntry};
 pub use marks::Marks;
 pub use memo::Memo;
 pub use names::{Name, Names};
-pub use order::{Element, Label, OrderList};
+pub use order::{Element, Label, LabelSet, OrderList, SetNode};
 pub use persistent::PersistentMap;
 pub use persistent_maps::{MapNode, MapRoot, PersistentMaps};
 pub use queue::Queue;

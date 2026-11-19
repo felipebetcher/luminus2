@@ -1,7 +1,10 @@
 //! What a read costs under attempts nested deep: a block tells a fact in
 //! its try, opens attempts `depth` deep, and reads the fact `reads` times
 //! at the bottom. A read must cost what was told of its fact around it,
-//! not the depth. `cargo run --release --example nesting -- DEPTH READS`.
+//! not the depth. With `asks`, the levels are questions asked with no
+//! attempt between, each kept by the memory: what the bottom read must not
+//! be copied into each level. `cargo run --release --example nesting --
+//! DEPTH READS [asks]`.
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
@@ -17,6 +20,9 @@ struct Block {
     depth: u32,
     reads: u32,
 }
+
+/// Whether the levels are asked with no attempt between.
+static ASKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl Value for Block {
     fn id(self) -> ValueId {
@@ -102,6 +108,9 @@ fn nest(question: Nest) -> Result<u32, Refusal> {
         }
         return Ok(question.block.reads);
     }
+    if ASKS.load(std::sync::atomic::Ordering::Relaxed) {
+        return deeper(question, world).await;
+    }
     attempt(deeper(question, world)).await
 }
 
@@ -136,6 +145,8 @@ fn main() {
         .map(|word| word.parse::<u32>().expect("a depth and a number of reads"));
     let depth = arguments.next().unwrap_or(100);
     let reads = arguments.next().unwrap_or(10_000);
+    let asks = std::env::args().nth(3).is_some_and(|word| word == "asks");
+    ASKS.store(asks, std::sync::atomic::Ordering::Relaxed);
     let question = Block { depth, reads };
     let world = ();
     let language = Nothing.fact::<Count>().rule(nest).rule(block);
