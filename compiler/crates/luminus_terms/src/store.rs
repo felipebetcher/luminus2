@@ -80,7 +80,7 @@ pub struct Node {
 /// without its parts (`Read::tag`). Each walk of the store matches every
 /// tag, with no arm for the others, so a tag added is a case each must
 /// say what to do with.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
 pub enum Tag {
     Variable = 0,

@@ -1,0 +1,339 @@
+//! The store of values (`scratchpad/kernel-on-machine/design.md`, The
+//! store of values): what evaluation makes, interned by shape and shared
+//! by every rule.
+//!
+//! A value is a handle, and two equal values are one handle, whichever
+//! rule made them and in what order: so a value is compared in O(1), and
+//! a value found once serves every rule that makes it again. Nothing
+//! changes once made but a definition's unfolding, a cell filled once with
+//! what evaluating it gives, the same whoever fills it.
+//!
+//! A variable is its de Bruijn level, so a value holds nothing of the
+//! context it is read in. A closure is a term with its block and the
+//! environment it was read under; a function type and a tuple type are
+//! the closure of their whole form, and each binder is read by
+//! instantiating it.
+//!
+//! Time: O(1) expected to make a value, O(1) to read one. Space: each
+//! distinct value once.
+
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use luminus_structures::{Id, Interned};
+use luminus_terms::{Block, Class, Kind, Member, Site, Term};
+
+/// A value: a handle into the store.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Value(pub(crate) Id<Node>);
+
+/// A block whose terms a value reads: the block in work, or one it
+/// imports, at any depth.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Source {
+    Work,
+    Imported(Id<Held>),
+}
+
+/// A block another imports, compared by its address: one block is one
+/// source however it was reached.
+pub struct Held(pub Arc<Block>);
+
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for Held {}
+impl Hash for Held {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+/// A member of a block.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Global {
+    pub source: Source,
+    pub member: Member,
+}
+
+/// Under which mentions a term of another block is read: its levels are
+/// those paths (`luminus_terms`, `levels.rs`). The block in work reads
+/// its own terms under none.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Instance(pub(crate) Option<Id<InstanceNode>>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct InstanceNode {
+    pub(crate) parent: Instance,
+    /// The site of the mention, in the block of the parent.
+    pub(crate) site: Option<Site>,
+}
+
+impl Instance {
+    pub const OWN: Instance = Instance(None);
+}
+
+/// An environment: the value of each variable, by level.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Environment(pub(crate) Option<Id<EnvironmentNode>>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct EnvironmentNode {
+    pub(crate) value: Value,
+    pub(crate) parent: Environment,
+    pub(crate) length: u32,
+}
+
+impl Environment {
+    pub const EMPTY: Environment = Environment(None);
+}
+
+/// A term read under an environment.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Closure {
+    pub source: Source,
+    pub instance: Instance,
+    pub term: Term,
+    pub environment: Environment,
+}
+
+/// A list of values, interned: the arguments of a call, the fields of a
+/// tuple.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Values(pub(crate) Option<Id<Box<[Value]>>>);
+
+impl Values {
+    pub const NONE: Values = Values(None);
+}
+
+/// A universe level: the `max` of atoms, each a level of a block read
+/// under an instance, or the lowest level, with how far above it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Level(pub(crate) Id<Box<[LevelAtom]>>);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct LevelAtom {
+    /// The level of the site, read under the instance; none for the
+    /// lowest level.
+    pub(crate) at: Option<(Source, InstanceKey, Site)>,
+    pub(crate) steps: u32,
+}
+
+/// An instance as an atom orders it: by its handle's word, which only
+/// keeps a `max` in one order of its atoms.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct InstanceKey(pub(crate) u32);
+
+/// What a value waits on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Head {
+    /// A variable, by its level.
+    Variable(u32),
+    /// A definition, a declared function or a member declared ahead,
+    /// under an instance.
+    Global(Global, Instance),
+}
+
+/// What is done to a value that waits.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Elimination {
+    Apply(Values),
+    Project(u32),
+}
+
+/// The eliminations of a value that waits, innermost first, interned.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Spine(pub(crate) Option<Id<SpineNode>>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct SpineNode {
+    pub(crate) elimination: Elimination,
+    pub(crate) rest: Spine,
+}
+
+impl Spine {
+    pub const NONE: Spine = Spine(None);
+}
+
+/// A value at its head.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Node {
+    Sort {
+        class: Option<Class>,
+        level: Level,
+    },
+    /// A function type: the closure of its whole form.
+    FunctionType {
+        kind: Kind,
+        closure: Closure,
+    },
+    /// A function: the closure of its whole form.
+    Function {
+        kind: Kind,
+        closure: Closure,
+    },
+    /// A tuple type: the closure of its whole form.
+    TupleType(Closure),
+    Tuple(Values),
+    /// A `type` or a constructor applied to its arguments: a value of
+    /// its own head that never unfolds.
+    Rigid {
+        global: Global,
+        instance: Instance,
+        arguments: Values,
+    },
+    /// A value that waits on a variable or on a definition.
+    Waits {
+        head: Head,
+        spine: Spine,
+    },
+}
+
+/// The store.
+pub struct Store {
+    pub(crate) nodes: Interned<Node>,
+    pub(crate) environments: Interned<EnvironmentNode>,
+    pub(crate) lists: Interned<Box<[Value]>>,
+    pub(crate) spines: Interned<SpineNode>,
+    pub(crate) levels: Interned<Box<[LevelAtom]>>,
+    pub(crate) instances: Interned<InstanceNode>,
+    pub(crate) held: Interned<Held>,
+}
+
+impl Store {
+    pub fn new() -> Store {
+        Store {
+            nodes: Interned::new(),
+            environments: Interned::new(),
+            lists: Interned::new(),
+            spines: Interned::new(),
+            levels: Interned::new(),
+            instances: Interned::new(),
+            held: Interned::new(),
+        }
+    }
+
+    pub fn value(&self, node: Node) -> Value {
+        Value(self.nodes.intern(node))
+    }
+
+    pub fn node(&self, value: Value) -> Node {
+        *self.nodes.get(value.0)
+    }
+
+    pub fn variable(&self, level: u32) -> Value {
+        self.value(Node::Waits {
+            head: Head::Variable(level),
+            spine: Spine::NONE,
+        })
+    }
+
+    pub fn values(&self, values: &[Value]) -> Values {
+        if values.is_empty() {
+            return Values::NONE;
+        }
+        Values(Some(self.lists.intern(values.into())))
+    }
+
+    pub fn list(&self, values: Values) -> &[Value] {
+        values.0.map_or(&[], |id| self.lists.get(id))
+    }
+
+    pub fn push(&self, environment: Environment, value: Value) -> Environment {
+        let length = self.length(environment) + 1;
+        Environment(Some(self.environments.intern(EnvironmentNode {
+            value,
+            parent: environment,
+            length,
+        })))
+    }
+
+    pub fn length(&self, environment: Environment) -> u32 {
+        environment
+            .0
+            .map_or(0, |id| self.environments.get(id).length)
+    }
+
+    /// The value of the variable `index`, counted from the innermost.
+    /// O(index).
+    pub fn lookup(&self, environment: Environment, index: u32) -> Option<Value> {
+        let mut at = environment;
+        for _ in 0..index {
+            at = self.environments.get(at.0?).parent;
+        }
+        at.0.map(|id| self.environments.get(id).value)
+    }
+
+    pub fn extend(&self, spine: Spine, elimination: Elimination) -> Spine {
+        Spine(Some(self.spines.intern(SpineNode {
+            elimination,
+            rest: spine,
+        })))
+    }
+
+    /// The eliminations of a spine, outermost first.
+    pub fn eliminations(&self, spine: Spine) -> Vec<Elimination> {
+        let mut all = Vec::new();
+        let mut at = spine;
+        while let Some(id) = at.0 {
+            let node = self.spines.get(id);
+            all.push(node.elimination);
+            at = node.rest;
+        }
+        all.reverse();
+        all
+    }
+
+    pub fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {
+        atoms.sort_unstable();
+        atoms.dedup();
+        Level(self.levels.intern(atoms.into()))
+    }
+
+    /// The `max` of levels: their atoms, each level of a block once at
+    /// the most steps any gives it; the lowest level for none.
+    pub fn max(&self, levels: &[Level]) -> Level {
+        let mut atoms: Vec<LevelAtom> = levels
+            .iter()
+            .flat_map(|level| self.atoms(*level).iter().copied())
+            .collect();
+        atoms.sort_unstable_by(|a, b| a.at.cmp(&b.at).then(b.steps.cmp(&a.steps)));
+        atoms.dedup_by(|later, first| later.at == first.at);
+        if atoms.is_empty() {
+            return self.lowest();
+        }
+        self.level(atoms)
+    }
+
+    pub fn atoms(&self, level: Level) -> &[LevelAtom] {
+        self.levels.get(level.0)
+    }
+
+    pub fn lowest(&self) -> Level {
+        self.level(vec![LevelAtom { at: None, steps: 0 }])
+    }
+
+    pub fn instance(&self, parent: Instance, site: Option<Site>) -> Instance {
+        Instance(Some(self.instances.intern(InstanceNode { parent, site })))
+    }
+
+    pub fn instance_key(instance: Instance) -> InstanceKey {
+        InstanceKey(instance.0.map_or(0, Id::word))
+    }
+
+    pub fn source(&self, block: &Arc<Block>) -> Source {
+        Source::Imported(self.held.intern(Held(Arc::clone(block))))
+    }
+
+    pub fn held(&self, id: Id<Held>) -> &Arc<Block> {
+        &self.held.get(id).0
+    }
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Store::new()
+    }
+}

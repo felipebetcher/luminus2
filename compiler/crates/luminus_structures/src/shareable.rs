@@ -16,8 +16,15 @@
 //! no length and no walk until the arena is given back whole. So a push in
 //! any order leaves every rule seeing what it saw.
 //!
-//! Time: O(1) to push and to read. Space: the values, and one block not
-//! yet full.
+//! `Interned` is an arena that keeps each value once: a push of a value
+//! equal to one pushed before gives that one's handle. Two rules that make
+//! one value get one handle, in whatever order they ran; a handle is
+//! compared for equality only, since its number follows the order of the
+//! pushes.
+//!
+//! Time: O(1) to push and to read, expected O(1) to intern. Space: the
+//! values, one block not yet full, and for `Interned` 13 to 27 bytes of
+//! its table for each value.
 //!
 //! This module is the one place of the compiler with `unsafe`: each use
 //! says why it holds.
@@ -27,7 +34,9 @@
 use std::cell::UnsafeCell;
 use std::sync::Arc;
 
-use crate::Id;
+use std::hash::{BuildHasher, Hash};
+
+use crate::{Id, InternTable, WordBuildHasher};
 
 /// What rules that run interleaved may share.
 ///
@@ -121,6 +130,56 @@ impl<T> Default for Arena<T> {
     }
 }
 
+/// Values pushed through a shared reference, each kept once, and read
+/// back by handle.
+pub struct Interned<T> {
+    values: Arena<T>,
+    /// The handle of each value, by its hash.
+    handles: UnsafeCell<InternTable<T>>,
+}
+
+// SAFETY: as for `Arena`; the table of handles is reached only inside
+// `intern`, which hands out no reference into it, and what it says of a
+// value (its handle) is the same whoever asked first.
+unsafe impl<T: Shareable> Shareable for Interned<T> {}
+
+impl<T: Eq + Hash> Interned<T> {
+    #[must_use]
+    pub fn new() -> Self {
+        Interned {
+            values: Arena::new(),
+            handles: UnsafeCell::new(InternTable::new()),
+        }
+    }
+
+    /// The handle of `value`, made where none is.
+    pub fn intern(&self, value: T) -> Id<T> {
+        let hash = WordBuildHasher::default().hash_one(&value);
+        // SAFETY: an `Interned` is not `Sync`, and no reference into the
+        // table outlives this call. Comparing two values runs `T`'s `eq`,
+        // which reads values and cannot reach this table.
+        let handles = unsafe { &mut *self.handles.get() };
+        if let Some(id) = handles.find(hash, |id| *self.values.get(id) == value) {
+            return id;
+        }
+        let id = self.values.push(value);
+        handles.insert(hash, id);
+        id
+    }
+
+    /// The value `id` is the handle of.
+    #[must_use]
+    pub fn get(&self, id: Id<T>) -> &T {
+        self.values.get(id)
+    }
+}
+
+impl<T: Eq + Hash> Default for Interned<T> {
+    fn default() -> Self {
+        Interned::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,5 +205,19 @@ mod tests {
         shareable::<Vec<String>>();
         shareable::<Arc<Box<u32>>>();
         shareable::<Arena<u32>>();
+        shareable::<Interned<u32>>();
+    }
+
+    #[test]
+    fn equal_values_are_one_handle() {
+        let interned = Interned::new();
+        let a = interned.intern((1, 2));
+        let b = interned.intern((3, 4));
+        for n in 0..10 * BLOCK as i32 {
+            interned.intern((n, n));
+        }
+        assert_eq!(interned.intern((1, 2)), a);
+        assert_ne!(a, b);
+        assert_eq!(*interned.get(b), (3, 4));
     }
 }

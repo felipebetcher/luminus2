@@ -11,6 +11,16 @@ name = "luminus_cache"
 version = "0.0.0"
 
 [[package]]
+name = "luminus_checker"
+version = "0.0.0"
+dependencies = [
+ "luminus_machine",
+ "luminus_rules",
+ "luminus_structures",
+ "luminus_terms",
+]
+
+[[package]]
 name = "luminus_cli"
 version = "0.0.0"
 dependencies = [
@@ -55,6 +65,7 @@ dependencies = [
 name = "luminus_kernel"
 version = "0.0.0"
 dependencies = [
+ "luminus_checker",
  "luminus_machine",
  "luminus_rules",
  "luminus_structures",

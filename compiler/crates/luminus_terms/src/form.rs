@@ -102,6 +102,13 @@ impl Member {
     pub fn index(self) -> usize {
         self.0 as usize
     }
+
+    /// The member at `index` among those of a block, as a question that
+    /// names it by its index reads it back.
+    #[must_use]
+    pub fn of_index(index: usize) -> Member {
+        Member(u32::try_from(index).expect("a block holds fewer than 2^32 members"))
+    }
 }
 
 /// A slot of the table of imports of a block.

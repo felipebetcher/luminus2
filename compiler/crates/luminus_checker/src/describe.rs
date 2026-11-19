@@ -1,0 +1,141 @@
+//! A value written out, for whoever reads what the checker found while it
+//! is measured against the kernel (`scratchpad/kernel-on-machine/`).
+
+use luminus_terms::{Form, Read};
+
+use crate::World;
+use crate::evaluate::{Budget, Reader, Work};
+use crate::values::{Elimination, Head, Node, Source, Value};
+use crate::world::{Clock, Fault, Wrong};
+
+impl World<'_> {
+    /// What a fault says, its types written out.
+    pub fn describe(&self, fault: Fault) -> String {
+        let at = fault
+            .term
+            .map(|term| format!("{:?}", self.block.tag(term)))
+            .unwrap_or_default();
+        let wrong = match fault.wrong {
+            Wrong::Mismatch { found, expected } => format!(
+                "Mismatch found={} expected={}",
+                found.map_or("-".to_owned(), |found| self.written(found, 0, 4)),
+                self.written(expected, 0, 4)
+            ),
+            wrong => format!("{wrong:?}"),
+        };
+        format!("{wrong} at {at}")
+    }
+
+    fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
+        let mut budget = Budget::new();
+        let mut work = budget.work();
+        self.written_in(&mut work, value, depth, fuel)
+    }
+
+    fn written_in(&self, work: &mut Work<'_>, value: Value, depth: u32, fuel: u32) -> String {
+        if fuel == 0 {
+            return "…".to_owned();
+        }
+        work.nested(|work| Ok(self.written_head(work, value, depth, fuel)))
+            .unwrap_or_else(|_| "…".to_owned())
+    }
+
+    fn written_head(&self, work: &mut Work<'_>, value: Value, depth: u32, fuel: u32) -> String {
+        let reader = Reader {
+            world: self,
+            clock: Clock {
+                declared: u32::MAX,
+                position: 0,
+            },
+        };
+        let source = |source: Source| match source {
+            Source::Work => "w".to_owned(),
+            Source::Imported(id) => format!("i{}", id.index()),
+        };
+        match self.store.node(value) {
+            Node::Sort { class, level } => {
+                format!("Type{class:?}@{:?}", self.store.atoms(level))
+            }
+            Node::FunctionType { kind, closure } => {
+                let count = reader.binders(closure);
+                let mut binders = Vec::new();
+                let mut variables = Vec::new();
+                for index in 0..count {
+                    let Ok(type_) = reader.binder_type(work, closure, &variables) else {
+                        return "fn(?)".to_owned();
+                    };
+                    binders.push(self.written_in(work, type_, depth + index as u32, fuel - 1));
+                    variables.push(self.store.variable(depth + index as u32));
+                }
+                let result = reader
+                    .result(work, closure, &variables)
+                    .map_or("?".to_owned(), |result| {
+                        self.written_in(work, result, depth + count as u32, fuel - 1)
+                    });
+                format!("fn{kind:?}({}) -> {result}", binders.join(", "))
+            }
+            Node::Function { closure, .. } => {
+                format!("λ{:?}", self.source(closure.source).tag(closure.term))
+            }
+            Node::TupleType(closure) => {
+                let count = reader.binders(closure);
+                format!("tuple-type/{count}")
+            }
+            Node::Tuple(values) => format!(
+                "({})",
+                self.store
+                    .list(values)
+                    .iter()
+                    .map(|value| self.written_in(work, *value, depth, fuel - 1))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Node::Rigid {
+                global, arguments, ..
+            } => format!(
+                "{}.{}({})",
+                source(global.source),
+                global.member.index(),
+                self.store
+                    .list(arguments)
+                    .iter()
+                    .map(|value| self.written_in(work, *value, depth, fuel - 1))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Node::Waits { head, spine } => {
+                let mut written = match head {
+                    Head::Variable(level) => format!("v{level}"),
+                    Head::Global(global, _) => {
+                        let form = self
+                            .source(global.source)
+                            .declaration(global.member)
+                            .map(|declaration| {
+                                match self.source(global.source).form(declaration.type_()) {
+                                    Form::FunctionType { .. } => "fn",
+                                    _ => "",
+                                }
+                            })
+                            .unwrap_or("");
+                        format!("{}.{}{form}", source(global.source), global.member.index())
+                    }
+                };
+                for elimination in self.store.eliminations(spine) {
+                    written = match elimination {
+                        Elimination::Apply(arguments) => format!(
+                            "{written}({})",
+                            self.store
+                                .list(arguments)
+                                .iter()
+                                .map(|value| self.written_in(work, *value, depth, fuel - 1))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Elimination::Project(field) => format!("{written}.{field}"),
+                    };
+                }
+                written
+            }
+        }
+    }
+}

@@ -5,4 +5,5 @@
 pub(crate) mod admit;
 pub(crate) mod conductor;
 pub(crate) mod facts;
+pub(crate) mod measure;
 pub(crate) mod tries;

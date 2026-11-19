@@ -1,0 +1,15 @@
+[package]
+name = "luminus_checker"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+luminus_terms = { workspace = true }
+luminus_structures = { workspace = true }
+luminus_rules = { workspace = true }
+luminus_machine = { workspace = true }

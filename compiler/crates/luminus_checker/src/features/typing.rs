@@ -1,0 +1,40 @@
+//! The rules every form has: a form no feature answers is refused with
+//! what it is, and a form with no rule of its own for `Check` is checked
+//! by inferring its type and fitting it where the type asked is.
+
+use luminus_rules::{Refusal, ask, rule};
+
+use crate::World;
+use crate::evaluate::Budget;
+use crate::features::Here;
+use crate::questions::{Check, Infer};
+use crate::world::{Asked, Typed, Wrong};
+
+/// A form no feature answers yet.
+#[rule]
+pub(crate) fn unread<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+    let asked = world.asked(question.0);
+    Err(world.fault(asked, Wrong::Unread(question.1)))
+}
+
+/// A term checked by its type: what it infers fits where the type asked
+/// is.
+#[rule]
+pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Typed, Refusal> {
+    let asked = world.asked(question.0);
+    let here = Here::new(world, asked);
+    let expected = asked.expected.expect("a question to check names a type");
+    let found = ask(world.infer(Asked {
+        expected: None,
+        ..asked
+    }))
+    .await?;
+    let mut budget = Budget::new();
+    here.fits(
+        &mut budget,
+        asked.context,
+        world.answer(found).type_,
+        expected,
+    )?;
+    Ok(here.typed(expected))
+}

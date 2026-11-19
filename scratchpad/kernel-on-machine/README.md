@@ -50,6 +50,16 @@ takes the round whole.
 ## Where the work stands
 
 - The design: `design.md`.
+- `luminus_checker`: the store, evaluation and conversion; sorts,
+  function types, functions, calls, variables, mentions, tuples; the
+  block, each member declared then defined. Levels are not told yet, and
+  the class of a type is not asked where a marked sort is.
+- The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
+  programs -- net=programs` writes a line for each block admitted, what
+  the kernel and the checker said. Of 29012 blocks of the suite, 12810
+  are admitted by both; the rest wait on numbers, `match`, sequences,
+  decided holes, lists, casts and memory, and none is admitted by the
+  checker and refused by the kernel.
 
 ## The state of the kernel's walk, as read
 

@@ -13,3 +13,4 @@ luminus_terms = { workspace = true }
 luminus_structures = { workspace = true }
 luminus_rules = { workspace = true }
 luminus_machine = { workspace = true }
+luminus_checker = { workspace = true }

@@ -1,0 +1,100 @@
+//! The checker: the rules of the language as features of the machine
+//! (`luminus_machine`), one construct to a file (`features/`). The design
+//! is `scratchpad/kernel-on-machine/design.md`.
+//!
+//! A block is admitted by asking the machine whether it stands: each
+//! member is a question, and each term a question of its form (`Infer`,
+//! `Check`), whose rule asks the questions of its parts. What the rules
+//! share is the world (`world.rs`): the block, and the store of values,
+//! which only grows (`values.rs`). Evaluation and conversion are plain
+//! functions of it (`evaluate.rs`, `convert.rs`).
+
+#![feature(coroutines, coroutine_clone, coroutine_trait)]
+
+mod convert;
+mod describe;
+mod evaluate;
+mod features;
+mod questions;
+mod values;
+mod world;
+
+use luminus_machine::{Ending, Machine};
+use luminus_rules::{NothingIn, Rules as _, asked};
+use luminus_terms::Block;
+
+use crate::features::block::{AdmitBlock, Blocks};
+use crate::features::{block, functions, mentions, sorts, tuples, typing, variables};
+use crate::questions::{
+    ApplicationForm, FunctionForm, FunctionTypeForm, MentionForm, ProjectionForm, SortForm,
+    TupleForm, TupleTypeForm, Typing, VariableForm,
+};
+
+pub use crate::world::{Fault, World, Wrong};
+
+/// What the checker says of a block.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Verdict {
+    Admitted,
+    Refused(Fault),
+    /// The machine refused for a reason of its own.
+    Stopped,
+}
+
+/// Whether `block` stands.
+#[must_use]
+pub fn admit(block: &Block) -> Verdict {
+    admit_described(block).0
+}
+
+/// Whether `block` stands, and what its fault says written out.
+#[must_use]
+pub fn admit_described(block: &Block) -> (Verdict, String) {
+    let world = World::new(block);
+    let language = NothingIn::new()
+        .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
+        .feature::<Blocks, _>(|blocks| {
+            blocks
+                .rule(block::admit_block)
+                .rule(block::declare)
+                .rule(block::define)
+        })
+        .feature::<variables::Variables, _>(|feature| {
+            feature.rule_for::<VariableForm, _, _, _>(variables::infer_variable)
+        })
+        .feature::<mentions::Mentions, _>(|feature| {
+            feature.rule_for::<MentionForm, _, _, _>(mentions::infer_mention)
+        })
+        .feature::<sorts::Sorts, _>(|feature| {
+            feature.rule_for::<SortForm, _, _, _>(sorts::infer_sort)
+        })
+        .feature::<functions::Functions, _>(|feature| {
+            feature
+                .rule_for::<FunctionTypeForm, _, _, _>(functions::infer_function_type)
+                .rule_for::<FunctionForm, _, _, _>(functions::check_function)
+                .rule_for::<ApplicationForm, _, _, _>(functions::infer_application)
+        })
+        .feature::<tuples::Tuples, _>(|feature| {
+            feature
+                .rule_for::<TupleTypeForm, _, _, _>(tuples::infer_tuple_type)
+                .rule_for::<TupleForm, _, _, _>(tuples::check_tuple)
+                .rule_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
+        });
+    let verdict = {
+        let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
+        let ending = machine.run(u64::MAX);
+        match (ending, machine.verdict(asked(AdmitBlock))) {
+            (Ending::Done, Some(Ok(_))) => Ok(()),
+            (_, Some(Err(refusal))) => Err(Some(refusal)),
+            _ => Err(None),
+        }
+    };
+    match verdict {
+        Ok(()) => (Verdict::Admitted, String::new()),
+        Err(Some(refusal)) => match world.fault_of(refusal) {
+            Some(fault) => (Verdict::Refused(fault), world.describe(fault)),
+            None => (Verdict::Stopped, format!("{refusal:?}")),
+        },
+        Err(None) => (Verdict::Stopped, String::new()),
+    }
+}

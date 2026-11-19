@@ -1130,6 +1130,7 @@ impl Kernel {
         let checked = walked
             .and(stated)
             .and_then(|()| check_table(&block).map_err(refused));
+        crate::oracle::measure::measure(&block, checked);
         let block = Arc::new(block);
         let admitted = checked.map(|()| {
             let mut admitted = self.admitted.lock().expect("no admission panics");

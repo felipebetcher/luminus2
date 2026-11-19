@@ -1323,6 +1323,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "a bound: the binders of a declared former a polarity can be stated of, three bits \
          each in one word; naming one past it is LUS1015",
     ),
+    (
+        "luminus_checker/src/evaluate.rs",
+        &["STEPS", "STACK"],
+        "a bound: the steps the computations of one rule take and the bytes their stacks grow \
+         to; past either the rule refuses",
+    ),
 ];
 
 #[test]

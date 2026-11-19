@@ -1,0 +1,162 @@
+//! A block (`language/theory.md`, Universes): each member declared, in
+//! the order of the text, then each defined. A member's declared type is
+//! a type, read where the members before it are declared; its body has
+//! that type, read where the clock stands at its definition.
+//!
+//! The block awaits its members in that order, so the fault it reports is
+//! the first in it, whichever member was checked first.
+
+use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
+use luminus_terms::{Declaration, Member, Read};
+
+use crate::World;
+use crate::evaluate::{Budget, Reader};
+use crate::features::Here;
+use crate::values::{Environment, Instance, Source};
+use crate::world::{Asked, Clock, Context, Wrong};
+
+pub struct Blocks;
+impl Feature for Blocks {}
+
+/// The block in work.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct AdmitBlock;
+
+impl Value for AdmitBlock {
+    fn id(self) -> ValueId {
+        ValueId(0)
+    }
+    fn of(_: ValueId) -> AdmitBlock {
+        AdmitBlock
+    }
+}
+
+impl Question for AdmitBlock {
+    type Answer = ();
+    type Owner = Blocks;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+/// Whether a member's declared type is a type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Declare(pub Member);
+
+/// Whether a member's body has its declared type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Define(pub Member);
+
+impl Value for Declare {
+    fn id(self) -> ValueId {
+        ValueId(self.0.index() as u64)
+    }
+    fn of(id: ValueId) -> Declare {
+        Declare(member(id))
+    }
+}
+
+impl Value for Define {
+    fn id(self) -> ValueId {
+        ValueId(self.0.index() as u64)
+    }
+    fn of(id: ValueId) -> Define {
+        Define(member(id))
+    }
+}
+
+fn member(id: ValueId) -> Member {
+    Member::of_index(id.0 as usize)
+}
+
+impl Question for Declare {
+    type Answer = ();
+    type Owner = Blocks;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+impl Question for Define {
+    type Answer = ();
+    type Owner = Blocks;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+#[rule]
+pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Refusal> {
+    let count = world.block.members().count();
+    for index in 0..count {
+        ask(Declare(Member::of_index(index))).await?;
+    }
+    for index in 0..count {
+        ask(Define(Member::of_index(index))).await?;
+    }
+    Ok(())
+}
+
+/// The question of a member's term, at the clock.
+fn asked(member: Member, term: luminus_terms::Term, clock: Clock) -> Asked {
+    Asked {
+        term,
+        context: Context::EMPTY,
+        expected: None,
+        member,
+        clock,
+    }
+}
+
+#[rule]
+pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Refusal> {
+    let member = question.0;
+    let written = world
+        .block
+        .written(member)
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    let declaration = world
+        .block
+        .declaration(member)
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    let clock = Clock {
+        declared: member.index() as u32,
+        position: written.declared,
+    };
+    let type_ = asked(member, declaration.type_(), clock);
+    let typed = ask(world.infer(type_)).await?;
+    let mut budget = Budget::new();
+    Here::new(world, type_).sort_level(&mut budget, world.answer(typed).type_)?;
+    Ok(())
+}
+
+#[rule]
+pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refusal> {
+    let member = question.0;
+    let written = world
+        .block
+        .written(member)
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    let Some(Declaration::Definition { type_, body }) = world.block.declaration(member) else {
+        return Ok(());
+    };
+    let clock = Clock {
+        declared: world.block.members().count() as u32,
+        position: written.defined,
+    };
+    let reader = Reader { world, clock };
+    let mut budget = Budget::new();
+    let type_value = reader
+        .evaluate(
+            &mut budget.work(),
+            Source::Work,
+            Instance::OWN,
+            Environment::EMPTY,
+            type_,
+        )
+        .map_err(|wrong| world.member_fault(member, wrong))?;
+    let mut body = asked(member, body, clock);
+    body.expected = Some(type_value);
+    ask(world.check(body)).await?;
+    Ok(())
+}
