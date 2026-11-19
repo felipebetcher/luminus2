@@ -5,7 +5,7 @@ use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::evaluate::{Budget, Reader, Work};
-use crate::values::{Elimination, Head, Node, Source, Value};
+use crate::values::{Elimination, Head, Node, Refinements, Source, Value};
 use crate::world::{Clock, Fault, Wrong};
 
 impl World<'_> {
@@ -47,6 +47,7 @@ impl World<'_> {
                 declared: u32::MAX,
                 position: 0,
             },
+            refinements: Refinements::NONE,
         };
         let source = |source: Source| match source {
             Source::Work => "w".to_owned(),
@@ -103,6 +104,12 @@ impl World<'_> {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Node::Proof { proposition } => {
+                format!(
+                    "proof({})",
+                    self.written_in(work, proposition, depth, fuel - 1)
+                )
+            }
             Node::Waits { head, spine } => {
                 let mut written = match head {
                     Head::Variable(level) => format!("v{level}"),
@@ -132,6 +139,7 @@ impl World<'_> {
                                 .join(", ")
                         ),
                         Elimination::Project(field) => format!("{written}.{field}"),
+                        Elimination::Match(_) => format!("match {written}"),
                     };
                 }
                 written

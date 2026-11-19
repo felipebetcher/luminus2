@@ -14,7 +14,14 @@
 //! the closure of their whole form, and each binder is read by
 //! instantiating it.
 //!
-//! Time: O(1) expected to make a value, O(1) to read one. Space: each
+//! What a branch of a `match` learned of a variable is no part of a
+//! value: it is a list of refinements the context holds, read where the
+//! head of a value is read (`evaluate.rs`, `weak_head`). So one value
+//! serves every branch, and a branch that solved a variable reads it
+//! solved.
+//!
+//! Time: O(1) expected to make a value, O(1) to read one, O(the
+//! variables solved) to read a refinement. Space: each
 //! distinct value once.
 
 use std::hash::{Hash, Hasher};
@@ -141,6 +148,9 @@ pub enum Head {
 pub enum Elimination {
     Apply(Values),
     Project(u32),
+    /// A `match`: the closure of its whole form, its scrutinee the value
+    /// that waits.
+    Match(Closure),
 }
 
 /// The eliminations of a value that waits, innermost first, interned.
@@ -189,6 +199,31 @@ pub enum Node {
         head: Head,
         spine: Spine,
     },
+    /// A proof of `proposition` the checker is not shown: a hypothesis of
+    /// a branch a `match` took by computation. Two proofs of one
+    /// proposition are one value.
+    Proof {
+        proposition: Value,
+    },
+}
+
+/// What the branches around a term learned of its variables: each
+/// variable a unification solved, with its value (`language/syntax.md`,
+/// `match`, Refinement). A variable is read through it wherever the head
+/// of a value is read, so a value holds nothing of the branch it is
+/// read in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Refinements(pub(crate) Option<Id<RefinementNode>>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct RefinementNode {
+    pub(crate) level: u32,
+    pub(crate) value: Value,
+    pub(crate) rest: Refinements,
+}
+
+impl Refinements {
+    pub const NONE: Refinements = Refinements(None);
 }
 
 /// The store.
@@ -200,6 +235,7 @@ pub struct Store {
     pub(crate) levels: Interned<Box<[LevelAtom]>>,
     pub(crate) instances: Interned<InstanceNode>,
     pub(crate) held: Interned<Held>,
+    pub(crate) refinements: Interned<RefinementNode>,
 }
 
 impl Store {
@@ -212,6 +248,7 @@ impl Store {
             levels: Interned::new(),
             instances: Interned::new(),
             held: Interned::new(),
+            refinements: Interned::new(),
         }
     }
 
@@ -284,6 +321,29 @@ impl Store {
         }
         all.reverse();
         all
+    }
+
+    /// `refinements` with the variable at `level` solved as `value`.
+    pub fn refine(&self, refinements: Refinements, level: u32, value: Value) -> Refinements {
+        Refinements(Some(self.refinements.intern(RefinementNode {
+            level,
+            value,
+            rest: refinements,
+        })))
+    }
+
+    /// The value a variable is solved as, where it is. O(the variables
+    /// solved).
+    pub fn refined(&self, refinements: Refinements, level: u32) -> Option<Value> {
+        let mut at = refinements;
+        while let Some(id) = at.0 {
+            let node = self.refinements.get(id);
+            if node.level == level {
+                return Some(node.value);
+            }
+            at = node.rest;
+        }
+        None
     }
 
     pub fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {

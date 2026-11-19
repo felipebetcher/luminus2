@@ -17,7 +17,7 @@ use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::questions::{Check, Infer};
 use crate::values::{Level, Node, Value};
-use crate::world::{Typed, Wrong};
+use crate::world::{Missing, Typed, Wrong};
 
 pub struct Functions;
 impl Feature for Functions {}
@@ -150,7 +150,11 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     let mut budget = Budget::new();
     let function_type = here.weak_head(&mut budget, world.answer(typed).type_)?;
     let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
-        return Err(here.refuse(Wrong::Malformed));
+        return Err(here.refuse(if here.reader().is_equality(function_type) {
+            Wrong::Missing(Missing::Equality)
+        } else {
+            Wrong::Malformed
+        }));
     };
     let reader = here.reader();
     if reader.binders(closure) != arguments.len() {

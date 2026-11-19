@@ -1,0 +1,833 @@
+//! `match` (`language/syntax.md`, `match`): the dependent eliminator of a
+//! `type`.
+//!
+//! The scrutinee's type is a `type` applied. The motive is a type under
+//! one variable of that type, and the `match` has the motive at the
+//! scrutinee. For each constructor, the indices of the scrutinee's type
+//! are unified with those the constructor gives over new variables for
+//! its fields (`unify.rs`), then, where none is left, the scrutinee with
+//! the constructor. A constructor with no unifier needs no branch; a
+//! branch it has is checked with nothing refined, under the equations it
+//! began with, which contradict. A constructor that fits needs a branch,
+//! checked with what the unification solved in force (its refinements,
+//! in the context), and its hypotheses, an `Equal` of each equation left
+//! whose two sides have one type, against the motive at the constructor,
+//! or at the scrutinee where an equation of the indices is left.
+//!
+//! The default branch is that of every constructor with none of its own.
+//! It refines nothing and is checked against the motive at the scrutinee;
+//! its hypotheses, where it states them, say that the scrutinee is no
+//! value of each constructor with a branch of its own.
+//!
+//! Time: one unification for each constructor with a branch, and for
+//! each constructor where there is no default, beside the parts. Space:
+//! the fields and the equations of one constructor at a time.
+
+use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_terms::{Declaration, Form, Known, MemoryFormer, Read};
+
+use crate::World;
+use crate::convert::{Comparison, Converting};
+use crate::evaluate::{Budget, Reader};
+use crate::features::Here;
+use crate::questions::Infer;
+use crate::unify::{Equation, Unifying};
+use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value};
+use crate::world::{Context, Missing, Typed, Wrong};
+
+pub struct Matches;
+impl Feature for Matches {}
+
+/// The `type` applied that a scrutinee is of.
+#[derive(Clone, Debug)]
+struct TakenApart {
+    former: Global,
+    instance: Instance,
+    /// The arguments of the type: its parameters, then its indices.
+    arguments: Vec<Value>,
+    parameters: usize,
+    constructors: Vec<Global>,
+    /// Whether the type is a quotient, whose one constructor is its
+    /// class.
+    quotient: bool,
+}
+
+/// A constructor of the type of a scrutinee over new variables for its
+/// fields.
+#[derive(Clone, Debug)]
+struct Constructed {
+    value: Value,
+    /// The type the constructor gives at those variables.
+    type_: Value,
+    /// The type of each field, under the fields before it.
+    fields: Vec<Value>,
+    /// The context of the `match` with the fields bound.
+    context: Context,
+}
+
+/// What the branch of a constructor is checked with.
+#[derive(Clone, Debug)]
+struct Entered {
+    /// The fields bound, and what the unification solved in force.
+    context: Context,
+    fields: usize,
+    /// One hypothesis for each, in order.
+    equations: Vec<Equation>,
+    /// The value the motive is read at.
+    at: Value,
+}
+
+/// What a constructor is to a `match`.
+#[derive(Clone, Debug)]
+enum Entry {
+    /// No value of it is at the type of the scrutinee.
+    Omitted(Entered),
+    Fits(Entered),
+}
+
+#[rule]
+pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+    let asked = world.asked(question.0);
+    let here = Here::new(world, asked);
+    let Form::Match {
+        scrutinee,
+        motive,
+        branches,
+        default,
+        respects,
+    } = world.block.form(asked.term)
+    else {
+        return Err(here.refuse(Wrong::Malformed));
+    };
+    let typed = ask(world.infer(here.part(scrutinee, asked.context, None))).await?;
+    let scrutinee_type = world.answer(typed).type_;
+    let mut budget = Budget::new();
+    let taken = taken_apart(here, &mut budget, scrutinee_type)?;
+    if branches
+        .iter()
+        .any(|(number, _)| number as usize >= taken.constructors.len())
+    {
+        return Err(here.refuse(Wrong::Malformed));
+    }
+    let motive = world.block.branch_form(motive);
+    if motive.names.len() != 1 || !motive.hypotheses.is_empty() {
+        return Err(here.refuse(Wrong::Malformed));
+    }
+    let motive = motive.body;
+    let motive_context = world.bind(asked.context, scrutinee_type, None);
+    let motive_typed = ask(world.infer(here.part(motive, motive_context, None))).await?;
+    let motive_sort = here.weak_head(&mut budget, world.answer(motive_typed).type_)?;
+    let Node::Sort {
+        class: motive_class,
+        ..
+    } = world.store.node(motive_sort)
+    else {
+        return Err(here.refuse(Wrong::NotAType));
+    };
+    let scrutinee_value = here.evaluate(&mut budget, asked.context, scrutinee)?;
+
+    let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
+    let numbers: Vec<u32> = if default.is_some() {
+        own.clone()
+    } else {
+        (0..taken.constructors.len() as u32).collect()
+    };
+    for number in numbers {
+        let branch = branches.get(number);
+        let entry = enter(
+            here,
+            &mut budget,
+            &taken,
+            number,
+            (scrutinee_value, scrutinee_type),
+        )?;
+        let entered = match (entry, branch) {
+            (Entry::Omitted(_), None) => continue,
+            (Entry::Fits(_), None) => return Err(here.refuse(Wrong::MissingBranch)),
+            (Entry::Omitted(entered) | Entry::Fits(entered), Some(_)) => entered,
+        };
+        let Some(branch) = branch else {
+            continue;
+        };
+        let form = world.block.branch_form(branch);
+        if form.fields() != entered.fields || form.hypotheses.len() != entered.equations.len() {
+            return Err(here.refuse(Wrong::Hypothesis));
+        }
+        let mut context = entered.context;
+        // An iterator of its own: no borrow is held across a question.
+        for (position, equation) in entered.equations.clone().into_iter().enumerate() {
+            let type_term = form.hypotheses.get(position);
+            let typed = ask(world.infer(here.part(type_term, context, None))).await?;
+            here.sort_level(&mut budget, world.answer(typed).type_)?;
+            let stated = in_context(here, context).evaluate(&mut budget, context, type_term)?;
+            if !states_equation(here, &mut budget, context, stated, equation)? {
+                return Err(here.refuse(Wrong::Hypothesis));
+            }
+            context = world.bind(context, stated, None);
+        }
+        let expected = motive_at(here, &mut budget, motive, entered.at)?;
+        ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+    }
+    if let Some(default) = default {
+        let form = world.block.branch_form(default);
+        if form.fields() != 0 || !(form.hypotheses.is_empty() || form.hypotheses.len() == own.len())
+        {
+            return Err(here.refuse(Wrong::Hypothesis));
+        }
+        let mut context = asked.context;
+        for (position, number) in own
+            .clone()
+            .into_iter()
+            .enumerate()
+            .take(form.hypotheses.len())
+        {
+            let type_term = form.hypotheses.get(position);
+            let typed = ask(world.infer(here.part(type_term, context, None))).await?;
+            here.sort_level(&mut budget, world.answer(typed).type_)?;
+            let stated = here.evaluate(&mut budget, context, type_term)?;
+            if !states_exclusion(
+                here,
+                &mut budget,
+                context,
+                stated,
+                &taken,
+                number,
+                (scrutinee_value, scrutinee_type),
+            )? {
+                return Err(here.refuse(Wrong::Hypothesis));
+            }
+            context = world.bind(context, stated, None);
+        }
+        let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
+        ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+    }
+    // A class of a quotient read where data is asked owes that related
+    // values give one value; a proof owes nothing.
+    match (taken.quotient, respects) {
+        (false, None) => {}
+        (true, None) if motive_class == Some(luminus_terms::Class::Proposition) => {}
+        (true, Some(respects)) => {
+            let form = world.block.branch_form(respects);
+            if form.names.len() != 3 || !form.hypotheses.is_empty() {
+                return Err(here.refuse(Wrong::Malformed));
+            }
+            let (context, equation) = respected(here, &mut budget, &taken, motive)?;
+            let typed = ask(world.infer(here.part(form.body, context, None))).await?;
+            if !states_equation(
+                here,
+                &mut budget,
+                context,
+                world.answer(typed).type_,
+                equation,
+            )? {
+                return Err(here.refuse(Wrong::Hypothesis));
+            }
+        }
+        // A motive not known to be a proposition with no proof, and a
+        // proof whose type is a cast, wait on the class of a type and on
+        // equality.
+        (true, None) | (false, Some(_)) => {
+            return Err(here.refuse(Wrong::Missing(Missing::QuotientMatched)));
+        }
+    }
+    let type_ = motive_at(here, &mut budget, motive, scrutinee_value)?;
+    Ok(here.typed(type_))
+}
+
+/// The question of this rule, read in `context`: its reader holds the
+/// refinements of that context.
+fn in_context<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Here<'w, 'b> {
+    Here::new(here.world, here.part(here.asked.term, context, None))
+}
+
+/// The motive at `value`: its body under the context of the `match` and
+/// the value.
+fn motive_at(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    motive: luminus_terms::Term,
+    value: Value,
+) -> Result<Value, Refusal> {
+    let world = here.world;
+    let environment = world
+        .store
+        .push(world.environment(here.asked.context), value);
+    here.reader()
+        .evaluate(
+            &mut budget.work(),
+            crate::values::Source::Work,
+            Instance::OWN,
+            environment,
+            motive,
+        )
+        .map_err(|wrong| here.refuse(wrong))
+}
+
+/// The `type` applied a value of `type_` is taken apart by. A type of
+/// another head has no constructors to look at.
+fn taken_apart(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    type_: Value,
+) -> Result<TakenApart, Refusal> {
+    let world = here.world;
+    let reader = here.reader();
+    let type_ = here.weak_head(budget, type_)?;
+    let (former, instance, arguments) = match world.store.node(type_) {
+        Node::Rigid {
+            global,
+            instance,
+            arguments,
+        } => (global, instance, arguments),
+        Node::Waits {
+            head: Head::Global(global, _),
+            ..
+        } if matches!(
+            world.source(global.source).known(global.member),
+            Some(Known::Former {
+                memory: Some(MemoryFormer::Pointer),
+                ..
+            })
+        ) =>
+        {
+            return Err(here.refuse(Wrong::Missing(Missing::AddressMatched)));
+        }
+        _ => return Err(here.refuse(Wrong::NotInductive)),
+    };
+    let Some(Declaration::Former { parameters, .. }) = reader.declaration(former) else {
+        return Err(here.refuse(Wrong::NotInductive));
+    };
+    let block = world.source(former.source);
+    let quotient = matches!(block.known(former.member), Some(Known::Quotient { .. }));
+    let arguments = world.store.list(arguments).to_vec();
+    if arguments.len() < parameters as usize {
+        return Err(here.refuse(Wrong::Malformed));
+    }
+    let constructors = block
+        .constructors(former.member)
+        .iter()
+        .map(|member| Global {
+            source: former.source,
+            member: *member,
+        })
+        .collect();
+    Ok(TakenApart {
+        former,
+        instance,
+        arguments,
+        parameters: parameters as usize,
+        constructors,
+        quotient,
+    })
+}
+
+/// The closure of the declared type of a member of the type taken
+/// apart, where it is a function type.
+fn declared_closure(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    taken: &TakenApart,
+    global: Global,
+) -> Result<Option<Closure>, Refusal> {
+    let reader = here.reader();
+    let declaration = here
+        .world
+        .source(global.source)
+        .declaration(global.member)
+        .ok_or_else(|| here.refuse(Wrong::Malformed))?;
+    let declared = reader
+        .evaluate(
+            &mut budget.work(),
+            global.source,
+            taken.instance,
+            Environment::EMPTY,
+            declaration.type_(),
+        )
+        .map_err(|wrong| here.refuse(wrong))?;
+    Ok(match here.world.store.node(declared) {
+        Node::FunctionType { closure, .. } => Some(closure),
+        _ => None,
+    })
+}
+
+/// The constructor `number` of the type taken apart, at its parameters,
+/// over new variables for its fields bound in `context`.
+fn constructed(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    taken: &TakenApart,
+    number: u32,
+    context: Context,
+) -> Result<Constructed, Refusal> {
+    let world = here.world;
+    let store = &world.store;
+    let reader = here.reader();
+    let refuse = |wrong| here.refuse(wrong);
+    let constructor = taken.constructors[number as usize];
+    let mut arguments = taken.arguments[..taken.parameters].to_vec();
+    let mut fields = Vec::new();
+    let mut context = context;
+    let type_ = match declared_closure(here, budget, taken, constructor)? {
+        Some(closure) => {
+            let count = reader.binders(closure);
+            if count < taken.parameters {
+                return Err(refuse(Wrong::Malformed));
+            }
+            for _ in taken.parameters..count {
+                let field_type = reader
+                    .binder_type(&mut budget.work(), closure, &arguments)
+                    .map_err(refuse)?;
+                arguments.push(store.variable(world.depth(context)));
+                fields.push(field_type);
+                context = world.bind(context, field_type, None);
+            }
+            reader
+                .result(&mut budget.work(), closure, &arguments)
+                .map_err(refuse)?
+        }
+        None if taken.parameters == 0 => {
+            let declaration = world
+                .source(constructor.source)
+                .declaration(constructor.member)
+                .ok_or_else(|| refuse(Wrong::Malformed))?;
+            reader
+                .evaluate(
+                    &mut budget.work(),
+                    constructor.source,
+                    taken.instance,
+                    Environment::EMPTY,
+                    declaration.type_(),
+                )
+                .map_err(refuse)?
+        }
+        None => return Err(refuse(Wrong::Malformed)),
+    };
+    let value = store.value(Node::Rigid {
+        global: constructor,
+        instance: taken.instance,
+        arguments: store.values(&arguments),
+    });
+    Ok(Constructed {
+        value,
+        type_,
+        fields,
+        context,
+    })
+}
+
+/// The indices of the type taken apart against those of `other`, a type
+/// a constructor gives: each at the type its binder has under the
+/// arguments before it, on its own side.
+fn index_equations(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    taken: &TakenApart,
+    other: Value,
+) -> Result<Vec<Equation>, Refusal> {
+    if taken.arguments.len() == taken.parameters {
+        return Ok(Vec::new());
+    }
+    let world = here.world;
+    let reader = here.reader();
+    let refuse = |wrong| here.refuse(wrong);
+    let other = here.weak_head(budget, other)?;
+    let Node::Rigid {
+        global, arguments, ..
+    } = world.store.node(other)
+    else {
+        return Err(refuse(Wrong::Malformed));
+    };
+    let other = world.store.list(arguments).to_vec();
+    if global != taken.former || other.len() != taken.arguments.len() {
+        return Err(refuse(Wrong::Malformed));
+    }
+    let Some(closure) = declared_closure(here, budget, taken, taken.former)? else {
+        return Err(refuse(Wrong::Malformed));
+    };
+    let mut equations = Vec::with_capacity(other.len() - taken.parameters);
+    for position in taken.parameters..other.len() {
+        equations.push(Equation {
+            left: taken.arguments[position],
+            right: other[position],
+            left_type: reader
+                .binder_type(&mut budget.work(), closure, &taken.arguments[..position])
+                .map_err(refuse)?,
+            right_type: reader
+                .binder_type(&mut budget.work(), closure, &other[..position])
+                .map_err(refuse)?,
+        });
+    }
+    Ok(equations)
+}
+
+/// Whether the constructor `number` fits the type of the scrutinee, and
+/// what its branch is checked with.
+fn enter(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    taken: &TakenApart,
+    number: u32,
+    (scrutinee, scrutinee_type): (Value, Value),
+) -> Result<Entry, Refusal> {
+    let refuse = |wrong| here.refuse(wrong);
+    let constructed = constructed(here, budget, taken, number, here.asked.context)?;
+    let indices = index_equations(here, budget, taken, constructed.type_)?;
+    let whole = Equation {
+        left: scrutinee,
+        right: constructed.value,
+        left_type: scrutinee_type,
+        right_type: constructed.type_,
+    };
+    let mut unifying = Unifying::new(here.reader(), constructed.context);
+    let mut work = budget.work();
+    let fitted = match unifying.unify(&mut work, indices.clone()).map_err(refuse)? {
+        Some(left) if left.is_empty() => unifying
+            .unify(&mut work, vec![whole])
+            .map_err(refuse)?
+            .map(|left| (left, constructed.value)),
+        Some(left) => Some((left, scrutinee)),
+        None => None,
+    };
+    let fields = constructed.fields.len();
+    let Some((left, at)) = fitted else {
+        // No value of the constructor is at the type: its branch is
+        // checked under the equations it began with, nothing solved.
+        let mut began = indices;
+        began.push(whole);
+        let unifying = Unifying::new(here.reader(), constructed.context);
+        return Ok(Entry::Omitted(Entered {
+            context: constructed.context,
+            fields,
+            equations: one_typed(&unifying, &mut work, began).map_err(refuse)?,
+            at: scrutinee,
+        }));
+    };
+    let context = here
+        .world
+        .refine(constructed.context, unifying.refinements());
+    Ok(Entry::Fits(Entered {
+        context,
+        fields,
+        equations: one_typed(&unifying, &mut work, left).map_err(refuse)?,
+        at,
+    }))
+}
+
+/// The equations that are hypotheses: those whose two sides have one
+/// type.
+fn one_typed(
+    unifying: &Unifying<'_, '_>,
+    work: &mut crate::evaluate::Work<'_>,
+    equations: Vec<Equation>,
+) -> Result<Vec<Equation>, Wrong> {
+    let mut kept = Vec::with_capacity(equations.len());
+    for equation in equations {
+        if unifying.same(work, equation.left_type, equation.right_type)? {
+            kept.push(equation);
+        }
+    }
+    Ok(kept)
+}
+
+/// A comparison read in `context`.
+fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b> {
+    Converting {
+        reader: Reader {
+            refinements: here.world.refinements(context),
+            ..here.reader()
+        },
+        needs: Vec::new(),
+    }
+}
+
+/// The type, the left and the right side of an `Equal`, where `value`
+/// is one: the former the library names `Equal` applied.
+fn equality(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    context: Context,
+    value: Value,
+) -> Result<Option<[Value; 3]>, Refusal> {
+    let world = here.world;
+    let value = in_context(here, context).weak_head(budget, value)?;
+    let Node::Rigid {
+        global, arguments, ..
+    } = world.store.node(value)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        world.source(global.source).known(global.member),
+        Some(Known::Equal { .. })
+    ) {
+        return Ok(None);
+    }
+    Ok(match *world.store.list(arguments) {
+        [type_, left, right] => Some([type_, left, right]),
+        _ => None,
+    })
+}
+
+/// Whether `stated`, read in `context`, is the `Equal` of an equation:
+/// at its type, of its left side and its right side. Levels aside: an
+/// equality is at every level.
+fn states_equation(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    context: Context,
+    stated: Value,
+    equation: Equation,
+) -> Result<bool, Refusal> {
+    let Some(sides) = equality(here, budget, context, stated)? else {
+        return Ok(false);
+    };
+    let mut converting = converting(here, context);
+    let depth = here.world.depth(context);
+    for (stated, own) in sides
+        .into_iter()
+        .zip([equation.left_type, equation.left, equation.right])
+    {
+        if !converting
+            .compare(&mut budget.work(), depth, stated, own, Comparison::Same)
+            .map_err(|wrong| here.refuse(wrong))?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `stated`, read in `context`, says that the scrutinee is no
+/// value of the constructor `number`: `function (fields, Equal(scrutinee,
+/// .C(fields))) -> Empty`, the fields at their types; of a `type` with an
+/// index, the `Equal` of the tuples of the indices and the value, at the
+/// tuple type of the indices and of the type at them.
+fn states_exclusion(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    context: Context,
+    stated: Value,
+    taken: &TakenApart,
+    number: u32,
+    (scrutinee, scrutinee_type): (Value, Value),
+) -> Result<bool, Refusal> {
+    let world = here.world;
+    let store = &world.store;
+    let reader = in_context(here, context).reader();
+    let refuse = |wrong| here.refuse(wrong);
+    let stated = here.weak_head(budget, stated)?;
+    let Node::FunctionType { closure, .. } = store.node(stated) else {
+        return Ok(false);
+    };
+    // The binders of the stated type and the fields of the constructor
+    // are one run of variables, from the depth of the context.
+    let constructed = constructed(here, budget, taken, number, context)?;
+    let fields = constructed.fields.len();
+    if reader.binders(closure) != fields + 1 {
+        return Ok(false);
+    }
+    let depth = world.depth(context);
+    let variables: Vec<Value> = (0..=fields as u32)
+        .map(|index| store.variable(depth + index))
+        .collect();
+    let mut converting = converting(here, context);
+    let mut same = |budget: &mut Budget, at: u32, left: Value, right: Value| {
+        converting
+            .compare(&mut budget.work(), at, left, right, Comparison::Same)
+            .map_err(refuse)
+    };
+    for (index, field_type) in constructed.fields.iter().enumerate() {
+        let binder = reader
+            .binder_type(&mut budget.work(), closure, &variables[..index])
+            .map_err(refuse)?;
+        if !same(budget, depth + index as u32, binder, *field_type)? {
+            return Ok(false);
+        }
+    }
+    let equation = reader
+        .binder_type(&mut budget.work(), closure, &variables[..fields])
+        .map_err(refuse)?;
+    let result = reader
+        .result(&mut budget.work(), closure, &variables)
+        .map_err(refuse)?;
+    let inside = depth + fields as u32 + 1;
+    let result = here.weak_head(budget, result)?;
+    let empty = match store.node(result) {
+        Node::Rigid {
+            global, arguments, ..
+        } => {
+            arguments == crate::values::Values::NONE
+                && matches!(
+                    world.source(global.source).known(global.member),
+                    Some(Known::Empty)
+                )
+        }
+        _ => false,
+    };
+    let Some([type_, left, right]) = equality(here, budget, context, equation)? else {
+        return Ok(false);
+    };
+    if !empty {
+        return Ok(false);
+    }
+    if taken.arguments.len() == taken.parameters {
+        return Ok(same(budget, inside, type_, scrutinee_type)?
+            && same(budget, inside, left, scrutinee)?
+            && same(budget, inside, right, constructed.value)?);
+    }
+    // Of a `type` with an index: the tuple type of the indices and of
+    // the type at them, binder by binder.
+    let tuple_type = here.weak_head(budget, type_)?;
+    let Node::TupleType(tuple) = store.node(tuple_type) else {
+        return Ok(false);
+    };
+    let indices = taken.arguments.len() - taken.parameters;
+    if reader.binders(tuple) != indices + 1 {
+        return Ok(false);
+    }
+    let Some(former_closure) = declared_closure(here, budget, taken, taken.former)? else {
+        return Ok(false);
+    };
+    let mut bound: Vec<Value> = Vec::with_capacity(indices);
+    let mut of_former = taken.arguments[..taken.parameters].to_vec();
+    for index in 0..indices {
+        let at = inside + index as u32;
+        let binder = reader
+            .binder_type(&mut budget.work(), tuple, &bound)
+            .map_err(refuse)?;
+        let own = reader
+            .binder_type(&mut budget.work(), former_closure, &of_former)
+            .map_err(refuse)?;
+        if !same(budget, at, binder, own)? {
+            return Ok(false);
+        }
+        let variable = store.variable(at);
+        bound.push(variable);
+        of_former.push(variable);
+    }
+    let last = reader
+        .binder_type(&mut budget.work(), tuple, &bound)
+        .map_err(refuse)?;
+    let family = store.value(Node::Rigid {
+        global: taken.former,
+        instance: taken.instance,
+        arguments: store.values(&of_former),
+    });
+    let at = inside + indices as u32;
+    if !same(budget, at, last, family)? {
+        return Ok(false);
+    }
+    let constructed_type = here.weak_head(budget, constructed.type_)?;
+    let Node::Rigid {
+        arguments: constructed_arguments,
+        ..
+    } = store.node(constructed_type)
+    else {
+        return Ok(false);
+    };
+    let constructed_arguments = store.list(constructed_arguments).to_vec();
+    if constructed_arguments.len() != taken.arguments.len() {
+        return Ok(false);
+    }
+    let mut own_left = taken.arguments[taken.parameters..].to_vec();
+    own_left.push(scrutinee);
+    let mut own_right = constructed_arguments[taken.parameters..].to_vec();
+    own_right.push(constructed.value);
+    let own_left = store.value(Node::Tuple(store.values(&own_left)));
+    let own_right = store.value(Node::Tuple(store.values(&own_right)));
+    Ok(same(budget, inside, left, own_left)? && same(budget, inside, right, own_right)?)
+}
+
+/// What the proof of a `match` on a class owes: the context of two
+/// values of the quotient's type and a proof that they are related, and
+/// the equation of the branch at each, at the motive
+/// (`language/syntax.md`, A `match` on a quotient). A motive that reads
+/// the class asks a cast, which waits on equality.
+fn respected(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    taken: &TakenApart,
+    motive: luminus_terms::Term,
+) -> Result<(Context, Equation), Refusal> {
+    let world = here.world;
+    let store = &world.store;
+    let reader = here.reader();
+    let refuse = |wrong| here.refuse(wrong);
+    let Form::Match {
+        branches, default, ..
+    } = world.block.form(here.asked.term)
+    else {
+        return Err(refuse(Wrong::Malformed));
+    };
+    let ([of, related, ..], Some(&class)) = (&taken.arguments[..], taken.constructors.first())
+    else {
+        return Err(refuse(Wrong::Malformed));
+    };
+    let context = here.asked.context;
+    let depth = world.depth(context);
+    let (one, other) = (store.variable(depth), store.variable(depth + 1));
+    let relation = reader
+        .apply(&mut budget.work(), *related, &[one, other])
+        .map_err(refuse)?;
+    let inside = world.bind(
+        world.bind(world.bind(context, *of, None), *of, None),
+        relation,
+        None,
+    );
+    let classed = |value: Value| {
+        let mut arguments = taken.arguments[..taken.parameters].to_vec();
+        arguments.push(value);
+        store.value(Node::Rigid {
+            global: class,
+            instance: taken.instance,
+            arguments: store.values(&arguments),
+        })
+    };
+    let at_one = motive_at(here, budget, motive, classed(one))?;
+    let at_other = motive_at(here, budget, motive, classed(other))?;
+    let mut converting = converting(here, inside);
+    if !converting
+        .compare(
+            &mut budget.work(),
+            depth + 3,
+            at_one,
+            at_other,
+            Comparison::Same,
+        )
+        .map_err(refuse)?
+    {
+        return Err(refuse(Wrong::Missing(Missing::QuotientMatched)));
+    }
+    let branch = branches
+        .get(0)
+        .or(default)
+        .ok_or_else(|| refuse(Wrong::MissingBranch))?;
+    let form = world.block.branch_form(branch);
+    if !form.hypotheses.is_empty() {
+        return Err(refuse(Wrong::Hypothesis));
+    }
+    let environment = world.environment(context);
+    let mut branch_at = |value: Value| {
+        let fields: &[Value] = if form.fields() == 1 { &[value] } else { &[] };
+        reader
+            .evaluate(
+                &mut budget.work(),
+                crate::values::Source::Work,
+                Instance::OWN,
+                reader.extended(environment, fields),
+                form.body,
+            )
+            .map_err(refuse)
+    };
+    let left = branch_at(one)?;
+    let right = branch_at(other)?;
+    Ok((
+        inside,
+        Equation {
+            left,
+            right,
+            left_type: at_one,
+            right_type: at_one,
+        },
+    ))
+}

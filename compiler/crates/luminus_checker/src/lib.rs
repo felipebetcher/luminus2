@@ -16,6 +16,7 @@ mod describe;
 mod evaluate;
 mod features;
 mod questions;
+mod unify;
 mod values;
 mod world;
 
@@ -24,10 +25,10 @@ use luminus_rules::{NothingIn, Rules as _, asked};
 use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
-use crate::features::{block, functions, mentions, sorts, tuples, typing, variables};
+use crate::features::{block, functions, matches, mentions, sorts, tuples, typing, variables};
 use crate::questions::{
-    ApplicationForm, FunctionForm, FunctionTypeForm, MentionForm, ProjectionForm, SortForm,
-    TupleForm, TupleTypeForm, Typing, VariableForm,
+    ApplicationForm, FunctionForm, FunctionTypeForm, MatchForm, MentionForm, ProjectionForm,
+    SortForm, TupleForm, TupleTypeForm, Typing, VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -73,6 +74,9 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule_for::<FunctionTypeForm, _, _, _>(functions::infer_function_type)
                 .rule_for::<FunctionForm, _, _, _>(functions::check_function)
                 .rule_for::<ApplicationForm, _, _, _>(functions::infer_application)
+        })
+        .feature::<matches::Matches, _>(|feature| {
+            feature.rule_for::<MatchForm, _, _, _>(matches::infer_match)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

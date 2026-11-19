@@ -13,14 +13,14 @@
 //! rule gives. Space: the values made, in the store.
 
 use luminus_structures::{GrowingStack, Stacks, deeper};
-use luminus_terms::{Declaration, Form, Read, Target, Term};
+use luminus_terms::{Declaration, Form, Known, Read, Target, Term};
 
 use crate::World;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, LevelAtom, Node, Source, Spine,
-    Store, Value,
+    Closure, Elimination, Environment, Global, Head, Instance, LevelAtom, Node, Refinements,
+    Source, Spine, Store, Value,
 };
-use crate::world::{Clock, Wrong};
+use crate::world::{Clock, Missing, Wrong};
 
 /// The steps the computations of one rule may take before it refuses.
 #[derive(Clone, Debug)]
@@ -56,7 +56,7 @@ pub struct Work<'a> {
 }
 
 impl Work<'_> {
-    fn step(&mut self) -> Result<(), Wrong> {
+    pub(crate) fn step(&mut self) -> Result<(), Wrong> {
         self.budget.steps = self.budget.steps.checked_sub(1).ok_or(Wrong::Bound)?;
         Ok(())
     }
@@ -77,12 +77,13 @@ impl Default for Budget {
     }
 }
 
-/// Where a computation reads: the world, and the clock of the block in
-/// work.
+/// Where a computation reads: the world, the clock of the block in
+/// work, and what the branches around it learned of its variables.
 #[derive(Clone, Copy)]
 pub struct Reader<'w, 'b> {
     pub world: &'w World<'b>,
     pub clock: Clock,
+    pub refinements: Refinements,
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -181,8 +182,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let value = self.evaluate(work, source, instance, environment, value)?;
                 self.project(work, value, field)?
             }
+            Form::Match { scrutinee, .. } => {
+                let scrutinee = self.evaluate(work, source, instance, environment, scrutinee)?;
+                self.match_value(work, scrutinee, closure)?
+            }
             Form::Sequence { .. }
-            | Form::Match { .. }
             | Form::Field { .. }
             | Form::Cut { .. }
             | Form::Mend { .. }
@@ -330,6 +334,16 @@ impl<'w, 'b> Reader<'w, 'b> {
                 .list(fields)
                 .get(field as usize)
                 .ok_or(Wrong::Malformed)?,
+            // A record: its fields stand after the parameters of its type.
+            Node::Rigid {
+                global, arguments, ..
+            } => {
+                let parameters = self.parameters_of_constructor(global)?;
+                *store
+                    .list(arguments)
+                    .get(parameters as usize + field as usize)
+                    .ok_or(Wrong::Malformed)?
+            }
             Node::Waits { head, spine } => store.value(Node::Waits {
                 head,
                 spine: store.extend(spine, Elimination::Project(field)),
@@ -338,40 +352,199 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// `value` with each definition at its head unfolded, as far as the
-    /// clock lets it.
+    /// How many parameters the `type` of a constructor has: the
+    /// arguments of a value of it that are no fields.
+    pub fn parameters_of_constructor(self, constructor: Global) -> Result<u32, Wrong> {
+        let block = self.world.source(constructor.source);
+        let Some(Declaration::Constructor { former, .. }) = block.declaration(constructor.member)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        match block.declaration(former) {
+            Some(Declaration::Former { parameters, .. }) => Ok(parameters),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// How many binders the declared type of a member has: none where it
+    /// is no function type.
+    pub fn declared_binders(self, global: Global) -> Option<usize> {
+        let block = self.world.source(global.source);
+        let declaration = block.declaration(global.member)?;
+        Some(match block.form(declaration.type_()) {
+            Form::FunctionType { binders, .. } => binders.len(),
+            _ => 0,
+        })
+    }
+
+    /// Whether a value is the `Equal` the library names, applied.
+    pub fn is_equality(self, value: Value) -> bool {
+        let Node::Rigid { global, .. } = self.store().node(value) else {
+            return false;
+        };
+        matches!(
+            self.world.source(global.source).known(global.member),
+            Some(Known::Equal { .. })
+        )
+    }
+
+    /// How many fields a constructor has, where its `type` is a record:
+    /// of one constructor and no index, and no quotient. Such a value
+    /// converts with its constructor applied to its projections
+    /// (`language/theory.md`, Eta).
+    pub fn record_fields(self, constructor: Global) -> Option<usize> {
+        let block = self.world.source(constructor.source);
+        let Some(Declaration::Constructor { former, .. }) = block.declaration(constructor.member)
+        else {
+            return None;
+        };
+        let Some(Declaration::Former { parameters, .. }) = block.declaration(former) else {
+            return None;
+        };
+        let former_global = Global {
+            source: constructor.source,
+            member: former,
+        };
+        let indexed = self.declared_binders(former_global)? != parameters as usize;
+        let quotient = matches!(block.known(former), Some(Known::Quotient { .. }));
+        if indexed || quotient || block.constructors(former).len() != 1 {
+            return None;
+        }
+        self.declared_binders(constructor)?
+            .checked_sub(parameters as usize)
+    }
+
+    /// The `match` of `closure` on `scrutinee`: the branch of its
+    /// constructor where it is a constructor applied, and a value that
+    /// waits where it waits.
+    pub fn match_value(
+        self,
+        work: &mut Work<'_>,
+        scrutinee: Value,
+        closure: Closure,
+    ) -> Result<Value, Wrong> {
+        work.step()?;
+        let store = self.store();
+        let scrutinee = self.weak_head(work, scrutinee)?;
+        match store.node(scrutinee) {
+            Node::Rigid {
+                global, arguments, ..
+            } => {
+                let block = self.world.source(global.source);
+                let Some(Declaration::Constructor { number, .. }) =
+                    block.declaration(global.member)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let arguments = store.list(arguments).to_vec();
+                self.branch_value(work, closure, number, &arguments)
+            }
+            Node::Waits { head, spine } => Ok(store.value(Node::Waits {
+                head,
+                spine: store.extend(spine, Elimination::Match(closure)),
+            })),
+            Node::Proof { .. } => Err(Wrong::Missing(Missing::ProofMatched)),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
+    /// The branch a `match` takes for the constructor `number` applied to
+    /// `arguments`, its own or the default: its fields are the last of
+    /// the arguments, and each hypothesis a proof of what it states.
+    fn branch_value(
+        self,
+        work: &mut Work<'_>,
+        closure: Closure,
+        number: u32,
+        arguments: &[Value],
+    ) -> Result<Value, Wrong> {
+        let block = self.world.source(closure.source);
+        let Form::Match {
+            branches, default, ..
+        } = block.form(closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let branch = branches.get(number).or(default).ok_or(Wrong::Malformed)?;
+        let form = block.branch_form(branch);
+        let skipped = arguments
+            .len()
+            .checked_sub(form.fields())
+            .ok_or(Wrong::Malformed)?;
+        let store = self.store();
+        let mut environment = self.extended(closure.environment, &arguments[skipped..]);
+        for hypothesis in form.hypotheses.iter() {
+            let proposition = self.evaluate(
+                work,
+                closure.source,
+                closure.instance,
+                environment,
+                hypothesis,
+            )?;
+            environment = store.push(environment, store.value(Node::Proof { proposition }));
+        }
+        self.evaluate(
+            work,
+            closure.source,
+            closure.instance,
+            environment,
+            form.body,
+        )
+    }
+
+    /// `value` with what waits at its head opened: each definition
+    /// unfolded, as far as the clock lets it, and each variable a branch
+    /// solved read as its solution.
     pub fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
         let mut value = value;
         loop {
-            let Node::Waits {
-                head: Head::Global(global, instance),
-                spine,
-            } = self.store().node(value)
-            else {
+            let Node::Waits { head, spine } = self.store().node(value) else {
                 return Ok(value);
             };
-            let Some(Declaration::Definition { body, .. }) = self.declaration(global) else {
-                return Ok(value);
+            let opened = match head {
+                Head::Variable(level) => match self.store().refined(self.refinements, level) {
+                    Some(solution) => solution,
+                    None => return Ok(value),
+                },
+                Head::Global(global, instance) => {
+                    let Some(Declaration::Definition { body, .. }) = self.declaration(global)
+                    else {
+                        return Ok(value);
+                    };
+                    if !self.unfolds(global) {
+                        return Ok(value);
+                    }
+                    self.evaluate(work, global.source, instance, Environment::EMPTY, body)?
+                }
             };
-            if !self.unfolds(global) {
-                return Ok(value);
-            }
             work.step()?;
-            let mut unfolded =
-                self.evaluate(work, global.source, instance, Environment::EMPTY, body)?;
-            for elimination in self.store().eliminations(spine) {
-                unfolded = match elimination {
-                    Elimination::Apply(arguments) => {
-                        let arguments = self.store().list(arguments).to_vec();
-                        self.apply(work, unfolded, &arguments)?
-                    }
-                    Elimination::Project(field) => {
-                        work.nested(|work| self.project(work, unfolded, field))?
-                    }
-                };
-            }
-            value = unfolded;
+            value = self.eliminated(work, opened, spine)?;
         }
+    }
+
+    /// `value` given the eliminations of `spine`, outermost first.
+    pub fn eliminated(
+        self,
+        work: &mut Work<'_>,
+        value: Value,
+        spine: Spine,
+    ) -> Result<Value, Wrong> {
+        let mut value = value;
+        for elimination in self.store().eliminations(spine) {
+            value = match elimination {
+                Elimination::Apply(arguments) => {
+                    let arguments = self.store().list(arguments).to_vec();
+                    self.apply(work, value, &arguments)?
+                }
+                Elimination::Project(field) => {
+                    work.nested(|work| self.project(work, value, field))?
+                }
+                Elimination::Match(closure) => {
+                    work.nested(|work| self.match_value(work, value, closure))?
+                }
+            };
+        }
+        Ok(value)
     }
 
     /// The type of binder `index` of a function type or a tuple type, with

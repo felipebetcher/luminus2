@@ -4,6 +4,7 @@
 
 pub mod block;
 pub mod functions;
+pub mod matches;
 pub mod mentions;
 pub mod sorts;
 pub mod tuples;
@@ -35,6 +36,7 @@ impl<'w, 'b> Here<'w, 'b> {
         Reader {
             world: self.world,
             clock: self.asked.clock,
+            refinements: self.world.refinements(self.asked.context),
         }
     }
 

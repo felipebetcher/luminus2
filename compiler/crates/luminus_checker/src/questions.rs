@@ -127,7 +127,7 @@ forms! {
     FunctionType => FunctionTypeForm of crate::features::functions::Functions,
     Function => FunctionForm of crate::features::functions::Functions,
     Branch => BranchForm of Typing,
-    Match => MatchForm of Typing,
+    Match => MatchForm of crate::features::matches::Matches,
     Sequence => SequenceForm of Typing,
     TupleType => TupleTypeForm of crate::features::tuples::Tuples,
     Tuple => TupleForm of crate::features::tuples::Tuples,

@@ -10,7 +10,7 @@ use luminus_rules::{Refusal, ValueId};
 use luminus_structures::{Id, Interned};
 use luminus_terms::{Block, Member, Read, Term};
 
-use crate::values::{Environment, Source, Store, Value};
+use crate::values::{Environment, Refinements, Source, Store, Value};
 
 /// The block in work, and what the rules share.
 pub struct World<'b> {
@@ -57,7 +57,26 @@ impl<'b> World<'b> {
             type_,
             parent: context,
             environment,
+            refinements: self.refinements(context),
         })))
+    }
+
+    /// The context with `refinements` in force in place of its own. A
+    /// context of no variable has nothing to refine.
+    pub(crate) fn refine(&self, context: Context, refinements: Refinements) -> Context {
+        match self.context(context) {
+            Some(node) => Context(Some(self.contexts.intern(ContextNode {
+                refinements,
+                ..*node
+            }))),
+            None => context,
+        }
+    }
+
+    /// What the branches around a context learned of its variables.
+    pub(crate) fn refinements(&self, context: Context) -> Refinements {
+        self.context(context)
+            .map_or(Refinements::NONE, |node| node.refinements)
     }
 
     pub(crate) fn depth(&self, context: Context) -> u32 {
@@ -127,8 +146,9 @@ impl<'b> World<'b> {
     }
 }
 
-/// The variables in scope: the type of each, by level, and the
-/// environment that gives each its value.
+/// The variables in scope: the type of each, by level, the environment
+/// that gives each its value, and what the branches around learned of
+/// them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Context(pub(crate) Option<Id<ContextNode>>);
 
@@ -141,6 +161,9 @@ pub struct ContextNode {
     pub(crate) type_: Value,
     pub(crate) parent: Context,
     pub(crate) environment: Environment,
+    /// What the branches around it learned of the variables, all of
+    /// them: the innermost node holds the whole list.
+    pub(crate) refinements: Refinements,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -200,8 +223,44 @@ pub enum Wrong {
     NotAType,
     /// A form the checker has no rule for yet.
     Unread(luminus_terms::Tag),
+    /// A rule of a feature the checker does not have yet, met inside a
+    /// form it reads.
+    Missing(Missing),
+    /// A `match` on a value whose type has no constructors to look at.
+    NotInductive,
+    /// A constructor that fits the type of a scrutinee has no branch.
+    MissingBranch,
+    /// A branch binds other names than its constructor's fields and the
+    /// equations its unification left, or states a hypothesis that is not
+    /// one of them; or the proof a `match` on a class of a quotient gives
+    /// is not of what it owes.
+    Hypothesis,
     /// A computation went past its budget.
     Bound,
+}
+
+/// What a form needs of a feature the checker does not have yet.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Missing {
+    /// A `match` on an address (`language/syntax.md`, A `match` on an
+    /// address): the feature of memory.
+    AddressMatched,
+    /// A `match` on a class of a quotient (`language/syntax.md`, A
+    /// `match` on a quotient): the feature of equality, which writes the
+    /// cast its proof is of.
+    QuotientMatched,
+    /// A `match` that computes on a proof the checker is not shown,
+    /// which takes its branch by the type of the proof
+    /// (`language/theory.md`, Indexed types): the feature of
+    /// propositions.
+    ProofMatched,
+    /// Two values a comparison finds different, one of them a call of an
+    /// operation of a number system, which conversion reads as a linear
+    /// form (`language/theory.md`, Arithmetic): the feature of numbers.
+    Arithmetic,
+    /// `Equal` read as what the type of its sides computes it to
+    /// (`language/theory.md`, Equality): the feature of equality.
+    Equality,
 }
 
 /// A fault: the member, the term where one is named, and what is wrong.

@@ -10,7 +10,8 @@
 
 use crate::evaluate::{Reader, Work};
 use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Value};
-use crate::world::Wrong;
+use crate::world::{Missing, Wrong};
+use luminus_terms::{Form, Read as _};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -49,7 +50,29 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
-        work.nested(|work| self.heads(work, depth, left, right, comparison))
+        let same = work.nested(|work| self.heads(work, depth, left, right, comparison))?;
+        if !same && (self.operation(left) || self.operation(right)) {
+            return Err(Wrong::Missing(Missing::Arithmetic));
+        }
+        if !same && self.reader.is_equality(left) != self.reader.is_equality(right) {
+            return Err(Wrong::Missing(Missing::Equality));
+        }
+        Ok(same)
+    }
+
+    /// Whether a value is a call of an operation of a number system.
+    fn operation(&self, value: Value) -> bool {
+        let Node::Waits {
+            head: Head::Global(global, _),
+            ..
+        } = self.reader.store().node(value)
+        else {
+            return false;
+        };
+        matches!(
+            self.reader.world.source(global.source).known(global.member),
+            Some(luminus_terms::Known::Operation { .. })
+        )
     }
 
     /// `compare`, one level down: the two values at their weak heads.
@@ -144,6 +167,32 @@ impl Converting<'_, '_> {
             (Node::Waits { .. }, Node::Tuple(fields)) => {
                 self.tuple_eta(work, depth, store.list(fields).to_vec(), left)
             }
+            (
+                Node::Rigid {
+                    global, arguments, ..
+                },
+                Node::Waits { .. },
+            ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), right),
+            (
+                Node::Waits { .. },
+                Node::Rigid {
+                    global, arguments, ..
+                },
+            ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), left),
+            (
+                Node::Proof {
+                    proposition: left_proposition,
+                },
+                Node::Proof {
+                    proposition: right_proposition,
+                },
+            ) => self.compare(
+                work,
+                depth,
+                left_proposition,
+                right_proposition,
+                Comparison::Same,
+            ),
             (
                 Node::Rigid {
                     global: left_global,
@@ -262,6 +311,141 @@ impl Converting<'_, '_> {
         Ok(true)
     }
 
+    /// A value of a record compared with a value that waits: field by
+    /// field with its projections. A constructor of any other `type` is
+    /// no value that waits.
+    fn record_eta(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        constructor: crate::values::Global,
+        arguments: Vec<Value>,
+        other: Value,
+    ) -> Result<bool, Wrong> {
+        let Some(fields) = self.reader.record_fields(constructor) else {
+            return Ok(false);
+        };
+        if fields == 0 || fields > arguments.len() {
+            return Ok(false);
+        }
+        let first = arguments.len() - fields;
+        for (index, field) in arguments[first..].iter().enumerate() {
+            let projected = self.reader.project(work, other, index as u32)?;
+            if !self.compare(work, depth, *field, projected, Comparison::Same)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Two `match`es that wait on one value (`language/theory.md`,
+    /// Conversion and equality). Of one term, they are one where they read
+    /// the same of their scope: each variable its branches read, and a
+    /// variable read only through fields at those fields. Of two terms,
+    /// where they have branches for the same constructors and each pair of
+    /// branches gives one value over the same new variables.
+    fn matches_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Closure,
+        right: Closure,
+    ) -> Result<bool, Wrong> {
+        if left.source == right.source && left.term.structure() == right.term.structure() {
+            let block = self.reader.world.source(left.source);
+            let store = self.reader.store();
+            for (index, field) in branches_read(block, left.term) {
+                let (Some(mut one), Some(mut other)) = (
+                    store.lookup(left.environment, index),
+                    store.lookup(right.environment, index),
+                ) else {
+                    return Err(Wrong::Malformed);
+                };
+                if let Some(field) = field {
+                    one = self.reader.project(work, one, field)?;
+                    other = self.reader.project(work, other, field)?;
+                }
+                if !self.compare(work, depth, one, other, Comparison::Same)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        self.arms_same(work, depth, left, right)
+    }
+
+    /// Two `match`es of two terms, branch by branch.
+    fn arms_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Closure,
+        right: Closure,
+    ) -> Result<bool, Wrong> {
+        let left_block = self.reader.world.source(left.source);
+        let right_block = self.reader.world.source(right.source);
+        let (
+            Form::Match {
+                branches: left_branches,
+                default: left_default,
+                ..
+            },
+            Form::Match {
+                branches: right_branches,
+                default: right_default,
+                ..
+            },
+        ) = (left_block.form(left.term), right_block.form(right.term))
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let left_arms: Vec<(Option<u32>, luminus_terms::Branch)> = left_branches
+            .iter()
+            .map(|(number, branch)| (Some(number), branch))
+            .chain(left_default.map(|branch| (None, branch)))
+            .collect();
+        let right_arms: Vec<(Option<u32>, luminus_terms::Branch)> = right_branches
+            .iter()
+            .map(|(number, branch)| (Some(number), branch))
+            .chain(right_default.map(|branch| (None, branch)))
+            .collect();
+        if left_arms.len() != right_arms.len() {
+            return Ok(false);
+        }
+        let store = self.reader.store();
+        for ((left_number, left_arm), (right_number, right_arm)) in
+            left_arms.into_iter().zip(right_arms)
+        {
+            let left_form = left_block.branch_form(left_arm);
+            let right_form = right_block.branch_form(right_arm);
+            if left_number != right_number || left_form.names.len() != right_form.names.len() {
+                return Ok(false);
+            }
+            let names = left_form.names.len() as u32;
+            let variables: Vec<Value> = (0..names)
+                .map(|index| store.variable(depth + index))
+                .collect();
+            let one = self.reader.evaluate(
+                work,
+                left.source,
+                left.instance,
+                self.reader.extended(left.environment, &variables),
+                left_form.body,
+            )?;
+            let other = self.reader.evaluate(
+                work,
+                right.source,
+                right.instance,
+                self.reader.extended(right.environment, &variables),
+                right_form.body,
+            )?;
+            if !self.compare(work, depth + names, one, other, Comparison::Same)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn all_same(
         &mut self,
         work: &mut Work<'_>,
@@ -301,6 +485,9 @@ impl Converting<'_, '_> {
                     self.all_same(work, depth, &left, &right)?
                 }
                 (Elimination::Project(left), Elimination::Project(right)) => left == right,
+                (Elimination::Match(left), Elimination::Match(right)) => {
+                    self.matches_same(work, depth, left, right)?
+                }
                 _ => false,
             };
             if !same {
@@ -309,4 +496,49 @@ impl Converting<'_, '_> {
         }
         Ok(true)
     }
+}
+
+/// The variables of its scope the branches of a `match` read, by index
+/// from the innermost, each with the one field it is read at where every
+/// read of it is a projection of that field. The scrutinee is not walked:
+/// its value is compared as what the `match` waits on, and the motive is
+/// no part of the value. A walk of the branches on a stack of its own,
+/// flat.
+///
+/// Time: O(the nodes of the branches). Space: the variables read.
+fn branches_read(
+    block: &luminus_terms::Block,
+    term: luminus_terms::Term,
+) -> Vec<(u32, Option<u32>)> {
+    let mut pending: Vec<(luminus_terms::Term, u32)> = Vec::new();
+    if let Form::Match {
+        branches, default, ..
+    } = block.form(term)
+    {
+        for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
+            pending.extend(block.branch_form(branch).parts());
+        }
+    }
+    // The field each variable is read at, or none where it is read whole.
+    let mut read: Vec<(u32, Option<u32>)> = Vec::new();
+    let mut note =
+        |index: u32, field: Option<u32>| match read.iter_mut().find(|(at, _)| *at == index) {
+            Some((_, kept)) if *kept != field => *kept = None,
+            Some(_) => {}
+            None => read.push((index, field)),
+        };
+    while let Some((term, under)) = pending.pop() {
+        match block.form(term) {
+            Form::Variable(index) if index >= under => note(index - under, None),
+            Form::Projection { value, field } => match block.form(value) {
+                Form::Variable(index) if index >= under => note(index - under, Some(field)),
+                _ => pending.push((value, under)),
+            },
+            form => form.parts(|branch| block.branch_form(branch), &mut |part, inside| {
+                pending.push((part, under + inside));
+            }),
+        }
+    }
+    read.sort_unstable();
+    read
 }

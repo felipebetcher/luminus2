@@ -12,7 +12,7 @@ use luminus_terms::{Declaration, Member, Read};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
-use crate::values::{Environment, Instance, Source};
+use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Blocks;
@@ -144,7 +144,11 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         declared: world.block.members().count() as u32,
         position: written.defined,
     };
-    let reader = Reader { world, clock };
+    let reader = Reader {
+        world,
+        clock,
+        refinements: Refinements::NONE,
+    };
     let mut budget = Budget::new();
     let type_value = reader
         .evaluate(
