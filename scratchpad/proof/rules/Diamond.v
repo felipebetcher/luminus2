@@ -16,7 +16,6 @@
    Each case is a lemma below. *)
 From Stdlib Require Import List Arith Bool Permutation Lia.
 From Proof Require Import Design Machine Invariants Independence Alike Respect.
-From Proof Require Export Plain.
 Import ListNotations.
 
 Section Diamond.
@@ -108,11 +107,6 @@ Lemma nth_replace_other m i j ts u :
 Proof.
   intros Ne Hj. unfold replace, with_tasks; simpl. apply In_nth_error. apply in_or_app. right. apply (in_without _ i j); assumption.
 Qed.
-
-(* ------------------------------------------------------------ the plain machine *)
-
-Lemma reached_plain m : simple_decl declare -> reached improve final cells_of rule declare m -> plain m.
-Proof using laws kept. intros D R. exact (reached_plain_proof improve final cells_of rule declare D m R). Qed.
 
 (* ------------------------------------------------------------ the three diamonds *)
 

@@ -9,7 +9,7 @@ its own, in a few seconds, with Rocq 9.2 in the opam switch
 `luminus-model`. `Axioms.v` prints what each theorem of the rules rests
 on: every one is closed under the global context. The order theorems over
 `../Machine.v` (Invariants, Independence, Alike, Respect, Preserved,
-Tiling, Plain, Diamond, DiamondTasks, DiamondGroups, Closing) rest on
+Tiling, Unrounded, Diamond, DiamondTasks, DiamondGroups, Closing) rest on
 what `../README.md` says under "The machine".
 
 ## The kinds of feature
@@ -113,7 +113,7 @@ way on a "no".
 
 | Property | Theorem | Rests on |
 |---|---|---|
-| Two runs that end, end alike, for rules with no round and no later stage (attempts, tries, checks) | `ends_alike_plain` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_shaped`, `reached_bodies`, `reached_tries`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
+| Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
 | A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
@@ -132,9 +132,9 @@ way on a "no".
   `nothing_woken`; its two persistence theorems are admitted. The route
   for every program is `ROUTE.md`.
 - Over `../Machine.v`, two runs that end, end alike for every rule:
-  local confluence with rounds, items and trials is stated in
-  `Diamond.v` and admitted; for plain rules it is proved
-  (`Closing.v`). With it: every order of blocks ends alike
+  local confluence with rounds is stated in `Diamond.v` and admitted;
+  for rules with no round it is proved (`Closing.v`). With it: every
+  order of blocks ends alike
   (`../conduct/`), and the restriction, the relaxation and "both" over
   the design.
 - A guard that asks a question (`guard_question_total`) is total, but

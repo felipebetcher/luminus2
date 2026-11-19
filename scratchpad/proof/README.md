@@ -401,14 +401,14 @@ a set-aside trial gives back. `rules/check.sh` builds the proofs.
 | What | Theorem (file) | Rests on |
 |---|---|---|
 | alike machines step alike, for every rule | `alike_step` (rules/Respect.v) | nothing: closed |
-| two runs that end, end alike, for rules where no question assumes anything of itself and every question is of stage 0 (no round, item or trial) | `ends_alike_plain` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
-| such rules reach only such machines | `reached_plain` (rules/Plain.v) | nothing: closed |
+| two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
+| such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back |
 
 ## Not proved
 
-- **Runs end alike with rounds, items and trials.** Local confluence for
-  every rule is stated in rules/Diamond.v and admitted. Each attempt at
+- **Runs end alike with rounds.** Local confluence for every rule is
+  stated in rules/Diamond.v and admitted. Each attempt at
   its task case so far found a defect of the machine, now fixed (a
   round's reads could shrink, then a trial's in a round). The search
   checks it on its programs.
@@ -484,7 +484,7 @@ runs the design. Nothing is ported yet. Kinds:
 |---|---|---|---|
 | Records, Cutoff, Persist, Lower, DCost, Canonical | `record_is_forced`, `absorbing_implies_cutoff`, `chain_space`, `cutoff_is_forced`, `cutoff_reuses_more`, `answer_read_is_maximal`, `handle_is_not_a_read`, `keeping_is_a_policy`, `key_is_forced`, `merged_reads_miss_reuse`, `check_reads_every_item`, `restoring_writes_every_change`, `cutoff_finds_every_inner_answer`, `key_reads_every_used_variable`, `positions_miss_it`, `translated_back` | stands (16) | records and keys over small models |
 | Joins, Laws, Declares, Parts, Monotone | `cycle_answer_is_least`, `cycle_rounds_are_forced`, `order_free_iff`, `told_twice_iff`, the six of Laws.v, `answered_is_forced`, `otherwise_is_a_rule`, the five of Parts.v, the four of Monotone.v | stands (21) | joins, listings, parts, reads over small models |
-| Waiting, Wakes | the seven of Waiting.v, the four of Wakes.v | stands (11) | models of waiting and waking; over the machine, `ends_alike_plain` (rules/Closing.v) |
+| Waiting, Wakes | the seven of Waiting.v, the four of Wakes.v | stands (11) | models of waiting and waking; over the machine, `ends_alike_unrounded` (rules/Closing.v) |
 | Design, DCore | `at_least_reads_up`, `fact_of_code_code`, `conflict_stays`, `improve_least` | stands (4) | the joins and the codes |
 | DKey | `key_of_injective`, `path_of_code_code`, `asked_twice_names_alike_holes_apart` | stands (3) | the machine names cells by `cell_name` |
 | DNeeded, DPuts | `each_put_is_the_one`, `puts_exact` | stands (2) | a put's edit; the machine's `entered_put` is `enter` written again, and should call it |

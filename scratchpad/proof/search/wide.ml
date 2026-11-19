@@ -566,8 +566,8 @@ let rec checks_of ?l (m : machine) =
       | _ -> true) m.groups in
   let no_block_waiter = List.for_all (fun ((g, _), _) -> match find g with
       | Some h -> (match h.kind with Block _ -> false | _ -> true) | None -> true) m.awaiting in
-  (* tries_shape (rules/DiamondGroups.v): a cell made is a hole, and a
-     try lies inside its block's group *)
+  (* of `tries` (rules/Invariants.v): a cell made is a hole, and a try
+     lies inside its block's group *)
   let made_holes = List.for_all (fun h -> List.for_all Engine.is_hole h.made) m.groups in
   let try_in_block = List.for_all (fun h -> match h.kind with
       | Try b -> List.exists (fun hb -> (match hb.kind with Block q -> key_of q [] = b | _ -> false) && within_ h.gid hb.gid n_) m.groups
@@ -600,7 +600,7 @@ let rec checks_of ?l (m : machine) =
       | None -> false
       | Some b -> List.exists (fun hb -> (match hb.kind with Block q -> key_of q [] = b | _ -> false)
                                           && within_ t.group_of hb.gid n_) m.groups) all_tasks in
-  (* still_beside_trials and rounds_throw (rules/DiamondGroupsAll.v) *)
+  (* nothing beside a trial steps, and a round with an answer throws *)
   let beside_still = match l with
     | None -> true
     | Some l ->

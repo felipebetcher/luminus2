@@ -10,24 +10,28 @@ use search::read::{Case, Expression, Program, Question};
 
 const CORPUS: &str = include_str!("corpus/quick.txt");
 
-/// Whether a rule asks or checks a question of a later stage (1, 4),
-/// one that asks itself (2), or every contribution (3, which asks 2):
-/// a program outside `ends_alike_plain`.
-fn plain(program: &Program) -> bool {
-    let later = |kind: &u32| matches!(kind, 1..=4);
+/// Whether no rule asks or checks a question that assumes something of
+/// itself (2) or every contribution (3, which asks 2): a program
+/// `ends_alike_unrounded` covers.
+fn unrounded(program: &Program) -> bool {
+    let rounded = |kind: &u32| matches!(kind, 2 | 3);
     match program {
         Program::Answer(_) | Program::Refused | Program::Refuse(_) => true,
         Program::Ask(question, then, otherwise) => {
-            !matches!(question, Question::Ruled(kind) | Question::RuledOnSlot(kind) if later(kind))
-                && plain(then)
-                && plain(otherwise)
+            !matches!(question, Question::Ruled(kind) | Question::RuledOnSlot(kind) if rounded(kind))
+                && unrounded(then)
+                && unrounded(otherwise)
         }
-        Program::Tell(_, _, then) => plain(then),
+        Program::Tell(_, _, then) => unrounded(then),
         Program::Check(kind, _, then) | Program::CheckOnSlot(kind, _, then) => {
-            !later(kind) && plain(then)
+            !rounded(kind) && unrounded(then)
         }
-        Program::Attempt(body, then, otherwise) => plain(body) && plain(then) && plain(otherwise),
-        Program::Define(_, body, then) | Program::Put(_, body, then) => plain(body) && plain(then),
+        Program::Attempt(body, then, otherwise) => {
+            unrounded(body) && unrounded(then) && unrounded(otherwise)
+        }
+        Program::Define(_, body, then) | Program::Put(_, body, then) => {
+            unrounded(body) && unrounded(then)
+        }
     }
 }
 
@@ -115,12 +119,12 @@ fn compare(chosen: impl Fn(&Case) -> bool, remembers: bool) -> (usize, Vec<Strin
 }
 
 #[test]
-fn the_plain_cases_end_as_machine_v_ends_them() {
+fn the_unrounded_cases_end_as_machine_v_ends_them() {
     let (ran, differ, _) = compare(
-        |case| case.rules.iter().all(|(_, program)| plain(program)),
+        |case| case.rules.iter().all(|(_, program)| unrounded(program)),
         false,
     );
-    println!("{ran} plain cases, {} differ", differ.len());
+    println!("{ran} unrounded cases, {} differ", differ.len());
     for line in differ.iter().take(8) {
         println!("{line}");
     }
