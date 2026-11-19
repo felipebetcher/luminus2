@@ -54,20 +54,22 @@ takes the round whole.
   function types, functions, calls, variables, mentions, tuples,
   records; `match`, with the unification of indices and refinements in
   the context; sequences, with bindings, statements that open or take
-  apart a value, and join points and labels; the block, each member
-  declared then defined. Every binding is transparent until the feature
-  of actions says which name a call that is no term makes opaque. Levels are
-  not told yet, and the class of a type is not asked where a marked sort
-  is, nor whether a `match` on a proof gives data (rule 4).
+  apart a value, and join points and labels; numbers, lists and offsets,
+  the operations the library states computed on closed numbers, and
+  conversion by linear forms; the block, each member declared then
+  defined. Every binding is transparent until the feature of actions
+  says which name a call that is no term makes opaque. Levels are not
+  told yet, the class of a type is not asked where a marked sort is, nor
+  whether a `match` on a proof gives data (rule 4), and what a block
+  states it knows (`Known`) is trusted.
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` writes a line for each block admitted, what
-  the kernel and the checker said. Of 29012 blocks of the suite, 19185
-  are admitted by both; the rest wait on numbers, decided holes, lists,
-  casts, memory, computed `Equal` and arithmetic in conversion
-  (`Missing`), on rules of computation, the irrelevance of proofs and
-  the names of actions (still a `Mismatch` or a `Hypothesis`), and on
-  levels: 18 blocks the kernel refuses for a level the checker admits,
-  as it tells no level yet.
+  the kernel and the checker said. Of 29012 blocks of the suite, 23427
+  are admitted by both. The rest wait on decided holes, casts, memory
+  (fields, arrays, layouts), computed `Equal`, floats (`Missing`, or
+  `Unread` of a form), on rules of computation, the irrelevance of
+  proofs and the names of actions (a `Mismatch` or a `Hypothesis`), and
+  on levels: 60 blocks the kernel refuses for a level the checker admits.
 
 ## The state of the kernel's walk, as read
 

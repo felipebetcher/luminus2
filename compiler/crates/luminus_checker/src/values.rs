@@ -229,7 +229,34 @@ pub enum Node {
     Proof {
         proposition: Value,
     },
+    /// A closed number of the `Natural` that `natural` is, in binary
+    /// (`number_values.rs`): `.Zero` and `.Successor` of a closed number are
+    /// made as one.
+    Natural {
+        natural: Global,
+        magnitude: Magnitude,
+    },
+    /// A closed number above zero more than `rest`, which is no number
+    /// of the `Natural`: `.Successor` of a value that is no closed
+    /// number is made as one.
+    Offset {
+        natural: Global,
+        by: Magnitude,
+        rest: Value,
+    },
+    /// A number of an integer type, `type_`.
+    Word {
+        type_: Value,
+        negative: bool,
+        magnitude: Magnitude,
+    },
 }
+
+/// The words of a natural number, 32 bits each, the lowest first, with
+/// no zero word at the high end (`luminus_structures::natural`),
+/// interned: zero is no words.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Magnitude(pub(crate) Option<Id<Box<[u32]>>>);
 
 /// What the branches around a term learned of its variables: each
 /// variable a unification solved, with its value (`language/syntax.md`,
@@ -261,6 +288,7 @@ pub struct Store {
     pub(crate) held: Interned<Held>,
     pub(crate) refinements: Interned<RefinementNode>,
     pub(crate) statements: Interned<StatementClosure>,
+    pub(crate) magnitudes: Interned<Box<[u32]>>,
 }
 
 impl Store {
@@ -275,6 +303,7 @@ impl Store {
             held: Interned::new(),
             refinements: Interned::new(),
             statements: Interned::new(),
+            magnitudes: Interned::new(),
         }
     }
 
@@ -302,6 +331,17 @@ impl Store {
 
     pub fn list(&self, values: Values) -> &[Value] {
         values.0.map_or(&[], |id| self.lists.get(id))
+    }
+
+    pub fn magnitude(&self, words: &[u32]) -> Magnitude {
+        if words.is_empty() {
+            return Magnitude(None);
+        }
+        Magnitude(Some(self.magnitudes.intern(words.into())))
+    }
+
+    pub fn words(&self, magnitude: Magnitude) -> &[u32] {
+        magnitude.0.map_or(&[], |id| self.magnitudes.get(id))
     }
 
     pub fn push(&self, environment: Environment, value: Value) -> Environment {

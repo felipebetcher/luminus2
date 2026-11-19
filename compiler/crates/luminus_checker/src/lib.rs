@@ -7,14 +7,19 @@
 //! `Check`), whose rule asks the questions of its parts. What the rules
 //! share is the world (`world.rs`): the block, and the store of values,
 //! which only grows (`values.rs`). Evaluation and conversion are plain
-//! functions of it (`evaluate.rs`, `convert.rs`).
+//! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
+//! the calls computed on them (`number_values.rs`, `declared.rs`), and
+//! the conversion of numbers by linear forms (`arithmetic.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
+mod arithmetic;
 mod convert;
+mod declared;
 mod describe;
 mod evaluate;
 mod features;
+mod number_values;
 mod questions;
 mod unify;
 mod values;
@@ -26,11 +31,12 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, functions, matches, mentions, sequences, sorts, tuples, typing, variables,
+    block, functions, matches, mentions, numbers, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
-    ApplicationForm, FunctionForm, FunctionTypeForm, MatchForm, MentionForm, ProjectionForm,
-    SequenceForm, SortForm, TupleForm, TupleTypeForm, Typing, VariableForm,
+    ApplicationForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm, NumberForm,
+    OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm, TupleTypeForm, Typing,
+    VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -84,6 +90,12 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
             feature
                 .rule_for::<SequenceForm, _, _, _>(sequences::infer_sequence)
                 .rule_for::<SequenceForm, _, _, _>(sequences::check_sequence)
+        })
+        .feature::<numbers::Numbers, _>(|feature| {
+            feature
+                .rule_for::<NumberForm, _, _, _>(numbers::infer_number)
+                .rule_for::<OffsetForm, _, _, _>(numbers::infer_number)
+                .rule_for::<ListForm, _, _, _>(numbers::infer_list)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

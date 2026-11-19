@@ -243,6 +243,13 @@ pub enum Wrong {
     JoinPoint,
     /// A computation went past its budget.
     Bound,
+    /// A number written at a type that holds no number: no type of
+    /// numbers, an integer type whose sign or width is not closed, or a
+    /// number below zero at the `Natural` (`language/values.md`,
+    /// Literals).
+    NoNumber,
+    /// A number outside the range of the integer type it is written at.
+    DoesNotFit,
 }
 
 /// What a form needs of a feature the checker does not have yet.
@@ -260,13 +267,16 @@ pub enum Missing {
     /// (`language/theory.md`, Indexed types): the feature of
     /// propositions.
     ProofMatched,
-    /// Two values a comparison finds different, one of them a call of an
-    /// operation of a number system, which conversion reads as a linear
-    /// form (`language/theory.md`, Arithmetic): the feature of numbers.
-    Arithmetic,
     /// `Equal` read as what the type of its sides computes it to
     /// (`language/theory.md`, Equality): the feature of equality.
     Equality,
+    /// What a layout gives (`language/memory.md`, Layout), read by
+    /// `layout` and `rep`: the feature of memory.
+    Layout,
+    /// A declared function on float literals, which computes on their
+    /// bits (`language/values.md`, Constants and keys): the feature of
+    /// floats.
+    Floats,
 }
 
 /// A fault: the member, the term where one is named, and what is wrong.

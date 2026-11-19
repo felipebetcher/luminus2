@@ -11,7 +11,7 @@
 use crate::evaluate::{Reader, Work};
 use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
 use crate::world::{Missing, Wrong};
-use luminus_terms::{Form, Read as _, SequenceStatement};
+use luminus_terms::{Form, Known, NumberOf, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -50,29 +50,61 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
-        let same = work.nested(|work| self.heads(work, depth, left, right, comparison))?;
-        if !same && (self.operation(left) || self.operation(right)) {
-            return Err(Wrong::Missing(Missing::Arithmetic));
+        if work.nested(|work| self.heads(work, depth, left, right, comparison))? {
+            return Ok(true);
         }
-        if !same && self.reader.is_equality(left) != self.reader.is_equality(right) {
+        if work.nested(|work| self.linear_same(work, depth, left, right))? {
+            return Ok(true);
+        }
+        if self.reader.is_equality(left) != self.reader.is_equality(right) {
             return Err(Wrong::Missing(Missing::Equality));
         }
-        Ok(same)
+        for side in [left, right] {
+            if let Some(missing) = self.waits_on_missing(work, side)? {
+                return Err(Wrong::Missing(missing));
+            }
+        }
+        Ok(false)
     }
 
-    /// Whether a value is a call of an operation of a number system.
-    fn operation(&self, value: Value) -> bool {
+    /// The feature a value at its weak head waits on, where another
+    /// feature opens what it waits on: a layout, or a function on
+    /// floats.
+    fn waits_on_missing(
+        &self,
+        work: &mut Work<'_>,
+        value: Value,
+    ) -> Result<Option<Missing>, Wrong> {
+        let value = self.reader.weak_head(work, value)?;
+        let store = self.reader.store();
         let Node::Waits {
             head: Head::Global(global, _),
-            ..
-        } = self.reader.store().node(value)
+            spine,
+        } = store.node(value)
         else {
-            return false;
+            return Ok(None);
         };
-        matches!(
-            self.reader.world.source(global.source).known(global.member),
-            Some(luminus_terms::Known::Operation { .. })
-        )
+        match self.reader.known(global) {
+            Some(Known::Layout | Known::Rep { .. } | Known::RepWord { .. }) => {
+                return Ok(Some(Missing::Layout));
+            }
+            // The bits of a float that is no literal: what a function on
+            // floats gave.
+            Some(Known::NumberOf {
+                number: NumberOf::Bits,
+                ..
+            }) => return Ok(Some(Missing::Floats)),
+            _ => {}
+        }
+        if let Some(Elimination::Apply(arguments)) = store.eliminations(spine).first() {
+            for argument in store.list(*arguments).to_vec() {
+                let argument = self.reader.weak_head(work, argument)?;
+                if self.reader.float_literal(argument).is_some() {
+                    return Ok(Some(Missing::Floats));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// `compare`, one level down: the two values at their weak heads.
@@ -179,6 +211,20 @@ impl Converting<'_, '_> {
                     global, arguments, ..
                 },
             ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), left),
+            (
+                Node::Word {
+                    type_: left_type,
+                    negative: left_negative,
+                    magnitude: left_magnitude,
+                },
+                Node::Word {
+                    type_: right_type,
+                    negative: right_negative,
+                    magnitude: right_magnitude,
+                },
+            ) => Ok(left_negative == right_negative
+                && left_magnitude == right_magnitude
+                && self.compare(work, depth, left_type, right_type, Comparison::Same)?),
             (
                 Node::Proof {
                     proposition: left_proposition,

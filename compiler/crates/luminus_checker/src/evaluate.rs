@@ -189,15 +189,15 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sequence { statements, .. } => {
                 self.sequence_from(work, closure, (statements.start().word(), 0), None)?
             }
+            Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
+                self.literal(work, closure)?
+            }
             Form::Field { .. }
             | Form::Cut { .. }
             | Form::Mend { .. }
             | Form::Cast { .. }
             | Form::Decided { .. }
             | Form::Ap { .. }
-            | Form::Number { .. }
-            | Form::Offset { .. }
-            | Form::List { .. }
             | Form::Array { .. }
             | Form::Sized { .. }
             | Form::Unknown { .. } => return Err(Wrong::Unread(block.tag(term))),
@@ -234,11 +234,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         Ok(match declaration {
             Declaration::Former { .. } | Declaration::Constructor { .. } => {
-                store.value(Node::Rigid {
-                    global,
-                    instance,
-                    arguments: crate::values::Values::NONE,
-                })
+                self.constructed(global, instance, &[])
             }
             _ => store.value(Node::Waits {
                 head: Head::Global(global, instance),
@@ -271,7 +267,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// Whether a definition unfolds: one of the block in work only once
     /// its cycle is whole on the clock.
-    fn unfolds(self, global: Global) -> bool {
+    pub(crate) fn unfolds(self, global: Global) -> bool {
         if global.source != Source::Work {
             return true;
         }
@@ -312,11 +308,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             } => {
                 let mut all = store.list(given).to_vec();
                 all.extend_from_slice(arguments);
-                store.value(Node::Rigid {
-                    global,
-                    instance,
-                    arguments: store.values(&all),
-                })
+                self.constructed(global, instance, &all)
             }
             Node::Waits { head, spine } => store.value(Node::Waits {
                 head,
@@ -428,19 +420,15 @@ impl<'w, 'b> Reader<'w, 'b> {
         work.step()?;
         let store = self.store();
         let scrutinee = self.weak_head(work, scrutinee)?;
+        if let Some((global, _, arguments)) = self.rigid_parts(scrutinee) {
+            let block = self.world.source(global.source);
+            let Some(Declaration::Constructor { number, .. }) = block.declaration(global.member)
+            else {
+                return Err(Wrong::Malformed);
+            };
+            return self.branch_value(work, closure, number, &arguments);
+        }
         match store.node(scrutinee) {
-            Node::Rigid {
-                global, arguments, ..
-            } => {
-                let block = self.world.source(global.source);
-                let Some(Declaration::Constructor { number, .. }) =
-                    block.declaration(global.member)
-                else {
-                    return Err(Wrong::Malformed);
-                };
-                let arguments = store.list(arguments).to_vec();
-                self.branch_value(work, closure, number, &arguments)
-            }
             Node::Waits { head, spine } => Ok(store.value(Node::Waits {
                 head,
                 spine: store.extend(spine, Elimination::Match(closure)),
@@ -707,39 +695,51 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// solved read as its solution.
     pub fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
         let mut value = value;
-        loop {
-            let Node::Waits { head, spine } = self.store().node(value) else {
-                return Ok(value);
-            };
-            let opened = match head {
-                Head::Variable(level) => match self.store().refined(self.refinements, level) {
-                    Some(solution) => solution,
-                    None => return Ok(value),
-                },
-                Head::Global(global, instance) => {
-                    let Some(Declaration::Definition { body, .. }) = self.declaration(global)
-                    else {
-                        return Ok(value);
-                    };
-                    if !self.unfolds(global) {
-                        return Ok(value);
-                    }
-                    self.evaluate(work, global.source, instance, Environment::EMPTY, body)?
-                }
-                Head::Join(statement) => {
-                    match work.nested(|work| self.join_opened(work, statement, spine))? {
-                        Some(opened) => {
-                            work.step()?;
-                            value = opened;
-                            continue;
-                        }
-                        None => return Ok(value),
-                    }
-                }
-            };
-            work.step()?;
-            value = self.eliminated(work, opened, spine)?;
+        while let Some(opened) = self.open(work, value)? {
+            value = opened;
         }
+        Ok(value)
+    }
+
+    /// `value` with what waits at its head opened one step: a variable a
+    /// branch solved read as its solution, a call the rules compute
+    /// computed (`number_values.rs`, `declared.rs`), a definition
+    /// unfolded as far as the clock lets it. None where its head opens no
+    /// further.
+    pub fn open(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
+        let Node::Waits { head, spine } = self.store().node(value) else {
+            return Ok(None);
+        };
+        let opened = match head {
+            Head::Variable(level) => match self.store().refined(self.refinements, level) {
+                Some(solution) => solution,
+                None => return Ok(None),
+            },
+            Head::Global(global, instance) => {
+                if let Some(computed) =
+                    work.nested(|work| self.computed(work, global, instance, spine))?
+                {
+                    work.step()?;
+                    return Ok(Some(computed));
+                }
+                let Some(Declaration::Definition { body, .. }) = self.declaration(global) else {
+                    return Ok(None);
+                };
+                if !self.unfolds(global) {
+                    return Ok(None);
+                }
+                self.evaluate(work, global.source, instance, Environment::EMPTY, body)?
+            }
+            Head::Join(statement) => {
+                let opened = work.nested(|work| self.join_opened(work, statement, spine))?;
+                if opened.is_some() {
+                    work.step()?;
+                }
+                return Ok(opened);
+            }
+        };
+        work.step()?;
+        self.eliminated(work, opened, spine).map(Some)
     }
 
     /// `value` given the eliminations of `spine`, outermost first.
@@ -749,8 +749,18 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
         spine: Spine,
     ) -> Result<Value, Wrong> {
+        self.eliminate(work, value, &self.store().eliminations(spine))
+    }
+
+    /// `value` given `eliminations`, in order.
+    pub fn eliminate(
+        self,
+        work: &mut Work<'_>,
+        value: Value,
+        eliminations: &[Elimination],
+    ) -> Result<Value, Wrong> {
         let mut value = value;
-        for elimination in self.store().eliminations(spine) {
+        for &elimination in eliminations {
             value = match elimination {
                 Elimination::Apply(arguments) => {
                     let arguments = self.store().list(arguments).to_vec();

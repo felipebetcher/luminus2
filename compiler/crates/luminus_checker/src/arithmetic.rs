@@ -1,0 +1,324 @@
+//! Conversion by linear forms (`language/theory.md`, Conversion and
+//! equality, Arithmetic): two values of one number system are one where
+//! they are one linear form, a constant plus atoms with coefficients.
+//!
+//! A value is read through what the library states of its system
+//! (`luminus_terms`, `Known::Operation`): the sum, the difference and the
+//! negation as such, a product only where a factor is closed, and the
+//! half of a system of fractions as a product by one half. A closed
+//! number of the `Natural` is a constant, and so is a constructor of a
+//! system on constants: `.Successor(m)` is `m + 1`, `.NonNegative(m)` is
+//! `m` and `.Negative(p)` is `-(p + 1)`. The difference of the `Natural`
+//! truncates, and is read as an atom. Any other value is opened one step
+//! at a time, and where it opens no further it is an atom: two atoms are
+//! one where conversion says so.
+//!
+//! The coefficients are rationals, so one reading serves every system:
+//! a value of the `Natural` read in the `Integer` through `.NonNegative`
+//! is the same number.
+//!
+//! Time: O(the nodes read, each opened at the cost of its weak head),
+//! then O(atoms²) comparisons of atoms. Space: the atoms.
+
+use luminus_structures::{Integer, Rational};
+use luminus_terms::{Declaration, Known, Operation, Read as _};
+
+use crate::convert::{Comparison, Converting};
+use crate::evaluate::{Reader, Work};
+use crate::values::{Head, Node, Value};
+use crate::world::Wrong;
+
+/// A constant plus atoms with coefficients.
+struct Linear {
+    constant: Rational,
+    /// Each atom once, by its handle.
+    atoms: Vec<(Value, Rational)>,
+}
+
+impl Default for Linear {
+    fn default() -> Self {
+        Linear {
+            constant: Rational::ZERO,
+            atoms: Vec::new(),
+        }
+    }
+}
+
+impl Linear {
+    fn add_atom(&mut self, atom: Value, coefficient: Rational) {
+        match self.atoms.iter_mut().find(|(at, _)| *at == atom) {
+            Some((_, kept)) => *kept = kept.plus(&coefficient),
+            None => self.atoms.push((atom, coefficient)),
+        }
+    }
+
+    /// The constant, where there is no atom.
+    fn closed(&self) -> Option<&Rational> {
+        self.atoms
+            .iter()
+            .all(|(_, coefficient)| coefficient.is_zero())
+            .then_some(&self.constant)
+    }
+}
+
+/// What the head of a value is to a linear form.
+enum Read {
+    /// The sum of these parts, each with its coefficient, and a constant.
+    Parts(Rational, Vec<(Value, Rational)>),
+    /// A product: the parts of a sum where one factor is closed.
+    Product(Value, Value),
+    /// An atom.
+    Atom,
+}
+
+/// The system an operation is stated of, as conversion reads it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum System {
+    Natural,
+    Integer,
+    Fraction,
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
+    /// The operation a value is a call of, with its operands and the
+    /// system it is of, where it is called with every argument.
+    fn operation(self, value: Value) -> Option<(Operation, System, Vec<Value>)> {
+        let Node::Waits {
+            head: Head::Global(global, instance),
+            ..
+        } = self.store().node(value)
+        else {
+            return None;
+        };
+        let Some(Known::Operation { operation, of }) = self.known(global) else {
+            return None;
+        };
+        let (_, _, arguments) = self.applied(value)?;
+        if self.declared_binders(global) != Some(arguments.len()) {
+            return None;
+        }
+        let (system, _) = self.global(global.source, instance, of, None);
+        let system = match self.known(system)? {
+            Known::Natural => System::Natural,
+            Known::Integer { .. } => System::Integer,
+            Known::Fraction { .. } => System::Fraction,
+            _ => return None,
+        };
+        Some((operation, system, arguments))
+    }
+
+    /// Whether a value is a number by its head as it stands: a number of
+    /// the `Natural`, a constructor of the `Integer`, or a call of an
+    /// operation that gives a number.
+    pub fn is_number(self, value: Value) -> bool {
+        match self.store().node(value) {
+            Node::Natural { .. } | Node::Offset { .. } => true,
+            Node::Rigid { .. } => self.integer_constructor(value).is_some(),
+            Node::Waits { .. } => self.operation(value).is_some_and(|(operation, ..)| {
+                !matches!(operation, Operation::Less | Operation::LessOrEqual { .. })
+            }),
+            _ => false,
+        }
+    }
+
+    /// The constructor of the `Integer` a value is, by its number, with
+    /// its field.
+    fn integer_constructor(self, value: Value) -> Option<(u32, Value)> {
+        let Node::Rigid {
+            global, arguments, ..
+        } = self.store().node(value)
+        else {
+            return None;
+        };
+        let block = self.world.source(global.source);
+        let Some(Declaration::Constructor { former, number, .. }) =
+            block.declaration(global.member)
+        else {
+            return None;
+        };
+        if !matches!(block.known(former), Some(Known::Integer { .. })) {
+            return None;
+        }
+        match *self.store().list(arguments) {
+            [field] => Some((number, field)),
+            _ => None,
+        }
+    }
+
+    /// What the head of a value, as it stands, is to a linear form.
+    fn linear_head(self, value: Value) -> Read {
+        let store = self.store();
+        let one = || Rational::whole(Integer::ONE);
+        match store.node(value) {
+            Node::Natural { magnitude, .. } => Read::Parts(
+                Rational::whole(Integer::from_natural(store.words(magnitude))),
+                Vec::new(),
+            ),
+            Node::Offset { by, rest, .. } => Read::Parts(
+                Rational::whole(Integer::from_natural(store.words(by))),
+                vec![(rest, one())],
+            ),
+            Node::Rigid { .. } => match self.integer_constructor(value) {
+                Some((0, field)) => Read::Parts(Rational::ZERO, vec![(field, one())]),
+                Some((_, field)) => Read::Parts(one().negated(), vec![(field, one().negated())]),
+                None => Read::Atom,
+            },
+            Node::Waits { .. } => {
+                let Some((operation, system, operands)) = self.operation(value) else {
+                    return Read::Atom;
+                };
+                match (operation, system, &operands[..]) {
+                    (Operation::Sum, _, [a, b]) => {
+                        Read::Parts(Rational::ZERO, vec![(*a, one()), (*b, one())])
+                    }
+                    (Operation::Product { .. }, _, [a, b]) => Read::Product(*a, *b),
+                    (Operation::Negation, _, [x]) => {
+                        Read::Parts(Rational::ZERO, vec![(*x, one().negated())])
+                    }
+                    (Operation::SignedDifference { .. }, _, [a, b])
+                    | (Operation::Difference, System::Integer | System::Fraction, [a, b, ..]) => {
+                        Read::Parts(Rational::ZERO, vec![(*a, one()), (*b, one().negated())])
+                    }
+                    (Operation::Half, System::Fraction, [x]) => Read::Parts(
+                        Rational::ZERO,
+                        vec![(*x, Rational::new(Integer::ONE, Integer::from(2)))],
+                    ),
+                    _ => Read::Atom,
+                }
+            }
+            _ => Read::Atom,
+        }
+    }
+
+    /// `value` times `scale`, added to `form`. A loop over the parts met,
+    /// each opened one step at a time.
+    fn read_linear(
+        self,
+        work: &mut Work<'_>,
+        value: Value,
+        scale: Rational,
+        form: &mut Linear,
+    ) -> Result<(), Wrong> {
+        let mut pending = vec![(value, scale)];
+        while let Some((value, scale)) = pending.pop() {
+            work.step()?;
+            match self.linear_head(value) {
+                Read::Parts(constant, parts) => {
+                    form.constant = form.constant.plus(&constant.times(&scale));
+                    pending.extend(
+                        parts
+                            .into_iter()
+                            .map(|(part, coefficient)| (part, coefficient.times(&scale))),
+                    );
+                }
+                Read::Product(a, b) => {
+                    let mut by = None;
+                    for (factor, other) in [(a, b), (b, a)] {
+                        let mut alone = Linear::default();
+                        work.nested(|work| {
+                            self.read_linear(
+                                work,
+                                factor,
+                                Rational::whole(Integer::ONE),
+                                &mut alone,
+                            )
+                        })?;
+                        if let Some(constant) = alone.closed() {
+                            by = Some((constant.clone(), other));
+                            break;
+                        }
+                    }
+                    match by {
+                        Some((constant, other)) => pending.push((other, constant.times(&scale))),
+                        None => form.add_atom(value, scale),
+                    }
+                }
+                Read::Atom => {
+                    // An operation not read linearly is an atom as
+                    // written, unless it computes to a number.
+                    if self.operation(value).is_some() {
+                        let head = self.weak_head(work, value)?;
+                        if head != value && !matches!(self.linear_head(head), Read::Atom) {
+                            pending.push((head, scale));
+                        } else {
+                            form.add_atom(value, scale);
+                        }
+                        continue;
+                    }
+                    match self.open(work, value)? {
+                        Some(opened) => pending.push((opened, scale)),
+                        None => form.add_atom(value, scale),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Reader<'_, '_> {
+    /// The number a value is, where it is closed: its linear form has no
+    /// atom.
+    pub fn closed_number(
+        self,
+        work: &mut Work<'_>,
+        value: Value,
+    ) -> Result<Option<Rational>, Wrong> {
+        let mut form = Linear::default();
+        self.read_linear(work, value, Rational::whole(Integer::ONE), &mut form)?;
+        Ok(form.closed().cloned())
+    }
+}
+
+impl Converting<'_, '_> {
+    /// Whether two values that do not compare as they stand are one
+    /// linear form: not where neither is a number by its head, as it
+    /// stands or at its weak head.
+    pub fn linear_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, Wrong> {
+        let reader = self.reader;
+        if !reader.is_number(left) && !reader.is_number(right) {
+            let left_head = reader.weak_head(work, left)?;
+            let right_head = reader.weak_head(work, right)?;
+            if !reader.is_number(left_head) && !reader.is_number(right_head) {
+                return Ok(false);
+            }
+        }
+        let one = Rational::whole(Integer::ONE);
+        let mut form = Linear::default();
+        reader.read_linear(work, left, one.clone(), &mut form)?;
+        reader.read_linear(work, right, one.negated(), &mut form)?;
+        if !form.constant.is_zero() {
+            return Ok(false);
+        }
+        let mut atoms = form.atoms;
+        atoms.retain(|(_, coefficient)| !coefficient.is_zero());
+        let mut at = 0;
+        while at < atoms.len() {
+            let mut other = at + 1;
+            while other < atoms.len() {
+                let pair = (atoms[at].0, atoms[other].0);
+                // The two values themselves, each its one atom, are what
+                // is being compared: they were found not one as they
+                // stand.
+                let asked = pair == (left, right) || pair == (right, left);
+                if !asked && self.compare(work, depth, pair.0, pair.1, Comparison::Same)? {
+                    let (_, coefficient) = atoms.remove(other);
+                    atoms[at].1 = atoms[at].1.plus(&coefficient);
+                } else {
+                    other += 1;
+                }
+            }
+            if !atoms[at].1.is_zero() {
+                return Ok(false);
+            }
+            at += 1;
+        }
+        Ok(true)
+    }
+}
