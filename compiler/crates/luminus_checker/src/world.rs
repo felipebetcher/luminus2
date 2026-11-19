@@ -10,6 +10,7 @@ use luminus_rules::{Refusal, ValueId};
 use luminus_structures::{Id, Interned};
 use luminus_terms::{Block, Member, Read, Term};
 
+use crate::computation::Rules;
 use crate::convert::AtMost;
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
@@ -23,11 +24,13 @@ pub struct World<'b> {
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
+    /// The rules of computation the block states (`computation.rs`).
+    pub(crate) rules: Result<Rules, Wrong>,
 }
 
 impl<'b> World<'b> {
     pub fn new(block: &'b Block) -> World<'b> {
-        World {
+        let mut world = World {
             block,
             store: Store::new(),
             contexts: Interned::new(),
@@ -35,7 +38,10 @@ impl<'b> World<'b> {
             typed: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
-        }
+            rules: Ok(Rules::default()),
+        };
+        world.rules = Rules::read(&world);
+        world
     }
 
     /// The block a source names.
@@ -259,6 +265,14 @@ pub enum Wrong {
     NoNumber,
     /// A number outside the range of the integer type it is written at.
     DoesNotFit,
+    /// A mention the block states as a rule of computation that is no
+    /// rule conversion reads: of a member of the block itself, or whose
+    /// type is no function to `Computes` of a call on patterns, or that
+    /// has a condition (`language/theory.md`, Rules of computation).
+    NoRule,
+    /// A member stated to give a proof whose type is no proposition
+    /// (`luminus_terms`, `Stated::gives_proof`).
+    ProofNotShown,
     /// The levels go up a level around a cycle (`language/theory.md`,
     /// Universes; LUS2006): a fact a rule needs, or one the block states,
     /// that the ranks the block states break. The site is where the level
@@ -272,18 +286,11 @@ pub enum Missing {
     /// A `match` on an address (`language/syntax.md`, A `match` on an
     /// address): the feature of memory.
     AddressMatched,
-    /// A `match` on a class of a quotient (`language/syntax.md`, A
-    /// `match` on a quotient): the feature of equality, which writes the
-    /// cast its proof is of.
-    QuotientMatched,
     /// A `match` that computes on a proof the checker is not shown,
     /// which takes its branch by the type of the proof
     /// (`language/theory.md`, Indexed types): the feature of
     /// propositions.
     ProofMatched,
-    /// `Equal` read as what the type of its sides computes it to
-    /// (`language/theory.md`, Equality): the feature of equality.
-    Equality,
     /// What a layout gives (`language/memory.md`, Layout), read by
     /// `layout` and `rep`: the feature of memory.
     Layout,

@@ -168,6 +168,8 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
             world,
             clock,
             refinements: Refinements::NONE,
+            context: Context::EMPTY,
+            depth: 0,
         };
         let refuse = |wrong| world.fault(at(type_, Context::EMPTY), wrong);
         let store = &world.store;

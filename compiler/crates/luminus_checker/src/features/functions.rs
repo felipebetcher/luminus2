@@ -17,7 +17,7 @@ use crate::features::Here;
 use crate::features::sequences::join_point;
 use crate::questions::{Check, Infer};
 use crate::values::{Level, Node, Value};
-use crate::world::{Missing, Typed, Wrong};
+use crate::world::{Typed, Wrong};
 
 pub struct Functions;
 impl Feature for Functions {}
@@ -71,7 +71,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
-    let expected_head = here.weak_head(&mut budget, expected)?;
+    let expected_head = here.read_type(&mut budget, expected)?;
     let Node::FunctionType {
         kind: expected_kind,
         closure,
@@ -140,13 +140,9 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         }
     };
     let mut budget = Budget::new();
-    let function_type = here.weak_head(&mut budget, function_type)?;
+    let function_type = here.read_type(&mut budget, function_type)?;
     let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
-        return Err(here.refuse(if here.reader().is_equality(function_type) {
-            Wrong::Missing(Missing::Equality)
-        } else {
-            Wrong::Malformed
-        }));
+        return Err(here.refuse(Wrong::Malformed));
     };
     let reader = here.reader();
     if reader.binders(closure) != arguments.len() {

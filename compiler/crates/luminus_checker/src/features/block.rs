@@ -89,6 +89,9 @@ impl Question for Define {
 
 #[rule]
 pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Refusal> {
+    if let Err(wrong) = world.rules {
+        return Err(world.block_fault(None, wrong));
+    }
     let count = world.block.members().count();
     for index in 0..count {
         ask(Declare(Member::of_index(index))).await?;
@@ -129,7 +132,29 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
     let type_ = asked(member, declaration.type_(), clock);
     let typed = ask(world.infer(type_)).await?;
     let mut budget = Budget::new();
-    Here::new(world, type_).sort_level(&mut budget, world.answer(typed).type_)?;
+    let here = Here::new(world, type_);
+    here.sort_level(&mut budget, world.answer(typed).type_)?;
+    // What a member stated to give a proof gives is of a proposition.
+    if world.block.gives_proof(member) {
+        let reader = here.reader();
+        let declared = here.evaluate(&mut budget, Context::EMPTY, declaration.type_())?;
+        if !reader
+            .is_proposition(&mut budget.work(), declared)
+            .map_err(|wrong| here.refuse(wrong))?
+        {
+            // A type that waits on a feature the checker does not have is
+            // refused as that feature.
+            let (inside, result) = reader
+                .ends_in(&mut budget.work(), declared)
+                .map_err(|wrong| here.refuse(wrong))?;
+            let missing = crate::convert::Converting::new(inside)
+                .waits_on_missing(&mut budget.work(), result)
+                .map_err(|wrong| here.refuse(wrong))?;
+            return Err(
+                world.member_fault(member, missing.map_or(Wrong::ProofNotShown, Wrong::Missing))
+            );
+        }
+    }
     if let Declaration::Constructor { .. } = declaration {
         ask(FieldsFit(member)).await?;
     }
@@ -154,6 +179,8 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         world,
         clock,
         refinements: Refinements::NONE,
+        context: Context::EMPTY,
+        depth: 0,
     };
     let mut budget = Budget::new();
     let type_value = reader

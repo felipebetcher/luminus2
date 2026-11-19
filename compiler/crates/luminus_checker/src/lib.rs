@@ -10,17 +10,24 @@
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
 //! the conversion of numbers by linear forms (`arithmetic.rs`); the levels
-//! a block states, read (`universes.rs`).
+//! a block states, read (`universes.rs`); what an `Equal` stands for and
+//! how a `cast` computes (`equality.rs`); what is known of a value with no
+//! type inferred, which the irrelevance of proofs reads
+//! (`propositions.rs`); and the rules of computation a block states
+//! (`computation.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
 mod arithmetic;
+mod computation;
 mod convert;
 mod declared;
 mod describe;
+mod equality;
 mod evaluate;
 mod features;
 mod number_values;
+mod propositions;
 mod questions;
 mod unify;
 mod universes;
@@ -33,13 +40,13 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, functions, levels, matches, mentions, numbers, sequences, sorts, tuples, typing,
+    block, casts, functions, levels, matches, mentions, numbers, sequences, sorts, tuples, typing,
     variables,
 };
 use crate::questions::{
-    ApplicationForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm, NumberForm,
-    OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm, TupleTypeForm, Typing,
-    VariableForm,
+    ApForm, ApplicationForm, CastForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm,
+    MentionForm, NumberForm, OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm,
+    TupleTypeForm, Typing, VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -105,6 +112,11 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule_for::<NumberForm, _, _, _>(numbers::infer_number)
                 .rule_for::<OffsetForm, _, _, _>(numbers::infer_number)
                 .rule_for::<ListForm, _, _, _>(numbers::infer_list)
+        })
+        .feature::<casts::Casts, _>(|feature| {
+            feature
+                .rule_for::<CastForm, _, _, _>(casts::infer_cast)
+                .rule_for::<ApForm, _, _, _>(casts::infer_ap)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature
