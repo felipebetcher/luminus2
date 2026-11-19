@@ -8,7 +8,6 @@ pub(crate) mod asked;
 pub(crate) mod atoms;
 pub(crate) mod built;
 pub(crate) mod cast;
-pub(crate) mod certificate;
 pub(crate) mod check;
 pub(crate) mod class;
 pub(crate) use value::collect;

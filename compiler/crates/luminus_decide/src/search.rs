@@ -473,7 +473,7 @@ impl Search<'_> {
 }
 
 /// The certificate with the steps it does not read taken out, by the
-/// kernel's answer of which are read (`luminus_kernel`, `reach`): a step
+/// kernel's answer of which are read (`luminus_checker`, `reach`): a step
 /// that derives what no step read reads, a `Product` whose unknown no
 /// step read names, and a split one of whose branches does not read the
 /// fact it begins with, which is then that branch alone. The facts on

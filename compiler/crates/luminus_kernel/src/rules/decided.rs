@@ -34,7 +34,6 @@ use luminus_terms::arithmetic::Certificate;
 use luminus_terms::{Form, Read, Tag, Term};
 
 use crate::rules::asked::Asked;
-use crate::rules::certificate::refutes;
 use crate::rules::check::Check;
 use crate::rules::evaluate::Control;
 use crate::rules::extension::{Extension, Rule, Table};
@@ -42,6 +41,7 @@ use crate::rules::judgment::{FactAsked, Judgment};
 use crate::rules::run::{Refusal, Run, Wrong};
 use crate::rules::typed::{Over, Typed};
 use crate::rules::value::{Environment, Head, Value};
+use luminus_checker::certificate::refutes;
 
 /// The rule of a hole the checker decided.
 pub struct Decided;

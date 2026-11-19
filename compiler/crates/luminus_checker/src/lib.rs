@@ -9,11 +9,14 @@
 //! which only grows (`values.rs`). Evaluation and conversion are plain
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
-//! the conversion of numbers by linear forms (`arithmetic.rs`).
+//! the conversion of numbers by linear forms (`arithmetic.rs`). A
+//! decided hole is read into a problem of arithmetic (`reading.rs`) that
+//! its certificate refutes (`certificate.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
 mod arithmetic;
+pub mod certificate;
 mod convert;
 mod declared;
 mod describe;
@@ -21,6 +24,7 @@ mod evaluate;
 mod features;
 mod number_values;
 mod questions;
+mod reading;
 mod unify;
 mod values;
 mod world;
@@ -31,12 +35,13 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, functions, matches, mentions, numbers, sequences, sorts, tuples, typing, variables,
+    block, decided, functions, matches, mentions, numbers, sequences, sorts, tuples, typing,
+    variables,
 };
 use crate::questions::{
-    ApplicationForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm, NumberForm,
-    OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm, TupleTypeForm, Typing,
-    VariableForm,
+    ApplicationForm, DecidedForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm,
+    NumberForm, OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm, TupleTypeForm,
+    Typing, VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -96,6 +101,9 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule_for::<NumberForm, _, _, _>(numbers::infer_number)
                 .rule_for::<OffsetForm, _, _, _>(numbers::infer_number)
                 .rule_for::<ListForm, _, _, _>(numbers::infer_list)
+        })
+        .feature::<decided::Decided, _>(|feature| {
+            feature.rule_for::<DecidedForm, _, _, _>(decided::infer_decided)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

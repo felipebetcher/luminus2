@@ -250,6 +250,11 @@ pub enum Wrong {
     NoNumber,
     /// A number outside the range of the integer type it is written at.
     DoesNotFit,
+    /// A decided hole whose goal is no goal its procedure reads, whose
+    /// certificate does not refute what its goal and hypotheses read, or
+    /// that holds a hypothesis no step of the certificate reads
+    /// (`features/decided.rs`).
+    Unrefuted,
 }
 
 /// What a form needs of a feature the checker does not have yet.
@@ -277,6 +282,15 @@ pub enum Missing {
     /// bits (`language/values.md`, Constants and keys): the feature of
     /// floats.
     Floats,
+    /// A judgment read off a type by its walk (`language/proofs.md`,
+    /// `Objective`, `Splits`, `Capturable`, No size, `Plain`, `NoMask`),
+    /// or the `depth` or the `nodes` of a type: the feature of type
+    /// properties.
+    Judgment,
+    /// A number of a fraction type, `Part`, `Rational` or one a block
+    /// declares, read by decided arithmetic (`language/proofs.md`, Decided
+    /// arithmetic, Terms): the feature of fractions.
+    Fractions,
 }
 
 /// A fault: the member, the term where one is named, and what is wrong.

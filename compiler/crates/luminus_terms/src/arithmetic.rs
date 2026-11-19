@@ -15,7 +15,7 @@
 //! The kernel reads a goal and its hypotheses into one
 //! (`luminus_kernel`, `reading.rs`), the search refutes it
 //! (`luminus_decide`), and the kernel checks the refutation
-//! (`luminus_kernel`, `certificate.rs`).
+//! (`luminus_checker`, `certificate.rs`).
 //!
 //! **The certificate** is the language of Coq's Micromega (`ZArithProof`
 //! of `ZMicromega.v`: a Farkas combination, a cut, a split) cut to the

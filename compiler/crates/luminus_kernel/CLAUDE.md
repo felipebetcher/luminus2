@@ -825,7 +825,8 @@ reach the writer, and no file of `rules/` or `oracle/` names it
   the kernel reads the type again with their types as the facts; a fact
   is read where it is the first that answers a part the walk asks, and
   only those are asked for (`asked.rs`).
-- `certificate.rs` checks a certificate against a problem by adding and
+- `luminus_checker`'s `certificate.rs` checks a certificate against a
+  problem by adding and
   multiplying integers, and two facts by multiplying their forms out over
   the table of products the problem states and its `Product` steps
   number (`luminus_terms`, `Products`), and refuses a step no end reaches

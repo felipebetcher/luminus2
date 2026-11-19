@@ -484,10 +484,11 @@ once. The kernel reads the goal and the types of the hypotheses into a
 problem (`luminus_kernel`, `reading.rs`): unknowns, facts, differences and
 guarded facts (`luminus_terms`, `arithmetic.rs`). `luminus_decide`
 searches it with a simplex and gives a certificate. The kernel checks
-the certificate by adding and multiplying integers (`certificate.rs`),
+the certificate by adding and multiplying integers (`luminus_checker`,
+`certificate.rs`),
 and every step must be read: an end reaches it through the facts each
 step reads. The searcher cuts its certificate to the steps the kernel's
-check reads (`luminus_kernel`, `reach`; `luminus_decide`, `cut`), so the
+check reads (`luminus_checker`, `reach`; `luminus_decide`, `cut`), so the
 rule that checks a certificate is the one that trims it.
 The elaborator runs the reading to search and the kernel runs it again
 to check, so nothing of a reading is stored and the two cannot read two

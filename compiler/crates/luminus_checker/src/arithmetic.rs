@@ -73,7 +73,7 @@ enum Read {
 
 /// The system an operation is stated of, as conversion reads it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum System {
+pub(crate) enum System {
     Natural,
     Integer,
     Fraction,
@@ -82,7 +82,7 @@ enum System {
 impl<'w, 'b> Reader<'w, 'b> {
     /// The operation a value is a call of, with its operands and the
     /// system it is of, where it is called with every argument.
-    fn operation(self, value: Value) -> Option<(Operation, System, Vec<Value>)> {
+    pub(crate) fn operation(self, value: Value) -> Option<(Operation, System, Vec<Value>)> {
         let Node::Waits {
             head: Head::Global(global, instance),
             ..
@@ -123,7 +123,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The constructor of the `Integer` a value is, by its number, with
     /// its field.
-    fn integer_constructor(self, value: Value) -> Option<(u32, Value)> {
+    pub(crate) fn integer_constructor(self, value: Value) -> Option<(u32, Value)> {
         let Node::Rigid {
             global, arguments, ..
         } = self.store().node(value)

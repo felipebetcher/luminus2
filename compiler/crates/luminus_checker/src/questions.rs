@@ -137,7 +137,7 @@ forms! {
     Number => NumberForm of crate::features::numbers::Numbers,
     List => ListForm of crate::features::numbers::Numbers,
     Offset => OffsetForm of crate::features::numbers::Numbers,
-    Decided => DecidedForm of Typing,
+    Decided => DecidedForm of crate::features::decided::Decided,
     Array => ArrayForm of Typing,
     Sized => SizedForm of Typing,
     Field => FieldForm of Typing,
