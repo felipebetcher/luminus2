@@ -10,7 +10,9 @@
 //!   space whose chain holds that one, while it stands, as the store only
 //!   grows along a chain;
 //! - each context in force read, with what it found;
-//! - each question asked whose key was open, with what it assumed;
+//! - each question asked, with what the questions open said of its key:
+//!   not open, or open with what it assumed, since a question open where
+//!   the record is taken answers from what it assumes, not from its rule;
 //! - each tell, done again by the machine's tell where the record is taken.
 //!
 //! A requirement the run made is part of it: the run is kept once every
@@ -53,8 +55,8 @@ enum Noted {
     Read(SpaceId, u64),
     /// A context in force read, with what it found.
     Force(u32, Option<ValueId>),
-    /// A question asked whose key was open, with what it assumed.
-    Open(Key, Option<ValueId>),
+    /// A question asked, with what the questions open said of its key.
+    Open(Key, Option<Option<ValueId>>),
     /// A tell.
     Tell(Fact, ValueId),
     /// What a run noted, frozen when it ended: every event of it, named
@@ -106,7 +108,7 @@ pub enum Event {
     /// A fact read through the task's space.
     Read,
     Force(u32, Option<ValueId>),
-    Open(Key, Option<ValueId>),
+    Open(Key, Option<Option<ValueId>>),
     Tell(Fact, ValueId),
     /// Something a record does not hold: the run is not kept.
     Unkept,
@@ -445,7 +447,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Noted::Force(slot, value) => {
                 self.names.in_force(context.forces, slot).flatten() == value
             }
-            Noted::Open(key, assumed) => self.names.assumed(context.open, key) == Some(assumed),
+            Noted::Open(key, assumed) => self.names.assumed(context.open, key) == assumed,
             Noted::Tell(fact, value) => self.tell_waits(id, fact, value).is_none(),
             Noted::Segment(_) => unreachable!("segments are opened by `events`"),
         })

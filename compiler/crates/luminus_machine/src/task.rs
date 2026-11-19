@@ -783,13 +783,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
         let key = self.names.key(question, view);
-        match self.names.assumed(context.open, key) {
+        let assumed = self.names.assumed(context.open, key);
+        self.note(id, Event::Open(key, assumed));
+        match assumed {
             Some(Some(assumed)) => {
-                self.note(id, Event::Open(key, Some(assumed)));
                 return self.goes_on(id, Reply::Answer(Ok(assumed)));
             }
             Some(None) => {
-                self.note(id, Event::Open(key, None));
                 return self.goes_on(id, Reply::Answer(Self::refused(Reason::AsksItself)));
             }
             None => {}

@@ -291,3 +291,63 @@ fn an_answer_with_a_requirement_is_taken_where_it_holds() {
     assert_eq!(machine.verdict(asked(Block(4))), Some(Ok(ValueId(6))));
     assert!(machine.answers_taken() >= 1, "the second ask is taken");
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Outer(u32);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Inner(u32);
+a_value!(Outer);
+a_value!(Inner);
+
+#[rule]
+fn outer(question: Outer) -> Result<u32, Refusal> {
+    ask(Inner(question.0)).await
+}
+
+/// One where nothing is in force; else, with nothing in force again, what
+/// `Outer` answers, which asks this question again.
+#[rule]
+fn inner(question: Inner) -> Result<u32, Refusal> {
+    if luminus_rules::in_force::<u32>(0).await.is_none() {
+        return Ok(1);
+    }
+    match under(ScopeChange::Enforce(0, None), ask(Outer(question.0))).await {
+        Ok(answer) => Ok(answer + 10),
+        Err(_) => Ok(50),
+    }
+}
+
+#[rule]
+fn outer_then_inner(question: Block) -> Result<u32, Refusal> {
+    ask(Outer(question.0)).await?;
+    under(
+        ScopeChange::Enforce(0, Some(ValueId(7))),
+        ask(Inner(question.0)),
+    )
+    .await
+}
+
+/// An answer that entered a question not open where it was found is not
+/// taken where that question is open: there the question asks itself.
+#[test]
+fn an_answer_is_not_taken_where_a_question_it_entered_is_open() {
+    let verdicts: Vec<_> = [false, true]
+        .into_iter()
+        .map(|remembers| {
+            let language = luminus_rules::Nothing
+                .rule(outer)
+                .rule(inner)
+                .rule(outer_then_inner);
+            let world = ();
+            let mut machine = Machine::conduct(language, &world, &[asked(Block(3))]);
+            machine.remembers(remembers);
+            assert_eq!(
+                machine.run_checking(10_000, Machine::audit),
+                Ok(Ending::Done)
+            );
+            machine.verdict(asked(Block(3)))
+        })
+        .collect();
+    assert_eq!(verdicts[0], Some(Ok(ValueId(50))));
+    assert_eq!(verdicts[1], verdicts[0], "the answer kept or not");
+}
