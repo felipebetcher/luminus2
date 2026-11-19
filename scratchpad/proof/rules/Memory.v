@@ -21,8 +21,8 @@
    opened are its own. So a record that holds each of those holds every
    step of the run, and the run done again where the record is taken does
    what it did. *)
-From Stdlib Require Import List Arith Bool.
-From Proof Require Import Design Machine.
+From Stdlib Require Import List Arith Bool Permutation Lia.
+From Proof Require Import Design Machine Invariants Independence Alike Respect.
 Import ListNotations.
 
 Section Memory.
@@ -83,7 +83,8 @@ Definition task_in (b : base) (l : local) : task :=
        (lscope l) (lforces l ++ bforces b) (lopen l ++ bopen b) (bgroup b) (lplace l ++ bplace b) (lstage l).
 
 (* A base a question is asked over: the asker's frame on top. *)
-Definition sound_base (b : base) := exists k q sc fo op pl st rest, bstack b = Back k (Some q) sc fo op pl st :: rest.
+Definition sound_base (b : base) :=
+  exists k q sc pl st rest, bstack b = Back k (Some q) sc (bforces b) (bopen b) pl st :: rest.
 
 (* What a run's task has opened and where it stands are never empty: it is
    inside the question's rule, at a place of its own. *)
@@ -222,8 +223,8 @@ Proof.
     change (stack (task_in b' l)) with (map (frame_in b') (lstack l) ++ (if lmain l then bstack b' else [])).
     destruct (lstack l) as [| fr stk'] eqn:Stk.
     + destruct (lmain l) eqn:Mn.
-      * destruct Sb as (k0 & q0 & sc0 & fo0 & op0 & pl0 & st0 & rest0 & Eb).
-        destruct Sb' as (k1 & q1 & sc1 & fo1 & op1 & pl1 & st1 & rest1 & Eb').
+      * destruct Sb as (k0 & q0 & sc0 & pl0 & st0 & rest0 & Eb).
+        destruct Sb' as (k1 & q1 & sc1 & pl1 & st1 & rest1 & Eb').
         cbn [map app] in S |- *. rewrite Eb in S. rewrite Eb'. injection S as <-.
         right; right; left. exists r. finish.
       * cbn [map app] in S |- *. injection S as <-. left. exists []. unfold Machine.back_to.
@@ -265,7 +266,7 @@ Proof.
         change (stack (task_in b' l)) with (map (frame_in b') (lstack l) ++ (if lmain l then bstack b' else [])).
         destruct (lstack l) as [| [] ?]; cbn; [| reflexivity | reflexivity].
         destruct (lmain l); [| reflexivity].
-        destruct Sb as (? & ? & ? & ? & ? & ? & ? & ? & ->). destruct Sb' as (? & ? & ? & ? & ? & ? & ? & ? & ->). reflexivity. }
+        destruct Sb as (? & ? & ? & ? & ? & ? & ->). destruct Sb' as (? & ? & ? & ? & ? & ? & ->). reflexivity. }
       rewrite <- Ck.
       destruct (Nat.ltb 0 (stage (declare q)) && negb (match stack (task_in b l) with CheckOf q' _ :: _ => Nat.eqb q q' | _ => false end)).
       * injection S as <-. left. rewrite !goes_on_in by exact Pn.
@@ -340,5 +341,418 @@ Proof.
   - (* an attempt: a kept run opens none *)
     contradiction.
 Qed.
+
+
+(* ------------------------------------------------------------ a task of a run is its local part *)
+
+Lemma frame_in_inj b f f' : frame_in b f = frame_in b f' -> f = f'.
+Proof.
+  destruct f, f'; simpl; intro E; try discriminate; injection E; intros; subst;
+    repeat match goal with H : _ ++ _ = _ ++ _ |- _ => apply app_inv_tail in H end; subst; reflexivity.
+Qed.
+
+Lemma map_frame_in_inj b l l' : map (frame_in b) l = map (frame_in b) l' -> l = l'.
+Proof.
+  revert l'; induction l as [| f l IH]; intros [| f' l'] E; simpl in E; try discriminate; [reflexivity |].
+  injection E as E1 E2. apply frame_in_inj in E1. f_equal; [exact E1 | apply IH, E2].
+Qed.
+
+(* No frame a run pushed is the asker's: it has opened a question more. *)
+Lemma frame_in_not_asker b f k q sc pl st :
+  sound_frame f -> frame_in b f <> Back k q sc (bforces b) (bopen b) pl st.
+Proof.
+  destruct f as [k0 q0 sc0 fo op pl0 st0 | q0 a0]; simpl; [intros [On _] E | intros _ E; discriminate].
+  injection E as _ _ _ _ Eo _ _. apply (f_equal (@length _)) in Eo. rewrite length_app in Eo.
+  destruct op; [contradiction | simpl in Eo; lia].
+Qed.
+
+Lemma stack_in_inj b stk stk' (mn mn' : bool) :
+  sound_base b -> Forall sound_frame stk -> Forall sound_frame stk' ->
+  map (frame_in b) stk ++ (if mn then bstack b else []) = map (frame_in b) stk' ++ (if mn' then bstack b else []) ->
+  stk = stk' /\ mn = mn'.
+Proof.
+  intros (k & q & sc & pl & st & rest & Eb) F F'.
+  assert (Side : forall s s', Forall sound_frame s' -> map (frame_in b) s ++ bstack b <> map (frame_in b) s').
+  { intros s s' Fs E. rewrite Eb in E. revert s' Fs E. induction s as [| x s IH]; intros [| y s'] Fs E; simpl in E; try discriminate.
+    - inversion Fs; subst. injection E as E _. symmetry in E. revert E. apply frame_in_not_asker. assumption.
+    - inversion Fs; subst. injection E as _ E. apply (IH s'); assumption. }
+  destruct mn, mn'; intro E.
+  - apply app_inv_tail in E. split; [apply (map_frame_in_inj b), E | reflexivity].
+  - rewrite app_nil_r in E. exfalso. apply (Side stk stk' F' E).
+  - rewrite app_nil_r in E. exfalso. apply (Side stk' stk F (eq_sym E)).
+  - rewrite !app_nil_r in E. split; [apply (map_frame_in_inj b), E | reflexivity].
+Qed.
+
+(* Over a base the asker stands on, a task of a run is its local part. *)
+Lemma task_in_inj b l l' : sound_base b -> sound_local l -> sound_local l' -> task_in b l = task_in b l' -> l = l'.
+Proof.
+  intros Sb (_ & _ & F) (_ & _ & F') E. unfold task_in in E. injection E as Ep Es Esc Ef Eo Epl Est.
+  apply app_inv_tail in Ef, Eo, Epl. destruct (stack_in_inj b _ _ _ _ Sb F F' Es) as [Ek Em].
+  destruct l, l'; simpl in *; subst; reflexivity.
+Qed.
+
+Lemma map_task_in_inj b ls ls' :
+  sound_base b -> Forall sound_local ls -> Forall sound_local ls' -> map (task_in b) ls = map (task_in b) ls' -> ls = ls'.
+Proof.
+  intros Sb F. revert ls'. induction F as [| l ls Sl F IH]; intros [| l' ls'] F' E; simpl in E; try discriminate; [reflexivity |].
+  inversion F' as [| ? ? Sl' F2]; subst.
+  assert (E1 : task_in b l = task_in b l') by exact (f_equal (fun x => hd (task_in b l) x) E).
+  assert (E2 : map (task_in b) ls = map (task_in b) ls') by exact (f_equal (@tl _) E).
+  f_equal; [exact (task_in_inj b l l' Sb Sl Sl' E1) | exact (IH ls' F2 E2)].
+Qed.
+
+Lemma replace_inj m i ts ts' : replace m i ts = replace m i ts' -> ts = ts'.
+Proof. unfold replace, with_tasks. intro E. injection E as E. apply app_inv_tail in E. exact E. Qed.
+
+
+(* ------------------------------------------------------------ readings of the groups *)
+
+(* What a step reads of the machine, it reads of its groups (and of the
+   verdicts, for a block that has left): two machines with the same
+   groups read alike. *)
+Section Same.
+Variables (m m' : machine).
+Hypothesis G : groups m = groups m'.
+
+Lemma find_group_same g : find_group m g = find_group m' g.
+Proof. unfold find_group. rewrite G. reflexivity. Qed.
+Lemma up_of_same g : up_of m g = up_of m' g.
+Proof. unfold up_of. rewrite find_group_same. reflexivity. Qed.
+Lemma kind_of_same g : kind_of m g = kind_of m' g.
+Proof. unfold kind_of. rewrite find_group_same. reflexivity. Qed.
+Lemma layer_of_same g : layer_of m g = layer_of m' g.
+Proof. unfold layer_of. rewrite find_group_same. reflexivity. Qed.
+Lemma made_of_same g : made_of m g = made_of m' g.
+Proof. unfold made_of. rewrite find_group_same. reflexivity. Qed.
+Lemma chain_same g : chain m g = chain m' g.
+Proof. unfold chain. rewrite <- G. symmetry. apply climb_agree. intros x _. symmetry. apply up_of_same. Qed.
+Lemma within_same g a : within m g a = within m' g a.
+Proof. unfold within. rewrite chain_same. reflexivity. Qed.
+Lemma through_same g : through m g = through m' g.
+Proof. unfold through. rewrite kind_of_same. reflexivity. Qed.
+Lemma frame_of_same g : frame_of m g = frame_of m' g.
+Proof. unfold frame_of. rewrite chain_same. f_equal. apply filter_ext_in. intros x _. rewrite through_same. reflexivity. Qed.
+Lemma upto_frame_same l : upto_frame m l = upto_frame m' l.
+Proof. induction l as [| x l IH]; simpl; [reflexivity |]. rewrite through_same, IH. reflexivity. Qed.
+Lemma to_frame_same g : to_frame m g = to_frame m' g.
+Proof. unfold to_frame. rewrite chain_same. apply upto_frame_same. Qed.
+Lemma upto_round_same l : upto_round m l = upto_round m' l.
+Proof. induction l as [| x l IH]; simpl; [reflexivity |]. rewrite kind_of_same, IH. reflexivity. Qed.
+Lemma held_in_same gs f : held_in improve m gs f = held_in improve m' gs f.
+Proof. unfold held_in. induction gs as [| x gs IH]; simpl; [reflexivity |]. rewrite IH, layer_of_same. reflexivity. Qed.
+Lemma is_block_same g : is_block m g = is_block m' g.
+Proof. unfold is_block. rewrite kind_of_same. reflexivity. Qed.
+Lemma made_here_same g f : made_here m g f = made_here m' g f.
+Proof.
+  unfold made_here. rewrite frame_of_same, kind_of_same, to_frame_same. destruct (fact_of_code f); [reflexivity |].
+  apply existsb_ext_in. intros x _. rewrite made_of_same. reflexivity.
+Qed.
+Lemma made_around_same g f : made_around m g f = made_around m' g f.
+Proof.
+  unfold made_around. destruct (fact_of_code f); [reflexivity |]. rewrite chain_same.
+  apply existsb_ext_in. intros x _. rewrite made_of_same. reflexivity.
+Qed.
+Lemma made_inside_same g f : made_inside m g f = made_inside m' g f.
+Proof.
+  unfold made_inside. rewrite <- G. destruct (fact_of_code f); apply existsb_ext_in; intros h _;
+    [destruct (kind h) |]; rewrite ?within_same; reflexivity.
+Qed.
+Lemma round_around_same h : round_around m h = round_around m' h.
+Proof. unfold round_around. rewrite chain_same. apply find_ext. intro x. unfold is_round. rewrite kind_of_same. reflexivity. Qed.
+Lemma held_same g f : held improve m g f = held improve m' g f.
+Proof.
+  unfold held. rewrite chain_same, held_in_same. f_equal. apply filter_ext_in. intros x _.
+  rewrite round_around_same. destruct (round_around m' x); [apply made_inside_same | reflexivity].
+Qed.
+End Same.
+
+
+(* ------------------------------------------------------------ a tell, read off the groups *)
+
+(* How a tell goes: it stands, with the machine it leaves; it fails; or
+   it waits. The step of a tell in Machine.v, which reads of the task its
+   group and its block. *)
+Inductive tell_result := Stands (m : machine) | Fails | Waits.
+
+Definition tell_on (m : machine) (t : task) (f : fact) (v : nat) : tell_result :=
+  let g := group_of t in
+  let c := fact_code f in
+  if negb (holds_no_hole cells_of f v) then Fails
+  else if made_here m g c then
+    match told_in improve m g c v with Some m1 => Stands m1 | None => Fails end
+  else
+    let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made c => is_hole c end in
+    let outside_try := match f with Owned _ _ => is_block m (frame_of m g) | Made _ => false end in
+    if negb own || outside_try then Fails
+    else if negb (made_around m g c) then Waits
+    else match held improve m g c with
+         | Some w => match improve c w v with
+                     | None => Fails
+                     | Some u => if Nat.eqb u w then Stands m else Waits
+                     end
+         | None => Waits
+         end.
+
+Lemma tell_step m i t f v k :
+  prog_of t = Tell f v k ->
+  step_task m i t = match tell_on m t f v with
+                    | Stands m1 => Some (replace m1 i [stays t k])
+                    | Fails => Some (conflict m (group_of t) (Clash (fact_code f) v))
+                    | Waits => None
+                    end.
+Proof.
+  intro P. unfold Machine.step_task, tell_on. rewrite P. cbv zeta.
+  destruct (negb (holds_no_hole cells_of f v)); [reflexivity |].
+  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve m (group_of t) (fact_code f) v); reflexivity |].
+  destruct (_ || _); [reflexivity |]. destruct (negb (made_around m (group_of t) (fact_code f))); [reflexivity |].
+  destruct (held improve m (group_of t) (fact_code f)) as [w |]; [| reflexivity].
+  destruct (improve (fact_code f) w v) as [u |]; [| reflexivity]. destruct (Nat.eqb u w); reflexivity.
+Qed.
+
+Lemma tell_on_same m t t' f v :
+  group_of t = group_of t' -> block_of t = block_of t' -> tell_on m t f v = tell_on m t' f v.
+Proof. intros G B. unfold tell_on. rewrite G, B. reflexivity. Qed.
+
+(* A tell reads only the groups: the tasks of the machine go through it. *)
+Definition with_tasks_after ts r := match r with Stands m1 => Stands (with_tasks m1 ts) | r => r end.
+
+Lemma told_in_tasks m ts g f v :
+  told_in improve (with_tasks m ts) g f v = option_map (fun m1 => with_tasks m1 ts) (told_in improve m g f v).
+Proof.
+  assert (G : groups (with_tasks m ts) = groups m) by reflexivity.
+  unfold told_in. rewrite (chain_same _ _ G), (upto_round_same _ _ G), (held_in_same _ _ G), (layer_of_same _ _ G).
+  assert (T : forall x, tell_in (with_tasks m ts) g f x = with_tasks (tell_in m g f x) ts).
+  { intro x. unfold tell_in. rewrite (find_group_same _ _ G). destruct (find_group m g); reflexivity. }
+  destruct (negb _); [reflexivity |].
+  simpl. destruct (find (layer_of m g) f) as [o |]; [| rewrite T; reflexivity].
+  destruct (improve f o v) as [x |]; [| reflexivity]. destruct (Nat.eqb x o); [reflexivity | rewrite T; reflexivity].
+Qed.
+
+Lemma tell_on_tasks m ts t f v : tell_on (with_tasks m ts) t f v = with_tasks_after ts (tell_on m t f v).
+Proof.
+  assert (G : groups (with_tasks m ts) = groups m) by reflexivity.
+  unfold tell_on. rewrite (made_here_same _ _ G), (is_block_same _ _ G), (frame_of_same _ _ G), (made_around_same _ _ G),
+    (held_same _ _ G), told_in_tasks.
+  destruct (negb (holds_no_hole cells_of f v)); [reflexivity |].
+  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve m (group_of t) (fact_code f) v); reflexivity |].
+  destruct (_ || _); [reflexivity |]. destruct (negb (made_around m (group_of t) (fact_code f))); [reflexivity |].
+  destruct (held improve m (group_of t) (fact_code f)) as [w |]; [| reflexivity].
+  destruct (improve (fact_code f) w v) as [u |]; [| reflexivity]. destruct (Nat.eqb u w); reflexivity.
+Qed.
+
+Lemma seen_tasks m ts t f : seen (with_tasks m ts) t f = seen m t f.
+Proof. assert (G : groups (with_tasks m ts) = groups m) by reflexivity. unfold Machine.seen. rewrite (held_same _ _ G). reflexivity. Qed.
+
+Lemma looks_tasks m0 b l m ts b' : looks_alike m0 b m b' l -> looks_alike m0 b (with_tasks m ts) b' l.
+Proof. unfold looks_alike. destruct (lprog l) as [| [] | | | |]; try exact (fun x => x); rewrite ?seen_tasks; exact (fun x => x). Qed.
+
+Lemma outermost_app_nonempty (a r : list nat) : r <> [] -> outermost (a ++ r) = outermost r.
+Proof.
+  intro N. induction a as [| x a IH]; [reflexivity |]. simpl. rewrite IH.
+  destruct (a ++ r) eqn:E; [destruct a; [contradiction | discriminate] | reflexivity].
+Qed.
+
+(* A task of a run tells as its asker would: in the asker's group, for the
+   asker's block. *)
+Lemma tell_on_in m b l t f v :
+  bopen b <> [] -> group_of t = bgroup b -> open_of t = bopen b ->
+  tell_on m (task_in b l) f v = tell_on m t f v.
+Proof.
+  intros N G O. apply tell_on_same; [symmetry; exact G |]. unfold block_of. rewrite O.
+  change (open_of (task_in b l)) with (lopen l ++ bopen b). rewrite map_app, outermost_app_nonempty; [reflexivity |].
+  destruct (bopen b); [contradiction | discriminate].
+Qed.
+
+(* ------------------------------------------------------------ the record, taken *)
+
+(* A step a run took, over the base [b1] it was asked on: a task of the
+   run, by its local part, stepping in a machine to local tasks; telling;
+   or the run's own task answering its asker. *)
+Inductive entry :=
+  | Moved (m : machine) (i : nat) (l : local) (ls : list local)
+  | Told (l : local) (f : fact) (v : nat) (k : prog)
+  | Answered (l : local) (r : result).
+
+Section Record.
+Variables (b1 b2 : base) (asker : task).
+
+(* What the asker gets back for [r]. *)
+Definition answer_of (b : base) (r : result) : task :=
+  match bstack b with
+  | Back k (Some q) sc fo op pl st :: rest => Task (k (passed declare q r)) rest sc fo op (bgroup b) (advance pl) st
+  | _ => asker
+  end.
+
+(* A step that is neither a tell, nor the answer, nor a check failing. *)
+Definition moves_kind (l : local) :=
+  match lprog l with
+  | Tell _ _ _ => False
+  | Ret r => match lstack l with [] => lmain l = false | LCheck q a :: _ => agrees declare q a r = true | _ => True end
+  | _ => True
+  end.
+
+(* The run, as it went from the pool [P] of its tasks: each step one of
+   them took, until none is left. *)
+Fixpoint went (P : list local) (es : list entry) : Prop :=
+  match es with
+  | [] => P = []
+  | Moved m i l ls :: rest =>
+      (exists n, nth_error P n = Some l /\ went (ls ++ without n P) rest) /\ moves_kind l /\
+      nth_error (tasks m) i = Some (task_in b1 l) /\ step_task m i (task_in b1 l) = Some (replace m i (map (task_in b1) ls)) /\
+      kept_kind b1 l /\ Forall sound_local ls
+  | Told l f v k :: rest => (exists n, nth_error P n = Some l /\ went (with_prog l k :: without n P) rest) /\ lprog l = Tell f v k
+  | Answered l r :: rest =>
+      (exists n, nth_error P n = Some l /\ went (without n P) rest) /\ lprog l = Ret r /\ lstack l = [] /\ lmain l = true
+  end.
+
+(* The record holds where it is taken, from the machine [m]: what each
+   step read answers there as it did, and each tell stands or fails,
+   never waits. A tell that fails ends the run. *)
+Fixpoint holds_from (m : machine) (es : list entry) : Prop :=
+  match es with
+  | [] => True
+  | Moved m0 _ l _ :: rest => looks_alike m0 b1 m b2 l /\ holds_from m rest
+  | Told _ f v _ :: rest => match tell_on m asker f v with Stands m1 => holds_from m1 rest | Fails => True | Waits => False end
+  | Answered _ _ :: rest => holds_from m rest
+  end.
+
+(* What taking the record does: its tells told in turn, as the asker
+   would, and its answers given. *)
+Inductive taking := Took (m : machine) (rs : list result) | Failed (m : machine) (c v : nat) | Stuck.
+
+Fixpoint take (m : machine) (es : list entry) : taking :=
+  match es with
+  | [] => Took m []
+  | Moved _ _ _ _ :: rest => take m rest
+  | Told _ f v _ :: rest =>
+      match tell_on m asker f v with
+      | Stands m1 => take m1 rest
+      | Fails => Failed m (fact_code f) v
+      | Waits => Stuck
+      end
+  | Answered _ r :: rest => match take m rest with Took m1 rs => Took m1 (r :: rs) | x => x end
+  end.
+
+Local Abbreviation reaches := (reaches improve final cells_of rule declare).
+
+Lemma reaches_trans x y z : reaches x y -> reaches y z -> reaches x z.
+Proof. induction 1 as [x | x y' y E R IH]; intro Z; [exact Z | eapply reaches_step; [exact E | apply IH, Z]]. Qed.
+
+Lemma reaches_one x i t y : nth_error (tasks x) i = Some t -> step_task x i t = Some y -> reaches x y.
+Proof. intros H S. eapply reaches_step; [eapply enabled_task; eassumption | apply reaches_here]. Qed.
+
+Lemma in_without_l {A} n (l : list A) x : In x (without n l) -> In x l.
+Proof.
+  unfold without. intro H. apply in_app_or in H as [H | H].
+  - rewrite <- (firstn_skipn n l). apply in_or_app. left. exact H.
+  - rewrite <- (firstn_skipn (S n) l). apply in_or_app. right. exact H.
+Qed.
+
+Lemma forall_without {A} (p : A -> Prop) n l : Forall p l -> Forall p (without n l).
+Proof. rewrite !Forall_forall. intros H x Hx. apply H, (in_without_l n), Hx. Qed.
+
+Lemma forall_nth {A} (p : A -> Prop) n l x : Forall p l -> nth_error l n = Some x -> p x.
+Proof. rewrite Forall_forall. intros H E. apply H. eapply nth_error_In. exact E. Qed.
+
+(* The run's own task answering: its asker goes on. *)
+Lemma answer_step M i l r :
+  sound_base b2 -> lprog l = Ret r -> lstack l = [] -> lmain l = true ->
+  step_task M i (task_in b2 l) = Some (replace M i [answer_of b2 r]).
+Proof.
+  intros (k & q & sc & pl & st & rest & Eb) Pr Ps Pm. unfold Machine.step_task. rewrite prog_in, Pr. cbv zeta.
+  change (stack (task_in b2 l)) with (map (frame_in b2) (lstack l) ++ (if lmain l then bstack b2 else [])).
+  rewrite Ps, Pm, Eb. simpl. unfold Machine.back_to.
+  change (stack (task_in b2 l)) with (map (frame_in b2) (lstack l) ++ (if lmain l then bstack b2 else [])).
+  rewrite Ps, Pm, Eb. unfold answer_of. rewrite Eb. reflexivity.
+Qed.
+
+Lemma in_tasks_at (X : list task) P A R n l :
+  Permutation X (map (task_in b2) P ++ A ++ R) -> nth_error P n = Some l -> exists i, nth_error X i = Some (task_in b2 l).
+Proof.
+  intros Pm H. apply In_nth_error. apply (Permutation_in _ (Permutation_sym Pm)). apply in_or_app. left.
+  apply in_map. eapply nth_error_In. exact H.
+Qed.
+
+Lemma without_map_perm (X : list task) P A R n l i :
+  Permutation X (map (task_in b2) P ++ A ++ R) -> nth_error P n = Some l -> nth_error X i = Some (task_in b2 l) ->
+  Permutation (without i X) (map (task_in b2) (without n P) ++ A ++ R).
+Proof.
+  intros Pm Hn Hi. apply (Permutation_cons_inv (a := task_in b2 l)).
+  eapply Permutation_trans; [apply Permutation_sym, without_perm, Hi |]. eapply Permutation_trans; [exact Pm |].
+  destruct (nth_error_split P n Hn) as (l1 & l2 & -> & Len).
+  assert (W : without n (l1 ++ l :: l2) = l1 ++ l2).
+  { unfold without. rewrite firstn_app, skipn_app, <- Len, Nat.sub_diag, firstn_all, (skipn_all2 l1) by lia.
+    rewrite Nat.sub_succ_l, Nat.sub_diag by lia. simpl. rewrite app_nil_r. reflexivity. }
+  rewrite W, !map_app. simpl. rewrite <- !app_assoc. simpl. apply Permutation_sym, Permutation_middle.
+Qed.
+
+(* Taken where it holds, the record is the run done again: from the
+   machine where the run's first task stands, the run's steps reach the
+   machine the take leaves, up to the order of the tasks. *)
+Theorem replays m P es (X A R : list task) :
+  sound_base b1 -> sound_base b2 -> bopen b2 <> [] -> group_of asker = bgroup b2 -> open_of asker = bopen b2 ->
+  Forall sound_local P -> went P es -> holds_from m es ->
+  Permutation X (map (task_in b2) P ++ A ++ R) ->
+  match take m es with
+  | Took m1 rs => exists X1, reaches (with_tasks m X) (with_tasks m1 X1) /\
+                             Permutation X1 (map (answer_of b2) rs ++ A ++ R)
+  | Failed m1 c v => exists X1, reaches (with_tasks m X) (conflict (with_tasks m1 X1) (bgroup b2) (Clash c v))
+  | Stuck => False
+  end.
+Proof.
+  intros Sb1 Sb2 On2 Ga Oa. revert m P X A.
+  induction es as [| e es IH]; intros m P X A SP W H Pm.
+  - simpl in W. subst P. simpl. exists X. split; [apply reaches_here | exact Pm].
+  - destruct e as [m0 i0 l ls | l f v k | l r].
+    + (* a step of a task of the run *)
+      destruct W as ((n & Hn & W) & Mk & Hi0 & S0 & K & Sls). destruct H as [Lk H]. simpl (take m _).
+      destruct (in_tasks_at X P A R n l Pm Hn) as [i Hi].
+      assert (Sl : sound_local l) by exact (forall_nth _ n P l SP Hn).
+      destruct (step_moves m0 i0 b1 l _ (with_tasks m X) i b2 Sb1 Sb2 Sl K Hi0 Hi (looks_tasks _ _ _ _ _ _ Lk) S0)
+        as [(ls' & E1 & S1 & Sls') | [(f & v & k & Pt & _) | [(r & Pr & Ps & Pmn & _) | (q & a & r & rest & Pr & Ps & Ag & _)]]].
+      * apply replace_inj in E1. apply (map_task_in_inj b1) in E1; [| exact Sb1 | exact Sls | exact Sls']. subst ls'.
+        assert (Pm' : Permutation (map (task_in b2) ls ++ without i X) (map (task_in b2) (ls ++ without n P) ++ A ++ R)).
+        { rewrite map_app, <- app_assoc. apply Permutation_app_head. eapply without_map_perm; eassumption. }
+        assert (SP' : Forall sound_local (ls ++ without n P)) by (apply Forall_app; split; [exact Sls | apply forall_without, SP]).
+        specialize (IH m _ _ A SP' W H Pm').
+        destruct (take m es) as [m1 rs | m1 c v |];
+          [destruct IH as (X1 & R1 & P1); exists X1; split; [| exact P1] | destruct IH as (X1 & R1); exists X1 | contradiction];
+          (eapply reaches_trans; [eapply reaches_one; [exact Hi | exact S1] | exact R1]).
+      * unfold moves_kind in Mk. rewrite Pt in Mk. contradiction.
+      * unfold moves_kind in Mk. rewrite Pr, Ps, Pmn in Mk. discriminate.
+      * unfold moves_kind in Mk. rewrite Pr, Ps, Ag in Mk. discriminate.
+    + (* a tell *)
+      destruct W as ((n & Hn & W) & Pt). simpl in H |- *.
+      destruct (in_tasks_at X P A R n l Pm Hn) as [i Hi].
+      assert (Sl : sound_local l) by exact (forall_nth _ n P l SP Hn).
+      pose proof (tell_step (with_tasks m X) i (task_in b2 l) f v k Pt) as St.
+      rewrite tell_on_tasks, (tell_on_in m b2 l asker f v On2 Ga Oa) in St.
+      destruct (tell_on m asker f v) as [m1 | |] eqn:T; simpl in St; [| | contradiction].
+      * assert (Pm' : Permutation (task_in b2 (with_prog l k) :: without i X)
+                                  (map (task_in b2) (with_prog l k :: without n P) ++ A ++ R)).
+        { simpl. apply perm_skip. eapply without_map_perm; eassumption. }
+        assert (SP' : Forall sound_local (with_prog l k :: without n P)).
+        { constructor; [| apply forall_without, SP]. destruct Sl as (? & ? & ?). split; [| split]; assumption. }
+        specialize (IH m1 _ _ A SP' W H Pm').
+        destruct (take m1 es) as [m2 rs | m2 c w |];
+          [destruct IH as (X1 & R1 & P1); exists X1; split; [| exact P1] | destruct IH as (X1 & R1); exists X1 | contradiction];
+          (eapply reaches_trans; [eapply reaches_one; [exact Hi | exact St] | exact R1]).
+      * exists X. eapply reaches_one; [exact Hi | exact St].
+    + (* the run's answer *)
+      destruct W as ((n & Hn & W) & Pr & Ps & Pmn). simpl in H.
+      destruct (in_tasks_at X P A R n l Pm Hn) as [i Hi].
+      pose proof (answer_step (with_tasks m X) i l r Sb2 Pr Ps Pmn) as St.
+      assert (Pm' : Permutation (answer_of b2 r :: without i X) (map (task_in b2) (without n P) ++ (answer_of b2 r :: A) ++ R)).
+      { eapply Permutation_trans; [apply perm_skip; eapply without_map_perm; eassumption |].
+        rewrite app_assoc. simpl. rewrite <- app_assoc. apply Permutation_middle. }
+      specialize (IH m _ _ _ (forall_without _ n P SP) W H Pm'). simpl.
+      destruct (take m es) as [m1 rs | m1 c v |];
+        [destruct IH as (X1 & R1 & P1); exists X1;
+           split; [| simpl; eapply Permutation_trans; [exact P1 | simpl; apply Permutation_sym, Permutation_middle]]
+        | destruct IH as (X1 & R1); exists X1 | contradiction];
+        (eapply reaches_trans; [eapply reaches_one; [exact Hi | exact St] | exact R1]).
+Qed.
+
+End Record.
 
 End Memory.

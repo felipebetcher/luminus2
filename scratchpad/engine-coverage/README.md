@@ -95,8 +95,9 @@ Each is checked in Rust, not proved:
    did not note the questions its run entered that were not open, and
    that a task restored from a trial's copy broke the counts of its runs
    (both fixed, each with a test in `luminus_machine/tests/rules.rs`).
-   Left: that a record replays as the run's steps, and that a read made
-   through a space answers alike later inside it.
+   A record taken where it holds is the run done again (`replays`).
+   Left: that a read made through a space answers alike later inside it
+   (what the record's condition on a read rests on).
 2. **Every order of the steps ends alike**, with the decisions of a space
    taken where it is stable, in three degrees: attempts, then choices,
    then rounds. Each degree checked first by the search of the model.

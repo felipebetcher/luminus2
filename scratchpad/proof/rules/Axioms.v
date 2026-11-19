@@ -48,3 +48,4 @@ Print Assumptions anything_answers_no.
 Print Assumptions lockstep.
 Print Assumptions nothing_woken.
 Print Assumptions step_moves.
+Print Assumptions replays.

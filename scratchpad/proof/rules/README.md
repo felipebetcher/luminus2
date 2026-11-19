@@ -115,6 +115,7 @@ way on a "no".
 |---|---|---|
 | Two runs that end, end alike, for rules with no round and no later stage (attempts, tries, checks) | `ends_alike_plain` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_shaped`, `reached_bodies`, `reached_tries`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step |
 | A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
+| A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 
 ## Not proved
 
