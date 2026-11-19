@@ -12,7 +12,7 @@
    - a leave: a block's question answers and the block's group is kept
      into Root;
    - a round kept as its rule answers (`Kept`): the cases with it are
-     taken as given (section `Kept`); DiamondRounds.v states them.
+     taken as given (section `Kept`); DiamondRounds.v proves them.
    A step that is not a drop only grows what another task's step reads
    (`grown`: the layers a read sees, `visible`, each at least what it
    held), so the other task decides the same edit after it, and two such

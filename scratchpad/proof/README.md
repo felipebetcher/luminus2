@@ -404,18 +404,12 @@ a set-aside trial gives back. `rules/check.sh` builds the proofs.
 |---|---|---|
 | alike machines step alike, for every rule | `alike_step` (rules/Respect.v) | nothing: closed |
 | two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
-| two runs that end, end alike, for every rule | `ends_alike` (rules/Closing.v) | the same invariants, and the cases of a round kept as its rule answers left in rules/DiamondRounds.v, admitted |
+| two runs that end, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
 | such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back |
 
 ## Not proved
 
-- **Runs end alike with rounds.** Local confluence for every rule is
-  proved but for some cases where a round is kept as its rule answers
-  (rules/DiamondRounds.v), admitted: a group's step inside the round. Each attempt at the
-  rounds so far found a defect of the machine, now fixed (a round's reads
-  could shrink; a trial's in a round; a body a trial took answered its
-  group from inside the trial). The search checks it on its programs.
 - **The invariants of a reached machine, in seven steps.** rules/Preserved.v
   proves them but for clearing, keeping and resuming a group and for
   trials. The search checks every invariant on every state, but for the

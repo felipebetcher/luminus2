@@ -1,10 +1,10 @@
-# Theorem 2 for every rule: what is left
+# Theorem 2 for every rule: rounds kept
 
 `rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove the diamonds for
 every rule, rounds in, but where a round is kept as its rule answers
 (`Kept`): those cases they take as given. `rules/DiamondRounds.v` states
-the six of them and proves them all for the other step outside the
-round. `rules/Closing.v` gives `ends_alike` from
+the six of them and proves them all, with the other step outside the
+round or inside it. `rules/Closing.v` gives `ends_alike` from
 them, and `ends_alike_unrounded` with nothing taken, since where no
 question assumes anything of itself no round is kept.
 
@@ -76,4 +76,9 @@ apart is proved once over it, for both.
   round's facts are of no matter to a home it stands outside,
   `layer_irrelevant`, which takes `owned_in_try`). A refusal is a drop
   of the attempt around the round, as for a task's drop. Inside the
-  round, left (`meet_kept_plan_inside`).
+  round, proved: the group stays settled with the same plan, since what
+  it reads lies in its home, inside the round (`reads_kept`,
+  `group_after_kept_inside`); a trial whose frame is outside the round
+  cannot be open while the round's body steps (`still_beside_trials`).
+  A group kept inside the round meets the round's keep as a round kept
+  inside it does (`meet_keep_kept_inside`).
