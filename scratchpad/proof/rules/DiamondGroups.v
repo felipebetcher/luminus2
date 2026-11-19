@@ -5107,7 +5107,7 @@ Proof.
   -- unfold group_alike, layer_alike. cbn. repeat split; try reflexivity; try tauto. intro f. rewrite FLA, FL. unfold at_name. rewrite ?Eg, ?same_path_refl. reflexivity.
 Qed.
 
-(* A simple step of a task outside a group kept, a trial or a round: the
+(* A simple step of a task beside a group kept, a trial or a round: the
    tasks that stay are the same [R] each side; the step changes the group
    around the kept one alike before the keep and after it ([Hu0]), and no
    other group but as it did ([Hoth]). *)
@@ -5115,7 +5115,7 @@ Lemma simple_kept_as m j u ts gn kc gn' kc' ng nw ni K Ks k hk hu v a tsK tsA j2
   let mS := do_edit m j (Simple ts gn kc ng nw ni) in
   wf improve m -> wf improve mS ->
   nth_error (tasks m) j = Some u -> simple_from m u ts gn kc ng nw ni ->
-  find_group m k = Some hk -> k <> [] -> find_group m (up hk) = Some hu -> within m (group_of u) k = false ->
+  find_group m k = Some hk -> k <> [] -> find_group m (up hk) = Some hu -> group_of u <> k ->
   kept_as m K k hk hu v a tsK -> kept_as mS Ks k hk (at_name gn kc hu) v a tsA ->
   Permutation tsA (ts ++ R) -> Permutation (without j2 (tasks K)) (woken (awaiting m) k (Ok v) a ++ map (rehome_task k (up hk)) R) ->
   (forall h0, gid h0 <> up hk -> at_name gn' kc' h0 = at_name gn kc h0) ->
@@ -5127,7 +5127,7 @@ Lemma simple_kept_as m j u ts gn kc gn' kc' ng nw ni K Ks k hk hu v a tsK tsA j2
   names_once Ks -> names_once (do_edit K j2 (Simple ts gn' kc' ng nw ni)) ->
   alike Ks (do_edit K j2 (Simple ts gn' kc' ng nw ni)).
 Proof.
-  intros mS W WS Hj Sf Hk Nk Hu Ou KA KB PA PB Hoth Hu0 NA NB.
+  intros mS W WS Hj Sf Hk Nk Hu Nuk KA KB PA PB Hoth Hu0 NA NB.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _).
   pose proof WS as (TS & NmS & _).
   pose proof (simple_fresh improve m u ts gn kc ng nw ni Sf) as Fr.
@@ -5136,7 +5136,6 @@ Proof.
   assert (Fu : found m (group_of u)) by (apply (tasks_in m u W Hun)).
   pose proof Hk as Hk'. apply find_group_some in Hk' as [Hink Gk].
   assert (Fk : found m k) by (unfold found; congruence).
-  assert (Nuk : group_of u <> k) by (intro E; rewrite E, within_refl in Ou; discriminate).
   assert (Ngk : forall h, ng = [h] -> gid h <> k).
   { intros h Eh E. destruct Sng as [E0 | [h' [E0 [_ Fh]]]]; [rewrite E0 in Eh; discriminate |]. rewrite E0 in Eh. injection Eh as <-.
     apply Fk. rewrite <- E. exact Fh. }
@@ -5221,7 +5220,7 @@ Proof.
   pose proof (wf_keepable m W) as Kp. pose proof (wf_keepable mS WS) as KpS.
   pose proof (keep_fields m k v hk hu Kp U Hk Nk Hu) as KA. fold mK in KA.
   apply (simple_kept_as m j u ts gn kc gn kc ng nw ni mK (keep mS k v) k hk hu v (keep_at hk) (tasks m) (tasks mS) j2 (without j (tasks m))
-           W WS Hj Sf Hk Nk Hu Ou KA (keep_fields mS k v hk (at_name gn kc hu) KpS U HkS Nk HuS) (Permutation_refl _));
+           W WS Hj Sf Hk Nk Hu Nuk KA (keep_fields mS k v hk (at_name gn kc hu) KpS U HkS Nk HuS) (Permutation_refl _));
     [| intros; reflexivity | | exact NA | exact NB].
   - apply (without_of_perm _ _ j2 u Hj2). rewrite (proj1 KA).
     eapply Permutation_trans; [apply Permutation_app_head, Permutation_map, without_perm, Hj |]. simpl.
