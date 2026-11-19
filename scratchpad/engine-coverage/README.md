@@ -47,39 +47,32 @@ using what the engine adds.
 | a goal asked under itself | elaborator (`conditions_asked`) | the engine's questions open (`AsksItself`) | yes |
 | terms written in front of a statement by a search (moves) | elaborator | part of the statement's answer | yes |
 
-## Where the model must change
+## Settled
 
-1. **Reads through nested attempts cost the nesting.** A read joins the
-   layers of the spaces around. A deep search pays its depth on every
-   read; Lean and Rocq pay O(log n) with persistent stores. The store of
-   a space must be found in O(log n) or O(1) whatever the depth. Two
-   ways, to weigh by measurement: a persistent map per space, copied
-   when it opens; or one store with a trail, where attempts nest strictly.
-   A copy is right only if nothing outside changes what the space sees
-   while it is open: true of a trial (its frame is stable), not of an
-   attempt, where an outer fact may grow; this is what theorem 3 states.
-2. **A hole's second value.** Today a hole is filled once and another
-   value is a conflict. In elaboration a second producer unifies its value
-   with the first, which may solve other holes. The model needs it as a
-   rule: read the final value, ask definitional equality.
-3. **The order of choices may need a key beyond stage and place**, as
-   default instances are ordered by priority. Proving theorem 2 for any
-   total order the program fixes makes this a change of key, not of
-   proof.
-4. **Each read of "not solved yet" in the elaborator** becomes a wait, a
-   stage, or a read of what only grows. Not a change of the model: a
-   change of how the elaborator is written on it.
-
-## Decisions to take
-
-1. **Is a hole's solution fixed only up to definitional equality?** Two
-   producers that fill one hole with values equal by definition, in two
-   orders, leave two different terms (the verdict is the same). Fixing the
-   term itself in every order means choosing among the producers by their
-   place once all are known, which waits. Proposed: up to definitional
-   equality, the verdict exact.
-2. **The key of choices.** Proposed: theorem 2 over any total order the
-   program fixes; stage, then place, until a feature needs priority.
+- **A hole's solution is fixed up to definitional equality; the verdict
+  exactly.** Two producers of one hole, in two orders, may leave two terms
+  equal by definition, as in Lean and Rocq; fixing the term itself would
+  wait for every producer and change no verdict.
+- **A hole's second value changes nothing in the model.** Its producer
+  fills inside an attempt; where the fill conflicts, it reads the final
+  value and asks definitional equality, which may solve other holes.
+- **The order of choices is any total order the program fixes.** Theorem
+  2 is proved for such an order; stage then place is the one in use, and a
+  priority would be another key, not another proof.
+- **Each read of "not solved yet" in the elaborator** becomes a wait, a
+  stage, or a read of what only grows: how the elaborator is written on
+  the engine, not a change of the model.
+- **A read costs what was told of its fact around it, never the depth.**
+  Today a read walks the chain of spaces around and joins each layer, and
+  opening a trial puts the trial between the frame and its children. The
+  engine keeps, for each fact, the spaces whose layer holds it, and labels
+  each space with its entry and exit in one list kept in order (Bender,
+  Cole, Demaine, Farach-Colton, Zito, "Two simplified algorithms for
+  maintaining order in a list", 2002): "is inside" is two comparisons, and
+  a trial put between a space and its children is two labels inserted,
+  with no label of a descendant changed. The meaning is the machine's, so
+  no theorem is added: `Machine::audit` compares the read with the walk of
+  the chain at every step, and the corpus compares the endings.
 
 ## What is assumed
 
@@ -100,9 +93,6 @@ Each is checked in Rust, not proved:
 2. **Every order of the steps ends alike**, with the decisions of a space
    taken where it is stable, in three degrees: attempts, then choices,
    then rounds. Each degree checked first by the search of the model.
-3. **While a trial is open, what it sees from outside does not change.**
-   What lets its store be a copy.
-
 What is measured, not proved: the same complexity as the direct
 algorithm, per kind of work above and in worst cases built on purpose
 (deep nesting of attempts, many stages, long chains of facts, a block of
@@ -110,6 +100,5 @@ a hundred thousand statements, reuse after a small change).
 
 ## Open
 
-- Which of the two stores of change 1, by measurement.
-- Whether a priority key (change 3) is needed before the elaborator
-  writes default instances.
+- Whether the elaborator needs a priority key before it writes default
+  instances.
