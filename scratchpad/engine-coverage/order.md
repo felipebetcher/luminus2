@@ -45,9 +45,10 @@ apart is proved once over it, for both.
   (`told_refused`, `joins_refused`). Both refuse only where the tell's
   group is the one the round is kept into, and both drop the attempt
   around it.
-- `meet_drop_kept`: a drop apart from the round, proved
-  (`ended_kept_alike`); of an attempt inside it, left
-  (`meet_drop_kept_inside`).
+- `meet_drop_kept`, proved: a drop of an attempt the round is not in,
+  apart from it or inside it (`ended_kept_alike`). What the attempt gives
+  back never lands in the round: only a trial gives back, and a trial
+  opened in the round would have taken the round's body with it.
 - `meet_leave_kept`, proved: a block leaves; its frame is apart from the
   round's, so the two joins never meet.
 - `meet_kept_kept`: another round kept. Apart, proved: each joins whole
