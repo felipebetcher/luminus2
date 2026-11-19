@@ -4,6 +4,7 @@
 
 pub mod block;
 pub mod functions;
+pub mod levels;
 pub mod matches;
 pub mod mentions;
 pub mod numbers;
@@ -18,6 +19,7 @@ use luminus_terms::Term;
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
+use crate::features::levels::Needed;
 use crate::values::{Instance, Level, Node, Source, Value};
 use crate::world::{Asked, Context, TypedNode, Wrong};
 
@@ -91,21 +93,41 @@ impl<'w, 'b> Here<'w, 'b> {
         }
     }
 
-    /// Whether `found` fits where `expected` is asked, at `context`.
+    /// Whether `found` fits where `expected` is asked, at `context`, and
+    /// the facts about levels it needs.
     pub(crate) fn fits(
         self,
         budget: &mut Budget,
         context: Context,
         found: Value,
         expected: Value,
-    ) -> Result<(), Refusal> {
-        let mut converting = Converting {
-            reader: self.reader(),
-            needs: Vec::new(),
-        };
+    ) -> Result<Needed, Refusal> {
+        self.compared(budget, context, (found, expected), Comparison::Fits)
+    }
+
+    /// Whether `found` is `expected`, at `context`, and the facts about
+    /// levels it needs.
+    pub(crate) fn same(
+        self,
+        budget: &mut Budget,
+        context: Context,
+        found: Value,
+        expected: Value,
+    ) -> Result<Needed, Refusal> {
+        self.compared(budget, context, (found, expected), Comparison::Same)
+    }
+
+    fn compared(
+        self,
+        budget: &mut Budget,
+        context: Context,
+        (found, expected): (Value, Value),
+        comparison: Comparison,
+    ) -> Result<Needed, Refusal> {
+        let mut converting = Converting::new(self.reader());
         let depth = self.world.depth(context);
-        match converting.compare(&mut budget.work(), depth, found, expected, Comparison::Fits) {
-            Ok(true) => Ok(()),
+        match converting.compare(&mut budget.work(), depth, found, expected, comparison) {
+            Ok(true) => Ok(self.world.needed(self.asked, converting.needs())),
             Ok(false) => Err(self.refuse(Wrong::Mismatch {
                 found: Some(found),
                 expected,

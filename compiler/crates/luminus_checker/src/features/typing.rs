@@ -30,11 +30,14 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     }))
     .await?;
     let mut budget = Budget::new();
-    here.fits(
+    let needed = here.fits(
         &mut budget,
         asked.context,
         world.answer(found).type_,
         expected,
     )?;
+    if let Some(holds) = needed.question() {
+        ask(holds).await?;
+    }
     Ok(here.typed(expected))
 }

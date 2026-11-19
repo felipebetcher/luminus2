@@ -26,7 +26,10 @@ pub(crate) fn measure(block: &Block, kernel: Result<(), Refused>) {
     let checker = match checker {
         luminus_checker::Verdict::Admitted => "admitted".to_owned(),
         luminus_checker::Verdict::Refused(fault) => {
-            format!("refused {:?} {described}", Some(fault.member.index()))
+            format!(
+                "refused {:?} {described}",
+                fault.member.map(|member| member.index())
+            )
         }
         luminus_checker::Verdict::Stopped => format!("stopped {described}"),
     };

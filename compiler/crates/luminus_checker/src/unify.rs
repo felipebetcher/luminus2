@@ -119,12 +119,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// Whether two values are one, under what is solved. Two values
     /// conversion does not show one are not, here: a rule that does not
-    /// fit leaves the equation, which a branch then states.
+    /// fit leaves the equation, which a branch then states. Their levels
+    /// are aside: an equation is at every level.
     pub fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        let mut converting = Converting {
-            reader: self.reader,
-            needs: Vec::new(),
-        };
+        let mut converting = Converting::levels_aside(self.reader);
         let depth = self.world().depth(self.context);
         match converting.compare(work, depth, left, right, Comparison::Same) {
             Err(Wrong::Missing(_)) => Ok(false),

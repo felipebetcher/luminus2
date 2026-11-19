@@ -116,7 +116,9 @@ impl Values {
 }
 
 /// A universe level: the `max` of atoms, each a level of a block read
-/// under an instance, or the lowest level, with how far above it.
+/// under an instance, or the lowest level, with how far above it. A sort
+/// a block defines as a `max` is read as that `max`, and a site that is a
+/// path as the site it names (`universes.rs`): an atom is a level of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Level(pub(crate) Id<Box<[LevelAtom]>>);
 
@@ -386,25 +388,47 @@ impl Store {
         None
     }
 
+    /// The level that is the `max` of `atoms`: each level of a block
+    /// once, at the most steps any atom gives it, and the lowest level
+    /// only where no other atom stands as far above it. The lowest level
+    /// itself is no atoms. So a level has one form, and two equal levels
+    /// are one handle.
     pub fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {
-        atoms.sort_unstable();
-        atoms.dedup();
+        atoms.sort_unstable_by(|a, b| a.at.cmp(&b.at).then(b.steps.cmp(&a.steps)));
+        atoms.dedup_by(|later, first| later.at == first.at);
+        if let Some(LevelAtom { at: None, steps }) = atoms.first().copied()
+            && (steps == 0 || atoms[1..].iter().any(|atom| atom.steps >= steps))
+        {
+            atoms.remove(0);
+        }
         Level(self.levels.intern(atoms.into()))
     }
 
-    /// The `max` of levels: their atoms, each level of a block once at
-    /// the most steps any gives it; the lowest level for none.
+    /// The `max` of levels; the lowest level for none.
     pub fn max(&self, levels: &[Level]) -> Level {
-        let mut atoms: Vec<LevelAtom> = levels
-            .iter()
-            .flat_map(|level| self.atoms(*level).iter().copied())
-            .collect();
-        atoms.sort_unstable_by(|a, b| a.at.cmp(&b.at).then(b.steps.cmp(&a.steps)));
-        atoms.dedup_by(|later, first| later.at == first.at);
+        self.level(
+            levels
+                .iter()
+                .flat_map(|level| self.atoms(*level).iter().copied())
+                .collect(),
+        )
+    }
+
+    /// `level` raised by `steps`.
+    pub fn raised(&self, level: Level, steps: u32) -> Level {
+        let atoms = self.atoms(level);
         if atoms.is_empty() {
-            return self.lowest();
+            return self.level(vec![LevelAtom { at: None, steps }]);
         }
-        self.level(atoms)
+        self.level(
+            atoms
+                .iter()
+                .map(|atom| LevelAtom {
+                    at: atom.at,
+                    steps: atom.steps + steps,
+                })
+                .collect(),
+        )
     }
 
     pub fn atoms(&self, level: Level) -> &[LevelAtom] {
@@ -412,7 +436,7 @@ impl Store {
     }
 
     pub fn lowest(&self) -> Level {
-        self.level(vec![LevelAtom { at: None, steps: 0 }])
+        self.level(Vec::new())
     }
 
     pub fn instance(&self, parent: Instance, site: Option<Site>) -> Instance {
