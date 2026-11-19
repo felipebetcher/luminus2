@@ -3,8 +3,8 @@
 `rules/DiamondTasks.v` and `rules/DiamondGroups.v` prove the diamonds for
 every rule, rounds in, but where a round is kept as its rule answers
 (`Kept`): those cases they take as given. `rules/DiamondRounds.v` states
-the six of them and proves them all for the other step's task outside
-the round, but a tell of a fact the round holds. `rules/Closing.v` gives `ends_alike` from
+the six of them and proves four for the other step's task outside the
+round. `rules/Closing.v` gives `ends_alike` from
 them, and `ends_alike_unrounded` with nothing taken, since where no
 question assumes anything of itself no round is kept.
 
@@ -32,10 +32,14 @@ question assumes anything of itself no round is kept.
   a task outside the round (`ended_absorbs_kept`), left inside
   (`meet_absorb_kept_inside`).
 - `meet_simple_kept`: a simple step; proved outside the round
-  (`simple_kept_alike`) but for a tell of a fact the round holds
-  (`meet_simple_kept_tell`: they meet at the keep, and a refusal in one
-  order is a refusal in the other, by the consistency of the machine the
-  other order reaches); left inside (`meet_simple_kept_inside`).
+  (`simple_kept_alike`), left inside (`meet_simple_kept_inside`). A tell
+  into the group the round is kept into meets the keep there: the two
+  joins give one value in either order (`merged_swap`), and where one
+  order refuses and the other does not, the machine the other order
+  reaches is consistent and holds both values, so they join
+  (`told_refused`, `joins_refused`). Both refuse only where the tell's
+  group is the one the round is kept into, and both drop the attempt
+  around it.
 - `meet_drop_kept`: a drop apart from the round, proved
   (`ended_kept_alike`); of an attempt inside it, left
   (`meet_drop_kept_inside`).
