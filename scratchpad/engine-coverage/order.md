@@ -23,8 +23,10 @@ question assumes anything of itself no round is kept.
   they saw (the round's provisional facts become visible), its tells are
   judged out to the next round (a refusal there is the conflict the keep
   meets in the other order), and `made_here` and `is_block` read through
-  rounds alike (`grown_kept` for a task outside). This needs `grown` and
-  `decide_grown` for a task moved from one group to another.
+  rounds alike (`grown_kept` for a task outside, `views_grow_kept` for one
+  inside). So it decides as it did, its effect moved with it
+  (`decide_moved`), and a drop it decides is the same drop
+  (`resolve_drop_kept_inside`).
 
 ## The six cases
 
@@ -32,9 +34,8 @@ A round kept and a trial kept leave the machine alike: one account says
 what keeping a group leaves (`kept_as`, DiamondGroups.v), and each case
 apart is proved once over it, for both.
 
-- `meet_absorb_kept`: a drop of the attempt around the round; proved for
-  a task outside the round (`ended_absorbs_kept`), left inside
-  (`meet_absorb_kept_inside`).
+- `meet_absorb_kept`, proved: a drop of the attempt around the round, by
+  a task outside the round or inside it (`ended_absorbs_kept`).
 - `meet_simple_kept`: a simple step; proved outside the round
   (`simple_kept_alike`), left inside (`meet_simple_kept_inside`). A tell
   into the group the round is kept into meets the keep there: the two
