@@ -1,38 +1,35 @@
-# The kernel on the machine
+# The checker on the machine
 
-The round moves the rules of the kernel onto the machine
-(`compiler/crates/luminus_machine`): each rule of typing becomes a
-rule of the machine, written in the machine's model, and the suite of
-`tests/` judges each step. It answers whether the machine's design holds
-the real language, before its speed is worked on.
+The round writes the rules of the language again, as features of the
+machine (`compiler/crates/luminus_machine`), in a crate of their own
+(`luminus_checker`); then the elaborator asks them, and the kernel of
+today goes. It answers whether the machine's design holds the real
+language, before its speed is worked on.
 
-What the engine holds, and what is proved of it, is in the crate's
-`CLAUDE.md`. The surveys this round reads: `kernel.md` (the kernel's
-checks), `elaborator.md` (the elaborator's mechanisms), `lean-rocq.md`
-(how Lean 4 and Rocq elaborate), each against the engine's channels.
+`design.md` is the design. What the engine holds, and what is proved of
+it, is in the crate's `CLAUDE.md`. The surveys this round reads:
+`kernel.md` (the kernel's checks), `elaborator.md` (the elaborator's
+mechanisms), `lean-rocq.md` (how Lean 4 and Rocq elaborate), each
+against the engine's channels.
 
 ## Settled
 
-- **The rules move, rule by rule, in the compiler.** A rule moved is
-  written in the new model, not wrapped: what it reads of its parts is
-  asked (`ask`), what it states of levels is told as facts, what it
-  counts travels up in its answer, and what it tries goes in an attempt.
-  Evaluation, conversion and values stay plain functions the rules call.
-- **One text of each rule.** A rule moved is a coroutine. The kernel runs
-  it on the machine. A driver not moved yet (the elaborator's) runs the
-  same coroutine inline: it resumes it and answers each request at once,
-  by its closures. So no rule has two texts while the drivers move.
+- **Written again, not moved.** A feature is written from `language/`
+  for the machine. The kernel of today is read for what it found and
+  run beside the checker as a measure; where they disagree, the language
+  decides, and the checker copies no defect.
+- **One text of each rule.** The kernel is the checker's questions on
+  finished terms; the elaborator writes terms with holes and asks the
+  same questions, waiting where a rule needs a hole's value.
 - **No rule changes what another reads, by type.** A rule is given its
   language's shared state by `&`, and the machine asks that it be
   `Shareable` (`luminus_structures`), an auto trait that nothing holding
-  an `UnsafeCell` has. The one shared thing that changes is an `Arena`: a
-  rule pushes to it and cannot count it. A rule's own state (the check of
-  a block, its search for ranks) is made by the rule and held by no
-  other. What one rule tells another goes through the engine: an answer,
-  a fact. The values of the kernel become a store that only grows, by
-  shape, in the same way.
-- **Tests:** while a rule moves, the programs it concerns, by filter.
-  The whole suite only at a milestone. The machine is not tuned yet.
+  an `UnsafeCell` has. What changes there only grows: an `Arena`, and the
+  store of values, interned by shape. What one rule tells another goes
+  through the engine: an answer, a fact.
+- **Tests:** while a feature is written, the blocks it lets the checker
+  read, against the kernel of today. The whole suite at the end. The
+  machine is not tuned yet.
 - **The compiler moves to `nightly-2026-11-17`**, for coroutines.
 
 ## Phases
@@ -44,57 +41,17 @@ and a search of its own; what rules share is `Shareable`. The kernel no
 longer keeps one region across blocks: each walk makes its own (to weigh
 when speed is worked on).
 
-Next, in the kernel as it is, synchronous, each step judged by the
-suite: what the walk accumulates travels in answers; `Region` becomes
-the store of values. Then the rules become coroutines given only the
-shared state.
+The round goes to the final state directly, by the order of
+`design.md`. No state between is kept working for its own sake: what a
+working state between gave, a failing test pointing at one change, the
+kernel of today gives instead, as the measure of the checker. `main`
+takes the round whole.
 
-2. The kernel's driver on the machine: `Infer` and `Check` are questions,
-   and `Kernel::admit` conducts the members of a block. Rules not moved
-   yet run inline inside one step. Check: `tests/levels`, then the suite.
-3. The rules of typing move, the engine's first (function, sequence,
-   tuple, match, numbers, equality, memory, ...). Check: each by filter.
-4. Levels: a fact about levels is told; the ranks are a round; whether two
-   mentions are one is a choice of a later stage. Check: `tests/levels`,
-   with `a_first` and `b_first`.
-5. Uses: the events of the count travel up in answers in source order,
-   and the replay of a member reads them. Check: `tests/usage`.
-6. Milestone: the whole suite.
+## Where the work stands
 
-## How a rule moves
+- The design: `design.md`.
 
-Today a rule of typing (`function.rs`, `function_type_levels`) is a
-method of `Door` given each part by its driver as a closure: the
-kernel's driver reads a finished term and calls `door.infer`, the
-elaborator's reads the source. A rule moved keeps that shape: it is a
-`#[rule]` coroutine, and each closure returns a request the rule
-awaits. The kernel's closures ask the machine (`Infer`, `Check` of the
-sub-term: memoized, and a part that waits does not block the others).
-The elaborator's closures, until its driver moves, are requests that
-answer at once with what its synchronous code finds.
-
-A rule not moved yet runs inside one step, in `World::with`, and its
-parts are walked synchronously as today. So the rules move from the top
-of the walk down: `Admit` of a block, a member's `define`, then the
-forms by how often they are met (call, function, mention, variable,
-sequence, ...).
-
-What moves with a rule:
-- **Its answer.** `Infer` and `Check` answer a handle to a `Typed` kept
-  in the world. A question is a word (`ValueId`); `Infer { term,
-  environment }` is two words, so the kernel's questions are interned in
-  the world.
-- **The walk's state it reads across an await** (`Check`'s
-  `level_refused`, `comparing`, `frame_taken`, `frame_binder`,
-  `given_last`, `walking`, `recursion`): other rules run between two of
-  its steps, so each such field becomes a local of the rule or a part of
-  its question.
-- **Where a part was walked** (`Made`, the position of the count): a
-  part answered by the memory was walked elsewhere. The uses a part made
-  travel with it, and the rule that takes it places them (the kernel's
-  `Apart`, made the rule for every part: phase 5).
-
-## The state of the walk, and where each piece goes
+## The state of the kernel's walk, as read
 
 Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 `termination.rs`, `holds.rs` and `oracle/admit.rs`.
@@ -132,31 +89,11 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   fault is reported first (walk order, then the replay's): kept by
   splicing faults in source order.
 
-## Steps, in the kernel as it is, each judged by the suite
-
-1. The locals of one question become locals and parameters.
-2. The position and the rest of what a part is asked under is passed to
-   the part, not held in `Count` and `Recursion`.
-3. A part answers its segment of the log and its verdict; the rule that
-   takes it splices them; the replay reads the tree of segments.
-4. Mentions, captures, what may not end, reasons and faults travel in the
-   answers too.
-5. `Region` becomes the store of values, interned by shape; a local's
-   origin is part of what it is asked under.
-6. The rules become coroutines given the frozen context and the store.
-
 ## Open
 
-- How a part (`Typed`, with its parts and what it holds) is an answer:
-  a handle into the world, or a value of its own.
-- What of `Check` is state of a walk (`level_refused`, `comparing`,
-  `frame_taken`, `given_last`, `walking`, `recursion`): each becomes a
-  local of a rule, a question, or a fact.
-- Whether the elaborator's driver moves in this round, or only reads the
-  rules inline (a driver that resumes a rule and answers each verb at
-  once).
+- How the count reads records, paths and cells (`language/memory.md`):
+  what a use of a path is in an answer, and what giving a part back is.
+- How the kernel decides that two calls of one definition are one level
+  (`language/theory.md`, Universes) from the ranks it is given.
 - Whether the elaborator needs a priority key before it writes default
   instances.
-- The kernel collects its arenas (`Collection`), which moves values a
-  waiting rule holds by handle: on the machine it runs with no
-  collection, as `tunings=all` already does.
