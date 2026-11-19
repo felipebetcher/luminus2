@@ -597,15 +597,13 @@ fn one_typed(
     Ok(kept)
 }
 
-/// A comparison read in `context`.
+/// A comparison read in `context`, its levels aside: what a branch
+/// states is at every level.
 fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b> {
-    Converting {
-        reader: Reader {
-            refinements: here.world.refinements(context),
-            ..here.reader()
-        },
-        needs: Vec::new(),
-    }
+    Converting::levels_aside(Reader {
+        refinements: here.world.refinements(context),
+        ..here.reader()
+    })
 }
 
 /// The type, the left and the right side of an `Equal`, where `value`

@@ -17,8 +17,8 @@ use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Tar
 
 use crate::World;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, LevelAtom, Node, Refinements,
-    Source, Spine, Statement, StatementClosure, Store, Value,
+    Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine,
+    Statement, StatementClosure, Store, Value,
 };
 use crate::world::{Clock, Missing, Wrong};
 
@@ -130,24 +130,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sort(class, site) => {
                 let level = match site {
                     None => store.lowest(),
-                    Some(site) => {
-                        let key = Store::instance_key(instance);
-                        match block.defined(site) {
-                            Some(atoms) => store.level(
-                                atoms
-                                    .iter()
-                                    .map(|atom| LevelAtom {
-                                        at: atom.level.map(|site| (source, key, site)),
-                                        steps: atom.steps,
-                                    })
-                                    .collect(),
-                            ),
-                            None => store.level(vec![LevelAtom {
-                                at: Some((source, key, site)),
-                                steps: 0,
-                            }]),
-                        }
-                    }
+                    Some(site) => self.sort_level(work, source, instance, site)?,
                 };
                 store.value(Node::Sort { class, level })
             }
@@ -206,7 +189,8 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The member a mention names, and the instance it is read under: a
     /// mention of a member of another block is an instance of its own
-    /// (`language/theory.md`, Universes).
+    /// (`language/theory.md`, Universes), and a mention at a site that is
+    /// a path is the mention at its end, under those on its way.
     pub fn global(
         self,
         source: Source,
@@ -217,12 +201,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         match target {
             Target::Own(member) => (Global { source, member }, instance),
             Target::Imported(import) => {
+                let source_of_site = source;
                 let (block, member) = self.world.source(source).imported(import);
                 let source = self.store().source(block);
-                (
-                    Global { source, member },
-                    self.store().instance(instance, site),
-                )
+                let instance = match site {
+                    Some(site) => self.under_mention(source_of_site, instance, site),
+                    None => self.store().instance(instance, None),
+                };
+                (Global { source, member }, instance)
             }
         }
     }

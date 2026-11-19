@@ -12,7 +12,6 @@ use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Default, Form, Read};
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::sequences::join_point;
@@ -107,24 +106,9 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             .binder_type(&mut budget.work(), closure, &variables)
             .map_err(|wrong| here.refuse(wrong))?;
         let depth = world.depth(context);
-        let mut converting = Converting {
-            reader,
-            needs: Vec::new(),
-        };
-        if !converting
-            .compare(
-                &mut budget.work(),
-                depth,
-                type_,
-                asked_type,
-                Comparison::Same,
-            )
-            .map_err(|wrong| here.refuse(wrong))?
-        {
-            return Err(here.refuse(Wrong::Mismatch {
-                found: Some(type_),
-                expected: asked_type,
-            }));
+        let needed = here.same(&mut budget, context, type_, asked_type)?;
+        if let Some(holds) = needed.question() {
+            ask(holds).await?;
         }
         variables.push(world.store.variable(depth));
         context = world.bind(context, type_, None);

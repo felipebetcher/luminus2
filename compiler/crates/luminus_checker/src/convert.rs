@@ -1,17 +1,21 @@
 //! Conversion (`language/theory.md`, Conversion and equality): whether two
 //! values are one, and whether a type fits where another is asked.
 //!
-//! Both values are read at their weak heads and compared by their heads,
-//! then part by part; a function is compared with any value by eta. What
-//! the comparison needs of levels it answers, as facts `lower <= upper`,
-//! and the rule that asked tells them: a comparison tells nothing.
+//! Two calls of one definition are first compared as written: they are
+//! one where their arguments are and their two mentions are one
+//! (`language/theory.md`, Universes; `universes.rs`). Otherwise both values
+//! are read at their weak heads and compared by their heads, then part by
+//! part; a function is compared with any value by eta. What the
+//! comparison needs of levels it answers, as facts `lower <= upper`, and
+//! the rule that asked tells them: a comparison tells nothing. A
+//! comparison that fails needs nothing.
 //!
 //! Time: O(the parts compared), with the computation each weak head costs.
 
 use crate::evaluate::{Reader, Work};
 use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
 use crate::world::{Missing, Wrong};
-use luminus_terms::{Form, Known, NumberOf, Read as _, SequenceStatement};
+use luminus_terms::{Declaration, Form, Known, NumberOf, OneKind, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -33,7 +37,34 @@ pub enum Comparison {
 /// A comparison in work: what it reads, and the facts it needs.
 pub struct Converting<'w, 'b> {
     pub reader: Reader<'w, 'b>,
-    pub needs: Vec<AtMost>,
+    /// None where the levels are aside.
+    needs: Option<Vec<AtMost>>,
+}
+
+impl<'w, 'b> Converting<'w, 'b> {
+    /// A comparison that answers what it needs of levels.
+    pub fn new(reader: Reader<'w, 'b>) -> Self {
+        Converting {
+            reader,
+            needs: Some(Vec::new()),
+        }
+    }
+
+    /// A comparison of shapes, its levels aside: every fact about levels
+    /// holds, and two mentions of one member are one at any levels. For
+    /// what is at every level (`language/theory.md`, Universes): the
+    /// sides of an equality.
+    pub fn levels_aside(reader: Reader<'w, 'b>) -> Self {
+        Converting {
+            reader,
+            needs: None,
+        }
+    }
+
+    /// The facts about levels the comparisons made need.
+    pub fn needs(self) -> Vec<AtMost> {
+        self.needs.unwrap_or_default()
+    }
 }
 
 impl Converting<'_, '_> {
@@ -50,12 +81,19 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
+        let mark = self.needs.as_ref().map_or(0, Vec::len);
+        if work.nested(|work| self.written_same(work, depth, left, right))? {
+            return Ok(true);
+        }
+        self.forget(mark);
         if work.nested(|work| self.heads(work, depth, left, right, comparison))? {
             return Ok(true);
         }
+        self.forget(mark);
         if work.nested(|work| self.linear_same(work, depth, left, right))? {
             return Ok(true);
         }
+        self.forget(mark);
         if self.reader.is_equality(left) != self.reader.is_equality(right) {
             return Err(Wrong::Missing(Missing::Equality));
         }
@@ -65,6 +103,78 @@ impl Converting<'_, '_> {
             }
         }
         Ok(false)
+    }
+
+    /// Drops the facts a comparison that failed asked past `mark`.
+    fn forget(&mut self, mark: usize) {
+        if let Some(needs) = &mut self.needs {
+            needs.truncate(mark);
+        }
+    }
+
+    /// Two calls of one definition, as written: one where their
+    /// arguments are one and their two mentions are one. A comparison
+    /// that does not show it, or stops, leaves them to be unfolded.
+    fn written_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, Wrong> {
+        let store = self.reader.store();
+        let (
+            Node::Waits {
+                head: Head::Global(left_global, left_instance),
+                spine: left_spine,
+            },
+            Node::Waits {
+                head: Head::Global(right_global, right_instance),
+                spine: right_spine,
+            },
+        ) = (store.node(left), store.node(right))
+        else {
+            return Ok(false);
+        };
+        if left_global != right_global
+            || !self.mentions_one(
+                left_global,
+                (left_instance, left_spine),
+                (right_instance, right_spine),
+            )?
+        {
+            return Ok(false);
+        }
+        Ok(self
+            .spines_same(work, depth, left_spine, right_spine)
+            .unwrap_or(false))
+    }
+
+    /// Whether two mentions of a definition, under two instances and each
+    /// with what eliminates it, are one: as two calls where both are
+    /// called, binder levels aside.
+    fn mentions_one(
+        &self,
+        global: crate::values::Global,
+        (left, left_spine): (crate::values::Instance, Spine),
+        (right, right_spine): (crate::values::Instance, Spine),
+    ) -> Result<bool, Wrong> {
+        if self.needs.is_none() || left == right {
+            return Ok(true);
+        }
+        let store = self.reader.store();
+        let called = |spine: Spine| {
+            matches!(
+                store.eliminations(spine).first(),
+                Some(Elimination::Apply(_))
+            )
+        };
+        let kind = if called(left_spine) && called(right_spine) {
+            OneKind::Calls
+        } else {
+            OneKind::Mentions
+        };
+        self.reader.world.mentions_one(global, left, right, kind)
     }
 
     /// The feature a value at its weak head waits on, where another
@@ -139,15 +249,17 @@ impl Converting<'_, '_> {
                 if comparison == Comparison::Same && left_class != right_class {
                     return Ok(false);
                 }
-                self.needs.push(AtMost {
-                    lower: left_level,
-                    upper: right_level,
-                });
-                if comparison == Comparison::Same {
-                    self.needs.push(AtMost {
-                        lower: right_level,
-                        upper: left_level,
+                if let Some(needs) = &mut self.needs {
+                    needs.push(AtMost {
+                        lower: left_level,
+                        upper: right_level,
                     });
+                    if comparison == Comparison::Same {
+                        needs.push(AtMost {
+                            lower: right_level,
+                            upper: left_level,
+                        });
+                    }
                 }
                 Ok(true)
             }
@@ -242,13 +354,13 @@ impl Converting<'_, '_> {
             (
                 Node::Rigid {
                     global: left_global,
+                    instance: left_instance,
                     arguments: left_arguments,
-                    ..
                 },
                 Node::Rigid {
                     global: right_global,
+                    instance: right_instance,
                     arguments: right_arguments,
-                    ..
                 },
             ) => {
                 if left_global != right_global {
@@ -256,6 +368,39 @@ impl Converting<'_, '_> {
                 }
                 let left_arguments = store.list(left_arguments).to_vec();
                 let right_arguments = store.list(right_arguments).to_vec();
+                // An equality is at every level (`language/theory.md`,
+                // Universes): two are one by their shapes.
+                if self.reader.is_equality(left) {
+                    let kept = self.needs.take();
+                    let same = self.all_same(work, depth, &left_arguments, &right_arguments);
+                    self.needs = kept;
+                    return same;
+                }
+                // A `type` fits another where its covariant levels are at
+                // most the other's; a constructor is one with another.
+                let former = matches!(
+                    self.reader
+                        .world
+                        .source(left_global.source)
+                        .declaration(left_global.member),
+                    Some(Declaration::Former { .. })
+                );
+                let kind = if comparison == Comparison::Fits && former {
+                    OneKind::Fits
+                } else {
+                    OneKind::Mentions
+                };
+                if self.needs.is_some()
+                    && left_instance != right_instance
+                    && !self.reader.world.mentions_one(
+                        left_global,
+                        left_instance,
+                        right_instance,
+                        kind,
+                    )?
+                {
+                    return Ok(false);
+                }
                 self.all_same(work, depth, &left_arguments, &right_arguments)
             }
             (
@@ -269,10 +414,19 @@ impl Converting<'_, '_> {
                 },
             ) => {
                 // Two mentions of one member are one where their levels
-                // are (`language/theory.md`, Universes), which the levels
-                // read: the heads are compared by what they name.
+                // are (`language/theory.md`, Universes).
                 let same_head = match (left_head, right_head) {
-                    (Head::Global(left, _), Head::Global(right, _)) => left == right,
+                    (
+                        Head::Global(left_global, left_instance),
+                        Head::Global(right_global, right_instance),
+                    ) => {
+                        left_global == right_global
+                            && self.mentions_one(
+                                left_global,
+                                (left_instance, left_spine),
+                                (right_instance, right_spine),
+                            )?
+                    }
                     (Head::Join(left), Head::Join(right)) => {
                         self.statements_same(work, depth, left, right)?
                     }

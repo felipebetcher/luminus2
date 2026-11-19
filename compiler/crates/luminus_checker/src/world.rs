@@ -10,6 +10,7 @@ use luminus_rules::{Refusal, ValueId};
 use luminus_structures::{Id, Interned};
 use luminus_terms::{Block, Member, Read, Term};
 
+use crate::convert::AtMost;
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
 /// The block in work, and what the rules share.
@@ -20,6 +21,8 @@ pub struct World<'b> {
     pub(crate) asked: Interned<Asked>,
     pub(crate) typed: Interned<TypedNode>,
     pub(crate) faults: Interned<Fault>,
+    /// The facts about levels a rule tells at once (`features/levels.rs`).
+    pub(crate) level_facts: Interned<Box<[AtMost]>>,
 }
 
 impl<'b> World<'b> {
@@ -31,6 +34,7 @@ impl<'b> World<'b> {
             asked: Interned::new(),
             typed: Interned::new(),
             faults: Interned::new(),
+            level_facts: Interned::new(),
         }
     }
 
@@ -110,7 +114,7 @@ impl<'b> World<'b> {
         Refusal::Data(ValueId(u64::from(
             self.faults
                 .intern(Fault {
-                    member: at.member,
+                    member: Some(at.member),
                     term: Some(at.term),
                     wrong,
                 })
@@ -119,6 +123,11 @@ impl<'b> World<'b> {
     }
 
     pub(crate) fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
+        self.block_fault(Some(member), wrong)
+    }
+
+    /// A refusal for a fault of a member, or of the whole block.
+    pub(crate) fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
         Refusal::Data(ValueId(u64::from(
             self.faults
                 .intern(Fault {
@@ -250,6 +259,11 @@ pub enum Wrong {
     NoNumber,
     /// A number outside the range of the integer type it is written at.
     DoesNotFit,
+    /// The levels go up a level around a cycle (`language/theory.md`,
+    /// Universes; LUS2006): a fact a rule needs, or one the block states,
+    /// that the ranks the block states break. The site is where the level
+    /// the fact rises to stands in the block, where it has one.
+    Level(Option<luminus_terms::Site>),
 }
 
 /// What a form needs of a feature the checker does not have yet.
@@ -279,10 +293,11 @@ pub enum Missing {
     Floats,
 }
 
-/// A fault: the member, the term where one is named, and what is wrong.
+/// A fault: the member where one is named, the term where one is named,
+/// and what is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fault {
-    pub member: Member,
+    pub member: Option<Member>,
     pub term: Option<Term>,
     pub wrong: Wrong,
 }

@@ -224,7 +224,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         rest: motive,
                     },
                     Ending::Checked { sequence, rest } => {
-                        inside.fits(&mut budget, context, motive, rest)?;
+                        let needed = inside.fits(&mut budget, context, motive, rest)?;
+                        if let Some(holds) = needed.question() {
+                            ask(holds).await?;
+                        }
                         Ending::Checked {
                             sequence,
                             rest: motive,

@@ -9,7 +9,8 @@
 //! which only grows (`values.rs`). Evaluation and conversion are plain
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
-//! the conversion of numbers by linear forms (`arithmetic.rs`).
+//! the conversion of numbers by linear forms (`arithmetic.rs`); the levels
+//! a block states, read (`universes.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
@@ -22,6 +23,7 @@ mod features;
 mod number_values;
 mod questions;
 mod unify;
+mod universes;
 mod values;
 mod world;
 
@@ -31,7 +33,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, functions, matches, mentions, numbers, sequences, sorts, tuples, typing, variables,
+    block, functions, levels, matches, mentions, numbers, sequences, sorts, tuples, typing,
+    variables,
 };
 use crate::questions::{
     ApplicationForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm, NumberForm,
@@ -67,6 +70,12 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule(block::admit_block)
                 .rule(block::declare)
                 .rule(block::define)
+        })
+        .feature::<levels::Levels, _>(|feature| {
+            feature
+                .rule(levels::holds)
+                .rule(levels::fields_fit)
+                .rule(levels::stated_levels)
         })
         .feature::<variables::Variables, _>(|feature| {
             feature.rule_for::<VariableForm, _, _, _>(variables::infer_variable)

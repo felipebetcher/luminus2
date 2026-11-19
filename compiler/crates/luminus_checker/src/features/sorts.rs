@@ -7,7 +7,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::questions::Infer;
-use crate::values::{LevelAtom, Node};
+use crate::values::Node;
 use crate::world::{Typed, Wrong};
 
 pub struct Sorts;
@@ -23,16 +23,7 @@ pub(crate) fn infer_sort<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         return Err(here.refuse(Wrong::Malformed));
     };
     let store = &world.store;
-    let above = store.level(
-        store
-            .atoms(level)
-            .iter()
-            .map(|atom| LevelAtom {
-                at: atom.at,
-                steps: atom.steps + 1,
-            })
-            .collect(),
-    );
+    let above = store.raised(level, 1);
     Ok(here.typed(store.value(Node::Sort {
         class: None,
         level: above,
