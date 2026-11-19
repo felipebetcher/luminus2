@@ -15,6 +15,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::sequences::join_point;
 use crate::questions::{Check, Infer};
 use crate::values::{Level, Node, Value};
 use crate::world::{Missing, Typed, Wrong};
@@ -146,9 +147,16 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let typed = ask(world.infer(here.part(function, asked.context, None))).await?;
+    // A join point's name is no value: its type is read only here.
+    let function_type = match join_point(world, asked.context, function) {
+        Some(type_) => type_,
+        None => {
+            let typed = ask(world.infer(here.part(function, asked.context, None))).await?;
+            world.answer(typed).type_
+        }
+    };
     let mut budget = Budget::new();
-    let function_type = here.weak_head(&mut budget, world.answer(typed).type_)?;
+    let function_type = here.weak_head(&mut budget, function_type)?;
     let Node::FunctionType { closure, .. } = world.store.node(function_type) else {
         return Err(here.refuse(if here.reader().is_equality(function_type) {
             Wrong::Missing(Missing::Equality)

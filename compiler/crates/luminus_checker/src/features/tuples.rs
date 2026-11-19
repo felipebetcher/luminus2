@@ -53,9 +53,13 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     let mut budget = Budget::new();
     let expected_head = here.weak_head(&mut budget, expected)?;
     let Node::TupleType(closure) = world.store.node(expected_head) else {
-        return Err(here.refuse(Wrong::Mismatch {
-            found: None,
-            expected,
+        return Err(here.refuse(if here.reader().is_equality(expected_head) {
+            Wrong::Missing(Missing::Equality)
+        } else {
+            Wrong::Mismatch {
+                found: None,
+                expected,
+            }
         }));
     };
     let reader = here.reader();
@@ -123,7 +127,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
 
 /// The binders of the constructor of a record's type, a `type` of one
 /// constructor and no index applied, and the parameters it is read at.
-fn record_binders(
+pub(crate) fn record_binders(
     here: Here<'_, '_>,
     budget: &mut Budget,
     former: Global,

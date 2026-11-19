@@ -25,10 +25,12 @@ use luminus_rules::{NothingIn, Rules as _, asked};
 use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
-use crate::features::{block, functions, matches, mentions, sorts, tuples, typing, variables};
+use crate::features::{
+    block, functions, matches, mentions, sequences, sorts, tuples, typing, variables,
+};
 use crate::questions::{
     ApplicationForm, FunctionForm, FunctionTypeForm, MatchForm, MentionForm, ProjectionForm,
-    SortForm, TupleForm, TupleTypeForm, Typing, VariableForm,
+    SequenceForm, SortForm, TupleForm, TupleTypeForm, Typing, VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -77,6 +79,11 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
         })
         .feature::<matches::Matches, _>(|feature| {
             feature.rule_for::<MatchForm, _, _, _>(matches::infer_match)
+        })
+        .feature::<sequences::Sequences, _>(|feature| {
+            feature
+                .rule_for::<SequenceForm, _, _, _>(sequences::infer_sequence)
+                .rule_for::<SequenceForm, _, _, _>(sequences::check_sequence)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

@@ -31,7 +31,7 @@
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Reader, Work};
-use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Value};
+use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
 use crate::world::{Context, Missing, Wrong};
 use luminus_terms::{Declaration, Read as _};
 
@@ -381,6 +381,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
                         }
                     }
                 }
+                if let Head::Join(statement) = head {
+                    found = found.max(self.occurs_in_statement(work, level, statement, seen)?);
+                }
                 for elimination in eliminations {
                     let met = match elimination {
                         Elimination::Apply(arguments) => {
@@ -394,6 +397,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
                         Elimination::Match(closure) => {
                             self.occurs_in_closure(work, level, closure, seen)?
                         }
+                        Elimination::Take(statement) => {
+                            self.occurs_in_statement(work, level, statement, seen)?
+                        }
                     };
                     found = found.max(met);
                 }
@@ -404,6 +410,32 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Occurs::UnderConstructors if !constructors => Occurs::Somewhere,
             found => found,
         })
+    }
+
+    /// Where the variable stands in what a statement of a sequence can
+    /// see of its environment: the sequence's scope and the names before
+    /// it.
+    fn occurs_in_statement(
+        &self,
+        work: &mut Work<'_>,
+        level: u32,
+        statement: Statement,
+        seen: &mut Vec<u32>,
+    ) -> Result<Occurs, Wrong> {
+        let store = self.reader.store();
+        let statement = store.statement_closure(statement);
+        let closure = statement.closure;
+        let range = self.world().source(closure.source).free_range(closure.term) + statement.before;
+        let mut found = Occurs::No;
+        for index in 0..range {
+            let value = store
+                .lookup(closure.environment, index)
+                .ok_or(Wrong::Malformed)?;
+            if self.occurs(work, level, value, false, seen)? != Occurs::No {
+                found = Occurs::Somewhere;
+            }
+        }
+        Ok(found)
     }
 
     /// Where the variable stands in what a closure's term can see of its

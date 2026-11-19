@@ -53,17 +53,21 @@ takes the round whole.
 - `luminus_checker`: the store, evaluation and conversion; sorts,
   function types, functions, calls, variables, mentions, tuples,
   records; `match`, with the unification of indices and refinements in
-  the context; the block, each member declared then defined. Levels are
+  the context; sequences, with bindings, statements that open or take
+  apart a value, and join points and labels; the block, each member
+  declared then defined. Every binding is transparent until the feature
+  of actions says which name a call that is no term makes opaque. Levels are
   not told yet, and the class of a type is not asked where a marked sort
   is, nor whether a `match` on a proof gives data (rule 4).
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` writes a line for each block admitted, what
-  the kernel and the checker said. Of 29012 blocks of the suite, 16938
-  are admitted by both; the rest wait on numbers, sequences, decided
-  holes, lists, casts, memory, computed `Equal` and arithmetic in
-  conversion (`Missing`), rules of computation and the irrelevance of
-  proofs (still a `Mismatch`), and none is admitted by the checker and
-  refused by the kernel.
+  the kernel and the checker said. Of 29012 blocks of the suite, 19185
+  are admitted by both; the rest wait on numbers, decided holes, lists,
+  casts, memory, computed `Equal` and arithmetic in conversion
+  (`Missing`), on rules of computation, the irrelevance of proofs and
+  the names of actions (still a `Mismatch` or a `Hypothesis`), and on
+  levels: 18 blocks the kernel refuses for a level the checker admits,
+  as it tells no level yet.
 
 ## The state of the kernel's walk, as read
 

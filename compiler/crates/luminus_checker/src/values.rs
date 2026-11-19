@@ -106,6 +106,24 @@ pub struct Closure {
     pub environment: Environment,
 }
 
+/// A statement of a sequence read under the environment of the names
+/// before it: the join point the statement binds, or the rest of a
+/// sequence that stopped at a statement that takes apart a value that
+/// waits.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Statement(pub(crate) Id<StatementClosure>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct StatementClosure {
+    /// The sequence, under the environment of the names before the
+    /// statement.
+    pub closure: Closure,
+    /// Where the statement starts among the statements.
+    pub cursor: u32,
+    /// How many names the statements before it bind.
+    pub before: u32,
+}
+
 /// A list of values, interned: the arguments of a call, the fields of a
 /// tuple.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -141,6 +159,9 @@ pub enum Head {
     /// A definition, a declared function or a member declared ahead,
     /// under an instance.
     Global(Global, Instance),
+    /// A join point: its function opens where it is called
+    /// (`evaluate.rs`, `join_opened`).
+    Join(Statement),
 }
 
 /// What is done to a value that waits.
@@ -151,6 +172,9 @@ pub enum Elimination {
     /// A `match`: the closure of its whole form, its scrutinee the value
     /// that waits.
     Match(Closure),
+    /// A statement that takes the value apart: the rest of its sequence,
+    /// its scrutinee the value that waits.
+    Take(Statement),
 }
 
 /// The eliminations of a value that waits, innermost first, interned.
@@ -236,6 +260,7 @@ pub struct Store {
     pub(crate) instances: Interned<InstanceNode>,
     pub(crate) held: Interned<Held>,
     pub(crate) refinements: Interned<RefinementNode>,
+    pub(crate) statements: Interned<StatementClosure>,
 }
 
 impl Store {
@@ -249,6 +274,7 @@ impl Store {
             instances: Interned::new(),
             held: Interned::new(),
             refinements: Interned::new(),
+            statements: Interned::new(),
         }
     }
 
@@ -344,6 +370,14 @@ impl Store {
             at = node.rest;
         }
         None
+    }
+
+    pub fn statement(&self, statement: StatementClosure) -> Statement {
+        Statement(self.statements.intern(statement))
+    }
+
+    pub fn statement_closure(&self, statement: Statement) -> StatementClosure {
+        *self.statements.get(statement.0)
     }
 
     pub fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {

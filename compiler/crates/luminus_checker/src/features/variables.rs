@@ -18,6 +18,9 @@ pub(crate) fn infer_variable<'b>(question: Infer, world: &World<'b>) -> Result<T
     let Form::Variable(index) = world.block.form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
+    if crate::features::sequences::join_point(world, asked.context, asked.term).is_some() {
+        return Err(here.refuse(Wrong::JoinPoint));
+    }
     let type_ = world
         .type_of(asked.context, index)
         .ok_or_else(|| here.refuse(Wrong::Malformed))?;

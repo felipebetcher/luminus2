@@ -6,6 +6,7 @@ pub mod block;
 pub mod functions;
 pub mod matches;
 pub mod mentions;
+pub mod sequences;
 pub mod sorts;
 pub mod tuples;
 pub mod typing;

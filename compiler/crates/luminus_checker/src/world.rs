@@ -235,6 +235,12 @@ pub enum Wrong {
     /// one of them; or the proof a `match` on a class of a quotient gives
     /// is not of what it owes.
     Hypothesis,
+    /// A statement that takes a value apart names a constructor no value
+    /// of its type is of (`language/syntax.md`, Patterns in a binding).
+    NeverFits,
+    /// The name of a join point stands where it is not called
+    /// (`language/values.md`, `loop`).
+    JoinPoint,
     /// A computation went past its budget.
     Bound,
 }

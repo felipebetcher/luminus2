@@ -24,7 +24,7 @@
 //! the fields and the equations of one constructor at a time.
 
 use luminus_rules::{Feature, Refusal, ask, rule};
-use luminus_terms::{Declaration, Form, Known, MemoryFormer, Read};
+use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
@@ -33,20 +33,20 @@ use crate::features::Here;
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value};
-use crate::world::{Context, Missing, Typed, Wrong};
+use crate::world::{Asked, Context, Missing, Typed, Wrong};
 
 pub struct Matches;
 impl Feature for Matches {}
 
 /// The `type` applied that a scrutinee is of.
 #[derive(Clone, Debug)]
-struct TakenApart {
+pub(crate) struct TakenApart {
     former: Global,
     instance: Instance,
     /// The arguments of the type: its parameters, then its indices.
     arguments: Vec<Value>,
     parameters: usize,
-    constructors: Vec<Global>,
+    pub(crate) constructors: Vec<Global>,
     /// Whether the type is a quotient, whose one constructor is its
     /// class.
     quotient: bool,
@@ -67,10 +67,10 @@ struct Constructed {
 
 /// What the branch of a constructor is checked with.
 #[derive(Clone, Debug)]
-struct Entered {
+pub(crate) struct Entered {
     /// The fields bound, and what the unification solved in force.
     context: Context,
-    fields: usize,
+    pub(crate) fields: usize,
     /// One hypothesis for each, in order.
     equations: Vec<Equation>,
     /// The value the motive is read at.
@@ -79,7 +79,7 @@ struct Entered {
 
 /// What a constructor is to a `match`.
 #[derive(Clone, Debug)]
-enum Entry {
+pub(crate) enum Entry {
     /// No value of it is at the type of the scrutinee.
     Omitted(Entered),
     Fits(Entered),
@@ -126,80 +126,26 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let scrutinee_value = here.evaluate(&mut budget, asked.context, scrutinee)?;
 
+    let motive = Motive::Over(motive);
+    let scrutinee = (scrutinee_value, scrutinee_type);
     let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
     let numbers: Vec<u32> = if default.is_some() {
         own.clone()
     } else {
         (0..taken.constructors.len() as u32).collect()
     };
-    for number in numbers {
-        let branch = branches.get(number);
-        let entry = enter(
-            here,
-            &mut budget,
-            &taken,
-            number,
-            (scrutinee_value, scrutinee_type),
-        )?;
-        let entered = match (entry, branch) {
-            (Entry::Omitted(_), None) => continue,
-            (Entry::Fits(_), None) => return Err(here.refuse(Wrong::MissingBranch)),
-            (Entry::Omitted(entered) | Entry::Fits(entered), Some(_)) => entered,
-        };
-        let Some(branch) = branch else {
-            continue;
-        };
-        let form = world.block.branch_form(branch);
-        if form.fields() != entered.fields || form.hypotheses.len() != entered.equations.len() {
-            return Err(here.refuse(Wrong::Hypothesis));
-        }
-        let mut context = entered.context;
-        // An iterator of its own: no borrow is held across a question.
-        for (position, equation) in entered.equations.clone().into_iter().enumerate() {
-            let type_term = form.hypotheses.get(position);
-            let typed = ask(world.infer(here.part(type_term, context, None))).await?;
-            here.sort_level(&mut budget, world.answer(typed).type_)?;
-            let stated = in_context(here, context).evaluate(&mut budget, context, type_term)?;
-            if !states_equation(here, &mut budget, context, stated, equation)? {
-                return Err(here.refuse(Wrong::Hypothesis));
-            }
-            context = world.bind(context, stated, None);
-        }
-        let expected = motive_at(here, &mut budget, motive, entered.at)?;
-        ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-    }
+    constructor_branches(
+        asked,
+        taken.clone(),
+        numbers,
+        branches,
+        scrutinee,
+        motive,
+        world,
+    )
+    .await?;
     if let Some(default) = default {
-        let form = world.block.branch_form(default);
-        if form.fields() != 0 || !(form.hypotheses.is_empty() || form.hypotheses.len() == own.len())
-        {
-            return Err(here.refuse(Wrong::Hypothesis));
-        }
-        let mut context = asked.context;
-        for (position, number) in own
-            .clone()
-            .into_iter()
-            .enumerate()
-            .take(form.hypotheses.len())
-        {
-            let type_term = form.hypotheses.get(position);
-            let typed = ask(world.infer(here.part(type_term, context, None))).await?;
-            here.sort_level(&mut budget, world.answer(typed).type_)?;
-            let stated = here.evaluate(&mut budget, context, type_term)?;
-            if !states_exclusion(
-                here,
-                &mut budget,
-                context,
-                stated,
-                &taken,
-                number,
-                (scrutinee_value, scrutinee_type),
-            )? {
-                return Err(here.refuse(Wrong::Hypothesis));
-            }
-            context = world.bind(context, stated, None);
-        }
-        let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
-        ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+        default_branch(asked, taken.clone(), own, default, scrutinee, motive, world).await?;
     }
     // A class of a quotient read where data is asked owes that related
     // values give one value; a proof owes nothing.
@@ -234,6 +180,128 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     Ok(here.typed(type_))
 }
 
+/// What the branches of a `match` are checked against, at the value of
+/// each: its motive, a type under one name; or one type, that of a
+/// statement of a sequence that takes a value apart.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Motive {
+    Over(luminus_terms::Term),
+    Constant(Value),
+}
+
+/// The branches of the constructors `numbers` of the type taken apart,
+/// each read under `asked`'s context: a constructor that fits needs a
+/// branch, and one that has a branch is checked with what its
+/// unification left, against the motive.
+#[rule]
+pub(crate) fn constructor_branches<'b>(
+    asked: Asked,
+    taken: TakenApart,
+    numbers: Vec<u32>,
+    branches: Branches<'b>,
+    scrutinee: (Value, Value),
+    motive: Motive,
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    for number in numbers {
+        let branch = branches.get(number);
+        let entry = enter(here, &mut budget, &taken, number, scrutinee)?;
+        let (entered, branch) = match (entry, branch) {
+            (Entry::Omitted(_), None) => continue,
+            (Entry::Fits(_), None) => return Err(here.refuse(Wrong::MissingBranch)),
+            (Entry::Omitted(entered) | Entry::Fits(entered), Some(branch)) => (entered, branch),
+        };
+        let form = world.block.branch_form(branch);
+        if form.fields() != entered.fields {
+            return Err(here.refuse(Wrong::Hypothesis));
+        }
+        let context = hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
+        let expected = motive_at(here, &mut budget, motive, entered.at)?;
+        ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+    }
+    Ok(())
+}
+
+/// The hypotheses of the branch of a constructor, each the `Equal` of an
+/// equation its unification left, in order: the context of the branch
+/// with them bound.
+#[rule]
+pub(crate) fn hypotheses<'b>(
+    asked: Asked,
+    entered: Entered,
+    stated: Terms<'b>,
+    world: &World<'b>,
+) -> Result<Context, Refusal> {
+    let here = Here::new(world, asked);
+    if stated.len() != entered.equations.len() {
+        return Err(here.refuse(Wrong::Hypothesis));
+    }
+    let mut budget = Budget::new();
+    let mut context = entered.context;
+    // An iterator of its own: no borrow is held across a question.
+    for (position, equation) in entered.equations.clone().into_iter().enumerate() {
+        let type_term = stated.get(position);
+        let typed = ask(world.infer(here.part(type_term, context, None))).await?;
+        here.sort_level(&mut budget, world.answer(typed).type_)?;
+        let type_ = in_context(here, context).evaluate(&mut budget, context, type_term)?;
+        if !states_equation(here, &mut budget, context, type_, equation)? {
+            return Err(here.refuse(Wrong::Hypothesis));
+        }
+        context = world.bind(context, type_, None);
+    }
+    Ok(context)
+}
+
+/// The default branch, of every constructor not in `own`: it refines
+/// nothing, and its hypotheses, where it states them, say that the
+/// scrutinee is no value of each constructor of `own`.
+#[rule]
+pub(crate) fn default_branch<'b>(
+    asked: Asked,
+    taken: TakenApart,
+    own: Vec<u32>,
+    default: Branch,
+    (scrutinee_value, scrutinee_type): (Value, Value),
+    motive: Motive,
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    let form = world.block.branch_form(default);
+    if form.fields() != 0 || !(form.hypotheses.is_empty() || form.hypotheses.len() == own.len()) {
+        return Err(here.refuse(Wrong::Hypothesis));
+    }
+    let mut context = asked.context;
+    for (position, number) in own
+        .clone()
+        .into_iter()
+        .enumerate()
+        .take(form.hypotheses.len())
+    {
+        let type_term = form.hypotheses.get(position);
+        let typed = ask(world.infer(here.part(type_term, context, None))).await?;
+        here.sort_level(&mut budget, world.answer(typed).type_)?;
+        let stated = here.evaluate(&mut budget, context, type_term)?;
+        if !states_exclusion(
+            here,
+            &mut budget,
+            context,
+            stated,
+            &taken,
+            number,
+            (scrutinee_value, scrutinee_type),
+        )? {
+            return Err(here.refuse(Wrong::Hypothesis));
+        }
+        context = world.bind(context, stated, None);
+    }
+    let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
+    ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+    Ok(())
+}
+
 /// The question of this rule, read in `context`: its reader holds the
 /// refinements of that context.
 fn in_context<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Here<'w, 'b> {
@@ -245,9 +313,13 @@ fn in_context<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Here<'w, 'b> {
 fn motive_at(
     here: Here<'_, '_>,
     budget: &mut Budget,
-    motive: luminus_terms::Term,
+    motive: Motive,
     value: Value,
 ) -> Result<Value, Refusal> {
+    let motive = match motive {
+        Motive::Over(motive) => motive,
+        Motive::Constant(type_) => return Ok(type_),
+    };
     let world = here.world;
     let environment = world
         .store
@@ -265,7 +337,7 @@ fn motive_at(
 
 /// The `type` applied a value of `type_` is taken apart by. A type of
 /// another head has no constructors to look at.
-fn taken_apart(
+pub(crate) fn taken_apart(
     here: Here<'_, '_>,
     budget: &mut Budget,
     type_: Value,
@@ -462,7 +534,7 @@ fn index_equations(
 
 /// Whether the constructor `number` fits the type of the scrutinee, and
 /// what its branch is checked with.
-fn enter(
+pub(crate) fn enter(
     here: Here<'_, '_>,
     budget: &mut Budget,
     taken: &TakenApart,
@@ -747,7 +819,7 @@ fn respected(
     here: Here<'_, '_>,
     budget: &mut Budget,
     taken: &TakenApart,
-    motive: luminus_terms::Term,
+    motive: Motive,
 ) -> Result<(Context, Equation), Refusal> {
     let world = here.world;
     let store = &world.store;

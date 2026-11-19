@@ -126,6 +126,7 @@ impl World<'_> {
                             .unwrap_or("");
                         format!("{}.{}{form}", source(global.source), global.member.index())
                     }
+                    Head::Join(_) => "join".to_owned(),
                 };
                 for elimination in self.store.eliminations(spine) {
                     written = match elimination {
@@ -140,6 +141,7 @@ impl World<'_> {
                         ),
                         Elimination::Project(field) => format!("{written}.{field}"),
                         Elimination::Match(_) => format!("match {written}"),
+                        Elimination::Take(_) => format!("take {written}"),
                     };
                 }
                 written

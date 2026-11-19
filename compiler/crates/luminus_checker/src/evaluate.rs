@@ -13,12 +13,12 @@
 //! rule gives. Space: the values made, in the store.
 
 use luminus_structures::{GrowingStack, Stacks, deeper};
-use luminus_terms::{Declaration, Form, Known, Read, Target, Term};
+use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, LevelAtom, Node, Refinements,
-    Source, Spine, Store, Value,
+    Source, Spine, Statement, StatementClosure, Store, Value,
 };
 use crate::world::{Clock, Missing, Wrong};
 
@@ -186,8 +186,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let scrutinee = self.evaluate(work, source, instance, environment, scrutinee)?;
                 self.match_value(work, scrutinee, closure)?
             }
-            Form::Sequence { .. }
-            | Form::Field { .. }
+            Form::Sequence { statements, .. } => {
+                self.sequence_from(work, closure, (statements.start().word(), 0), None)?
+            }
+            Form::Field { .. }
             | Form::Cut { .. }
             | Form::Mend { .. }
             | Form::Cast { .. }
@@ -449,8 +451,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// The branch a `match` takes for the constructor `number` applied to
-    /// `arguments`, its own or the default: its fields are the last of
-    /// the arguments, and each hypothesis a proof of what it states.
+    /// `arguments`, its own or the default.
     fn branch_value(
         self,
         work: &mut Work<'_>,
@@ -466,14 +467,50 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         let branch = branches.get(number).or(default).ok_or(Wrong::Malformed)?;
+        self.branch_under(work, closure, branch, arguments)
+    }
+
+    /// A branch read under `closure`'s environment, given a constructor
+    /// applied to `arguments`: its fields are the last of the arguments,
+    /// and each hypothesis a proof of what it states.
+    fn branch_under(
+        self,
+        work: &mut Work<'_>,
+        closure: Closure,
+        branch: luminus_terms::Branch,
+        arguments: &[Value],
+    ) -> Result<Value, Wrong> {
+        let block = self.world.source(closure.source);
         let form = block.branch_form(branch);
+        let environment =
+            self.fields_and_proofs(work, closure, arguments, form.fields(), form.hypotheses)?;
+        self.evaluate(
+            work,
+            closure.source,
+            closure.instance,
+            environment,
+            form.body,
+        )
+    }
+
+    /// `closure`'s environment with the last `fields` of `arguments`, then
+    /// a proof of what each of `hypotheses` states, read under the names
+    /// before it.
+    fn fields_and_proofs(
+        self,
+        work: &mut Work<'_>,
+        closure: Closure,
+        arguments: &[Value],
+        fields: usize,
+        hypotheses: luminus_terms::Terms<'_>,
+    ) -> Result<Environment, Wrong> {
         let skipped = arguments
             .len()
-            .checked_sub(form.fields())
+            .checked_sub(fields)
             .ok_or(Wrong::Malformed)?;
         let store = self.store();
         let mut environment = self.extended(closure.environment, &arguments[skipped..]);
-        for hypothesis in form.hypotheses.iter() {
+        for hypothesis in hypotheses.iter() {
             let proposition = self.evaluate(
                 work,
                 closure.source,
@@ -483,13 +520,186 @@ impl<'w, 'b> Reader<'w, 'b> {
             )?;
             environment = store.push(environment, store.value(Node::Proof { proposition }));
         }
-        self.evaluate(
-            work,
-            closure.source,
-            closure.instance,
-            environment,
-            form.body,
-        )
+        Ok(environment)
+    }
+
+    /// The value of a sequence from the statement at `cursor` on, `closure`
+    /// the sequence under the environment of the `before` names the
+    /// statements before it bind: each statement gives the values of its
+    /// names, in a loop, and the result is read under all of them.
+    /// `taken`, where it is given, is the value the statement at `cursor`
+    /// takes apart.
+    ///
+    /// A binding's name is its value. A value that is or runs a call that
+    /// is no term makes its name a new value, known only by its type
+    /// (`language/syntax.md`, Blocks): which calls those are is the
+    /// feature of actions, and until it is written every binding is read
+    /// as transparent here.
+    pub fn sequence_from(
+        self,
+        work: &mut Work<'_>,
+        closure: Closure,
+        (cursor, before): (u32, u32),
+        taken: Option<Value>,
+    ) -> Result<Value, Wrong> {
+        let block = self.world.source(closure.source);
+        let Form::Sequence { statements, result } = block.form(closure.term) else {
+            return Err(Wrong::Malformed);
+        };
+        let store = self.store();
+        let (source, instance) = (closure.source, closure.instance);
+        let mut taken = taken;
+        let mut environment = closure.environment;
+        let mut cursor = statements.at(cursor);
+        let mut before = before;
+        while let Some((statement, next)) = statements.read(cursor) {
+            work.step()?;
+            let here = Closure {
+                environment,
+                ..closure
+            };
+            let at = |before| {
+                store.statement(StatementClosure {
+                    closure: here,
+                    cursor: cursor.word(),
+                    before,
+                })
+            };
+            match statement {
+                SequenceStatement::Bind { value, .. } => {
+                    let value = self.evaluate(work, source, instance, environment, value)?;
+                    environment = store.push(environment, value);
+                }
+                SequenceStatement::Open { value, names } => {
+                    let value = self.evaluate(work, source, instance, environment, value)?;
+                    for field in 0..names.len() as u32 {
+                        environment = store.push(environment, self.project(work, value, field)?);
+                    }
+                }
+                // A join point is its head; a label's entry is the value
+                // of the sequence from here.
+                SequenceStatement::Join { value, ends, .. } => {
+                    let head = store.value(Node::Waits {
+                        head: Head::Join(at(before)),
+                        spine: Spine::NONE,
+                    });
+                    environment = store.push(environment, head);
+                    if let Ends::Rest(_) = ends {
+                        return self.evaluate(work, source, instance, environment, value);
+                    }
+                }
+                SequenceStatement::Take {
+                    value,
+                    constructor,
+                    names,
+                    hypotheses,
+                    others,
+                    default,
+                    ..
+                } => {
+                    let scrutinee = match taken.take() {
+                        Some(scrutinee) => scrutinee,
+                        None => self.evaluate(work, source, instance, environment, value)?,
+                    };
+                    let scrutinee = self.weak_head(work, scrutinee)?;
+                    match store.node(scrutinee) {
+                        Node::Rigid {
+                            global, arguments, ..
+                        } => {
+                            let Some(Declaration::Constructor { number, .. }) =
+                                self.world.source(global.source).declaration(global.member)
+                            else {
+                                return Err(Wrong::Malformed);
+                            };
+                            let arguments = store.list(arguments).to_vec();
+                            if number != constructor {
+                                let branch =
+                                    others.get(number).or(default).ok_or(Wrong::Malformed)?;
+                                return self.branch_under(work, here, branch, &arguments);
+                            }
+                            let fields = names
+                                .len()
+                                .checked_sub(hypotheses.len())
+                                .ok_or(Wrong::Malformed)?;
+                            environment =
+                                self.fields_and_proofs(work, here, &arguments, fields, hypotheses)?;
+                        }
+                        Node::Waits { head, spine } => {
+                            return Ok(store.value(Node::Waits {
+                                head,
+                                spine: store.extend(spine, Elimination::Take(at(before))),
+                            }));
+                        }
+                        Node::Proof { .. } => return Err(Wrong::Missing(Missing::ProofMatched)),
+                        _ => return Err(Wrong::Malformed),
+                    }
+                }
+            }
+            before += statement.slots();
+            cursor = next;
+        }
+        self.evaluate(work, source, instance, environment, result)
+    }
+
+    /// A join point given the eliminations of `spine`, where it opens: one
+    /// that states how its calls go down opens to its function under its
+    /// own name; a label, called, to the rest of its sequence under its
+    /// name and the arguments. A name not called, and an `unbounded` join
+    /// point, stay as they are.
+    fn join_opened(
+        self,
+        work: &mut Work<'_>,
+        join: Statement,
+        spine: Spine,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let statement = store.statement_closure(join);
+        let closure = statement.closure;
+        let block = self.world.source(closure.source);
+        let Form::Sequence { statements, .. } = block.form(closure.term) else {
+            return Err(Wrong::Malformed);
+        };
+        let Some((SequenceStatement::Join { value, ends, .. }, next)) =
+            statements.read(statements.at(statement.cursor))
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let eliminations = store.eliminations(spine);
+        let Some(Elimination::Apply(arguments)) = eliminations.first().copied() else {
+            return Ok(None);
+        };
+        let name = store.value(Node::Waits {
+            head: Head::Join(join),
+            spine: Spine::NONE,
+        });
+        let environment = store.push(closure.environment, name);
+        let called = match ends {
+            Ends::Unbounded => return Ok(None),
+            Ends::Order(_) => {
+                let function =
+                    self.evaluate(work, closure.source, closure.instance, environment, value)?;
+                self.apply(work, function, store.list(arguments))?
+            }
+            Ends::Rest(parameters) => {
+                if parameters.len() != store.list(arguments).len() {
+                    return Err(Wrong::Malformed);
+                }
+                self.sequence_from(
+                    work,
+                    Closure {
+                        environment: self.extended(environment, store.list(arguments)),
+                        ..closure
+                    },
+                    (next.word(), statement.before + 1 + parameters.len() as u32),
+                    None,
+                )?
+            }
+        };
+        let mut rest = Spine::NONE;
+        for elimination in &eliminations[1..] {
+            rest = store.extend(rest, *elimination);
+        }
+        self.eliminated(work, called, rest).map(Some)
     }
 
     /// `value` with what waits at its head opened: each definition
@@ -516,6 +726,16 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     self.evaluate(work, global.source, instance, Environment::EMPTY, body)?
                 }
+                Head::Join(statement) => {
+                    match work.nested(|work| self.join_opened(work, statement, spine))? {
+                        Some(opened) => {
+                            work.step()?;
+                            value = opened;
+                            continue;
+                        }
+                        None => return Ok(value),
+                    }
+                }
             };
             work.step()?;
             value = self.eliminated(work, opened, spine)?;
@@ -541,6 +761,17 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 Elimination::Match(closure) => {
                     work.nested(|work| self.match_value(work, value, closure))?
+                }
+                Elimination::Take(statement) => {
+                    let statement = self.store().statement_closure(statement);
+                    work.nested(|work| {
+                        self.sequence_from(
+                            work,
+                            statement.closure,
+                            (statement.cursor, statement.before),
+                            Some(value),
+                        )
+                    })?
                 }
             };
         }

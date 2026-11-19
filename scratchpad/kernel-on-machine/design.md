@@ -118,6 +118,46 @@ place, what the message names). A rule asks its parts in the order of
 the source and stops at the first that refuses, so the fault reported is
 the first in the source, whatever ran first.
 
+## The count of uses
+
+`language/theory.md`, Classes; `language/memory.md`, Records. What a term
+used is part of its answer, so a part typed once and placed twice counts
+twice, and nothing is logged in an order.
+
+- **A path** is a variable, by its level, and the fields taken of it:
+  `v.buffer` is `(v, [buffer])`. A use of `v` alone is a use of each of
+  its fields.
+- **A count** is 0, 1 or many, or *disagrees*: two branches that used a
+  path differently. Counts add (`0 + x` is `x`, any other sum many, a
+  disagreement stays one) and multiply by the position (`0 x` is 0, `1 x`
+  is `x`, many by many is many). A count keeps the sites of its first two
+  uses, for the fault.
+- **What a term answers**: its uses, a map from path to count, as if the
+  term stood where a use counts once; and what flows out of it, the paths
+  its value is (a variable, a path, what a block or each branch ends in),
+  which the rule that places it counts at the class of the binder it
+  flows into. A call's value flows nothing: its arguments were counted
+  at the callee's binders.
+- **Placing a part** is the rule's: it multiplies the part's uses by
+  where the part stands (0 in a type, an erased argument or a `ghost`
+  binding; the count of the binder for an argument, many for a `free`
+  one), adds what flows at the binder's class, and adds the parts' uses
+  together.
+- **Branches** join path by path: equal counts stay, others disagree. A
+  path of the scrutinee is counted in a branch through the fields the
+  branch binds.
+- **A binder closes** where it is bound: a function's binders by the
+  function, a binding's by the sequence, a branch's fields by the branch.
+  The rule reads the class of the binder's type (a question of its own)
+  and asks of each path of it what the class allows: any count for
+  `free`, exactly 1 for `linear` and `tracked`, 0 for `ghost`. A
+  disagreement fails where the class asks exactly 1. The paths of the
+  binder leave the answer there, and what is left is the uses of the
+  variables around it.
+
+The answer is interned, so equal uses are one handle; the map is sorted
+by path, and adding two is a merge.
+
 ## The block
 
 - A member is a question: its declared type is checked to be a type, its
@@ -148,7 +188,8 @@ kernel of today:
    functions, calls, variables, mentions; levels as facts.
 2. Tuples, projections, sequences; `type`s, constructors and `match`,
    with refinements.
-3. Classes and the other properties of types; the count of uses.
+3. Classes and the other properties of types; the count of uses, as
+   above.
 4. Numbers and arithmetic; equality, `cast`, `ap`; quotients.
 5. Memory: cells, paths, arrays, addresses.
 6. Actions, termination, what may not end, copies, positivity.

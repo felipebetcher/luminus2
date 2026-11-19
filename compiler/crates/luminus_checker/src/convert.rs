@@ -9,9 +9,9 @@
 //! Time: O(the parts compared), with the computation each weak head costs.
 
 use crate::evaluate::{Reader, Work};
-use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Value};
+use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
 use crate::world::{Missing, Wrong};
-use luminus_terms::{Form, Read as _};
+use luminus_terms::{Form, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -227,6 +227,9 @@ impl Converting<'_, '_> {
                 // read: the heads are compared by what they name.
                 let same_head = match (left_head, right_head) {
                     (Head::Global(left, _), Head::Global(right, _)) => left == right,
+                    (Head::Join(left), Head::Join(right)) => {
+                        self.statements_same(work, depth, left, right)?
+                    }
                     (left, right) => left == right,
                 };
                 if !same_head {
@@ -336,6 +339,186 @@ impl Converting<'_, '_> {
             }
         }
         Ok(true)
+    }
+
+    /// Two statements of sequences, each under the names before it: one
+    /// where they are the same statement of one term and the values of
+    /// what the term can read of its scope are one. A join point or the
+    /// rest of a sequence of two terms is another.
+    fn statements_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Statement,
+        right: Statement,
+    ) -> Result<bool, Wrong> {
+        if left == right {
+            return Ok(true);
+        }
+        let store = self.reader.store();
+        let (left, right) = (
+            store.statement_closure(left),
+            store.statement_closure(right),
+        );
+        if left.closure.source != right.closure.source
+            || left.closure.term.structure() != right.closure.term.structure()
+            || left.cursor != right.cursor
+            || left.before != right.before
+        {
+            return Ok(false);
+        }
+        let block = self.reader.world.source(left.closure.source);
+        let range = block.free_range(left.closure.term) + left.before;
+        for index in 0..range {
+            let (Some(one), Some(other)) = (
+                store.lookup(left.closure.environment, index),
+                store.lookup(right.closure.environment, index),
+            ) else {
+                return Err(Wrong::Malformed);
+            };
+            if !self.compare(work, depth, one, other, Comparison::Same)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Two sequences stopped at a statement that takes apart one value.
+    /// Of one statement of one term, they are one where they read the
+    /// same of their scope; of two terms, where they take the value apart
+    /// for the same constructor and have branches for the same others,
+    /// and each pair of branches, and the two rests, give one value over
+    /// the same new variables.
+    fn takes_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        left: Statement,
+        right: Statement,
+    ) -> Result<bool, Wrong> {
+        if self.statements_same(work, depth, left, right)? {
+            return Ok(true);
+        }
+        let store = self.reader.store();
+        let (left, right) = (
+            store.statement_closure(left),
+            store.statement_closure(right),
+        );
+        let (left_block, right_block) = (
+            self.reader.world.source(left.closure.source),
+            self.reader.world.source(right.closure.source),
+        );
+        let (
+            Form::Sequence {
+                statements: left_statements,
+                ..
+            },
+            Form::Sequence {
+                statements: right_statements,
+                ..
+            },
+        ) = (
+            left_block.form(left.closure.term),
+            right_block.form(right.closure.term),
+        )
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let (
+            Some((
+                SequenceStatement::Take {
+                    constructor: left_constructor,
+                    names: left_names,
+                    others: left_others,
+                    default: left_default,
+                    ..
+                },
+                left_next,
+            )),
+            Some((
+                SequenceStatement::Take {
+                    constructor: right_constructor,
+                    names: right_names,
+                    others: right_others,
+                    default: right_default,
+                    ..
+                },
+                right_next,
+            )),
+        ) = (
+            left_statements.read(left_statements.at(left.cursor)),
+            right_statements.read(right_statements.at(right.cursor)),
+        )
+        else {
+            return Err(Wrong::Malformed);
+        };
+        let arms = |others: luminus_terms::Branches<'_>, default: Option<luminus_terms::Branch>| {
+            others
+                .iter()
+                .map(|(number, branch)| (Some(number), branch))
+                .chain(default.map(|branch| (None, branch)))
+                .collect::<Vec<_>>()
+        };
+        let left_arms = arms(left_others, left_default);
+        let right_arms = arms(right_others, right_default);
+        if left_constructor != right_constructor
+            || left_names.len() != right_names.len()
+            || left_arms.len() != right_arms.len()
+        {
+            return Ok(false);
+        }
+        for ((left_number, left_arm), (right_number, right_arm)) in
+            left_arms.into_iter().zip(right_arms)
+        {
+            let left_form = left_block.branch_form(left_arm);
+            let right_form = right_block.branch_form(right_arm);
+            if left_number != right_number || left_form.names.len() != right_form.names.len() {
+                return Ok(false);
+            }
+            let names = left_form.names.len() as u32;
+            let variables: Vec<Value> = (0..names)
+                .map(|index| store.variable(depth + index))
+                .collect();
+            let one = self.reader.evaluate(
+                work,
+                left.closure.source,
+                left.closure.instance,
+                self.reader.extended(left.closure.environment, &variables),
+                left_form.body,
+            )?;
+            let other = self.reader.evaluate(
+                work,
+                right.closure.source,
+                right.closure.instance,
+                self.reader.extended(right.closure.environment, &variables),
+                right_form.body,
+            )?;
+            if !self.compare(work, depth + names, one, other, Comparison::Same)? {
+                return Ok(false);
+            }
+        }
+        let names = left_names.len() as u32;
+        let variables: Vec<Value> = (0..names)
+            .map(|index| store.variable(depth + index))
+            .collect();
+        let rest = |statement: crate::values::StatementClosure,
+                    next: luminus_terms::StatementCursor,
+                    work: &mut Work<'_>| {
+            self.reader.sequence_from(
+                work,
+                Closure {
+                    environment: self
+                        .reader
+                        .extended(statement.closure.environment, &variables),
+                    ..statement.closure
+                },
+                (next.word(), statement.before + names),
+                None,
+            )
+        };
+        let one = rest(left, left_next, work)?;
+        let other = rest(right, right_next, work)?;
+        self.compare(work, depth + names, one, other, Comparison::Same)
     }
 
     /// Two `match`es that wait on one value (`language/theory.md`,
@@ -487,6 +670,9 @@ impl Converting<'_, '_> {
                 (Elimination::Project(left), Elimination::Project(right)) => left == right,
                 (Elimination::Match(left), Elimination::Match(right)) => {
                     self.matches_same(work, depth, left, right)?
+                }
+                (Elimination::Take(left), Elimination::Take(right)) => {
+                    self.takes_same(work, depth, left, right)?
                 }
                 _ => false,
             };
