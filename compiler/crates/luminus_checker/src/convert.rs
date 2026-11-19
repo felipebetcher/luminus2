@@ -180,7 +180,7 @@ impl Converting<'_, '_> {
     /// The feature a value at its weak head waits on, where another
     /// feature opens what it waits on: a layout, or a function on
     /// floats.
-    fn waits_on_missing(
+    pub(crate) fn waits_on_missing(
         &self,
         work: &mut Work<'_>,
         value: Value,

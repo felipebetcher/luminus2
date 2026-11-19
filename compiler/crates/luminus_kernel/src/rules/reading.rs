@@ -113,13 +113,13 @@ use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{FractionLaw, FractionLawKind, Known, Operation, Stating};
 
-use crate::rules::certificate::Read;
 use crate::rules::check::Check;
 use crate::rules::judgment::Bound;
 use crate::rules::numbers::Computed;
 use crate::rules::run::{Conversion, Run, Wrong};
 use crate::rules::shape::GoalHead;
 use crate::rules::value::{Elimination, Global, Head, Value};
+use luminus_checker::certificate::Read;
 use luminus_structures::Map;
 
 /// What each unknown of the problem stands for.

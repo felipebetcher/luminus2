@@ -11,12 +11,12 @@ mod writer;
 
 pub use luminus_structures::Stacks;
 
+pub use luminus_checker::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use oracle::admit::{Admitted, AdmittedBlocks, Declared, Kernel, Refused, Shown};
 pub use oracle::facts::{Facts, Node, Ranks, SearchesRanks};
 pub use oracle::tries::Tried;
 pub use rules::action::{Leaned, Ran, Reason, Verdict};
 pub use rules::built::Built;
-pub use rules::certificate::{Reach, Read, Unrefuted, reach, refutes};
 pub use rules::check::{Check, Checkpoint};
 pub use rules::class::{Answer, Answered, Held, TypeClass};
 pub use rules::computation::Matched;

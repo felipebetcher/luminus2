@@ -175,11 +175,17 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
                 self.literal(work, closure)?
             }
+            // A proof nothing opens, of its goal, which is closed
+            // (`features/decided.rs`).
+            Form::Decided { goal, .. } => {
+                let proposition =
+                    self.evaluate(work, source, instance, Environment::EMPTY, goal)?;
+                store.value(Node::Proof { proposition })
+            }
             Form::Field { .. }
             | Form::Cut { .. }
             | Form::Mend { .. }
             | Form::Cast { .. }
-            | Form::Decided { .. }
             | Form::Ap { .. }
             | Form::Array { .. }
             | Form::Sized { .. }
@@ -300,6 +306,20 @@ impl<'w, 'b> Reader<'w, 'b> {
                 head,
                 spine: store.extend(spine, Elimination::Apply(store.values(arguments))),
             }),
+            // A proof of a function type given its binders is a proof of
+            // its result there.
+            Node::Proof { proposition } => {
+                let Node::FunctionType { closure, .. } =
+                    store.node(work.nested(|work| self.weak_head(work, proposition))?)
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                if self.binders(closure) != arguments.len() {
+                    return Err(Wrong::Malformed);
+                }
+                let proposition = self.result(work, closure, arguments)?;
+                store.value(Node::Proof { proposition })
+            }
             _ => return Err(Wrong::Malformed),
         })
     }

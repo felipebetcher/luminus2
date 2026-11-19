@@ -3,6 +3,7 @@
 //! values through evaluation, and answers what its term is.
 
 pub mod block;
+pub mod decided;
 pub mod functions;
 pub mod levels;
 pub mod matches;

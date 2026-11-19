@@ -4,7 +4,8 @@ The search that decides a hole. It takes a problem and gives a
 certificate that refutes it, or a counterexample. It reads no term and
 is trusted for nothing: the kernel reads the goal and its hypotheses
 into the problem and checks the certificate (`luminus_terms`,
-`arithmetic.rs`; `luminus_kernel`, `reading.rs` and `certificate.rs`).
+`arithmetic.rs`; `luminus_kernel`, `reading.rs`; `luminus_checker`,
+`certificate.rs`).
 
 - `simplex`: the general simplex of Dutertre and de Moura over the
   rationals with an infinitesimal, so a strict bound is a bound. Its

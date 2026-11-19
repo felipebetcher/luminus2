@@ -1289,6 +1289,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         "the tags of a step of a certificate, in its first word",
     ),
     (
+        "luminus_checker/src/reading.rs",
+        &["TRUNCATED", "HALF", "QUOTIENT", "REMAINDER", "CASES"],
+        "the tags of the calls a reading of a decided hole reads as unknowns, which key \
+         them: no bound",
+    ),
+    (
         "luminus_kernel/src/rules/reading.rs",
         &[
             "TRUNCATED",

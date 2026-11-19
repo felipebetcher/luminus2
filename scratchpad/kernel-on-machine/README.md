@@ -56,7 +56,8 @@ takes the round whole.
   the context; sequences, with bindings, statements that open or take
   apart a value, and join points and labels; numbers, lists and offsets,
   the operations the library states computed on closed numbers, and
-  conversion by linear forms; the block, each member declared then
+  conversion by linear forms; decided holes, the goal read into a
+  problem its certificate refutes; the block, each member declared then
   defined; levels, each fact a comparison needs asked of the ranks the
   block states, and the table checked at its end. Every binding is
   transparent until the feature of actions says which name a call that
@@ -67,8 +68,9 @@ takes the round whole.
   which a block that mentions this one reads.
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` writes a line for each block admitted, what
-  the kernel and the checker said. Of 29012 blocks of the suite, 23467
-  are admitted by both. The rest wait on decided holes, casts, memory
+  the kernel and the checker said. Of 29012 blocks of the suite, 25361
+  are admitted by both. The rest wait on judgments and fractions in
+  decided holes, casts, memory
   (fields, arrays, layouts), computed `Equal`, floats (`Missing`, or
   `Unread` of a form), on rules of computation, the irrelevance of
   proofs and the names of actions (a `Mismatch` or a `Hypothesis`), and
