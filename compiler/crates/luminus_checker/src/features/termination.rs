@@ -389,7 +389,7 @@ impl Here<'_, '_> {
 /// Each variable whose solution in `refinements` holds the variable of
 /// `level` as a field: a constructor's past the parameters of its type, a
 /// tuple's, or the rest of a number above zero. O(the refinements).
-fn taken_from(world: &World<'_>, refinements: Refinements, level: u32) -> Vec<u32> {
+pub(crate) fn taken_from(world: &World<'_>, refinements: Refinements, level: u32) -> Vec<u32> {
     let store = &world.store;
     let field = store.variable(level);
     let mut wholes = Vec::new();

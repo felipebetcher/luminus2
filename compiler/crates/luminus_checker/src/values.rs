@@ -324,6 +324,14 @@ pub enum Node {
         by: Magnitude,
         rest: Value,
     },
+    /// A part of what an allocation in the checker's memory made: the
+    /// state of the heap after it, the address, its access and its
+    /// allocation, by `part` (`declared.rs`, The checker's memory). The
+    /// call is the allocation's, so two allocations make two of each.
+    Allocated {
+        call: Value,
+        part: u32,
+    },
     /// A number of an integer type, `type_`.
     Word {
         type_: Value,

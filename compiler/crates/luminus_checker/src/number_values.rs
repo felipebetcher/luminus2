@@ -357,6 +357,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 _ => None,
             },
+            Some(Known::Allocates) => self.allocated(work, global, instance, &arguments)?,
             _ if declared => self.declared_value(work, global, instance, &arguments)?,
             _ => None,
         };

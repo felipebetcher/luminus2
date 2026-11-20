@@ -378,6 +378,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Word { type_, .. } => {
                 found = found.max(self.occurs(work, level, type_, false, seen)?);
             }
+            Node::Allocated { call, .. } => {
+                found = found.max(self.occurs(work, level, call, false, seen)?);
+            }
             Node::Waits { head, spine } => {
                 let eliminations = store.eliminations(spine);
                 if let Head::Variable(other) = head {

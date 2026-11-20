@@ -28,15 +28,15 @@
 //! entry for each variable an instance argument names.
 
 use luminus_rules::Refusal;
-use luminus_structures::{Map, Set, strongly_connected};
+use luminus_structures::{Map, strongly_connected};
 use luminus_terms::{Form, Kind, Kinded, Member, Read, Term};
 
 use crate::World;
-use crate::evaluate::{Budget, Work};
+use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::constants;
 use crate::features::termination::{Callee, Passed};
-use crate::values::{Closure, Elimination, Head, Node, Value};
+use crate::values::{Closure, Node, Value};
 use crate::world::{Typed, Wrong};
 
 /// A variable the argument of an instance binder names, by its level;
@@ -92,7 +92,7 @@ pub(crate) fn handed(
                 grows: false,
             });
         }
-        for from in named(world, &mut budget.work(), argument).map_err(refuse)? {
+        for from in world.named(&mut budget.work(), argument).map_err(refuse)? {
             if !itself.contains(&from) {
                 handed.push(Handed {
                     from,
@@ -112,75 +112,6 @@ fn key(world: &World<'_>, closure: Closure, index: usize) -> bool {
         Form::FunctionType { binders, .. } if index < binders.len() => binders.get(index).constant,
         _ => false,
     }
-}
-
-/// The variables `value` names, by level, read as it stands: nothing is
-/// computed, so what a value names is what was written into it. A loop
-/// over a stack of the values still to read, each read once.
-fn named(world: &World<'_>, work: &mut Work<'_>, value: Value) -> Result<Vec<u32>, Wrong> {
-    let store = &world.store;
-    let mut levels = Vec::new();
-    let mut seen: Set<Value> = Set::default();
-    let mut stack = vec![value];
-    let in_closure = |closure: Closure, before: u32, stack: &mut Vec<Value>| -> Result<(), Wrong> {
-        let range = world.source(closure.source).free_range(closure.term) + before;
-        for index in 0..range {
-            stack.push(
-                store
-                    .lookup(closure.environment, index)
-                    .ok_or(Wrong::Malformed)?,
-            );
-        }
-        Ok(())
-    };
-    while let Some(value) = stack.pop() {
-        if !seen.insert(value) {
-            continue;
-        }
-        work.step()?;
-        match store.node(value) {
-            Node::FunctionType { closure, .. }
-            | Node::Function { closure, .. }
-            | Node::TupleType(closure) => in_closure(closure, 0, &mut stack)?,
-            Node::Tuple(values)
-            | Node::Rigid {
-                arguments: values, ..
-            } => stack.extend_from_slice(store.list(values)),
-            Node::Offset { rest, .. } => stack.push(rest),
-            Node::Waits { head, spine } => {
-                match head {
-                    Head::Variable(level) => levels.push(level),
-                    Head::Global(..) => {}
-                    Head::Join(statement) => {
-                        let statement = store.statement_closure(statement);
-                        in_closure(statement.closure, statement.before, &mut stack)?;
-                    }
-                    Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
-                    Head::Repeated(closure) => in_closure(closure, 0, &mut stack)?,
-                }
-                for elimination in store.eliminations(spine) {
-                    match elimination {
-                        Elimination::Apply(values) => stack.extend_from_slice(store.list(values)),
-                        Elimination::Project(_) | Elimination::Field { .. } => {}
-                        Elimination::Match(closure) => in_closure(closure, 0, &mut stack)?,
-                        Elimination::Take(statement) => {
-                            let statement = store.statement_closure(statement);
-                            in_closure(statement.closure, statement.before, &mut stack)?;
-                        }
-                    }
-                }
-            }
-            // A sort, a proof, a number and a function no term writes
-            // name nothing that is chosen.
-            Node::Sort { .. }
-            | Node::Proof { .. }
-            | Node::Ap { .. }
-            | Node::Family(_)
-            | Node::Natural { .. }
-            | Node::Word { .. } => {}
-        }
-    }
-    Ok(levels)
 }
 
 /// Refuses an instance binder of a definition that runs that grows

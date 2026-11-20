@@ -23,7 +23,7 @@ use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::uses::{Hold, Standing, hold_of};
-use crate::features::{instances, termination};
+use crate::features::{constants, instances, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -232,6 +232,13 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         return Ok(());
     };
     let body_typed = ask(world.check(body_asked)).await?;
+    // The value the checker computes is a value form (`constants.rs`).
+    if body_asked.standing == Standing::Erased {
+        let here = Here::new(world, body_asked);
+        let mut budget = Budget::new();
+        let value = here.evaluate(&mut budget, Context::EMPTY, body_asked.term)?;
+        constants::value_form(here, &mut budget, value, body_asked.expected)?;
+    }
     let body = body_asked.term;
     let type_ = world
         .block

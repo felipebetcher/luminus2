@@ -37,11 +37,15 @@
 //! until the answer is stable. A chain of keys that grows, as `V(n)`
 //! holding `V(.Successor(n))`, is read until a budget refuses.
 //!
+//! Whether a type holds a function type with something chosen at
+//! compile time is one too (`chooses.rs`).
+//!
 //! Time: one question for each part of each type asked, each kept by the
 //! engine's memory, and a `type` reads its fields once for each key.
 //! Space: the questions asked.
 
 mod canonical;
+pub(crate) mod chooses;
 pub(crate) mod class;
 pub(crate) mod depth;
 pub(crate) mod judgments;
@@ -84,6 +88,9 @@ pub(crate) enum Property {
     Positive,
     /// The bounds of the masks it reaches (`depth.rs`).
     Depth,
+    /// Whether it holds a function type with something chosen at
+    /// compile time (`chooses.rs`).
+    Chooses,
 }
 
 impl Property {
@@ -94,7 +101,8 @@ impl Property {
             Property::Built => 2,
             Property::Positive => 3,
             Property::Depth => 4,
-            Property::Judgment(judgment) => 5 + judgments::code(judgment),
+            Property::Chooses => 5,
+            Property::Judgment(judgment) => 6 + judgments::code(judgment),
         }
     }
 
@@ -105,7 +113,8 @@ impl Property {
             2 => Property::Built,
             3 => Property::Positive,
             4 => Property::Depth,
-            code => Property::Judgment(judgments::of_code(code - 5)),
+            5 => Property::Chooses,
+            code => Property::Judgment(judgments::of_code(code - 6)),
         }
     }
 
@@ -117,6 +126,7 @@ impl Property {
             Property::Built => 0,
             Property::Positive => 1,
             Property::Depth => depth::NOTHING,
+            Property::Chooses => 0,
         }
     }
 
@@ -147,6 +157,7 @@ impl Property {
                 .word(),
             Property::Judgment(_) => Judged::of_word(whole).and(Judged::of_word(part)).word(),
             Property::Built | Property::Positive => whole & part,
+            Property::Chooses => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
             Property::Depth => whole,
         }
@@ -187,6 +198,8 @@ impl Property {
     fn marked(self, answer: u64, mark: Option<Class>) -> u64 {
         match self {
             Property::Class | Property::Fields => TypeClass::of_word(answer).marked(mark).word(),
+            // A field held `ghost` is no value of the program.
+            Property::Chooses if mark == Some(Class::Ghost) => 0,
             _ => answer,
         }
     }
@@ -640,6 +653,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 Property::Built => Ok(Next::Answer(1)),
                 Property::Positive => self.positive_leaf(work, type_, shape),
                 Property::Depth => self.depth_leaf(work, type_, shape),
+                Property::Chooses => self.chooses_leaf(work, shape),
             },
         }
     }
@@ -1178,6 +1192,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::Built => Ok(Next::Answer(1)),
             Property::Positive => self.positive_leaf(work, type_, shape),
             Property::Depth => self.depth_leaf(work, type_, shape),
+            Property::Chooses => self.chooses_leaf(work, shape),
         }
     }
 
