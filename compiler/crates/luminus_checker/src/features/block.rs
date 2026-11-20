@@ -20,6 +20,7 @@ use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::termination;
+use crate::features::uses::{Hold, Standing, hold_of};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -123,6 +124,7 @@ fn asked(member: Member, term: luminus_terms::Term, clock: Clock) -> Asked {
         expected: None,
         member,
         clock,
+        standing: Standing::Erased,
     }
 }
 
@@ -187,6 +189,19 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         .map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, body, clock);
     body_asked.expected = Some(type_value);
+    // The checker computes the value of a definition of a `free` type
+    // that is no function: nothing is counted in it (`uses.rs`).
+    let computed = !matches!(world.block.form(body), luminus_terms::Form::Function { .. })
+        && hold_of(
+            body_asked,
+            (type_value, Context::EMPTY, None, Standing::Runs),
+            world,
+        )
+        .await?
+            == Hold::Free;
+    if !computed {
+        body_asked.standing = Standing::Runs;
+    }
     let body_typed = ask(world.check(body_asked)).await?;
     // What its declared type reached is its question's answer again.
     let declared = asked(

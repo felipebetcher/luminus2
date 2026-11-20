@@ -27,10 +27,13 @@ use luminus_terms::{Class, Form, Known, Read};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::held::Held;
 use crate::features::levels::Holds;
+use crate::features::termination::Reaching;
+use crate::features::uses::{Counting, placed};
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value};
-use crate::world::{Missing, Typed, Wrong};
+use crate::world::{Asked, Missing, Typed, Wrong};
 
 pub struct Memory;
 impl Feature for Memory {}
@@ -44,7 +47,7 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let address = ask(world.infer(here.part(at, asked.context, None))).await?;
-    let stated = ask(world.infer(here.part(type_, asked.context, None))).await?;
+    let stated = ask(world.infer(here.erased(type_, asked.context))).await?;
     let mut budget = Budget::new();
     here.sort_level(&mut budget, world.answer(stated).type_)?;
     let reader = here.reader();
@@ -61,7 +64,14 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
     for holds in cell_stands(here, &mut budget, of, field, cell)? {
         ask(holds).await?;
     }
-    Ok(here.typed(pointer))
+    let address_type = world.answer(address).type_;
+    let counting = placed(asked, (Counting::default(), address, address_type), world).await?;
+    Ok(here.typed_counted(
+        pointer,
+        Reaching::default(),
+        Held::default(),
+        counting.uses(world),
+    ))
 }
 
 /// That `cell` is the cell of the field `field` of the frame of `of`,
@@ -169,7 +179,7 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let mut budget = Budget::new();
     let mut stated = Vec::with_capacity(2);
     for term in [type_, cells] {
-        let typed = ask(world.infer(here.part(term, asked.context, None))).await?;
+        let typed = ask(world.infer(here.erased(term, asked.context))).await?;
         here.sort_level(&mut budget, world.answer(typed).type_)?;
         stated.push(here.evaluate(&mut budget, asked.context, term)?);
     }
@@ -206,10 +216,17 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
     if let Some(holds) = needed.question() {
         ask(holds).await?;
     }
+    let mut counting = Counting::default();
     for item in items {
-        ask(world.check(here.part(item, asked.context, Some(held)))).await?;
+        let typed = ask(world.check(here.part(item, asked.context, Some(held)))).await?;
+        counting = placed(asked, (counting, typed, held), world).await?;
     }
-    Ok(here.typed(array))
+    Ok(here.typed_counted(
+        array,
+        Reaching::default(),
+        Held::default(),
+        counting.uses(world),
+    ))
 }
 
 /// A list of cells seen as an array.
@@ -228,7 +245,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let refuse = move |wrong| here.refuse(wrong);
     let mut budget = Budget::new();
-    let typed = ask(world.infer(here.part(type_, asked.context, None))).await?;
+    let typed = ask(world.infer(here.erased(type_, asked.context))).await?;
     here.sort_level(&mut budget, world.answer(typed).type_)?;
     let array = here.evaluate(&mut budget, asked.context, type_)?;
     let array = here.weak_head(&mut budget, array)?;
@@ -237,7 +254,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
         .array_parts(&mut budget.work(), array)
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Malformed))?;
-    let stated = ask(world.infer(here.part(statement, asked.context, None))).await?;
+    let stated = ask(world.infer(here.erased(statement, asked.context))).await?;
     let known = here.evaluate(&mut budget, asked.context, statement)?;
     let known = here.weak_head(&mut budget, known)?;
     let Node::Waits {
@@ -250,7 +267,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     if reader.known(global) != Some(Known::ArrayLength) {
         return Err(refuse(Wrong::Malformed));
     }
-    let list_typed = ask(world.infer(here.part(cells, asked.context, None))).await?;
+    let list_typed = ask(world.infer(here.erased(cells, asked.context))).await?;
     let needed = here.fits(
         &mut budget,
         asked.context,
@@ -271,7 +288,11 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let proved = reader
         .result(&mut budget.work(), closure, &[held, count, list])
         .map_err(refuse)?;
-    ask(world.check(here.part(length, asked.context, Some(proved)))).await?;
+    ask(world.check(Asked {
+        expected: Some(proved),
+        ..here.erased(length, asked.context)
+    }))
+    .await?;
     Ok(here.typed(array))
 }
 

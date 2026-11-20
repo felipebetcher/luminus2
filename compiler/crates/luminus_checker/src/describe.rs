@@ -21,6 +21,10 @@ impl World<'_> {
                 found.map_or("-".to_owned(), |found| self.written(found, 0, 4)),
                 self.written(expected, 0, 4)
             ),
+            Wrong::Usage { usage, path, .. } => {
+                format!("Usage({usage:?}) path={:?}", self.path_node(path).fields)
+            }
+            Wrong::Captured { join, .. } => format!("Captured join={join}"),
             wrong => format!("{wrong:?}"),
         };
         format!("{wrong} at {at}")

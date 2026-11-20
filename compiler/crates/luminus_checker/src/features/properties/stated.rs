@@ -62,6 +62,7 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
             declared: member.index() as u32,
             position: written.declared,
         },
+        standing: crate::features::uses::Standing::Erased,
     };
     let refuse = move |wrong| world.fault(at, wrong);
     let reader = Reader {
