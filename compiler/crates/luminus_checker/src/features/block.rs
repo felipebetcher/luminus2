@@ -1,7 +1,8 @@
 //! A block (`language/theory.md`, Universes): each member declared, in
 //! the order of the text, then each defined. A member's declared type is
 //! a type, read where the members before it are declared; its body has
-//! that type, read where the clock stands at its definition.
+//! that type, read where the clock stands at its definition; and what
+//! both reach of its cycle ends as the block states (`termination.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
 //! the first in it, whichever member was checked first; then that what it
@@ -14,6 +15,7 @@ use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
 use crate::features::levels::{FieldsFit, StatedLevels};
+use crate::features::termination;
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -133,7 +135,7 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
     let typed = ask(world.infer(type_)).await?;
     let mut budget = Budget::new();
     let here = Here::new(world, type_);
-    here.sort_level(&mut budget, world.answer(typed).type_)?;
+    here.type_level(&mut budget, typed)?;
     // What a member stated to give a proof gives is of a proposition.
     if world.block.gives_proof(member) {
         let reader = here.reader();
@@ -192,8 +194,18 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
             type_,
         )
         .map_err(|wrong| world.member_fault(member, wrong))?;
-    let mut body = asked(member, body, clock);
-    body.expected = Some(type_value);
-    ask(world.check(body)).await?;
-    Ok(())
+    let mut body_asked = asked(member, body, clock);
+    body_asked.expected = Some(type_value);
+    let body_typed = ask(world.check(body_asked)).await?;
+    // What its declared type reached is its question's answer again.
+    let declared = asked(
+        member,
+        type_,
+        Clock {
+            declared: member.index() as u32,
+            position: written.declared,
+        },
+    );
+    let declared_typed = ask(world.infer(declared)).await?;
+    termination::member_ends(world, member, (type_, declared_typed), (body, body_typed))
 }

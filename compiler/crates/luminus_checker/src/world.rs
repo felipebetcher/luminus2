@@ -12,6 +12,8 @@ use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::AtMost;
+use crate::features::held::{Held, HeldNode};
+use crate::features::termination::{Reached, ReachedNode};
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
 /// The block in work, and what the rules share.
@@ -21,6 +23,11 @@ pub struct World<'b> {
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     pub(crate) typed: Interned<TypedNode>,
+    /// What answers carry of the cycles around them
+    /// (`features/termination.rs`).
+    pub(crate) reached: Interned<ReachedNode>,
+    /// What values hold that may not end (`features/held.rs`).
+    pub(crate) held: Interned<HeldNode>,
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
@@ -36,6 +43,8 @@ impl<'b> World<'b> {
             contexts: Interned::new(),
             asked: Interned::new(),
             typed: Interned::new(),
+            reached: Interned::new(),
+            held: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
             rules: Ok(Rules::default()),
@@ -60,6 +69,18 @@ impl<'b> World<'b> {
     /// `value` where a binding gives one and the variable itself
     /// otherwise.
     pub(crate) fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
+        self.bind_holding(context, type_, value, Held::default())
+    }
+
+    /// The context with one more variable, as `bind`, whose mention
+    /// holds `held` (`features/held.rs`).
+    pub(crate) fn bind_holding(
+        &self,
+        context: Context,
+        type_: Value,
+        value: Option<Value>,
+        held: Held,
+    ) -> Context {
         let depth = self.depth(context);
         let value = value.unwrap_or_else(|| self.store.variable(depth));
         let environment = self.store.push(self.environment(context), value);
@@ -68,6 +89,7 @@ impl<'b> World<'b> {
             parent: context,
             environment,
             refinements: self.refinements(context),
+            held,
         })))
     }
 
@@ -96,6 +118,19 @@ impl<'b> World<'b> {
     pub(crate) fn environment(&self, context: Context) -> Environment {
         self.context(context)
             .map_or(Environment::EMPTY, |node| node.environment)
+    }
+
+    /// What a mention of the variable `index`, counted from the
+    /// innermost, holds.
+    pub(crate) fn held_in(&self, context: Context, index: u32) -> Held {
+        let mut at = context;
+        for _ in 0..index {
+            match self.context(at) {
+                Some(node) => at = node.parent,
+                None => return Held::default(),
+            }
+        }
+        self.context(at).map_or(Held::default(), |node| node.held)
     }
 
     /// The type of the variable `index`, counted from the innermost.
@@ -179,6 +214,8 @@ pub struct ContextNode {
     /// What the branches around it learned of the variables, all of
     /// them: the innermost node holds the whole list.
     pub(crate) refinements: Refinements,
+    /// What a mention of the variable holds that may not end.
+    pub(crate) held: Held,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -209,6 +246,11 @@ pub struct Typed(pub(crate) Id<TypedNode>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TypedNode {
     pub(crate) type_: Value,
+    /// What the term reaches of the cycles of calls around it and what
+    /// may not end (`features/termination.rs`).
+    pub(crate) reached: Reached,
+    /// What its value holds that may not end (`features/held.rs`).
+    pub(crate) held: Held,
 }
 
 impl luminus_rules::Value for Typed {
@@ -278,6 +320,21 @@ pub enum Wrong {
     /// that the ranks the block states break. The site is where the level
     /// the fact rises to stands in the block, where it has one.
     Level(Option<luminus_terms::Site>),
+    /// A mention of a member of its own cycle that is no call smaller
+    /// by the lists the block states, or of a member whose cycle closes
+    /// after its own; a call of a join point inside its function that is
+    /// not smaller by its order, or of a label inside its body
+    /// (`language/syntax.md`, Termination; LUS5001, LUS5005).
+    Recursion,
+    /// A definition whose body is written after the position its cycle
+    /// is stated to close at, or that states no termination.
+    Position,
+    /// What may not end, an `unbounded` loop or a mention of a definition
+    /// that may not end, stands where code has to end: in a type, an
+    /// erased position, or a function that is erased or tracked; or a
+    /// definition stated to end holds one (`language/syntax.md`,
+    /// Termination, May not end; LUS5003).
+    MayNotEnd,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads
