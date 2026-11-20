@@ -31,6 +31,7 @@ use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::held::Held;
+use crate::features::properties::proofs::Reading;
 use crate::features::termination::{Reached, Reaching};
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
@@ -131,6 +132,15 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::NotAType));
     };
     let scrutinee_value = here.evaluate(&mut budget, asked.context, scrutinee)?;
+    let motive_value = here.evaluate(&mut budget, motive_context, motive)?;
+    let reading = Reading {
+        whole: scrutinee_type,
+        context: asked.context,
+        read: motive_value,
+        read_context: motive_context,
+        taken_apart: true,
+    };
+    ask(world.reads_proof(asked, reading)).await?;
 
     let motive = Motive::Over(motive);
     let scrutinee = (scrutinee_value, scrutinee_type);

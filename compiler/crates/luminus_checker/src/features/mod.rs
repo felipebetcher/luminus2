@@ -13,6 +13,7 @@ pub mod matches;
 pub mod memory;
 pub mod mentions;
 pub mod numbers;
+pub mod properties;
 pub mod sequences;
 pub mod sorts;
 pub mod termination;

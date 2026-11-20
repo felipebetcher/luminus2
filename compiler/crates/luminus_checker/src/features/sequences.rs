@@ -41,9 +41,9 @@
 //! with no value is bound: so a type found never names a variable bound
 //! inside the sequence.
 //!
-//! Not read here: the class of a binder and its mark, and what a proof
-//! taken apart into data owes, are the features of classes and of the
-//! count of uses; a value that runs a call that is no term, whose name is
+//! A binding's mark fits the class of its type, and a proof opened or
+//! taken apart gives data only where rule 4 lets it (`properties`). Not
+//! read here: a value that runs a call that is no term, whose name is
 //! then opaque, is the feature of actions (`evaluate.rs`,
 //! `sequence_from`).
 //!
@@ -61,6 +61,8 @@ use crate::features::held::Held;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
 };
+use crate::features::properties::Fit;
+use crate::features::properties::proofs::Reading;
 use crate::features::termination::{self, Labels, Reached, Reaching};
 use crate::features::tuples::record_binders;
 use crate::questions::{Check, Infer};
@@ -117,6 +119,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
         None => Ending::Found,
     };
     let mut context = asked.context;
+    // The values opened, each with where it was opened: what is read out
+    // of a proof is asked of the type of the sequence (`properties`).
+    let mut opened_values = Vec::new();
     let mut cursor = statements.start().word();
     let mut before = 0;
     // What the parts reached, each read against the labels bound before
@@ -134,6 +139,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let (declared, reached) = a_type(inside.asked, type_, world).await?;
                 labels.none_called(inside, reached)?;
                 reaching.add_reached(world, reached);
+                if let Some(mark) = mark {
+                    let at = inside.part(type_, context, None);
+                    ask(world.fits_class(at, declared, context, Fit::Mark(mark))).await?;
+                }
                 let typed = ask(world.check(inside.part(value, context, Some(declared)))).await?;
                 let answer = world.answer(typed);
                 labels.none_called(inside, answer.reached)?;
@@ -164,6 +173,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let (local, taken) = world.bound_held(reaching.add_passing(world, typed));
                 reaching.add_reached(world, taken);
                 let whole = inside.evaluate(&mut budget, context, value)?;
+                opened_values.push((inside.asked, world.answer(typed).type_, context));
                 context = opened(
                     inside,
                     &mut budget,
@@ -297,6 +307,14 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         }
                     }
                 };
+                let reading = Reading {
+                    whole: value_type,
+                    context,
+                    read: motive,
+                    read_context: context,
+                    taken_apart: true,
+                };
+                ask(world.reads_proof(inside.asked, reading)).await?;
                 let taken = taken_apart(inside, &mut budget, value_type)?;
                 let count = taken.constructors.len() as u32;
                 let own: Vec<u32> = others.iter().map(|(number, _)| number).collect();
@@ -365,18 +383,28 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
         before += statement.slots();
         cursor = next.word();
     }
-    let (type_, typed) = match ending {
+    let (type_, typed, type_context) = match ending {
         Ending::Found => {
             let typed = ask(world.infer(here.part(result, context, None))).await?;
-            (world.answer(typed).type_, typed)
+            (world.answer(typed).type_, typed, context)
         }
         Ending::Checked { sequence, rest } => {
             let typed = ask(world.check(here.part(result, context, Some(rest)))).await?;
-            (sequence, typed)
+            (sequence, typed, asked.context)
         }
     };
     let inside = Here::new(world, at(asked, context));
     labels.none_called(inside, world.answer(typed).reached)?;
+    for (at, whole, opened_context) in opened_values {
+        let reading = Reading {
+            whole,
+            context: opened_context,
+            read: type_,
+            read_context: type_context,
+            taken_apart: true,
+        };
+        ask(world.reads_proof(at, reading)).await?;
+    }
     held = world.held_both(held, reaching.add_passing(world, typed));
     Ok(here.typed_holding(type_, labels.closed(world, reaching), held))
 }

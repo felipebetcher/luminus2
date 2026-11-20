@@ -11,6 +11,8 @@ use luminus_terms::{Declaration, Form, Read};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::properties::Fit;
+use crate::features::properties::proofs::Reading;
 use crate::features::termination::Reaching;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
@@ -36,6 +38,10 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         reaching.add(world, typed);
         levels.push(here.type_level(&mut budget, typed)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
+        if let Some(mark) = binder.mark {
+            let at = here.part(binder.type_, context, None);
+            ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
+        }
         context = world.bind(context, type_, None);
     }
     let store = &world.store;
@@ -124,6 +130,15 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     let field_type = reader
         .binder_type(&mut budget.work(), closure, &before)
         .map_err(|wrong| here.refuse(wrong))?;
+    // A field of a proof is read only where it is a proposition.
+    let reading = Reading {
+        whole: type_,
+        context: asked.context,
+        read: field_type,
+        read_context: asked.context,
+        taken_apart: false,
+    };
+    ask(world.reads_proof(asked, reading)).await?;
     let mut reaching = Reaching::default();
     let (held, taken) = world.field_held(reaching.add_passing(world, typed), field);
     reaching.add_reached(world, taken);

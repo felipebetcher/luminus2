@@ -17,6 +17,8 @@ use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
 use crate::features::known::StatedKnown;
 use crate::features::levels::{FieldsFit, StatedLevels};
+use crate::features::properties::positivity::Constructed;
+use crate::features::properties::stated::Stated;
 use crate::features::termination;
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
@@ -144,29 +146,10 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
     let mut budget = Budget::new();
     let here = Here::new(world, type_);
     here.type_level(&mut budget, typed)?;
-    // What a member stated to give a proof gives is of a proposition.
-    if world.block.gives_proof(member) {
-        let reader = here.reader();
-        let declared = here.evaluate(&mut budget, Context::EMPTY, declaration.type_())?;
-        if !reader
-            .is_proposition(&mut budget.work(), declared)
-            .map_err(|wrong| here.refuse(wrong))?
-        {
-            // A type that waits on a feature the checker does not have is
-            // refused as that feature.
-            let (inside, result) = reader
-                .ends_in(&mut budget.work(), declared)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let missing = crate::convert::Converting::new(inside)
-                .waits_on_missing(&mut budget.work(), result)
-                .map_err(|wrong| here.refuse(wrong))?;
-            return Err(
-                world.member_fault(member, missing.map_or(Wrong::ProofNotShown, Wrong::Missing))
-            );
-        }
-    }
+    ask(Stated(member)).await?;
     if let Declaration::Constructor { .. } = declaration {
         ask(FieldsFit(member)).await?;
+        ask(Constructed(member)).await?;
     }
     Ok(())
 }

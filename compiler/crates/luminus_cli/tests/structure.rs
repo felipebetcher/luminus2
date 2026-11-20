@@ -1330,6 +1330,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          each in one word; naming one past it is LUS1015",
     ),
     (
+        "luminus_checker/src/features/properties/mod.rs",
+        &["NOT_COUNTED"],
+        "a mark: the answer of a part that is a `match` met again in its own branches, above \
+         every answer a property writes",
+    ),
+    (
+        "luminus_checker/src/features/properties/depth.rs",
+        &["ATOM"],
+        "a mark: the answer of a type whose `depth` is an atom, above every handle of a list \
+         of bounds",
+    ),
+    (
         "luminus_checker/src/layout.rs",
         &["WORD"],
         "no bound: the bytes of an address and of code on the target, a row of the \

@@ -2,7 +2,8 @@
 //! and calls.
 //!
 //! A function type is a type where each binder is one and so is its
-//! result, under the binders; it stands at the `max` of their levels. A
+//! result, under the binders, and a binder's mark fits the class of its
+//! type (`properties`); it stands at the `max` of their levels. A
 //! function is checked against a function type of its kind, binder for
 //! binder, and its body against the result. A call gives each binder an
 //! argument of its type, read under the arguments before it, and has the
@@ -17,6 +18,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::held::Held;
+use crate::features::properties::{Fit, binders_of};
 use crate::features::sequences::join_point;
 use crate::features::termination::{self, Reached, Reaching};
 use crate::questions::{Check, Infer};
@@ -49,6 +51,10 @@ pub(crate) fn infer_function_type<'b>(
         reaching.add(world, typed);
         levels.push(here.type_level(&mut budget, typed)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
+        if let Some(mark) = binder.mark {
+            let at = here.part(binder.type_, context, None);
+            ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
+        }
         if let Default::Given(default) = binder.default {
             let typed = ask(world.check(here.part(default, context, Some(type_)))).await?;
             reaching.add(world, typed);
@@ -106,6 +112,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             expected,
         }));
     }
+    let asked_marks = binders_of(world, closure);
     let mut reaching = Reaching::default();
     let mut context = asked.context;
     let mut variables: Vec<Value> = Vec::new();
@@ -115,6 +122,10 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         reaching.add(world, typed);
         here.type_level(&mut budget, typed)?;
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
+        if let Some(mark) = binder.mark {
+            let at = here.part(binder.type_, context, None);
+            ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
+        }
         let asked_type = reader
             .binder_type(&mut budget.work(), closure, &variables)
             .map_err(|wrong| here.refuse(wrong))?;
@@ -122,6 +133,12 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         let needed = here.same(&mut budget, context, type_, asked_type)?;
         if let Some(holds) = needed.question() {
             ask(holds).await?;
+        }
+        let asked_mark = asked_marks.get(index).copied().flatten();
+        if binder.mark != asked_mark {
+            let at = here.part(binder.type_, context, None);
+            let alike = Fit::Alike(binder.mark, asked_mark);
+            ask(world.fits_class(at, type_, context, alike)).await?;
         }
         variables.push(world.store.variable(depth));
         context = world.bind(context, type_, None);

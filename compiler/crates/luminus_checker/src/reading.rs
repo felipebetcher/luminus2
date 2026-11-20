@@ -31,8 +31,18 @@
 //! two atoms of one sort are one unknown where they convert. An atom of
 //! the `Natural` is one unknown, one of the `Integer` two, `u - v`.
 //!
+//! **`depth(P)`** is the largest of the bounds `P` reaches
+//! (`features/properties/depth.rs`), read in order as nested maxima,
+//! `natural_maximum(a, b)` being `b + (a - b)`, and `0` where it reaches
+//! none; a part nothing computes reaches `depth` of itself, an atom.
+//! Where `P` reaches a bound above every level, or a part that is `P`
+//! itself, `depth(P)` is an atom. What `P` reaches is the answer of a
+//! question, which whoever reads the hole asks: a reading that meets a
+//! `depth` not given says which it wants (`Reading::wanted`), and is read
+//! again with it.
+//!
 //! What another feature decides is refused with its name: a number of a
-//! fraction type, and the `depth` or the `nodes` of a type. An atom that
+//! fraction type, and the `nodes` of a value. An atom that
 //! waits on a layout or on a function of floats is kept as an atom, and
 //! named where the certificate does not refute what was read, since
 //! there that feature may read it as a number.
@@ -51,7 +61,8 @@ use crate::arithmetic::System;
 use crate::certificate::Read;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Reader, Work};
-use crate::values::{Closure, Node, Value};
+use crate::features::properties::depth::{Bound, Reach};
+use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
 use crate::world::{Missing, Wrong};
 
 /// A polynomial: a coefficient for each product of unknowns, sorted;
@@ -105,6 +116,14 @@ pub(crate) struct Reading {
     guarded: Vec<Source>,
 }
 
+/// A `depth(P)` a reading met and was not given: `P`, and the types of
+/// the variables the reading bound that are in scope there.
+#[derive(Clone, Debug)]
+pub(crate) struct Wanted {
+    pub(crate) of: Value,
+    pub(crate) bound: Vec<Value>,
+}
+
 impl Reading {
     /// The places of the hypotheses whose statements a certificate read,
     /// in order, each once. O(the statements read).
@@ -144,6 +163,12 @@ pub(crate) struct Hole<'w, 'b> {
     /// The variables in scope: those of the goal, and those a binder
     /// read inside a proposition opened.
     depth: u32,
+    /// The types of the variables a binder read made, in order.
+    bound: Vec<Value>,
+    /// What each type a `depth` reads reaches, where it is given.
+    depths: Map<Value, Reach>,
+    /// The types a `depth` reads that were not given.
+    wanted: Vec<Wanted>,
     problem: Problem,
     facts: Vec<Source>,
     differences: Vec<Source>,
@@ -173,11 +198,19 @@ const REMAINDER: u8 = 3;
 const CASES: u8 = 5;
 
 impl<'w, 'b> Hole<'w, 'b> {
-    /// A reading under `depth` variables, the binders of a closed goal.
-    pub(crate) fn new(reader: Reader<'w, 'b>, depth: u32) -> Hole<'w, 'b> {
+    /// A reading under `depth` variables, the binders of a closed goal,
+    /// given what the types a `depth` reads reach.
+    pub(crate) fn new(
+        reader: Reader<'w, 'b>,
+        depth: u32,
+        depths: Map<Value, Reach>,
+    ) -> Hole<'w, 'b> {
         Hole {
             reader,
             depth,
+            bound: Vec::new(),
+            depths,
+            wanted: Vec::new(),
             problem: Problem::default(),
             facts: Vec::new(),
             differences: Vec::new(),
@@ -192,13 +225,34 @@ impl<'w, 'b> Hole<'w, 'b> {
     }
 
     /// Reads the types of the hypotheses, in order, then the goal,
-    /// negated. None where the goal is no goal form.
+    /// negated. None where the goal is no goal form. A reading that wants
+    /// what a type reaches is no reading, and says what it wants.
     pub(crate) fn read_hole(
         mut self,
         work: &mut Work<'_>,
         hypotheses: &[Value],
         goal: Value,
-    ) -> Result<Option<Reading>, Wrong> {
+    ) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
+        let read = self.read_all(work, hypotheses, goal)?;
+        if self.wanted.is_empty() {
+            Ok(Ok(read.map(|()| Reading {
+                problem: self.problem,
+                atoms: self.atoms.iter().map(|(atom, ..)| *atom).collect(),
+                facts: self.facts,
+                differences: self.differences,
+                guarded: self.guarded,
+            })))
+        } else {
+            Ok(Err(self.wanted))
+        }
+    }
+
+    fn read_all(
+        &mut self,
+        work: &mut Work<'_>,
+        hypotheses: &[Value],
+        goal: Value,
+    ) -> Result<Option<()>, Wrong> {
         for (place, hypothesis) in hypotheses.iter().enumerate() {
             self.source = Source::Hypothesis(place);
             let said = self.proposition(work, *hypothesis)?;
@@ -235,23 +289,18 @@ impl<'w, 'b> Hole<'w, 'b> {
                 return Ok(None);
             }
         }
-        Ok(Some(Reading {
-            problem: self.problem,
-            atoms: self.atoms.iter().map(|(atom, ..)| *atom).collect(),
-            facts: self.facts,
-            differences: self.differences,
-            guarded: self.guarded,
-        }))
+        Ok(Some(()))
     }
 
     fn store(&self) -> &'w crate::values::Store {
         self.reader.store()
     }
 
-    /// A new variable, after those in scope.
-    fn variable(&mut self) -> Value {
+    /// A new variable of `type_`, after those in scope.
+    fn variable(&mut self, type_: Value) -> Value {
         let variable = self.store().variable(self.depth);
         self.depth += 1;
+        self.bound.push(type_);
         variable
     }
 
@@ -295,8 +344,9 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut types = Vec::with_capacity(count);
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
-            types.push(self.reader.binder_type(work, closure, &values)?);
-            values.push(self.variable());
+            let type_ = self.reader.binder_type(work, closure, &values)?;
+            types.push(type_);
+            values.push(self.variable(type_));
         }
         Ok((types, values))
     }
@@ -437,7 +487,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         for _ in values.len()..self.reader.binders(closure) {
             let field = self.reader.binder_type(work, closure, &values)?;
             each.push(self.proposition(work, field)?);
-            values.push(self.variable());
+            values.push(self.variable(field));
         }
         Ok(Said::All(each))
     }
@@ -484,7 +534,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 Said::Difference(form) => differences.push(form),
                 _ => return Ok(Said::Nothing),
             }
-            values.push(self.variable());
+            values.push(self.variable(binder));
         }
         let result = self.reader.result(work, closure, &values)?;
         let said = facts_of(self.proposition(work, result)?);
@@ -561,10 +611,19 @@ impl<'w, 'b> Hole<'w, 'b> {
                 }
                 _ => {}
             }
-            if let Some((global, ..)) = self.reader.applied(value)
-                && let Some(Known::Depth { .. } | Known::Nodes { .. }) = self.reader.known(global)
-            {
-                return Err(Wrong::Missing(Missing::Judgment));
+            if let Some((global, instance, arguments)) = self.reader.applied(value) {
+                match (self.reader.known(global), &arguments[..]) {
+                    (Some(Known::Depth { .. }), [of]) => {
+                        match self.read_depth(work, (global, instance), *of)? {
+                            Some(read) => return Ok(read),
+                            None => break,
+                        }
+                    }
+                    (Some(Known::Nodes { .. }), _) => {
+                        return Err(Wrong::Missing(Missing::Nodes));
+                    }
+                    _ => {}
+                }
             }
             if let Some((operation, system, operands)) = self.reader.operation(value)
                 && let Some(read) = self.operation(work, operation, system, &operands)?
@@ -577,6 +636,59 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
         }
         self.atom(work, met, sort)
+    }
+
+    /// `depth(of)`, the member `depth` its head: the largest of the
+    /// bounds `of` reaches, `0` where it reaches none. None where it is an
+    /// atom: `of` reaches a bound above every level, or itself.
+    fn read_depth(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: (crate::values::Global, crate::values::Instance),
+        of: Value,
+    ) -> Result<Option<Polynomial>, Wrong> {
+        let Some(reach) = self.depths.get(&of) else {
+            self.wanted.push(Wanted {
+                of,
+                bound: self.bound.clone(),
+            });
+            return Ok(Some(Polynomial::default()));
+        };
+        let Reach::Bounds(bounds) = reach.clone() else {
+            return Ok(None);
+        };
+        let whole = self.reader.weak_head(work, of)?;
+        let mut largest: Option<Form> = None;
+        for bound in bounds {
+            let read = match bound {
+                Bound::Number(number) => self.read_number(work, number, Sort::Natural)?,
+                Bound::Part(part) => {
+                    let mut converting = Converting::levels_aside(self.reader);
+                    if converting.compare(work, self.depth, whole, part, Comparison::Same)? {
+                        return Ok(None);
+                    }
+                    // A part nothing computes reaches itself: its `depth`
+                    // is an atom.
+                    self.depths.insert(part, Reach::Atom);
+                    let store = self.store();
+                    let applied = Elimination::Apply(store.values(&[part]));
+                    let part_depth = store.value(Node::Waits {
+                        head: Head::Global(depth.0, depth.1),
+                        spine: store.extend(Spine::NONE, applied),
+                    });
+                    self.read_number(work, part_depth, Sort::Natural)?
+                }
+            };
+            let read = self.form(read);
+            largest = Some(match largest {
+                None => read,
+                Some(before) => self.natural_extreme(false, before, read),
+            });
+        }
+        Ok(Some(match largest {
+            None => Polynomial::default(),
+            Some(largest) => self.polynomial_of(&largest),
+        }))
     }
 
     /// A call of an operation of the `Natural` or the `Integer` read by

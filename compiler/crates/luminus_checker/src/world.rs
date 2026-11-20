@@ -31,6 +31,8 @@ pub struct World<'b> {
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
+    /// The properties of types asked (`features/properties`).
+    pub(crate) properties: crate::features::properties::Tables,
     /// The rules of computation the block states (`computation.rs`).
     pub(crate) rules: Result<Rules, Wrong>,
 }
@@ -47,6 +49,7 @@ impl<'b> World<'b> {
             held: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
+            properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
         };
         world.rules = Rules::read(&world);
@@ -323,6 +326,37 @@ pub enum Wrong {
     /// that the ranks the block states break. The site is where the level
     /// the fact rises to stands in the block, where it has one.
     Level(Option<luminus_terms::Site>),
+    /// A mark a binder writes on a type that cannot have it, or a `type`
+    /// that states `free` with a field used once (LUS2018,
+    /// `language/theory.md`, Where marks are written).
+    MarkDoesNotFit,
+    /// A binder of a function whose mark holds a value of its type
+    /// otherwise than the mark its type asks (`language/theory.md`, The
+    /// class).
+    MarksDiffer,
+    /// A declared type or former whose type ends in a bare `Type`, which
+    /// states no class (`language/theory.md`, The class).
+    BareType,
+    /// A declared value or a definition of a type used once, which
+    /// nothing gives, or a declared value in the program that is no
+    /// address (`language/syntax.md`, Declared values).
+    NothingGives,
+    /// A field of a constructor of a `proposition type` that is no
+    /// proposition, no value the indices of its result fix and of no
+    /// parameter whose `Objective` another parameter is (LUS2047,
+    /// `language/theory.md`, rule 4 of Rules).
+    NotHeldByProof,
+    /// Data read out of a proof: a `match` on a proof whose type is no
+    /// proposition, where the proposition is not one that gives what it
+    /// holds, or a field of a proof that is no proposition (LUS2045,
+    /// `language/theory.md`, rule 4 of Rules).
+    DataOutOfProof,
+    /// A type given for a marked sort whose class the sort does not
+    /// select (LUS2019, `language/theory.md`, The class).
+    NotOfSort,
+    /// A `type` being declared that stands in a field where it may not
+    /// (LUS5004, `language/syntax.md`, Inductive types, Positivity).
+    NotPositive,
     /// A mention of a member of its own cycle that is no call smaller
     /// by the lists the block states, or of a member whose cycle closes
     /// after its own; a call of a join point inside its function that is
@@ -356,10 +390,13 @@ pub enum Missing {
     /// (`language/theory.md`, Indexed types): the feature of
     /// propositions.
     ProofMatched,
-    /// A judgment read off a type by its walk (`language/proofs.md`,
-    /// `Objective`, `Splits`, `Capturable`, No size, `Plain`, `NoMask`),
-    /// or the `depth` or the `nodes` of a type: the feature of type
-    /// properties.
+    /// `nodes(T, value)` read by decided arithmetic, the count of the
+    /// constructors a value is made of (`language/values.md`, How it
+    /// ends): the feature of termination.
+    Nodes,
+    /// The class of a type read where memory lays it out or cuts an
+    /// access to it: the properties of types answer it as a question
+    /// (`features/properties`), which memory does not ask yet.
     Judgment,
     /// A number of a fraction type, `Part`, `Rational` or one a block
     /// declares, read by decided arithmetic (`language/proofs.md`, Decided
