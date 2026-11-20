@@ -5,10 +5,9 @@ a feature adds rules, how one rule text serves the kernel and the
 elaborator, and what a rule's form must be. Most files are over the
 engine of `../Model.v`; `Reached.v`, `DRules.v`, `Guarded.v` and
 `Trials.v` are over the final design, `../Design.v`. `./check.sh` builds every file in a directory of
-its own, in about two minutes, with Rocq 9.2 in the opam switch
-`luminus-model`: once as committed at 7868bd04, against `../Machine.v`
-before facts read whole, and once the files ported to freezing, against
-`../Machine.v` as it is (below, "Facts read whole"). `Axioms.v` prints what each theorem of the rules rests
+its own, in about a minute and a half, with Rocq 9.2 in the opam switch
+`luminus-model`, against `../Machine.v` (below, "Facts read whole").
+`Axioms.v` prints what each theorem of the rules rests
 on: every one is closed under the global context. The order theorems over
 `../Machine.v` (Invariants, Independence, Alike, Respect, Preserved,
 Tiling, Unrounded, Diamond, DiamondTasks, DiamondGroups, DiamondRounds,
@@ -116,8 +115,8 @@ way on a "no".
 
 | Property | Theorem | Rests on |
 |---|---|---|
-| Two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_layers_on_way`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, `reached_still_beside_trials`, `reached_rounds_throw`, `reached_only_blocks_under_root`, `reached_inner_makers_on_way`, `reached_owned_in_try`, `reached_root_cells_home`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step; a run is one given facts of blocks that have answered (`given_left`) |
-| Two runs that end, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants; every case where a round is kept as its rule answers is proved (DiamondRounds.v), with the other step's task, attempt, round or group outside the round or inside it (`meet_leave_kept`, `meet_drop_kept`, `meet_absorb_kept`, `meet_simple_kept`, `meet_kept_kept`, `meet_kept_plan`) |
+| Two runs that end without taking the fault, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (Closing.v) | the invariants of a reached machine (`reached_invariants`, `reached_layers_home`, `reached_layers_on_way`, `reached_shaped`, `reached_bodies`, `reached_tries`, `reached_reads_join`, `reached_gives_back_inside`, `reached_still_beside_trials`, `reached_rounds_throw`, `reached_only_blocks_under_root`, `reached_inner_makers_on_way`, `reached_owned_in_try`, `reached_root_cells_home`, Invariants.v): assumed, and checked by the search on every state and by `Machine::audit` at every step; a run is one given facts of blocks that have answered (`given_left`) |
+| Two runs that end without taking the fault, end alike, for every rule, rounds in | `ends_alike` (Closing.v) | the same invariants; every case where a round is kept as its rule answers is proved (DiamondRounds.v), with the other step's task, attempt, round or group outside the round or inside it (`meet_leave_kept`, `meet_drop_kept`, `meet_absorb_kept`, `meet_simple_kept`, `meet_kept_kept`, `meet_kept_plan`) |
 | A step of a question's run is a function of what it reads: a fact through its group, a context the run did not put, whether a question it asks is open, how a tell goes. Over two places the question is asked where those answer alike, it leaves the run alike: what a record of the memory must hold | `step_moves` (Memory.v) | nothing |
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
@@ -159,8 +158,7 @@ way on a "no".
 ## Facts read whole
 
 `../Machine.v` freezes a fact read whole at the last step of a settled
-group and faults where a write moves it after. The order theorems are
-ported to that as far as this:
+group and faults where a write moves it after. In the proofs:
 
 - `Invariants.v`: `reaches` takes the fault and every step of a task or
   a group (`reaches_past`), so a reached machine keeps every invariant
@@ -169,14 +167,20 @@ ported to that as far as this:
 - `Respect.v`: the freeze and the fault are alike from alike machines
   (`freeze_alike`, `moved_frozen_alike`, `faulted_alike`), so
   `alike_step` holds for every step.
-- `Memory.v`, `Unrounded.v`: as before; `Preserved.v` admits the freeze
-  and the fault as steps (`gstep_freeze`, `step_fault`).
-- `Tiling.v`: `ends_alike_unfaulted`, the tiling where a fault ends a
-  run.
-- `Diamond.v`, `DiamondTasks.v`: the diamond is of `does`, the steps of
-  tasks and groups with the fault check left out; two tasks' steps meet
-  as before.
-- `DiamondGroups.v` is ported through `simple_plan_alike`. What is left,
-  and `DiamondRounds.v`, `Closing.v` and `Grows.v` after it, is listed in
-  `../README.md`, "Not proved".
-
+- `Diamond.v` and the three diamond files: the diamond is of `does`, the
+  steps of tasks and groups with the fault check left out. The freeze is
+  a group's plan (`pFreeze`): it keeps what groups apart from it read
+  (`kept_freeze`), grows what tasks read (`grown_freeze`), and meets
+  every other step (`simple_freeze_alike`, `freeze_ended_alike`,
+  `freeze_leave_alike`, `ended_absorbs_freeze`, the `_freeze_alike`
+  lemmas beside each other plan, `freeze_kept_alike` beside a round
+  kept). What a freeze reads is kept where what its group reads is
+  (`frame_freezing`), for a group that is no round and stable against
+  its frame: each fact a task inside it waits to read whole is one it
+  may wait on. A round never freezes.
+- `Tiling.v`, `Closing.v`: the tiling is over `does`. A run that never
+  takes the fault (`goes`) is a run of `does`, and a machine with no step
+  enabled has none of `does`, so two runs that end without the fault end
+  alike. A tiling over the machine's own steps would need two steps that
+  reach no fault to meet again by steps that reach none, which fails: a
+  write that moves a frozen fact may follow either of two clean steps.

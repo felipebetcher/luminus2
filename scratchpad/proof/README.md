@@ -402,8 +402,11 @@ the fact, the group that froze it and the group whose layer moved it.
 Whether a run faults follows the order where a conflict can drop the
 writer first: the search has a program that faults in one order and is
 refused in another. So the theorem for freezing is quasi-confluence:
-two runs that end without taking the fault end alike. The Rust engine
-does not freeze yet.
+two runs that end without taking the fault end alike. It is proved by
+tiling the steps of tasks and groups with the fault check left out
+(`does`): two of them from a reached machine meet again within one step
+each, and a run that never takes the fault is a run of them. The Rust
+engine does not freeze yet.
 
 `machine/quick.sh` checks it in about a minute: every case of the
 catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and
@@ -419,35 +422,19 @@ one beside a conflict (faults in one order, refused in the other), a
 trial that reads its frame's total with its own, and a total read before
 a choice of its own space (refused as stuck). Local confluence is
 checked on the pairs of steps that reach no moved frozen fact.
-`rules/check.sh` builds the proofs: the order theorems for Machine.v as
-it was before freezing (7868bd04), and the files ported to freezing.
+`rules/check.sh` builds the proofs against Machine.v, in about a minute
+and a half.
 
 | What | Theorem (file) | Rests on |
 |---|---|---|
-| alike machines step alike, for every rule | `alike_step` (rules/Respect.v) | nothing: closed |
-| two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
-| two runs that end, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
+| alike machines step alike, for every rule, the freeze and the fault in | `alike_step` (rules/Respect.v) | nothing: closed |
+| two runs that end without taking the fault, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence of `does` (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
+| two runs that end without taking the fault, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
 | such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back; ported to freezing, 2 more: a freeze, and the fault |
-| with freezing: a run that ends without the fault, ends as every other | `ends_alike_unfaulted` (rules/Tiling.v), abstract: a fault reached stays one, steps that reach none meet again | for Machine.v: the diamond of `does` (task and group steps, the fault check left out); task and task proved (rules/DiamondTasks.v); the cases with a group step not ported |
-| alike machines step alike, the freeze and the fault in | `alike_step` (rules/Respect.v), ported | nothing: closed |
 
 ## Not proved
 
-- **The group diamonds with freezing.** rules/DiamondGroups.v has the
-  freeze as a plan (`pFreeze`) and is ported through
-  `simple_plan_alike`: a freeze keeps what groups apart from it read
-  (`kept_freeze`), grows what tasks read (`grown_freeze`), and meets a
-  task's step outside it (`simple_freeze_alike`). Not yet: the freeze
-  beside a conflict's drop (`drop_plan_alike`) and a block's leave
-  (`leave_plan_alike`), beside each other group's plan
-  (`plan_plan_ordered`), inside a group dropped (`drop_absorbs_plan`),
-  and beside a round kept (the `Kept` section, rules/DiamondRounds.v);
-  then rules/Closing.v instantiates `ends_alike_unfaulted`, and
-  rules/Grows.v. Admitted beyond 7868bd04: `frame_freezing` (an edit
-  that keeps what a group reads keeps what its freeze reads), and in
-  rules/Preserved.v `gstep_freeze` and `step_fault` (the freeze and the
-  fault keep the invariants; the search checks both on every state).
 - **The late write in every order or none.** It does not hold: a write
   that moves a frozen fact beside a conflict that drops the writer
   faults in one order and is refused in the other (search, "a write

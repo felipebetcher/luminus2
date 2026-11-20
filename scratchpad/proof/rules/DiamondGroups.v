@@ -4,8 +4,9 @@
    two groups with a step are never one inside the other. Its step is a
    plan (`plan_of`): open a trial for its least opener, choose its least
    item, end a group inside it (its body's refusal, or the least stuck
-   group refused), be kept, or, a round whose answer moved what it
-   assumed, start again (`again`). A round that defers takes no step. A
+   group refused), be kept, freeze a fact read whole (`freeze`), or, a
+   round whose answer moved what it assumed, start again (`again`). A
+   round that defers takes no step. A
    frame's home (`home`) is the frame, or for a trial the frame around it:
    what a step leaves outside a group's home it leaves alone, and nothing
    beside an open trial steps (`still_beside_trials`). A task with a step is outside every
