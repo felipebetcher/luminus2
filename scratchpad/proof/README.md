@@ -435,14 +435,19 @@ it was before freezing (7868bd04), and the files ported to freezing.
 ## Not proved
 
 - **The group diamonds with freezing.** rules/DiamondGroups.v has the
-  freeze as a plan (`pFreeze`) and is ported up to `told_after_plan`;
-  from `kept_plan` on, each case analysis of plans lacks the freeze:
-  a freeze beside a task's step, beside another group's step of each
-  kind, inside a group dropped, and beside a round kept
-  (rules/DiamondRounds.v). `frame_freezing`, that an edit keeping what
-  a group reads keeps what its freeze reads, is admitted. Then
-  rules/Closing.v states `ends_alike` for runs of `does`, from
-  `ends_alike_unfaulted`; a run that takes no fault is such a run.
+  freeze as a plan (`pFreeze`) and is ported through
+  `simple_plan_alike`: a freeze keeps what groups apart from it read
+  (`kept_freeze`), grows what tasks read (`grown_freeze`), and meets a
+  task's step outside it (`simple_freeze_alike`). Not yet: the freeze
+  beside a conflict's drop (`drop_plan_alike`) and a block's leave
+  (`leave_plan_alike`), beside each other group's plan
+  (`plan_plan_ordered`), inside a group dropped (`drop_absorbs_plan`),
+  and beside a round kept (the `Kept` section, rules/DiamondRounds.v);
+  then rules/Closing.v instantiates `ends_alike_unfaulted`, and
+  rules/Grows.v. Admitted beyond 7868bd04: `frame_freezing` (an edit
+  that keeps what a group reads keeps what its freeze reads), and in
+  rules/Preserved.v `gstep_freeze` and `step_fault` (the freeze and the
+  fault keep the invariants; the search checks both on every state).
 - **The late write in every order or none.** It does not hold: a write
   that moves a frozen fact beside a conflict that drops the writer
   faults in one order and is refused in the other (search, "a write

@@ -176,7 +176,7 @@ ported to that as far as this:
 - `Diamond.v`, `DiamondTasks.v`: the diamond is of `does`, the steps of
   tasks and groups with the fault check left out; two tasks' steps meet
   as before.
-- `DiamondGroups.v` is ported up to `told_after_plan`. What is left, and
-  `DiamondRounds.v`, `Closing.v` and `Grows.v` after it, is listed in
+- `DiamondGroups.v` is ported through `simple_plan_alike`. What is left,
+  and `DiamondRounds.v`, `Closing.v` and `Grows.v` after it, is listed in
   `../README.md`, "Not proved".
 
