@@ -1,13 +1,16 @@
 //! The rules every form has: a form no feature answers is refused with
 //! what it is, and a form with no rule of its own for `Check` is checked
-//! by inferring its type and fitting it where the type asked is.
+//! by inferring its type and fitting it where the type asked is. A type
+//! given for a marked sort belongs to it by its class (`properties`).
 
 use luminus_rules::{Refusal, ask, rule};
 
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::properties::Fit;
 use crate::questions::{Check, Infer};
+use crate::values::Node;
 use crate::world::{Asked, Typed, Wrong};
 
 /// A form no feature answers yet.
@@ -38,6 +41,14 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     )?;
     if let Some(holds) = needed.question() {
         ask(holds).await?;
+    }
+    // A type given for a marked sort belongs to it by its class.
+    if let Node::Sort {
+        class: Some(sort), ..
+    } = world.store.node(here.weak_head(&mut budget, expected)?)
+    {
+        let type_ = here.evaluate(&mut budget, asked.context, asked.term)?;
+        ask(world.fits_class(asked, type_, asked.context, Fit::Sort(sort))).await?;
     }
     Ok(here.typed(expected))
 }

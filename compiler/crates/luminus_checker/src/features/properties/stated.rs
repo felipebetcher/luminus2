@@ -1,0 +1,152 @@
+//! What a declaration states that its class must bear out
+//! (`language/syntax.md`, Definitions, Declared values;
+//! `language/theory.md`, Conversion and equality).
+//!
+//! - A member the block states gives a proof has a type that is a
+//!   proposition, or a function type to one.
+//! - A declared type or former writes its class in the place of `Type`: a
+//!   bare `Type` at the end of the type of an `external` is refused.
+//! - A declared value, or a definition that is no function and no type,
+//!   holds nothing used once, which nothing would give; and a declared
+//!   value in the program is an address the linker gives, so of any other
+//!   `free` type each mention would be a hidden load. A mark before the
+//!   type of a declared value fits it as on a binder.
+//!
+//! Time: the class of the type, past the read of its binders.
+
+use luminus_rules::{Question, Refusal, ValueId, ask, rule};
+use luminus_terms::{Class, Declaration, Known, Member, Read, Table};
+
+use super::class::{Answer, TypeClass};
+use super::{Fit, Properties, Property};
+use crate::World;
+use crate::evaluate::{Budget, Reader};
+use crate::values::{Environment, Instance, Node, Refinements, Source};
+use crate::world::{Asked, Clock, Context, Wrong};
+
+/// What the class of a member's declared type must bear out.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Stated(pub Member);
+
+impl luminus_rules::Value for Stated {
+    fn id(self) -> ValueId {
+        ValueId(self.0.index() as u64)
+    }
+    fn of(id: ValueId) -> Stated {
+        Stated(Member::of_index(id.0 as usize))
+    }
+}
+
+impl Question for Stated {
+    type Answer = ();
+    type Owner = Properties;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+#[rule]
+pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refusal> {
+    let member = question.0;
+    let block = world.block;
+    let (Some(declaration), Some(written)) = (block.declaration(member), block.written(member))
+    else {
+        return Err(world.member_fault(member, Wrong::Malformed));
+    };
+    let at = Asked {
+        term: declaration.type_(),
+        context: Context::EMPTY,
+        expected: None,
+        member,
+        clock: Clock {
+            declared: member.index() as u32,
+            position: written.declared,
+        },
+    };
+    let refuse = move |wrong| world.fault(at, wrong);
+    let reader = Reader {
+        world,
+        clock: at.clock,
+        refinements: Refinements::NONE,
+    };
+    let mut budget = Budget::new();
+    let type_ = reader
+        .evaluate(
+            &mut budget.work(),
+            Source::Work,
+            Instance::OWN,
+            Environment::EMPTY,
+            at.term,
+        )
+        .map_err(refuse)?;
+    let clock = world.whole_clock();
+    if block.gives_proof(member) {
+        let class = ask(world.property(Property::Class, type_, Context::EMPTY, clock))
+            .await
+            .map_err(|refusal| world.placed(at, refusal))?;
+        if !TypeClass::of_word(class.0).proposition {
+            return Err(refuse(Wrong::NotAProposition));
+        }
+    }
+    let (external, mark) = match declaration {
+        Declaration::External { mark, .. } => (true, mark),
+        Declaration::Definition { .. } => (false, None),
+        _ => return Ok(()),
+    };
+    if let Some(mark) = mark {
+        ask(world.fits_class(at, type_, Context::EMPTY, Fit::Mark(mark))).await?;
+    }
+    // The sort or the value its type ends in, past the binders of a
+    // function type.
+    let head = reader
+        .weak_head(&mut budget.work(), type_)
+        .map_err(refuse)?;
+    let mut result = head;
+    if let Node::FunctionType { closure, .. } = world.store.node(head) {
+        let count = reader.binders(closure) as u32;
+        let variables: Vec<_> = (0..count)
+            .map(|level| world.store.variable(level))
+            .collect();
+        let under = reader
+            .result(&mut budget.work(), closure, &variables)
+            .map_err(refuse)?;
+        result = reader
+            .weak_head(&mut budget.work(), under)
+            .map_err(refuse)?;
+    }
+    if let Node::Sort { class, .. } = world.store.node(result) {
+        return if class.is_none() && external {
+            Err(refuse(Wrong::BareType))
+        } else {
+            Ok(())
+        };
+    }
+    if result != head {
+        return Ok(());
+    }
+    let class = ask(world.property(Property::Class, type_, Context::EMPTY, clock))
+        .await
+        .map_err(|refusal| world.placed(at, refusal))?;
+    let class = TypeClass::of_word(class.0);
+    let nothing_gives = match mark {
+        Some(Class::Ghost | Class::Free) => false,
+        Some(Class::Linear) => true,
+        Some(Class::Tracked | Class::Proposition) | None => class.used_once != Answer::No,
+    };
+    let in_program = !matches!(mark, Some(Class::Ghost | Class::Tracked))
+        && class.in_program == Answer::Yes
+        && class.used_once == Answer::No;
+    let address = reader.applied(head).is_some_and(|(global, ..)| {
+        matches!(
+            reader.known(global),
+            Some(Known::Former {
+                table: Some(Table::Address),
+                ..
+            })
+        )
+    });
+    if nothing_gives || (external && in_program && !address) {
+        return Err(refuse(Wrong::NothingGives));
+    }
+    Ok(())
+}

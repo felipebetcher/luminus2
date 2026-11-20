@@ -13,28 +13,35 @@
 //! (`certificate.rs`) and read every hypothesis: a hypothesis no step
 //! reads is one the proof does not stand on, and the term says no more
 //! than was checked. Where it does not, and an atom read waits on what
-//! another feature opens, that feature is named (`Reading::waits`).
+//! another feature opens, that feature is named (`Reading::waits`). What
+//! a type a `depth` reads reaches is a property of the type
+//! (`properties/depth.rs`), asked where the reading wants it; the hole is
+//! then read again, with it.
 //!
 //! A goal of a judgment read off a type (`Objective`, `Splits`,
 //! `Capturable`, `NoSize`, `Plain`, `NoMask`) has no certificate: the
-//! type is walked with the hypotheses as the facts, which is the feature
-//! of type properties (`Missing::Judgment`).
+//! type is walked with the hypotheses as the facts
+//! (`properties/judgments.rs`), and the walk must read every hypothesis.
 //!
-//! Time: the goal's binders, the reading and the check of the
-//! certificate. Space: the problem read.
+//! Time: the goal's binders, the reading, once more for each round of
+//! `depth`s it wants, and the check of the certificate. Space: the problem read.
 
 use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_structures::Map;
 use luminus_terms::arithmetic::Certificate;
-use luminus_terms::{Form, Judgment, Read};
+use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::certificate::refutes;
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
+use crate::features::properties::depth::Reach;
+use crate::features::properties::judgments::{Judged, judgment_goal};
+use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
 use crate::questions::Infer;
-use crate::reading::Hole;
+use crate::reading::{Hole, Wanted};
 use crate::values::{Node, Refinements, Value};
-use crate::world::{Context, Missing, Typed, Wrong};
+use crate::world::{Context, Typed, Wrong};
 
 pub struct Decided;
 impl Feature for Decided {}
@@ -61,20 +68,70 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         clock: asked.clock,
         refinements: Refinements::NONE,
     };
-    refuted(reader, &mut budget.work(), goal, locals, &certificate)
+    let opened =
+        opened(reader, &mut budget.work(), goal, locals).map_err(|wrong| here.refuse(wrong))?;
+    let judgment = judgment_goal(reader, &mut budget.work(), opened.proved)
         .map_err(|wrong| here.refuse(wrong))?;
+    let Some((judgment, part)) = judgment else {
+        // What each type a `depth` reads reaches is asked where the
+        // reading wants it, and the hole read again.
+        let mut depths = Map::default();
+        loop {
+            let wanted = refuted(reader, &mut budget.work(), &opened, &certificate, &depths)
+                .map_err(|wrong| here.refuse(wrong))?;
+            if wanted.is_empty() {
+                return Ok(here.typed(goal));
+            }
+            for Wanted { of, bound } in wanted {
+                let context = bound.iter().fold(opened.context, |context, type_| {
+                    world.bind(context, *type_, None)
+                });
+                let reach = ask(world.property(Property::Depth, of, context, asked.clock))
+                    .await
+                    .map_err(|refusal| world.placed(asked, refusal))?;
+                depths.insert(of, world.reach(reach.0));
+            }
+        }
+    };
+    if !certificate.is_empty() {
+        return Err(here.refuse(Wrong::Unrefuted));
+    }
+    let judged = ask(world.property_asked(PropertyAsked {
+        property: Property::Judgment(judgment),
+        type_: part,
+        context: opened.context,
+        clock: asked.clock,
+        facts: world.store.values(&opened.hypotheses),
+        standing: Standing::NONE,
+        inside: None,
+        matching: Matching::NONE,
+    }))
+    .await
+    .map_err(|refusal| world.placed(asked, refusal))?;
+    let judged = Judged::of_word(judged.0);
+    if !judged.holds() || judged.read().count() != opened.hypotheses.len() {
+        return Err(here.refuse(Wrong::Unrefuted));
+    }
     Ok(here.typed(goal))
 }
 
-/// Whether `certificate` refutes what the hypotheses and the result of
-/// the closed goal `goal` read, and reads every hypothesis.
-fn refuted(
+/// A closed goal with its binders opened, each a new variable: the
+/// context they are bound in, the types of the hypotheses, and what is
+/// proved.
+#[derive(Clone, Debug)]
+struct Opened {
+    context: Context,
+    hypotheses: Vec<Value>,
+    proved: Value,
+}
+
+fn opened(
     reader: Reader<'_, '_>,
     work: &mut Work<'_>,
     goal: Value,
     locals: u32,
-    certificate: &[u32],
-) -> Result<(), Wrong> {
+) -> Result<Opened, Wrong> {
+    let world = reader.world;
     let store = reader.store();
     let Node::FunctionType { closure, .. } = store.node(reader.weak_head(work, goal)?) else {
         return Err(Wrong::Malformed);
@@ -85,46 +142,46 @@ fn refuted(
     }
     let mut values = Vec::with_capacity(count);
     let mut hypotheses = Vec::with_capacity(count - locals as usize);
+    let mut context = Context::EMPTY;
     for place in 0..count {
         let type_ = reader.binder_type(work, closure, &values)?;
         if place >= locals as usize {
             hypotheses.push(type_);
         }
         values.push(store.variable(place as u32));
+        context = world.bind(context, type_, None);
     }
-    let proved = reader.result(work, closure, &values)?;
-    if is_judgment(reader, work, proved)? {
-        return Err(Wrong::Missing(Missing::Judgment));
-    }
-    let reading = Hole::new(reader, count as u32)
-        .read_hole(work, &hypotheses, proved)?
-        .ok_or(Wrong::Unrefuted)?;
+    Ok(Opened {
+        context,
+        hypotheses,
+        proved: reader.result(work, closure, &values)?,
+    })
+}
+
+/// Whether `certificate` refutes what the hypotheses and the result of
+/// the opened goal read, and reads every hypothesis, given what the
+/// types a `depth` reads reach; or the types the reading wants.
+fn refuted(
+    reader: Reader<'_, '_>,
+    work: &mut Work<'_>,
+    opened: &Opened,
+    certificate: &[u32],
+    depths: &Map<Value, Reach>,
+) -> Result<Vec<Wanted>, Wrong> {
+    let (hypotheses, proved) = (&opened.hypotheses, opened.proved);
+    let count = reader.world.depth(opened.context);
+    let reading =
+        match Hole::new(reader, count, depths.clone()).read_hole(work, hypotheses, proved)? {
+            Ok(reading) => reading.ok_or(Wrong::Unrefuted)?,
+            Err(wanted) => return Ok(wanted),
+        };
     let certificate = Certificate::from_words(certificate).ok_or(Wrong::Unrefuted)?;
     // Each place named is a hypothesis's, once: every one is named where
     // as many are.
     match refutes(&reading.problem, &certificate) {
-        Ok(read) if reading.named(&read).len() == hypotheses.len() => Ok(()),
+        Ok(read) if reading.named(&read).len() == hypotheses.len() => Ok(Vec::new()),
         _ => Err(reading
             .waits(reader, work)
             .map_or(Wrong::Unrefuted, Wrong::Missing)),
-    }
-}
-
-/// Whether a goal is a judgment read off a type, at its one argument, at
-/// its head or opened to it a step at a time.
-fn is_judgment(reader: Reader<'_, '_>, work: &mut Work<'_>, goal: Value) -> Result<bool, Wrong> {
-    let mut value = goal;
-    loop {
-        if let Some((global, _, arguments)) = reader.applied(value)
-            && arguments.len() == 1
-            && let Some(known) = reader.known(global)
-            && Judgment::of(known).is_some()
-        {
-            return Ok(true);
-        }
-        match reader.open(work, value)? {
-            Some(next) => value = next,
-            None => return Ok(false),
-        }
     }
 }

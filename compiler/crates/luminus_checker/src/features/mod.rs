@@ -9,6 +9,7 @@ pub mod levels;
 pub mod matches;
 pub mod mentions;
 pub mod numbers;
+pub mod properties;
 pub mod sequences;
 pub mod sorts;
 pub mod tuples;

@@ -14,6 +14,8 @@ use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
 use crate::features::levels::{FieldsFit, StatedLevels};
+use crate::features::properties::positivity::Constructed;
+use crate::features::properties::stated::Stated;
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -130,8 +132,10 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
     let typed = ask(world.infer(type_)).await?;
     let mut budget = Budget::new();
     Here::new(world, type_).sort_level(&mut budget, world.answer(typed).type_)?;
+    ask(Stated(member)).await?;
     if let Declaration::Constructor { .. } = declaration {
         ask(FieldsFit(member)).await?;
+        ask(Constructed(member)).await?;
     }
     Ok(())
 }

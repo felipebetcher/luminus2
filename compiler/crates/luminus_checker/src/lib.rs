@@ -37,8 +37,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, decided, functions, levels, matches, mentions, numbers, sequences, sorts, tuples,
-    typing, variables,
+    block, decided, functions, levels, matches, mentions, numbers, properties, sequences, sorts,
+    tuples, typing, variables,
 };
 use crate::questions::{
     ApplicationForm, DecidedForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm,
@@ -112,6 +112,14 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
         })
         .feature::<decided::Decided, _>(|feature| {
             feature.rule_for::<DecidedForm, _, _, _>(decided::infer_decided)
+        })
+        .feature::<properties::Properties, _>(|feature| {
+            feature
+                .rule(properties::of_type)
+                .rule(properties::fits)
+                .rule(properties::positivity::constructed)
+                .rule(properties::proofs::reads_proof)
+                .rule(properties::stated::stated)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature
