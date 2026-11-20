@@ -517,6 +517,10 @@ pub enum Wrong {
     /// nothing gives, or a declared value in the program that is no
     /// address (`language/syntax.md`, Declared values).
     NothingGives,
+    /// A function that runs, declared to take or give the token of an
+    /// invariant open: only tracked functions pass one on
+    /// (`language/concurrency.md`, Invariants; LUS4024).
+    OpenedPassed,
     /// A field of a constructor of a `proposition type` that is no
     /// proposition, no value the indices of its result fix and of no
     /// parameter whose `Objective` another parameter is (LUS2047,

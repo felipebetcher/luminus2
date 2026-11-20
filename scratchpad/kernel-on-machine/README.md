@@ -65,15 +65,15 @@ takes the round whole.
   `LUMINUS_MEASURE_TABLE` set, a block the checker admits keeps the
   checker's table of levels, so the blocks after it, in both, read the
   checker's.
-  - Programs, 29012 blocks: 28952 admitted by both, 60 refused by both,
+  - Programs, 29012 blocks (a few fewer in some runs, as the harness
+    shares the library): 28952 admitted by both, 60 refused by both,
     none apart, with either table kept.
-  - Mutants, 65734 blocks: 27589 admitted by both, 35321 refused by
+  - Mutants, 65734 blocks: 27589 admitted by both, 35322 refused by
     both, none admitted by the kernel alone. Refused by the kernel and
-    admitted by the checker, 2824: 2803 shown the kernel with no budget
+    admitted by the checker, 2823: 2803 shown the kernel with no budget
     (`Bound(Steps)`); 16 with a rank the oracle lowered, which the
     checker does not read; 4 keys of join points the language allows
-    (`UndecidedPath`); 1 a function that runs and passes an `Opened`
-    (`OpenedPassed`), a rule the checker lacks.
+    (`UndecidedPath`).
   - A program the elaborator refuses never reaches the kernel, so the
     checker's refusals are measured by the mutants alone.
   - The checker adds about 29 seconds of processor to the suite's run of

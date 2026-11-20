@@ -11,17 +11,21 @@
 //!   value in the program is an address the linker gives, so of any other
 //!   `free` type each mention would be a hidden load. A mark before the
 //!   type of a declared value fits it as on a binder.
+//! - Only tracked functions pass on the token of an invariant open
+//!   (`language/concurrency.md`, Invariants): a function type that runs,
+//!   declared, holds an `Opened` in no binder that is no key and holds its
+//!   value in the program, nor in its result.
 //!
 //! Time: the class of the type, past the read of its binders.
 
 use luminus_rules::{Question, Refusal, ValueId, ask, rule};
-use luminus_terms::{Class, Declaration, Known, Member, Read, Table};
+use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
 
 use super::class::{Answer, TypeClass};
-use super::{Fit, Properties, Property};
+use super::{Fit, Properties, Property, Sought};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
-use crate::values::{Environment, Instance, Node, Refinements, Source};
+use crate::values::{Closure, Environment, Instance, Node, Refinements, Source, Value};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What the class of a member's declared type must bear out.
@@ -104,6 +108,13 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
     let head = reader
         .weak_head(&mut budget.work(), type_)
         .map_err(refuse)?;
+    if let Node::FunctionType {
+        kind: Kind::Runs,
+        closure,
+    } = world.store.node(head)
+    {
+        passes_no_opened(at, closure, world).await?;
+    }
     let mut result = head;
     if let Node::FunctionType { closure, .. } = world.store.node(head) {
         let count = reader.binders(closure) as u32;
@@ -152,4 +163,82 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
         return Err(refuse(Wrong::NothingGives));
     }
     Ok(())
+}
+
+/// Refuses a function type that runs, of `closure`, one of whose binders
+/// that is no key, held in the program, or whose result, holds an
+/// `Opened`.
+#[rule]
+fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Result<(), Refusal> {
+    let refuse = move |wrong| world.fault(at, wrong);
+    let reader = Reader {
+        world,
+        clock: at.clock,
+        refinements: Refinements::NONE,
+        context: Context::EMPTY,
+        depth: 0,
+    };
+    let clock = world.whole_clock();
+    let mut budget = Budget::new();
+    let binders = match world.source(closure.source).form(closure.term) {
+        Form::FunctionType { binders, .. } => binders,
+        _ => return Err(refuse(Wrong::Malformed)),
+    };
+    let mut context = Context::EMPTY;
+    let mut variables = Vec::with_capacity(binders.len());
+    for index in 0..binders.len() {
+        let reader = Reader {
+            context,
+            depth: index as u32,
+            ..reader
+        };
+        let type_ = reader
+            .binder_type(&mut budget.work(), closure, &variables)
+            .map_err(refuse)?;
+        let binder = binders.get(index);
+        if !binder.constant && binder.mark != Some(Class::Ghost) {
+            // A binder held `tracked` reads the class a `type` states of
+            // its fields.
+            let class = match binder.mark {
+                Some(Class::Tracked) => Property::Fields,
+                _ => Property::Class,
+            };
+            let class = ask(world.property(class, type_, context, clock))
+                .await
+                .map_err(|refusal| world.placed(at, refusal))?;
+            let class = TypeClass::of_word(class.0);
+            let ghost = class.in_program == Answer::No && class.used_once == Answer::No;
+            if !ghost && holds_opened(at, (type_, context), world).await? {
+                return Err(refuse(Wrong::OpenedPassed));
+            }
+        }
+        context = world.bind(context, type_, None);
+        variables.push(world.store.variable(index as u32));
+    }
+    let reader = Reader {
+        context,
+        depth: binders.len() as u32,
+        ..reader
+    };
+    let result = reader
+        .result(&mut budget.work(), closure, &variables)
+        .map_err(refuse)?;
+    if holds_opened(at, (result, context), world).await? {
+        return Err(refuse(Wrong::OpenedPassed));
+    }
+    Ok(())
+}
+
+/// Whether a value of `type_`, read in `context`, holds an `Opened`.
+#[rule]
+fn holds_opened<'b>(
+    at: Asked,
+    (type_, context): (Value, Context),
+    world: &World<'b>,
+) -> Result<bool, Refusal> {
+    let property = Property::Holds(Sought::Opened);
+    let holds = ask(world.property(property, type_, context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(at, refusal))?;
+    Ok(holds.0 != 0)
 }

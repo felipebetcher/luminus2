@@ -127,7 +127,7 @@ use crate::features::matches::{TakenApart, branch_binders, looks_at, scrutinee_h
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::properties::judgments::{Judged, judgment_goal};
 use crate::features::properties::{
-    Matching, Property, PropertyAsked, Standing as Standings, binders_of,
+    Matching, Property, PropertyAsked, Sought, Standing as Standings, binders_of,
 };
 use crate::features::tuples::record_binders;
 use crate::values::{Instance, Node, Source, Value};
@@ -1716,9 +1716,14 @@ fn holds_mark<'b>(
     (type_, context): (Value, Context),
     world: &World<'b>,
 ) -> Result<bool, Refusal> {
-    let holds = ask(world.property(Property::Frame, type_, context, world.whole_clock()))
-        .await
-        .map_err(|refusal| world.placed(asked, refusal))?;
+    let holds = ask(world.property(
+        Property::Holds(Sought::Frame),
+        type_,
+        context,
+        world.whole_clock(),
+    ))
+    .await
+    .map_err(|refusal| world.placed(asked, refusal))?;
     Ok(holds.0 != 0)
 }
 
