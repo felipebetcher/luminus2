@@ -1,0 +1,975 @@
+//! The table of levels a block states (`luminus_terms`, `Levels`;
+//! `language/theory.md`, Universes), settled from what its rules told.
+//!
+//! **What the rules tell** (`Told`): a fact `lower <= upper` that the
+//! atoms of `upper` do not show as written (`features/conversion.rs`);
+//! two mentions of one member that are one (`convert.rs`), whose levels
+//! are then equal, or the left ones at most the right ones, by variance;
+//! and the level of each field of a constructor (`features/levels.rs`).
+//! They are kept in the world, which no rule walks: the table is read off
+//! them once the machine has run and the world is whole again
+//! (`luminus_structures`, `Interned`), so it follows no order of the
+//! rules. Nothing is searched: each fact is what a rule needed, and a
+//! level is the least that holds them.
+//!
+//! **The sort of a `type`** of the block is the `max` of the levels of its
+//! fields, and no level of its own: a fact names it as that `max`. A sort
+//! met again inside its own `max` adds nothing at the same level, and
+//! goes up a level around a cycle above it.
+//!
+//! **A fact** `lower + steps <= upper`, each `max` read, holds of an atom
+//! of the lower level that an atom of the upper one names as high. Any
+//! other atom is an edge to the upper level, which is then one level, or
+//! the lowest: the kernel tries no part of a `max` against the atom.
+//!
+//! **The ranks** are the least that hold every edge. A level of the block
+//! starts at zero, a path under a mention at the rank the blocks it reads
+//! give it (`universes::rank_at`), and each edge raises its upper end to
+//! its lower end's rank and its steps, until nothing moves: the longest
+//! paths of a system of difference constraints, relaxed as Bellman and
+//! Ford do (Cormen, Leiserson, Rivest and Stein, *Introduction to
+//! Algorithms*, section 24.4). A path raised past the rank its blocks
+//! gave it holds the edges that leave it in them
+//! (`universes::leaving_below`), which join the system then; two mentions
+//! that are one tie each path under one to the same path under the
+//! other, and so does each level a block on the way raised under them. A
+//! rank above every base and every step of the edges together is on a
+//! cycle that goes up a level: LUS2006.
+//!
+//! Time: O(V E) for V levels and E edges at worst, an edge relaxed each
+//! time its lower end rises, each rise bounded by the budget of steps.
+//! Space: the levels named and the edges.
+
+use std::collections::BTreeMap;
+
+use luminus_structures::{Id, Map, Set};
+use luminus_terms::{
+    Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
+    Site, Target, Term, Variance,
+};
+
+use crate::World;
+use crate::convert::AtMost;
+use crate::universes::{
+    Relation, block_at, leaving_below, raised_under, rank_at, relation, variance,
+};
+use crate::values::{Global, Instance, Level, LevelAtom, Source, Store};
+use crate::world::{Asked, Wrong};
+
+/// What a rule tells of the block's levels, and the question that needed
+/// it, for the fault.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Told {
+    /// `lower` is at most `upper`.
+    AtMost {
+        lower: Level,
+        upper: Level,
+        at: Id<Asked>,
+    },
+    /// Two mentions of `global` are one as `kind` asks.
+    One {
+        global: Global,
+        left: Instance,
+        right: Instance,
+        kind: OneKind,
+        at: Id<Asked>,
+    },
+    /// A field of a constructor of the `type` whose sort is `sort` stands
+    /// at `lower`.
+    Field {
+        sort: Level,
+        lower: Level,
+        at: Id<Asked>,
+    },
+}
+
+impl World<'_> {
+    /// Tells that `fact` holds, as `asked` needs: nothing where each atom of
+    /// its lower level is named as high by the upper one.
+    pub(crate) fn tell_at_most(&self, asked: Asked, fact: AtMost) {
+        let upper = self.store.atoms(fact.upper);
+        let shown = self.store.atoms(fact.lower).iter().all(|lower| {
+            (lower.at.is_none() && lower.steps == 0)
+                || upper.iter().any(|atom| {
+                    atom.steps >= lower.steps && (atom.at == lower.at || lower.at.is_none())
+                })
+        });
+        if !shown {
+            self.told.intern(Told::AtMost {
+                lower: fact.lower,
+                upper: fact.upper,
+                at: self.asked.intern(asked),
+            });
+        }
+    }
+
+    /// Tells that two mentions of `global` are one as `kind` asks.
+    pub(crate) fn tell_one(
+        &self,
+        asked: Asked,
+        (global, left, right, kind): (Global, Instance, Instance, OneKind),
+    ) {
+        self.told.intern(Told::One {
+            global,
+            left,
+            right,
+            kind,
+            at: self.asked.intern(asked),
+        });
+    }
+
+    /// Tells that a field of a constructor of the `type` whose sort is
+    /// `sort` stands at `lower`.
+    pub(crate) fn tell_field(&self, asked: Asked, sort: Level, lower: Level) {
+        self.told.intern(Told::Field {
+            sort,
+            lower,
+            at: self.asked.intern(asked),
+        });
+    }
+}
+
+/// A path of sites from the block in work: a sort of it, or a sort of
+/// another block under the mentions on the way.
+type Path = Vec<Site>;
+
+/// The table a block states, by paths, for `Table::state` to name.
+#[derive(Debug, Default)]
+pub struct Table {
+    edges: Vec<(Option<Path>, u32, Option<Path>)>,
+    ranks: Vec<(Path, u32)>,
+    ones: Vec<(Path, Path, OneKind, Member)>,
+    defined: Vec<(Site, Vec<PathPart>)>,
+}
+
+impl Table {
+    /// Writes the table into `block`: each path named as a site, and the
+    /// place of each site.
+    pub fn state(self, block: &mut Block) {
+        let name = |block: &mut Block, path: &[Site]| {
+            let (first, rest) = path.split_first().expect("a path has a site");
+            rest.iter()
+                .fold(*first, |parent, inner| block.name_path(parent, *inner))
+        };
+        let end =
+            |block: &mut Block, path: &Option<Path>| path.as_ref().map(|path| name(block, path));
+        let mut edges = Vec::with_capacity(self.edges.len());
+        for (lower, steps, upper) in &self.edges {
+            edges.push(Edge {
+                lower: end(block, lower),
+                upper: end(block, upper),
+                steps: *steps,
+            });
+        }
+        let ranks = self
+            .ranks
+            .iter()
+            .map(|(path, rank)| (name(block, path), *rank))
+            .collect();
+        let ones: Vec<One> = self
+            .ones
+            .iter()
+            .map(|(left, right, kind, member)| One {
+                left: name(block, left),
+                right: name(block, right),
+                kind: *kind,
+                member: *member,
+            })
+            .collect();
+        let mut defined = Vec::with_capacity(self.defined.len());
+        for (site, parts) in &self.defined {
+            let atoms = parts
+                .iter()
+                .map(|(level, steps)| Atom {
+                    level: end(block, level),
+                    steps: *steps,
+                })
+                .collect();
+            defined.push((*site, atoms));
+        }
+        let places = places(block);
+        block.set_levels(Levels::new(edges, ranks, &ones, defined, places));
+    }
+}
+
+/// A level of the system: the lowest one, or a path.
+type Node = Option<u32>;
+
+/// A part of a `max`: a level, and how far above it.
+type Part = (Node, u32);
+
+/// A part of a `max` the table states, by its path.
+type PathPart = (Option<Path>, u32);
+
+/// An edge that leaves a level: the upper end, the steps, and the
+/// question that needed it, none for an edge a block read states.
+type Leaving = (Node, u32, Option<Id<Asked>>);
+
+/// Why the block's levels cannot stand: the question that needed the
+/// fact, where one did, and what is wrong.
+pub(crate) type Refused = (Option<Id<Asked>>, Wrong);
+
+/// The block's table, from what its rules told, or the fault: the
+/// question that needed a fact the levels cannot hold, and what is wrong.
+pub(crate) fn settle(world: &World<'_>, told: Vec<Told>) -> Result<Table, Refused> {
+    let mut settling = Settling::new(world);
+    let mut facts = Vec::new();
+    let mut ones = Vec::new();
+    for told in told {
+        match told {
+            Told::AtMost { lower, upper, at } => facts.push((lower, upper, at)),
+            Told::Field { sort, lower, at } => match settling.defined_site(sort) {
+                Some(site) => settling.parts.entry(site).or_default().push((lower, at)),
+                None => facts.push((lower, sort, at)),
+            },
+            Told::One {
+                global,
+                left,
+                right,
+                kind,
+                at,
+            } => ones.push((global, left, right, kind, at)),
+        }
+    }
+    let mut table = Table::default();
+    for site in settling.definable.clone() {
+        let parts = settling.defined(site)?;
+        table.defined.push((
+            site,
+            parts
+                .into_iter()
+                .map(|(node, steps)| {
+                    (
+                        node.map(|node| settling.paths[node as usize].clone()),
+                        steps,
+                    )
+                })
+                .collect(),
+        ));
+    }
+    for (global, left, right, kind, at) in ones {
+        let (Some(left), Some(right)) = (world.instance_sites(left), world.instance_sites(right))
+        else {
+            return Err((Some(at), Wrong::Level(None)));
+        };
+        settling.link(left, right, kind, global.member, at)?;
+    }
+    for (lower, upper, at) in facts {
+        for (lower, upper, steps) in settling.edges_of(lower, upper, at)? {
+            table.edges.push((
+                lower.map(|node| settling.paths[node as usize].clone()),
+                steps,
+                upper.map(|node| settling.paths[node as usize].clone()),
+            ));
+        }
+    }
+    settling.relax()?;
+    for (index, path) in settling.paths.iter().enumerate() {
+        if settling.rank[index] > settling.base[index] {
+            table.ranks.push((path.clone(), settling.rank[index]));
+        }
+    }
+    table.ones = settling
+        .links
+        .iter()
+        .map(|link| {
+            (
+                link.left.clone(),
+                link.right.clone(),
+                link.kind,
+                link.member,
+            )
+        })
+        .collect();
+    Ok(table)
+}
+
+/// Two mentions that are one, by their paths.
+struct Link {
+    left: Path,
+    right: Path,
+    kind: OneKind,
+    member: Member,
+    at: Id<Asked>,
+}
+
+/// The system of the block's levels in work.
+struct Settling<'w, 'b> {
+    world: &'w World<'b>,
+    block: &'b Block,
+    /// The sorts of the block's `type`s: each the `max` of its parts.
+    definable: Vec<Site>,
+    parts: BTreeMap<Site, Vec<(Level, Id<Asked>)>>,
+    paths: Vec<Path>,
+    named: Map<Path, u32>,
+    base: Vec<u32>,
+    rank: Vec<u32>,
+    /// The edges that leave each level: the upper end, the steps, and the
+    /// question that needed it, none for an edge a block read states.
+    leaving: Vec<Vec<Leaving>>,
+    /// Whether the edges that leave a path in the blocks it reads joined.
+    below: Vec<bool>,
+    /// What raises a level from the lowest one.
+    above_lowest: Vec<(u32, u32, Id<Asked>)>,
+    links: Vec<Link>,
+    /// The levels named and not yet tied by the links.
+    fresh: Vec<u32>,
+    queue: Vec<u32>,
+    /// What bounds a rank around no cycle: the highest base, and the steps
+    /// of every edge together.
+    bound: u64,
+    steps: u64,
+}
+
+impl<'w, 'b> Settling<'w, 'b> {
+    fn new(world: &'w World<'b>) -> Self {
+        let block = world.block;
+        let definable = block
+            .members()
+            .filter_map(|member| match block.declaration(member)? {
+                Declaration::Former { type_, .. } => former_sort(block, type_),
+                _ => None,
+            })
+            .collect();
+        Settling {
+            world,
+            block,
+            definable,
+            parts: BTreeMap::new(),
+            paths: Vec::new(),
+            named: Map::default(),
+            base: Vec::new(),
+            rank: Vec::new(),
+            leaving: Vec::new(),
+            below: Vec::new(),
+            above_lowest: Vec::new(),
+            links: Vec::new(),
+            fresh: Vec::new(),
+            queue: Vec::new(),
+            bound: 0,
+            steps: 0,
+        }
+    }
+
+    /// The sort of a `type` of the block `level` is, where it is one.
+    fn defined_site(&self, level: Level) -> Option<Site> {
+        match self.world.store.atoms(level) {
+            [
+                LevelAtom {
+                    at: Some((Source::Work, key, site)),
+                    steps: 0,
+                },
+            ] if *key == Store::instance_key(Instance::OWN) && self.definable.contains(site) => {
+                Some(*site)
+            }
+            _ => None,
+        }
+    }
+
+    /// The level of a path, named where it was not.
+    fn node(&mut self, path: Path) -> Result<u32, Wrong> {
+        if let Some(node) = self.named.get(&path) {
+            return Ok(*node);
+        }
+        let base = match path.as_slice() {
+            [_] => 0,
+            [first, rest @ ..] => rank_at(block_at(self.block, *first)?.0, rest)?,
+            [] => return Err(Wrong::Malformed),
+        };
+        let node = self.paths.len() as u32;
+        self.paths.push(path.clone());
+        self.named.insert(path, node);
+        self.base.push(base);
+        self.rank.push(base);
+        self.leaving.push(Vec::new());
+        self.below.push(false);
+        self.bound = self.bound.max(u64::from(base));
+        self.fresh.push(node);
+        self.queue.push(node);
+        Ok(node)
+    }
+
+    /// The parts of `level`, each `max` of a sort of a `type` of the block
+    /// read: the levels, none for the lowest one, each some steps up.
+    fn parts_of(&mut self, level: Level, at: Id<Asked>) -> Result<Vec<Part>, Refused> {
+        let mut parts = Vec::new();
+        for atom in self.world.store.atoms(level).to_vec() {
+            let Some((source, key, site)) = atom.at else {
+                parts.push((None, atom.steps));
+                continue;
+            };
+            if source == Source::Work
+                && key == Store::instance_key(Instance::OWN)
+                && self.definable.contains(&site)
+            {
+                for (node, steps) in self.defined(site)? {
+                    parts.push((node, steps + atom.steps));
+                }
+                continue;
+            }
+            let path = self
+                .world
+                .path((source, key, site))
+                .ok_or((Some(at), Wrong::Level(None)))?;
+            let node = self.node(path).map_err(|wrong| (Some(at), wrong))?;
+            parts.push((Some(node), atom.steps));
+        }
+        Ok(parts)
+    }
+
+    /// The parts of the `max` the sort of a `type` at `site` stands at:
+    /// the levels of its fields, a sort of the block among them read as
+    /// its own `max`. One met again at no step up adds nothing; one met
+    /// again above itself is a cycle. A loop over a stack of the sorts on
+    /// the way, each with the atoms of its parts still to read.
+    fn defined(&mut self, site: Site) -> Result<Vec<Part>, Refused> {
+        let mut found: BTreeMap<Node, u32> = BTreeMap::new();
+        let mut way = vec![(site, 0, self.atoms_of(site), 0)];
+        while let Some((_, steps, atoms, next)) = way.last_mut() {
+            let Some(&(atom, told)) = atoms.get(*next) else {
+                way.pop();
+                continue;
+            };
+            *next += 1;
+            let up = *steps + atom.steps;
+            match atom.at {
+                Some((Source::Work, key, inner))
+                    if key == Store::instance_key(Instance::OWN)
+                        && self.definable.contains(&inner) =>
+                {
+                    match way.iter().find(|(met, ..)| *met == inner) {
+                        Some((_, before, ..)) if up > *before => {
+                            return Err((Some(told), Wrong::Level(Some(inner))));
+                        }
+                        Some(_) => {}
+                        None => way.push((inner, up, self.atoms_of(inner), 0)),
+                    }
+                }
+                Some(at) => {
+                    let path = self
+                        .world
+                        .path(at)
+                        .ok_or((Some(told), Wrong::Level(None)))?;
+                    let node = self.node(path).map_err(|wrong| (Some(told), wrong))?;
+                    let entry = found.entry(Some(node)).or_insert(up);
+                    *entry = (*entry).max(up);
+                }
+                None if up > 0 => {
+                    let entry = found.entry(None).or_insert(up);
+                    *entry = (*entry).max(up);
+                }
+                None => {}
+            }
+        }
+        Ok(found.into_iter().collect())
+    }
+
+    /// The atoms of the levels of the fields told of the sort at `site`,
+    /// each with the question that told it.
+    fn atoms_of(&self, site: Site) -> Vec<(LevelAtom, Id<Asked>)> {
+        let mut atoms = Vec::new();
+        for (level, told) in self.parts.get(&site).into_iter().flatten() {
+            atoms.extend(
+                self.world
+                    .store
+                    .atoms(*level)
+                    .iter()
+                    .map(|atom| (*atom, *told)),
+            );
+        }
+        atoms
+    }
+
+    /// The edges the fact `lower <= upper` asks, each kept: the atoms of the
+    /// lower level the upper one does not show as written.
+    fn edges_of(
+        &mut self,
+        lower: Level,
+        upper: Level,
+        at: Id<Asked>,
+    ) -> Result<Vec<(Node, Node, u32)>, Refused> {
+        let lower = self.parts_of(lower, at)?;
+        let upper = self.parts_of(upper, at)?;
+        let mut edges = Vec::new();
+        for (part, steps) in lower {
+            let shown = upper
+                .iter()
+                .any(|(above, up)| *up >= steps && (*above == part || part.is_none()));
+            if shown || (part.is_none() && steps == 0) {
+                continue;
+            }
+            let upper = match upper.as_slice() {
+                [] => None,
+                [(Some(upper), 0)] => Some(*upper),
+                _ => {
+                    return Err((
+                        Some(at),
+                        Wrong::Level(self.blamed(upper.first().and_then(|part| part.0))),
+                    ));
+                }
+            };
+            self.edge(part, steps, upper, Some(at))
+                .map_err(|wrong| (Some(at), wrong))?;
+            edges.push((part, upper, steps));
+        }
+        Ok(edges)
+    }
+
+    fn blamed(&self, node: Node) -> Option<Site> {
+        node.map(|node| self.paths[node as usize][0])
+    }
+
+    /// Keeps `lower + steps <= upper`.
+    fn edge(
+        &mut self,
+        lower: Node,
+        steps: u32,
+        upper: Node,
+        at: Option<Id<Asked>>,
+    ) -> Result<(), Wrong> {
+        self.steps += u64::from(steps);
+        match (lower, upper) {
+            (None, None) if steps > 0 => Err(Wrong::Level(None)),
+            (None, None) => Ok(()),
+            (None, Some(upper)) => {
+                let at = at.ok_or(Wrong::Malformed)?;
+                self.above_lowest.push((upper, steps, at));
+                if self.rank[upper as usize] < steps {
+                    self.rank[upper as usize] = steps;
+                    self.queue.push(upper);
+                }
+                Ok(())
+            }
+            (Some(lower), upper) => {
+                self.leaving[lower as usize].push((upper, steps, at));
+                self.queue.push(lower);
+                Ok(())
+            }
+        }
+    }
+
+    /// Ties the levels under two mentions that are one.
+    fn link(
+        &mut self,
+        left: Path,
+        right: Path,
+        kind: OneKind,
+        member: Member,
+        at: Id<Asked>,
+    ) -> Result<(), Refused> {
+        if self.links.iter().any(|link| {
+            link.left == left && link.right == right && link.kind == kind && link.member == member
+        }) {
+            return Ok(());
+        }
+        // The levels a block on the way to each mention raised under it
+        // are tied now; the others as they are named.
+        for mention in [&left, &right] {
+            for (_, below) in
+                raised_under(self.block, mention).map_err(|wrong| (Some(at), wrong))?
+            {
+                let path = mention.iter().chain(&below).copied().collect();
+                self.node(path).map_err(|wrong| (Some(at), wrong))?;
+            }
+        }
+        self.links.push(Link {
+            left,
+            right,
+            kind,
+            member,
+            at,
+        });
+        // Every level named so far is tied by the new link; each named
+        // after it, by every link (`tie`).
+        let index = self.links.len() - 1;
+        for node in 0..self.paths.len() as u32 {
+            self.tie_by(node, index)
+                .map_err(|wrong| (Some(at), wrong))?;
+        }
+        self.tie().map_err(|wrong| (Some(at), wrong))
+    }
+
+    /// Ties each level named since the last tie by every link.
+    fn tie(&mut self) -> Result<(), Wrong> {
+        while let Some(node) = self.fresh.pop() {
+            for index in 0..self.links.len() {
+                self.tie_by(node, index)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Ties the level `node` to the same path under the other mention of
+    /// the link at `index`, where it stands under one of its mentions.
+    fn tie_by(&mut self, node: u32, index: usize) -> Result<(), Wrong> {
+        let path = &self.paths[node as usize];
+        let link = &self.links[index];
+        let (kind, member, at) = (link.kind, link.member, link.at);
+        let (here, there, forward) = if path.len() > link.left.len() && path.starts_with(&link.left)
+        {
+            (&link.left, &link.right, true)
+        } else if path.len() > link.right.len() && path.starts_with(&link.right) {
+            (&link.right, &link.left, false)
+        } else {
+            return Ok(());
+        };
+        let rest = path[here.len()..].to_vec();
+        let mut read = self.block;
+        for site in here {
+            read = block_at(read, *site)?.0;
+        }
+        let related = relation(kind, member, variance(read, &rest)?);
+        if related == Relation::Unrelated {
+            return Ok(());
+        }
+        let other: Path = there.iter().chain(&rest).copied().collect();
+        let other = self.node(other)?;
+        let (left, right) = if forward {
+            (node, other)
+        } else {
+            (other, node)
+        };
+        self.edge(Some(left), 0, Some(right), Some(at))?;
+        if related == Relation::Equal {
+            self.edge(Some(right), 0, Some(left), Some(at))?;
+        }
+        Ok(())
+    }
+
+    /// Raises each rank to what its edges ask, until nothing moves.
+    fn relax(&mut self) -> Result<(), Refused> {
+        let fallback = self
+            .above_lowest
+            .first()
+            .map(|raise| raise.2)
+            .or_else(|| self.links.first().map(|link| link.at))
+            .or_else(|| self.leaving.iter().flatten().find_map(|edge| edge.2));
+        let mut budget = crate::evaluate::Budget::new();
+        self.tie().map_err(|wrong| (fallback, wrong))?;
+        while let Some(lower) = self.queue.pop() {
+            let mut index = 0;
+            while index < self.leaving[lower as usize].len() {
+                let (upper, steps, at) = self.leaving[lower as usize][index];
+                index += 1;
+                let blame = |wrong| (at.or(fallback), wrong);
+                budget.steps = budget
+                    .steps
+                    .checked_sub(1)
+                    .ok_or_else(|| blame(Wrong::Bound))?;
+                let Some(upper) = upper else {
+                    continue;
+                };
+                let raised = self.rank[lower as usize] + steps;
+                if raised <= self.rank[upper as usize] {
+                    continue;
+                }
+                self.rank[upper as usize] = raised;
+                if u64::from(raised) > self.bound + self.steps {
+                    return Err(blame(Wrong::Level(self.blamed(Some(upper)))));
+                }
+                // A path raised past its base holds the edges that leave
+                // it in the blocks it reads.
+                if !self.below[upper as usize] {
+                    self.below[upper as usize] = true;
+                    let path = self.paths[upper as usize].clone();
+                    let mut found = Vec::new();
+                    leaving_below(self.block, &path, &mut |to, steps| {
+                        found.push((to, steps));
+                        Ok(())
+                    })
+                    .map_err(blame)?;
+                    for (to, steps) in found {
+                        let to = match to {
+                            None => None,
+                            Some(to) => Some(self.node(to).map_err(blame)?),
+                        };
+                        self.edge(Some(upper), steps, to, None).map_err(blame)?;
+                    }
+                    self.tie().map_err(blame)?;
+                }
+                self.queue.push(upper);
+            }
+        }
+        // An edge into the lowest level holds where its lower end stays
+        // there.
+        for (lower, leaving) in self.leaving.iter().enumerate() {
+            for (upper, steps, at) in leaving {
+                if upper.is_none() && self.rank[lower] + steps > 0 {
+                    return Err((at.or(fallback), Wrong::Level(Some(self.paths[lower][0]))));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The site of the sort a former's type ends in, where it is written so.
+fn former_sort(block: &Block, mut type_: Term) -> Option<Site> {
+    loop {
+        match block.form(type_) {
+            Form::FunctionType { result, .. } => type_ = result,
+            Form::Sort(_, site) => return site,
+            _ => return None,
+        }
+    }
+}
+
+/// Where a term stands, for the variance of the sites it writes
+/// (`language/theory.md`, Universes, Variance).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Standing {
+    Irrelevant,
+    Binder(Member),
+    Covariant,
+    Invariant,
+}
+
+impl Standing {
+    fn variance(self) -> Variance {
+        match self {
+            Standing::Irrelevant => Variance::Irrelevant,
+            Standing::Binder(member) => Variance::Binder(member),
+            Standing::Covariant => Variance::Covariant,
+            Standing::Invariant => Variance::Invariant,
+        }
+    }
+
+    /// Where a part stands that is no sort at a covariant place.
+    fn inside(self) -> Standing {
+        match self {
+            Standing::Covariant => Standing::Invariant,
+            other => other,
+        }
+    }
+}
+
+/// Where each site of a block stands, by the index of the site: one walk
+/// of the declared types and the bodies, each term once for each way it
+/// stands; none for a site no term of a member writes. O(the terms) in
+/// time and in space.
+fn places(block: &Block) -> Vec<Option<Place>> {
+    let mut work: Vec<(Term, Standing, bool)> = Vec::new();
+    for member in block.members() {
+        let Some(declaration) = block.declaration(member) else {
+            continue;
+        };
+        match declaration {
+            Declaration::Former { type_, .. } | Declaration::External { type_, .. } => {
+                work.push((type_, Standing::Irrelevant, false));
+            }
+            Declaration::Constructor { type_, former, .. } => {
+                // The parameters of the `type` do not count; its fields are
+                // covariant.
+                let parameters = block.declaration(former).map_or(0, |former| {
+                    match block.form(former.type_()) {
+                        Form::FunctionType { binders, .. } => binders.len(),
+                        _ => 0,
+                    }
+                });
+                match block.form(type_) {
+                    Form::FunctionType {
+                        binders, result, ..
+                    } => {
+                        for position in 0..binders.len() {
+                            let binder = binders.get(position);
+                            let standing = if position < parameters {
+                                Standing::Irrelevant
+                            } else {
+                                Standing::Covariant
+                            };
+                            work.push((binder.type_, standing, false));
+                            if let Default::Given(default) = binder.default {
+                                work.push((default, standing.inside(), false));
+                            }
+                        }
+                        work.push((result, Standing::Irrelevant, false));
+                    }
+                    _ => work.push((type_, Standing::Irrelevant, false)),
+                }
+            }
+            Declaration::Declared { type_ } | Declaration::Definition { type_, .. } => {
+                // The leading binders of the function a definition is.
+                let leading = Standing::Binder(member);
+                let mut function = |term: Term, under_standing: Standing| match block.form(term) {
+                    Form::FunctionType {
+                        binders,
+                        result: under,
+                        ..
+                    }
+                    | Form::Function {
+                        binders,
+                        body: under,
+                        ..
+                    } => {
+                        for position in 0..binders.len() {
+                            let binder = binders.get(position);
+                            work.push((binder.type_, leading, false));
+                            if let Default::Given(default) = binder.default {
+                                work.push((default, leading, false));
+                            }
+                        }
+                        work.push((under, under_standing, false));
+                    }
+                    _ => work.push((term, under_standing, false)),
+                };
+                function(type_, Standing::Invariant);
+                if let Declaration::Definition { body, .. } = declaration {
+                    // A level only the body of a lemma names is the block's
+                    // to choose.
+                    let standing = if block.gives_proof(member) {
+                        Standing::Irrelevant
+                    } else {
+                        Standing::Covariant
+                    };
+                    function(body, standing);
+                }
+            }
+        }
+    }
+    let mut places: Vec<Option<Place>> = vec![None; block.sites() as usize];
+    let mut note = |site: Site, standing: Standing, called: bool| {
+        let place = &mut places[site.index()];
+        *place = Some(match *place {
+            None => Place {
+                variance: standing.variance(),
+                called,
+            },
+            Some(before) => Place {
+                variance: joined(before.variance, standing.variance()),
+                called: before.called && called,
+            },
+        });
+    };
+    let gives_proof = |target: Target| match target {
+        Target::Own(member) => block.gives_proof(member),
+        Target::Imported(import) => {
+            let (other, member) = block.imported(import);
+            other.gives_proof(member)
+        }
+    };
+    let mut seen = Set::default();
+    while let Some((term, standing, callee)) = work.pop() {
+        if !seen.insert((term, standing, callee)) {
+            continue;
+        }
+        // What a member that gives a proof is called on, and a proof the
+        // checker wrote, name levels that are the block's to choose.
+        let proof = match block.form(term) {
+            Form::Ap { .. } => true,
+            Form::Application { function, .. } => {
+                matches!(block.form(function), Form::Mention(target, _) if gives_proof(target))
+            }
+            _ => false,
+        };
+        let standing = if proof {
+            Standing::Irrelevant
+        } else {
+            standing
+        };
+        let inside = standing.inside();
+        match block.form(term) {
+            Form::Sort(_, Some(site)) => note(site, standing, true),
+            Form::Mention(_, Some(site)) => note(site, standing, callee),
+            Form::Application {
+                function,
+                arguments,
+            } => {
+                // What a decided proof is applied to stands only in a
+                // proof.
+                let arguments_stand = match block.form(function) {
+                    Form::Mention(..) => {
+                        work.push((function, standing, true));
+                        inside
+                    }
+                    Form::Decided { .. } => {
+                        work.push((function, inside, false));
+                        Standing::Irrelevant
+                    }
+                    _ => {
+                        work.push((function, inside, false));
+                        inside
+                    }
+                };
+                work.extend(
+                    arguments
+                        .iter()
+                        .map(|argument| (argument, arguments_stand, false)),
+                );
+            }
+            Form::FunctionType {
+                binders, result, ..
+            } => {
+                for position in 0..binders.len() {
+                    let binder = binders.get(position);
+                    work.push((binder.type_, inside, false));
+                    if let Default::Given(default) = binder.default {
+                        work.push((default, inside, false));
+                    }
+                }
+                work.push((result, standing, false));
+            }
+            // Each part of a term of any other form stands inside it, and a
+            // proof, or the type of one, where nothing is read.
+            form => form.parts_as(|branch| block.branch_form(branch), &mut |part, _, role| {
+                let standing = match role {
+                    Role::Proof => Standing::Irrelevant,
+                    _ => inside,
+                };
+                work.push((part, standing, false));
+            }),
+        }
+    }
+    places
+}
+
+fn joined(left: Variance, right: Variance) -> Variance {
+    match (left, right) {
+        (Variance::Irrelevant, other) | (other, Variance::Irrelevant) => other,
+        (left, right) if left == right => left,
+        _ => Variance::Invariant,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use luminus_terms::{Block, TermBuilder};
+
+    use crate::world::Wrong;
+    use crate::{Verdict, admit_stating};
+
+    /// `T: Type@high = Type@low`: the body, a sort, is a value of the sort
+    /// one level up, which must fit the declared one.
+    fn sort_in_sort(high_is_low: bool) -> Block {
+        let mut builder = TermBuilder::new();
+        let member = builder.reserve();
+        let (high, low) = (builder.site(), builder.site());
+        let type_ = builder.sort(None, Some(high));
+        let body = builder.sort(None, Some(if high_is_low { high } else { low }));
+        builder.define(member, type_, body);
+        builder.close_cycle(&[(member, &[], Box::default())]);
+        builder.freeze().unwrap()
+    }
+
+    #[test]
+    fn a_sort_fits_a_sort_its_table_raises() {
+        let mut block = sort_in_sort(false);
+        let (verdict, _, table) = admit_stating(&block);
+        assert_eq!(verdict, Verdict::Admitted);
+        table
+            .expect("an admitted block has a table")
+            .state(&mut block);
+        assert_eq!(block.levels().edges().len(), 1);
+        assert_eq!(block.levels().ranks().len(), 1);
+        assert_eq!(block.levels().ranks()[0].1, 1);
+    }
+
+    #[test]
+    fn a_sort_in_itself_goes_up_a_level_around_a_cycle() {
+        let (verdict, _, table) = admit_stating(&sort_in_sort(true));
+        assert!(
+            matches!(verdict, Verdict::Refused(fault) if matches!(fault.wrong, Wrong::Level(_))),
+            "{verdict:?}"
+        );
+        assert!(table.is_none());
+    }
+}

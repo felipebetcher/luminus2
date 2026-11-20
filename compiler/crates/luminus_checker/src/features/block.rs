@@ -21,7 +21,7 @@ use crate::features::Here;
 use crate::features::answers::{Parts, Stands, place};
 use crate::features::declarations::Shape;
 use crate::features::known::StatedKnown;
-use crate::features::levels::{FieldsFit, StatedLevels};
+use crate::features::levels::FieldsFit;
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::uses::{Hold, Standing, hold_of};
@@ -133,7 +133,6 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
             ask(StatedKnown(member)).await?;
         }
     }
-    ask(StatedLevels).await?;
     Ok(())
 }
 

@@ -177,9 +177,12 @@ by path, and adding two is a merge.
   - actions, the least set the rules allow over the cycle: a round,
     started from "nothing acts";
   - positivity, a round over the fields of the block's types;
-  - levels: each fact a rule tells is a fact of the block; the ranks are
-    stated by whoever proposes the block, and the kernel requires each
-    fact of them, with no search.
+  - levels: each fact a rule needs is told to the block's table (a fact
+    `lower <= upper`, two mentions of one member that are one, the level
+    of a field), and once the rules end the table is settled: the least
+    ranks that hold every fact, or the cycle that refuses the block. It
+    is written into the admitted block, for the blocks that read it.
+    Nothing is searched, and nothing of it is taken from the proposer.
 
 ## The elaborator on the checker
 
@@ -208,8 +211,8 @@ the call turns around.
 - **The searches** are the machine's: implicit arguments and defaults
   are holes with stages at the end of a statement (tokens, one value, the
   table of instances, hypotheses, deciders, defaults); instances and
-  overloads are attempts in order; the actions and the least ranks of
-  levels are rounds or a last stage. The deciders and the search for
+  overloads are attempts in order; the actions are a round. The table of
+  levels is the kernel's, settled once the rules end. The deciders and the search for
   tokens stay one rule each, local algorithms over values.
 - **What goes** with the kernel: `walk.rs`, `Step`, `waits_on`, the
   checkpoints and the trail of unknowns (a rule that cannot go on waits

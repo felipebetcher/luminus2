@@ -40,6 +40,9 @@ pub struct World<'b> {
     pub(crate) faults: Interned<Fault>,
     /// What comparisons need (`features/conversion.rs`).
     pub(crate) needs: Interned<Box<[Need]>>,
+    /// What the rules tell of the block's levels, read once they end
+    /// (`table.rs`).
+    pub(crate) told: Interned<crate::table::Told>,
     /// The answers of questions a computation reads (`waiting.rs`).
     pub(crate) answers: crate::waiting::Answers,
     /// The layouts asked and found (`layout.rs`).
@@ -64,6 +67,7 @@ impl<'b> World<'b> {
             paths: Interned::new(),
             faults: Interned::new(),
             needs: Interned::new(),
+            told: Interned::new(),
             answers: crate::waiting::Answers::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
@@ -228,14 +232,17 @@ impl<'b> World<'b> {
     /// A refusal for a fault of `term`.
     pub(crate) fn fault(&self, at: Asked, wrong: Wrong) -> Refusal {
         Refusal::Data(ValueId(u64::from(
-            self.faults
-                .intern(Fault {
-                    member: Some(at.member),
-                    term: Some(at.term),
-                    wrong,
-                })
-                .word(),
+            self.faults.intern(self.fault_at(&at, wrong)).word(),
         )))
+    }
+
+    /// The fault `wrong` at the term `at` asks of.
+    pub(crate) fn fault_at(&self, at: &Asked, wrong: Wrong) -> Fault {
+        Fault {
+            member: Some(at.member),
+            term: Some(at.term),
+            wrong,
+        }
     }
 
     pub(crate) fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {

@@ -5,11 +5,11 @@
 //! Conversion (`convert.rs`) is a computation, which asks nothing, so it
 //! answers what only a question can say as needs (`Need`), and the rule
 //! that compared asks that they hold (`Holds`), named by the term that
-//! needs them, so no rule can compare and drop them. Each need is
-//! evidence checked by lookups and no search:
+//! needs them, so no rule can compare and drop them. No need is searched:
 //!
-//! - a fact about levels is found among the edges the block states,
-//!   which a block that mentions this one reads (`World::holds`);
+//! - a fact about levels, and two mentions of one member that are one,
+//!   are told to the block's table, which holds every fact told or
+//!   refuses the block once its rules end (`table.rs`);
 //! - two marks of one binder must hold a value of its type alike: a
 //!   question of the class of the type (`Fit::Alike`);
 //! - an equality of two function types or tuple types whose marks differ
@@ -20,8 +20,8 @@
 //! A comparison that failed where it read an answer not given yet (a
 //! layout, a property of a type: `waiting.rs`) asks it and compares again.
 //!
-//! Time: one comparison, then for each need a lookup or a question of a
-//! class; an equality read by marks walks the binders of its two types
+//! Time: one comparison, then for each need a fact told or a question of
+//! a class; an equality read by marks walks the binders of its two types
 //! once.
 
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
@@ -141,9 +141,13 @@ pub(crate) fn holds<'b>(question: Holds, world: &World<'b>) -> Result<(), Refusa
     let needs = world.needs.get(question.1).to_vec();
     for need in needs {
         match need {
-            Need::Level(fact) => world
-                .holds(fact)
-                .map_err(|wrong| world.fault(asked, wrong))?,
+            Need::Level(fact) => world.tell_at_most(asked, fact),
+            Need::One {
+                global,
+                left,
+                right,
+                kind,
+            } => world.tell_one(asked, (global, left, right, kind)),
             Need::Alike {
                 type_,
                 context,

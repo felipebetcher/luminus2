@@ -2,15 +2,17 @@
 //! values are one, and whether a type fits where another is asked.
 //!
 //! Two calls of one definition are first compared as written: they are
-//! one where their arguments are and their two mentions are one
-//! (`language/theory.md`, Universes; `universes.rs`). Otherwise both values
+//! one where their arguments are and their two mentions are one, which
+//! needs their levels to be as the comparison asks (`language/theory.md`,
+//! Universes; `universes.rs`). Otherwise both values
 //! are read at their weak heads and compared by their heads, then part by
 //! part; a function is compared with any value by eta.
 //!
 //! Conversion is a computation and asks no question. What a comparison
 //! needs that only a question answers it answers as needs (`Need`), and
 //! the rule that asked checks them (`features/conversion.rs`): the facts
-//! `lower <= upper` that make two sorts one; two marks of one binder
+//! `lower <= upper` that make two sorts one, and two mentions of one
+//! member that are one, which join the block's table (`table.rs`); two marks of one binder
 //! that hold a value of its type alike (`language/theory.md`, The
 //! class); and which row an equality of two function types or two tuple
 //! types takes where their marks differ as written (`equality.rs`). A
@@ -26,7 +28,10 @@
 use crate::equality::Opened;
 use crate::evaluate::{Reader, Work};
 use crate::features::properties::Property;
-use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
+use crate::universes::Pairing;
+use crate::values::{
+    Closure, Elimination, Global, Head, Instance, Level, Node, Spine, Statement, Value,
+};
 use crate::waiting::Wanted;
 use crate::world::{Context, Wrong};
 use luminus_terms::{Class, Declaration, Form, OneKind, Read as _, SequenceStatement};
@@ -44,6 +49,15 @@ pub struct AtMost {
 pub enum Need {
     /// A fact about levels.
     Level(AtMost),
+    /// That two mentions of `global`, under two instances, are one as
+    /// `kind` asks: their levels equal, or the left ones at most the right
+    /// ones, by the variance of each (`universes.rs`).
+    One {
+        global: Global,
+        left: Instance,
+        right: Instance,
+        kind: OneKind,
+    },
     /// That two marks, written on one binder, hold a value of `type_`,
     /// read in `context`, alike.
     Alike {
@@ -324,14 +338,11 @@ impl Converting<'_, '_> {
     /// with what eliminates it, are one: as two calls where both are
     /// called, binder levels aside.
     fn mentions_one(
-        &self,
-        global: crate::values::Global,
-        (left, left_spine): (crate::values::Instance, Spine),
-        (right, right_spine): (crate::values::Instance, Spine),
+        &mut self,
+        global: Global,
+        (left, left_spine): (Instance, Spine),
+        (right, right_spine): (Instance, Spine),
     ) -> Result<bool, Wrong> {
-        if self.levels_aside || left == right {
-            return Ok(true);
-        }
         let store = self.reader.store();
         let called = |spine: Spine| {
             matches!(
@@ -344,7 +355,40 @@ impl Converting<'_, '_> {
         } else {
             OneKind::Mentions
         };
-        self.reader.world.mentions_one(global, left, right, kind)
+        self.one(global, left, right, kind)
+    }
+
+    /// Whether two mentions of `global`, under `left` and `right`, are one
+    /// as `kind` asks, and what that needs: a pair whose levels the
+    /// comparison relates is one where the block's levels make it so, which
+    /// the block's table settles once its rules end (`table.rs`).
+    fn one(
+        &mut self,
+        global: Global,
+        left: Instance,
+        right: Instance,
+        kind: OneKind,
+    ) -> Result<bool, Wrong> {
+        if self.levels_aside || left == right {
+            return Ok(true);
+        }
+        Ok(
+            match self.reader.world.mentions_one(global, left, right, kind)? {
+                Pairing::Free => true,
+                Pairing::Named => {
+                    if let Some(needs) = &mut self.needs {
+                        needs.push(Need::One {
+                            global,
+                            left,
+                            right,
+                            kind,
+                        });
+                    }
+                    true
+                }
+                Pairing::Unnamed => false,
+            },
+        )
     }
 
     /// `compare`, one level down: the two values at their weak heads.
@@ -539,15 +583,7 @@ impl Converting<'_, '_> {
                 } else {
                     OneKind::Mentions
                 };
-                if !self.levels_aside
-                    && left_instance != right_instance
-                    && !self.reader.world.mentions_one(
-                        left_global,
-                        left_instance,
-                        right_instance,
-                        kind,
-                    )?
-                {
+                if !self.one(left_global, left_instance, right_instance, kind)? {
                     return Ok(false);
                 }
                 self.all_same(work, depth, &left_arguments, &right_arguments)

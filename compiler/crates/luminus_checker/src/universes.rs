@@ -1,54 +1,41 @@
 //! Universe levels (`language/theory.md`, Universes), as the checker reads
-//! what a block states of them (`luminus_terms`, `levels.rs`).
+//! them: in the block in work, as its rules meet its sorts, and in the
+//! blocks it reads, as their tables state them (`luminus_terms`,
+//! `levels.rs`). What the block in work states is settled from what its
+//! rules told once they end (`table.rs`); its own table is never read.
 //!
 //! **A level** is a sort of a block read under an instance. An instance is
 //! the mentions from the block in work down to a block, so a level is a
 //! path of sites: those of the mentions, then the site of the sort. A sort
-//! its block defines as a `max` is read as that `max`, and a site that
+//! a block read defines as a `max` is read as that `max`, and a site that
 //! names a path as the site at its end, under the mentions on its way
 //! (`Reader::sort_level`): an atom of a level is a level of its own, and
 //! one path is one atom whoever read it.
 //!
-//! **A fact** `lower <= upper` holds of two levels where each atom of the
-//! lower one is named as high by the upper one, or is at most one of its
-//! atoms by an edge the block states, or one the block it reads gives
-//! the rest of the path under its first site, or one that ties it to the
-//! same path under a mention stated one with a mention on it
-//! (`leaving`). The edges are what the typing of the block asks
-//! (`luminus_terms`, `levels.rs`), and what a block that mentions this
-//! one reads: so each fact a rule needs is found among them, by lookups.
-//! The ranks the block states are a model of the edges, so they go up a
-//! level around no cycle: the feasible potential of a system of
-//! difference constraints (Cormen, Leiserson, Rivest and Stein,
-//! *Introduction to Algorithms*, section 24.4). The rank of a path is the
-//! one the block raised it to, the rank the block it reads gives it
-//! otherwise, and zero for a sort of the block.
+//! **What a block read gives a path** under its first site: the rank it
+//! states, or the rank the block it reads gives the rest of the path, and
+//! zero for a sort of its own (`rank_at`); the edges that leave the path
+//! there (`leaving_below`): those it states, and the same path under each
+//! mention it states one with a mention on the way; and the levels a block
+//! on the way raised under a mention (`raised_under`).
 //!
-//! **The table** a block states is checked once, at its end
-//! (`check_table`): every edge holds under the ranks, every level the
-//! block raised is at least what the block it reads gave it and holds
-//! each edge that leaves it there, and two mentions stated one have the
-//! same rank, by variance, at each level a block on the way raised.
+//! **Two mentions** of one member under two instances are one whatever
+//! the levels where the member's block has none the comparison relates;
+//! otherwise where the levels under them are as the kind of comparison
+//! asks, which the block in work's table settles (`World::mentions_one`).
 //!
-//! **Two mentions** of one member under two instances are one where the
-//! block states the pair, of a kind at least as strong as the comparison
-//! asks (`World::mentions_one`); a member of a block with no level is
-//! one mention everywhere.
+//! **Variance** is read from the places a block read states: that of a
+//! path is the place of its first site joined with the variance below it.
 //!
-//! **Variance** is read from the places the block states: that of a path
-//! is the place of its first site joined with the variance below it.
-//!
-//! Time: a fact is, for each atom, O(depth) lookups and the edges that
-//! leave its path, the depth being that of the path; a sort read is O(the atoms it comes to); the check of a table
-//! is O(depth) lookups for each edge, and for each rank the edges that
-//! leave its level. Space: the paths read.
+//! Time: a sort read is O(the atoms it comes to); a path read is O(depth)
+//! lookups, the depth being that of the path, and the edges that leave
+//! it. Space: the paths read.
 
 use std::sync::Arc;
 
 use luminus_terms::{Block, Member, OneKind, Place, Read, Site, Variance};
 
 use crate::World;
-use crate::convert::AtMost;
 use crate::evaluate::{Reader, Work};
 use crate::values::{Global, Instance, InstanceKey, Level, LevelAtom, Source, Store};
 use crate::world::Wrong;
@@ -72,7 +59,13 @@ impl Reader<'_, '_> {
             let mut sites = sites_of(self.world.source(source), site)?;
             let last = sites.pop().ok_or(Wrong::Malformed)?;
             let (source, instance) = self.read_under(source, instance, &sites)?;
-            match self.world.source(source).defined(last) {
+            // The block in work states no table: the `max` its sorts of
+            // `type`s stand at is settled once its rules end (`table.rs`).
+            let defined = match source {
+                Source::Work => None,
+                Source::Imported(_) => self.world.source(source).defined(last),
+            };
+            match defined {
                 Some(defined) => {
                     for atom in defined {
                         match atom.level {
@@ -130,83 +123,13 @@ impl Reader<'_, '_> {
 }
 
 impl World<'_> {
-    /// Whether `fact` holds: each atom of the lower level named as high
-    /// by the upper one, or at most one of its atoms by an edge that
-    /// leaves it, of those the block states or the blocks it reads give
-    /// under their mentions (`leaving`). The edges are what a block that
-    /// mentions this one reads of its levels, so a fact found there holds
-    /// at every instance; the ranks only show that the edges stand
-    /// together (`check_table`).
-    pub(crate) fn holds(&self, fact: AtMost) -> Result<(), Wrong> {
-        let store = &self.store;
-        let upper = store.atoms(fact.upper);
-        let mut paths: Option<Vec<(Option<Vec<Site>>, u32)>> = None;
-        for lower in store.atoms(fact.lower) {
-            if upper.iter().any(|atom| {
-                atom.steps >= lower.steps && (atom.at == lower.at || lower.at.is_none())
-            }) || (lower.at.is_none() && lower.steps == 0)
-            {
-                continue;
-            }
-            let refused = || {
-                let blamed = upper
-                    .iter()
-                    .chain([lower])
-                    .find_map(|atom| self.path(atom.at?))
-                    .map(|path| path[0]);
-                Wrong::Level(blamed)
-            };
-            let uppers = match &paths {
-                Some(paths) => paths,
-                None => {
-                    // A `max` of nothing is the lowest level.
-                    let mut found = Vec::with_capacity(upper.len().max(1));
-                    if upper.is_empty() {
-                        found.push((None, 0));
-                    }
-                    for atom in upper {
-                        let path = match atom.at {
-                            None => None,
-                            Some(at) => Some(self.path(at).ok_or_else(refused)?),
-                        };
-                        found.push((path, atom.steps));
-                    }
-                    paths.insert(found)
-                }
-            };
-            let mut found = false;
-            let mut edge = |to: Option<Vec<Site>>, steps: u32| {
-                found |= uppers.iter().any(|(path, above)| {
-                    *path == to && steps.saturating_add(*above) >= lower.steps
-                });
-                Ok(())
-            };
-            match lower.at {
-                Some(at) => {
-                    let path = self.path(at).ok_or_else(refused)?;
-                    leaving(self.block, &path, &mut edge)?;
-                }
-                None => {
-                    for stated in self.block.levels().edges_from(None) {
-                        let to = match stated.upper {
-                            None => None,
-                            Some(upper) => Some(sites_of(self.block, upper)?),
-                        };
-                        edge(to, stated.steps)?;
-                    }
-                }
-            }
-            if !found {
-                return Err(refused());
-            }
-        }
-        Ok(())
-    }
-
     /// The path of a level from the block in work: none where a mention
     /// on the way writes no site, or the path reads another block than
     /// the level's.
-    fn path(&self, (source, key, site): (Source, InstanceKey, Site)) -> Option<Vec<Site>> {
+    pub(crate) fn path(
+        &self,
+        (source, key, site): (Source, InstanceKey, Site),
+    ) -> Option<Vec<Site>> {
         let mut sites = self.instance_sites(instance_of(key))?;
         sites.push(site);
         let mut block: &Block = self.block;
@@ -218,7 +141,7 @@ impl World<'_> {
 
     /// The sites of the mentions from the block in work down to an
     /// instance; none where one writes no site.
-    fn instance_sites(&self, mut instance: Instance) -> Option<Vec<Site>> {
+    pub(crate) fn instance_sites(&self, mut instance: Instance) -> Option<Vec<Site>> {
         let mut sites = Vec::new();
         while let Some(id) = instance.0 {
             let node = self.store.instances.get(id);
@@ -229,11 +152,12 @@ impl World<'_> {
         Some(sites)
     }
 
-    /// Whether two mentions of `global`, under `left` and `right`, are
-    /// one as `kind` asks: one instance, a member of a block with no
-    /// level, of a block none of whose levels the kind relates, or a pair
-    /// the block states, of that kind or of `Mentions`, which asks the
-    /// most. O(the sites of the member's block) where they read two
+    /// Whether two mentions of `global`, under `left` and `right`, are one
+    /// as `kind` asks whatever the levels (one instance, a member of a
+    /// block with no level, or of a block none of whose levels the kind
+    /// relates), where the block's levels make them one, or not at all: a
+    /// mention on the way to one writes no site, so its levels have no
+    /// name. O(the sites of the member's block) where they read two
     /// instances.
     pub(crate) fn mentions_one(
         &self,
@@ -241,12 +165,14 @@ impl World<'_> {
         left: Instance,
         right: Instance,
         kind: OneKind,
-    ) -> Result<bool, Wrong> {
-        if left == right || !self.source(global.source).has_levels() {
-            return Ok(true);
+    ) -> Result<Pairing, Wrong> {
+        // A mention inside the block stands at the block's levels.
+        if left == right
+            || global.source == Source::Work
+            || !self.source(global.source).has_levels()
+        {
+            return Ok(Pairing::Free);
         }
-        // Where no level of the member's block is related by the kind of
-        // comparison, the two mentions ask nothing of their levels.
         let read = self.source(global.source).levels();
         if read
             .places()
@@ -254,22 +180,27 @@ impl World<'_> {
             .flatten()
             .all(|place| relation(kind, global.member, place.variance) == Relation::Unrelated)
         {
-            return Ok(true);
+            return Ok(Pairing::Free);
         }
-        let named = |instance| {
-            self.instance_sites(instance)
-                .and_then(|sites| site_of(self.block, &sites))
-        };
-        let (Some(left), Some(right)) = (named(left), named(right)) else {
-            return Ok(false);
-        };
-        Ok(self.block.levels().ones_of(left).iter().any(|link| {
-            link.to == right
-                && link.member == global.member
-                && link.forward
-                && (link.kind == kind || link.kind == OneKind::Mentions)
-        }))
+        Ok(
+            match (self.instance_sites(left), self.instance_sites(right)) {
+                (Some(_), Some(_)) => Pairing::Named,
+                _ => Pairing::Unnamed,
+            },
+        )
     }
+}
+
+/// How two mentions of one member pair (`World::mentions_one`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Pairing {
+    /// One, whatever the levels.
+    Free,
+    /// One where the levels under the two are as the kind asks, which the
+    /// block's table settles (`table.rs`).
+    Named,
+    /// Not one: the levels under one of them have no name.
+    Unnamed,
 }
 
 fn instance_of(key: InstanceKey) -> Instance {
@@ -277,7 +208,7 @@ fn instance_of(key: InstanceKey) -> Instance {
 }
 
 /// The block the mention at a site of a block reads, and the member.
-fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
+pub(crate) fn block_at(block: &Block, site: Site) -> Result<(&Arc<Block>, Member), Wrong> {
     let import = block.of_site(site).mentioned.ok_or(Wrong::Malformed)?;
     Ok(block.imported(import))
 }
@@ -310,7 +241,7 @@ fn site_of(block: &Block, sites: &[Site]) -> Option<Site> {
 /// The rank of a path in a block: the rank the block gave it where it
 /// raised it, and otherwise the rank in the block read under its first
 /// site; zero for a sort of the block it did not raise.
-fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wrong> {
+pub(crate) fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wrong> {
     loop {
         if let Some(rank) = site_of(block, sites).and_then(|site| block.levels().rank(site)) {
             return Ok(rank);
@@ -328,7 +259,7 @@ fn rank_at(mut block: &Block, mut sites: &[Site]) -> Result<u32, Wrong> {
 
 /// How the levels at one path under two mentions that are one compare.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Relation {
+pub(crate) enum Relation {
     Unrelated,
     Equal,
     /// The level under the left mention is at most the one under the
@@ -336,7 +267,7 @@ enum Relation {
     AtMost,
 }
 
-fn relation(kind: OneKind, member: Member, variance: Variance) -> Relation {
+pub(crate) fn relation(kind: OneKind, member: Member, variance: Variance) -> Relation {
     match variance {
         Variance::Irrelevant => Relation::Unrelated,
         Variance::Binder(of) if kind == OneKind::Calls && of == member => Relation::Unrelated,
@@ -377,7 +308,7 @@ fn under_mention(place: Place, target: Member, inner: Variance) -> Variance {
 /// that names a part of the path. Each is the variance of a suffix of the
 /// path, read in the block the path reaches there, so they are found once
 /// each, from the last site back: O(depth squared) lookups.
-fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
+pub(crate) fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
     if sites.is_empty() {
         return Err(Wrong::Malformed);
     }
@@ -418,17 +349,21 @@ fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong> {
     Ok(suffixes[0])
 }
 
-/// Gives each edge that leaves a path in a block: the path it goes to, or
-/// none for the lowest level, and its steps. They are the edges the block
-/// states from the path, the same path under each mention that is one
-/// with a mention on it, and the edges that leave the rest of the path in
-/// the block read under its first site.
-fn leaving(
+/// Gives each edge that leaves a path of the block in work in the blocks
+/// it reads: the path it goes to, or none for the lowest level, and its
+/// steps. They are the edges a block on the way states from the rest of
+/// the path, and the same path under each mention that is one with a
+/// mention on it there. The block in work's own edges are not read: its
+/// table is what its rules settle (`table.rs`).
+pub(crate) fn leaving_below(
     block: &Block,
     sites: &[Site],
     edge: &mut impl FnMut(Option<Vec<Site>>, u32) -> Result<(), Wrong>,
 ) -> Result<(), Wrong> {
-    let (mut block, mut before) = (block, 0);
+    let [first, _, ..] = sites else {
+        return Ok(());
+    };
+    let (mut block, mut before) = (block_at(block, *first)?.0.as_ref(), 1);
     loop {
         let below = &sites[before..];
         let under = |target: Vec<Site>| -> Vec<Site> {
@@ -481,7 +416,7 @@ fn leaving(
 /// The levels under a mention that a block on the way to it raised: each
 /// path below it that one of those blocks gave a rank, with the block the
 /// mention reads. None for a mention of the block itself.
-fn raised_under<'b>(
+pub(crate) fn raised_under<'b>(
     block: &'b Block,
     mention: &[Site],
 ) -> Result<Vec<(&'b Block, Vec<Site>)>, Wrong> {
@@ -503,112 +438,4 @@ fn raised_under<'b>(
         }
     }
     Ok(raised)
-}
-
-/// Checks what a block states of its levels, with no search: every edge
-/// holds under the ranks; every level the block raised is at least what
-/// the block it reads gave it, and holds every edge that leaves it there;
-/// and two mentions stated one have, at each level a block on the way
-/// raised under them, ranks as their variance relates them.
-pub(crate) fn check_table(block: &Block) -> Result<(), Wrong> {
-    let levels = block.levels();
-    let rank = |site: Option<Site>| match site {
-        None => Ok(0),
-        Some(site) => rank_at(block, &sites_of(block, site)?),
-    };
-    for edge in levels.edges() {
-        if rank(edge.lower)?.saturating_add(edge.steps) > rank(edge.upper)? {
-            return Err(Wrong::Level(edge.upper.or(edge.lower)));
-        }
-    }
-    for &(site, raised) in levels.ranks() {
-        let refused = Wrong::Level(Some(site));
-        let sites = sites_of(block, site)?;
-        if let [first, rest @ ..] = sites.as_slice()
-            && !rest.is_empty()
-            && raised < rank_at(block_at(block, *first)?.0, rest)?
-        {
-            return Err(refused);
-        }
-        leaving(block, &sites, &mut |upper, steps| {
-            let upper = match upper {
-                None => 0,
-                Some(upper) => rank_at(block, &upper)?,
-            };
-            if raised.saturating_add(steps) > upper {
-                return Err(refused);
-            }
-            Ok(())
-        })?;
-    }
-    for link in levels.links() {
-        let (from, to) = (sites_of(block, link.from)?, sites_of(block, link.to)?);
-        for (read, below) in raised_under(block, &from)? {
-            let related = relation(link.kind, link.member, variance(read, &below)?);
-            let under = |mention: &[Site]| {
-                let path: Vec<Site> = mention.iter().chain(&below).copied().collect();
-                rank_at(block, &path)
-            };
-            let (here, there) = (under(&from)?, under(&to)?);
-            let holds = match related {
-                Relation::Unrelated => true,
-                Relation::Equal => here == there,
-                Relation::AtMost if link.forward => here <= there,
-                Relation::AtMost => there <= here,
-            };
-            if !holds {
-                return Err(Wrong::Level(Some(link.from)));
-            }
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use luminus_terms::{Block, Edge, Levels, TermBuilder};
-
-    use crate::world::Wrong;
-    use crate::{Verdict, admit};
-
-    /// `T: Type = Type`, the two sorts at two levels, the higher raised
-    /// to rank 1, stating the fact its typing asks where `stated`.
-    fn sort_in_sort(stated: bool) -> Block {
-        let mut builder = TermBuilder::new();
-        let member = builder.reserve();
-        let (high, low) = (builder.site(), builder.site());
-        let type_ = builder.sort(None, Some(high));
-        let body = builder.sort(None, Some(low));
-        builder.define(member, type_, body);
-        builder.close_cycle(&[(member, &[], Box::default())]);
-        let (mut block, sites) = builder.freeze_with_sites().unwrap();
-        let [Some(high), Some(low)] = [sites[high.index()], sites[low.index()]] else {
-            panic!("each sort keeps its site");
-        };
-        let edges = match stated {
-            true => vec![Edge {
-                lower: Some(low),
-                upper: Some(high),
-                steps: 1,
-            }],
-            false => Vec::new(),
-        };
-        block.set_levels(Levels::new(
-            edges,
-            vec![(high, 1)],
-            &[],
-            Vec::new(),
-            Vec::new(),
-        ));
-        block
-    }
-
-    #[test]
-    fn a_fact_the_ranks_show_is_refused_where_no_edge_states_it() {
-        assert_eq!(admit(&sort_in_sort(true)), Verdict::Admitted);
-        assert!(matches!(
-            admit(&sort_in_sort(false)),
-            Verdict::Refused(fault) if matches!(fault.wrong, Wrong::Level(_))
-        ));
-    }
 }

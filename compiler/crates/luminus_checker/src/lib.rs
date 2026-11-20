@@ -10,7 +10,8 @@
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
 //! the conversion of numbers by linear forms (`arithmetic.rs`); the levels
-//! a block states, read (`universes.rs`); what an `Equal` stands for and
+//! of the blocks read (`universes.rs`), and the table of the block's own,
+//! settled from what the rules told once they end (`table.rs`); what an `Equal` stands for and
 //! how a `cast` computes (`equality.rs`); what is known of a value with no
 //! type inferred, which the irrelevance of proofs reads
 //! (`propositions.rs`); and the rules of computation a block states
@@ -36,6 +37,7 @@ mod propositions;
 mod questions;
 mod reading;
 mod rep;
+mod table;
 mod unify;
 mod universes;
 mod values;
@@ -58,6 +60,7 @@ use crate::questions::{
     VariableForm,
 };
 
+pub use crate::table::Table;
 pub use crate::world::{Fault, World, Wrong};
 
 /// What the checker says of a block.
@@ -78,7 +81,15 @@ pub fn admit(block: &Block) -> Verdict {
 /// Whether `block` stands, and what its fault says written out.
 #[must_use]
 pub fn admit_described(block: &Block) -> (Verdict, String) {
-    let world = World::new(block);
+    let (verdict, described, _) = admit_stating(block);
+    (verdict, described)
+}
+
+/// Whether `block` stands, what its fault says written out, and the table
+/// of its levels where it stands, for `Table::state` to write into it.
+#[must_use]
+pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
+    let mut world = World::new(block);
     let language = NothingIn::new()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {
@@ -90,9 +101,7 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
         .feature::<conversion::Conversion, _>(|feature| feature.rule(conversion::holds))
-        .feature::<levels::Levels, _>(|feature| {
-            feature.rule(levels::fields_fit).rule(levels::stated_levels)
-        })
+        .feature::<levels::Levels, _>(|feature| feature.rule(levels::fields_fit))
         .feature::<known::KnownNames, _>(|feature| feature.rule(known::stated_known))
         .feature::<declarations::Declarations, _>(|feature| feature.rule(declarations::shape))
         .feature::<variables::Variables, _>(|feature| {
@@ -166,12 +175,24 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
             _ => Err(None),
         }
     };
+    // The rules have ended: what they told of the levels is read whole.
+    let told = std::mem::take(&mut world.told).into_values();
+    let verdict = verdict.map(|()| table::settle(&world, told));
+    let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
     match verdict {
-        Ok(()) => (Verdict::Admitted, String::new()),
+        Ok(Ok(table)) => (Verdict::Admitted, String::new(), Some(table)),
+        Ok(Err((at, wrong))) => refused(match at {
+            Some(at) => world.fault_at(world.asked.get(at), wrong),
+            None => Fault {
+                member: None,
+                term: None,
+                wrong,
+            },
+        }),
         Err(Some(refusal)) => match world.fault_of(refusal) {
-            Some(fault) => (Verdict::Refused(fault), world.describe(fault)),
-            None => (Verdict::Stopped, format!("{refusal:?}")),
+            Some(fault) => refused(fault),
+            None => (Verdict::Stopped, format!("{refusal:?}"), None),
         },
-        Err(None) => (Verdict::Stopped, String::new()),
+        Err(None) => (Verdict::Stopped, String::new(), None),
     }
 }

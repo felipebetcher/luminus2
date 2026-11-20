@@ -181,6 +181,12 @@ impl<T: Eq + Hash> Interned<T> {
     pub fn get(&self, id: Id<T>) -> &T {
         self.values.get(id)
     }
+
+    /// Every value interned, once the interner is given back whole.
+    #[must_use]
+    pub fn into_values(self) -> Vec<T> {
+        self.values.into_values()
+    }
 }
 
 impl<T: Eq + Hash> Default for Interned<T> {

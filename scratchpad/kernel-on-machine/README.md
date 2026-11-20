@@ -53,26 +53,27 @@ takes the round whole.
 - `luminus_checker` checks every construct of `language/`, one feature to
   a file of `features/`, each answer built through `features/answers.rs`
   and each comparison's needs (levels, marks) asked through
-  `features/conversion.rs`. What it trusts of a block: of the names it
-  states it knows, the laws of arithmetic and fractions and some
-  properties of types (`features/known.rs`); that a rule of computation
-  it states ends and joins (below).
+  `features/conversion.rs`. It reads nothing the old kernel writes: the
+  table of the block's levels is its own, settled once its rules end
+  (`table.rs`). What it trusts of a block: of the names it states it
+  knows, the laws of arithmetic and fractions and some properties of
+  types (`features/known.rs`); that a rule of computation it states ends
+  and joins (below).
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` (or `net=oracle`, the mutants) writes a line
-  for each block admitted, what the kernel and the checker said.
-  - Programs, 29012 blocks: 28940 admitted by both, 60 refused by both,
-    12 admitted by the kernel and refused by the checker, none the other
-    way.
-  - Mutants, 65734 blocks: 27575 admitted by both, 36781 refused by
-    both; 1364 refused by the kernel and admitted by the checker, of
-    which 1361 are shown the kernel with no budget (`Bound(Steps)`) and 3
-    are keys of join points the language allows (`UndecidedPath`); 14
-    admitted by the kernel and refused by the checker.
-  - The 12 and the 14 are one difference: the kernel fits a function's
-    written binder into the binder asked (`tests/equality/casts_open.lus`,
-    `tests/usage/no_value.lus`), where the language asks them to be one
-    (`language/theory.md`, Universes: a function type fits by its
-    result).
+  for each block admitted, what the kernel and the checker said. With
+  `LUMINUS_MEASURE_TABLE` set, a block the checker admits keeps the
+  checker's table of levels, so the blocks after it, in both, read the
+  checker's.
+  - Programs, 29012 blocks: 28952 admitted by both, 60 refused by both,
+    none apart, with either table kept.
+  - Mutants, 65734 blocks: 27589 admitted by both, 35321 refused by
+    both, none admitted by the kernel alone. Refused by the kernel and
+    admitted by the checker, 2824: 2803 shown the kernel with no budget
+    (`Bound(Steps)`); 16 with a rank the oracle lowered, which the
+    checker does not read; 4 keys of join points the language allows
+    (`UndecidedPath`); 1 a function that runs and passes an `Opened`
+    (`OpenedPassed`), a rule the checker lacks.
   - A program the elaborator refuses never reaches the kernel, so the
     checker's refusals are measured by the mutants alone.
   - The checker adds about 29 seconds of processor to the suite's run of
@@ -138,5 +139,10 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   (`writer/rule_stands.rs`).
 - Keys on join points: the checker allows them where the language does,
   the kernel refuses them all.
+- Two calls of one definition whose levels cannot be equal unfold
+  (`language/theory.md`, Universes); the checker takes them as one and
+  refuses the cycle. The old kernel never unfolded one in the suite. The
+  choice is a search, the elaborator's: it will tell the kernel the
+  pairs it unfolded.
 - Whether the elaborator needs a priority key before it writes default
   instances.
