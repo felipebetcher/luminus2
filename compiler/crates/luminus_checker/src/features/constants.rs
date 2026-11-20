@@ -21,9 +21,9 @@
 //! function the checker runs, with its arguments in the program. Such a
 //! part is closed: asked where code runs, what it uses mentions no
 //! variable of the program bound outside it (`NotClosed`). A variable of
-//! the program is one the context does not say is closed (a key, a binder
-//! chosen at compile time or of a function the checker runs, a constant,
-//! a name bound to a closed value: `World::with_closed`), that is no
+//! the program is one the context does not say is a constant (`Bound`: a
+//! key, a binder chosen at compile time or of a function the checker
+//! runs, a constant), that is bound to no closed value, that is no
 //! piece of a closed one by what a branch learned, and that its binder
 //! does not hold `ghost`. This is the modal context of Davies and
 //! Pfenning ("A modal analysis of staged computation", JACM 2001): the
@@ -71,7 +71,7 @@ use crate::features::properties::class::TypeClass;
 use crate::features::termination::taken_from;
 use crate::features::uses::{Hold, Standing, hold_of};
 use crate::values::{Closure, Elimination, Environment, Global, Head, Instance, Node, Value};
-use crate::world::{Asked, Context, Wrong};
+use crate::world::{Asked, Bound, Context, Wrong};
 
 /// Whether a binder of `type_`, read in `context`, is chosen at compile
 /// time where its function runs (`chosen_type`).
@@ -207,7 +207,7 @@ pub(crate) fn decided_since(here: Here<'_, '_>, level: u32) -> Result<(), Refusa
 
 impl World<'_> {
     /// Whether the variable of `level`, read in `context`, is no variable
-    /// of the program: the context says it is closed (`with_closed`), it
+    /// of the program: the context says it is a constant (`Bound`), it
     /// is bound to a value whose every variable is closed, or it is a
     /// piece of a closed one by what the branches around learned.
     pub(crate) fn closed_variable(
@@ -221,7 +221,7 @@ impl World<'_> {
             let Some(node) = self.variable_node(context, level) else {
                 return Ok(false);
             };
-            if node.closed {
+            if node.variable.bound == Bound::Constant {
                 return Ok(true);
             }
             let value = self

@@ -41,11 +41,16 @@
 //! `depth` not given says which it wants (`Reading::wanted`), and is read
 //! again with it.
 //!
-//! What another feature decides is refused with its name: a number of a
-//! fraction type, and the `nodes` of a value. An atom that waits on a
-//! layout not answered yet is kept as an atom, and the computation wants
-//! the layout (`answers.rs`): whoever reads the hole asks it and reads
-//! again.
+//! **A fraction type**, `Part`, `Rational` or one a block declares, is
+//! read at the rational sort, by the laws the block states it reads of it
+//! (`reading/fractions.rs`). A fact of it is strict where it says `<`, and
+//! the negation of a goal over rationals is strict where the fact was
+//! not; a guarded fact names the integer sort alone.
+//!
+//! What another feature decides is refused with its name: the `nodes` of
+//! a value. An atom that waits on a layout not answered yet is kept as an
+//! atom, and the computation wants the layout (`waiting.rs`): whoever
+//! reads the hole asks it and reads again.
 //!
 //! Time: O(the heads read), each atom compared with the atoms of its sort
 //! met before, a product O(the monomials of one times those of the
@@ -56,6 +61,11 @@ use std::collections::BTreeMap;
 use luminus_structures::{Integer, Map, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
+
+mod fractions;
+
+use self::fractions::crossed;
+pub(crate) use self::fractions::stated_law;
 
 use crate::arithmetic::System;
 use crate::certificate::Read;
@@ -74,6 +84,8 @@ type Polynomial = BTreeMap<Vec<u32>, Rational>;
 enum Sort {
     Natural,
     Integer,
+    /// A fraction type, by its place among those the reading met.
+    Fraction(u32),
 }
 
 /// Where a fact, a difference or a guarded fact of the problem was read.
@@ -91,6 +103,8 @@ enum Source {
 enum Said {
     /// Each form is at least zero.
     Facts(Vec<Form>),
+    /// Each form, of the rational sort, is above zero.
+    Strict(Vec<Form>),
     /// The form is not zero.
     Difference(Form),
     /// Where the guards are at least zero, so are the terms.
@@ -101,6 +115,10 @@ enum Said {
     Holds,
     /// Each of these holds: the fields of a record of propositions.
     All(Vec<Said>),
+    /// One proposition read two ways, each saying all of it: an order of
+    /// fractions as rationals and as its cross products. As a goal each
+    /// is negated.
+    Same(Vec<Said>),
     /// It says nothing the problem reads.
     Nothing,
 }
@@ -180,6 +198,14 @@ pub(crate) struct Hole<'w, 'b> {
     made: Map<(u8, Vec<Form>), u32>,
     /// Where what is read now comes from.
     source: Source,
+    /// The fraction types met.
+    fractions: Vec<fractions::FractionSort>,
+    /// The unknowns of the rational sort above zero: an atom of a
+    /// fraction type whose top is, and a product of those.
+    positive: Vec<u32>,
+    /// The goal is read: an `Equal` of two fractions is read only where
+    /// its one spelling is.
+    goal: bool,
 }
 
 /// The tags of the calls read as unknowns.
@@ -187,6 +213,7 @@ const TRUNCATED: u8 = 0;
 const HALF: u8 = 1;
 const QUOTIENT: u8 = 2;
 const REMAINDER: u8 = 3;
+const EXACT_QUOTIENT: u8 = 4;
 /// A function read in cases, by its place among them above this
 /// (`cases_tag`).
 const CASES: u8 = 5;
@@ -215,6 +242,9 @@ impl<'w, 'b> Hole<'w, 'b> {
             products: Map::default(),
             made: Map::default(),
             source: Source::Goal,
+            fractions: Vec::new(),
+            positive: Vec::new(),
+            goal: false,
         }
     }
 
@@ -296,21 +326,50 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             goal = result;
         }
+        self.goal = true;
         let said = facts_of(self.proposition(work, goal)?);
+        self.goal = false;
         match said {
             Said::Facts(forms) => match forms.as_slice() {
                 [form] => {
-                    let negated = negation(form);
-                    self.fact(negated);
+                    let negated = self.negated(form, false);
+                    self.say(negated);
                 }
                 [one, other] if *other == one.negated() => {
                     self.say(Said::Difference(one.clone()));
+                }
+                // A guarded fact names the integer sort alone.
+                _ if forms.iter().any(|form| self.problem.of_rationals(form)) => {
+                    return Ok(None);
                 }
                 _ => self.say(Said::Guarded(Guarded {
                     guards: forms,
                     terms: vec![Form::constant(Integer::from(-1))],
                 })),
             },
+            Said::Strict(forms) => match forms.as_slice() {
+                [form] => {
+                    let negated = self.negated(form, true);
+                    self.say(negated);
+                }
+                _ => return Ok(None),
+            },
+            // Each reading of one proposition is negated.
+            Said::Same(each) => {
+                let mut read = false;
+                for said in each {
+                    let negated = match said {
+                        Said::Facts(forms) if forms.len() == 1 => self.negated(&forms[0], false),
+                        Said::Strict(forms) if forms.len() == 1 => self.negated(&forms[0], true),
+                        _ => continue,
+                    };
+                    self.say(negated);
+                    read = true;
+                }
+                if !read {
+                    return Ok(None);
+                }
+            }
             Said::Empty => {}
             Said::Difference(_) | Said::Guarded(_) | Said::All(_) | Said::Holds | Said::Nothing => {
                 return Ok(None);
@@ -425,7 +484,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                         (Operation::LessOrEqual { .. }, System::Natural) => Sort::Natural,
                         (Operation::LessOrEqual { .. }, System::Integer) => Sort::Integer,
                         (Operation::LessOrEqual { .. } | Operation::Less, System::Fraction) => {
-                            return Err(Wrong::Missing(Missing::Fractions));
+                            return self.fraction_order(work, value);
                         }
                         _ => return Ok(None),
                     };
@@ -533,10 +592,14 @@ impl<'w, 'b> Hole<'w, 'b> {
             Node::Rigid { global, .. } => match self.reader.known(global) {
                 Some(Known::Natural) => Sort::Natural,
                 Some(Known::Integer { .. }) => Sort::Integer,
-                Some(Known::Part | Known::Rational) => {
-                    return Err(Wrong::Missing(Missing::Fractions));
-                }
-                _ => return Ok(Said::Nothing),
+                // A fraction type: two values of one ratio are one only by
+                // their one spelling.
+                _ => match self.fraction_sort(work, global)? {
+                    Some(sort) if !self.goal || self.fractions[sort as usize].one_spelling => {
+                        Sort::Fraction(sort)
+                    }
+                    _ => return Ok(Said::Nothing),
+                },
             },
             _ => return Ok(Said::Nothing),
         };
@@ -552,19 +615,40 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// fact, that fact's negation, and from one `Equal`, a difference.
     fn guarded_fact(&mut self, work: &mut Work<'_>, closure: Closure) -> Result<Said, Wrong> {
         let mut guards = Vec::new();
+        let mut strict = Vec::new();
         let mut differences = Vec::new();
         let mut values = Vec::new();
         for _ in 0..self.reader.binders(closure) {
             let binder = self.reader.binder_type(work, closure, &values)?;
-            match facts_of(self.proposition(work, binder)?) {
+            match crossed(facts_of(self.proposition(work, binder)?)) {
                 Said::Facts(forms) => guards.extend(forms),
+                Said::Strict(forms) => strict.extend(forms),
                 Said::Difference(form) => differences.push(form),
                 _ => return Ok(Said::Nothing),
             }
             values.push(self.variable(binder));
         }
         let result = self.reader.result(work, closure, &values)?;
-        let said = facts_of(self.proposition(work, result)?);
+        // A strict fact is a guard of nothing: its negation alone is read.
+        if !strict.is_empty() {
+            let said = facts_of(self.proposition(work, result)?);
+            return Ok(match (said, guards.as_slice(), strict.as_slice()) {
+                (Said::Empty, [], [fact]) => self.negated(fact, true),
+                _ => Said::Nothing,
+            });
+        }
+        // A guarded fact names the integer sort alone.
+        if guards.iter().any(|guard| self.problem.of_rationals(guard)) {
+            let said = facts_of(self.proposition(work, result)?);
+            return Ok(match (said, guards.as_slice()) {
+                (Said::Empty, [fact]) => self.negated(fact, false),
+                (Said::Empty, [one, other]) if *other == one.negated() => {
+                    Said::Difference(one.clone())
+                }
+                _ => Said::Nothing,
+            });
+        }
+        let said = crossed(facts_of(self.proposition(work, result)?));
         Ok(match (said, guards.as_slice(), differences.as_slice()) {
             // A negation of a negation of a difference.
             (Said::Empty, [], [difference]) => {
@@ -581,6 +665,12 @@ impl<'w, 'b> Hole<'w, 'b> {
                 terms: vec![Form::constant(Integer::from(-1))],
             }),
             (Said::Facts(terms), [], []) => Said::Facts(terms),
+            // A guarded fact names the integer sort alone.
+            (Said::Facts(terms), _, [])
+                if terms.iter().any(|term| self.problem.of_rationals(term)) =>
+            {
+                Said::Nothing
+            }
             (Said::Facts(terms), _, []) => Said::Guarded(Guarded { guards, terms }),
             _ => Said::Nothing,
         })
@@ -608,6 +698,9 @@ impl<'w, 'b> Hole<'w, 'b> {
         met: Value,
         sort: Sort,
     ) -> Result<Polynomial, Wrong> {
+        if let Sort::Fraction(fraction) = sort {
+            return self.read_fraction(work, met, fraction);
+        }
         let mut value = met;
         loop {
             work.step()?;
@@ -857,10 +950,48 @@ impl<'w, 'b> Hole<'w, 'b> {
         unknown
     }
 
+    /// A new unknown of the rational sort.
+    fn new_rational(&mut self) -> u32 {
+        let unknown = self.new_unknown(None);
+        self.problem.rational[unknown as usize] = true;
+        unknown
+    }
+
     fn fact(&mut self, form: Form) {
         self.problem.facts.push(form);
         self.problem.strict.push(false);
         self.facts.push(self.source);
+    }
+
+    /// A fact of the rational sort above zero.
+    fn strict_fact(&mut self, form: Form) {
+        self.problem.facts.push(form);
+        self.problem.strict.push(true);
+        self.facts.push(self.source);
+    }
+
+    /// That an unknown of the rational sort is above zero, which the
+    /// reading made.
+    fn positive_made(&mut self, unknown: u32) {
+        self.positive.push(unknown);
+        let source = std::mem::replace(&mut self.source, Source::Made);
+        self.strict_fact(Form::of(Integer::ZERO, vec![(unknown, Integer::ONE)]));
+        self.source = source;
+    }
+
+    /// Where a fact does not hold: of the rational sort the opposite,
+    /// above zero where it was at least zero and at least zero where it
+    /// was above; of the integer sort, `-f - 1 >= 0`.
+    fn negated(&self, form: &Form, strict: bool) -> Said {
+        if self.problem.of_rationals(form) {
+            if strict {
+                Said::Facts(vec![form.negated()])
+            } else {
+                Said::Strict(vec![form.negated()])
+            }
+        } else {
+            Said::Facts(vec![negation(form)])
+        }
     }
 
     /// States what a proposition says. The fields of a record of
@@ -874,13 +1005,18 @@ impl<'w, 'b> Hole<'w, 'b> {
                         self.fact(form);
                     }
                 }
+                Said::Strict(forms) => {
+                    for form in forms {
+                        self.strict_fact(form);
+                    }
+                }
                 Said::Difference(form) => {
                     self.problem.differences.push(form);
                     self.differences.push(self.source);
                 }
                 Said::Guarded(guarded) => self.guarded_said(guarded),
                 Said::Empty => self.fact(Form::constant(Integer::from(-1))),
-                Said::All(each) => work.extend(each.into_iter().rev()),
+                Said::All(each) | Said::Same(each) => work.extend(each.into_iter().rev()),
                 Said::Holds | Said::Nothing => {}
             }
         }
@@ -921,28 +1057,56 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// The form of a polynomial: each product of two unknowns or more an
     /// unknown of its own, numbered in the order of its factors.
     fn form(&mut self, polynomial: Polynomial) -> Form {
+        self.scaled_form(polynomial).0
+    }
+
+    /// The form of a polynomial and the whole number it was multiplied
+    /// by: a rational coefficient is made whole by the least common
+    /// multiple of the denominators, which keeps the sign of a fact and
+    /// whether it is zero. A product of unknowns of the rational sort is
+    /// one, above zero where each factor is.
+    fn scaled_form(&mut self, polynomial: Polynomial) -> (Form, Integer) {
+        let mut common = Integer::ONE;
+        for coefficient in polynomial.values() {
+            let denominator = coefficient.denominator();
+            let gcd = common.gcd(denominator);
+            common = common.times(denominator).floor_divided(&gcd).0;
+        }
+        let scale = Rational::whole(common.clone());
         let mut constant = Integer::ZERO;
         let mut terms = Vec::with_capacity(polynomial.len());
         for (product, coefficient) in polynomial {
-            let coefficient = coefficient.floor();
+            let coefficient = coefficient.times(&scale).floor();
             match product.as_slice() {
                 [] => constant = coefficient,
                 [unknown] => terms.push((*unknown, coefficient)),
                 _ => {
                     let unknown = match self.products.get(&product) {
                         Some(unknown) => *unknown,
-                        None => {
-                            let unknown = self.new_unknown(Some(product.clone()));
-                            self.problem.products.push((unknown, product.clone()));
-                            self.products.insert(product, unknown);
-                            unknown
-                        }
+                        None => self.product_unknown(product),
                     };
                     terms.push((unknown, coefficient));
                 }
             }
         }
-        Form::of(constant, terms)
+        (Form::of(constant, terms), common)
+    }
+
+    /// The unknown of a product of unknowns met for the first time.
+    fn product_unknown(&mut self, product: Vec<u32>) -> u32 {
+        let unknown = self.new_unknown(Some(product.clone()));
+        self.problem.products.push((unknown, product.clone()));
+        if product
+            .iter()
+            .all(|factor| self.problem.is_rational(*factor))
+        {
+            self.problem.rational[unknown as usize] = true;
+            if product.iter().all(|factor| self.positive.contains(factor)) {
+                self.positive_made(unknown);
+            }
+        }
+        self.products.insert(product, unknown);
+        unknown
     }
 
     /// The polynomial of a form, each unknown that stands for a product

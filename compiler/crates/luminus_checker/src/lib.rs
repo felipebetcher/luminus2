@@ -20,7 +20,6 @@
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
-mod answers;
 mod arithmetic;
 mod cells;
 pub mod certificate;
@@ -40,6 +39,7 @@ mod rep;
 mod unify;
 mod universes;
 mod values;
+mod waiting;
 mod world;
 
 use luminus_machine::{Ending, Machine};
@@ -48,7 +48,7 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, casts, copies, decided, declarations, functions, known, levels, matches, memory,
+    block, casts, copies, cut, decided, declarations, functions, known, levels, matches, memory,
     mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
@@ -147,8 +147,11 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule_for::<FieldForm, _, _, _>(memory::infer_field)
                 .rule_for::<ArrayForm, _, _, _>(memory::infer_array)
                 .rule_for::<SizedForm, _, _, _>(memory::infer_sized)
-                .rule_for::<CutForm, _, _, _>(memory::infer_moved)
-                .rule_for::<MendForm, _, _, _>(memory::infer_moved)
+        })
+        .feature::<cut::Cut, _>(|feature| {
+            feature
+                .rule_for::<CutForm, _, _, _>(cut::infer_cut)
+                .rule_for::<MendForm, _, _, _>(cut::infer_mend)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

@@ -64,7 +64,8 @@ use crate::evaluate::{Budget, Reader, Work};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value, Values,
 };
-use crate::world::{Asked, Clock, Context, Fault, Wrong};
+use crate::waiting::ask_wanted;
+use crate::world::{Asked, Clock, Context, Fault, Missing, Wrong};
 
 use self::class::TypeClass;
 use self::judgments::Judged;
@@ -994,11 +995,11 @@ impl<'w, 'b> Walk<'w, 'b> {
         };
         let scrutinee_type = self.reader.weak_head(work, scrutinee_type)?;
         // A closed scrutinee that waits on an answer not given yet is a
-        // value once it is, which takes one branch (`answers.rs`).
+        // value once it is, which takes one branch (`waiting.rs`).
         let waited = work.waited();
         self.reader.weak_head(work, scrutinee)?;
         if work.waited() != waited && self.closed(work, scrutinee)? {
-            return Err(Wrong::Missing(crate::world::Missing::Asked));
+            return Err(Wrong::Missing(Missing::Asked));
         }
         // No value being declared chooses the branch: no type being
         // declared stands in the scrutinee or its type.
@@ -1414,6 +1415,15 @@ impl<'w, 'b> Walk<'w, 'b> {
                     return Ok(Next::Answer(TypeClass::stated(class).word()));
                 }
             }
+            // Inside a value held `tracked` only a `ghost type` is read by
+            // its fields: one that states another class has that class.
+            Property::Fields => {
+                if let Some(class) = stated
+                    && class != Class::Ghost
+                {
+                    return Ok(Next::Answer(TypeClass::stated(class).word()));
+                }
+            }
             Property::Judgment(judgment @ (Judgment::NoSize | Judgment::Plain)) => {
                 let mut built = Parts::new(Vec::new());
                 let fields = self.each_field(
@@ -1643,18 +1653,29 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
     } else {
         asked.inside
     };
-    let started = {
-        let walk = Walk {
-            within,
-            ..Walk::new(world, asked)
+    // A step that read an answer not given yet asks it and is taken
+    // again (`waiting.rs`).
+    let mut next = loop {
+        let (started, wanted) = {
+            let walk = Walk {
+                within,
+                ..Walk::new(world, asked)
+            };
+            let mut work = budget.work();
+            let started = if question.1 {
+                walk.former_start(&mut work)
+            } else {
+                walk.start(&mut work)
+            };
+            (started, work.wanted().to_vec())
         };
-        if question.1 {
-            walk.former_start(&mut budget.work())
-        } else {
-            walk.start(&mut budget.work())
+        match started {
+            Err(Wrong::Missing(Missing::Asked)) if !wanted.is_empty() => {
+                ask_wanted(None, wanted, world).await?;
+            }
+            started => break started.map_err(|wrong| world.block_fault(None, wrong))?,
         }
     };
-    let mut next = started.map_err(|wrong| world.block_fault(None, wrong))?;
     loop {
         match next {
             Next::Answer(answer) if asked.property == Property::Depth => {
@@ -1675,12 +1696,25 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
                     let answer = ask(OfType::new(world, asked, former)).await?;
                     answers.push(answer.0);
                 }
-                next = Walk {
-                    within,
-                    ..Walk::new(world, asked)
-                }
-                .then(&mut budget.work(), then, &answers)
-                .map_err(|wrong| world.block_fault(None, wrong))?;
+                next = loop {
+                    let (stepped, wanted) = {
+                        let mut work = budget.work();
+                        let stepped = Walk {
+                            within,
+                            ..Walk::new(world, asked)
+                        }
+                        .then(&mut work, then.clone(), &answers);
+                        (stepped, work.wanted().to_vec())
+                    };
+                    match stepped {
+                        Err(Wrong::Missing(Missing::Asked)) if !wanted.is_empty() => {
+                            ask_wanted(None, wanted, world).await?;
+                        }
+                        stepped => {
+                            break stepped.map_err(|wrong| world.block_fault(None, wrong))?;
+                        }
+                    }
+                };
             }
         }
     }

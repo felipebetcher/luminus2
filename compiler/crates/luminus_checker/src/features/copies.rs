@@ -21,7 +21,7 @@
 //!
 //! **Its own reading.** Each definition of the block in work that runs
 //! is asked at its own binders, each instance binder a variable no
-//! program gives (`World::with_closed`). There a layout stuck only at
+//! program gives (`Bound::Constant`). There a layout stuck only at
 //! such variables waits for the copies, which give them values; what the
 //! checker computes was judged where the term was checked
 //! (`constants.rs`), so only the copies it reaches and the layouts are
@@ -67,13 +67,13 @@ use luminus_terms::{
 };
 
 use crate::World;
-use crate::answers::ask_wanted;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::constants::{chosen_type, value_form};
 use crate::features::uses::{Hold, Standing, hold_of};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
-use crate::world::{Asked, Context, Wrong};
+use crate::waiting::ask_wanted;
+use crate::world::{Asked, Context, Variable, Wrong};
 
 pub struct Copies;
 impl Feature for Copies {}
@@ -229,10 +229,11 @@ fn bind_names(
         level: world.store.lowest(),
     });
     for index in 0..count {
-        context = world.bind(context, unknown, given.get(index).copied());
-        if closed {
-            context = world.with_closed(context);
-        }
+        let variable = match closed {
+            true => Variable::CONSTANT,
+            false => Variable::CLOSED,
+        };
+        context = world.bind_variable(context, (unknown, given.get(index).copied()), variable);
     }
     context
 }
@@ -369,8 +370,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
         if binder.constant || chosen {
             let argument = arguments.get(index).copied();
             let given = argument.filter(|&argument| argument != store.variable(index as u32));
-            context = world.with_closed(world.bind(context, type_, given));
-            declared = world.with_closed(world.bind(declared, declared_type, None));
+            context = world.bind_variable(context, (type_, given), Variable::CONSTANT);
+            declared = world.bind_variable(declared, (declared_type, None), Variable::CONSTANT);
             continue;
         }
         let hold = hold_of(
@@ -691,7 +692,11 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                     let at = Here::new(world, reading.at(world, value, inner));
                                     value_form(at, &mut budget, bound, Some(declared))?;
                                 }
-                                inner = world.with_closed(world.bind(inner, declared, Some(bound)));
+                                inner = world.bind_variable(
+                                    inner,
+                                    (declared, Some(bound)),
+                                    Variable::CONSTANT,
+                                );
                                 continue;
                             }
                             let hold =

@@ -95,7 +95,10 @@ nothing else answers them.
 
 ## Answers
 
-A `Typed` is a handle to:
+A rule asks its parts and places each through one call
+(`features/answers.rs`), saying where it stands; each analysis takes its
+share from that call, and what only the rule knows is told to all of
+them as an event. A `Typed` is a handle to:
 
 - the type;
 - what the term used, by variable: how often (0, 1, many), at which path

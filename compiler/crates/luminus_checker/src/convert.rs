@@ -11,14 +11,14 @@
 //! comparison that fails needs nothing. Two values, one of which waits,
 //! are one where their type has one value: a property of the type, which
 //! the comparison reads as answered and wants where it is not
-//! (`answers.rs`).
+//! (`waiting.rs`).
 //!
 //! Time: O(the parts compared), with the computation each weak head costs.
 
-use crate::answers::Wanted;
 use crate::evaluate::{Reader, Work};
 use crate::features::properties::Property;
 use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
+use crate::waiting::Wanted;
 use crate::world::Wrong;
 use luminus_terms::{Declaration, Form, OneKind, Read as _, SequenceStatement};
 
@@ -119,7 +119,7 @@ impl Converting<'_, '_> {
 
     /// Whether two values, one of which waits, are of a type of one value
     /// (`language/theory.md`, Eta and Tokens): the type of the one that
-    /// waits, as the property answered (`answers.rs`). A type not found
+    /// waits, as the property answered (`waiting.rs`). A type not found
     /// has more.
     fn one_value(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
         let store = self.reader.store();

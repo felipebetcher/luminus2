@@ -17,7 +17,7 @@
 //! its value, the one every rule computes.
 //!
 //! A computation that reads the answer of a question no rule has given
-//! yet (a layout, a property of a type: `answers.rs`) goes on as if it
+//! yet (a layout, a property of a type: `waiting.rs`) goes on as if it
 //! waits there, and notes the question (`Work::want`): whoever runs it
 //! asks what it wants and runs it again. Nothing it made past that read
 //! is kept.
@@ -30,11 +30,11 @@ use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
-use crate::answers::Wanted;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
 };
+use crate::waiting::Wanted;
 use crate::world::{Clock, Context, Missing, Wrong};
 
 /// The steps the computations of one rule may take before it refuses.
@@ -67,7 +67,7 @@ impl Budget {
 }
 
 /// One computation in work: the budget it spends, its stack, and the
-/// questions it read whose answers no rule had given yet (`answers.rs`).
+/// questions it read whose answers no rule had given yet (`waiting.rs`).
 pub struct Work<'a> {
     budget: &'a mut Budget,
     stack: GrowingStack,
@@ -306,7 +306,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sized { cells, .. } => {
                 self.evaluate(work, source, instance, environment, cells)?
             }
-            Form::Cut { .. } | Form::Mend { .. } | Form::Unknown { .. } => {
+            // A move gives new tokens, which nothing opens.
+            Form::Cut { .. } | Form::Mend { .. } => self.store().value(Node::Waits {
+                head: Head::Moved(closure),
+                spine: Spine::NONE,
+            }),
+            Form::Unknown { .. } => {
                 return Err(Wrong::Unread(block.tag(term)));
             }
         })
@@ -926,7 +931,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => {
                 work.nested(|work| self.join_opened(work, statement, spine))?
             }
-            Head::Repeated(_) => None,
+            Head::Repeated(_) | Head::Moved(_) => None,
         };
         let opened = match opened {
             Some(opened) => Some(opened),

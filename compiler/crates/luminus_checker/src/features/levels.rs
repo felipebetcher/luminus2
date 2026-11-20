@@ -2,14 +2,13 @@
 //! levels the rules need, and the levels a block states
 //! (`crate::universes`).
 //!
-//! A rule that needs facts `lower <= upper` (a comparison's, the fields of
-//! a constructor's) asks that they hold (`Holds`), named by the term that
-//! needs them: each is found among the edges the block states, which a
-//! block that mentions this one reads (`World::holds`), with no search.
-//! A comparison that failed where it read an answer not given yet
-//! (`answers.rs`) is one of what a rule needs: `Holds` asks what it
-//! wanted and compares again, until it reads only answers, and then asks
-//! that the facts it needs hold.
+//! A comparison of two types (`fits`, `same`) asks, before it answers,
+//! that the facts `lower <= upper` it needs hold (`Holds`), named by the
+//! term that needs them, so no rule can compare and drop them; so do the
+//! fields of a constructor (`FieldsFit`). Each is found among the edges
+//! the block states, which a block that mentions this one reads
+//! (`World::holds`), with no search. A comparison that read an answer
+//! not given yet (`waiting.rs`) asks it and compares again.
 //! The block asks at its end that what it states of its levels holds
 //! together (`StatedLevels`).
 //!
@@ -22,36 +21,19 @@ use luminus_structures::Id;
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
-use crate::answers::ask_wanted;
 use crate::convert::{AtMost, Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
-use crate::values::{Environment, Instance, Node, Refinements, Source};
+use crate::values::{Environment, Instance, Node, Refinements, Source, Value as Valued};
+use crate::waiting::ask_wanted;
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Levels;
 impl Feature for Levels {}
 
-/// That what the question of a term needs holds.
+/// That the facts hold, as the question of a term needs them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Holds(Id<Asked>, Id<Pending>);
-
-/// What a rule needs before it answers: facts about levels, and a
-/// comparison to make again once the answers it read are given.
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Pending {
-    facts: Box<[AtMost]>,
-    compared: Option<Compared>,
-}
-
-/// A comparison, in `context`, of a value found with one expected.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Compared {
-    pub(crate) context: crate::world::Context,
-    pub(crate) found: crate::values::Value,
-    pub(crate) expected: crate::values::Value,
-    pub(crate) comparison: Comparison,
-}
+pub struct Holds(Id<Asked>, Id<Box<[AtMost]>>);
 
 /// That each field of a constructor of the block is at most the sort of
 /// its `type`.
@@ -116,85 +98,82 @@ impl Question for StatedLevels {
     }
 }
 
-/// The facts about levels a rule needs, to ask before it answers.
-#[must_use = "the facts a rule needs are asked before it answers"]
-pub(crate) struct Needed(Option<Holds>);
-
-impl Needed {
-    /// The question that the facts hold; none where there are none.
-    pub(crate) fn question(self) -> Option<Holds> {
-        self.0
+/// That the facts `needs`, which the question `asked` needs, hold.
+#[rule]
+fn require<'b>(asked: Asked, needs: Vec<AtMost>, world: &World<'b>) -> Result<(), Refusal> {
+    if needs.is_empty() {
+        return Ok(());
     }
+    let question = Holds(
+        world.asked.intern(asked),
+        world.level_facts.intern(needs.into()),
+    );
+    ask(question).await
 }
 
-impl World<'_> {
-    /// The facts `needs`, which the question `asked` needs.
-    pub(crate) fn needed(&self, asked: Asked, needs: Vec<AtMost>) -> Needed {
-        if needs.is_empty() {
-            return Needed(None);
-        }
-        Needed(Some(Holds(
-            self.asked.intern(asked),
-            self.level_facts.intern(Pending {
-                facts: needs.into(),
-                compared: None,
-            }),
-        )))
-    }
+/// That `found` fits where `expected` is asked, at `context`, and the
+/// facts about levels that needs.
+#[rule]
+pub(crate) fn fits<'b>(
+    asked: Asked,
+    (context, found, expected): (Context, Valued, Valued),
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let needs = compared(asked, (context, found, expected, Comparison::Fits), world).await?;
+    require(asked, needs, world).await
+}
 
-    /// The comparison `compared`, which the question `asked` needs and
-    /// which read answers not given yet: made again once they are.
-    pub(crate) fn compared_later(&self, asked: Asked, compared: Compared) -> Needed {
-        Needed(Some(Holds(
-            self.asked.intern(asked),
-            self.level_facts.intern(Pending {
-                facts: Box::new([]),
-                compared: Some(compared),
-            }),
-        )))
+/// That `found` is `expected`, at `context`, and the facts about levels
+/// that needs.
+#[rule]
+pub(crate) fn same<'b>(
+    asked: Asked,
+    (context, found, expected): (Context, Valued, Valued),
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let needs = compared(asked, (context, found, expected, Comparison::Same), world).await?;
+    require(asked, needs, world).await
+}
+
+/// The facts about levels the comparison of `found` with `expected` at
+/// `context` needs, where it holds. A comparison that failed where it
+/// read an answer not given yet asks what it wanted and compares again
+/// (`waiting.rs`).
+#[rule]
+fn compared<'b>(
+    asked: Asked,
+    (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
+    world: &World<'b>,
+) -> Result<Vec<AtMost>, Refusal> {
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    loop {
+        let (same, wanted, needs) = {
+            let mut converting = Converting::new(here.reader_in(context));
+            let mut work = budget.work();
+            let depth = world.depth(context);
+            let same = converting.compare(&mut work, depth, found, expected, comparison);
+            (same, work.wanted().to_vec(), converting.needs())
+        };
+        match same {
+            Ok(true) => return Ok(needs),
+            Err(Wrong::Bound) => return Err(here.refuse(Wrong::Bound)),
+            _ if !wanted.is_empty() => ask_wanted(Some(asked), wanted, world).await?,
+            Ok(false) => {
+                return Err(here.refuse(Wrong::Mismatch {
+                    found: Some(found),
+                    expected,
+                }));
+            }
+            Err(wrong) => return Err(here.refuse(wrong)),
+        }
     }
 }
 
 #[rule]
 pub(crate) fn holds<'b>(question: Holds, world: &World<'b>) -> Result<(), Refusal> {
     let asked = world.asked(question.0);
-    let pending = world.level_facts.get(question.1).clone();
-    let mut facts = pending.facts.to_vec();
-    if let Some(compared) = pending.compared {
-        let here = Here::new(world, asked);
-        let mut budget = Budget::new();
-        loop {
-            let (same, wanted, needs) = {
-                let mut converting = Converting::new(here.reader_in(compared.context));
-                let mut work = budget.work();
-                let same = converting.compare(
-                    &mut work,
-                    world.depth(compared.context),
-                    compared.found,
-                    compared.expected,
-                    compared.comparison,
-                );
-                let wanted = work.wanted().to_vec();
-                (same, wanted, converting.needs())
-            };
-            match same {
-                Ok(true) => {
-                    facts.extend(needs);
-                    break;
-                }
-                _ if !wanted.is_empty() => {}
-                Ok(false) => {
-                    return Err(here.refuse(Wrong::Mismatch {
-                        found: Some(compared.found),
-                        expected: compared.expected,
-                    }));
-                }
-                Err(wrong) => return Err(here.refuse(wrong)),
-            }
-            ask_wanted(Some(asked), wanted, world).await?;
-        }
-    }
-    for fact in &facts {
+    for fact in world.level_facts.get(question.1).iter() {
         world
             .holds(*fact)
             .map_err(|wrong| world.fault(asked, wrong))?;
@@ -296,8 +275,5 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         context = world.bind(context, type_, None);
     }
-    if let Some(holds) = world.needed(at(type_, Context::EMPTY), needs).question() {
-        ask(holds).await?;
-    }
-    Ok(())
+    require(at(type_, Context::EMPTY), needs, world).await
 }

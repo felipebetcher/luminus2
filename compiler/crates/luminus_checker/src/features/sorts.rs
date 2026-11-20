@@ -6,6 +6,7 @@ use luminus_rules::{Feature, Refusal, rule};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::answers::{Parts, answer};
 use crate::questions::Infer;
 use crate::values::Node;
 use crate::world::{Typed, Wrong};
@@ -24,8 +25,9 @@ pub(crate) fn infer_sort<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     };
     let store = &world.store;
     let above = store.raised(level, 1);
-    Ok(here.typed(store.value(Node::Sort {
+    let type_ = store.value(Node::Sort {
         class: None,
         level: above,
-    })))
+    });
+    answer(asked, (Parts::default(), type_), world).await
 }

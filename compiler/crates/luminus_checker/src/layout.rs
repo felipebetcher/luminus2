@@ -11,7 +11,7 @@
 //! question. So a type is laid out once where it is read, whatever holds
 //! it, and a `type` that holds itself by value is the question asking
 //! itself, which is stuck (`Question::assumption`). The rule reads the
-//! answers as a computation reads them (`answers.rs`): it lays the level
+//! answers as a computation reads them (`waiting.rs`): it lays the level
 //! out with what is answered, asks each question it wanted, and lays it
 //! out again, until nothing is wanted.
 //!
@@ -87,13 +87,13 @@ use luminus_structures::{Id, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
 use crate::World;
-use crate::answers::{Wanted, ask_wanted};
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::number_values::NumberType;
 use crate::reading::Hole;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value};
+use crate::waiting::{Wanted, ask_wanted};
 use crate::world::Wrong;
 
 /// The bytes of a word of the target.

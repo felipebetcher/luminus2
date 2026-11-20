@@ -137,17 +137,21 @@ pub(crate) fn grows(world: &World<'_>, bodies: &[(Member, Term, Typed)]) -> Resu
         };
         let parameters = parameters.len() as u32;
         world
-            .each_call(world.answer(typed).reached, false, |callee, _, handed| {
-                let Callee::Member(callee) = callee else {
-                    return Ok(());
-                };
-                for handed in handed.iter().filter(|handed| handed.from < parameters) {
-                    let from = node((caller, handed.from));
-                    let to = node((callee, handed.to));
-                    edges.push((from, to, handed.grows, caller));
-                }
-                Ok(())
-            })
+            .each_call(
+                world.answer(typed).ends.reached,
+                false,
+                |callee, _, handed| {
+                    let Callee::Member(callee) = callee else {
+                        return Ok(());
+                    };
+                    for handed in handed.iter().filter(|handed| handed.from < parameters) {
+                        let from = node((caller, handed.from));
+                        let to = node((callee, handed.to));
+                        edges.push((from, to, handed.grows, caller));
+                    }
+                    Ok(())
+                },
+            )
             .map_err(|wrong| world.member_fault(caller, wrong))?;
     }
     let mut out = vec![Vec::new(); binders.len()];

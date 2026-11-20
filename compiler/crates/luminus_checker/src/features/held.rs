@@ -320,7 +320,7 @@ impl Here<'_, '_> {
         type_: Value,
     ) -> Result<Reached, Refusal> {
         let world = self.world;
-        let answer = world.answer(typed);
+        let answer = world.answer(typed).ends;
         let places = world.places(answer.held);
         if places.is_empty() {
             return Ok(answer.reached);

@@ -1,0 +1,415 @@
+//! What an answer carries up (`scratchpad/kernel-on-machine/design.md`,
+//! Answers): beside its type, the share of each analysis.
+//!
+//! **The analyses.** `uses` (`uses.rs`: what a term used and what flows
+//! out of it), `ends` (`termination.rs` and `held.rs`: what it reaches of
+//! the cycles around it and what its value holds that may not end) and
+//! `acting` (`actions.rs`: what it runs that rule 6 reads). Each is a
+//! module with an accumulator (`Using`, `Ending`, `Acts`) and four
+//! hooks: `place` (a part placed), `event` (something only the rule
+//! knows), `answer` (its share of the rule's answer) and, as plain
+//! methods, `branch`, `join` and `absorb`. An analysis is one module and
+//! one line in each list below; no rule names it.
+//!
+//! **A rule** asks its parts and places each through `place`, saying
+//! where it stands (`Stands`): erased, the value of the rule, at a
+//! binder, a field, the function of a call, a value taken apart, the
+//! body of a function... Each analysis takes its share of the part from
+//! that one call. What only the rule knows is told once, in one
+//! vocabulary (`Event`): a variable or a member mentioned, a call, the
+//! binders bound, where a branch ends, that a scope closes. A rule
+//! answers only through `answer`, which builds the answer from the
+//! parts, so nothing a part carries is left out by a rule that forgot
+//! it, and a part asked is placed: `answer` counts the parts placed
+//! against those asked through `part`.
+//!
+//! **Branches.** A branch is placed into a `Parts` of its own
+//! (`branch`), which keeps what the rule around reads of its scope: the
+//! labels bound before it and the value taken apart. Two branches meet
+//! by `join`; a branch that is the rest of the rule around, by `absorb`.
+//!
+//! Time: each hook is the analysis' own, stated at the top of its
+//! module; a placement adds O(1) beside them.
+
+use luminus_rules::{Refusal, rule};
+use luminus_terms::{Class, Kind, Term};
+
+use crate::World;
+use crate::features::actions::{self, Acts};
+use crate::features::matches::TakenApart;
+use crate::features::termination::{self, Ending};
+use crate::features::uses::{self, Binder, Hold, Standing, Using};
+use crate::values::{Global, Value};
+use crate::world::{Asked, Context, Typed, TypedNode, Variable};
+
+/// The binder a part flows into: its type, the mark written on it, and
+/// where the value it holds stands (`Standing::Runs` or
+/// `Standing::Tracked`, inside a tracked function).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct At {
+    pub(crate) type_: Value,
+    pub(crate) mark: Option<Class>,
+    pub(crate) standing: Standing,
+}
+
+/// What an argument of a call is to the value the call builds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Role {
+    /// An argument of a type former.
+    Former,
+    /// A parameter of a constructor's type.
+    Parameter,
+    /// The field of that position of the value a constructor builds.
+    Field(u32),
+    /// An argument of a function: the call takes it.
+    Given,
+}
+
+/// What a call builds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Builds {
+    /// A type: its arguments stand.
+    Former,
+    /// A value of a `type`, whose fields follow its parameters.
+    Constructor {
+        parameters: u32,
+    },
+    Nothing,
+}
+
+impl Builds {
+    /// What the argument at `index` is to what the call builds.
+    pub(crate) fn role(self, index: u32) -> Role {
+        match self {
+            Builds::Former => Role::Former,
+            Builds::Constructor { parameters } => match index.checked_sub(parameters) {
+                Some(field) => Role::Field(field),
+                None => Role::Parameter,
+            },
+            Builds::Nothing => Role::Given,
+        }
+    }
+}
+
+/// The body of a function, as the function places it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Body {
+    pub(crate) kind: Kind,
+    /// The type of the result, read in `context`.
+    pub(crate) result: Value,
+    /// The context of the body: the binders bound.
+    pub(crate) context: Context,
+    /// Where the body stands: nothing is counted in an erased function,
+    /// and the body of a tracked one is tracked.
+    pub(crate) standing: Standing,
+    /// The variables bound around the function.
+    pub(crate) outer: u32,
+    /// Whether it is the whole value of a definition.
+    pub(crate) of_member: bool,
+    /// Whether it is the function of a join point.
+    pub(crate) join: bool,
+}
+
+/// Where a part stands, as the rule that places it says.
+#[derive(Clone, Debug)]
+pub(crate) enum Stands {
+    /// Where nothing runs and nothing is counted: a type, a binder's
+    /// default, a proof, a hypothesis. It holds nothing that may not end
+    /// and no call that is no term.
+    Erased,
+    /// The value of the rule is the part's: a term checked by its type,
+    /// the end of a sequence, the body of a branch, the entry of a label.
+    Value,
+    /// At a binder: an item of a literal, an address.
+    Binder(At),
+    /// A token a move takes, at a binder: it runs nothing there, as an
+    /// argument of a tracked function.
+    Taken(At),
+    /// A field of the tuple the rule builds.
+    Field { field: u32, at: At },
+    /// An argument of a call, whose term is `term`.
+    Argument { term: Term, at: At, role: Role },
+    /// The function of a call.
+    Callee,
+    /// A value whose field is read.
+    Projected(u32),
+    /// The value of a binding, held `hold`, of `type_`; `ghost` and
+    /// `constant` as written.
+    Bound {
+        hold: Hold,
+        type_: Value,
+        ghost: bool,
+        constant: bool,
+    },
+    /// A value a pattern opens into `names` fields, bound from `start`.
+    Opened { start: u32, names: u32 },
+    /// A value a `match`, or a statement of a sequence, takes apart.
+    TakenApart,
+    /// The function of a join point named at `level`, written `term`,
+    /// with its order, or none where it is `unbounded`.
+    JoinFunction {
+        level: u32,
+        term: Term,
+        order: Option<Box<[u32]>>,
+    },
+    /// The entry of the label named at `level`, of `parameters`: what
+    /// follows is its body.
+    LabelEntry { level: u32, parameters: u32 },
+    /// The body of a function.
+    Body(Body),
+}
+
+/// A call whose function and arguments were placed.
+#[derive(Clone, Debug)]
+pub(crate) struct Call {
+    pub(crate) function: Term,
+    /// The function's value: the name of a join point stands for its
+    /// variable.
+    pub(crate) value: Value,
+    /// Its type, read as a function type.
+    pub(crate) type_: Value,
+    pub(crate) kind: Kind,
+    /// The variable, counted from the innermost, that names the join
+    /// point called, where it is one.
+    pub(crate) join: Option<u32>,
+    pub(crate) builds: Builds,
+    /// The value of each argument.
+    pub(crate) values: Vec<Value>,
+    /// The type the call has.
+    pub(crate) result: Value,
+}
+
+/// How the fields a branch binds are held.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Holding {
+    /// As fields of the value taken apart.
+    Taken,
+    /// As fields of the value a pattern opened.
+    Opened,
+    /// Not at all: a default branch binds hypotheses alone.
+    Ghost,
+}
+
+/// The fields a branch, or a statement, binds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fields {
+    /// The constructor, where the value is of one.
+    pub(crate) constructor: Option<Global>,
+    pub(crate) parameters: usize,
+    /// The level of the first, how many fields, and the context they
+    /// are bound in, with the hypotheses after them.
+    pub(crate) start: u32,
+    pub(crate) count: usize,
+    pub(crate) context: Context,
+    pub(crate) holding: Holding,
+    /// Whether they are bound where the path starts: a branch's, whose
+    /// body comes after them.
+    pub(crate) fresh: bool,
+    /// Whether a value reaches them: a branch of a constructor no value
+    /// of the type taken apart is of never returns.
+    pub(crate) reached: bool,
+}
+
+/// What only the rule knows, told to each analysis once.
+#[derive(Clone, Debug)]
+pub(crate) enum Event {
+    /// The variable `index`, counted from the innermost, is the term.
+    Variable(u32),
+    /// The member `global`, of `type_`, is the term.
+    Mention { global: Global, type_: Value },
+    /// The call the parts placed make.
+    Call(Call),
+    /// The rule moves tokens: it runs a call that is no term, as a call
+    /// of a tracked function does (rule 6 of Rules).
+    Moves,
+    /// Binders bound, to close where the scope does.
+    Binds(Vec<Binder>),
+    /// The fields bound, to close where the scope does.
+    Fields(Fields),
+    /// The value taken apart is used through the fields a branch binds,
+    /// from `start`, `count` of them; or given back to a default branch.
+    Through(Option<(u32, u32)>),
+    /// The scope of the binders bound closes.
+    Close,
+    /// The branches of a value taken apart, `taken`, met: none where
+    /// there are none. Where `rest`, the rest of the rule is one more
+    /// branch, which it absorbs after.
+    Branches {
+        branches: Option<Box<Parts>>,
+        taken: TakenApart,
+        rest: bool,
+    },
+}
+
+/// What each analysis carries of the parts placed so far.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Parts {
+    pub(crate) uses: Using,
+    pub(crate) ends: Ending,
+    pub(crate) acting: Acts,
+    /// The parts asked through `part`, and those placed.
+    asked: u32,
+    placed: u32,
+}
+
+/// A part asked, to be placed.
+#[must_use = "a part asked is placed where it stands"]
+#[derive(Clone, Debug)]
+pub(crate) struct Part(Typed);
+
+impl Part {
+    /// The type the part has.
+    pub(crate) fn type_(&self, world: &World<'_>) -> Value {
+        world.answer(self.0).type_
+    }
+}
+
+impl Parts {
+    /// A part answered, which this rule places.
+    pub(crate) fn part(&mut self, typed: Typed) -> Part {
+        self.asked += 1;
+        Part(typed)
+    }
+
+    /// What the name the part placed last binds is to the analyses, and
+    /// whether that part runs a call that is no term.
+    pub(crate) fn bound(&self) -> (Variable, bool) {
+        let (acts, bound, new_value) = self.acting.bound();
+        let variable = Variable {
+            held: self.ends.bound(),
+            acts,
+            bound,
+        };
+        (variable, new_value)
+    }
+
+    /// The parts of a branch of this rule.
+    pub(crate) fn branch(&self) -> Parts {
+        Parts {
+            uses: self.uses.branch(),
+            ends: self.ends.branch(),
+            acting: self.acting.branch(),
+            asked: 0,
+            placed: 0,
+        }
+    }
+
+    /// Two branches met: `other` after `self`.
+    pub(crate) fn join(self, world: &World<'_>, other: Parts) -> Parts {
+        Parts {
+            uses: self.uses.join(world, other.uses),
+            ends: self.ends.join(world, other.ends),
+            acting: self.acting.join(other.acting),
+            asked: self.asked + other.asked,
+            placed: self.placed + other.placed,
+        }
+    }
+}
+
+/// Places `part` where `stands` says, read where `asked` stands.
+#[rule]
+pub(crate) fn place<'b>(
+    asked: Asked,
+    (parts, part, stands): (Parts, Part, Stands),
+    world: &World<'b>,
+) -> Result<Parts, Refusal> {
+    let Parts {
+        uses,
+        ends,
+        acting,
+        asked: count,
+        placed,
+    } = parts;
+    let typed = part.0;
+    let uses = uses::place(asked, (uses, typed, stands.clone()), world).await?;
+    let ends = termination::place(asked, (ends, typed, stands.clone()), world).await?;
+    let acting = actions::place(asked, (acting, typed, stands), world).await?;
+    Ok(Parts {
+        uses,
+        ends,
+        acting,
+        asked: count,
+        placed: placed + 1,
+    })
+}
+
+/// Tells each analysis `event`, read where `asked` stands.
+#[rule]
+pub(crate) fn event<'b>(
+    asked: Asked,
+    (parts, event): (Parts, Event),
+    world: &World<'b>,
+) -> Result<Parts, Refusal> {
+    if let Event::Branches {
+        branches: Some(branches),
+        ..
+    } = &event
+    {
+        debug_assert_eq!(branches.asked, branches.placed, "a branch places its parts");
+    }
+    let Parts {
+        uses,
+        ends,
+        acting,
+        asked: count,
+        placed,
+    } = parts;
+    let uses = uses::event(asked, (uses, event.clone()), world).await?;
+    let ends = termination::event(asked, (ends, event.clone()), world).await?;
+    let acting = actions::event(asked, (acting, event), world).await?;
+    Ok(Parts {
+        uses,
+        ends,
+        acting,
+        asked: count,
+        placed,
+    })
+}
+
+/// The parts of the rest of the rule, a branch of it, taken in after
+/// what was placed before it.
+#[rule]
+pub(crate) fn absorb<'b>(
+    asked: Asked,
+    (parts, rest): (Parts, Parts),
+    world: &World<'b>,
+) -> Result<Parts, Refusal> {
+    let Parts {
+        uses,
+        ends,
+        acting,
+        asked: count,
+        placed,
+    } = parts;
+    let uses = uses::absorb(asked, (uses, rest.uses), world).await?;
+    Ok(Parts {
+        uses,
+        ends: ends.absorb(world, rest.ends),
+        acting: acting.join(rest.acting),
+        asked: count + rest.asked,
+        placed: placed + rest.placed,
+    })
+}
+
+/// The answer of the rule `asked` asks, of `type_`, built of its parts.
+#[rule]
+pub(crate) fn answer<'b>(
+    asked: Asked,
+    (parts, type_): (Parts, Value),
+    world: &World<'b>,
+) -> Result<Typed, Refusal> {
+    debug_assert_eq!(
+        parts.asked, parts.placed,
+        "every part a rule asks is placed where it stands"
+    );
+    let Parts {
+        uses, ends, acting, ..
+    } = parts;
+    let uses = uses::answer(asked, uses, world).await?;
+    Ok(world.typed(TypedNode {
+        type_,
+        uses,
+        ends: ends.answer(world),
+        acting: acting.answer(world, type_),
+    }))
+}

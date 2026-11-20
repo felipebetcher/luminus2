@@ -1290,7 +1290,14 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_checker/src/reading.rs",
-        &["TRUNCATED", "HALF", "QUOTIENT", "REMAINDER", "CASES"],
+        &[
+            "TRUNCATED",
+            "HALF",
+            "QUOTIENT",
+            "REMAINDER",
+            "EXACT_QUOTIENT",
+            "CASES",
+        ],
         "the tags of the calls a reading of a decided hole reads as unknowns, which key \
          them: no bound",
     ),

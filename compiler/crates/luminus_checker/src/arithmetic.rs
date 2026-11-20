@@ -25,7 +25,7 @@ use luminus_terms::{Declaration, Known, Operation, Read as _};
 
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Reader, Work};
-use crate::values::{Head, Node, Value};
+use crate::values::{Global, Head, Node, Value};
 use crate::world::Wrong;
 
 /// A constant plus atoms with coefficients.
@@ -83,6 +83,20 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The operation a value is a call of, with its operands and the
     /// system it is of, where it is called with every argument.
     pub(crate) fn operation(self, value: Value) -> Option<(Operation, System, Vec<Value>)> {
+        let (operation, system, arguments) = self.operation_of(value)?;
+        let system = match self.known(system)? {
+            Known::Natural => System::Natural,
+            Known::Integer { .. } => System::Integer,
+            Known::Fraction { .. } => System::Fraction,
+            _ => return None,
+        };
+        Some((operation, system, arguments))
+    }
+
+    /// The operation a value is a call of, with the member of the system
+    /// it is stated of and its operands, where it is called with every
+    /// argument.
+    pub(crate) fn operation_of(self, value: Value) -> Option<(Operation, Global, Vec<Value>)> {
         let Node::Waits {
             head: Head::Global(global, instance),
             ..
@@ -98,12 +112,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             return None;
         }
         let (system, _) = self.global(global.source, instance, of, None);
-        let system = match self.known(system)? {
-            Known::Natural => System::Natural,
-            Known::Integer { .. } => System::Integer,
-            Known::Fraction { .. } => System::Fraction,
-            _ => return None,
-        };
         Some((operation, system, arguments))
     }
 

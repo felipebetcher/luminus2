@@ -22,19 +22,20 @@ use luminus_terms::{Declaration, Default, Form, Kind, Read, SequenceStatement};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::actions::{self, Bound};
+use crate::features::actions;
+use crate::features::answers::{
+    At, Body, Builds, Call, Event, Parts, Role, Stands, answer, event, place,
+};
 use crate::features::constants::{self, Running};
-use crate::features::held::Held;
+use crate::features::levels::same;
 use crate::features::properties::class::TypeClass;
 use crate::features::properties::{Fit, Property, binders_of};
 use crate::features::sequences::join_point;
-use crate::features::termination::{self, Reached, Reaching};
-use crate::features::uses::{
-    self, Binder, Counting, Hold, Place, Standing, captures, close, hold_of, never_built,
-};
+use crate::features::termination;
+use crate::features::uses::{Binder, Hold, Standing, hold_of, never_built};
 use crate::questions::{Check, Infer};
 use crate::values::{Head, Level, Node, Source, Spine, Value};
-use crate::world::{Asked, Context, Typed, Wrong};
+use crate::world::{Asked, Bound, Context, Typed, Variable, Wrong};
 
 pub struct Functions;
 impl Feature for Functions {}
@@ -53,7 +54,7 @@ pub(crate) fn infer_function_type<'b>(
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
+    let mut parts = Parts::default();
     let mut levels: Vec<Level> = Vec::new();
     // The binders a key's type may not name (`constants.rs`).
     let keyed = (0..binders.len()).any(|index| binders.get(index).constant);
@@ -61,9 +62,13 @@ pub(crate) fn infer_function_type<'b>(
     let mut context = asked.context;
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        let typed = ask(world.infer(here.erased(binder.type_, context))).await?;
-        reaching.add(world, typed);
-        levels.push(here.type_level(&mut budget, typed)?);
+        let typed = {
+            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
+            parts.part(answered)
+        };
+        let type_type = typed.type_(world);
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        levels.push(here.sort_level(&mut budget, type_type)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
@@ -82,26 +87,31 @@ pub(crate) fn infer_function_type<'b>(
             running.note(runs);
         }
         if let Default::Given(default) = binder.default {
-            let typed = ask(world.check(Asked {
-                expected: Some(type_),
-                ..here.erased(default, context)
-            }))
-            .await?;
-            reaching.add(world, typed);
+            let typed = {
+                let answered = ask(world.check(Asked {
+                    expected: Some(type_),
+                    ..here.erased(default, context)
+                }))
+                .await?;
+                parts.part(answered)
+            };
+            parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         }
         context = world.bind(context, type_, None);
     }
-    let typed = ask(world.infer(here.erased(result, context))).await?;
-    reaching.add(world, typed);
-    levels.push(here.type_level(&mut budget, typed)?);
+    let typed = {
+        let answered = ask(world.infer(here.erased(result, context))).await?;
+        parts.part(answered)
+    };
+    let type_type = typed.type_(world);
+    let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+    levels.push(here.sort_level(&mut budget, type_type)?);
     let store = &world.store;
-    Ok(here.typed_reaching(
-        store.value(Node::Sort {
-            class: None,
-            level: store.max(&levels),
-        }),
-        reaching,
-    ))
+    let sort = store.value(Node::Sort {
+        class: None,
+        level: store.max(&levels),
+    });
+    answer(asked, (parts, sort), world).await
 }
 
 #[rule]
@@ -160,16 +170,20 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         (_, Kind::Tracked) => Standing::Tracked,
         (_, Kind::Runs) => Standing::Runs,
     };
-    let mut reaching = Reaching::default();
+    let mut parts = Parts::default();
     let mut context = asked.context;
     let mut variables: Vec<Value> = Vec::new();
     let mut bound = Vec::new();
     let mut ended = false;
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        let typed = ask(world.infer(here.erased(binder.type_, context))).await?;
-        reaching.add(world, typed);
-        here.type_level(&mut budget, typed)?;
+        let typed = {
+            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
+            parts.part(answered)
+        };
+        let type_type = typed.type_(world);
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        here.sort_level(&mut budget, type_type)?;
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
         let closed = constants::function_binder(
@@ -188,10 +202,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             .binder_type(&mut budget.work(), closure, &variables)
             .map_err(|wrong| here.refuse(wrong))?;
         let depth = world.depth(context);
-        let needed = here.same(&mut budget, context, type_, asked_type)?;
-        if let Some(holds) = needed.question() {
-            ask(holds).await?;
-        }
+        same(asked, (context, type_, asked_type), world).await?;
         let asked_mark = asked_marks.get(index).copied().flatten();
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
@@ -219,14 +230,18 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             && never_built(here.asked, (type_, context), world).await?;
         ended |= ends;
         variables.push(world.store.variable(depth));
-        let rule6 = bounds.get(index).copied().unwrap_or(Bound::CLOSED);
+        let variable = Variable {
+            bound: match (closed, bounds.get(index).copied().unwrap_or(false)) {
+                (true, _) => Bound::Constant,
+                (false, true) => Bound::Program,
+                (false, false) => Bound::Closed,
+            },
+            ..Variable::CLOSED
+        };
         context = world.with_mark(
-            world.bind_bound(context, (type_, None), Held::default(), rule6),
+            world.bind_variable(context, (type_, None), variable),
             binder.mark,
         );
-        if closed {
-            context = world.with_closed(context);
-        }
         bound.push(Binder {
             level: depth,
             hold,
@@ -242,91 +257,27 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
     if standing == Standing::Runs && expected_kind == Kind::Runs {
         in_program(here.asked, (result, context), world).await?;
     }
-    let typed = ask(world.check(Asked {
+    let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
+    let typed = {
+        let answered = ask(world.check(Asked {
+            standing,
+            ..here.part(body, context, Some(result))
+        }))
+        .await?;
+        parts.part(answered)
+    };
+    let body = Body {
+        kind: expected_kind,
+        result,
+        context,
         standing,
-        ..here.part(body, context, Some(result))
-    }))
-    .await?;
-    // Nothing runs in an erased function; what the body of any other
-    // runs is bound in it (`actions.rs`).
-    if expected_kind == luminus_terms::Kind::Erased {
-        here.runs_nothing(world.answer(typed).reached)?;
-    }
-    // The body's value is the result, which counts once; the binders
-    // close here, and what is left of a function written inside another
-    // is what it captures.
-    let outer = world.depth(asked.context);
-    let uses = match standing {
-        // An erased function counts nothing, and mentions what its body
-        // does.
-        Standing::Erased => {
-            let mut counting = Counting::default();
-            counting.add(world, typed);
-            counting.mentioned(outer).uses(world)
-        }
-        _ => {
-            let mut counting = Counting::default();
-            if ended {
-                counting.diverge();
-            }
-            let flows = counting.add(world, typed);
-            // A result held `ghost` by the class of its type counts
-            // nothing of what flows into it.
-            if !flows.is_empty() {
-                let hold = hold_of(here.asked, (result, context, None, standing), world).await?;
-                counting.place(here, flows, Place::Result(hold))?;
-            }
-            let counting = close(here.asked, (counting, bound), world).await?;
-            match (asked.context == crate::world::Context::EMPTY, standing) {
-                (true, _) => counting.uses(world),
-                // Every outer variable a tracked lambda mentions is erased
-                // there.
-                (false, Standing::Tracked) => counting.mentioned(outer).uses(world),
-                (false, _) => {
-                    let join = of_join(world, asked);
-                    captures(here.asked, (counting.clone(), join), world).await?;
-                    counting.uses(world)
-                }
-            }
-        }
+        outer: world.depth(asked.context),
+        of_member,
+        join: joins,
     };
-    // What a function written inside another captures is objective
-    // (LUS4028), but for that of a join point, which is code of the one
-    // around.
-    if asked.context != crate::world::Context::EMPTY && !of_join(world, asked) {
-        let at = Asked {
-            context,
-            ..here.asked
-        };
-        uses::objective_captures(at, (uses, outer, expected_kind, result), world).await?;
-    }
-    // The body of a function that is erased or tracked has to end, and
-    // takes what it holds there. The result of the function a definition
-    // that runs is holds what the definition holds; any other function's
-    // result is taken.
-    let runs = matches!(
-        expected_kind,
-        luminus_terms::Kind::Runs | luminus_terms::Kind::Checked
-    );
-    let body_of = |reached| world.body_of(expected_kind, reached);
-    let held = match (runs, of_member) {
-        (false, _) => {
-            let reached = here.standing_where_ends(&mut budget, typed, result)?;
-            here.ends_here(reached)?;
-            reaching.add_reached(world, body_of(reached));
-            Held::default()
-        }
-        (true, true) => {
-            let answer = world.answer(typed);
-            reaching.add_reached(world, body_of(answer.reached));
-            answer.held
-        }
-        (true, false) => {
-            reaching.add_reached(world, body_of(world.standing(typed)));
-            Held::default()
-        }
-    };
-    Ok(here.typed_counted(expected, reaching, held, uses))
+    let parts = place(asked, (parts, typed, Stands::Body(body)), world).await?;
+    let parts = event(asked, (parts, Event::Close), world).await?;
+    answer(asked, (parts, expected), world).await
 }
 
 /// Whether the function `asked` checks is that of the join point its
@@ -369,15 +320,17 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         return Err(here.refuse(Wrong::Malformed));
     };
     // A join point's name is no value: its type is read only here.
-    let mut counting = Counting::default();
-    let (function_type, reached, held, join) = match join_point(world, asked.context, function) {
-        Some(type_) => (type_, Reached::default(), Held::default(), true),
+    let mut parts = Parts::default();
+    let (function_type, join) = match join_point(world, asked.context, function) {
+        Some(type_) => (type_, true),
         None => {
-            let typed = ask(world.infer(here.part(function, asked.context, None))).await?;
-            let flows = counting.add(world, typed);
-            counting.place(here, flows, Place::Once)?;
-            let answer = world.answer(typed);
-            (answer.type_, answer.reached, answer.held, false)
+            let typed = {
+                let answered = ask(world.infer(here.part(function, asked.context, None))).await?;
+                parts.part(answered)
+            };
+            let type_ = typed.type_(world);
+            parts = place(asked, (parts, typed, Stands::Callee), world).await?;
+            (type_, false)
         }
     };
     let builds = builds(here, function);
@@ -402,8 +355,6 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         _ => Standing::Runs,
     };
     let mut values: Vec<Value> = Vec::new();
-    let mut given = Vec::with_capacity(arguments.len());
-    let mut fields = Vec::new();
     for index in 0..arguments.len() {
         let argument = arguments.get(index);
         let type_ = reader
@@ -429,138 +380,69 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
                 constants::decided_since(here, level)?;
             }
         }
+        let role = builds.role(index as u32);
         let erased = here.uncounted()
             || key
             || matches!(kind, Kind::Erased | Kind::Checked)
-            || match builds {
-                Builds::Former => true,
-                Builds::Constructor { parameters } => (index as u32) < parameters,
-                Builds::Nothing => false,
-            }
-            || termination::erased_binder(here, &mut budget, mark, type_)?;
+            || matches!(role, Role::Former | Role::Parameter)
+            || termination::erased_binder(here, &mut budget, mark, type_)?
+            // A binder that holds its value `ghost` by its class, as one
+            // of a `ghost type` (`language/theory.md`, Counting).
+            || (asked.standing != Standing::Erased
+                && hold_of(here.asked, (type_, asked.context, mark, held_where), world).await?
+                    == Hold::Ghost);
         let standing = match erased {
             true => Standing::Erased,
             false => asked.standing,
         };
-        let typed = ask(world.check(Asked {
-            standing,
-            ..here.part(argument, asked.context, Some(type_))
-        }))
-        .await?;
-        let flows = counting.add(world, typed);
-        if !flows.is_empty() {
-            let hold = hold_of(here.asked, (type_, asked.context, mark, held_where), world).await?;
-            match builds {
-                // A constructor's fields flow out of the value built.
-                Builds::Constructor { parameters } => {
-                    let field = (index as u32).saturating_sub(parameters);
-                    counting.flow(Counting::slotted(flows, hold, false, field));
-                }
-                _ => counting.place(here, flows, Place::Binder(hold))?,
-            }
-        }
-        // An argument of a type former, or of a constructor's parameter,
-        // holds nothing where it stands; a constructor's field holds what
-        // the argument holds, under it; any other argument is taken.
-        let answer = world.answer(typed);
-        let reached = match builds {
-            Builds::Former => answer.reached,
-            Builds::Constructor { parameters } => {
-                if let Some(field) = (index as u32).checked_sub(parameters) {
-                    fields.push((field, answer.held));
-                }
-                answer.reached
-            }
-            Builds::Nothing => world.standing(typed),
+        let typed = {
+            let answered = ask(world.check(Asked {
+                standing,
+                ..here.part(argument, asked.context, Some(type_))
+            }))
+            .await?;
+            parts.part(answered)
         };
-        // What may not end is given to no erased binder.
-        if world.may_not_end(world.standing(typed))
-            && termination::erased_binder(
-                here,
-                &mut budget,
-                binder_mark(world, closure, index),
-                type_,
-            )?
-        {
-            let reached = match builds {
-                Builds::Nothing => here.standing_where_ends(&mut budget, typed, type_)?,
-                Builds::Former | Builds::Constructor { .. } => reached,
-            };
-            here.ends_here(reached)?;
-        }
-        let value = here.evaluate(&mut budget, asked.context, argument)?;
-        values.push(value);
-        given.push(actions::Given {
-            term: argument,
-            typed,
-            reached,
+        let at = At {
             type_,
-            mark: binder_mark(world, closure, index),
-            value,
-        });
+            mark,
+            standing: held_where,
+        };
+        let stands = Stands::Argument {
+            term: argument,
+            at,
+            role,
+        };
+        parts = place(asked, (parts, typed, stands), world).await?;
+        values.push(here.evaluate(&mut budget, asked.context, argument)?);
     }
     let result = reader
         .result(&mut budget.work(), closure, &values)
         .map_err(|wrong| here.refuse(wrong))?;
-    let callee = actions::Callee {
+    let call = Call {
+        function,
         value: match join {
             true => world.store.variable(0),
             false => here.evaluate(&mut budget, asked.context, function)?,
         },
         type_: function_type,
-        reached,
+        kind,
         join: match (join, world.block.form(function)) {
             (true, Form::Variable(index)) => Some(index),
             _ => None,
         },
-        builds: !matches!(builds, Builds::Nothing),
+        builds,
+        values,
+        result,
     };
-    let calling = actions::called(asked, (callee, given), world).await?;
-    let mut reaching = Reaching::default();
-    reaching.add_reached(
-        world,
-        termination::called(
-            here,
-            &mut budget,
-            (function, reached, join),
-            function_type,
-            &values,
-        )?,
-    );
-    reaching.add_reached(world, calling.own);
-    for reached in calling.arguments {
-        reaching.add_reached(world, reached);
-    }
-    let held = match builds {
-        Builds::Former => Held::default(),
-        Builds::Constructor { .. } => world.built_held(fields),
-        Builds::Nothing => {
-            let (held, taken) = world.called_held(held);
-            reaching.add_reached(world, taken);
-            held
-        }
-    };
+    let parts = event(asked, (parts, Event::Call(call)), world).await?;
     // A call of a function the checker runs gives a value form where code
     // runs (`constants.rs`).
     if kind == Kind::Checked && asked.standing == Standing::Runs {
         let value = here.evaluate(&mut budget, asked.context, asked.term)?;
         constants::value_form(here, &mut budget, value, Some(result))?;
     }
-    // A call that gives a value of a type no value of which can be
-    // built never returns.
-    if !here.uncounted()
-        && matches!(builds, Builds::Nothing)
-        && never_built(here.asked, (result, asked.context), world).await?
-    {
-        counting.diverge();
-    }
-    // A call of an erased function stands only where no value must
-    // exist.
-    if kind == Kind::Erased && !here.uncounted() {
-        let flows = counting.add_uses(world, world.erased_function_uses(asked.term));
-        counting.flow(flows);
-    }
-    Ok(here.typed_counted(result, reaching, held, counting.uses(world)))
+    answer(asked, (parts, result), world).await
 }
 
 /// Refuses a value in the program, of `type_` read in `context`, whose
@@ -579,19 +461,7 @@ pub(crate) fn in_program<'b>(
     }
 }
 
-/// What a call of `function` builds, as what may not end is followed
-/// through it (`held.rs`).
-#[derive(Clone, Copy)]
-enum Builds {
-    /// A type: its arguments stand.
-    Former,
-    /// A value of a `type`, whose fields follow its parameters.
-    Constructor {
-        parameters: u32,
-    },
-    Nothing,
-}
-
+/// What a call of `function` builds.
 fn builds(here: Here<'_, '_>, function: luminus_terms::Term) -> Builds {
     let world = here.world;
     let Form::Mention(target, site) = world.block.form(function) else {
@@ -612,16 +482,6 @@ fn builds(here: Here<'_, '_>, function: luminus_terms::Term) -> Builds {
         },
         _ => Builds::Nothing,
     }
-}
-
-/// The mark of the binder `index` of the function type of `closure`, as
-/// written.
-fn binder_mark(
-    world: &World<'_>,
-    closure: crate::values::Closure,
-    index: usize,
-) -> Option<luminus_terms::Class> {
-    type_binder(world, closure, index).and_then(|binder| binder.mark)
 }
 
 /// Whether the binder `index` of the function type of `closure` is

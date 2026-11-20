@@ -8,8 +8,9 @@ use luminus_rules::{Refusal, ask, rule};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::answers::{Parts, Stands, answer, place};
+use crate::features::levels::fits;
 use crate::features::properties::Fit;
-use crate::features::termination::Reaching;
 use crate::questions::{Check, Infer};
 use crate::values::Node;
 use crate::world::{Asked, Typed, Wrong};
@@ -28,21 +29,18 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let expected = asked.expected.expect("a question to check names a type");
-    let found = ask(world.infer(Asked {
-        expected: None,
-        ..asked
-    }))
-    .await?;
+    let mut parts = Parts::default();
+    let found = {
+        let answered = ask(world.infer(Asked {
+            expected: None,
+            ..asked
+        }))
+        .await?;
+        parts.part(answered)
+    };
+    let found_type = found.type_(world);
+    fits(asked, (asked.context, found_type, expected), world).await?;
     let mut budget = Budget::new();
-    let needed = here.fits(
-        &mut budget,
-        asked.context,
-        world.answer(found).type_,
-        expected,
-    )?;
-    if let Some(holds) = needed.question() {
-        ask(holds).await?;
-    }
     // A type given for a marked sort belongs to it by its class.
     if let Node::Sort {
         class: Some(sort), ..
@@ -51,8 +49,6 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
         let type_ = here.evaluate(&mut budget, asked.context, asked.term)?;
         ask(world.fits_class(asked, type_, asked.context, Fit::Sort(sort))).await?;
     }
-    let mut reaching = Reaching::default();
-    let held = reaching.add_passing(world, found);
-    let uses = world.answer(found).uses;
-    Ok(here.typed_counted(expected, reaching, held, uses))
+    let parts = place(asked, (parts, found, Stands::Value), world).await?;
+    answer(asked, (parts, expected), world).await
 }
