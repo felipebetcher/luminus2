@@ -346,6 +346,24 @@ impl World<'_> {
         uses.0.map(|id| self.uses.get(id))
     }
 
+    /// Each variable a term used or whose value flows out of it, by its
+    /// level, with where it was first written: what a part the checker
+    /// computes mentions (`constants.rs`).
+    pub(crate) fn used_variables(&self, uses: Uses) -> Vec<(u32, Term)> {
+        let Some(node) = self.uses_node(uses) else {
+            return Vec::new();
+        };
+        let counted = node
+            .counts
+            .iter()
+            .map(|(path, count)| (self.path_node(*path).level, count.first));
+        let flowing = node.flows.iter().filter_map(|flow| match &flow.what {
+            Flowing::Path(path) => Some((self.path_node(*path).level, flow.site)),
+            _ => None,
+        });
+        counted.chain(flowing).collect()
+    }
+
     /// What flows out of a variable of `level`, written at `site`, where
     /// something is counted, and its mention.
     pub(crate) fn variable_uses(&self, level: u32, site: Term, counted: bool) -> Uses {

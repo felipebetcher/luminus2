@@ -66,6 +66,7 @@ use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
 use crate::features::held::{Below, Held};
+use crate::features::instances::{self, Handed};
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
 use crate::world::{Typed, Wrong};
 
@@ -105,6 +106,9 @@ pub struct Call {
     /// What each argument is, where the mention is the function of a
     /// call.
     pub(crate) arguments: Option<Box<[Passed]>>,
+    /// The variables the argument of each instance binder names, where
+    /// the call is of a function that runs (`instances.rs`).
+    pub(crate) handed: Box<[Handed]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -135,6 +139,11 @@ enum Step {
 }
 
 impl Passed {
+    /// Each variable the argument is, or is a piece of, by its level.
+    pub(crate) fn levels(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().map(|origin| origin.level)
+    }
+
     /// What the argument is of the variable at `level`.
     fn of(&self, level: u32) -> Step {
         let mut step = Step::Other;
@@ -219,14 +228,15 @@ impl World<'_> {
     }
 
     /// Each call `reached` holds, in the order of the source, with what
-    /// each argument is read through the labels around it; only those of
-    /// join points where `joins`. A loop over a stack of the nodes still
-    /// to read, and of the labels whose bodies are in work.
-    fn each_call(
+    /// each argument is read through the labels around it and what the
+    /// arguments of its instance binders name; only those of join points
+    /// where `joins`. A loop over a stack of the nodes still to read, and
+    /// of the labels whose bodies are in work.
+    pub(crate) fn each_call(
         &self,
         reached: Reached,
         joins: bool,
-        mut visit: impl FnMut(Callee, Option<&[Passed]>) -> Result<(), Wrong>,
+        mut visit: impl FnMut(Callee, Option<&[Passed]>, &[Handed]) -> Result<(), Wrong>,
     ) -> Result<(), Wrong> {
         enum Next {
             Read(Reached),
@@ -250,9 +260,9 @@ impl World<'_> {
                             .iter()
                             .map(|passed| through_labels(passed, &scopes))
                             .collect();
-                        visit(call.callee, Some(&read))?;
+                        visit(call.callee, Some(&read), &call.handed)?;
                     }
-                    (arguments, _) => visit(call.callee, arguments.as_deref())?,
+                    (arguments, _) => visit(call.callee, arguments.as_deref(), &call.handed)?,
                 },
                 ReachedNode::MayNotEnd => {}
                 ReachedNode::Both { first, second, .. } => {
@@ -379,7 +389,7 @@ impl Here<'_, '_> {
 /// Each variable whose solution in `refinements` holds the variable of
 /// `level` as a field: a constructor's past the parameters of its type, a
 /// tuple's, or the rest of a number above zero. O(the refinements).
-fn taken_from(world: &World<'_>, refinements: Refinements, level: u32) -> Vec<u32> {
+pub(crate) fn taken_from(world: &World<'_>, refinements: Refinements, level: u32) -> Vec<u32> {
     let store = &world.store;
     let field = store.variable(level);
     let mut wholes = Vec::new();
@@ -456,6 +466,7 @@ pub(crate) fn mentioned(
             world.reached_leaf(ReachedNode::Call(Call {
                 callee: Callee::Member(global.member),
                 arguments: None,
+                handed: Box::default(),
             })),
         );
     }
@@ -464,11 +475,13 @@ pub(crate) fn mentioned(
 
 /// What a call reaches of its function, which `function` reached: a
 /// mention of the cycle in work, or the name of a join point where
-/// `join`, becomes a call with what each of `arguments` is.
+/// `join`, becomes a call with what each of `arguments` is, and what
+/// those of the instance binders of `function_type` name.
 pub(crate) fn called(
     here: Here<'_, '_>,
     budget: &mut Budget,
     (function, reached, join): (Term, Reached, bool),
+    function_type: Value,
     arguments: &[Value],
 ) -> Result<Reached, Refusal> {
     let world = here.world;
@@ -476,6 +489,7 @@ pub(crate) fn called(
         Some(ReachedNode::Call(Call {
             callee,
             arguments: None,
+            ..
         })) => Some(*callee),
         _ => None,
     };
@@ -499,9 +513,14 @@ pub(crate) fn called(
     for &argument in arguments {
         passed.push(here.passed(budget, argument)?);
     }
+    let handed = match callee {
+        Callee::Member(_) => instances::handed(here, budget, function_type, arguments, &passed)?,
+        Callee::Join(_) => Box::default(),
+    };
     let call = world.reached_leaf(ReachedNode::Call(Call {
         callee,
         arguments: Some(passed.into()),
+        handed,
     }));
     Ok(world.reached_both(kept, call))
 }
@@ -568,25 +587,29 @@ pub(crate) fn member_ends(
     for (term, typed) in [declared, body] {
         let parameters = written_binders(world, term);
         world
-            .each_call(world.answer(typed).reached, false, |callee, arguments| {
-                let Callee::Member(callee) = callee else {
-                    return Ok(());
-                };
-                let other = block.termination(callee).ok_or(Wrong::Recursion)?;
-                if other.closed < own.closed {
-                    return Ok(());
-                }
-                let smaller = other.closed == own.closed
-                    && arguments.is_some_and(|passed| {
-                        goes_down(&own.order, &other.order, |given, at| {
-                            step(passed, (0, parameters), given, at)
-                        })
-                    });
-                match smaller {
-                    true => Ok(()),
-                    false => Err(Wrong::Recursion),
-                }
-            })
+            .each_call(
+                world.answer(typed).reached,
+                false,
+                |callee, arguments, _| {
+                    let Callee::Member(callee) = callee else {
+                        return Ok(());
+                    };
+                    let other = block.termination(callee).ok_or(Wrong::Recursion)?;
+                    if other.closed < own.closed {
+                        return Ok(());
+                    }
+                    let smaller = other.closed == own.closed
+                        && arguments.is_some_and(|passed| {
+                            goes_down(&own.order, &other.order, |given, at| {
+                                step(passed, (0, parameters), given, at)
+                            })
+                        });
+                    match smaller {
+                        true => Ok(()),
+                        false => Err(Wrong::Recursion),
+                    }
+                },
+            )
             .map_err(refuse)?;
     }
     let global = Global {
@@ -648,7 +671,7 @@ pub(crate) fn join_ends(
     let measures: Vec<Measure> = order.iter().map(|&at| Measure::Parameter(at)).collect();
     let parameters = written_binders(world, value);
     world
-        .each_call(world.answer(typed).reached, true, |callee, arguments| {
+        .each_call(world.answer(typed).reached, true, |callee, arguments, _| {
             if callee != Callee::Join(level) {
                 return Ok(());
             }
@@ -685,7 +708,7 @@ impl Labels {
             return Ok(());
         }
         world
-            .each_call(reached, true, |callee, _| match callee {
+            .each_call(reached, true, |callee, _, _| match callee {
                 Callee::Join(level) if self.levels.contains(&level) => Err(Wrong::Recursion),
                 _ => Ok(()),
             })
@@ -761,7 +784,7 @@ fn stands_for(
     entry: Reached,
 ) -> Result<Stands, Wrong> {
     let mut given: Vec<Option<Vec<Origin>>> = vec![None; parameters as usize];
-    world.each_call(entry, true, |callee, arguments| {
+    world.each_call(entry, true, |callee, arguments, _| {
         if callee != Callee::Join(level) {
             return Ok(());
         }

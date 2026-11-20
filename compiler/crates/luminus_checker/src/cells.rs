@@ -426,6 +426,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             } => parts.extend([family, left, right]),
             Node::Offset { rest, .. } => parts.push(rest),
             Node::Word { type_, .. } => parts.push(type_),
+            Node::Allocated { call, .. } => parts.push(call),
             Node::Waits { head, spine } => {
                 match head {
                     Head::Variable(other) if other == level => return Ok(true),

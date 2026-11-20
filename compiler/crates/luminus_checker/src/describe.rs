@@ -118,6 +118,7 @@ impl World<'_> {
                 luminus_structures::natural::to_decimal(self.store.words(by)),
                 self.written_in(work, rest, depth, fuel - 1)
             ),
+            Node::Allocated { part, .. } => format!("allocated.{part}"),
             Node::Word {
                 negative,
                 magnitude,

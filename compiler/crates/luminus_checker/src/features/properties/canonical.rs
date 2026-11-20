@@ -157,6 +157,10 @@ impl Walk<'_, '_> {
                 by,
                 rest: self.visit(work, rest, visitor)?,
             },
+            Node::Allocated { call, part } => Node::Allocated {
+                call: self.visit(work, call, visitor)?,
+                part,
+            },
             Node::Word {
                 type_,
                 negative,

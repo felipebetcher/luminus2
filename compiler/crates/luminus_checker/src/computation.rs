@@ -453,9 +453,15 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 }
 
-/// Which binders of a lemma the left side of its rule names: those it
-/// does not are its conditions. A walk on a stack of its own.
-fn parameters_named(block: &luminus_terms::Block, left: Term, binders: u32) -> Vec<bool> {
+/// Which of the `binders` around it the term `left` names, the first
+/// binder the outermost: the binders of a lemma its rule's left side
+/// names, whose others are its conditions; the binders before a key its
+/// type names (`features/constants.rs`). A walk on a stack of its own.
+pub(crate) fn parameters_named(
+    block: &luminus_terms::Block,
+    left: Term,
+    binders: u32,
+) -> Vec<bool> {
     let mut named = vec![false; binders as usize];
     let mut pending = vec![(left, 0u32)];
     while let Some((term, under)) = pending.pop() {

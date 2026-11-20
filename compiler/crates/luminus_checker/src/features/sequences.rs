@@ -32,7 +32,8 @@
 //!   rest has the result of its type at them. Each call of a join point
 //!   with an order inside its function goes down by it, one `unbounded`
 //!   may not end, and the body of a label never calls it
-//!   (`termination.rs`). A `ghost` binding holds nothing that may not
+//!   (`termination.rs`). A join point that calls itself has no key
+//!   (`constants.rs`). A `ghost` binding holds nothing that may not
 //!   end.
 //!
 //! A sequence inferred has the type of its result while every name it
@@ -57,6 +58,8 @@ use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::constants;
+use crate::features::functions::in_program;
 use crate::features::held::Held;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
@@ -170,10 +173,19 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     ..inside.part(value, context, Some(declared))
                 }))
                 .await?;
+                // The checker computes a constant where code runs
+                // (`constants.rs`).
+                if constant && standing == Standing::Runs {
+                    constants::computed(inside.part(value, context, Some(declared)), world).await?;
+                }
                 let hold = match standing {
                     Standing::Erased => Hold::Ghost,
                     _ => hold_of(inside.asked, (declared, context, mark, standing), world).await?,
                 };
+                if standing == Standing::Runs && hold != Hold::Ghost && !constant {
+                    let at = inside.part(type_, context, None);
+                    in_program(at, (declared, context), world).await?;
+                }
                 let flows = counting.add(world, typed);
                 counting.place(inside, flows, Place::Binder(hold))?;
                 let answer = world.answer(typed);
@@ -206,12 +218,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let evaluated = inside.evaluate(&mut budget, context, value)?;
                 context = world.bind_holding(context, declared, Some(evaluated), local);
                 context = world.with_mark(context, mark);
-                // A name bound to a constant is one.
-                let bound_constant = world
-                    .flowing_path(typed)
-                    .is_some_and(|path| world.path_constant(inside.asked.context, path));
-                if constant || bound_constant {
-                    context = world.as_constant(context);
+                if constant {
+                    context = world.with_closed(context);
                 }
                 binders.push(Binder {
                     level,
@@ -262,11 +270,6 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     names.len(),
                     matches!(ending, Ending::Checked { .. }),
                 )?;
-                // A field a pattern takes out of a constant is one.
-                if path.is_some_and(|path| world.path_constant(inside.asked.context, path)) {
-                    let fields = (start, start + names.len() as u32);
-                    context = world.as_constant_from(context, fields);
-                }
                 if let Some(hold) = fresh {
                     let (constructor, parameters) =
                         match record_constructor(world, inside, &mut budget, value_type)? {
@@ -326,6 +329,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         if order.iter().any(|&position| position as usize >= count) {
                             return Err(inside.refuse(Wrong::Malformed));
                         }
+                        if !order.is_empty() {
+                            constants::loop_without_key(inside, closure)?;
+                        }
                         let typed =
                             ask(world.check(inside.part(value, named, Some(declared)))).await?;
                         labels.none_called(inside, world.answer(typed).reached)?;
@@ -335,6 +341,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         context = named;
                     }
                     Ends::Unbounded => {
+                        constants::loop_without_key(inside, closure)?;
                         let typed =
                             ask(world.check(inside.part(value, named, Some(declared)))).await?;
                         labels.none_called(inside, world.answer(typed).reached)?;
@@ -423,6 +430,11 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let taken_hold =
                     scrutinee_hold(inside.asked, (taken_path, value_type), world).await?;
                 let whole = inside.evaluate(&mut budget, context, value)?;
+                // The rest is a branch on a path the checker may not decide
+                // (`constants.rs`).
+                if standing == Standing::Runs && !constants::decided(inside, &mut budget, whole)? {
+                    context = world.branching(context);
+                }
                 let (motive, reached) = a_type(inside.asked, type_, world).await?;
                 labels.none_called(inside, reached)?;
                 reaching.add_reached(world, reached);
@@ -523,12 +535,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     return Err(inside.refuse(Wrong::Hypothesis));
                 }
                 let fields = entered.fields;
-                let (mut entered, reached) =
+                let (entered, reached) =
                     hypotheses(statement_asked, entered, stated, world).await?;
                 let start = world.depth(context);
-                if taken_path.is_some_and(|path| world.path_constant(context, path)) {
-                    entered = world.as_constant_from(entered, (start, start + fields as u32));
-                }
                 labels.none_called(inside, reached)?;
                 reaching.add_reached(world, reached);
                 // The rest of the sequence is the branch of the

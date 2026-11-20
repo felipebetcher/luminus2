@@ -7,15 +7,18 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Refusal, ValueId};
-use luminus_structures::{Id, Interned};
+use luminus_structures::{Id, Interned, Set};
 use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::AtMost;
+use crate::evaluate::Work;
 use crate::features::held::{Held, HeldNode};
 use crate::features::termination::{Reached, ReachedNode};
 use crate::features::uses::{Path, PathNode, Standing, Usage, Uses, UsesNode};
-use crate::values::{Environment, Refinements, Source, Store, Value};
+use crate::values::{
+    Closure, Elimination, Environment, Head, Node, Refinements, Source, Store, Value,
+};
 
 /// The block in work, and what the rules share.
 pub struct World<'b> {
@@ -101,8 +104,52 @@ impl<'b> World<'b> {
             refinements: self.refinements(context),
             held,
             mark: None,
-            constant: false,
+            closed: false,
+            undecided: self.undecided(context),
         })))
+    }
+
+    /// The context whose last variable is no variable of the program
+    /// (`features/constants.rs`): a key, a binder chosen at compile time
+    /// or of a function the checker runs, a constant, or a name bound to
+    /// a closed value.
+    pub(crate) fn with_closed(&self, context: Context) -> Context {
+        match self.context(context) {
+            Some(node) => Context(Some(self.contexts.intern(ContextNode {
+                closed: true,
+                ..*node
+            }))),
+            None => context,
+        }
+    }
+
+    /// The context inside a branch of a `match` on a subject the checker
+    /// does not compute (`features/constants.rs`).
+    pub(crate) fn branching(&self, context: Context) -> Context {
+        let depth = self.depth(context);
+        match self.context(context) {
+            Some(node) => Context(Some(self.contexts.intern(ContextNode {
+                undecided: Some(depth),
+                ..*node
+            }))),
+            None => context,
+        }
+    }
+
+    /// How many variables were bound where the innermost branch around a
+    /// context on a subject the checker does not compute starts.
+    pub(crate) fn undecided(&self, context: Context) -> Option<u32> {
+        self.context(context).and_then(|node| node.undecided)
+    }
+
+    /// The node of the variable of `level` in `context`.
+    pub(crate) fn variable_node(&self, context: Context, level: u32) -> Option<&ContextNode> {
+        let index = self.depth(context).checked_sub(level + 1)?;
+        let mut at = context;
+        for _ in 0..index {
+            at = self.context(at)?.parent;
+        }
+        self.context(at)
     }
 
     /// The context with one more variable, as `bind`, whose binder is
@@ -129,66 +176,6 @@ impl<'b> World<'b> {
             }
             _ => context,
         }
-    }
-
-    /// The context whose last variable is a key or a binding the
-    /// checker computes.
-    pub(crate) fn as_constant(&self, context: Context) -> Context {
-        match self.context(context) {
-            Some(node) => Context(Some(self.contexts.intern(ContextNode {
-                constant: true,
-                ..*node
-            }))),
-            None => context,
-        }
-    }
-
-    /// The context with each variable from level `from` to `to` known in
-    /// each copy, as `as_constant`. O(the variables from `from` on).
-    pub(crate) fn as_constant_from(&self, context: Context, (from, to): (u32, u32)) -> Context {
-        let mut nodes = Vec::new();
-        let mut at = context;
-        while self.depth(at) > from {
-            let Some(node) = self.context(at) else {
-                break;
-            };
-            nodes.push((self.depth(at) - 1, *node));
-            at = node.parent;
-        }
-        for (level, node) in nodes.into_iter().rev() {
-            at = Context(Some(self.contexts.intern(ContextNode {
-                parent: at,
-                constant: node.constant || level < to,
-                ..node
-            })));
-        }
-        at
-    }
-
-    /// Whether `path` is known in each copy of the definition: its
-    /// variable is a key or a binding the checker computes, or a field a
-    /// pattern took out of one, or a name bound to one.
-    pub(crate) fn path_constant(
-        &self,
-        context: Context,
-        path: crate::features::uses::Path,
-    ) -> bool {
-        let depth = self.depth(context);
-        let level = self.path_node(path).level;
-        level < depth && self.is_constant(context, depth - 1 - level)
-    }
-
-    /// Whether the variable `index`, counted from the innermost, is a key
-    /// or a binding the checker computes.
-    pub(crate) fn is_constant(&self, context: Context, index: u32) -> bool {
-        let mut at = context;
-        for _ in 0..index {
-            match self.context(at) {
-                Some(node) => at = node.parent,
-                None => return false,
-            }
-        }
-        self.context(at).is_some_and(|node| node.constant)
     }
 
     /// The mark written on the binder of the variable `index`, counted
@@ -326,10 +313,11 @@ pub struct ContextNode {
     pub(crate) held: Held,
     /// The mark written on its binder.
     pub(crate) mark: Option<luminus_terms::Class>,
-    /// Whether its binder is a key or a binding the checker computes:
-    /// its value is known in each copy of the definition
-    /// (`language/values.md`, Constants and keys).
-    pub(crate) constant: bool,
+    /// Whether it is no variable of the program (`with_closed`).
+    pub(crate) closed: bool,
+    /// Where the innermost branch around it on a subject the checker
+    /// does not compute starts, by the variables bound there.
+    pub(crate) undecided: Option<u32>,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -507,6 +495,38 @@ pub enum Wrong {
     /// definition stated to end holds one (`language/syntax.md`,
     /// Termination, May not end; LUS5003).
     MayNotEnd,
+    /// What is chosen at compile time where no definition is compiled
+    /// (`features/constants.rs`; LUS2018): a key on a binder of a tuple
+    /// type; a key, or a binder of a sort or a family of types of a
+    /// function that runs, on a function that is not the whole value of
+    /// a definition; a binder of a function written a key where its type
+    /// has none, or the other way; or a key whose type names a binder
+    /// before it that runs.
+    KeyOutOfPlace,
+    /// A constant written on a path the checker does not decide: a key
+    /// of a join point that calls itself, an argument of a key of a join
+    /// point given inside a branch on a subject the checker does not
+    /// compute, or a part the checker computes that stops at such a
+    /// branch (`features/constants.rs`; LUS2034).
+    UndecidedPath,
+    /// A part the checker computes that mentions a variable of the
+    /// program (`features/constants.rs`; LUS2030).
+    NotClosed,
+    /// A part the checker computes whose normal form is no value form:
+    /// it stops at a variable of the program, or at a call that does not
+    /// reduce (`features/constants.rs`; LUS2029).
+    Stuck,
+    /// A part the checker computes whose value holds an address of the
+    /// checker's memory (`features/constants.rs`; LUS2035).
+    CheckerMemoryEscapes,
+    /// A binder or a result in the program of a type that holds a
+    /// function type with something chosen at compile time
+    /// (`features/properties/chooses.rs`; LUS2018).
+    ChosenInProgram,
+    /// An instance binder of a definition of a cycle whose argument at a
+    /// call of the cycle grows from a binder it reaches again
+    /// (`features/instances.rs`; LUS6004).
+    InstanceGrows,
     /// A value used otherwise than how its binder holds it (LUS4001,
     /// `language/theory.md`, Classes): the path, the place of the use
     /// (the fault's term), and the other place the message names, the
@@ -575,4 +595,80 @@ pub struct Fault {
     pub member: Option<Member>,
     pub term: Option<Term>,
     pub wrong: Wrong,
+}
+
+impl World<'_> {
+    /// The variables `value` names, by level, read as it stands: nothing is
+    /// computed, so what a value names is what was written into it. A loop
+    /// over a stack of the values still to read, each read once.
+    pub(crate) fn named(&self, work: &mut Work<'_>, value: Value) -> Result<Vec<u32>, Wrong> {
+        let world = self;
+        let store = &world.store;
+        let mut levels = Vec::new();
+        let mut seen: Set<Value> = Set::default();
+        let mut stack = vec![value];
+        let in_closure =
+            |closure: Closure, before: u32, stack: &mut Vec<Value>| -> Result<(), Wrong> {
+                let range = world.source(closure.source).free_range(closure.term) + before;
+                for index in 0..range {
+                    stack.push(
+                        store
+                            .lookup(closure.environment, index)
+                            .ok_or(Wrong::Malformed)?,
+                    );
+                }
+                Ok(())
+            };
+        while let Some(value) = stack.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            work.step()?;
+            match store.node(value) {
+                Node::FunctionType { closure, .. }
+                | Node::Function { closure, .. }
+                | Node::TupleType(closure) => in_closure(closure, 0, &mut stack)?,
+                Node::Tuple(values)
+                | Node::Rigid {
+                    arguments: values, ..
+                } => stack.extend_from_slice(store.list(values)),
+                Node::Offset { rest, .. } => stack.push(rest),
+                Node::Allocated { call, .. } => stack.push(call),
+                Node::Waits { head, spine } => {
+                    match head {
+                        Head::Variable(level) => levels.push(level),
+                        Head::Global(..) => {}
+                        Head::Join(statement) => {
+                            let statement = store.statement_closure(statement);
+                            in_closure(statement.closure, statement.before, &mut stack)?;
+                        }
+                        Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
+                        Head::Repeated(closure) => in_closure(closure, 0, &mut stack)?,
+                    }
+                    for elimination in store.eliminations(spine) {
+                        match elimination {
+                            Elimination::Apply(values) => {
+                                stack.extend_from_slice(store.list(values))
+                            }
+                            Elimination::Project(_) | Elimination::Field { .. } => {}
+                            Elimination::Match(closure) => in_closure(closure, 0, &mut stack)?,
+                            Elimination::Take(statement) => {
+                                let statement = store.statement_closure(statement);
+                                in_closure(statement.closure, statement.before, &mut stack)?;
+                            }
+                        }
+                    }
+                }
+                // A sort, a proof, a number and a function no term writes
+                // name nothing that is chosen.
+                Node::Sort { .. }
+                | Node::Proof { .. }
+                | Node::Ap { .. }
+                | Node::Family(_)
+                | Node::Natural { .. }
+                | Node::Word { .. } => {}
+            }
+        }
+        Ok(levels)
+    }
 }

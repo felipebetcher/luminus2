@@ -30,6 +30,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::constants;
 use crate::features::held::Held;
 use crate::features::properties::proofs::Reading;
 use crate::features::termination::{Reached, Reaching};
@@ -142,6 +143,18 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::NotAType));
     };
     let scrutinee_value = here.evaluate(&mut budget, asked.context, scrutinee)?;
+    // A branch on a subject the checker does not compute is a path it
+    // does not decide (`constants.rs`).
+    let asked = match asked.standing == Standing::Runs
+        && !constants::decided(here, &mut budget, scrutinee_value)?
+    {
+        true => Asked {
+            context: world.branching(asked.context),
+            ..asked
+        },
+        false => asked,
+    };
+    let here = Here::new(world, asked);
     let motive_value = here.evaluate(&mut budget, motive_context, motive)?;
     let reading = Reading {
         whole: scrutinee_type,
@@ -288,14 +301,27 @@ pub(crate) fn scrutinee_hold<'b>(
 /// constant, and more than one constructor that can be built fits the
 /// type taken apart, it is refused where its branches run something,
 /// and its value flows as one that looks at nothing. A `match` on a
-/// constant is decided in each copy of the definition.
+/// value that is no variable of the program, a key, a constant or what
+/// is taken out of one (`constants.rs`), is decided in each copy of the
+/// definition.
 #[rule]
 pub(crate) fn looks_at<'b>(
     asked: Asked,
     (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
     world: &World<'b>,
 ) -> Result<Uses, Refusal> {
-    let constant = path.is_some_and(|path| world.path_constant(asked.context, path));
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    let constant = match path {
+        Some(path) => world
+            .closed_variable(
+                &mut budget.work(),
+                asked.context,
+                world.path_node(path).level,
+            )
+            .map_err(|wrong| here.refuse(wrong))?,
+        None => false,
+    };
     if asked.standing != Standing::Runs
         || constant
         || !matches!(hold, Hold::Ghost | Hold::Tracked)
@@ -448,13 +474,7 @@ pub(crate) fn constructor_branches<'b>(
         if form.fields() != entered.fields {
             return Err(here.refuse(Wrong::Hypothesis));
         }
-        let (mut context, reached) =
-            hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
-        // A field a pattern takes out of a constant is one.
-        if taken_path.is_some_and(|path| world.path_constant(asked.context, path)) {
-            let fields = (start, start + entered.fields as u32);
-            context = world.as_constant_from(context, fields);
-        }
+        let (context, reached) = hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
         reaching.add_reached(world, reached);
         let expected = motive_at(here, &mut budget, motive, entered.at)?;
         let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
