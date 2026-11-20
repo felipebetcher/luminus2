@@ -466,7 +466,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         Ok(found)
     }
 
-    /// Where the variable stands in what a closure's term can see of its
+    /// Where the variable stands in what a closure's term names of its
     /// environment.
     fn occurs_in_closure(
         &self,
@@ -476,9 +476,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         seen: &mut Vec<u32>,
     ) -> Result<Occurs, Wrong> {
         let store = self.reader.store();
-        let range = self.world().source(closure.source).free_range(closure.term);
+        let block = self.world().source(closure.source);
+        let range = block.free_range(closure.term);
+        // Only the variables the term names: one bound after them is in
+        // its range and no part of it.
+        let named = crate::computation::parameters_named(block, closure.term, range);
         let mut found = Occurs::No;
-        for index in 0..range {
+        for index in (0..range).filter(|index| named[(range - index - 1) as usize]) {
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;

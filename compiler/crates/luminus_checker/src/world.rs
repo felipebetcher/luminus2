@@ -554,6 +554,12 @@ pub enum Wrong {
     /// A call that is no term inside an expression, not bound in front
     /// of its statement (`language/syntax.md`, Blocks).
     NewValueInside,
+    /// The `field` of a call of `outer` that is no address of a field of
+    /// a record (`language/memory.md`, The record of a field; LUS2011).
+    NotAFieldAddress,
+    /// A default on a binder that runs, or a default given for a token
+    /// (`language/syntax.md`, Defaults; LUS2022).
+    DefaultWhereItRuns,
     /// What is chosen at compile time where no definition is compiled
     /// (`features/constants.rs`; LUS2018): a key on a binder of a tuple
     /// type; a key, or a binder of a sort or a family of types of a
@@ -635,15 +641,6 @@ pub enum Missing {
     /// A `match` on an address (`language/syntax.md`, A `match` on an
     /// address): the feature of memory.
     AddressMatched,
-    /// A `match` that computes on a proof the checker is not shown,
-    /// which takes its branch by the type of the proof
-    /// (`language/theory.md`, Indexed types): the feature of
-    /// propositions.
-    ProofMatched,
-    /// `nodes(T, value)` read by decided arithmetic, the count of the
-    /// constructors a value is made of (`language/values.md`, How it
-    /// ends): the feature of termination.
-    Nodes,
     /// The class of a type read where memory lays it out or cuts an
     /// access to it: the properties of types answer it as a question
     /// (`features/properties`), which memory does not ask yet.

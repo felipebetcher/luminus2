@@ -8,10 +8,10 @@
 //! (`language/memory.md`, Records).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
-use luminus_terms::{Class, Declaration, Form, Read};
+use luminus_terms::{Class, Declaration, Default, Form, Read};
 
 use crate::World;
-use crate::evaluate::Budget;
+use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
 use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::properties::proofs::Reading;
@@ -53,6 +53,19 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
             let at = here.part(binder.type_, context, None);
             ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
         }
+        // A default is checked once, here, against its field's type
+        // (`language/syntax.md`, Defaults).
+        if let Default::Given(default) = binder.default {
+            let typed = {
+                let answered = ask(world.check(Asked {
+                    expected: Some(type_),
+                    ..here.erased(default, context)
+                }))
+                .await?;
+                parts.part(answered)
+            };
+            parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        }
         context = world.bind(context, type_, None);
     }
     let store = &world.store;
@@ -73,21 +86,41 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     };
     let mut budget = Budget::new();
     let expected_head = here.read_type(&mut budget, expected)?;
-    let Node::TupleType(closure) = world.store.node(expected_head) else {
-        return Err(here.refuse(Wrong::Mismatch {
-            found: None,
-            expected,
-        }));
-    };
     let reader = here.reader();
-    if reader.binders(closure) != fields.len() {
-        return Err(here.refuse(Wrong::Mismatch {
+    let mismatch = || {
+        here.refuse(Wrong::Mismatch {
             found: None,
             expected,
-        }));
+        })
+    };
+    // A tuple type, or a proof of an equality that stands for a record:
+    // its fields are the record's (`language/theory.md`, Conversion and
+    // equality, the rows).
+    let record = match world.store.node(expected_head) {
+        Node::TupleType(closure) => Some((closure, Vec::new())),
+        _ if reader
+            .as_equality(here.weak_head(&mut budget, expected)?)
+            .is_some() =>
+        {
+            reader
+                .record_closure(&mut budget.work(), expected_head)
+                .map_err(|wrong| here.refuse(wrong))?
+        }
+        _ => return Err(mismatch()),
+    };
+    let (closure, given) = match record {
+        Some(record) => record,
+        None if fields.is_empty() && no_field_record(reader, expected_head) => {
+            return answer(asked, (Parts::default(), expected), world).await;
+        }
+        None => return Err(mismatch()),
+    };
+    let first = given.len();
+    if reader.binders(closure) != first + fields.len() {
+        return Err(mismatch());
     }
     let mut parts = Parts::default();
-    let mut values: Vec<Value> = Vec::new();
+    let mut values: Vec<Value> = given;
     let marks = binders_of(world, closure);
     // What flows out of each field flows out of the tuple, with how its
     // field holds it (`uses.rs`).
@@ -100,7 +133,7 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         let type_ = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
-        let mark = marks.get(index).copied().flatten();
+        let mark = marks.get(first + index).copied().flatten();
         let erased = here.uncounted() || mark == Some(Class::Ghost);
         let typed = {
             let answered = ask(world.check(Asked {
@@ -268,4 +301,21 @@ fn constructor_binders(
         Node::FunctionType { closure, .. } => Ok((closure, parameters)),
         _ => Err(refuse(Wrong::Malformed)),
     }
+}
+
+/// Whether `type_`, at its weak head, is a `type` of one constructor with
+/// no field and no index, whose one value a tuple of no field is.
+fn no_field_record(reader: Reader<'_, '_>, type_: Value) -> bool {
+    let Node::Rigid { global, .. } = reader.store().node(type_) else {
+        return false;
+    };
+    let block = reader.world.source(global.source);
+    let [constructor] = *block.constructors(global.member) else {
+        return false;
+    };
+    let constructor = Global {
+        source: global.source,
+        member: constructor,
+    };
+    reader.record_fields(constructor) == Some(0)
 }

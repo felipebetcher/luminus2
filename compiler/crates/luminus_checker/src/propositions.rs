@@ -294,6 +294,146 @@ impl Reader<'_, '_> {
         Ok((reader, variables))
     }
 
+    /// Whether every value of a type is one value (`language/theory.md`,
+    /// Conversion and equality, Eta, Tokens): a proposition, a token
+    /// type, a tuple type or a
+    /// `type` of one constructor and no index all of whose fields are of
+    /// such types, or a function type into one. A `type` met again
+    /// inside its own fields is not counted as one.
+    pub(crate) fn has_one_value(self, work: &mut Work<'_>, type_: Value) -> Result<bool, Wrong> {
+        self.one_value_within(work, type_, &mut Vec::new())
+    }
+
+    fn one_value_within(
+        self,
+        work: &mut Work<'_>,
+        type_: Value,
+        within: &mut Vec<Global>,
+    ) -> Result<bool, Wrong> {
+        work.nested(|work| {
+            work.step()?;
+            if self.is_proposition(work, type_)? {
+                return Ok(true);
+            }
+            let store = self.store();
+            let type_ = self.weak_head(work, type_)?;
+            if self.is_token_type(work, type_)? {
+                return Ok(true);
+            }
+            match store.node(type_) {
+                Node::FunctionType { closure, .. } => {
+                    let (inside, variables) = self.under_binders(work, closure)?;
+                    let result = inside.result(work, closure, &variables)?;
+                    inside.one_value_within(work, result, within)
+                }
+                Node::TupleType(closure) => {
+                    self.fields_one_value(work, closure, Vec::new(), within)
+                }
+                Node::Rigid { global, .. } => {
+                    let block = self.world.source(global.source);
+                    let [constructor] = *block.constructors(global.member) else {
+                        return Ok(false);
+                    };
+                    let constructor = Global {
+                        source: global.source,
+                        member: constructor,
+                    };
+                    if within.contains(&global) {
+                        return Ok(false);
+                    }
+                    match self.record_fields(constructor) {
+                        None => Ok(false),
+                        Some(0) => Ok(true),
+                        Some(_) => {
+                            let Some((closure, parameters)) = self.record_closure(work, type_)?
+                            else {
+                                return Ok(false);
+                            };
+                            within.push(global);
+                            let answer = self.fields_one_value(work, closure, parameters, within);
+                            within.pop();
+                            answer
+                        }
+                    }
+                }
+                _ => Ok(false),
+            }
+        })
+    }
+
+    /// Whether `type_`, at its weak head, is an `external` former of
+    /// `tracked Type` none of whose binders has the sort `tracked Type`,
+    /// applied (`language/theory.md`, Conversion and equality, Tokens):
+    /// two of its values convert.
+    fn is_token_type(self, work: &mut Work<'_>, type_: Value) -> Result<bool, Wrong> {
+        let store = self.store();
+        let Node::Waits {
+            head: Head::Global(global, instance),
+            spine,
+        } = store.node(type_)
+        else {
+            return Ok(false);
+        };
+        let applied = store
+            .eliminations(spine)
+            .iter()
+            .all(|elimination| matches!(elimination, Elimination::Apply(_)));
+        if !applied || !matches!(self.declaration(global), Some(Declaration::External { .. })) {
+            return Ok(false);
+        }
+        let tracked_sort = |reader: Self, work: &mut Work<'_>, type_| -> Result<bool, Wrong> {
+            let type_ = reader.weak_head(work, type_)?;
+            Ok(matches!(
+                store.node(type_),
+                Node::Sort {
+                    class: Some(Class::Tracked),
+                    ..
+                }
+            ))
+        };
+        let mut reader = self;
+        let declared = reader.declared_type(work, global, instance)?;
+        let mut declared = reader.weak_head(work, declared)?;
+        while let Node::FunctionType { closure, .. } = store.node(declared) {
+            work.step()?;
+            let mut variables = Vec::new();
+            for _ in 0..reader.binders(closure) {
+                let binder = reader.binder_type(work, closure, &variables)?;
+                if tracked_sort(reader, work, binder)? {
+                    return Ok(false);
+                }
+                let (inner, variable) = reader.bound(binder);
+                reader = inner;
+                variables.push(variable);
+            }
+            let result = reader.result(work, closure, &variables)?;
+            declared = reader.weak_head(work, result)?;
+        }
+        tracked_sort(reader, work, declared)
+    }
+
+    /// Whether each binder of `closure` past those `values` give has a
+    /// type of one value, under the binders before it.
+    fn fields_one_value(
+        self,
+        work: &mut Work<'_>,
+        closure: crate::values::Closure,
+        mut values: Vec<Value>,
+        within: &mut Vec<Global>,
+    ) -> Result<bool, Wrong> {
+        let mut reader = self;
+        for _ in values.len()..reader.binders(closure) {
+            let field = reader.binder_type(work, closure, &values)?;
+            if !reader.one_value_within(work, field, within)? {
+                return Ok(false);
+            }
+            let (inner, variable) = reader.bound(field);
+            reader = inner;
+            values.push(variable);
+        }
+        Ok(true)
+    }
+
     /// Whether a value is known to be a proof, with no type inferred.
     pub(crate) fn is_proof(self, work: &mut Work<'_>, value: Value) -> Result<bool, Wrong> {
         let store = self.store();

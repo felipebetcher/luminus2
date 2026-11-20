@@ -713,8 +713,11 @@ impl<'w, 'b> Hole<'w, 'b> {
                             None => break,
                         }
                     }
-                    (Some(Known::Nodes { .. }), _) => {
-                        return Err(Wrong::Missing(Missing::Nodes));
+                    (Some(Known::Nodes { .. }), [of, counted]) => {
+                        match self.read_nodes(work, (global, instance), *of, *counted)? {
+                            Some(read) => return Ok(read),
+                            None => break,
+                        }
                     }
                     _ => {}
                 }
@@ -783,6 +786,89 @@ impl<'w, 'b> Hole<'w, 'b> {
             None => Polynomial::default(),
             Some(largest) => self.polynomial_of(&largest),
         }))
+    }
+
+    /// `nodes(T, v)` (`language/values.md`, How it ends): one for the
+    /// constructor `v` is written with and the `nodes` of each of its
+    /// fields, and `n + 1` for a closed `Natural` `n`. None where it stays
+    /// an atom: `T` is no `type` whose constructors count (a proposition,
+    /// whose two proofs are one value, or a quotient, whose related
+    /// classes are), or `v` is written with none. The count of the
+    /// constructors of a closed value is a model, so the reading is sound.
+    fn read_nodes(
+        &mut self,
+        work: &mut Work<'_>,
+        nodes: (crate::values::Global, crate::values::Instance),
+        of: Value,
+        counted: Value,
+    ) -> Result<Option<Polynomial>, Wrong> {
+        let store = self.store();
+        let of = self.reader.weak_head(work, of)?;
+        let Node::Rigid { global: former, .. } = store.node(of) else {
+            return Ok(None);
+        };
+        if !matches!(
+            self.reader.declaration(former),
+            Some(Declaration::Former { .. })
+        ) || matches!(self.reader.known(former), Some(Known::Quotient { .. }))
+            || self.reader.is_proposition(work, of)?
+        {
+            return Ok(None);
+        }
+        let nodes_of = |type_: Value, value: Value| {
+            let applied = Elimination::Apply(store.values(&[type_, value]));
+            store.value(Node::Waits {
+                head: Head::Global(nodes.0, nodes.1),
+                spine: store.extend(Spine::NONE, applied),
+            })
+        };
+        let counted = self.reader.weak_head(work, counted)?;
+        match store.node(counted) {
+            Node::Natural { magnitude, .. } => {
+                let mut read = constant(Integer::from_natural(store.words(magnitude)));
+                add(&mut read, constant(Integer::ONE), &Integer::ONE);
+                return Ok(Some(read));
+            }
+            Node::Offset { by, rest, .. } => {
+                let mut read = self.read_number(work, nodes_of(of, rest), Sort::Natural)?;
+                add(
+                    &mut read,
+                    constant(Integer::from_natural(store.words(by))),
+                    &Integer::ONE,
+                );
+                return Ok(Some(read));
+            }
+            _ => {}
+        }
+        let Some((constructor, instance, arguments)) = self.reader.rigid_parts(counted) else {
+            return Ok(None);
+        };
+        let Some(Declaration::Constructor {
+            former: of_former, ..
+        }) = self.reader.declaration(constructor)
+        else {
+            return Ok(None);
+        };
+        if of_former != former.member || constructor.source != former.source {
+            return Err(Wrong::Malformed);
+        }
+        let parameters = self.reader.parameters_of_constructor(constructor)? as usize;
+        let mut read = constant(Integer::ONE);
+        let declared = self.reader.declared_type(work, constructor, instance)?;
+        if let Node::FunctionType { closure, .. } = store.node(declared) {
+            for position in parameters..arguments.len() {
+                let field_type = self
+                    .reader
+                    .binder_type(work, closure, &arguments[..position])?;
+                let part = self.read_number(
+                    work,
+                    nodes_of(field_type, arguments[position]),
+                    Sort::Natural,
+                )?;
+                add(&mut read, part, &Integer::ONE);
+            }
+        }
+        Ok(Some(read))
     }
 
     /// A call of an operation of the `Natural` or the `Integer` read by

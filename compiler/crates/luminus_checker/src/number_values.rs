@@ -359,6 +359,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 _ => None,
             },
             Some(Known::Allocates) => self.allocated(work, global, instance, &arguments)?,
+            // `outer` of the address of a field is the address of its
+            // record (`language/memory.md`, The record of a field).
+            Some(Known::Outer) => match arguments[..] {
+                [_, _, field, _] => self.field_of(work, field)?.map(|(record, _)| record),
+                _ => None,
+            },
             Some(Known::Packing { packs, .. }) => match arguments[..] {
                 [_, item] => self.unpacked(work, packs, item)?,
                 _ => None,

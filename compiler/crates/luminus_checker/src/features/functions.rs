@@ -28,6 +28,7 @@ use crate::features::answers::{
 };
 use crate::features::constants::{self, Running};
 use crate::features::levels::same;
+use crate::features::memory;
 use crate::features::properties::class::TypeClass;
 use crate::features::properties::{Fit, Property, binders_of};
 use crate::features::sequences::join_point;
@@ -48,13 +49,16 @@ pub(crate) fn infer_function_type<'b>(
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::FunctionType {
-        binders, result, ..
+        kind,
+        binders,
+        result,
     } = world.block.form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
     let mut parts = Parts::default();
+    let mut defaulted: Vec<Defaulted> = Vec::new();
     let mut levels: Vec<Level> = Vec::new();
     // The binders a key's type may not name (`constants.rs`).
     let keyed = (0..binders.len()).any(|index| binders.get(index).constant);
@@ -86,6 +90,11 @@ pub(crate) fn infer_function_type<'b>(
             }
             running.note(runs);
         }
+        if binder.default != Default::Written && !binder.constant {
+            let at = here.part(binder.type_, context, None);
+            let given = matches!(binder.default, Default::Given(_));
+            defaulted.push((index, at, binder.mark, type_, given));
+        }
         if let Default::Given(default) = binder.default {
             let typed = {
                 let answered = ask(world.check(Asked {
@@ -106,12 +115,70 @@ pub(crate) fn infer_function_type<'b>(
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     levels.push(here.sort_level(&mut budget, type_type)?);
+    if !defaulted.is_empty() {
+        let result = here.evaluate(&mut budget, context, result)?;
+        let erased = kind == luminus_terms::Kinded::Is(Kind::Erased);
+        defaults_stand(asked, (defaulted, erased, result, context), world).await?;
+    }
     let store = &world.store;
     let sort = store.value(Node::Sort {
         class: None,
         level: store.max(&levels),
     });
     answer(asked, (parts, sort), world).await
+}
+
+/// A binder that writes a default and is no key: its position, where it
+/// stands, its mark, its type, and whether it gives the default.
+type Defaulted = (usize, Asked, Option<luminus_terms::Class>, Value, bool);
+
+/// Whether each default of a function type stands (`language/syntax.md`,
+/// Defaults): on a binder that does not run, a key or any binder of an
+/// erased callee, and on a token only `= _`. The binders of a
+/// constructor's type are its former's, whose defaults are those of an
+/// erased callee, then its fields, which run where a value of the type
+/// it builds does: a default on a field of a type held `ghost` stands.
+/// `defaulted` holds, of each binder with a default, where it stands,
+/// its mark, its type and whether it gives the default; `result` is the
+/// result of the function type, read in `context`.
+#[rule]
+fn defaults_stand<'b>(
+    asked: Asked,
+    (defaulted, erased, result, context): (Vec<Defaulted>, bool, Value, Context),
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let here = Here::new(world, asked);
+    let parameters = match world.block.declaration(asked.member) {
+        Some(Declaration::Constructor { type_, former, .. })
+            if type_ == asked.term && asked.context == Context::EMPTY =>
+        {
+            match world.block.declaration(former) {
+                Some(Declaration::Former { parameters, .. }) => Some(parameters as usize),
+                _ => return Err(here.refuse(Wrong::Malformed)),
+            }
+        }
+        _ => None,
+    };
+    let fields_run = match parameters {
+        Some(_) => {
+            hold_of(asked, (result, context, None, Standing::Runs), world).await? != Hold::Ghost
+        }
+        None => !erased,
+    };
+    for (index, at, mark, type_, given) in defaulted {
+        if !fields_run || parameters.is_some_and(|parameters| index < parameters) {
+            continue;
+        }
+        let refused = match hold_of(at, (type_, at.context, mark, Standing::Runs), world).await? {
+            Hold::Free | Hold::Linear => true,
+            Hold::Tracked => given,
+            Hold::Ghost => false,
+        };
+        if refused {
+            return Err(world.fault(at, Wrong::DefaultWhereItRuns));
+        }
+    }
+    Ok(())
 }
 
 #[rule]
@@ -416,15 +483,19 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         parts = place(asked, (parts, typed, stands), world).await?;
         values.push(here.evaluate(&mut budget, asked.context, argument)?);
     }
-    let result = reader
-        .result(&mut budget.work(), closure, &values)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let value = match join {
+        true => world.store.variable(0),
+        false => here.evaluate(&mut budget, asked.context, function)?,
+    };
+    let result = match memory::outer_result(here, &mut budget, value, &values)? {
+        Some(record) => record,
+        None => reader
+            .result(&mut budget.work(), closure, &values)
+            .map_err(|wrong| here.refuse(wrong))?,
+    };
     let call = Call {
         function,
-        value: match join {
-            true => world.store.variable(0),
-            false => here.evaluate(&mut budget, asked.context, function)?,
-        },
+        value,
         type_: function_type,
         kind,
         join: match (join, world.block.form(function)) {
