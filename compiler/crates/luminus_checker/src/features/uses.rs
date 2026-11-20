@@ -65,9 +65,9 @@
 //! a path, the fields below it are the branch's fields, and the
 //! scrutinee given back to a default branch is used where the branch
 //! uses it. What flows out of a scope from a binder of it counts once
-//! there, and flows on as its binder held it (`Flowing::Closed`): placed
-//! where it is copied, where a value runs or must exist, it is refused as
-//! that binder would be.
+//! there, and flows on as its binder held it (`Flowing::Closed`): one
+//! held `linear` placed where it is copied, or held `tracked` where a
+//! value runs, is refused as that binder would be.
 //!
 //! **Captures.** What a function that runs, written inside another, uses
 //! of the variables around it stands where a value runs: a variable held
@@ -555,7 +555,6 @@ impl Counting {
                     let usage = match hold {
                         Hold::Linear if count.copied.is_some() => Some(Usage::Copied),
                         Hold::Tracked if count.runs.is_some() => Some(Usage::TokenWhereValueRuns),
-                        Hold::Ghost if count.valued.is_some() => Some(Usage::ErasedUsed),
                         _ => None,
                     };
                     if let Some(usage) = usage {
@@ -1005,12 +1004,12 @@ pub(crate) fn close<'b>(
     // What flows out of the scope from a binder of it counts once there,
     // and flows on as its binder holds it.
     let mut flows = Vec::new();
-    let mut closing: Vec<(Path, Term)> = Vec::new();
+    let mut closing: Vec<(Path, Flow)> = Vec::new();
     for flow in std::mem::take(&mut counting.flows) {
         match flow.what {
             Flowing::Path(path) if levels(world.path_node(path).level) => {
                 counting.count(path, Count::once(flow.site));
-                closing.push((path, flow.site));
+                closing.push((path, flow));
             }
             _ => flows.push(flow),
         }
@@ -1082,13 +1081,10 @@ pub(crate) fn close<'b>(
                 }
             }
             let path = world.use_path(binder.level, &fields);
-            for &(_, site) in closing.iter().filter(|(closed, _)| *closed == path) {
+            for &(_, flow) in closing.iter().filter(|(closed, _)| *closed == path) {
                 counting.flow(vec![Flow {
                     what: Flowing::Closed { path, hold },
-                    site,
-                    slot: None,
-                    field: 0,
-                    tuple: false,
+                    ..flow
                 }]);
             }
             match hold {
