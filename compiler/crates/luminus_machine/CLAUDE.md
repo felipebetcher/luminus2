@@ -100,8 +100,12 @@ invariants of a reached machine (`Machine::audit` at every step of the
 tests, the search on every state of the model); that every run ends (the
 budget refuses where one would not); that a rule is a deterministic
 function of its question and its replies (nothing shared but
-`Shareable`); and that each fact's join is commutative, idempotent and
-associative (checked on the values met, in tests).
+`Shareable`); that each fact's join is commutative, idempotent and
+associative (checked on the values met, in tests); and that a join
+reads the shared world only through the handles of its two values, the
+content of its result a function of their contents. Machine.v holds a
+value as a number; a handle interned in the world by its content stands
+for one, as equal contents are one handle.
 
 ## How it is checked
 

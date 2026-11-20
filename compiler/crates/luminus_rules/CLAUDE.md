@@ -5,8 +5,11 @@ What a feature is written against, and all it sees of the engine:
 - `Value` and `ValueId`: every value the engine holds is a word it can be
   read back from; equal values give one word.
 - `Question` (its answer, its law, its stage, how two answers join, what
-  it assumes of itself) and `Fact` (what it holds, how a tell joins, when
-  it is final). Each names the `Feature` that owns it.
+  it assumes of itself) and `Fact` (what it holds, whether it is read
+  whole). Each names the `Feature` that owns it. `Join` is how a tell of
+  a fact joins and when it is final, given the language's shared state:
+  a fact's value may be a handle to what is interned there by its
+  content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
   `require`, `at_least`, `final_value`, `hole`, `fill`, `symbol`,
   `under`, `attempt`, and `Tells`, the capability to tell one kind of

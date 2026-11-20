@@ -15,7 +15,7 @@ mod requests;
 mod values;
 mod verbs;
 
-pub use declared::{Declared, Fact, Feature, Kind, Law, Question, Stage, Unowned};
+pub use declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Stage, Unowned};
 pub use indices::{Indices, indices};
 pub use listing::{
     Any, ByFact, ByQuestion, Candidate, FactOf, FrameRef, Guard, Keys, Listing, NeverGuard,

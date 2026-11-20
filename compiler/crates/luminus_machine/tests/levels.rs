@@ -24,8 +24,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Array, Fact, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked,
-    attempt, final_value, indices, owned, require, rule, tells,
+    Array, Fact, Join, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask,
+    asked, attempt, final_value, indices, owned, require, rule, tells,
 };
 use luminus_structures::{Id, Interner};
 
@@ -156,10 +156,13 @@ impl Value for Joined {
 
 impl Fact for Joined {
     type Holds = bool;
-    fn join(self, old: bool, new: bool) -> Option<bool> {
+}
+
+impl<W: ?Sized> Join<W> for Joined {
+    fn join(self, old: bool, new: bool, _: &W) -> Option<bool> {
         (old == new).then_some(old)
     }
-    fn is_final(self, _: bool) -> bool {
+    fn is_final(self, _: bool, _: &W) -> bool {
         true
     }
 }
@@ -362,10 +365,13 @@ impl Value for RanksOf {
 
 impl Fact for RanksOf {
     type Holds = Ranks;
-    fn join(self, old: Ranks, new: Ranks) -> Option<Ranks> {
+}
+
+impl<W: ?Sized> Join<W> for RanksOf {
+    fn join(self, old: Ranks, new: Ranks, _: &W) -> Option<Ranks> {
         (old == new).then_some(old)
     }
-    fn is_final(self, _: Ranks) -> bool {
+    fn is_final(self, _: Ranks, _: &W) -> bool {
         true
     }
 }

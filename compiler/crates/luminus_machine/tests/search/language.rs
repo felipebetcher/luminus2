@@ -179,17 +179,20 @@ impl Value for Numbered {
 
 impl luminus_rules::Fact for Numbered {
     type Holds = Code;
-    fn join(self, old: Code, new: Code) -> Option<Code> {
+    fn whole(self) -> bool {
+        self.0 == 2
+    }
+}
+
+impl<W: ?Sized> luminus_rules::Join<W> for Numbered {
+    fn join(self, old: Code, new: Code, _: &W) -> Option<Code> {
         match self.0 {
             1 | 2 => Some(old.union(new)),
             3 => (old == new).then_some(old),
             _ => Some(old.max(new)),
         }
     }
-    fn whole(self) -> bool {
-        self.0 == 2
-    }
-    fn is_final(self, value: Code) -> bool {
+    fn is_final(self, value: Code, _: &W) -> bool {
         if self.0 >= 2 {
             return false;
         }
