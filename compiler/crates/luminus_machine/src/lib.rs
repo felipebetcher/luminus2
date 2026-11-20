@@ -50,6 +50,9 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     order: OrderList,
     /// The spaces whose layer holds each fact: what a read joins.
     holders: Map<Fact, Vec<SpaceId>>,
+    /// Where the tasks that may step are taken in a drawn order, the state
+    /// of the draw.
+    drawn: Option<u64>,
     root: SpaceId,
     /// Each block's answer: a block with one has left.
     verdicts: Vec<(Asked, Answer)>,
@@ -161,6 +164,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             spaces,
             order,
             holders: Map::new(),
+            drawn: None,
             root,
             verdicts: Vec::new(),
             failures: Vec::new(),
@@ -220,7 +224,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             if self.steps >= limit {
                 return Ok(Ending::Stopped);
             }
-            let stepped = match self.runnable.pop() {
+            let stepped = match self.next_runnable() {
                 Some(id) => self.take_up(id),
                 None => self.step_any_space(),
             };
@@ -229,6 +233,29 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             check(self)?;
         }
+    }
+
+    /// The tasks that may step are taken in an order drawn from `seed`, one
+    /// step at a time, in place of first in, first out. Machine.v's `run`
+    /// takes any step enabled, and every order ends alike: a test runs a
+    /// program in many.
+    pub fn draw_order(&mut self, seed: u64) {
+        self.drawn = Some(seed | 1);
+    }
+
+    fn next_runnable(&mut self) -> Option<TaskId> {
+        let Some(state) = self.drawn.as_mut() else {
+            return self.runnable.pop();
+        };
+        if self.runnable.is_empty() {
+            return None;
+        }
+        // xorshift64 (Marsaglia, 2003).
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        let index = (*state % self.runnable.len() as u64) as usize;
+        self.runnable.take(index)
     }
 
     /// A task off the queue steps while it can, up to `QUANTUM` steps, and
@@ -241,10 +268,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return true;
         };
         task.queued = false;
-        for _ in 0..QUANTUM {
+        let quantum = if self.drawn.is_some() { 1 } else { QUANTUM };
+        let mut taken = 0;
+        loop {
             match self.waits(id) {
+                None if taken == quantum => break,
                 None => {
                     self.steps += 1;
+                    taken += 1;
                     self.step(id);
                     match self.tasks.get(id) {
                         None => return true,

@@ -1,4 +1,4 @@
-//! A queue of work: first in, first out.
+//! A queue of work: first in, first out, or taken out of turn.
 //!
 //! Time: O(1) amortized to push and to pop. Space: what is queued.
 
@@ -17,6 +17,12 @@ impl<T> Queue<T> {
 
     pub fn pop(&mut self) -> Option<T> {
         self.0.pop_front()
+    }
+
+    /// The value at `index` from the front, taken out of turn: the last
+    /// takes its place.
+    pub fn take(&mut self, index: usize) -> Option<T> {
+        self.0.swap_remove_back(index)
     }
 
     pub fn len(&self) -> usize {

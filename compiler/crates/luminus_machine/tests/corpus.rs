@@ -66,7 +66,11 @@ fn tagged(head: &str, items: Vec<Expression>) -> String {
 
 /// Runs the cases `chosen` takes, and gives how many ran and how each that
 /// differs from Machine.v differs.
-fn compare(chosen: impl Fn(&Case) -> bool, remembers: bool) -> (usize, Vec<String>, u64) {
+fn compare(
+    chosen: impl Fn(&Case) -> bool,
+    remembers: bool,
+    seed: Option<u64>,
+) -> (usize, Vec<String>, u64) {
     let mut taken = 0;
     let mut ran = 0;
     let mut differ = Vec::new();
@@ -83,6 +87,9 @@ fn compare(chosen: impl Fn(&Case) -> bool, remembers: bool) -> (usize, Vec<Strin
             &[asked(FIRST_BLOCK), asked(FIRST_BLOCK + 1)],
         );
         machine.remembers(remembers);
+        if let Some(seed) = seed {
+            machine.draw_order(seed);
+        }
         let written = language::run(&mut machine);
         taken += machine.answers_taken();
         let mut wrong = Vec::new();
@@ -123,6 +130,7 @@ fn the_unrounded_cases_end_as_machine_v_ends_them() {
     let (ran, differ, _) = compare(
         |case| case.rules.iter().all(|(_, program)| unrounded(program)),
         false,
+        None,
     );
     println!("{ran} unrounded cases, {} differ", differ.len());
     for line in differ.iter().take(8) {
@@ -133,7 +141,7 @@ fn the_unrounded_cases_end_as_machine_v_ends_them() {
 
 #[test]
 fn every_case_ends_as_machine_v_ends_it() {
-    let (ran, differ, _) = compare(|_| true, false);
+    let (ran, differ, _) = compare(|_| true, false, None);
     println!("{ran} cases, {} differ", differ.len());
     for line in differ.iter().take(6) {
         println!("{line}");
@@ -145,7 +153,7 @@ fn every_case_ends_as_machine_v_ends_it() {
 /// does with no answer kept.
 #[test]
 fn every_case_ends_alike_with_answers_kept() {
-    let (ran, differ, taken) = compare(|_| true, true);
+    let (ran, differ, taken) = compare(|_| true, true, None);
     println!(
         "{ran} cases with answers kept, {taken} answers taken, {} differ",
         differ.len()
@@ -155,4 +163,21 @@ fn every_case_ends_alike_with_answers_kept() {
     }
     assert!(taken > 0, "the corpus takes answers again");
     assert!(differ.is_empty());
+}
+
+/// Every order ends alike: the cases in orders drawn from a few seeds, one
+/// step at a time, end as Machine.v ends them.
+#[test]
+fn every_case_ends_alike_in_drawn_orders() {
+    for seed in 1..=3 {
+        let (ran, differ, _) = compare(|_| true, true, Some(seed));
+        println!(
+            "{ran} cases in the order of {seed}, {} differ",
+            differ.len()
+        );
+        for line in differ.iter().take(6) {
+            println!("{line}");
+        }
+        assert!(differ.is_empty());
+    }
 }
