@@ -20,6 +20,7 @@ Import ListNotations.
 Section Preserved.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -239,7 +240,7 @@ Let asked := filter (fun b => negb (existsb (fun e => Nat.eqb (fst e) b) answere
 Let bs := combine (seq 0 (length asked)) asked.
 Let c := conductor blocks given answered.
 
-Lemma conductor_groups : groups c = map (fun e => Group [fst e] [] (Block (snd e)) [] [] None []) bs ++ [Group [] [] Root given [] None []].
+Lemma conductor_groups : groups c = map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] []) bs ++ [Group [] [] Root given [] None [] []].
 Proof. reflexivity. Qed.
 
 Lemma bs_fst : map fst bs = seq 0 (length asked).
@@ -253,8 +254,8 @@ Proof. apply NoDup_filter, NoDup_nodup. Qed.
 
 Lemma conductor_group_cases h :
   In h (groups c) ->
-  (h = Group [] [] Root given [] None []) \/
-  (exists i q, h = Group [i] [] (Block q) [] [] None [] /\ In (i, q) bs).
+  (h = Group [] [] Root given [] None [] []) \/
+  (exists i q, h = Group [i] [] (Block q) [] [] None [] [] /\ In (i, q) bs).
 Proof.
   rewrite conductor_groups. intro H. apply in_app_iff in H as [H | [H | []]]; [right | left; symmetry; assumption].
   apply in_map_iff in H as ([i q] & <- & Hin). exists i, q. auto.
@@ -277,9 +278,9 @@ Proof.
   apply find_group_some in E as [Hin _]. destruct (conductor_group_cases h Hin) as [-> | (i & q & -> & _)]; reflexivity.
 Qed.
 
-Lemma conductor_root : find_group c [] = Some (Group [] [] Root given [] None []).
+Lemma conductor_root : find_group c [] = Some (Group [] [] Root given [] None [] []).
 Proof.
-  apply (find_gid c (Group [] [] Root given [] None [])); [apply conductor_names |]. rewrite conductor_groups. apply in_or_app. right. left. reflexivity.
+  apply (find_gid c (Group [] [] Root given [] None [] [])); [apply conductor_names |]. rewrite conductor_groups. apply in_or_app. right. left. reflexivity.
 Qed.
 
 Lemma conductor_kind_of g : kind_of c g = Root \/ exists q, kind_of c g = Block q.
@@ -345,7 +346,7 @@ Proof.
   split.
   { split; [| intros e []]. intros t Ht. simpl in Ht. apply in_map_iff in Ht as ([i q] & <- & Hb). simpl.
     apply found_in_gids. change (In [i] (map gid (groups c))). rewrite conductor_groups, map_app. apply in_or_app. left.
-    apply in_map_iff. exists (Group [i] [] (Block q) [] [] None []). split; [reflexivity |].
+    apply in_map_iff. exists (Group [i] [] (Block q) [] [] None [] []). split; [reflexivity |].
     apply in_map_iff. exists (i, q). auto. }
   split; [constructor |]. split; [split; [intros e [] | intros h Hin Hk; destruct (conductor_group_cases h Hin) as [-> | (i & q & -> & _)]; discriminate] |].
   split; [intros x ts gs ws its xs [] |].
@@ -1182,12 +1183,12 @@ Qed.
 Section AddGroup.
 Variables (m M : machine) (n g : list nat) (kd : gkind).
 Hypotheses (T : tree m) (N : names_once m) (Fn : find_group m n = None) (Fg : find_group m g <> None)
-           (G : groups M = Group n g kd [] [] None [] :: groups m).
+           (G : groups M = Group n g kd [] [] None [] [] :: groups m).
 
 Lemma ag_root : n <> [].
 Proof. intro E. subst. destruct T as (A & _). contradiction. Qed.
 
-Lemma ag_find x : find_group M x = if same_path n x then Some (Group n g kd [] [] None []) else find_group m x.
+Lemma ag_find x : find_group M x = if same_path n x then Some (Group n g kd [] [] None [] []) else find_group m x.
 Proof. unfold find_group at 1. rewrite G. simpl. destruct (same_path n x); reflexivity. Qed.
 
 Lemma ag_find_old x : x <> n -> find_group M x = find_group m x.
@@ -1242,7 +1243,7 @@ Qed.
 Lemma ag_found_mono x : find_group m x <> None -> find_group M x <> None.
 Proof. intro H. rewrite ag_find. destruct (same_path n x); [discriminate | assumption]. Qed.
 
-Lemma ag_find_new : find_group M n = Some (Group n g kd [] [] None []).
+Lemma ag_find_new : find_group M n = Some (Group n g kd [] [] None [] []).
 Proof. rewrite ag_find, same_path_refl. reflexivity. Qed.
 
 Lemma ag_upto_round l : (forall y, In y l -> y <> n) -> upto_round M l = upto_round m l.
@@ -1414,17 +1415,17 @@ Definition opening (kd : gkind) := match kd with Frame | Try _ | Round _ _ _ _ =
 Lemma inv_open_group m i t n kd s w :
   inv m -> nth_error (tasks m) i = Some t -> opening kd -> group_of s = n -> fst (fst w) = n ->
   group_of (snd w) = group_of t ->
-  placed (Machine (s :: without i (tasks m)) (Group n (group_of t) kd [] [] None [] :: groups m) (w :: awaiting m)
+  placed (Machine (s :: without i (tasks m)) (Group n (group_of t) kd [] [] None [] [] :: groups m) (w :: awaiting m)
                   (items m) (aside m) (verdicts m) (said m) (steps m)) ->
-  inv (Machine (s :: without i (tasks m)) (Group n (group_of t) kd [] [] None [] :: groups m) (w :: awaiting m)
+  inv (Machine (s :: without i (tasks m)) (Group n (group_of t) kd [] [] None [] [] :: groups m) (w :: awaiting m)
                (items m) (aside m) (verdicts m) (said m) (steps m)).
 Proof.
-  set (M := Machine (s :: without i (tasks m)) (Group n (group_of t) kd [] [] None [] :: groups m) (w :: awaiting m)
+  set (M := Machine (s :: without i (tasks m)) (Group n (group_of t) kd [] [] None [] [] :: groups m) (w :: awaiting m)
                     (items m) (aside m) (verdicts m) (said m) (steps m)).
   intros I Hi Kd Hs Hw Hwt Pl. pose proof (nth_error_In _ _ Hi) as Ht. set (g := group_of t) in *.
   pose proof I as ((T & N & O & B & F & W1 & W2 & W3 & W4 & IG & A1 & A2 & A3 & OA & IA & OT & C) & L & Xr & Xi & Xb).
   destruct Pl as (NM & OM & OpM & ItM & TrM).
-  assert (G : groups M = Group n g kd [] [] None [] :: groups m) by reflexivity.
+  assert (G : groups M = Group n g kd [] [] None [] [] :: groups m) by reflexivity.
   assert (Fn : find_group m n = None).
   { destruct (find_group m n) as [x |] eqn:E; [| reflexivity]. exfalso. apply find_group_some in E as [Hx Hid].
     unfold names_once in NM. rewrite G in NM. simpl in NM. inversion NM as [| ? ? Nn _]. apply Nn. rewrite <- Hid. apply in_map. assumption. }
@@ -1433,7 +1434,7 @@ Proof.
   assert (Hgn : g <> n) by (apply (ag_found_old m n Fn); assumption).
   pose proof (ag_find m M n g kd G) as AF. pose proof (ag_find_old m M n g kd G) as AFo.
   pose proof (ag_found_old m n Fn) as Fo. pose proof (ag_found_mono m M n g kd G) as Fm.
-  assert (Gin : forall h', In h' (groups M) -> h' = Group n g kd [] [] None [] \/ In h' (groups m)) by (intros h' [H | H]; auto).
+  assert (Gin : forall h', In h' (groups M) -> h' = Group n g kd [] [] None [] [] \/ In h' (groups m)) by (intros h' [H | H]; auto).
   assert (Kn : forall q, kd <> Block q) by (intros q E; subst; contradiction).
   assert (Kt : kd <> Trial) by (intro E; subst; contradiction).
   assert (Up : forall h, In h (groups m) -> find_group m (up h) <> None).
@@ -3498,7 +3499,7 @@ Qed.
 Lemma extra_open m M i t s n k w kd :
   fresh m -> nth_error (tasks m) i = Some t ->
   tasks M = s :: without i (tasks m) -> awaiting M = (n, k, w) :: awaiting m -> items M = items m ->
-  groups M = Group n (group_of t) kd [] [] None [] :: groups m ->
+  groups M = Group n (group_of t) kd [] [] None [] [] :: groups m ->
   (forall x, x <> n -> chain M x = chain m x) -> chain M n = n :: chain m (group_of t) ->
   (forall x, x <> n -> within M x n = false) ->
   (forall x, x <> n -> kind_of M x = kind_of m x) -> kind_of M n = kd ->
@@ -4261,11 +4262,11 @@ Qed.
 
 (* ------------------------------------------------------------ the induction *)
 
-Local Abbreviation enabled := (enabled improve final cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
 Local Abbreviation step_task := (step_task improve final cells_of rule declare).
-Local Abbreviation group_step := (group_step improve final cells_of rule declare).
-Local Abbreviation reaches := (reaches improve final cells_of rule declare).
-Local Abbreviation reached := (reached improve final cells_of rule declare).
+Local Abbreviation group_step := (group_step improve final whole cells_of rule declare).
+Local Abbreviation reaches := (reaches improve final whole cells_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of rule declare).
 
 
 Lemma conductor_layers_home blocks given answered : layers_on_way (conductor blocks given answered).
@@ -4276,9 +4277,19 @@ Qed.
 
 Lemma reaches_snoc m m1 m2 : reaches m m1 -> In m2 (enabled m1) -> reaches m m2.
 Proof.
-  induction 1 as [m | m m0 m1 H0 H IH]; intro E.
-  - apply (reaches_step _ _ _ _ _ m m2 m2 E), reaches_here.
-  - apply (reaches_step _ _ _ _ _ m m0 m2 H0), IH, E.
+  induction 1 as [m | m m0 m1 H0 H IH | m m0 m1 H0 H IH]; intro E.
+  - apply (reaches_step _ _ _ _ _ _ m m2 m2 E), reaches_here.
+  - apply (reaches_step _ _ _ _ _ _ m m0 m2 H0), IH, E.
+  - apply (reaches_past _ _ _ _ _ _ m m0 m2 H0), IH, E.
+Qed.
+
+Lemma reached_past m m1 : reached m -> stepped improve final whole cells_of rule declare m m1 -> reached m1.
+Proof.
+  intros (b & g & a & Gv & H) E. exists b, g, a. split; [exact Gv |].
+  clear Gv. induction H as [m | m m0 m2 H0 H IH | m m0 m2 H0 H IH].
+  - apply (reaches_past _ _ _ _ _ _ m m1 m1 E), reaches_here.
+  - apply (reaches_step _ _ _ _ _ _ m m0 m1 H0), IH, E.
+  - apply (reaches_past _ _ _ _ _ _ m m0 m1 H0), IH, E.
 Qed.
 
 Lemma reached_step m m1 : reached m -> In m1 (enabled m) -> reached m1.
@@ -4291,7 +4302,7 @@ Proof. intros (b & g & a & Gv & H) E. exists b, g, a. split; [exact Gv |]. apply
    needs `cleared`, the restoring of what a trial set aside (`sound`), and
    `resume`. *)
 Lemma step_conflict m g why :
-  reached m -> full m -> In (conflict m g why) (enabled m) -> full (conflict m g why).
+  reached m -> full m -> stepped improve final whole cells_of rule declare m (conflict m g why) -> full (conflict m g why).
 Admitted.
 
 (* A round whose rule answered what it assumed is kept as it answers.
@@ -4300,9 +4311,9 @@ Admitted.
 Lemma step_round_kept m i t r g h v :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (MainOf g) ->
   group_of t = g -> find_group m g = Some h ->
-  In (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))) g v)
-     (enabled m) ->
-  full (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))) g v).
+  stepped improve final whole cells_of rule declare m
+    (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))) g v) ->
+  full (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))) g v).
 Admitted.
 
 (* A block's question answers: the block leaves, its group kept into
@@ -4310,7 +4321,7 @@ Admitted.
 Lemma step_block_leaves m i t r b :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (BlockOf b) ->
   up_of m (group_of t) = [] ->
-  In (keep improve (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0) (enabled m) ->
+  stepped improve final whole cells_of rule declare m (keep improve (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0) ->
   full (keep improve (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0).
 Admitted.
 
@@ -4350,13 +4361,13 @@ Proof.
   set (kd := Round q key x s).
   set (w := Task (Ret (Ok 0)) (back :: stack t) (scope_of t) (forces_of t) (open_of t) g p (stage_of t)).
   assert (E : enter_rule rule declare m i t q us k =
-              Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] :: groups m)
+              Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] [] :: groups m)
                       ((n, fun r => Ret r, w) :: awaiting m) (items m) (aside m) (verdicts m) (said m) (steps m))
     by (unfold enter_rule; rewrite V; cbv zeta; rewrite Fd, As; reflexivity).
   rewrite E. clear E.
-  set (M := Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] :: groups m)
+  set (M := Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] [] :: groups m)
                     ((n, fun r => Ret r, w) :: awaiting m) (items m) (aside m) (verdicts m) (said m) (steps m)).
-  assert (G : groups M = Group n g kd [] [] None [] :: groups m) by reflexivity.
+  assert (G : groups M = Group n g kd [] [] None [] [] :: groups m) by reflexivity.
   assert (Un0 : under p n) by (exists [0]; split; [discriminate | reflexivity]).
   (* the asker's claim, at its place or under it *)
   assert (Ut : forall reg q0, (forall q0, under p q0 -> reg p q0) -> under p q0 -> task_claim reg m t q0).
@@ -4602,13 +4613,13 @@ Proof.
   set (p := place_of t) in *. set (g := group_of t) in *. set (n := advance p).
   set (s := Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n n (stage_of t)).
   set (w := Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t)).
-  assert (E : attempted m i t body k kd = Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] :: groups m)
+  assert (E : attempted m i t body k kd = Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] [] :: groups m)
                                                   ((n, k, w) :: awaiting m) (items m) (aside m) (verdicts m) (said m) (steps m))
     by (destruct Kd as [Ek | [Ek _]]; rewrite Ek; reflexivity).
   rewrite E. clear E.
-  set (M := Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] :: groups m)
+  set (M := Machine (s :: without i (tasks m)) (Group n g kd [] [] None [] [] :: groups m)
                     ((n, k, w) :: awaiting m) (items m) (aside m) (verdicts m) (said m) (steps m)).
-  assert (G : groups M = Group n g kd [] [] None [] :: groups m) by reflexivity.
+  assert (G : groups M = Group n g kd [] [] None [] [] :: groups m) by reflexivity.
   assert (Cb : task_claim beyond m t n) by (unfold task_claim; rewrite Ts; left; rewrite P; apply from_advance_beyond, F1).
   assert (Fn : find_group m n = None).
   { destruct (find_group m n) as [h |] eqn:Fh; [exfalso | reflexivity]. apply find_group_some in Fh as [Hh Eh].
@@ -4831,7 +4842,7 @@ Proof.
   intros _ I Hi P S Pl. unfold Machine.step_task in S. rewrite P in S. injection S as <-.
   set (n := cell_name kd (map fst (open_of t)) (place_of t)) in *.
   set (m0 := match kd, find_group m (group_of t) with
-             | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h))
+             | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h))
              | _, _ => m end) in *.
   assert (I0 : inv m0 /\ tasks m0 = tasks m).
   { unfold m0. destruct kd; [| split; [assumption | reflexivity]]. destruct (find_group m (group_of t)) as [h |] eqn:E;
@@ -4920,7 +4931,7 @@ Qed.
 Lemma step_main_set m i t r g h :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (MainOf g) ->
   group_of t = g -> find_group m g = Some h ->
-  full (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t))).
+  full (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))).
 Proof.
   intros _ Fm Hi P Hd Gt Fh. pose proof (nth_error_In _ _ Hi) as Ht.
   destruct Fm as (I & Fc & Bd & (RF & MA & WP & NB & RS & ELv & ML & HA & TK & WS)). pose proof Fc as (PF & TS & Fit & Un).
@@ -4930,7 +4941,7 @@ Proof.
   pose proof Fh as Fh'. apply find_group_some in Fh' as [Hin Hg].
   destruct (stack t) as [| fr rest] eqn:St; [discriminate |]. injection Hd as ->.
   assert (Mt : In (MainOf g) (stack t)) by (rewrite St; left; reflexivity).
-  set (h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t)).
+  set (h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h)).
   set (m0 := replace m i []). set (M := set_group m0 h').
   assert (FM : forall x, find_group M x = if same_path (gid h) x then Some h' else find_group m x)
     by (intro x; apply (find_group_set m0 h h' x eq_refl Hin)).
@@ -5303,7 +5314,7 @@ Proof.
   { apply (full_moved m i t); try assumption; try reflexivity; [right; reflexivity | rewrite Ts; discriminate]. }
   destruct kd; [| exact Mv]. destruct (find_group m (group_of t)) as [h |] eqn:F; [| exact Mv].
   apply find_group_some in F as [Hin Hid].
-  set (h' := Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h)).
+  set (h' := Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h)).
   destruct (fresh_regroup m i t h h' [goes_on t (k (Ok n))]) as (Fr & Pl); try assumption; try reflexivity.
   - intros c [<- | Hc]; [right | left; exact Hc]. exists (place_of t). split; [apply claim_place; [exact Ts | exact NR | apply from_refl, F1] |].
     split.
@@ -5325,7 +5336,7 @@ Qed.
 Lemma full_tell m i t f v k m1 :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Tell f v k -> step_task m i t = Some m1 -> full m1.
 Proof.
-  intros R Fm Hi P S. pose proof (enabled_task improve final cells_of rule declare m i t m1 Hi S) as En.
+  intros R Fm Hi P S. assert (En : stepped improve final whole cells_of rule declare m m1) by (left; exists i, t; split; assumption).
   pose proof (nth_error_In _ _ Hi) as Ht. destruct (task_facts m t Fm Ht) as (Sh & Ft). pose proof Fm as (I & _).
   assert (NR : forall r, prog_of t <> Ret r) by (intros r E; rewrite P in E; discriminate).
   assert (Ts : terminal_stack (stack t) = false) by (apply live_stack; [exact Sh | intros q us k' E; rewrite P in E; discriminate | exact NR]).
@@ -5395,7 +5406,7 @@ Qed.
 Lemma step_task_full m i t m1 :
   reached m -> full m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 -> full m1.
 Proof.
-  intros R Fm Hi S. pose proof (enabled_task improve final cells_of rule declare m i t m1 Hi S) as En.
+  intros R Fm Hi S. assert (En : stepped improve final whole cells_of rule declare m m1) by (left; exists i, t; split; assumption).
   pose proof (nth_error_In _ _ Hi) as Ht. destruct (task_facts m t Fm Ht) as (Sh & Ft).
   pose proof S as S0. unfold Machine.step_task in S.
   assert (Mv : forall t', stack t' = stack t -> open_of t' = open_of t -> group_of t' = group_of t -> stage_of t' = stage_of t ->
@@ -5470,14 +5481,15 @@ Proof.
 Qed.
 
 
-Lemma group_step_shape m g m1 :
+Lemma group_step_cases m g m1 :
   group_step m g = Some m1 ->
   (exists i t body k, nth_error (tasks m) i = Some t /\ prog_of t = Attempt body k /\ m1 = attempted m i t body k Trial) \/
   (exists why r, m1 = ended m g why r) \/
   (exists v, m1 = keep improve m g v) \/
   (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
   (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
-  (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None).
+  (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
+  (exists c, to_freeze improve whole m g = Some c /\ m1 = freeze improve m g c).
 Proof.
   unfold Machine.group_step. cbv zeta. destruct (negb (settled _ _ _ _ _ m g)); [discriminate |].
   destruct (find_group m g) as [h |] eqn:Fh; [| discriminate]. destruct (deferring _ _ _ _ _ m h); [discriminate |].
@@ -5486,8 +5498,15 @@ Proof.
     destruct (prog_of t) as [| | | | | body k] eqn:P; try discriminate. intro E; injection E as <-. left. exists i, t, body, k. auto. }
   set (refuse := match least (fun a b => earlier a b) (stuck_inside m g) with
                  | Some c => Some (drop (with_said m (waited m c ++ said m)) c None) | None => None end).
-  assert (Hr : forall m1, refuse = Some m1 -> exists c, m1 = drop (with_said m (waited m c ++ said m)) c None).
-  { intros m2 E. unfold refuse in E. destruct (least _ _) as [c |]; [| discriminate]. injection E as <-. exists c. reflexivity. }
+  set (fz := if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None
+             else option_map (freeze improve m g) (to_freeze improve whole m g)).
+  assert (Hr : forall m1, match fz with Some _ => fz | None => refuse end = Some m1 ->
+                 (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
+                 (exists c, to_freeze improve whole m g = Some c /\ m1 = freeze improve m g c)).
+  { intros m2 E. destruct fz as [x |] eqn:Ef.
+    - right. injection E as <-. unfold fz in Ef. destruct (existsb _ _); [discriminate |].
+      destruct (to_freeze _ _ _ _) as [c |]; [| discriminate]. injection Ef as <-. exists c. split; reflexivity.
+    - left. unfold refuse in E. destruct (least _ _) as [c |]; [| discriminate]. injection E as <-. exists c. reflexivity. }
   set (choose := match least_at (fun e => same_path (attempt_of m (fst (fst e))) g) before_item (items m) with
                  | Some j => match nth_error (items m) j with
                              | Some (_, _, t) => Some (with_items (with_tasks m (t :: tasks m)) (without j (items m)))
@@ -5497,7 +5516,7 @@ Proof.
                  m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))).
   { intros m2 E. unfold choose in E. destruct (least_at _ _ _) as [j |]; [| discriminate].
     destruct (nth_error (items m) j) as [[[a s] t] |] eqn:Hj; [| discriminate]. injection E as <-. exists j, a, s, t. auto. }
-  clearbody refuse choose.
+  clearbody refuse choose fz.
   assert (Ho : forall o m1, match choose with Some _ => choose | None => o end = Some m1 ->
                  (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
                  o = Some m1).
@@ -5509,11 +5528,204 @@ Proof.
     | (destruct (join_of _ _ _); injection E as <-;
          [right; right; right; left; exists h; eexists; eexists; exists x; eexists; exists start; split; [reflexivity | split; [exact Kh | reflexivity]] |
           right; left; eexists; eexists; reflexivity])
-    | (destruct (Hr _ E) as [c ->]; right; right; right; right; right; exists c; reflexivity)
+    | (destruct (Hr _ E) as [[c ->] | [c [Tz ->]]]; do 5 right; [left; exists c; reflexivity | right; exists c; split; [exact Tz | reflexivity]])
     | (destruct (Ho _ _ E) as [C | C]; [right; right; right; right; left; exact C |];
-       first [ (destruct (Hr _ C) as [c ->]; right; right; right; right; right; exists c; reflexivity)
+       first [ (destruct (Hr _ C) as [[c ->] | [c [Tz ->]]]; do 5 right; [left; exists c; reflexivity | right; exists c; split; [exact Tz | reflexivity]])
              | (destruct (negb _); [injection C as <-; right; right; left; eexists; reflexivity |
-                                    destruct (Hr _ C) as [c ->]; right; right; right; right; right; exists c; reflexivity]) ]) ].
+                                    destruct (Hr _ C) as [[c ->] | [c [Tz ->]]]; do 5 right;
+                                      [left; exists c; reflexivity | right; exists c; split; [exact Tz | reflexivity]]]) ]) ].
+Qed.
+
+Lemma group_step_shape m g m1 :
+  group_step m g = Some m1 ->
+  (exists i t body k, nth_error (tasks m) i = Some t /\ prog_of t = Attempt body k /\ m1 = attempted m i t body k Trial) \/
+  (exists why r, m1 = ended m g why r) \/
+  (exists v, m1 = keep improve m g v) \/
+  (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
+  (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
+  (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
+  (exists c, m1 = freeze improve m g c).
+Proof.
+  intro S. destruct (group_step_cases m g m1 S) as [H | [H | [H | [H | [H | [H | (c & _ & E)]]]]]];
+    [left | right; left | do 2 right; left | do 3 right; left | do 4 right; left | do 5 right; left | do 6 right; exists c]; assumption.
+Qed.
+
+(* ------------------------------------------------------------ a freeze and the fault *)
+
+Lemma without_last {A} (l : list A) x : without (length l) (l ++ [x]) = l.
+Proof.
+  unfold without. rewrite firstn_app, firstn_all, Nat.sub_diag, skipn_all2 by (rewrite length_app; simpl; lia).
+  simpl. rewrite !app_nil_r. reflexivity.
+Qed.
+
+(* A task put first, unchanged. *)
+Lemma full_rotate m i t : full m -> nth_error (tasks m) i = Some t -> full (replace m i [t]).
+Proof.
+  intros Fm Hi. destruct (task_facts m t Fm (nth_error_In _ _ Hi)) as (Sh & Ft).
+  apply (full_replace m i t [t]); try assumption.
+  - intros u [<- | []]. reflexivity.
+  - intros u [<- | []]. split; [auto | split; [auto | split; [auto | split; assumption]]].
+  - simpl. split; [intros b [] | exact Logic.I].
+  - intros u [<- | []] Ou. left. split; [| reflexivity].
+    apply (try_opener_env m (replace m i [t]) t); [split; [| split]; intro; reflexivity | intro g; apply (sg_frame_of m (replace m i [t]) eq_refl) | exact Ou].
+  - intros u b [<- | []] S1 O1 NR1. auto.
+  - intros u [<- | []]. left. exists []. split; [intros fr [] | reflexivity].
+  - intro g. apply le_n.
+  - intros u [<- | []] g' _. reflexivity.
+  - intros u [<- | []]. apply ret_ok_moved; [reflexivity | left; reflexivity].
+Qed.
+
+(* A change made to each task by itself, the others as they are, is made
+   to all of them: the last task not yet changed is changed and put first,
+   and after as many rotations as there are tasks they are in their order
+   again. *)
+Lemma full_rotations M f :
+  (forall N i t, full N -> nth_error (tasks N) i = Some t -> full (replace N i [f t])) ->
+  forall l s, full (with_tasks M (map f s ++ l)) -> full (with_tasks M (map f (l ++ s))).
+Proof.
+  intros Step l. induction l as [| x l IH] using rev_ind; intros s H; [rewrite app_nil_r in H; exact H |].
+  set (N := with_tasks M (map f s ++ l ++ [x])) in H.
+  assert (Hi : nth_error (tasks N) (length (map f s ++ l)) = Some x).
+  { unfold N, with_tasks. cbn [tasks]. rewrite app_assoc, nth_error_app2, Nat.sub_diag by lia. reflexivity. }
+  pose proof (Step N _ x H Hi) as H1.
+  assert (E : replace N (length (map f s ++ l)) [f x] = with_tasks M (map f (x :: s) ++ l)).
+  { unfold replace, N, with_tasks. cbn [tasks groups awaiting items aside verdicts said steps].
+    rewrite (app_assoc (map f s) l [x]), without_last. reflexivity. }
+  rewrite E in H1. rewrite <- app_assoc. exact (IH (x :: s) H1).
+Qed.
+
+Lemma full_map M f :
+  full M -> (forall N i t, full N -> nth_error (tasks N) i = Some t -> full (replace N i [f t])) ->
+  full (with_tasks M (map f (tasks M))).
+Proof. intros F Step. rewrite <- (app_nil_r (tasks M)). apply (full_rotations M f Step (tasks M) []). destruct M. exact F. Qed.
+
+(* A group freezes a fact read whole and answers its readers. The group
+   changes only in what it froze, which no invariant reads: it is set in
+   place beside a task kept as it is, put back after. Each reader then
+   goes on in place, as a read answered does. A fact to freeze is one a
+   task waits to read, so there is a task. *)
+Lemma gstep_freeze m g c : full m -> to_freeze improve whole m g = Some c -> full (freeze improve m g c).
+Proof.
+  intros Fm Tz. unfold freeze. destruct (find_group m g) as [h |] eqn:Fh; [| exact Fm].
+  destruct (held _ m g c) as [v |]; [| exact Fm]. cbv zeta.
+  set (h' := Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)).
+  set (M := set_group m h').
+  assert (Ne : tasks m <> []) by (intro E; unfold to_freeze in Tz; rewrite E in Tz; discriminate).
+  destruct (exists_last Ne) as (l & t & El).
+  pose proof Fm as ((W & _) & _). pose proof W as (_ & N & _).
+  apply find_group_some in Fh as [Hin _].
+  assert (Hi : nth_error (tasks m) (length l) = Some t) by (rewrite El, nth_error_app2, Nat.sub_diag by lia; reflexivity).
+  destruct (task_facts m t Fm (nth_error_In _ _ Hi)) as (Sh & Ft).
+  destruct (set_group_facts m h h' N Hin eq_refl eq_refl eq_refl eq_refl eq_refl) as (E & Fo & _).
+  destruct (fresh_regroup m (length l) t h h' [t] Fm Hi Hin eq_refl eq_refl eq_refl eq_refl eq_refl) as (Fr & Pl).
+  - intros c0 Hc. left. exact Hc.
+  - right. reflexivity.
+  - intros u [<- | []]. reflexivity.
+  - intros u [<- | []]. split; [auto | split; [auto | split; [auto | split; assumption]]].
+  - simpl. split; [intros b [] | exact Logic.I].
+  - intros u [<- | []] Ou. split; [| reflexivity].
+    apply (try_opener_env m (replace M (length l) [t]) t); [exact E | | exact Ou].
+    intro g0. rewrite <- (Fo g0). apply (sg_frame_of M (replace M (length l) [t]) eq_refl).
+  - intros u b [<- | []] S1 O1 NR1. auto.
+  - intros u [<- | []]. left. exists []. split; [intros fr [] | reflexivity].
+  - intro g0. apply le_n.
+  - intros u [<- | []] g' _. reflexivity.
+  - intros u [<- | []]. apply ret_ok_moved; [reflexivity | left; reflexivity].
+  - assert (IM : inv M).
+    { apply (inv_set_group m h h' (proj1 Fm) Hin eq_refl eq_refl eq_refl (incl_refl _) eq_refl). exact (proj1 (proj2 Pl)). }
+    assert (F1 : full (replace M (length l) [t])).
+    { split; [| exact Fr]. apply (inv_replace M (length l) t [t] IM Hi); [intros u [<- | []]; reflexivity | exact (proj1 (proj2 (proj2 Pl)))]. }
+    assert (FM : full M).
+    { assert (R : replace M (length l) [t] = with_tasks M (map id [t] ++ l)).
+      { unfold replace. change (tasks M) with (tasks m). rewrite El, without_last. reflexivity. }
+      rewrite R in F1. pose proof (full_rotations M id (fun N0 i0 t0 F0 H0 => full_rotate N0 i0 t0 F0 H0) l [t] F1) as F2.
+      rewrite map_id, <- El in F2. exact F2. }
+    apply (full_map M (answered m g c v) FM). intros N0 j u F0 J. unfold answered.
+    destruct (prog_of u) as [r | q k | f0 v0 k | q us a k | p body k | body k] eqn:P; try (apply full_rotate; assumption).
+    destruct q as [f0 v0 | f0 | q us | | l0 | l0 | l0 | c0 | kd]; try (apply full_rotate; assumption).
+    destruct (_ && _); [| apply full_rotate; assumption].
+    assert (NR : forall r, prog_of u <> Ret r) by (intros r E0; rewrite P in E0; discriminate).
+    destruct (task_facts N0 u F0 (nth_error_In _ _ J)) as (Shu & _).
+    assert (Ts : terminal_stack (stack u) = false) by (apply live_stack; [exact Shu | rewrite P; discriminate | exact NR]).
+    apply (full_moved N0 j u); try reflexivity; try assumption; [left; reflexivity | rewrite Ts; discriminate].
+Qed.
+
+Lemma nodup_map_filter {A B} (f : A -> B) (p : A -> bool) l : NoDup (map f l) -> NoDup (map f (filter p l)).
+Proof.
+  induction l as [| x l IH]; simpl; intro Nd; [constructor |]. apply NoDup_cons_iff in Nd as [Nx Nd].
+  destruct (p x); simpl; [| apply IH, Nd]. constructor; [| apply IH, Nd].
+  intro H. apply Nx. apply in_map_iff in H as (y & <- & Hy). apply filter_In in Hy as [Hy _]. apply in_map, Hy.
+Qed.
+
+(* A frozen fact moved: the run faults, and Root alone is left, as it
+   was. With no task, waiter, item or aside, what is left to hold is of
+   Root alone. *)
+Lemma step_fault m why : reached m -> full m -> full (faulted m why).
+Proof.
+  intros _ Fm. set (M := faulted m why).
+  pose proof Fm as ((W & _ & (Kr0 & _)) & _). pose proof W as ((T1 & T2 & _) & N & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & OT & _).
+  destruct (find_group m []) as [hr |] eqn:Fr; [| contradiction].
+  assert (Kr : kind hr = Root) by (unfold kind_of in Kr0; rewrite Fr in Kr0; exact Kr0).
+  assert (Ur : up hr = []) by (unfold up_of in T2; rewrite Fr in T2; exact T2).
+  assert (Gr : gid hr = []) by (apply find_group_some in Fr; apply Fr).
+  assert (HG : forall h, In h (groups M) -> h = hr).
+  { intros h H. apply filter_In in H as [H E]. apply same_path_true in E.
+    pose proof (find_gid m h N H) as F. rewrite E, Fr in F. injection F as ->. reflexivity. }
+  assert (InR : In hr (groups M)).
+  { apply filter_In. apply find_group_some in Fr as [H E]. split; [exact H | rewrite E; reflexivity]. }
+  assert (FM : forall x, find_group M x = if same_path x [] then Some hr else None).
+  { intro x. unfold find_group. cbn [groups M faulted]. destruct (same_path x []) eqn:Ex.
+    - apply same_path_true in Ex. subst x. rewrite find_filter_out by auto. exact Fr.
+    - apply find_filter_none. intros y Hy. apply same_path_true in Hy. rewrite Hy. exact Ex. }
+  assert (KM : forall x, kind_of M x = Root) by (intro x; unfold kind_of; rewrite FM; destruct (same_path x []); [exact Kr | reflexivity]).
+  assert (UM : forall x, up_of M x = []) by (intro x; unfold up_of; rewrite FM; destruct (same_path x []); [exact Ur | reflexivity]).
+  assert (LM : forall x, x <> [] -> layer_of M x = []).
+  { intros x Hx. unfold layer_of. rewrite FM. destruct (same_path x []) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
+  assert (Ch : forall x, chain M x = [x] \/ (x <> [] /\ chain M x = [x; []])).
+  { intro x. unfold chain. destruct (length (groups M)) as [| n] eqn:L; [destruct (groups M); [contradiction | discriminate] |].
+    simpl. rewrite UM. destruct (list_eq_dec Nat.eq_dec x []) as [-> | Hne]; [left; reflexivity |].
+    destruct (same_path [] x) eqn:E; [apply same_path_true in E; symmetry in E; contradiction |].
+    right. split; [assumption |]. rewrite climb_root by apply UM. reflexivity. }
+  assert (C : forall reg, claimants reg M = []) by reflexivity.
+  split; [split; [| split] | split; [split; [| split; [| split]] | split]].
+  - split; [split; [| split; [| split]] |].
+    { rewrite FM. discriminate. } { apply UM. }
+    { intros h H Ne. rewrite (HG h H), Gr in Ne. contradiction. }
+    { intros h H. rewrite (HG h H), Gr. apply chain_head. }
+    split; [apply nodup_map_filter, N |].
+    split; [intros c0 h1 h2 H1 H2 _ _; rewrite (HG h1 H1), (HG h2 H2); reflexivity |].
+    split; [intros h q H K; rewrite (HG h H), Kr in K; discriminate |].
+    split; [intros h H K; rewrite (HG h H), Kr in K; discriminate |].
+    split; [intros g0 k t0 h []; fail |]. split; [constructor |]. split; [intros e [] |].
+    split; [intros h H; rewrite (HG h H), Kr; exact Logic.I |].
+    split; [split; intros ? [] |]. split; [constructor |].
+    split; [split; [intros e [] | intros h H K; rewrite (HG h H), Kr in K; discriminate] |].
+    split; [intros x ts gs ws its xs [] |]. split; [constructor |]. split; [constructor |].
+    split; [split; apply nodup_flat_map_filter, OT |].
+    intros g0 f. apply join_all_short.
+    assert (Up : forall l, upto_round M l = l).
+    { induction l as [| x l IH]; simpl; [reflexivity |]. rewrite KM, IH. reflexivity. }
+    rewrite Up. unfold on_groups. destruct (Ch g0) as [-> | [Hne ->]]; simpl.
+    + destruct (find (layer_of M g0) f); simpl; lia.
+    + rewrite (LM g0 Hne). simpl. destruct (find (layer_of M []) f); simpl; lia.
+  - intros h f v H Ne. rewrite (HG h H), Gr in Ne. contradiction.
+  - split; [apply KM | split; [intros e [] | intros h q H K; rewrite (HG h H), Kr in K; discriminate]].
+  - split; [| split; [| split; [| split; [| split]]]]; rewrite ?C.
+    + intros i j a b q Ha. destruct i; discriminate.
+    + intros a h [].
+    + intros a q h [].
+    + intros a b q q' [].
+    + intros a e [].
+    + intros t h [].
+  - intros t [[] | [[] | []]].
+  - intros t [[] | [[] | []]].
+  - intros t b h [].
+  - split; [intros t [] |]. split; [intros t g0 [] |]. split; [intro g0; simpl; lia |].
+    split; [intros t b [] |]. split; [intros e [] |]. split; [intros t g0 [[] | [[] | []]] |]. intros g0 k u t [].
+  - split; [intros w [] |]. split; [intros t g0 [[] | [[] | []]] |]. split; [intros g0 k u [] |].
+    split; [intros w q [] |]. split; [intros h q key x s H K; rewrite (HG h H), Kr in K; discriminate |].
+    split; [intros g0 K; rewrite KM in K; destruct K |]. split; [intros t fs g0 rest [[] | [[] | []]] |].
+    split; [intros a b q q' [] |]. split; [intros g0 k u b [] |]. intros g0 k u [].
 Qed.
 
 Lemma fresh_list_items L G I I' : incl I' I -> fresh_list L G I -> fresh_list L G I'.
@@ -5524,12 +5736,12 @@ Proof. intros S (A & B & C & D & E). split; [exact A | split; [exact B | split; 
 
 Lemma ag_tree m M n g kd :
   tree m -> names_once m -> find_group m n = None -> find_group m g <> None ->
-  groups M = Group n g kd [] [] None [] :: groups m -> tree M.
+  groups M = Group n g kd [] [] None [] [] :: groups m -> tree M.
 Proof.
   intros T N Fn Fg G. pose proof (ag_root m M n g kd T Fn G) as Rn.
   assert (Hgn : g <> n) by (intro E; subst; contradiction).
   pose proof (ag_found_mono m M n g kd G) as Fm. pose proof (ag_found_old m n Fn) as Fo.
-  assert (Gin : forall h', In h' (groups M) -> h' = Group n g kd [] [] None [] \/ In h' (groups m)) by (intros h' H; rewrite G in H; destruct H; auto).
+  assert (Gin : forall h', In h' (groups M) -> h' = Group n g kd [] [] None [] [] \/ In h' (groups m)) by (intros h' H; rewrite G in H; destruct H; auto).
   assert (Up : forall h, In h (groups m) -> find_group m (up h) <> None).
   { intros h Hin. rewrite <- (up_of_gid m h N Hin). destruct (up_of_root_or_found m (gid h) T) as [-> | H]; [apply T | assumption]. }
   apply tree_intro.
@@ -5644,7 +5856,7 @@ Let g := gid hg.
 Let begun := Task (prog_of start) (stack start) (scope_of start) (forces_of start) ((key, Some y) :: tl (open_of start))
                   g (place_of start) (stage_of start).
 Let kd := Round q key y begun.
-Let G := Group g (up_of m g) kd [] [] None [].
+Let G := Group g (up_of m g) kd [] [] None [] [].
 Let X := cleared m g.
 Let M := again m g q key y start.
 
@@ -6631,27 +6843,32 @@ Lemma group_step_full m h m1 :
   reached m -> full m -> In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m1 -> full m1.
 Proof.
   intros R Fm Hin Hne S.
-  destruct (group_step_shape m (gid h) m1 S) as
-    [(i & t & body & k & Hi & P & E) | [(why & r & E) | [(v & E) | [(h' & q & key & x & y & start & Fh & K & E) | [(j & a & s & t & Hj & E) | (c & E)]]]]].
+  destruct (group_step_cases m (gid h) m1 S) as
+    [(i & t & body & k & Hi & P & E) | [(why & r & E) | [(v & E) | [(h' & q & key & x & y & start & Fh & K & E) |
+     [(j & a & s & t & Hj & E) | [(c & E) | (c & Tz & E)]]]]]].
   - eapply gstep_trial; eassumption.
   - eapply gstep_ended; eassumption.
   - eapply gstep_keep; eassumption.
   - rewrite (find_gid m h (proj1 (proj2 (proj1 (proj1 Fm)))) Hin) in Fh. injection Fh as <-. eapply gstep_again; eassumption.
   - eapply gstep_choose; eassumption.
   - eapply gstep_refuse; eassumption.
+  - subst m1. apply (gstep_freeze m (gid h) c Fm Tz).
 Qed.
 
 Lemma step_full m m1 : reached m -> full m -> In m1 (enabled m) -> full m1.
 Proof.
-  intros R Fm E. destruct (in_enabled improve final cells_of rule declare m m1 E) as [(i & t & Hi & S) | (h & Hin & Hne & S)].
+  intros R Fm E. destruct (in_enabled improve final whole cells_of rule declare m m1 E) as
+    [(y & f & x & _ & ->) | [_ [(i & t & Hi & S) | (h & Hin & Hne & S)]]]; [apply step_fault; assumption | |].
   - apply (step_task_full m i t); assumption.
   - apply (group_step_full m h); assumption.
 Qed.
 
 Lemma reaches_full m0 m : reaches m0 m -> reached m0 -> full m0 -> full m.
 Proof.
-  induction 1 as [m0 | m0 m1 m2 E H IH]; intros R F; [assumption |].
-  apply IH; [apply (reached_step m0); assumption | apply (step_full m0); assumption].
+  induction 1 as [m0 | m0 m1 m2 E H IH | m0 m1 m2 E H IH]; intros R F; [assumption | |].
+  - apply IH; [apply (reached_step m0); assumption | apply (step_full m0); assumption].
+  - apply IH; [apply (reached_past m0); assumption |].
+    destruct E as [(i & t & Hi & S) | (h & Hin & Hne & S)]; [apply (step_task_full m0 i t) | apply (group_step_full m0 h)]; assumption.
 Qed.
 
 (* The conductor's holes are named apart: it has no region. *)

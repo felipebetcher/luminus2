@@ -18,7 +18,7 @@ let rule_of (sys : (int * p) list) k =
   | Some w when k >= 10 -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
   | Some w -> prog [] w
   | None -> Ret (Ok 0)
-let lang sys = { improve; final; rule = rule_of sys; declare }
+let lang sys = { improve; final; whole = (fun _ -> false); rule = rule_of sys; declare }
 
 (* A verdict, read alike in every design: refused, or the work's answer. *)
 type said = Answer of int | Refusal | Open

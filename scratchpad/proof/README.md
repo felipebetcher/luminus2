@@ -391,25 +391,55 @@ sees it before, so no read sees less after a step than before. A body,
 and a block's question, answer their group only from the group itself:
 one a trial took waits until the trial is kept or gives it back.
 
+A fact can be declared read whole (`whole`): a set that many rules add
+to. A settled group with no item left freezes such a fact, at what it
+holds of it, where a task inside it waits to read it (`Final`) and the
+fact is told on the group's line to its frame, and gives each such
+reader that value. A write that then moves what the group sees of the
+fact, a tell or a kept group's join, leaves the fault as the only step
+(`enabled`, `faulted`): the run ends with Root alone, and the log names
+the fact, the group that froze it and the group whose layer moved it.
+Whether a run faults follows the order where a conflict can drop the
+writer first: the search has a program that faults in one order and is
+refused in another. So the theorem for freezing is quasi-confluence:
+two runs that end without taking the fault end alike. It is proved by
+tiling the steps of tasks and groups with the fault check left out
+(`does`): two of them from a reached machine meet again within one step
+each, and a run that never takes the fault is a run of them. The Rust
+engine does not freeze yet.
+
 `machine/quick.sh` checks it in about a minute: every case of the
 catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and
 the machine refuses the block and names what it waited on; 2
 explained), every counterexample found so far in every order, about
 4,000 systems of the search's families and a random search, each in
 every order, comparing verdicts with `Design.v` and checking every
-invariant below on each state, about 800 thousand, and on every machine
-a set-aside trial gives back. `rules/check.sh` builds the proofs.
+invariant below on each state, about 900 thousand, and on every machine
+a set-aside trial gives back. Seven programs read a fact whole, each in
+every order: a total after three writers, a write after the freeze that
+changes nothing, two that move the total (both fault in every order),
+one beside a conflict (faults in one order, refused in the other), a
+trial that reads its frame's total with its own, and a total read before
+a choice of its own space (refused as stuck). Local confluence is
+checked on the pairs of steps that reach no moved frozen fact.
+`rules/check.sh` builds the proofs against Machine.v, in about a minute
+and a half.
 
 | What | Theorem (file) | Rests on |
 |---|---|---|
-| alike machines step alike, for every rule | `alike_step` (rules/Respect.v) | nothing: closed |
-| two runs that end, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
-| two runs that end, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
+| alike machines step alike, for every rule, the freeze and the fault in | `alike_step` (rules/Respect.v) | nothing: closed |
+| two runs that end without taking the fault, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence of `does` (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
+| two runs that end without taking the fault, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
 | such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
-| the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back |
+| the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back; the freeze and the fault are proved (`gstep_freeze`, `step_fault`) |
 
 ## Not proved
 
+- **The late write in every order or none.** It does not hold: a write
+  that moves a frozen fact beside a conflict that drops the writer
+  faults in one order and is refused in the other (search, "a write
+  after the freeze beside a conflict"). It would hold where nothing can
+  drop a writer, which no rule can promise.
 - **The invariants of a reached machine, in seven steps.** rules/Preserved.v
   proves them but for clearing, keeping and resuming a group and for
   trials. The search checks every invariant on every state, but for the

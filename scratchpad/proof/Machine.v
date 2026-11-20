@@ -24,6 +24,8 @@
      own tells. No program of the catalogue or the search tells them
      apart.
    - A block given as having left is not asked.
+   - A `Final` read of a fact declared read whole is answered by the
+     group that freezes the fact; Design.v waits for a final answer.
 
    - A task is a program running, with the frames it returns to. A task
      whose read cannot answer has no step: it is blocked, and it steps
@@ -110,7 +112,8 @@
         least stage, then the earliest place in the text);
      5. is kept, where its body answered and nothing is open, blocked or
         left to choose inside it;
-     6. else refuses one stuck group, the earliest in the text among
+     6. else freezes a fact read whole, below;
+     7. else refuses one stuck group, the earliest in the text among
         those inside it with nothing open inside (a trial counts whole),
         or itself where none is open. What that group's tasks waited on
         goes to the log. This reads an absence, so it comes last, after
@@ -120,6 +123,31 @@
      nothing else of the block runs, as a rule's checks run before it
      answers in Design.v; then its group is kept into Root, so the other
      blocks read its facts from then on.
+   - A fact can be declared read whole (`whole`): a set that many rules
+     add to, read once it is complete. A `Final` read of it that waits is
+     answered by a step of a settled group: the group freezes, at what it
+     holds, one fact that tasks inside it wait to read whole, and gives
+     each of them that value. It does so where the fact is told on the
+     group's line to its frame (`made_here`), the group holds a value of
+     it, and no item of the group is left to choose; of several such
+     facts, the greatest code first. A reader that comes later waits for
+     the group to settle again, and gets the same value. Then nothing inside the group can move and
+     no choice is left in it, and, the group being
+     stable, nothing outside it can wake a task inside it or tell the
+     fact: what it holds of the fact is what every order holds there
+     (Kuper, Turon, Krishnaswami and Newton, "Freeze after writing", POPL
+     2014, freeze at quiescence). The group keeps the fact with the value
+     it froze, and the mark goes with the group. A write after the freeze
+     that leaves what the group sees of the fact as it was is nothing. One
+     that moves it, a tell or the join of a group kept, is a fault of the
+     language's rules, not a refusal of the program: a rule read the total
+     and fed it back. Where a frozen fact has moved, the only step left is
+     the fault (`enabled`, `faulted`): the run ends, and the log names the
+     fact, the group that froze it and the group whose layer holds what
+     moved it. No attempt and no choice catches it, so no search takes it
+     for a failed alternative. Whether the run faults follows the order
+     where a conflict may drop the writer first; two runs that end without
+     a fault end alike (rules/Closing.v).
    - A trial is an attempt made by a task of a later stage: the way an
      item searches. It opens only as a step of its attempt, settled (a
      round, which is no attempt, has its trials opened by the attempt
@@ -195,6 +223,7 @@ Record group := Group {
   made : list nat;                      (* the holes made in it *)
   main : option result;                 (* what its body answered *)
   ends : list nat;                      (* where its body ended *)
+  frozen : list (nat * nat);            (* each fact read whole it froze, with the value it held *)
 }.
 
 (* What a block's try met, in the log. *)
@@ -202,7 +231,8 @@ Inductive met :=
   | Clash (f v : nat)                   (* a tell the join or the fact refused *)
   | Unmet (q a : nat)                   (* a check whose question answered otherwise *)
   | Gave (d : nat)                      (* the refusal its body answered *)
-  | Waited (f : nat).                   (* a read of a group refused as stuck *)
+  | Waited (f : nat)                    (* a read of a group refused as stuck *)
+  | FedBack (f : nat) (frozen_in written_in : list nat).  (* a fact a group froze, moved by what a layer holds *)
 
 Definition waiter := (list nat * (result -> prog) * task)%type.  (* a group, the attempt waiting for it *)
 Definition item := (list nat * nat * task)%type.                 (* a group, a stage, an item *)
@@ -228,6 +258,7 @@ Record machine := Machine {
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.             (* the facts read whole *)
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -357,6 +388,23 @@ Definition seen (m : machine) (t : task) (f : nat) : option nat :=
   | Made _ => held m (group_of t) f
   end.
 
+(* A fact a group froze that it no longer sees at the value it froze: a
+   write moved it. The group, the fact, and the group whose layer holds
+   what moved it. *)
+Definition moved_frozen (m : machine) : option (list nat * nat * list nat) :=
+  match List.find (fun e => let '(y, (f, v)) := e in negb (match held m y f with Some w => Nat.eqb w v | None => false end))
+                  (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups m)) with
+  | Some (y, (f, v)) =>
+      let above x := match find (layer_of m x) f with Some w => negb (at_least improve f w v) | None => false end in
+      Some (y, f, hd y (filter above (chain m y)))
+  | None => None
+  end.
+
+(* The run ends at a fault of the rules: nothing is left to step but Root
+   as it stands, and the log says what was fed back. *)
+Definition faulted (m : machine) (why : met) : machine :=
+  Machine [] (filter (fun h => same_path (gid h) []) (groups m)) [] [] [] (verdicts m) ((0, why) :: said m) (steps m).
+
 (* ------------------------------------------------------------ editing the machine *)
 
 Definition set_group (m : machine) (h : group) :=
@@ -376,7 +424,7 @@ Definition indexed {A} (l : list A) := combine (seq 0 (length l)) l.
 
 Definition tell_in (m : machine) g (f v : nat) :=
   match find_group m g with
-  | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h) (ends h))
+  | Some h => set_group m (Group (gid h) (up h) (kind h) ((f, v) :: layer h) (made h) (main h) (ends h) (frozen h))
   | None => m
   end.
 
@@ -402,7 +450,7 @@ Definition told_in (m : machine) g (f v : nat) : option machine :=
 Definition rehomed (m : machine) (g n : list nat) : machine :=
   let into x := if same_path x g then n else x in
   Machine (map (fun t => moved t (into (group_of t))) (tasks m))
-          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h) (ends h)) (groups m))
+          (map (fun h => Group (gid h) (into (up h)) (kind h) (layer h) (made h) (main h) (ends h) (frozen h)) (groups m))
           (map (fun e => let '(a, k, t) := e in (a, k, moved t (into (group_of t)))) (awaiting m))
           (map (fun e => let '(h, s, t) := e in (into h, s, moved t (into (group_of t)))) (items m))
           (aside m) (verdicts m) (said m) (steps m).
@@ -486,7 +534,7 @@ Definition keep (m : machine) g (v : nat) :=
       conflict m u (Clash f w)
   | inl m1 =>
       let m2 := match find_group m1 u with
-                | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h))
+                | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h) (frozen h))
                 | None => m1 end in
       let m3 := rehomed m2 g u in
       let m4 := Machine (tasks m3) (filter (fun h => negb (same_path (gid h) g)) (groups m3)) (awaiting m3) (items m3)
@@ -523,7 +571,7 @@ Definition enter_rule (m : machine) (i : nat) (t : task) (q : nat) (us : list na
           | Some x =>
               let start := Task (rule q) [MainOf at_] v (forces_of t) ((key, Some x) :: open_of t) at_ at_ (stage (declare q)) in
               let m1 := replace m i [] in
-              Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] :: groups m1)
+              Machine (start :: tasks m1) (Group at_ (group_of t) (Round q key x start) [] [] None [] [] :: groups m1)
                       ((at_, fun r => Ret r, Task (Ret (Ok 0)) (back :: stack t) (scope_of t) (forces_of t) (open_of t)
                                                   (group_of t) (place_of t) (stage_of t)) :: awaiting m1)
                       (items m1) (aside m1) (verdicts m1) (said m1) (steps m1)
@@ -537,7 +585,7 @@ Definition again (m : machine) g (q key y : nat) (start : task) :=
   let begun := Task (prog_of start) (stack start) (scope_of start) (forces_of start) ((key, Some y) :: tl (open_of start))
                     g (place_of start) (stage_of start) in
   let m1 := cleared m g in
-  Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] :: groups m1) (awaiting m1) (items m1)
+  Machine (begun :: tasks m1) (Group g (up_of m g) (Round q key y begun) [] [] None [] [] :: groups m1) (awaiting m1) (items m1)
           (aside m1) (verdicts m1) (said m1) (steps m1).
 
 (* A round whose answer throws its work away: a refusal, or an answer
@@ -567,7 +615,7 @@ Definition back_to (m : machine) (i : nat) (t : task) (r : result) : machine :=
   | MainOf g :: _ =>
       match find_group m g with
       | Some h =>
-          let h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) in
+          let h' := Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h) in
           let m1 := set_group (replace m i []) h' in
           (* a round whose answer moves nothing is kept as it answers *)
           match r with
@@ -625,7 +673,7 @@ Definition attempted (m : machine) (i : nat) (t : task) (body : prog) (k : resul
             end in
   let at_ := match kd with Trial => 0 :: n | _ => n end in
   Machine (Task body [MainOf n] (scope_of t) (forces_of t) (open_of t) n at_ (stage_of t) :: tasks m2)
-          (Group n g kd [] [] None [] :: groups m2)
+          (Group n g kd [] [] None [] [] :: groups m2)
           ((n, k, Task (prog_of t) (stack t) (scope_of t) (forces_of t) (open_of t) g (advance n) (stage_of t)) :: awaiting m2)
           (items m2) (aside m2) (verdicts m2) (said m2) (steps m2).
 
@@ -678,7 +726,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
   | Ask (NewCell kd) k =>
       let n := cell_name kd (map fst (open_of t)) (place_of t) in
       let m1 := match kd, find_group m g with
-                | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h))
+                | Hole, Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (n :: made h) (main h) (ends h) (frozen h))
                 | _, _ => m end in
       Some (replace m1 i [goes_on t (k (Ok n))])
   | Ask q k => Some (replace m i [stays t (k (reading t q))])
@@ -806,8 +854,43 @@ Definition stuck_inside (m : machine) g : list (list nat) :=
 Definition waited (m : machine) g : list (nat * met) :=
   map (fun t => (block_of t, Waited (waits_on t))) (filter (fun t => within m (group_of t) g) (tasks m)).
 
-(* The step of a settled group: open a trial, choose an item, be kept, or
-   refuse one stuck group. *)
+(* The fact read whole that [t], inside [g], waits to read, where [g] can
+   freeze it: it is told on [g]'s line to its frame, and [g] holds a value
+   of it. *)
+Definition reads_whole (m : machine) g (t : task) : option nat :=
+  match prog_of t with
+  | Ask (Final f) _ => let c := fact_code f in
+                       if within m (group_of t) g && whole c && made_here m g c
+                          && match held m g c with Some _ => true | None => false end
+                       then Some c else None
+  | _ => None
+  end.
+
+(* Of the facts read whole that tasks inside [g] wait to read, the one [g]
+   freezes first: the greatest code, an order the facts fix. *)
+Definition to_freeze (m : machine) g : option nat :=
+  match flat_map (fun t => match reads_whole m g t with Some c => [c] | None => [] end) (tasks m) with
+  | [] => None
+  | cs => Some (list_max cs)
+  end.
+
+(* [g] freezes [c] at what it holds of it, and every task inside [g] that
+   waits to read [c] reads that value. *)
+Definition answered (m : machine) g (c v : nat) (t : task) : task :=
+  match prog_of t with
+  | Ask (Final f) k => if within m (group_of t) g && Nat.eqb (fact_code f) c then stays t (k (Ok v)) else t
+  | _ => t
+  end.
+Definition freeze (m : machine) g (c : nat) :=
+  match find_group m g, held m g c with
+  | Some h, Some v =>
+      let m1 := set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)) in
+      with_tasks m1 (map (answered m g c v) (tasks m1))
+  | _, _ => m
+  end.
+
+(* The step of a settled group: open a trial, choose an item, be kept,
+   freeze a fact read whole, or refuse one stuck group. *)
 Definition group_step (m : machine) g : option machine :=
   if negb (settled m g) then None else
   match find_group m g with
@@ -823,11 +906,17 @@ Definition group_step (m : machine) g : option machine :=
           | None => None
           end
       | None =>
+          let or_else (a b : option machine) := match a with Some _ => a | None => b end in
+          (* the last step but a refusal: nothing inside can move, and no
+             choice is left *)
+          let freezing :=
+            if existsb mine (items m) then None else option_map (freeze m g) (to_freeze m g) in
           let refuse :=
-            match least (fun a b => earlier a b) (stuck_inside m g) with
-            | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
-            | None => None
-            end in
+            or_else freezing
+              (match least (fun a b => earlier a b) (stuck_inside m g) with
+               | Some c => Some (drop (with_said m (waited m c ++ said m)) c None)
+               | None => None
+               end) in
           let choose :=
             match least_at mine before_item (items m) with
             | Some j => match nth_error (items m) j with
@@ -836,7 +925,6 @@ Definition group_step (m : machine) g : option machine :=
                         end
             | None => None
             end in
-          let or_else (a b : option machine) := match a with Some _ => a | None => b end in
           match main h, kind h with
           | Some (Refused d), _ => Some (ended m g (Some (Gave d)) (Refused d))
           | Some (Ok v), Trial => Some (keep m g v)
@@ -860,11 +948,13 @@ Definition group_step (m : machine) g : option machine :=
 (* ------------------------------------------------------------ running *)
 
 (* Every step enabled: each task that can step, then each group that has a
-   step. *)
+   step; or, where a write has moved a fact a group froze, only the fault. *)
 Definition enabled (m : machine) : list machine :=
+  match moved_frozen m with Some (y, f, x) => [faulted m (FedBack f y x)] | None =>
   flat_map (fun e => match step_task m (fst e) (snd e) with Some m' => [m'] | None => [] end) (indexed (tasks m)) ++
   flat_map (fun h => if same_path (gid h) [] then [] else
-                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m).
+                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m)
+  end.
 
 Definition tick (m : machine) :=
   Machine (tasks m) (groups m) (awaiting m) (items m) (aside m) (verdicts m) (said m) (S (steps m)).
@@ -889,7 +979,7 @@ Definition conductor (blocks : list nat) (given : list (nat * nat)) (answered : 
   let asked := filter (fun b => negb (existsb (fun e => Nat.eqb (fst e) b) answered)) (nodup Nat.eq_dec blocks) in
   let bs := combine (seq 0 (length asked)) asked in
   Machine (map (fun e => Task (Ask (Ruled (snd e) []) (fun r => Ret r)) [BlockOf (snd e)] [] [] [] [fst e] [fst e] 0) bs)
-          (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None []) bs ++ [Group [] [] Root given [] None []])
+          (map (fun e => Group [fst e] [] (Block (snd e)) [] [] None [] []) bs ++ [Group [] [] Root given [] None [] []])
           [] [] [] answered [] 0.
 
 End Machine.

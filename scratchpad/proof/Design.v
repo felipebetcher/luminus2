@@ -65,9 +65,11 @@ Definition not_passed := 6.     (* an answer that does not pass what its questio
 (* A fact improves by its own join. Some of its answers are final: the
    join takes nothing above them. Sealing a fact is telling it a final
    answer, so it is a tell, not a verb. A hole's filling is a fact whose
-   every answer is final. A set that many rules add to is not told from
-   each of them: it travels up in answers, and the rule at the boundary
-   joins what its parts gave (Parts.v, `told_is_forced`). *)
+   every answer is final. A set that many rules add to travels up in
+   answers, and the rule at the boundary joins what its parts gave
+   (Parts.v, `told_is_forced`); or it is told from each of them and
+   declared read whole, and Machine.v freezes it where its space is
+   quiet. This run does not freeze: a `Final` read of it waits. *)
 
 (* --------------------------------------------------------- the state *)
 

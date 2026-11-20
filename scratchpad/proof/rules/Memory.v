@@ -28,6 +28,7 @@ Import ListNotations.
 Section Memory.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -633,13 +634,16 @@ Fixpoint take (m : machine) (es : list entry) : taking :=
   | Answered _ r :: rest => match take m rest with Took m1 rs => Took m1 (r :: rs) | x => x end
   end.
 
-Local Abbreviation reaches := (reaches improve final cells_of rule declare).
+Local Abbreviation reaches := (reaches improve final whole cells_of rule declare).
 
 Lemma reaches_trans x y z : reaches x y -> reaches y z -> reaches x z.
-Proof. induction 1 as [x | x y' y E R IH]; intro Z; [exact Z | eapply reaches_step; [exact E | apply IH, Z]]. Qed.
+Proof.
+  induction 1 as [x | x y' y E R IH | x y' y E R IH]; intro Z;
+    [exact Z | eapply reaches_step; [exact E | apply IH, Z] | eapply reaches_past; [exact E | apply IH, Z]].
+Qed.
 
 Lemma reaches_one x i t y : nth_error (tasks x) i = Some t -> step_task x i t = Some y -> reaches x y.
-Proof. intros H S. eapply reaches_step; [eapply enabled_task; eassumption | apply reaches_here]. Qed.
+Proof. intros H S. eapply reaches_past; [left; exists i, t; split; eassumption | apply reaches_here]. Qed.
 
 Lemma in_without_l {A} n (l : list A) x : In x (without n l) -> In x l.
 Proof.

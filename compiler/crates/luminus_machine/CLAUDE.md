@@ -77,12 +77,20 @@ memory hit and the opening of attempts at depths up to 9000.
 
 ## What is proved and what is assumed
 
+Machine.v can declare a fact read whole and freeze it at the last step
+of a settled group, with a fault where a write moves it after
+(`scratchpad/proof/README.md`, "The machine"). This crate does not
+freeze yet.
+
 Proved over Machine.v (`scratchpad/proof/rules/`):
 - an answer taken from the memory is the answer the run would give
   (`step_moves`, `replays` in Memory.v; `takes` in Grows.v, for the record
-  as this crate keeps it);
+  as this crate keeps it), with freezing in for `replays`;
 - every order of the steps ends alike, attempts, choices and rounds in
-  (`ends_alike`, Closing.v).
+  (`ends_alike`, Closing.v), for Machine.v before freezing. With
+  freezing, the theorem is weaker: a run that does not fault ends as
+  every other that does not. Its proof is ported up to the group
+  diamonds (`scratchpad/proof/rules/README.md`, "Facts read whole").
 
 Both rest on what is assumed, and checked rather than proved: the
 invariants of a reached machine (`Machine::audit` at every step of the

@@ -20,6 +20,7 @@ Import ListNotations.
 Section Grows.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -325,16 +326,16 @@ Proof.
     destruct (Nat.eqb _ _); intro H; [injection H as <-; left; reflexivity | discriminate].
 Qed.
 
-Local Abbreviation reached := (reached improve final cells_of rule declare).
-Local Abbreviation reaches := (reaches improve final cells_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of rule declare).
+Local Abbreviation reaches := (reaches improve final whole cells_of rule declare).
 
 Lemma reached_reaches a b : reached a -> reaches a b -> reached b.
 Proof. intros (bl & gv & an & Gv & R) S. exists bl, gv, an. split; [exact Gv |]. eapply Memory.reaches_trans; eassumption. Qed.
 
 Lemma reached_parts m X : reached (with_tasks m X) -> names_once m /\ reads_join m.
 Proof.
-  intro R. split; [exact (proj1 (proj2 (reached_invariants improve final cells_of rule declare _ R))) |].
-  apply (reads_join_groups (with_tasks m X) m eq_refl). apply (reached_reads_join improve final cells_of rule declare _ R).
+  intro R. split; [exact (proj1 (proj2 (reached_invariants improve final whole cells_of rule declare _ R))) |].
+  apply (reads_join_groups (with_tasks m X) m eq_refl). apply (reached_reads_join improve final whole cells_of rule declare _ R).
 Qed.
 
 (* Taken where the Rust record holds (each read answering as it did, no

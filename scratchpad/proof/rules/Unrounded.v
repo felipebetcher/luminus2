@@ -12,6 +12,7 @@ Import ListNotations.
 Section Unrounded.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -127,7 +128,7 @@ Proof.
   destruct (joins improve m (up_of m g) (rev (view_layer (layer_of m g)))) as [m1 | [f w]] eqn:E; [| apply un_conflict, U].
   pose proof (un_joins _ _ _ _ E U) as U1. apply un_resume.
   assert (U2 : unrounded (match find_group m1 (up_of m g) with
-                          | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h))
+                          | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h) (frozen h))
                           | None => m1 end)).
   { destruct (find_group m1 (up_of m g)) as [h |] eqn:Eh; [| exact U1].
     apply un_set_group; [simpl | exact U1]. apply find_group_some in Eh as [Hin _]. apply U1, Hin. }
@@ -171,7 +172,7 @@ Proof.
     - apply un_replace, U.
     - destruct q; apply un_replace, U.
     - destruct (find_group m g) as [h |] eqn:Eh; [| apply un_replace, U].
-      assert (U1 : unrounded (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t)))).
+      assert (U1 : unrounded (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h)))).
       { apply un_set_group; [simpl | apply un_replace, U]. apply find_group_some in Eh as [Hin _]. apply U, Hin. }
       destruct r; [destruct (round_kept declare _); [apply un_keep |] |]; exact U1.
     - destruct (agrees declare q a r); [apply un_replace, U | apply un_conflict, U].
@@ -208,17 +209,19 @@ Proof.
 Qed.
 
 Lemma un_group_step m g m' :
-  unrounded m -> group_step improve final cells_of rule declare m g = Some m' -> unrounded m'.
+  unrounded m -> group_step improve final whole cells_of rule declare m g = Some m' -> unrounded m'.
 Proof.
   intros U E.
-  destruct (group_step_shape improve final cells_of rule declare m g m' E) as
-    [(i & t & body & k & Hi & P & ->) | [(why & r & ->) | [(v & ->) | [(h & q & key & x & y & start & Fh & K & ->) | [(j & a & s & t & Hj & ->) | (c & ->)]]]]].
+  destruct (group_step_shape improve final whole cells_of rule declare m g m' E) as
+    [(i & t & body & k & Hi & P & ->) | [(why & r & ->) | [(v & ->) | [(h & q & key & x & y & start & Fh & K & ->) | [(j & a & s & t & Hj & ->) | [(c & ->) | (c & ->)]]]]]].
   - apply un_attempted; [exact U | exact Logic.I].
   - apply un_ended, U.
   - apply un_keep, U.
   - exfalso. apply find_group_some in Fh as [Hin _]. pose proof (proj1 U h Hin) as R. rewrite K in R. exact R.
   - destruct U as [G A]. split; assumption.
   - apply un_drop, un_said, U.
+  - unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| exact U]. destruct (held improve m g c); [| exact U].
+    apply un_tasks, un_set_group; [simpl | exact U]. apply find_group_some in Eh as [Hin _]. apply U, Hin.
 Qed.
 
 Lemma un_conductor blocks given answered : unrounded (conductor blocks given answered).
@@ -228,13 +231,18 @@ Proof.
   apply in_map_iff in Hh as [e [<- _]]. exact Logic.I.
 Qed.
 
-Theorem reached_unrounded m : reached improve final cells_of rule declare m -> unrounded m.
+Theorem reached_unrounded m : reached improve final whole cells_of rule declare m -> unrounded m.
 Proof.
   intros (b & g & a & _ & R). remember (conductor b g a) as c eqn:Ec. assert (U : unrounded c) by (subst; apply un_conductor).
-  clear Ec. induction R as [x | x y z E R IH]; [exact U |]. apply IH.
-  destruct (in_enabled improve final cells_of rule declare x y E) as [[i [t [Hi St]]] | [h [_ [_ Gs]]]].
-  - eapply un_step_task; eassumption.
-  - eapply un_group_step; eassumption.
+  clear Ec. induction R as [x | x y z E R IH | x y z E R IH]; [exact U | |]; apply IH.
+  - destruct (in_enabled improve final whole cells_of rule declare x y E) as
+      [(? & ? & ? & _ & ->) | [_ [[i [t [Hi St]]] | [h [_ [_ Gs]]]]]].
+    + destruct U as [G _]. split; [| intros e []]. intros h Hh. apply filter_In in Hh as [Hh _]. apply G, Hh.
+    + eapply un_step_task; eassumption.
+    + eapply un_group_step; eassumption.
+  - destruct E as [[i [t [Hi St]]] | [h [_ [_ Gs]]]].
+    + eapply un_step_task; eassumption.
+    + eapply un_group_step; eassumption.
 Qed.
 
 End Unrounded.
