@@ -12,11 +12,11 @@ use luminus_terms::{Class, Declaration, Form, Read};
 
 use crate::World;
 use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::properties::proofs::Reading;
 use crate::features::properties::{Fit, binders_of};
 use crate::features::uses::Standing;
+use crate::features::{Head, Here, head_of};
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
 use crate::world::{Asked, Typed, Wrong};
@@ -72,7 +72,7 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
-    let expected_head = here.read_type(&mut budget, expected)?;
+    let expected_head = head_of(asked, (expected, Head::Type), world).await?;
     let Node::TupleType(closure) = world.store.node(expected_head) else {
         return Err(here.refuse(Wrong::Mismatch {
             found: None,
@@ -142,7 +142,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         parts.part(answered)
     };
     let mut budget = Budget::new();
-    let type_ = here.read_type(&mut budget, typed.type_(world))?;
+    let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();
     let whole = here.evaluate(&mut budget, asked.context, value)?;
     // The binders the fields are read from, and the values they are
@@ -155,7 +155,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
             global,
             instance,
             arguments,
-        } => match reader.rigid_parts(here.weak_head(&mut budget, whole)?) {
+        } => match reader.rigid_parts(head_of(asked, (whole, Head::Weak), world).await?) {
             Some((constructor, _, _)) if constructor_of(here, constructor) == Some(global) => {
                 let arguments = world.store.list(arguments).to_vec();
                 constructor_binders(here, &mut budget, constructor, instance, arguments)?

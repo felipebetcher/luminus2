@@ -29,12 +29,13 @@ pub mod typing;
 pub mod uses;
 pub mod variables;
 
-use luminus_rules::Refusal;
+use luminus_rules::{Refusal, rule};
 use luminus_terms::Term;
 
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::values::{Instance, Level, Node, Source, Value};
+use crate::waiting::ask_wanted;
 use crate::world::{Asked, Context, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
@@ -120,5 +121,39 @@ impl<'w, 'b> Here<'w, 'b> {
             Node::Sort { level, .. } => Ok(level),
             _ => Err(self.refuse(Wrong::NotAType)),
         }
+    }
+}
+
+/// How a head is read: as it is, or as the type a value of it is read as.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Head {
+    Weak,
+    Type,
+}
+
+/// The weak head of `value` where `asked` reads, or the type a value of
+/// it is read as (`Reader::read_type`), each answer it reads asked first
+/// (`waiting.rs`): a head read so is the one every answer gives.
+#[rule]
+pub(crate) fn head_of<'b>(
+    asked: Asked,
+    (value, head): (Value, Head),
+    world: &World<'b>,
+) -> Result<Value, Refusal> {
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    loop {
+        let (read, wanted) = {
+            let mut work = budget.work();
+            let read = match head {
+                Head::Weak => here.reader().weak_head(&mut work, value),
+                Head::Type => here.reader().read_type(&mut work, value),
+            };
+            (read, work.wanted().to_vec())
+        };
+        if wanted.is_empty() || read == Err(Wrong::Bound) {
+            return read.map_err(|wrong| here.refuse(wrong));
+        }
+        ask_wanted(Some(asked), wanted, world).await?;
     }
 }

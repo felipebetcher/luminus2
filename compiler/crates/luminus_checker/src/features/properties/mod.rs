@@ -1654,7 +1654,7 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
         asked.inside
     };
     // A step that read an answer not given yet asks it and is taken
-    // again (`waiting.rs`).
+    // again (`waiting.rs`): what it found may have opened further.
     let mut next = loop {
         let (started, wanted) = {
             let walk = Walk {
@@ -1670,7 +1670,8 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
             (started, work.wanted().to_vec())
         };
         match started {
-            Err(Wrong::Missing(Missing::Asked)) if !wanted.is_empty() => {
+            started if !wanted.is_empty() && !matches!(started, Err(Wrong::Bound)) => {
+                let _ = started;
                 ask_wanted(None, wanted, world).await?;
             }
             started => break started.map_err(|wrong| world.block_fault(None, wrong))?,
@@ -1707,7 +1708,8 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
                         (stepped, work.wanted().to_vec())
                     };
                     match stepped {
-                        Err(Wrong::Missing(Missing::Asked)) if !wanted.is_empty() => {
+                        stepped if !wanted.is_empty() && !matches!(stepped, Err(Wrong::Bound)) => {
+                            let _ = stepped;
                             ask_wanted(None, wanted, world).await?;
                         }
                         stepped => {
