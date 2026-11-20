@@ -10,14 +10,15 @@ Import ListNotations.
 Section Alike.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation enabled := (enabled improve final cells_of rule declare).
-Local Abbreviation reached := (reached improve final cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of rule declare).
 Local Abbreviation alike := Independence.alike.
 
 (* A list related to another moved along a permutation of the other. *)
@@ -96,16 +97,16 @@ Ltac seven := split; [| split; [| split; [| split; [| split; [| split]]]]].
 Ltac six := split; [| split; [| split; [| split; [| split]]]].
 
 Lemma group_alike_refl h : group_alike h h.
-Proof. unfold group_alike, layer_alike; seven; intros; first [reflexivity | tauto]. Qed.
+Proof. unfold group_alike, layer_alike; seven; [.. | split | |]; intros; first [reflexivity | tauto]. Qed.
 Lemma group_alike_sym h h' : group_alike h h' -> group_alike h' h.
 Proof.
-  unfold group_alike, layer_alike; intros (A & B & C & D & E & F & G); seven; auto;
+  unfold group_alike, layer_alike; intros (A & B & C & D & [E E'] & F & G); seven; [.. | split | |]; auto;
     first [intro f; symmetry; apply F | intro c; rewrite G; tauto].
 Qed.
 Lemma group_alike_trans h h' h'' : group_alike h h' -> group_alike h' h'' -> group_alike h h''.
 Proof.
-  unfold group_alike, layer_alike; intros (A & B & C & D & E & F & G) (A' & B' & C' & D' & E' & F' & G');
-    seven; try congruence; first [intro f; rewrite F; apply F' | intro c; rewrite G, G'; tauto].
+  unfold group_alike, layer_alike; intros (A & B & C & D & [E E2] & F & G) (A' & B' & C' & D' & [E' E2'] & F' & G');
+    seven; [.. | split | |]; try congruence; first [intro f; rewrite F; apply F' | intro c; rewrite G, G'; tauto].
 Qed.
 
 (* What is set aside nests: an induction that reaches every set-aside

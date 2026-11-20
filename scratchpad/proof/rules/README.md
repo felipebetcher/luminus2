@@ -5,8 +5,10 @@ a feature adds rules, how one rule text serves the kernel and the
 elaborator, and what a rule's form must be. Most files are over the
 engine of `../Model.v`; `Reached.v`, `DRules.v`, `Guarded.v` and
 `Trials.v` are over the final design, `../Design.v`. `./check.sh` builds every file in a directory of
-its own, in a few seconds, with Rocq 9.2 in the opam switch
-`luminus-model`. `Axioms.v` prints what each theorem of the rules rests
+its own, in about two minutes, with Rocq 9.2 in the opam switch
+`luminus-model`: once as committed at 7868bd04, against `../Machine.v`
+before facts read whole, and once the files ported to freezing, against
+`../Machine.v` as it is (below, "Facts read whole"). `Axioms.v` prints what each theorem of the rules rests
 on: every one is closed under the global context. The order theorems over
 `../Machine.v` (Invariants, Independence, Alike, Respect, Preserved,
 Tiling, Unrounded, Diamond, DiamondTasks, DiamondGroups, DiamondRounds,
@@ -153,3 +155,28 @@ way on a "no".
 | `Typing`, a rule over `Q: Typing` | `text` |
 | `Typing for Type`, `Typing for Elaborate` | `ktype`, `etype` |
 | `Pieced::stands` | `by_term` |
+
+## Facts read whole
+
+`../Machine.v` freezes a fact read whole at the last step of a settled
+group and faults where a write moves it after. The order theorems are
+ported to that as far as this:
+
+- `Invariants.v`: `reaches` takes the fault and every step of a task or
+  a group (`reaches_past`), so a reached machine keeps every invariant
+  wherever a frozen fact moved; the fault leaves Root alone, a shape a
+  run whose blocks have all left has too.
+- `Respect.v`: the freeze and the fault are alike from alike machines
+  (`freeze_alike`, `moved_frozen_alike`, `faulted_alike`), so
+  `alike_step` holds for every step.
+- `Memory.v`, `Unrounded.v`: as before; `Preserved.v` admits the freeze
+  and the fault as steps (`gstep_freeze`, `step_fault`).
+- `Tiling.v`: `ends_alike_unfaulted`, the tiling where a fault ends a
+  run.
+- `Diamond.v`, `DiamondTasks.v`: the diamond is of `does`, the steps of
+  tasks and groups with the fault check left out; two tasks' steps meet
+  as before.
+- `DiamondGroups.v` is ported up to `told_after_plan`. What is left, and
+  `DiamondRounds.v`, `Closing.v` and `Grows.v` after it, is listed in
+  `../README.md`, "Not proved".
+

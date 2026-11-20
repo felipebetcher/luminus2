@@ -40,16 +40,27 @@ Import ListNotations.
 Section Invariants.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
+Variable whole : nat -> bool.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
-Local Abbreviation enabled := (enabled improve final cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
 
-(* Steps taken in any order. *)
+(* A step of a task or of a group, whether or not a frozen fact has moved:
+   the machine's step where none has. *)
+Definition stepped (m m1 : machine) :=
+  (exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of rule declare m i t = Some m1) \/
+  (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final whole cells_of rule declare m (gid h) = Some m1).
+
+(* Steps taken in any order, the fault included: where a write has moved
+   a fact a group froze, the only step enabled is the fault, which leaves
+   Root alone, as a run whose blocks have all left. What is kept true is
+   kept by the steps of tasks and groups there too (`reaches_past`). *)
 Inductive reaches : machine -> machine -> Prop :=
   | reaches_here m : reaches m m
-  | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2.
+  | reaches_step m m1 m2 : In m1 (enabled m) -> reaches m1 m2 -> reaches m m2
+  | reaches_past m m1 m2 : stepped m m1 -> reaches m1 m2 -> reaches m m2.
 
 (* What a conductor is given: facts of blocks that have answered, as the
    store holds them. A cell is never given: it is made by the run. *)
@@ -294,7 +305,7 @@ Definition still_beside_trials (m : machine) :=
   (forall i t, nth_error (tasks m) i = Some t -> within m (group_of t) (frame_of m (gid h)) = true ->
                within m (group_of t) (up h) = false -> step_task improve final cells_of rule declare m i t = None) /\
   (forall x, In x (groups m) -> gid x <> [] -> within m (gid x) (frame_of m (gid h)) = true ->
-             within m (gid x) (up h) = false -> group_step improve final cells_of rule declare m (gid x) = None).
+             within m (gid x) (up h) = false -> group_step improve final whole cells_of rule declare m (gid x) = None).
 
 Theorem reached_still_beside_trials m : reached m -> still_beside_trials m.
 Admitted.
