@@ -190,6 +190,14 @@ pub struct Clock {
     pub(crate) position: u32,
 }
 
+impl Clock {
+    /// The clock of what reads nothing of the block in work.
+    pub const FINISHED: Clock = Clock {
+        declared: 0,
+        position: 0,
+    };
+}
+
 /// A question about a term of the block in work.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Asked {

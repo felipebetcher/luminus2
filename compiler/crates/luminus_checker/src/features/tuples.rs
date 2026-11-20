@@ -3,7 +3,9 @@
 //! checked against one field by field; a projection has the type of its
 //! field at the fields before it. A record, a `type` of one constructor,
 //! is projected as a tuple is, its fields those of its constructor at
-//! the parameters of its type.
+//! the parameters of its type; so is a value a branch knows to be of
+//! one constructor, its fields those of that constructor
+//! (`language/memory.md`, Records).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Declaration, Form, Read};
@@ -88,22 +90,29 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     let mut budget = Budget::new();
     let type_ = here.read_type(&mut budget, world.answer(typed).type_)?;
     let reader = here.reader();
+    let whole = here.evaluate(&mut budget, asked.context, value)?;
     // The binders the fields are read from, and the values they are
     // read under before the first field: none for a tuple type, the
-    // parameters of a record's type for its constructor.
+    // parameters of the type, under the binders of the constructor the
+    // value is of, or of a record's one constructor.
     let (closure, mut before) = match world.store.node(type_) {
         Node::TupleType(closure) => (closure, Vec::new()),
         Node::Rigid {
             global,
             instance,
             arguments,
-        } => record_binders(here, &mut budget, global, instance, arguments)?,
+        } => match reader.rigid_parts(here.weak_head(&mut budget, whole)?) {
+            Some((constructor, _, _)) if constructor_of(here, constructor) == Some(global) => {
+                let arguments = world.store.list(arguments).to_vec();
+                constructor_binders(here, &mut budget, constructor, instance, arguments)?
+            }
+            _ => record_binders(here, &mut budget, global, instance, arguments)?,
+        },
         _ => return Err(here.refuse(Wrong::Malformed)),
     };
     if before.len() + field as usize >= reader.binders(closure) {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let whole = here.evaluate(&mut budget, asked.context, value)?;
     for index in 0..field {
         before.push(
             reader
@@ -129,7 +138,7 @@ pub(crate) fn record_binders(
     let world = here.world;
     let reader = here.reader();
     let refuse = |wrong| here.refuse(wrong);
-    let Some(Declaration::Former { parameters, .. }) = reader.declaration(former) else {
+    let Some(Declaration::Former { .. }) = reader.declaration(former) else {
         return Err(refuse(Wrong::Malformed));
     };
     let block = world.source(former.source);
@@ -137,24 +146,62 @@ pub(crate) fn record_binders(
     let [constructor] = *block.constructors(former.member) else {
         return Err(refuse(Wrong::Malformed));
     };
-    if arguments.len() < parameters as usize {
-        return Err(refuse(Wrong::Malformed));
+    let constructor = Global {
+        source: former.source,
+        member: constructor,
+    };
+    constructor_binders(here, budget, constructor, instance, arguments)
+}
+
+/// The `type` a constructor builds a value of.
+fn constructor_of(here: Here<'_, '_>, constructor: Global) -> Option<Global> {
+    match here
+        .world
+        .source(constructor.source)
+        .declaration(constructor.member)
+    {
+        Some(Declaration::Constructor { former, .. }) => Some(Global {
+            source: constructor.source,
+            member: former,
+        }),
+        _ => None,
     }
-    let arguments = arguments[..parameters as usize].to_vec();
-    let declaration = block
-        .declaration(constructor)
+}
+
+/// The binders of a constructor read under `instance`, and the
+/// parameters of its type among `arguments`, which start with them.
+fn constructor_binders(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    constructor: Global,
+    instance: Instance,
+    arguments: Vec<Value>,
+) -> Result<(Closure, Vec<Value>), Refusal> {
+    let world = here.world;
+    let reader = here.reader();
+    let refuse = |wrong| here.refuse(wrong);
+    let parameters = reader
+        .parameters_of_constructor(constructor)
+        .map_err(refuse)? as usize;
+    let parameters = arguments
+        .get(..parameters)
+        .ok_or_else(|| refuse(Wrong::Malformed))?
+        .to_vec();
+    let declaration = world
+        .source(constructor.source)
+        .declaration(constructor.member)
         .ok_or_else(|| refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(
             &mut budget.work(),
-            former.source,
+            constructor.source,
             instance,
             Environment::EMPTY,
             declaration.type_(),
         )
         .map_err(refuse)?;
     match world.store.node(declared) {
-        Node::FunctionType { closure, .. } => Ok((closure, arguments)),
+        Node::FunctionType { closure, .. } => Ok((closure, parameters)),
         _ => Err(refuse(Wrong::Malformed)),
     }
 }

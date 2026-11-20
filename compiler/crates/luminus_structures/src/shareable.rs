@@ -22,9 +22,18 @@
 //! compared for equality only, since its number follows the order of the
 //! pushes.
 //!
-//! Time: O(1) to push and to read, expected O(1) to intern. Space: the
-//! values, one block not yet full, and for `Interned` 13 to 27 bytes of
-//! its table for each value.
+//! `Filled` keeps a value for each key, filled once: the value of a pure
+//! function of the key, which whoever fills it computes the same. A rule
+//! that finds the key empty computes the value and fills it; one that
+//! finds it filled reads what it would have computed. So what a rule
+//! reads does not follow the order of the fills, nor whether a trial that
+//! filled one failed. That each filler writes the same value is the
+//! caller's promise, which a fill checks where assertions run.
+//!
+//! Time: O(1) to push and to read, expected O(1) to intern, to fill and
+//! to look a key up. Space: the values, one block not yet full, for
+//! `Interned` 13 to 27 bytes of its table for each value, and for
+//! `Filled` each key and value with two to four words of table.
 //!
 //! This module is the one place of the compiler with `unsafe`: each use
 //! says why it holds.
@@ -36,7 +45,7 @@ use std::sync::Arc;
 
 use std::hash::{BuildHasher, Hash};
 
-use crate::{Id, InternTable, WordBuildHasher};
+use crate::{Id, InternTable, Map, WordBuildHasher};
 
 /// What rules that run interleaved may share.
 ///
@@ -180,6 +189,56 @@ impl<T: Eq + Hash> Default for Interned<T> {
     }
 }
 
+/// A value for each key, each filled once with what a pure function of
+/// the key gives.
+pub struct Filled<K, V> {
+    values: UnsafeCell<Map<K, V>>,
+}
+
+// SAFETY: a key reads as empty until it is filled, then as the value
+// filled, and every filler writes the one value the key determines
+// (`fill`): a reader that finds it empty computes that value itself. The
+// map is reached only inside `get` and `fill`, which hand out no
+// reference into it.
+unsafe impl<K: Shareable, V: Shareable> Shareable for Filled<K, V> {}
+
+impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
+    #[must_use]
+    pub fn new() -> Self {
+        Filled {
+            values: UnsafeCell::new(Map::default()),
+        }
+    }
+
+    /// The value `key` was filled with, where it was.
+    #[must_use]
+    pub fn get(&self, key: &K) -> Option<V> {
+        // SAFETY: a `Filled` is not `Sync`, and no reference into the map
+        // outlives this call. Hashing and comparing a key runs `K`'s code,
+        // which reads keys and cannot reach this map.
+        let values = unsafe { &*self.values.get() };
+        values.get(key).copied()
+    }
+
+    /// Fills `key` with `value`, the value every filler of `key` writes.
+    pub fn fill(&self, key: K, value: V) {
+        // SAFETY: as in `get`: no reference into the map is out while it
+        // grows, and `K`'s code cannot reach it.
+        let values = unsafe { &mut *self.values.get() };
+        let before = values.insert(key, value);
+        debug_assert!(
+            before.is_none_or(|before| before == value),
+            "a key filled with two values: {before:?} and {value:?}"
+        );
+    }
+}
+
+impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Default for Filled<K, V> {
+    fn default() -> Self {
+        Filled::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +265,20 @@ mod tests {
         shareable::<Arc<Box<u32>>>();
         shareable::<Arena<u32>>();
         shareable::<Interned<u32>>();
+        shareable::<Filled<u32, u32>>();
+    }
+
+    #[test]
+    fn a_key_reads_what_it_was_filled_with() {
+        let filled = Filled::new();
+        assert_eq!(filled.get(&3), None);
+        filled.fill(3, 9);
+        filled.fill(3, 9);
+        for n in 10..10 * BLOCK as u32 {
+            filled.fill(n, n + 1);
+        }
+        assert_eq!(filled.get(&3), Some(9));
+        assert_eq!(filled.get(&11), Some(12));
     }
 
     #[test]

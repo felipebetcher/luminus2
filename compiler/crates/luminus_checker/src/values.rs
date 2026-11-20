@@ -5,8 +5,11 @@
 //! A value is a handle, and two equal values are one handle, whichever
 //! rule made them and in what order: so a value is compared in O(1), and
 //! a value found once serves every rule that makes it again. Nothing
-//! changes once made but a definition's unfolding, a cell filled once with
-//! what evaluating it gives, the same whoever fills it.
+//! changes once made but what reading gives: the value of a closure and
+//! the weak head of a value, each by all it was read under (`ReadUnder`),
+//! a cell filled once with what computing it gives, the same whoever
+//! fills it (`luminus_structures::Filled`). So every rule that evaluates
+//! a term or opens a value where another did reads what that one found.
 //!
 //! A variable is its de Bruijn level, so a value holds nothing of the
 //! context it is read in. A closure is a term with its block and the
@@ -33,8 +36,10 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use luminus_structures::{Id, Interned};
+use luminus_structures::{Filled, Id, Interned};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
+
+use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -352,6 +357,34 @@ impl Refinements {
     pub const NONE: Refinements = Refinements(None);
 }
 
+/// What is read, a closure evaluated or a value opened to its weak head,
+/// with all that reading it reads (`evaluate.rs`, `Reader`): the clock,
+/// which says what unfolds; the refinements in force; the context, which
+/// gives the type a variable's `match` is taken by; and the depth past
+/// which a comparison binds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ReadUnder<T> {
+    pub(crate) subject: T,
+    pub(crate) clock: Clock,
+    pub(crate) refinements: Refinements,
+    pub(crate) context: Context,
+    pub(crate) depth: u32,
+}
+
+impl<T> ReadUnder<T> {
+    /// `subject`, which reads no variable and nothing of the block in
+    /// work.
+    pub(crate) fn closed(subject: T) -> ReadUnder<T> {
+        ReadUnder {
+            subject,
+            clock: Clock::FINISHED,
+            refinements: Refinements::NONE,
+            context: Context::EMPTY,
+            depth: 0,
+        }
+    }
+}
+
 /// The store.
 pub struct Store {
     pub(crate) nodes: Interned<Node>,
@@ -365,6 +398,12 @@ pub struct Store {
     pub(crate) statements: Interned<StatementClosure>,
     pub(crate) magnitudes: Interned<Box<[u32]>>,
     pub(crate) families: Interned<Family>,
+    /// The value of each closure evaluated so far whose form computes,
+    /// by what it was read under (`evaluate.rs`, `evaluate`).
+    pub(crate) evaluations: Filled<ReadUnder<Closure>, Value>,
+    /// The weak head of each value opened so far, by what it was read
+    /// under.
+    pub(crate) heads: Filled<ReadUnder<Value>, Value>,
 }
 
 impl Store {
@@ -381,6 +420,8 @@ impl Store {
             statements: Interned::new(),
             magnitudes: Interned::new(),
             families: Interned::new(),
+            evaluations: Filled::new(),
+            heads: Filled::new(),
         }
     }
 
