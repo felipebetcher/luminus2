@@ -563,6 +563,13 @@ pub enum Wrong {
     /// call of the cycle grows from a binder it reaches again
     /// (`features/instances.rs`; LUS6004).
     InstanceGrows,
+    /// A binder in the program whose type has no layout once the
+    /// instance binders are known (`features/copies.rs`; LUS6002).
+    NoLayout,
+    /// A copy a call demands that does not stand: what it computes is
+    /// stuck, a binder it holds has no layout, or it erases a binder its
+    /// body reads (`features/copies.rs`; LUS6008).
+    CopyFails,
     /// A value used otherwise than how its binder holds it (LUS4001,
     /// `language/theory.md`, Classes): the path, the place of the use
     /// (the fault's term), and the other place the message names, the
