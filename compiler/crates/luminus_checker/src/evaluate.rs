@@ -152,6 +152,17 @@ pub struct Reader<'w, 'b> {
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
+    /// The reader that reads where `read` is read.
+    pub(crate) fn of<T>(world: &'w World<'b>, read: ReadUnder<T>) -> Self {
+        Reader {
+            world,
+            clock: read.clock,
+            refinements: read.refinements,
+            context: read.context,
+            depth: read.depth,
+        }
+    }
+
     pub fn store(self) -> &'w Store {
         &self.world.store
     }
@@ -971,7 +982,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `subject` with all this reader reads it under.
-    fn under<T>(self, subject: T) -> ReadUnder<T> {
+    pub(crate) fn under<T>(self, subject: T) -> ReadUnder<T> {
         ReadUnder {
             subject,
             clock: self.clock,
