@@ -16,6 +16,12 @@
 //! and never changes what a computation gives: only one that ends keeps
 //! its value, the one every rule computes.
 //!
+//! A computation that reads the answer of a question no rule has given
+//! yet (a layout, a property of a type: `answers.rs`) goes on as if it
+//! waits there, and notes the question (`Work::want`): whoever runs it
+//! asks what it wants and runs it again. Nothing it made past that read
+//! is kept.
+//!
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives, and expected O(1) for each closure or value kept. Space:
 //! the values made, in the store, and one entry for each kept.
@@ -24,6 +30,7 @@ use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
+use crate::answers::Wanted;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
@@ -53,14 +60,21 @@ impl Budget {
         Work {
             budget: self,
             stack: GrowingStack::new(STACK, Stacks::default()),
+            wanted: Vec::new(),
+            waited: 0,
         }
     }
 }
 
-/// One computation in work: the budget it spends and its stack.
+/// One computation in work: the budget it spends, its stack, and the
+/// questions it read whose answers no rule had given yet (`answers.rs`).
 pub struct Work<'a> {
     budget: &'a mut Budget,
     stack: GrowingStack,
+    wanted: Vec<Wanted>,
+    /// How many times it read such a question: what read none since a
+    /// count was taken may be kept.
+    waited: u64,
 }
 
 impl Work<'_> {
@@ -76,6 +90,27 @@ impl Work<'_> {
         level: impl FnOnce(&mut Self) -> Result<T, Wrong>,
     ) -> Result<T, Wrong> {
         deeper(self, |work| &mut work.stack, level).unwrap_or(Err(Wrong::Bound))
+    }
+
+    /// Notes that the computation read `wanted`, a question not answered
+    /// yet: it went on as if what it read waits.
+    pub(crate) fn want(&mut self, wanted: Wanted) {
+        self.waited += 1;
+        if !self.wanted.contains(&wanted) {
+            self.wanted.push(wanted);
+        }
+    }
+
+    /// The questions the computation read with no answer given, each
+    /// once, in the order it read them.
+    pub(crate) fn wanted(&self) -> &[Wanted] {
+        &self.wanted
+    }
+
+    /// How many times the computation read a question with no answer: a
+    /// value made while this count did not move is kept.
+    pub(crate) fn waited(&self) -> u64 {
+        self.waited
     }
 }
 
@@ -128,8 +163,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         if let Some(value) = evaluations.get(&key) {
             return Ok(value);
         }
+        let waited = work.waited();
         let value = work.nested(|work| self.evaluate_form(work, closure))?;
-        evaluations.fill(key, value);
+        // A value read through a question not answered yet is not kept:
+        // the answer may open it further.
+        if work.waited() == waited {
+            evaluations.fill(key, value);
+        }
         Ok(value)
     }
 
@@ -840,6 +880,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if let Some(head) = heads.get(&reading(value)) {
             return Ok(head);
         }
+        let waited = work.waited();
         let mut read = vec![value];
         let mut at = value;
         while let Some(opened) = self.open(work, at)? {
@@ -850,8 +891,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             read.push(at);
         }
-        for value in read {
-            heads.fill(reading(value), at);
+        if work.waited() == waited {
+            for value in read {
+                heads.fill(reading(value), at);
+            }
         }
         Ok(at)
     }

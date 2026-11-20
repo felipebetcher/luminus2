@@ -1,16 +1,31 @@
 //! `layout(T)`: the layout of a type as data (`language/memory.md`,
 //! Layout; `language/compilation.md`, Layout), and whether a value of a
-//! type is held in the program, which the layout reads.
+//! type is held in the program, which the cells of a frame read.
+//!
+//! **A question.** The layout of a type inside a record is a question,
+//! `Laying`: the type, where it is read, and the member stated `layout`
+//! whose `Layout` it is written with. Its rule lays out one level of the
+//! type and asks what that level needs: the class of the type and of each
+//! field (`features/properties`), whether each field of each constructor
+//! can be built (rule 5 of Rules), and the layout of each field, itself a
+//! question. So a type is laid out once where it is read, whatever holds
+//! it, and a `type` that holds itself by value is the question asking
+//! itself, which is stuck (`Question::assumption`). The rule reads the
+//! answers as a computation reads them (`answers.rs`): it lays the level
+//! out with what is answered, asks each question it wanted, and lays it
+//! out again, until nothing is wanted.
 //!
 //! **The call.** `layout` is a declared function the block states
 //! (`Known::Layout`); a call of it at a type is computed where a head is
-//! read (`number_values.rs`, `computed`), to the constructors of
-//! `Layout`. `size` and `align` are definitions of the library over that
-//! value, so they compute with it, and are atoms of decided arithmetic
-//! where it is stuck. At the call itself, `Array(T, n)` is
+//! read (`number_values.rs`, `computed`): to the answer of `Laying`, or
+//! it waits, where the answer is stuck or no rule asked it yet (then the
+//! computation wants it). At the call itself, `Array(T, n)` is
 //! `.Array(layout(T), n)` and `Unaligned(T)` is `.Unaligned(layout(T))`
-//! whatever `T` and `n` are; inside a record the element is laid out,
-//! since its size gives the offsets.
+//! whatever `T` and `n` are, where the type is in the program; inside a
+//! record the element is laid out, since its size gives the offsets.
+//! `size` and `align` are definitions of the library over that value, so
+//! they compute with it, and are atoms of decided arithmetic where it
+//! waits.
 //!
 //! **The rows.** A sort, and a type whose values are not in the program,
 //! is `.Record(.Erased(.End), 0, 1)`; a function type that runs is
@@ -23,37 +38,69 @@
 //! parameters of its `type` as declared. A `type` of no constructor is
 //! `.Record(.End, 0, 1)`.
 //!
+//! **Several constructors.** Each constructor at the arguments is built,
+//! never built (a field of a type none of whose constructors can be
+//! built), or waits (a field whose type is a variable bound before the
+//! constructor, or waits on one). None built is the record of no field;
+//! one built and none waiting is its record alone; two built are every
+//! record: at offset 0 with no tag where no two constructors meet
+//! (`language/proofs.md`, No size), in the niche shape where every record
+//! but one has no byte, that one's niche leaves out a value for each
+//! other and the `type` states no `#[tag(W)]`, and in the tag shape
+//! otherwise. Anything else is stuck.
+//!
+//! **Niches.** The niche of a layout is the run of values one scalar in it
+//! holds, at its offset: an address is not zero, a tag holds the
+//! constructors, and an unsigned field of a record holds what the facts
+//! of its erased fields leave, each read by decided arithmetic
+//! (`reading.rs`) or, `f == c` and `f != c` at the field's own type with
+//! a closed `c`, by the comparison; a fact of two fields bounds neither.
+//! The values left are a range less some points, and the niche is the
+//! least range that may wrap and holds them, which leaves out the longest
+//! run of the others, the lowest of equals. A record takes the niche of
+//! its field that leaves out the most, the first of equals.
+//!
 //! It is stuck at a type variable, a sign or width not closed, a count of
 //! an array inside a record that is not closed, a declared type the table
-//! does not hold, a size of `2^64` bytes or more, and a `type` asked
-//! inside its own layout. A `type` of several constructors waits on which
-//! of them can be built and whether it needs a tag (`language/theory.md`,
-//! rule 5; `language/proofs.md`, No size), the feature of type
-//! properties, and so does a type whose class is not read here.
+//! does not hold, a size of `2^64` bytes or more, a field that is stuck,
+//! and a `type` asked inside its own layout.
 //!
 //! **Held in the program** (`language/theory.md`, The class), read off
-//! the type as applied: a declared former or a `type` by the class its
-//! sort is marked with; a `type` of no mark in the program where a field
-//! of it is, at its arguments, a token where a field is one, `ghost`
-//! otherwise, and `ghost` where it is met again inside its own reading; a
-//! tuple type by its fields; a function type in the program where it
-//! runs; a sort `ghost`; anything that waits by the class of its sort,
-//! `Type` counting as in the program. A `type` with a token field and
-//! several constructors may need a tag, and is not read here.
+//! the type as applied, for the cells of a frame (`cells.rs`): a declared
+//! former or a `type` by the class its sort is marked with; a `type` of
+//! no mark in the program where a field of it is, at its arguments, a
+//! token where a field is one, `ghost` otherwise, and `ghost` where it is
+//! met again inside its own reading; a tuple type by its fields; a
+//! function type in the program where it runs; a sort `ghost`; anything
+//! that waits by the class of its sort, `Type` counting as in the
+//! program. A `type` with a token field and several constructors may need
+//! a tag, and is not read here.
 //!
-//! Time: O(the nodes of the layout), each a step; a `type` read again at
-//! each record that holds it. Space: one value for each node.
+//! Time: for each type laid out, one level: its fields, each read once,
+//! and for several constructors one unification of the indices for each
+//! pair (`needs_tag`); the facts of a record with an unsigned field read
+//! once each, and the run left out found in O(k log k) for `k` values put
+//! out. Space: one value for each node, and one answer for each type.
 
-use luminus_structures::natural;
+use luminus_rules::{Feature, Question, Refusal, ValueId, rule};
+use luminus_structures::{Id, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
-use crate::evaluate::{Reader, Work};
+use crate::World;
+use crate::answers::{Wanted, ask_wanted};
+use crate::evaluate::{Budget, Reader, Work};
+use crate::features::properties::Property;
+use crate::features::properties::class::{Answer, TypeClass};
 use crate::number_values::NumberType;
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
-use crate::world::{Missing, Wrong};
+use crate::reading::Hole;
+use crate::values::{Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value};
+use crate::world::Wrong;
 
 /// The bytes of a word of the target.
 const WORD: u64 = 8;
+
+pub struct Layouts;
+impl Feature for Layouts {}
 
 /// How the values of a type are held: in the program, as a token, or not
 /// at all (`ghost`, a proposition, a sort).
@@ -64,27 +111,206 @@ pub(crate) enum Held {
     Ghost,
 }
 
-/// What a layout stopped at: a value not known, or a feature the checker
-/// does not have yet.
+/// Why a layout is not found: it is stuck, or it waits on answers not
+/// given yet, which the computation noted.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Stop {
+enum Stop {
     Stuck,
-    Missing(Missing),
+    Waits,
 }
 
-/// A layout found: its value, size and alignment.
-#[derive(Clone, Copy)]
-struct Laid {
+/// The layout of a type inside a record, asked: the type where it is
+/// read, and the member stated `layout` under its instance.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct LayoutAsked {
+    call: (Global, Instance),
+    read: ReadUnder<Value>,
+}
+
+/// The question of a layout.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Laying(Id<LayoutAsked>);
+
+/// The answer of a layout: a layout found, or none where it is stuck.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct LaidOut(Option<Id<Laid>>);
+
+impl luminus_rules::Value for Laying {
+    fn id(self) -> ValueId {
+        ValueId(u64::from(self.0.word()))
+    }
+    fn of(id: ValueId) -> Laying {
+        Laying(Id::from_word(id.0 as u32).expect("a handle of a layout asked"))
+    }
+}
+
+impl luminus_rules::Value for LaidOut {
+    fn id(self) -> ValueId {
+        ValueId(self.0.map_or(0, |laid| u64::from(laid.word()) + 1))
+    }
+    fn of(id: ValueId) -> LaidOut {
+        LaidOut(
+            id.0.checked_sub(1)
+                .and_then(|word| Id::from_word(word as u32)),
+        )
+    }
+}
+
+impl Question for Laying {
+    type Answer = LaidOut;
+    type Owner = Layouts;
+    // A round moves one way, from what it assumed, stuck, to a layout
+    // found.
+    fn join(self, first: LaidOut, second: LaidOut) -> Option<LaidOut> {
+        match (first.0, second.0) {
+            (None, _) => Some(second),
+            (_, None) => Some(first),
+            _ => (first == second).then_some(first),
+        }
+    }
+    // A type that holds itself by value has no size.
+    fn assumption(self) -> Option<LaidOut> {
+        Some(LaidOut(None))
+    }
+}
+
+/// A layout found: its value, its size and alignment, and its niche.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Laid {
     value: Value,
     size: u64,
     align: u64,
+    niche: Option<Niche>,
 }
 
-/// What a layout is written with: the constructors of
-/// `Layout` and of the kind of a scalar, the flag of a number and the
-/// `Natural`.
+/// The values a scalar of `width` bytes at `offset` holds: from `low` to
+/// `high`, around the end where `high` is below `low`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Niche {
+    offset: u64,
+    width: u32,
+    low: u128,
+    high: u128,
+}
+
+impl Niche {
+    /// The values of its width.
+    fn total(self) -> u128 {
+        1u128 << (8 * self.width)
+    }
+
+    /// How many values it leaves out.
+    fn left_out(self) -> u128 {
+        let total = self.total();
+        let held = (self.high + total - self.low) % total + 1;
+        total - held
+    }
+}
+
+/// The values the facts among the fields of a record leave an unsigned
+/// field of `width` bytes: those from `lowest` to `highest`, but those
+/// in `out`.
+#[derive(Clone, Debug)]
+struct Values {
+    width: u32,
+    lowest: i128,
+    highest: i128,
+    out: Vec<i128>,
+}
+
+impl Values {
+    /// Every value of the width.
+    fn all(width: u32) -> Values {
+        Values {
+            width,
+            lowest: 0,
+            highest: (1i128 << (8 * width)) - 1,
+            out: Vec::new(),
+        }
+    }
+
+    /// The least range, around the end where it must, that holds every
+    /// value left: it leaves out the longest run of values left out, the
+    /// one that starts lowest of equals. None where every value is left,
+    /// or none is.
+    fn niche(mut self) -> Option<Niche> {
+        let total = 1i128 << (8 * self.width);
+        let (lowest, highest) = (self.lowest, self.highest);
+        if lowest > highest {
+            return None;
+        }
+        self.out.retain(|value| (lowest..=highest).contains(value));
+        self.out.sort_unstable();
+        self.out.dedup();
+        if self.out.len() as i128 == highest - lowest + 1 {
+            return None;
+        }
+        // The run around the end, from past `highest` to before `lowest`,
+        // taking the values put out next to either side.
+        let mut out = &self.out[..];
+        let mut start = highest + 1;
+        let mut end = lowest + total - 1;
+        while let [first, rest @ ..] = out
+            && *first == end + 1 - total
+        {
+            end += 1;
+            out = rest;
+        }
+        while let [rest @ .., last] = out
+            && *last == start - 1
+        {
+            start -= 1;
+            out = rest;
+        }
+        // Each run, (start, length).
+        let mut runs = Vec::new();
+        if end >= start {
+            runs.push((start.rem_euclid(total), end - start + 1));
+        }
+        let mut at = 0;
+        while at < out.len() {
+            let first = out[at];
+            let mut length = 1;
+            while at + (length as usize) < out.len() && out[at + length as usize] == first + length
+            {
+                length += 1;
+            }
+            runs.push((first, length));
+            at += length as usize;
+        }
+        let &(start, length) = runs
+            .iter()
+            .max_by(|one, other| one.1.cmp(&other.1).then(other.0.cmp(&one.0)))?;
+        Some(Niche {
+            offset: 0,
+            width: self.width,
+            low: (start + length).rem_euclid(total) as u128,
+            high: (start - 1).rem_euclid(total) as u128,
+        })
+    }
+}
+
+/// The tables of the layouts asked and found.
+pub(crate) struct Tables {
+    asked: Interned<LayoutAsked>,
+    laid: Interned<Laid>,
+}
+
+impl Tables {
+    pub(crate) fn new() -> Tables {
+        Tables {
+            asked: Interned::new(),
+            laid: Interned::new(),
+        }
+    }
+}
+
+/// What a layout is written with: the member stated `layout`, the
+/// constructors of `Layout` and of the kind of a scalar, the flag of a
+/// number and the `Natural`.
 #[derive(Clone, Copy)]
 struct Words<'a> {
+    call: (Global, Instance),
     layout: (Global, Instance, &'a [Member]),
     kind: (Global, Instance, &'a [Member]),
     flag: (Global, Instance, &'a [Member]),
@@ -102,6 +328,11 @@ pub(crate) enum LayoutLink {
     Field,
     Erased,
     End,
+    Tagged,
+    Untagged,
+    Choice,
+    Last,
+    Niche,
 }
 
 /// The constructors of the kind of a scalar, in the order they are
@@ -114,45 +345,73 @@ enum ScalarKind {
     Code,
 }
 
-type Laying = Result<Laid, Stop>;
+/// Whether a constructor of a `type` at its arguments can be built.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Built {
+    Yes,
+    Never,
+    Waits,
+}
+
+type Found = Result<Laid, Stop>;
+
+/// The layout of the type `question` asks, one level: what each field
+/// needs is asked, and the level laid out again, until nothing is wanted.
+#[rule]
+pub(crate) fn laid_out<'b>(question: Laying, world: &World<'b>) -> Result<LaidOut, Refusal> {
+    let asked = *world.layouts.asked.get(question.0);
+    let reader = Reader {
+        world,
+        clock: asked.read.clock,
+        refinements: asked.read.refinements,
+        context: asked.read.context,
+        depth: asked.read.depth,
+    };
+    let mut budget = Budget::new();
+    loop {
+        let (laying, wanted) = {
+            let mut work = budget.work();
+            let laying = reader.laid_whole(&mut work, asked.call, asked.read.subject);
+            (laying, work.wanted().to_vec())
+        };
+        match laying.map_err(|wrong| world.block_fault(None, wrong))? {
+            Ok(laid) => return Ok(LaidOut(Some(world.layouts.laid.intern(laid)))),
+            Err(_) if !wanted.is_empty() => {}
+            Err(Stop::Stuck) => return Ok(LaidOut(None)),
+            Err(Stop::Waits) => return Err(world.block_fault(None, Wrong::Malformed)),
+        }
+        ask_wanted(None, wanted, world).await?;
+    }
+}
 
 impl<'w, 'b> Reader<'w, 'b> {
     /// A call of the member stated `layout` at `type_`, computed; none
-    /// where it is stuck.
+    /// where it waits: it is stuck, or its answer is not given yet, which
+    /// `work` then wants.
     pub(crate) fn layout_call(
         self,
         work: &mut Work<'_>,
         call: (Global, Instance),
         type_: Value,
     ) -> Result<Option<Value>, Wrong> {
-        Ok(self.layout_of(work, call, type_)?.ok())
-    }
-
-    /// What a call of `layout` at `type_` stops at, where it stops.
-    pub(crate) fn layout_stop(
-        self,
-        work: &mut Work<'_>,
-        call: (Global, Instance),
-        type_: Value,
-    ) -> Result<Option<Stop>, Wrong> {
-        Ok(self.layout_of(work, call, type_)?.err())
-    }
-
-    fn layout_of(
-        self,
-        work: &mut Work<'_>,
-        call: (Global, Instance),
-        type_: Value,
-    ) -> Result<Result<Value, Stop>, Wrong> {
         let store = self.store();
         let Some(words) = self.layout_words(work, call)? else {
-            return Ok(Err(Stop::Stuck));
+            return Ok(None);
         };
+        let type_ = self.weak_head(work, type_)?;
         // An array and `Unaligned` hold the call at what they hold.
         if let Some((_, _, Known::Former { table, .. }, arguments)) =
             self.table_former(work, type_)?
-            && self.held_as(work, type_)? == Some(Held::Program)
+            && matches!(table, Some(Table::Array | Table::Unaligned))
         {
+            let Some(class) = self.class_answer(work, type_)? else {
+                return Ok(None);
+            };
+            match class.in_program {
+                Answer::Maybe => return Ok(None),
+                Answer::No => return Ok(Some(self.empty(words, true).value)),
+                Answer::Yes => {}
+            }
             let at = |of: Value| {
                 store.value(Node::Waits {
                     head: Head::Global(call.0, call.1),
@@ -161,25 +420,125 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             match (table, &arguments[..]) {
                 (Some(Table::Array), [held, count]) => {
-                    return Ok(Ok(self.node(
+                    return Ok(Some(self.node(
                         words.layout,
                         LayoutLink::Array as usize,
                         &[at(*held), *count],
                     )));
                 }
                 (Some(Table::Unaligned), [inner]) => {
-                    return Ok(Ok(self.node(
+                    return Ok(Some(self.node(
                         words.layout,
                         LayoutLink::Unaligned as usize,
                         &[at(*inner)],
                     )));
                 }
-                _ => {}
+                _ => return Ok(None),
             }
         }
         Ok(self
-            .laid(work, words, type_, &mut Vec::new())?
+            .layout_answer(work, call, type_)?
+            .ok()
             .map(|laid| laid.value))
+    }
+
+    /// Whether `type_` has a layout inside a record, as its question
+    /// answered: false where it is stuck or not answered yet, which `work`
+    /// then wants.
+    pub(crate) fn has_layout(
+        self,
+        work: &mut Work<'_>,
+        call: (Global, Instance),
+        type_: Value,
+    ) -> Result<bool, Wrong> {
+        Ok(self.layout_answer(work, call, type_)?.is_ok())
+    }
+
+    /// The question of the layout of `type_` inside a record, read where
+    /// this reader reads.
+    pub(crate) fn laying(self, call: (Global, Instance), type_: Value) -> Laying {
+        Laying(self.world.layouts.asked.intern(LayoutAsked {
+            call,
+            read: ReadUnder {
+                subject: type_,
+                clock: self.clock,
+                refinements: self.refinements,
+                context: self.context,
+                depth: self.depth,
+            },
+        }))
+    }
+
+    /// The layout of `type_` inside a record, as its question answered.
+    fn layout_answer(
+        self,
+        work: &mut Work<'_>,
+        call: (Global, Instance),
+        type_: Value,
+    ) -> Result<Found, Wrong> {
+        let type_ = self.weak_head(work, type_)?;
+        let question = self.laying(call, type_);
+        Ok(match self.answered(work, Wanted::Layout(question)) {
+            None => Err(Stop::Waits),
+            Some(answer) => match <LaidOut as luminus_rules::Value>::of(ValueId(answer)).0 {
+                Some(laid) => Ok(*self.world.layouts.laid.get(laid)),
+                None => Err(Stop::Stuck),
+            },
+        })
+    }
+
+    /// The class of `type_` read here, as its question answered; none
+    /// where it is not given yet.
+    fn class_answer(self, work: &mut Work<'_>, type_: Value) -> Result<Option<TypeClass>, Wrong> {
+        let question = self
+            .world
+            .property(Property::Class, type_, self.context, self.clock);
+        Ok(self
+            .answered(work, Wanted::Property(question))
+            .map(TypeClass::of_word))
+    }
+
+    /// The layout of one level of `type_`, each part read as answered.
+    fn laid_whole(
+        self,
+        work: &mut Work<'_>,
+        call: (Global, Instance),
+        type_: Value,
+    ) -> Result<Found, Wrong> {
+        let Some(words) = self.layout_words(work, call)? else {
+            return Ok(Err(Stop::Stuck));
+        };
+        let store = self.store();
+        let type_ = self.weak_head(work, type_)?;
+        if let Node::Sort { .. } = store.node(type_) {
+            return Ok(Ok(self.empty(words, true)));
+        }
+        let Some(class) = self.class_answer(work, type_)? else {
+            return Ok(Err(Stop::Waits));
+        };
+        match class.in_program {
+            Answer::No => return Ok(Ok(self.empty(words, true))),
+            Answer::Maybe => return Ok(Err(Stop::Stuck)),
+            Answer::Yes => {}
+        }
+        match store.node(type_) {
+            Node::FunctionType {
+                kind: Kind::Runs, ..
+            } => Ok(Ok(self.scalar(
+                words,
+                ScalarKind::Code as usize,
+                None,
+                WORD,
+                None,
+            ))),
+            Node::TupleType(closure) => self.record(work, words, closure, &[], None),
+            _ => match self.applied(type_) {
+                Some((global, instance, arguments)) => {
+                    self.laid_former(work, words, (global, instance), &arguments)
+                }
+                None => Ok(Err(Stop::Stuck)),
+            },
+        }
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
@@ -224,6 +583,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         }
         Ok(Some(Words {
+            call,
             layout,
             kind,
             flag,
@@ -284,18 +644,33 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.constructed(constructor, instance, fields)
     }
 
-    fn number(self, words: Words<'_>, number: u64) -> Value {
-        self.natural_number(words.natural, &natural::from_word(number))
+    fn number(self, words: Words<'_>, number: u128) -> Value {
+        let mut digits = natural::from_word(number as u64);
+        let high = (number >> 64) as u64;
+        if high != 0 {
+            digits = natural::sum(
+                &digits,
+                &natural::shifted_left(&natural::from_word(high), 64),
+            );
+        }
+        self.natural_number(words.natural, &digits)
     }
 
     /// `.Scalar(kind, size, size)`.
-    fn scalar(self, words: Words<'_>, kind: usize, signed: Option<bool>, size: u64) -> Laid {
+    fn scalar(
+        self,
+        words: Words<'_>,
+        kind: usize,
+        signed: Option<bool>,
+        size: u64,
+        niche: Option<Niche>,
+    ) -> Laid {
         let fields: Vec<Value> = signed
             .map(|signed| self.node(words.flag, usize::from(!signed), &[]))
             .into_iter()
             .collect();
         let kind = self.node(words.kind, kind, &fields);
-        let bytes = self.number(words, size);
+        let bytes = self.number(words, u128::from(size));
         Laid {
             value: self.node(
                 words.layout,
@@ -304,6 +679,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             ),
             size,
             align: size,
+            niche,
         }
     }
 
@@ -323,53 +699,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             ),
             size: 0,
             align: 1,
-        }
-    }
-
-    /// The layout of a type; the `type`s whose layout asks this one are
-    /// `in_work`.
-    fn laid(
-        self,
-        work: &mut Work<'_>,
-        words: Words<'_>,
-        type_: Value,
-        in_work: &mut Vec<Global>,
-    ) -> Result<Laying, Wrong> {
-        work.nested(|work| self.laid_here(work, words, type_, in_work))
-    }
-
-    fn laid_here(
-        self,
-        work: &mut Work<'_>,
-        words: Words<'_>,
-        type_: Value,
-        in_work: &mut Vec<Global>,
-    ) -> Result<Laying, Wrong> {
-        work.step()?;
-        let store = self.store();
-        let type_ = self.weak_head(work, type_)?;
-        match self.held_as(work, type_)? {
-            Some(Held::Ghost | Held::Token) => return Ok(Ok(self.empty(words, true))),
-            Some(Held::Program) => {}
-            None if matches!(store.node(type_), Node::Waits { .. }) => return Ok(Err(Stop::Stuck)),
-            None => return Ok(Err(Stop::Missing(Missing::Judgment))),
-        }
-        match store.node(type_) {
-            Node::FunctionType {
-                kind: Kind::Runs, ..
-            } => Ok(Ok(self.scalar(
-                words,
-                ScalarKind::Code as usize,
-                None,
-                WORD,
-            ))),
-            Node::TupleType(closure) => self.record(work, words, closure, &[], None, in_work),
-            _ => match self.applied(type_) {
-                Some((global, instance, arguments)) => {
-                    self.laid_former(work, words, (global, instance), &arguments, in_work)
-                }
-                None => Ok(Err(Stop::Stuck)),
-            },
+            niche: None,
         }
     }
 
@@ -380,8 +710,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         words: Words<'_>,
         (global, instance): (Global, Instance),
         arguments: &[Value],
-        in_work: &mut Vec<Global>,
-    ) -> Result<Laying, Wrong> {
+    ) -> Result<Found, Wrong> {
         match (self.known(global), arguments) {
             (Some(Known::FixedInteger { .. }), _) => {
                 let type_ = self.apply(work, self.mention(global, instance)?, arguments)?;
@@ -391,108 +720,338 @@ impl<'w, 'b> Reader<'w, 'b> {
                         ScalarKind::Number as usize,
                         Some(signed),
                         u64::from(bits / 8),
+                        None,
                     )),
                     _ => Err(Stop::Stuck),
                 });
             }
             (Some(Known::Former { table, .. }), _) => {
-                return Ok(match (table, arguments) {
-                    (Some(Table::Byte), []) => {
-                        Ok(self.scalar(words, ScalarKind::Byte as usize, None, 1))
-                    }
-                    (Some(Table::Address), [_]) => {
-                        Ok(self.scalar(words, ScalarKind::Address as usize, None, WORD))
-                    }
-                    (Some(Table::Array), [held, count]) => {
-                        let count_head = self.weak_head(work, *count)?;
-                        let Node::Natural { magnitude, .. } = self.store().node(count_head) else {
-                            return Ok(Err(Stop::Stuck));
-                        };
-                        let Some(count_word) = natural::to_word(self.store().words(magnitude))
-                        else {
-                            return Ok(Err(Stop::Stuck));
-                        };
-                        let element = match self.laid(work, words, *held, in_work)? {
-                            Ok(element) => element,
-                            Err(stop) => return Ok(Err(stop)),
-                        };
-                        match element.size.checked_mul(count_word) {
-                            Some(size) => Ok(Laid {
-                                value: self.node(
-                                    words.layout,
-                                    LayoutLink::Array as usize,
-                                    &[element.value, *count],
-                                ),
-                                size,
-                                align: element.align,
-                            }),
-                            None => Err(Stop::Stuck),
-                        }
-                    }
-                    (Some(Table::Unaligned), [inner]) => {
-                        match self.laid(work, words, *inner, in_work)? {
-                            Ok(inner) => Ok(Laid {
-                                value: self.node(
-                                    words.layout,
-                                    LayoutLink::Unaligned as usize,
-                                    &[inner.value],
-                                ),
-                                size: inner.size,
-                                align: 1,
-                            }),
-                            Err(stop) => Err(stop),
-                        }
-                    }
-                    (Some(Table::Float), [precision]) => {
-                        let precision = self.weak_head(work, *precision)?;
-                        match self.constructor_number(precision) {
-                            Some(0) => {
-                                Ok(self.scalar(words, ScalarKind::Number as usize, Some(false), 4))
-                            }
-                            Some(1) => Ok(self.scalar(
-                                words,
-                                ScalarKind::Number as usize,
-                                Some(false),
-                                WORD,
-                            )),
-                            _ => Err(Stop::Stuck),
-                        }
-                    }
-                    _ => Err(Stop::Stuck),
-                });
+                return self.laid_table(work, words, table, arguments);
             }
             _ => {}
         }
-        let Some(Declaration::Former { parameters, .. }) = self.declaration(global) else {
+        let Some(Declaration::Former {
+            parameters, tag, ..
+        }) = self.declaration(global)
+        else {
             // A declared type the table does not hold.
             return Ok(Err(Stop::Stuck));
         };
-        if in_work.contains(&global) {
-            return Ok(Err(Stop::Stuck));
-        }
         let constructors = self.world.source(global.source).constructors(global.member);
-        let laid = match constructors {
-            [] => Ok(self.empty(words, false)),
-            [constructor] => {
-                in_work.push(global);
-                let constructor = Global {
-                    source: global.source,
-                    member: *constructor,
-                };
-                let laid = self.constructor_record(
-                    work,
-                    words,
-                    (global, instance, parameters as usize),
-                    constructor,
-                    arguments,
-                    in_work,
-                );
-                in_work.pop();
-                laid?
-            }
-            _ => Err(Stop::Missing(Missing::Judgment)),
+        let constructor = |member: &Member| Global {
+            source: global.source,
+            member: *member,
         };
-        Ok(laid)
+        let former = (global, instance, parameters as usize);
+        match constructors {
+            [] => Ok(Ok(self.empty(words, false))),
+            [only] => self.constructor_record(work, words, former, constructor(only), arguments),
+            _ => {
+                let mut built = Vec::with_capacity(constructors.len());
+                let mut waits = false;
+                for member in constructors {
+                    match self.built(work, former, constructor(member), arguments)? {
+                        Some(each) => built.push(each),
+                        None => waits = true,
+                    }
+                }
+                if waits {
+                    return Ok(Err(Stop::Waits));
+                }
+                let count = |which| built.iter().filter(|each| **each == which).count();
+                match (count(Built::Yes), count(Built::Waits)) {
+                    (0, 0) => return Ok(Ok(self.empty(words, false))),
+                    (1, 0) => {
+                        let alone = built
+                            .iter()
+                            .position(|each| *each == Built::Yes)
+                            .ok_or(Wrong::Malformed)?;
+                        return self.constructor_record(
+                            work,
+                            words,
+                            former,
+                            constructor(&constructors[alone]),
+                            arguments,
+                        );
+                    }
+                    (2.., _) => {}
+                    _ => return Ok(Err(Stop::Stuck)),
+                }
+                let mut records = Vec::with_capacity(constructors.len());
+                let mut stop = None;
+                for member in constructors {
+                    match self.constructor_record(
+                        work,
+                        words,
+                        former,
+                        constructor(member),
+                        arguments,
+                    )? {
+                        Ok(record) => records.push(record),
+                        Err(Stop::Stuck) => return Ok(Err(Stop::Stuck)),
+                        Err(Stop::Waits) => stop = Some(Stop::Waits),
+                    }
+                }
+                if let Some(stop) = stop {
+                    return Ok(Err(stop));
+                }
+                let needs_tag = crate::features::properties::class::needs_tag(
+                    self.world,
+                    work,
+                    self.clock,
+                    (global, instance),
+                )?;
+                Ok(self.choices(words, &records, needs_tag, tag))
+            }
+        }
+    }
+
+    /// The row of a former of the backend's table at its arguments.
+    fn laid_table(
+        self,
+        work: &mut Work<'_>,
+        words: Words<'_>,
+        table: Option<Table>,
+        arguments: &[Value],
+    ) -> Result<Found, Wrong> {
+        Ok(match (table, arguments) {
+            (Some(Table::Byte), []) => {
+                Ok(self.scalar(words, ScalarKind::Byte as usize, None, 1, None))
+            }
+            (Some(Table::Address), [_]) => {
+                let niche = Niche {
+                    offset: 0,
+                    width: WORD as u32,
+                    low: 1,
+                    high: u128::from(u64::MAX),
+                };
+                Ok(self.scalar(words, ScalarKind::Address as usize, None, WORD, Some(niche)))
+            }
+            (Some(Table::Array), [held, count]) => {
+                let count_head = self.weak_head(work, *count)?;
+                let Node::Natural { magnitude, .. } = self.store().node(count_head) else {
+                    return Ok(Err(Stop::Stuck));
+                };
+                let Some(count_word) = natural::to_word(self.store().words(magnitude)) else {
+                    return Ok(Err(Stop::Stuck));
+                };
+                let element = match self.layout_answer(work, words.call, *held)? {
+                    Ok(element) => element,
+                    Err(stop) => return Ok(Err(stop)),
+                };
+                match element.size.checked_mul(count_word) {
+                    Some(size) => Ok(Laid {
+                        value: self.node(
+                            words.layout,
+                            LayoutLink::Array as usize,
+                            &[element.value, *count],
+                        ),
+                        size,
+                        align: element.align,
+                        niche: None,
+                    }),
+                    None => Err(Stop::Stuck),
+                }
+            }
+            (Some(Table::Unaligned), [inner]) => {
+                match self.layout_answer(work, words.call, *inner)? {
+                    Ok(inner) => Ok(Laid {
+                        value: self.node(
+                            words.layout,
+                            LayoutLink::Unaligned as usize,
+                            &[inner.value],
+                        ),
+                        size: inner.size,
+                        align: 1,
+                        niche: inner.niche,
+                    }),
+                    Err(stop) => Err(stop),
+                }
+            }
+            (Some(Table::Float), [precision]) => {
+                let precision = self.weak_head(work, *precision)?;
+                match self.constructor_number(precision) {
+                    Some(0) => {
+                        Ok(self.scalar(words, ScalarKind::Number as usize, Some(false), 4, None))
+                    }
+                    Some(1) => Ok(self.scalar(
+                        words,
+                        ScalarKind::Number as usize,
+                        Some(false),
+                        WORD,
+                        None,
+                    )),
+                    _ => Err(Stop::Stuck),
+                }
+            }
+            _ => Err(Stop::Stuck),
+        })
+    }
+
+    /// Whether a constructor of a `type` at its arguments can be built:
+    /// none where an answer it reads is not given yet.
+    fn built(
+        self,
+        work: &mut Work<'_>,
+        (_, instance, parameters): (Global, Instance, usize),
+        constructor: Global,
+        arguments: &[Value],
+    ) -> Result<Option<Built>, Wrong> {
+        let declared = self.declared_type(work, constructor, instance)?;
+        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+            return Ok(Some(Built::Yes));
+        };
+        let Some(given) = arguments.get(..parameters) else {
+            return Err(Wrong::Malformed);
+        };
+        let first = self.depth;
+        let mut reader = self;
+        let mut values = given.to_vec();
+        let mut built = Some(Built::Yes);
+        for _ in parameters..self.binders(closure) {
+            let type_ = reader.binder_type(work, closure, &values)?;
+            let question =
+                self.world
+                    .property(Property::Built, type_, reader.context, reader.clock);
+            match reader.answered(work, Wanted::Property(question)) {
+                None => built = None,
+                Some(0) => return Ok(Some(Built::Never)),
+                Some(_) => {
+                    // A field whose type waits on what is bound before the
+                    // constructor may be of a type with no value.
+                    let head = reader.weak_head(work, type_)?;
+                    if matches!(self.store().node(head), Node::Waits { .. })
+                        && self
+                            .world
+                            .named(work, head)?
+                            .iter()
+                            .any(|level| *level < first)
+                        && built == Some(Built::Yes)
+                    {
+                        built = Some(Built::Waits);
+                    }
+                }
+            }
+            let (inside, variable) = reader.bound(type_);
+            reader = inside;
+            values.push(variable);
+        }
+        Ok(built)
+    }
+
+    /// The records of several constructors: with no tag, in the niche
+    /// shape, or in the tag shape.
+    fn choices(
+        self,
+        words: Words<'_>,
+        records: &[Laid],
+        needs_tag: bool,
+        stated: Option<u8>,
+    ) -> Found {
+        let align = records.iter().map(|record| record.align).max().unwrap_or(1);
+        let largest = records.iter().map(|record| record.size).max().unwrap_or(0);
+        let mut chain = self.node(
+            words.layout,
+            LayoutLink::Last as usize,
+            &[records[records.len() - 1].value],
+        );
+        for record in records[..records.len() - 1].iter().rev() {
+            chain = self.node(
+                words.layout,
+                LayoutLink::Choice as usize,
+                &[record.value, chain],
+            );
+        }
+        if !needs_tag {
+            let size = round_up(largest, align).ok_or(Stop::Stuck)?;
+            let value = self.node(
+                words.layout,
+                LayoutLink::Untagged as usize,
+                &[
+                    chain,
+                    self.number(words, u128::from(size)),
+                    self.number(words, u128::from(align)),
+                ],
+            );
+            return Ok(Laid {
+                value,
+                size,
+                align,
+                niche: None,
+            });
+        }
+        let others = (records.len() - 1) as u128;
+        let with_bytes: Vec<usize> = (0..records.len())
+            .filter(|&at| records[at].size > 0)
+            .collect();
+        // `#[tag(W)]` keeps the tag shape where the niche would apply.
+        if stated.is_none()
+            && let [held] = with_bytes[..]
+            && let Some(niche) = records[held].niche
+            && niche.left_out() >= others
+        {
+            let total = niche.total();
+            let low = (niche.low + total - others % total) % total;
+            let size = round_up(records[held].size, align).ok_or(Stop::Stuck)?;
+            let value = self.node(
+                words.layout,
+                LayoutLink::Niche as usize,
+                &[
+                    chain,
+                    self.number(words, held as u128),
+                    self.number(words, u128::from(niche.offset)),
+                    self.number(words, u128::from(niche.width)),
+                    self.number(words, low),
+                    self.number(words, u128::from(size)),
+                    self.number(words, u128::from(align)),
+                ],
+            );
+            return Ok(Laid {
+                value,
+                size,
+                align,
+                niche: Some(Niche { low, ..niche }),
+            });
+        }
+        let last = others;
+        let tag: u32 = match stated {
+            // A stated tag that does not hold the last constructor lays
+            // nothing out.
+            Some(bytes) if last >> (8 * u32::from(bytes)).min(127) != 0 => return Err(Stop::Stuck),
+            Some(bytes) => u32::from(bytes),
+            None if last >> 8 == 0 => 1,
+            None if last >> 16 == 0 => 2,
+            None if last >> 32 == 0 => 4,
+            None => WORD as u32,
+        };
+        let start = round_up(u64::from(tag), align).ok_or(Stop::Stuck)?;
+        let align = align.max(u64::from(tag));
+        let size = start
+            .checked_add(largest)
+            .and_then(|end| round_up(end, align))
+            .ok_or(Stop::Stuck)?;
+        let value = self.node(
+            words.layout,
+            LayoutLink::Tagged as usize,
+            &[
+                chain,
+                self.number(words, u128::from(tag)),
+                self.number(words, u128::from(start)),
+                self.number(words, u128::from(size)),
+                self.number(words, u128::from(align)),
+            ],
+        );
+        Ok(Laid {
+            value,
+            size,
+            align,
+            niche: Some(Niche {
+                offset: 0,
+                width: tag,
+                low: 0,
+                high: last,
+            }),
+        })
     }
 
     /// A value of `Layout` at its weak head: the link it is and its
@@ -514,6 +1073,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(4) => LayoutLink::Field,
             Some(5) => LayoutLink::Erased,
             Some(6) => LayoutLink::End,
+            Some(7) => LayoutLink::Tagged,
+            Some(8) => LayoutLink::Untagged,
+            Some(9) => LayoutLink::Choice,
+            Some(10) => LayoutLink::Last,
+            Some(11) => LayoutLink::Niche,
             _ => return Ok(None),
         };
         Ok(Some((link, fields)))
@@ -537,8 +1101,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         (former, instance, parameters): (Global, Instance, usize),
         constructor: Global,
         arguments: &[Value],
-        in_work: &mut Vec<Global>,
-    ) -> Result<Laying, Wrong> {
+    ) -> Result<Found, Wrong> {
         let declared = self.declared_type(work, constructor, instance)?;
         // A constructor of no binder is a record of no field.
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
@@ -573,7 +1136,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             closure,
             given,
             Some((declared_reader, declared_values)),
-            in_work,
         )
     }
 
@@ -587,8 +1149,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         closure: Closure,
         given: &[Value],
         declared: Option<(Reader<'w, 'b>, Vec<Value>)>,
-        in_work: &mut Vec<Global>,
-    ) -> Result<Laying, Wrong> {
+    ) -> Result<Found, Wrong> {
         let marks: Vec<Option<Class>> = match self.world.source(closure.source).form(closure.term) {
             luminus_terms::Form::FunctionType { binders, .. }
             | luminus_terms::Form::TupleType { binders } => (0..binders.len())
@@ -600,6 +1161,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut values = given.to_vec();
         let mut declared = declared;
         let mut fields: Vec<Option<Laid>> = Vec::new();
+        let mut waits = false;
+        // The facts the erased fields state, and the variable and width
+        // of each unsigned field, for the niches the facts leave.
+        let mut facts = Vec::new();
+        let mut unsigned: Vec<Option<(Value, u32)>> = Vec::new();
         for mark in marks.iter().skip(given.len()) {
             let type_ = reader.binder_type(work, closure, &values)?;
             let class_type = match &declared {
@@ -609,24 +1175,49 @@ impl<'w, 'b> Reader<'w, 'b> {
                 None => type_,
             };
             let erased = match mark {
-                Some(Class::Ghost | Class::Tracked) => true,
+                Some(Class::Ghost | Class::Tracked) => Some(true),
                 _ => {
                     let class_reader = declared.as_ref().map_or(reader, |(at, _)| *at);
-                    match class_reader.held_as(work, class_type)? {
-                        Some(held) => held != Held::Program,
-                        None => return Ok(Err(Stop::Missing(Missing::Judgment))),
+                    match class_reader.class_answer(work, class_type)? {
+                        Some(class) => match class.in_program {
+                            Answer::Yes => Some(false),
+                            Answer::No => Some(true),
+                            Answer::Maybe => return Ok(Err(Stop::Stuck)),
+                        },
+                        None => None,
                     }
                 }
             };
-            if erased {
-                fields.push(None);
-            } else {
-                match reader.laid(work, words, type_, in_work)? {
-                    Ok(laid) => fields.push(Some(laid)),
-                    Err(stop) => return Ok(Err(stop)),
+            let (inside, variable) = reader.bound(type_);
+            match erased {
+                None => {
+                    waits = true;
+                    fields.push(None);
+                    unsigned.push(None);
+                }
+                Some(true) => {
+                    fields.push(None);
+                    unsigned.push(None);
+                    facts.push(type_);
+                }
+                Some(false) => {
+                    match reader.layout_answer(work, words.call, type_)? {
+                        Ok(laid) => fields.push(Some(laid)),
+                        Err(Stop::Waits) => {
+                            waits = true;
+                            fields.push(None);
+                        }
+                        Err(Stop::Stuck) => return Ok(Err(Stop::Stuck)),
+                    }
+                    unsigned.push(match reader.number_type(work, type_)? {
+                        NumberType::Fixed {
+                            signed: false,
+                            bits,
+                        } => Some((variable, bits / 8)),
+                        _ => None,
+                    });
                 }
             }
-            let (inside, variable) = reader.bound(type_);
             reader = inside;
             values.push(variable);
             if let Some((declared_reader, declared_values)) = &mut declared {
@@ -635,9 +1226,24 @@ impl<'w, 'b> Reader<'w, 'b> {
                 declared_values.push(variable);
             }
         }
+        if waits {
+            return Ok(Err(Stop::Waits));
+        }
+        // The values of each unsigned field the facts leave.
+        if unsigned.iter().any(Option::is_some) && !facts.is_empty() {
+            let Some(left) = reader.left_by_facts(work, &facts, &unsigned)? else {
+                return Ok(Err(Stop::Stuck));
+            };
+            for (field, values) in fields.iter_mut().zip(left) {
+                if let (Some(field), Some(values)) = (field.as_mut(), values) {
+                    field.niche = values.niche();
+                }
+            }
+        }
         let mut offset = 0u64;
         let mut align = 1u64;
         let mut offsets = Vec::with_capacity(fields.len());
+        let mut niche: Option<Niche> = None;
         for field in &fields {
             let Some(field) = field else {
                 offsets.push(0);
@@ -647,6 +1253,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return Ok(Err(Stop::Stuck));
             };
             offsets.push(at);
+            if let Some(inner) = field.niche
+                && niche.is_none_or(|best| inner.left_out() > best.left_out())
+            {
+                niche = Some(Niche {
+                    offset: at + inner.offset,
+                    ..inner
+                });
+            }
             let Some(end) = at.checked_add(field.size) else {
                 return Ok(Err(Stop::Stuck));
             };
@@ -661,7 +1275,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             work.step()?;
             chain = match field {
                 Some(field) => {
-                    let at = self.number(words, *at);
+                    let at = self.number(words, u128::from(*at));
                     self.node(
                         words.layout,
                         LayoutLink::Field as usize,
@@ -671,7 +1285,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 None => self.node(words.layout, LayoutLink::Erased as usize, &[chain]),
             };
         }
-        let (size_value, align_value) = (self.number(words, size), self.number(words, align));
+        let (size_value, align_value) = (
+            self.number(words, u128::from(size)),
+            self.number(words, u128::from(align)),
+        );
         Ok(Ok(Laid {
             value: self.node(
                 words.layout,
@@ -680,7 +1297,187 @@ impl<'w, 'b> Reader<'w, 'b> {
             ),
             size,
             align,
+            niche,
         }))
+    }
+
+    /// The values the facts of the erased fields of a record leave each
+    /// unsigned field, given by its variable and width: each fact read by
+    /// decided arithmetic, and an `Equal` at the field's own type of the
+    /// field and a closed number, or its negation, as the comparison.
+    /// None where the reading wants what a `depth` reaches.
+    fn left_by_facts(
+        self,
+        work: &mut Work<'_>,
+        facts: &[Value],
+        unsigned: &[Option<(Value, u32)>],
+    ) -> Result<Option<Vec<Option<Values>>>, Wrong> {
+        let mut left: Vec<Option<Values>> = unsigned
+            .iter()
+            .map(|field| field.map(|(_, width)| Values::all(width)))
+            .collect();
+        let field_of = |value: Value| {
+            unsigned
+                .iter()
+                .position(|field| field.is_some_and(|(variable, _)| variable == value))
+        };
+        let mut read = Vec::new();
+        for fact in facts {
+            match self.relation(work, *fact)? {
+                Some((equal, side, number)) => {
+                    if let Some(field) = field_of(side)
+                        && let Some(values) = left[field].as_mut()
+                    {
+                        if equal {
+                            values.lowest = values.lowest.max(number);
+                            values.highest = values.highest.min(number);
+                        } else {
+                            values.out.push(number);
+                        }
+                    }
+                }
+                None => read.push(*fact),
+            }
+        }
+        if read.is_empty() {
+            return Ok(Some(left));
+        }
+        let reading =
+            match Hole::new(self, self.depth, Default::default()).read_facts(work, &read)? {
+                Ok(reading) => reading,
+                Err(_) => return Ok(None),
+            };
+        // The field whose number each unknown is.
+        let mut fields = vec![None; reading.problem.unknowns as usize];
+        for (atom, unknown) in reading.atom_unknowns() {
+            if let Some(variable) = self.number_of(work, atom)?
+                && let Some(field) = field_of(variable)
+                && let Some(slot) = fields.get_mut(unknown as usize)
+            {
+                *slot = Some(field);
+            }
+        }
+        let of_one = |form: &luminus_terms::arithmetic::Form| match form.terms[..] {
+            [(unknown, ref coefficient)] => fields
+                .get(unknown as usize)
+                .copied()
+                .flatten()
+                .map(|field| (field, saturated(coefficient), saturated(&form.constant))),
+            _ => None,
+        };
+        for (at, form) in reading.problem.facts.iter().enumerate() {
+            // `a·x + b >= 0`, or `> 0` where it is strict.
+            let strict = i128::from(reading.problem.is_strict(at));
+            if let Some((field, a, b)) = of_one(form)
+                && a != 0
+                && let Some(values) = left[field].as_mut()
+            {
+                let b = b - strict;
+                if a > 0 {
+                    values.lowest = values
+                        .lowest
+                        .max((-b).div_euclid(a) + i128::from((-b).rem_euclid(a) != 0));
+                } else {
+                    values.highest = values.highest.min(b.div_euclid(-a));
+                }
+            }
+        }
+        for form in &reading.problem.differences {
+            // `a·x + b != 0`.
+            if let Some((field, a, b)) = of_one(form)
+                && a != 0
+                && let Some(values) = left[field].as_mut()
+                && (-b).rem_euclid(a) == 0
+            {
+                values.out.push((-b).div_euclid(a));
+            }
+        }
+        Ok(Some(left))
+    }
+
+    /// The variable a number of a fixed integer reads, where `atom` is
+    /// one: a call of the `natural` or the `integer` of a word on it.
+    fn number_of(self, work: &mut Work<'_>, atom: Value) -> Result<Option<Value>, Wrong> {
+        let atom = self.weak_head(work, atom)?;
+        let store = self.store();
+        let Node::Waits {
+            head: Head::Global(global, _),
+            spine,
+        } = store.node(atom)
+        else {
+            return Ok(None);
+        };
+        if !matches!(
+            self.known(global),
+            Some(Known::NumberOf {
+                number: luminus_terms::NumberOf::Natural { .. }
+                    | luminus_terms::NumberOf::Integer { .. },
+                ..
+            })
+        ) {
+            return Ok(None);
+        }
+        let [Elimination::Apply(arguments)] = store.eliminations(spine)[..] else {
+            return Ok(None);
+        };
+        let Some(read) = store.list(arguments).last() else {
+            return Ok(None);
+        };
+        Ok(Some(self.weak_head(work, *read)?))
+    }
+
+    /// An `Equal` of a value and a closed word at one type, or the
+    /// negation of one: whether it is the equality, the value, and the
+    /// number of the word. None for any other fact.
+    fn relation(
+        self,
+        work: &mut Work<'_>,
+        fact: Value,
+    ) -> Result<Option<(bool, Value, i128)>, Wrong> {
+        let store = self.store();
+        let fact = self.weak_head(work, fact)?;
+        let (equal, equation) = match store.node(fact) {
+            Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
+                let binder = self.binder_type(work, closure, &[])?;
+                let (inside, variable) = self.bound(binder);
+                let result = inside.result(work, closure, &[variable])?;
+                let result = inside.weak_head(work, result)?;
+                match store.node(result) {
+                    Node::Rigid { global, .. }
+                        if matches!(self.known(global), Some(Known::Empty)) =>
+                    {
+                        (false, self.weak_head(work, binder)?)
+                    }
+                    _ => return Ok(None),
+                }
+            }
+            _ => (true, fact),
+        };
+        let Node::Rigid {
+            global, arguments, ..
+        } = store.node(equation)
+        else {
+            return Ok(None);
+        };
+        if !matches!(self.known(global), Some(Known::Equal { .. })) {
+            return Ok(None);
+        }
+        let [_, left, right] = *store.list(arguments) else {
+            return Ok(None);
+        };
+        let (left, right) = (self.weak_head(work, left)?, self.weak_head(work, right)?);
+        for (side, other) in [(left, right), (right, left)] {
+            if let Node::Word {
+                negative: false,
+                magnitude,
+                ..
+            } = store.node(other)
+            {
+                let number = saturated(&Integer::from_natural(store.words(magnitude)));
+                return Ok(Some((equal, side, number)));
+            }
+        }
+        Ok(None)
     }
 
     /// How the values of a type are held (the module's head); none where
@@ -898,4 +1695,20 @@ fn round_up(value: u64, align: u64) -> Option<u64> {
     } else {
         value.checked_add(align - left)
     }
+}
+
+/// An integer as an `i128`, held at `2^100` past it: wider than any
+/// fixed integer, so a bound past it bounds nothing.
+fn saturated(value: &Integer) -> i128 {
+    let held: i128 = 1 << 100;
+    let (negative, magnitude) = value.parts();
+    let mut number: i128 = 0;
+    for &word in magnitude.iter().rev() {
+        number = (number << 32) | i128::from(word);
+        if number >= held {
+            number = held;
+            break;
+        }
+    }
+    if negative { -number } else { number }
 }

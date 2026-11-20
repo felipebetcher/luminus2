@@ -18,9 +18,9 @@
 //!   the block states it reads as `unpack` of that former.
 //!
 //! It is stuck where the layout is, at a float, at code, and where the
-//! block states no word it needs. A layout of several constructors
-//! waits on the properties of types (`layout.rs`), and so does `rep` of
-//! one.
+//! block states no word it needs, and at a layout of several
+//! constructors (`.Tagged`, `.Untagged`, `.Niche`), which it does not
+//! read yet.
 //!
 //! Time: O(the links of the layout read), each field a call of `rep`
 //! that waits until it is opened. Space: a value for each link.

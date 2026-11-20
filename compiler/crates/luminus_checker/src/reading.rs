@@ -42,10 +42,10 @@
 //! again with it.
 //!
 //! What another feature decides is refused with its name: a number of a
-//! fraction type, and the `nodes` of a value. An atom that
-//! waits on a layout or on a function of floats is kept as an atom, and
-//! named where the certificate does not refute what was read, since
-//! there that feature may read it as a number.
+//! fraction type, and the `nodes` of a value. An atom that waits on a
+//! layout not answered yet is kept as an atom, and the computation wants
+//! the layout (`answers.rs`): whoever reads the hole asks it and reads
+//! again.
 //!
 //! Time: O(the heads read), each atom compared with the atoms of its sort
 //! met before, a product O(the monomials of one times those of the
@@ -109,8 +109,8 @@ enum Said {
 /// from.
 pub(crate) struct Reading {
     pub(crate) problem: Problem,
-    /// The atoms read, in order.
-    atoms: Vec<Value>,
+    /// The atoms read, in order, each with its first unknown.
+    atoms: Vec<(Value, u32)>,
     facts: Vec<Source>,
     differences: Vec<Source>,
     guarded: Vec<Source>,
@@ -145,15 +145,9 @@ impl Reading {
         named
     }
 
-    /// The feature the first atom that waits on another feature waits
-    /// on, a layout or a function on floats: where the certificate does
-    /// not refute what was read, that feature may read the atom as a
-    /// number. A computation that stops names none.
-    pub(crate) fn waits(&self, reader: Reader<'_, '_>, work: &mut Work<'_>) -> Option<Missing> {
-        let converting = Converting::levels_aside(reader);
-        self.atoms
-            .iter()
-            .find_map(|atom| converting.waits_on_missing(work, *atom).ok().flatten())
+    /// Each atom read, with its first unknown.
+    pub(crate) fn atom_unknowns(&self) -> impl Iterator<Item = (Value, u32)> + '_ {
+        self.atoms.iter().copied()
     }
 }
 
@@ -237,7 +231,11 @@ impl<'w, 'b> Hole<'w, 'b> {
         if self.wanted.is_empty() {
             Ok(Ok(read.map(|()| Reading {
                 problem: self.problem,
-                atoms: self.atoms.iter().map(|(atom, ..)| *atom).collect(),
+                atoms: self
+                    .atoms
+                    .iter()
+                    .map(|(atom, _, first)| (*atom, *first))
+                    .collect(),
                 facts: self.facts,
                 differences: self.differences,
                 guarded: self.guarded,
@@ -245,6 +243,35 @@ impl<'w, 'b> Hole<'w, 'b> {
         } else {
             Ok(Err(self.wanted))
         }
+    }
+
+    /// Reads `facts`, each a hypothesis, and no goal: for what the facts
+    /// of a record leave its fields (`layout.rs`). A reading that wants
+    /// what a type reaches says what it wants.
+    pub(crate) fn read_facts(
+        mut self,
+        work: &mut Work<'_>,
+        facts: &[Value],
+    ) -> Result<Result<Reading, Vec<Wanted>>, Wrong> {
+        for (place, fact) in facts.iter().enumerate() {
+            self.source = Source::Hypothesis(place);
+            let said = self.proposition(work, *fact)?;
+            self.say(said);
+        }
+        if !self.wanted.is_empty() {
+            return Ok(Err(self.wanted));
+        }
+        Ok(Ok(Reading {
+            problem: self.problem,
+            atoms: self
+                .atoms
+                .iter()
+                .map(|(atom, _, first)| (*atom, *first))
+                .collect(),
+            facts: self.facts,
+            differences: self.differences,
+            guarded: self.guarded,
+        }))
     }
 
     fn read_all(

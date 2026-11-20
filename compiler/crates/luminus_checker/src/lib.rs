@@ -20,6 +20,7 @@
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
+mod answers;
 mod arithmetic;
 mod cells;
 pub mod certificate;
@@ -87,6 +88,7 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule(block::define)
         })
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
+        .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
         .feature::<levels::Levels, _>(|feature| {
             feature
                 .rule(levels::holds)

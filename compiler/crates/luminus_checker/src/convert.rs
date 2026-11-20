@@ -8,14 +8,19 @@
 //! part; a function is compared with any value by eta. What the
 //! comparison needs of levels it answers, as facts `lower <= upper`, and
 //! the rule that asked tells them: a comparison tells nothing. A
-//! comparison that fails needs nothing.
+//! comparison that fails needs nothing. Two values, one of which waits,
+//! are one where their type has one value: a property of the type, which
+//! the comparison reads as answered and wants where it is not
+//! (`answers.rs`).
 //!
 //! Time: O(the parts compared), with the computation each weak head costs.
 
+use crate::answers::Wanted;
 use crate::evaluate::{Reader, Work};
+use crate::features::properties::Property;
 use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
-use crate::world::{Missing, Wrong};
-use luminus_terms::{Declaration, Form, Known, OneKind, Read as _, SequenceStatement};
+use crate::world::Wrong;
+use luminus_terms::{Declaration, Form, OneKind, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -25,7 +30,7 @@ pub struct AtMost {
 }
 
 /// How two values are compared.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Comparison {
     /// One value.
     Same,
@@ -108,12 +113,35 @@ impl Converting<'_, '_> {
         if self.known_proof(work, left)? && self.known_proof(work, right)? {
             return Ok(true);
         }
-        for side in [left, right] {
-            if let Some(missing) = self.waits_on_missing(work, side)? {
-                return Err(Wrong::Missing(missing));
-            }
-        }
-        Ok(false)
+        // Two values of a type of one value.
+        self.one_value(work, left, right)
+    }
+
+    /// Whether two values, one of which waits, are of a type of one value
+    /// (`language/theory.md`, Eta and Tokens): the type of the one that
+    /// waits, as the property answered (`answers.rs`). A type not found
+    /// has more.
+    fn one_value(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
+        let store = self.reader.store();
+        let left = self.reader.weak_head(work, left)?;
+        let right = self.reader.weak_head(work, right)?;
+        let waiting = match (store.node(left), store.node(right)) {
+            (Node::Waits { .. }, _) => left,
+            (_, Node::Waits { .. }) => right,
+            _ => return Ok(false),
+        };
+        let type_ = match self.reader.type_of(work, waiting) {
+            Ok(Some(type_)) => type_,
+            Err(Wrong::Bound) => return Err(Wrong::Bound),
+            Ok(None) | Err(_) => return Ok(false),
+        };
+        let question = self.reader.world.property(
+            Property::OneValue,
+            type_,
+            self.reader.context,
+            self.reader.clock,
+        );
+        Ok(self.reader.answered(work, Wanted::Property(question)) == Some(1))
     }
 
     /// Two values of which one at least is an `Equal`, by what each
@@ -237,50 +265,6 @@ impl Converting<'_, '_> {
             OneKind::Mentions
         };
         self.reader.world.mentions_one(global, left, right, kind)
-    }
-
-    /// The feature a value at its weak head waits on, where another
-    /// feature opens what it waits on: a layout of several constructors,
-    /// and `rep` through one.
-    pub(crate) fn waits_on_missing(
-        &self,
-        work: &mut Work<'_>,
-        value: Value,
-    ) -> Result<Option<Missing>, Wrong> {
-        let value = self.reader.weak_head(work, value)?;
-        let store = self.reader.store();
-        let Node::Waits {
-            head: Head::Global(global, instance),
-            spine,
-        } = store.node(value)
-        else {
-            return Ok(None);
-        };
-        match self.reader.known(global) {
-            // A layout, and `rep` through it, stuck on what is not known
-            // waits on nothing; one of several constructors waits on the
-            // properties of types.
-            Some(known @ (Known::Layout | Known::Rep { .. })) => {
-                let Some(Elimination::Apply(arguments)) =
-                    store.eliminations(spine).first().copied()
-                else {
-                    return Ok(None);
-                };
-                let (call, type_) = match (known, store.list(arguments)) {
-                    (Known::Layout, &[type_]) => ((global, instance), type_),
-                    (Known::Rep { layout }, &[type_, _]) => (
-                        self.reader.global(global.source, instance, layout, None),
-                        type_,
-                    ),
-                    _ => return Ok(None),
-                };
-                Ok(match self.reader.layout_stop(work, call, type_)? {
-                    Some(crate::layout::Stop::Missing(missing)) => Some(missing),
-                    _ => None,
-                })
-            }
-            _ => Ok(None),
-        }
     }
 
     /// `compare`, one level down: the two values at their weak heads.

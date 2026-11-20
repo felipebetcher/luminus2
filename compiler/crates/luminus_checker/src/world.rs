@@ -11,7 +11,6 @@ use luminus_structures::{Id, Interned, Set};
 use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
-use crate::convert::AtMost;
 use crate::evaluate::Work;
 use crate::features::actions::Bound;
 use crate::features::held::{Held, HeldNode};
@@ -38,8 +37,13 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// The facts about levels a rule tells at once (`features/levels.rs`).
-    pub(crate) level_facts: Interned<Box<[AtMost]>>,
+    /// What a rule needs before it answers: facts about levels, and a
+    /// comparison to make again (`features/levels.rs`).
+    pub(crate) level_facts: Interned<crate::features::levels::Pending>,
+    /// The answers of questions a computation reads (`answers.rs`).
+    pub(crate) answers: crate::answers::Answers,
+    /// The layouts asked and found (`layout.rs`).
+    pub(crate) layouts: crate::layout::Tables,
     /// The properties of types asked (`features/properties`).
     pub(crate) properties: crate::features::properties::Tables,
     /// The rules of computation the block states (`computation.rs`).
@@ -60,6 +64,8 @@ impl<'b> World<'b> {
             paths: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
+            answers: crate::answers::Answers::new(),
+            layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
         };
@@ -625,6 +631,10 @@ pub enum Missing {
     /// access to it: the properties of types answer it as a question
     /// (`features/properties`), which memory does not ask yet.
     Judgment,
+    /// The answer of a question a computation read (a layout, a property
+    /// of a type: `answers.rs`), where the rule that runs it does not ask
+    /// it yet.
+    Asked,
     /// A number of a fraction type, `Part`, `Rational` or one a block
     /// declares, read by decided arithmetic (`language/proofs.md`, Decided
     /// arithmetic, Terms): the feature of fractions.

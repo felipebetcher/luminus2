@@ -34,7 +34,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
 use crate::features::held::Held;
-use crate::features::levels::Needed;
+use crate::features::levels::{Compared, Needed};
 use crate::features::termination::Reaching;
 use crate::features::uses::Uses;
 use crate::values::{Instance, Level, Node, Source, Value};
@@ -158,7 +158,20 @@ impl<'w, 'b> Here<'w, 'b> {
     ) -> Result<Needed, Refusal> {
         let mut converting = Converting::new(self.reader_in(context));
         let depth = self.world.depth(context);
-        match converting.compare(&mut budget.work(), depth, found, expected, comparison) {
+        let mut work = budget.work();
+        let same = converting.compare(&mut work, depth, found, expected, comparison);
+        // A comparison that failed where it read an answer not given yet
+        // is made again once it is (`answers.rs`).
+        if !matches!(same, Ok(true) | Err(Wrong::Bound)) && !work.wanted().is_empty() {
+            let compared = Compared {
+                context,
+                found,
+                expected,
+                comparison,
+            };
+            return Ok(self.world.compared_later(self.asked, compared));
+        }
+        match same {
             Ok(true) => Ok(self.world.needed(self.asked, converting.needs())),
             Ok(false) => Err(self.refuse(Wrong::Mismatch {
                 found: Some(found),

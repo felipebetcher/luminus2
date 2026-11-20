@@ -2,7 +2,8 @@
 //! of): its class, the judgments read off it, whether a value of it can be
 //! built (rule 5 of Rules), whether the `type`s being declared stand in
 //! it only positively (`language/syntax.md`, Inductive types), and the
-//! bounds of the masks it reaches (`language/proofs.md`, Depth).
+//! bounds of the masks it reaches (`language/proofs.md`, Depth), and
+//! whether it has one value (`one_value.rs`).
 //!
 //! **One walk.** A property of a type is a question, `OfType`, whose rule
 //! reads the type at its weak head (`Shape`) and asks the same property of
@@ -49,6 +50,7 @@ pub(crate) mod chooses;
 pub(crate) mod class;
 pub(crate) mod depth;
 pub(crate) mod judgments;
+mod one_value;
 pub(crate) mod positivity;
 pub(crate) mod proofs;
 pub(crate) mod stated;
@@ -58,7 +60,6 @@ use luminus_structures::{Id, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
 
 use crate::World;
-use crate::convert::Converting;
 use crate::evaluate::{Budget, Reader, Work};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value, Values,
@@ -95,6 +96,9 @@ pub(crate) enum Property {
     /// Whether it holds a function type with something chosen at
     /// compile time (`chooses.rs`).
     Chooses,
+    /// Whether it has one value, which every value of it is
+    /// (`one_value.rs`).
+    OneValue,
 }
 
 impl Property {
@@ -107,7 +111,8 @@ impl Property {
             Property::Depth => 4,
             Property::Code => 5,
             Property::Chooses => 6,
-            Property::Judgment(judgment) => 7 + judgments::code(judgment),
+            Property::OneValue => 7,
+            Property::Judgment(judgment) => 8 + judgments::code(judgment),
         }
     }
 
@@ -120,7 +125,8 @@ impl Property {
             4 => Property::Depth,
             5 => Property::Code,
             6 => Property::Chooses,
-            code => Property::Judgment(judgments::of_code(code - 7)),
+            7 => Property::OneValue,
+            code => Property::Judgment(judgments::of_code(code - 8)),
         }
     }
 
@@ -133,6 +139,9 @@ impl Property {
             Property::Positive => 1,
             Property::Depth => depth::NOTHING,
             Property::Chooses => 0,
+            // A `type` met again inside its own fields has no value built
+            // of them, and so not one.
+            Property::OneValue => 0,
         }
     }
 
@@ -140,7 +149,7 @@ impl Property {
     /// constructor join to.
     fn whole(self) -> u64 {
         match self {
-            Property::Built => 1,
+            Property::Built | Property::OneValue => 1,
             property => property.assumed(),
         }
     }
@@ -162,7 +171,7 @@ impl Property {
                 .join(TypeClass::of_word(part))
                 .word(),
             Property::Judgment(_) => Judged::of_word(whole).and(Judged::of_word(part)).word(),
-            Property::Built | Property::Positive => whole & part,
+            Property::Built | Property::Positive | Property::OneValue => whole & part,
             Property::Code => whole | part,
             Property::Chooses => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
@@ -664,6 +673,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 Property::Depth => self.depth_leaf(work, type_, shape),
                 Property::Code => self.code_leaf(work, shape),
                 Property::Chooses => self.chooses_leaf(work, shape),
+                Property::OneValue => self.one_value_leaf(work, type_, shape),
             },
         }
     }
@@ -983,13 +993,12 @@ impl<'w, 'b> Walk<'w, 'b> {
             return self.waiting_leaf(work, type_);
         };
         let scrutinee_type = self.reader.weak_head(work, scrutinee_type)?;
-        // A closed scrutinee that waits on what another feature computes
-        // is a value there, which takes one branch.
-        if let Some(missing) =
-            Converting::levels_aside(self.reader).waits_on_missing(work, scrutinee)?
-            && self.closed(work, scrutinee)?
-        {
-            return Err(Wrong::Missing(missing));
+        // A closed scrutinee that waits on an answer not given yet is a
+        // value once it is, which takes one branch (`answers.rs`).
+        let waited = work.waited();
+        self.reader.weak_head(work, scrutinee)?;
+        if work.waited() != waited && self.closed(work, scrutinee)? {
+            return Err(Wrong::Missing(crate::world::Missing::Asked));
         }
         // No value being declared chooses the branch: no type being
         // declared stands in the scrutinee or its type.
@@ -1204,6 +1213,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::Depth => self.depth_leaf(work, type_, shape),
             Property::Code => self.code_leaf(work, shape),
             Property::Chooses => self.chooses_leaf(work, shape),
+            Property::OneValue => self.one_value_leaf(work, type_, shape),
         }
     }
 
@@ -1429,6 +1439,11 @@ impl<'w, 'b> Walk<'w, 'b> {
             // A proposition reaches nothing (rule 4 of Rules).
             Property::Depth if stated == Some(Class::Proposition) => {
                 return Ok(Next::Answer(depth::NOTHING));
+            }
+            Property::OneValue => {
+                if let Some(answer) = self.one_value_of_former(global, stated) {
+                    return Ok(Next::Answer(answer));
+                }
             }
             _ => {}
         }

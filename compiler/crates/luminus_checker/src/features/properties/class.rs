@@ -249,6 +249,25 @@ fn held(mark: Option<Class>, in_program: bool, once: bool) -> (bool, bool) {
     }
 }
 
+/// Whether two constructors of a `type` may meet (`Walk::needs_tag`),
+/// read at `clock`: for the layout of a `type` of several constructors
+/// (`layout.rs`).
+pub(crate) fn needs_tag(
+    world: &crate::World<'_>,
+    work: &mut Work<'_>,
+    clock: crate::world::Clock,
+    (former, instance): (Global, Instance),
+) -> Result<bool, Wrong> {
+    let asked = world.property(
+        super::Property::Class,
+        world.store.variable(0),
+        Context::EMPTY,
+        clock,
+    );
+    let walk = Walk::new(world, *world.properties.asked.get(asked.0));
+    walk.constructors_meet(work, former, instance)
+}
+
 /// The class of a function type of a kind: one that runs is a value of
 /// the program held `free`; an erased or tracked one, and one the
 /// checker runs, which has no code, is `ghost`.

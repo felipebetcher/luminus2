@@ -67,11 +67,11 @@ use luminus_terms::{
 };
 
 use crate::World;
+use crate::answers::ask_wanted;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::constants::{chosen_type, value_form};
 use crate::features::uses::{Hold, Standing, hold_of};
-use crate::layout::Stop;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
 use crate::world::{Asked, Context, Wrong};
 
@@ -250,16 +250,17 @@ fn known_branch(
     bind_names(world, context, form.names.len(), given, false)
 }
 
-/// Refuses a type of a binder in the program, read in `context`, with no
-/// layout: stuck at anything but variables the context says are closed.
-fn laid_out(
-    here: Here<'_, '_>,
-    budget: &mut Budget,
-    context: Context,
-    type_: Value,
+/// Refuses a type of a binder in the program, read in `context` where
+/// `asked` is, with no layout: stuck at anything but variables the
+/// context says are closed. The layout is asked as its question.
+#[rule]
+fn laid_out<'b>(
+    asked: Asked,
+    (context, type_): (Context, Value),
+    world: &World<'b>,
 ) -> Result<(), Refusal> {
-    let world = here.world;
-    let refuse = |wrong| here.refuse(wrong);
+    let here = Here::new(world, asked);
+    let refuse = move |wrong| here.refuse(wrong);
     let Some(call) = world
         .rules
         .as_ref()
@@ -269,38 +270,44 @@ fn laid_out(
         return Ok(());
     };
     let reader = here.reader_in(context);
-    match reader
-        .layout_stop(&mut budget.work(), call, type_)
-        .map_err(refuse)?
-    {
-        // The layout of a type of several constructors is not read yet.
-        None | Some(Stop::Missing(_)) => Ok(()),
-        Some(Stop::Stuck) => {
-            // A call through an instance binder, as `F(n)`, is read
-            // again in each copy, where `F` is known.
-            let head = reader
-                .weak_head(&mut budget.work(), type_)
-                .map_err(refuse)?;
-            let through = match world.store.node(head) {
-                Node::Waits {
-                    head: Head::Variable(level),
-                    ..
-                } => world
-                    .closed_variable(&mut budget.work(), context, level)
-                    .map_err(refuse)?,
-                _ => false,
-            };
-            let names = world.named(&mut budget.work(), type_).map_err(refuse)?;
-            let waits = through
-                || !names.is_empty()
-                    && world
-                        .all_closed(&mut budget.work(), context, names)
-                        .map_err(refuse)?;
-            match waits {
-                true => Ok(()),
-                false => Err(refuse(Wrong::NoLayout)),
-            }
+    let mut budget = Budget::new();
+    loop {
+        let (laid, wanted) = {
+            let mut work = budget.work();
+            let laid = reader.has_layout(&mut work, call, type_);
+            (laid, work.wanted().to_vec())
+        };
+        if laid.map_err(refuse)? {
+            return Ok(());
         }
+        if wanted.is_empty() {
+            break;
+        }
+        ask_wanted(Some(asked), wanted, world).await?;
+    }
+    // A call through an instance binder, as `F(n)`, is read again in each
+    // copy, where `F` is known.
+    let head = reader
+        .weak_head(&mut budget.work(), type_)
+        .map_err(refuse)?;
+    let through = match world.store.node(head) {
+        Node::Waits {
+            head: Head::Variable(level),
+            ..
+        } => world
+            .closed_variable(&mut budget.work(), context, level)
+            .map_err(refuse)?,
+        _ => false,
+    };
+    let names = world.named(&mut budget.work(), type_).map_err(refuse)?;
+    let waits = through
+        || !names.is_empty()
+            && world
+                .all_closed(&mut budget.work(), context, names)
+                .map_err(refuse)?;
+    match waits {
+        true => Ok(()),
+        false => Err(refuse(Wrong::NoLayout)),
     }
 }
 
@@ -373,7 +380,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
         )
         .await?;
         if in_program(hold) {
-            laid_out(here, &mut budget, context, type_)?;
+            laid_out(here.asked, (context, type_), world).await?;
         } else if !own {
             let as_declared = hold_of(
                 here.asked,
@@ -414,7 +421,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     )
                     .await?;
                     if in_program(hold) {
-                        laid_out(here, &mut budget, inner, type_)?;
+                        laid_out(here.asked, (inner, type_), world).await?;
                     }
                     inner = world.bind(inner, type_, None);
                 }
@@ -691,7 +698,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                 hold_of(here.asked, (declared, inner, mark, Standing::Runs), world)
                                     .await?;
                             if in_program(hold) {
-                                laid_out(here, &mut budget, inner, declared)?;
+                                laid_out(here.asked, (inner, declared), world).await?;
                                 parts.push((value, inner));
                             }
                             inner = world.bind(inner, declared, Some(bound));

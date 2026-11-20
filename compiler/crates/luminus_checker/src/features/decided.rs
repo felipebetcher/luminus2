@@ -32,6 +32,7 @@ use luminus_terms::arithmetic::Certificate;
 use luminus_terms::{Form, Read};
 
 use crate::World;
+use crate::answers::ask_wanted;
 use crate::certificate::refutes;
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
@@ -76,8 +77,21 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         // reading wants it, and the hole read again.
         let mut depths = Map::default();
         loop {
-            let wanted = refuted(reader, &mut budget.work(), &opened, &certificate, &depths)
-                .map_err(|wrong| here.refuse(wrong))?;
+            // A layout an atom waits on is asked where the certificate
+            // does not refute what was read, and the hole read again
+            // (`answers.rs`).
+            let (refuted, asked_for) = {
+                let mut work = budget.work();
+                let refuted = refuted(reader, &mut work, &opened, &certificate, &depths);
+                (refuted, work.wanted().to_vec())
+            };
+            let wanted = match refuted {
+                Err(wrong) if wrong != Wrong::Bound && !asked_for.is_empty() => {
+                    ask_wanted(Some(asked), asked_for, world).await?;
+                    continue;
+                }
+                refuted => refuted.map_err(|wrong| here.refuse(wrong))?,
+            };
             if wanted.is_empty() {
                 return Ok(here.typed_reaching(goal, reaching));
             }
@@ -186,8 +200,6 @@ fn refuted(
     // as many are.
     match refutes(&reading.problem, &certificate) {
         Ok(read) if reading.named(&read).len() == hypotheses.len() => Ok(Vec::new()),
-        _ => Err(reading
-            .waits(reader, work)
-            .map_or(Wrong::Unrefuted, Wrong::Missing)),
+        _ => Err(Wrong::Unrefuted),
     }
 }
