@@ -1069,7 +1069,7 @@ impl<'w, 'b> Walk<'w, 'b> {
     }
 
     /// A branch that is the same `match` again, read under `environment`
-    /// further out: it does not count; for `depth` it is a part that
+    /// further out: it does not count; it can be built; for `depth` it is a part that
     /// waits; for positivity it is the assumption where it holds the
     /// `type`s being declared where the `match` further out held them, as
     /// a definition that calls itself with the type in the same
@@ -1084,6 +1084,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         match self.asked.property {
             Property::Positive => {}
             Property::Depth => return self.waiting_leaf(work, type_),
+            // The same `match` at another value waits on that value, and
+            // what waits is never shown to have no value (rule 5 of
+            // Rules): `10 < natural(f)` can be built.
+            Property::Built => return Ok(Next::Answer(1)),
             _ => return Ok(Next::Answer(NOT_COUNTED)),
         }
         let store = self.store();

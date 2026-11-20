@@ -21,7 +21,7 @@
 //! Time: one lookup for each read. Space: one entry for each question
 //! answered for a computation.
 
-use luminus_rules::{Refusal, ask, rule};
+use luminus_rules::{Reason, Refusal, ask, rule};
 use luminus_structures::Filled;
 
 use crate::World;
@@ -80,7 +80,13 @@ pub(crate) fn ask_wanted<'b>(
 ) -> Result<(), Refusal> {
     for wanted in wanted {
         let answer = match wanted {
-            Wanted::Layout(layout) => luminus_rules::Value::id(ask(layout).await?).0,
+            // A type met again inside its own layout holds itself by
+            // value: it has no size.
+            Wanted::Layout(layout) => match ask(layout).await {
+                Ok(laid) => luminus_rules::Value::id(laid).0,
+                Err(Refusal::Reason(Reason::AsksItself)) => 0,
+                Err(refusal) => return Err(refusal),
+            },
             Wanted::Property(property) => {
                 let answer = ask(property).await;
                 answer

@@ -15,12 +15,14 @@
 //!   bytes, along the links of its layout, ending in the one value of the
 //!   `Unit` the type ends in; an erased field gives nothing;
 //! - a value of `Unaligned(T)` is `rep` of its `unpack` at `T`, the member
-//!   the block states it reads as `unpack` of that former.
+//!   the block states it reads as `unpack` of that former;
+//! - a value of several constructors (`.Tagged`, `.Untagged`, `.Niche`) is
+//!   the `rep` of its constructor's record inside an `.Error` for each
+//!   record before it, and `.Ok` of it but for the last, which stands
+//!   alone: the chain of `Result`s the type `rep` states.
 //!
 //! It is stuck where the layout is, at a float, at code, and where the
-//! block states no word it needs, and at a layout of several
-//! constructors (`.Tagged`, `.Untagged`, `.Niche`), which it does not
-//! read yet.
+//! block states no word it needs.
 //!
 //! Time: O(the links of the layout read), each field a call of `rep`
 //! that waits until it is opened. Space: a value for each link.
@@ -127,6 +129,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 self.record_rep(work, rep, type_, value, chain, result)
             }
+            (LayoutLink::Tagged | LayoutLink::Untagged | LayoutLink::Niche, _, _) => {
+                let Some(chain) = fields.first() else {
+                    return Err(Wrong::Malformed);
+                };
+                self.choice_rep(work, rep, type_, value, *chain, result)
+            }
             _ => Ok(None),
         }
     }
@@ -154,7 +162,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         chain: Value,
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
-        let Some((closure, mut given)) = self.record_closure(work, type_)? else {
+        let Some((closure, mut given)) = self.record_closure_at(work, type_, Some(value))? else {
             return Ok(None);
         };
         let mut heads = Vec::new();
@@ -216,6 +224,106 @@ impl<'w, 'b> Reader<'w, 'b> {
             tuple = store.value(Node::Tuple(store.values(&[head, tuple])));
         }
         Ok(Some(tuple))
+    }
+
+    /// `rep` of a value of a `type` of several constructors: down the
+    /// chain of choices to the record of the constructor it is, inside an
+    /// `.Error` for each record before it, and `.Ok` of its own record
+    /// but for the last, which stands alone. None where the value is no
+    /// constructor or the type `rep` states is no such chain.
+    fn choice_rep(
+        self,
+        work: &mut Work<'_>,
+        rep: (Global, Instance),
+        type_: Value,
+        value: Value,
+        chain: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let value = self.weak_head(work, value)?;
+        let Some(number) = self.constructor_number(value) else {
+            return Ok(None);
+        };
+        // The `Result`s around the record, from the outside in.
+        let mut around: Vec<(Global, Instance, [Value; 2])> = Vec::new();
+        let mut chain = chain;
+        let mut result = result;
+        let mut at = 0;
+        let inner = loop {
+            work.step()?;
+            let Some((link, links)) = self.layout_link(work, chain)? else {
+                return Ok(None);
+            };
+            match (link, &links[..]) {
+                (LayoutLink::Last, [record]) if at == number => {
+                    break self.chosen_rep(work, rep, (type_, value), *record, result)?;
+                }
+                (LayoutLink::Choice, [record, rest]) => {
+                    let result_head = self.weak_head(work, result)?;
+                    let Some((sides, instance, sided)) = self.rigid_parts(result_head) else {
+                        return Ok(None);
+                    };
+                    let [this, other] = sided[..] else {
+                        return Ok(None);
+                    };
+                    if at == number {
+                        let Some(own) =
+                            self.chosen_rep(work, rep, (type_, value), *record, this)?
+                        else {
+                            return Ok(None);
+                        };
+                        break Some(self.side((sides, instance), 0, [this, other], own));
+                    }
+                    around.push((sides, instance, [this, other]));
+                    chain = *rest;
+                    result = other;
+                    at += 1;
+                }
+                _ => return Ok(None),
+            }
+        };
+        let Some(mut inner) = inner else {
+            return Ok(None);
+        };
+        for (sides, instance, types) in around.into_iter().rev() {
+            inner = self.side((sides, instance), 1, types, inner);
+        }
+        Ok(Some(inner))
+    }
+
+    /// `rep` of the record of the constructor a value is, laid out as
+    /// `record`, a `.Record`.
+    fn chosen_rep(
+        self,
+        work: &mut Work<'_>,
+        rep: (Global, Instance),
+        (type_, value): (Value, Value),
+        record: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        match self.layout_link(work, record)? {
+            Some((LayoutLink::Record, fields)) => match fields.first() {
+                Some(chain) => self.record_rep(work, rep, type_, value, *chain, result),
+                None => Ok(None),
+            },
+            _ => Ok(None),
+        }
+    }
+
+    /// The constructor `number` of the `type` of two constructors `sides`
+    /// (`.Ok`, `.Error`), at its two types and a value.
+    fn side(
+        self,
+        (sides, instance): (Global, Instance),
+        number: usize,
+        [this, other]: [Value; 2],
+        value: Value,
+    ) -> Value {
+        let constructor = Global {
+            source: sides.source,
+            member: self.world.source(sides.source).constructors(sides.member)[number],
+        };
+        self.constructed(constructor, instance, &[this, other, value])
     }
 
     /// A word of `rep` at its arguments, where the block states it reads

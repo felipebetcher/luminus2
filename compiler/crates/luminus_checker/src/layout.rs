@@ -9,8 +9,10 @@
 //! field (`features/properties`), whether each field of each constructor
 //! can be built (rule 5 of Rules), and the layout of each field, itself a
 //! question. So a type is laid out once where it is read, whatever holds
-//! it, and a `type` that holds itself by value is the question asking
-//! itself, which is stuck (`Question::assumption`). The rule reads the
+//! it. Each layout asked through a field of a `type` keeps the `type`s
+//! around it (`Inside`): a field that, as its `type` declares it, holds
+//! one of them not behind an address holds itself by value and is stuck,
+//! as is a question that asks itself. The rule reads the
 //! answers as a computation reads them (`waiting.rs`): it lays the level
 //! out with what is answered, asks each question it wanted, and lays it
 //! out again, until nothing is wanted.
@@ -38,16 +40,14 @@
 //! parameters of its `type` as declared. A `type` of no constructor is
 //! `.Record(.End, 0, 1)`.
 //!
-//! **Several constructors.** Each constructor at the arguments is built,
-//! never built (a field of a type none of whose constructors can be
-//! built), or waits (a field whose type is a variable bound before the
-//! constructor, or waits on one). None built is the record of no field;
-//! one built and none waiting is its record alone; two built are every
-//! record: at offset 0 with no tag where no two constructors meet
+//! **Several constructors.** Each constructor at the arguments is built
+//! or never built, as rule 5 answers it of its fields (the property
+//! `Built`). None built is the record of no field; one built is its
+//! record alone; two built are every record: at offset 0 with no tag where no two constructors meet
 //! (`language/proofs.md`, No size), in the niche shape where every record
 //! but one has no byte, that one's niche leaves out a value for each
 //! other and the `type` states no `#[tag(W)]`, and in the tag shape
-//! otherwise. Anything else is stuck.
+//! otherwise.
 //!
 //! **Niches.** The niche of a layout is the run of values one scalar in it
 //! holds, at its offset: an address is not zero, a tag holds the
@@ -124,7 +124,17 @@ enum Stop {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct LayoutAsked {
     call: (Global, Instance),
+    inside: Inside,
     read: ReadUnder<Value>,
+}
+
+/// The `type`s whose layout asks this one, each through a field that
+/// holds it by value: met again, it holds itself and has no size.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Inside(Option<Id<Box<[Global]>>>);
+
+impl Inside {
+    const NONE: Inside = Inside(None);
 }
 
 /// The question of a layout.
@@ -159,18 +169,8 @@ impl luminus_rules::Value for LaidOut {
 impl Question for Laying {
     type Answer = LaidOut;
     type Owner = Layouts;
-    // A round moves one way, from what it assumed, stuck, to a layout
-    // found.
     fn join(self, first: LaidOut, second: LaidOut) -> Option<LaidOut> {
-        match (first.0, second.0) {
-            (None, _) => Some(second),
-            (_, None) => Some(first),
-            _ => (first == second).then_some(first),
-        }
-    }
-    // A type that holds itself by value has no size.
-    fn assumption(self) -> Option<LaidOut> {
-        Some(LaidOut(None))
+        (first == second).then_some(first)
     }
 }
 
@@ -294,6 +294,7 @@ impl Values {
 pub(crate) struct Tables {
     asked: Interned<LayoutAsked>,
     laid: Interned<Laid>,
+    inside: Interned<Box<[Global]>>,
 }
 
 impl Tables {
@@ -301,6 +302,7 @@ impl Tables {
         Tables {
             asked: Interned::new(),
             laid: Interned::new(),
+            inside: Interned::new(),
         }
     }
 }
@@ -311,6 +313,7 @@ impl Tables {
 #[derive(Clone, Copy)]
 struct Words<'a> {
     call: (Global, Instance),
+    inside: Inside,
     layout: (Global, Instance, &'a [Member]),
     kind: (Global, Instance, &'a [Member]),
     flag: (Global, Instance, &'a [Member]),
@@ -345,14 +348,6 @@ enum ScalarKind {
     Code,
 }
 
-/// Whether a constructor of a `type` at its arguments can be built.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Built {
-    Yes,
-    Never,
-    Waits,
-}
-
 type Found = Result<Laid, Stop>;
 
 /// The layout of the type `question` asks, one level: what each field
@@ -371,7 +366,8 @@ pub(crate) fn laid_out<'b>(question: Laying, world: &World<'b>) -> Result<LaidOu
     loop {
         let (laying, wanted) = {
             let mut work = budget.work();
-            let laying = reader.laid_whole(&mut work, asked.call, asked.read.subject);
+            let laying =
+                reader.laid_whole(&mut work, (asked.call, asked.inside), asked.read.subject);
             (laying, work.wanted().to_vec())
         };
         match laying.map_err(|wrong| world.block_fault(None, wrong))? {
@@ -437,7 +433,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         }
         Ok(self
-            .layout_answer(work, call, type_)?
+            .layout_answer(work, (call, Inside::NONE), type_)?
             .ok()
             .map(|laid| laid.value))
     }
@@ -451,14 +447,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         call: (Global, Instance),
         type_: Value,
     ) -> Result<bool, Wrong> {
-        Ok(self.layout_answer(work, call, type_)?.is_ok())
+        Ok(self
+            .layout_answer(work, (call, Inside::NONE), type_)?
+            .is_ok())
     }
 
     /// The question of the layout of `type_` inside a record, read where
     /// this reader reads.
-    pub(crate) fn laying(self, call: (Global, Instance), type_: Value) -> Laying {
+    pub(crate) fn laying(self, call: (Global, Instance), inside: Inside, type_: Value) -> Laying {
         Laying(self.world.layouts.asked.intern(LayoutAsked {
             call,
+            inside,
             read: ReadUnder {
                 subject: type_,
                 clock: self.clock,
@@ -473,11 +472,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn layout_answer(
         self,
         work: &mut Work<'_>,
-        call: (Global, Instance),
+        (call, inside): ((Global, Instance), Inside),
         type_: Value,
     ) -> Result<Found, Wrong> {
         let type_ = self.weak_head(work, type_)?;
-        let question = self.laying(call, type_);
+        let question = self.laying(call, inside, type_);
         Ok(match self.answered(work, Wanted::Layout(question)) {
             None => Err(Stop::Waits),
             Some(answer) => match <LaidOut as luminus_rules::Value>::of(ValueId(answer)).0 {
@@ -502,12 +501,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn laid_whole(
         self,
         work: &mut Work<'_>,
-        call: (Global, Instance),
+        (call, inside): ((Global, Instance), Inside),
         type_: Value,
     ) -> Result<Found, Wrong> {
         let Some(words) = self.layout_words(work, call)? else {
             return Ok(Err(Stop::Stuck));
         };
+        let words = Words { inside, ..words };
         let store = self.store();
         let type_ = self.weak_head(work, type_)?;
         if let Node::Sort { .. } = store.node(type_) {
@@ -584,6 +584,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         Ok(Some(Words {
             call,
+            inside: Inside::NONE,
             layout,
             kind,
             flag,
@@ -737,6 +738,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             // A declared type the table does not hold.
             return Ok(Err(Stop::Stuck));
         };
+        let outer = words
+            .inside
+            .0
+            .map_or(&[][..], |id| &**self.world.layouts.inside.get(id));
+        let mut within = outer.to_vec();
+        within.push(global);
+        let words = Words {
+            inside: Inside(Some(self.world.layouts.inside.intern(within.into()))),
+            ..words
+        };
         let constructors = self.world.source(global.source).constructors(global.member);
         let constructor = |member: &Member| Global {
             source: global.source,
@@ -758,13 +769,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 if waits {
                     return Ok(Err(Stop::Waits));
                 }
-                let count = |which| built.iter().filter(|each| **each == which).count();
-                match (count(Built::Yes), count(Built::Waits)) {
-                    (0, 0) => return Ok(Ok(self.empty(words, false))),
-                    (1, 0) => {
+                match built.iter().filter(|built| **built).count() {
+                    0 => return Ok(Ok(self.empty(words, false))),
+                    1 => {
                         let alone = built
                             .iter()
-                            .position(|each| *each == Built::Yes)
+                            .position(|built| *built)
                             .ok_or(Wrong::Malformed)?;
                         return self.constructor_record(
                             work,
@@ -774,8 +784,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                             arguments,
                         );
                     }
-                    (2.., _) => {}
-                    _ => return Ok(Err(Stop::Stuck)),
+                    _ => {}
                 }
                 let mut records = Vec::with_capacity(constructors.len());
                 let mut stop = None;
@@ -835,7 +844,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Some(count_word) = natural::to_word(self.store().words(magnitude)) else {
                     return Ok(Err(Stop::Stuck));
                 };
-                let element = match self.layout_answer(work, words.call, *held)? {
+                let element = match self.layout_answer(work, (words.call, words.inside), *held)? {
                     Ok(element) => element,
                     Err(stop) => return Ok(Err(stop)),
                 };
@@ -854,7 +863,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
             (Some(Table::Unaligned), [inner]) => {
-                match self.layout_answer(work, words.call, *inner)? {
+                match self.layout_answer(work, (words.call, words.inside), *inner)? {
                     Ok(inner) => Ok(Laid {
                         value: self.node(
                             words.layout,
@@ -896,18 +905,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         (_, instance, parameters): (Global, Instance, usize),
         constructor: Global,
         arguments: &[Value],
-    ) -> Result<Option<Built>, Wrong> {
+    ) -> Result<Option<bool>, Wrong> {
         let declared = self.declared_type(work, constructor, instance)?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
-            return Ok(Some(Built::Yes));
+            return Ok(Some(true));
         };
         let Some(given) = arguments.get(..parameters) else {
             return Err(Wrong::Malformed);
         };
-        let first = self.depth;
         let mut reader = self;
         let mut values = given.to_vec();
-        let mut built = Some(Built::Yes);
+        let mut built = Some(true);
         for _ in parameters..self.binders(closure) {
             let type_ = reader.binder_type(work, closure, &values)?;
             let question =
@@ -915,22 +923,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .property(Property::Built, type_, reader.context, reader.clock);
             match reader.answered(work, Wanted::Property(question)) {
                 None => built = None,
-                Some(0) => return Ok(Some(Built::Never)),
-                Some(_) => {
-                    // A field whose type waits on what is bound before the
-                    // constructor may be of a type with no value.
-                    let head = reader.weak_head(work, type_)?;
-                    if matches!(self.store().node(head), Node::Waits { .. })
-                        && self
-                            .world
-                            .named(work, head)?
-                            .iter()
-                            .any(|level| *level < first)
-                        && built == Some(Built::Yes)
-                    {
-                        built = Some(Built::Waits);
-                    }
-                }
+                Some(0) => return Ok(Some(false)),
+                Some(_) => {}
             }
             let (inside, variable) = reader.bound(type_);
             reader = inside;
@@ -1170,14 +1164,23 @@ impl<'w, 'b> Reader<'w, 'b> {
             let type_ = reader.binder_type(work, closure, &values)?;
             let class_type = match &declared {
                 Some((declared_reader, declared_values)) => {
-                    declared_reader.binder_type(work, closure, declared_values)?
+                    let class_type = declared_reader.binder_type(work, closure, declared_values)?;
+                    // A field that holds, as its `type` declares it, a
+                    // `type` whose layout asks this one holds itself by
+                    // value: it has no size.
+                    if !matches!(mark, Some(Class::Ghost | Class::Tracked))
+                        && declared_reader.holds_inside(work, class_type, words.inside)?
+                    {
+                        return Ok(Err(Stop::Stuck));
+                    }
+                    class_type
                 }
                 None => type_,
             };
             let erased = match mark {
                 Some(Class::Ghost | Class::Tracked) => Some(true),
                 _ => {
-                    let class_reader = declared.as_ref().map_or(reader, |(at, _)| *at);
+                    let class_reader = declared.as_ref().map_or(reader, |(at, ..)| *at);
                     // A field that may be in the program has bytes where
                     // its type, at the arguments, has.
                     class_reader
@@ -1198,7 +1201,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     facts.push(type_);
                 }
                 Some(false) => {
-                    match reader.layout_answer(work, words.call, type_)? {
+                    match reader.layout_answer(work, (words.call, words.inside), type_)? {
                         Ok(laid) => fields.push(Some(laid)),
                         Err(Stop::Waits) => {
                             waits = true;
@@ -1297,6 +1300,56 @@ impl<'w, 'b> Reader<'w, 'b> {
             align,
             niche,
         }))
+    }
+
+    /// Whether `type_`, a field's type as its `type` declares it, holds
+    /// one of the `type`s of `inside` at any depth of the arguments of
+    /// its formers and of the fields of its tuple types, but behind an
+    /// address. A loop over a stack of the types still to read.
+    fn holds_inside(
+        self,
+        work: &mut Work<'_>,
+        type_: Value,
+        inside: Inside,
+    ) -> Result<bool, Wrong> {
+        let Some(inside) = inside.0 else {
+            return Ok(false);
+        };
+        let formers = self.world.layouts.inside.get(inside);
+        let store = self.store();
+        let mut stack = vec![(self, type_)];
+        while let Some((reader, at)) = stack.pop() {
+            work.step()?;
+            let at = reader.weak_head(work, at)?;
+            if let Node::TupleType(closure) = store.node(at) {
+                let mut inner = reader;
+                let mut values = Vec::new();
+                for _ in 0..reader.binders(closure) {
+                    let field = inner.binder_type(work, closure, &values)?;
+                    stack.push((inner, field));
+                    let (inside, variable) = inner.bound(field);
+                    inner = inside;
+                    values.push(variable);
+                }
+                continue;
+            }
+            let Some((global, _, arguments)) = self.applied(at) else {
+                continue;
+            };
+            if formers.contains(&global) {
+                return Ok(true);
+            }
+            if !matches!(
+                self.known(global),
+                Some(Known::Former {
+                    table: Some(Table::Address),
+                    ..
+                })
+            ) {
+                stack.extend(arguments.into_iter().map(|argument| (reader, argument)));
+            }
+        }
+        Ok(false)
     }
 
     /// The values the facts of the erased fields of a record leave each

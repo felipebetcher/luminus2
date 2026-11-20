@@ -413,18 +413,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(Some(frame))
     }
 
-    /// The binders of the fields of a record type at its weak head, and
-    /// the values they are read under before the first field: a tuple
-    /// type's, or the constructor's of a `type` of one constructor at the
-    /// parameters it is applied to.
-    pub(crate) fn record_closure(
-        self,
-        work: &mut Work<'_>,
-        record: Value,
-    ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
-        self.record_closure_at(work, record, None)
-    }
-
     /// The binders of the fields of a record type, as `record_closure`
     /// reads them; of a variant, a `type` of several constructors, those
     /// of the constructor `value` is of, where a value is given
