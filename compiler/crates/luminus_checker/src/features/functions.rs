@@ -344,13 +344,19 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             ends,
         });
     }
+    let variables = std::mem::take(&mut variables);
     let step = move |work: &mut Work<'_>| reader.result(work, closure, &variables);
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
         ask(world.fits(here.asked, result, context, Fit::InProgram)).await?;
     }
-    let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
+    let mut parts = event(
+        asked,
+        (parts, Event::Binds(std::mem::take(&mut bound))),
+        world,
+    )
+    .await?;
     let typed = {
         let answered = ask(world.check(Asked {
             standing,
