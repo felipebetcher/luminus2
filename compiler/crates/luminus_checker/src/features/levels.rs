@@ -8,9 +8,10 @@ use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
-use crate::evaluate::{Budget, Reader};
-use crate::features::Here;
+use crate::evaluate::Reader;
+use crate::features::{Here, computed};
 use crate::values::{Environment, Instance, Node, Refinements, Source};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Levels;
@@ -68,45 +69,41 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         clock,
         standing: crate::world::Standing::Erased,
     };
-    let mut budget = Budget::new();
-    let sort = {
-        let reader = Reader {
-            world,
-            clock,
-            refinements: Refinements::NONE,
-            context: Context::EMPTY,
-            depth: 0,
-        };
-        let refuse = |wrong| world.fault(at(type_, Context::EMPTY), wrong);
+    let reader = Reader {
+        world,
+        clock,
+        refinements: Refinements::NONE,
+        context: Context::EMPTY,
+        depth: 0,
+    };
+    let step = move |work: &mut Work<'_>| {
         let store = &world.store;
-        let mut sort = reader
-            .evaluate(
-                &mut budget.work(),
-                Source::Work,
-                Instance::OWN,
-                Environment::EMPTY,
-                former_type,
-            )
-            .map_err(refuse)?;
+        let mut sort = reader.evaluate(
+            work,
+            Source::Work,
+            Instance::OWN,
+            Environment::EMPTY,
+            former_type,
+        )?;
         let mut depth = 0;
         loop {
-            sort = reader.weak_head(&mut budget.work(), sort).map_err(refuse)?;
+            sort = reader.weak_head(work, sort)?;
             match store.node(sort) {
                 Node::FunctionType { closure, .. } => {
                     let count = reader.binders(closure) as u32;
                     let variables: Vec<_> = (depth..depth + count)
                         .map(|level| store.variable(level))
                         .collect();
-                    sort = reader
-                        .result(&mut budget.work(), closure, &variables)
-                        .map_err(refuse)?;
+                    sort = reader.result(work, closure, &variables)?;
                     depth += count;
                 }
-                Node::Sort { level, .. } => break level,
-                _ => return Err(refuse(Wrong::Malformed)),
+                Node::Sort { level, .. } => break Ok(level),
+                _ => return Err(Wrong::Malformed),
             }
         }
     };
+    let (mut budget, sort) =
+        computed(at(type_, Context::EMPTY), Budget::new(), step, world).await?;
     let Form::FunctionType { binders, .. } = block.form(type_) else {
         return Ok(());
     };
@@ -116,11 +113,16 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let part = at(binder.type_, context);
         let here = Here::new(world, part);
         let typed = ask(world.infer(part)).await?;
-        let level = here.sort_level(&mut budget, world.answer(typed).type_)?;
+        let typed_type = world.answer(typed).type_;
+        let step = move |work: &mut Work<'_>| {
+            let level = here.sort_level(work, typed_type)?;
+            Ok((level, here.evaluate(work, context, binder.type_)?))
+        };
+        let (level, type_);
+        (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {
             world.tell_field(part, sort, level);
         }
-        let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         context = world.bind(context, type_, None);
     }
     Ok(())

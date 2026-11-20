@@ -34,9 +34,9 @@ use luminus_terms::{AtDeclared, Class, Form, Judgment, Known, Read, Target};
 
 use super::{Next, Property, Shape, Then, Walk};
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::Work;
 use crate::propositions::judgment_goal;
 use crate::values::{Environment, Global, Instance, Node, Source, Value, Values};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// Whether a judgment holds, and the facts it read: bit 0 says whether

@@ -24,8 +24,9 @@ use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
 use super::class::{Answer, TypeClass};
 use super::{Fit, Properties, Property, Sought};
 use crate::World;
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::Reader;
 use crate::values::{Closure, Environment, Instance, Node, Refinements, Source, Value};
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 /// What the class of a member's declared type must bear out.
@@ -76,16 +77,17 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
         context: Context::EMPTY,
         depth: 0,
     };
-    let mut budget = Budget::new();
-    let type_ = reader
-        .evaluate(
-            &mut budget.work(),
+    let step = move |work: &mut Work<'_>| {
+        reader.evaluate(
+            work,
             Source::Work,
             Instance::OWN,
             Environment::EMPTY,
             at.term,
         )
-        .map_err(refuse)?;
+    };
+    let (budget, type_) = settled(Some(at), Budget::new(), step, world).await?;
+    let type_ = type_.map_err(refuse)?;
     let clock = world.whole_clock();
     if block.gives_proof(member) {
         let class = ask(world.property(Property::Class, type_, Context::EMPTY, clock))
@@ -105,28 +107,27 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.
-    let head = reader
-        .weak_head(&mut budget.work(), type_)
-        .map_err(refuse)?;
+    let step = move |work: &mut Work<'_>| {
+        let head = reader.weak_head(work, type_)?;
+        let mut result = head;
+        if let Node::FunctionType { closure, .. } = world.store.node(head) {
+            let count = reader.binders(closure) as u32;
+            let variables: Vec<_> = (0..count)
+                .map(|level| world.store.variable(level))
+                .collect();
+            let under = reader.result(work, closure, &variables)?;
+            result = reader.weak_head(work, under)?;
+        }
+        Ok((head, result))
+    };
+    let (_, read) = settled(Some(at), budget, step, world).await?;
+    let (head, result) = read.map_err(refuse)?;
     if let Node::FunctionType {
         kind: Kind::Runs,
         closure,
     } = world.store.node(head)
     {
         passes_no_opened(at, closure, world).await?;
-    }
-    let mut result = head;
-    if let Node::FunctionType { closure, .. } = world.store.node(head) {
-        let count = reader.binders(closure) as u32;
-        let variables: Vec<_> = (0..count)
-            .map(|level| world.store.variable(level))
-            .collect();
-        let under = reader
-            .result(&mut budget.work(), closure, &variables)
-            .map_err(refuse)?;
-        result = reader
-            .weak_head(&mut budget.work(), under)
-            .map_err(refuse)?;
     }
     if let Node::Sort { class, .. } = world.store.node(result) {
         return if class.is_none() && external {
@@ -192,9 +193,11 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
             depth: index as u32,
             ..reader
         };
-        let type_ = reader
-            .binder_type(&mut budget.work(), closure, &variables)
-            .map_err(refuse)?;
+        let before = variables.clone();
+        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let type_;
+        (budget, type_) = settled(Some(at), budget, step, world).await?;
+        let type_ = type_.map_err(refuse)?;
         let binder = binders.get(index);
         if !binder.constant && binder.mark != Some(Class::Ghost) {
             // A binder held `tracked` reads the class a `type` states of
@@ -220,9 +223,9 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         depth: binders.len() as u32,
         ..reader
     };
-    let result = reader
-        .result(&mut budget.work(), closure, &variables)
-        .map_err(refuse)?;
+    let step = move |work: &mut Work<'_>| reader.result(work, closure, &variables);
+    let (_, result) = settled(Some(at), budget, step, world).await?;
+    let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {
         return Err(refuse(Wrong::OpenedPassed));
     }

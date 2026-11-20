@@ -19,12 +19,12 @@ use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Form, Known, Read, Term};
 
 use crate::World;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{At, Part, Parts, Stands, answer, place};
+use crate::features::{Here, computed};
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Numbers;
@@ -54,11 +54,9 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     };
     let (parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let mut parts = parts;
-    let mut budget = Budget::new();
-    let number_type = here
-        .reader()
-        .number_type(&mut budget.work(), type_)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let reader = here.reader();
+    let step = move |work: &mut Work<'_>| reader.number_type(work, type_);
+    let (_, number_type) = computed(asked, Budget::new(), step, world).await?;
     let fits = match (number_type, rest) {
         (NumberType::Natural(_), _) => !negative,
         (NumberType::Fixed { signed, bits }, None) => fits(signed, bits, negative, magnitude),
@@ -135,10 +133,13 @@ fn stated_type<'b>(
     world: &World<'b>,
 ) -> Result<(Parts, Value), Refusal> {
     let here = Here::new(world, asked);
-    let mut budget = Budget::new();
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, type_type)?;
-    let type_ = here.evaluate(&mut budget, here.asked.context, stated)?;
-    Ok((parts, here.weak_head(&mut budget, type_)?))
+    let step = move |work: &mut Work<'_>| {
+        here.sort_level(work, type_type)?;
+        let type_ = here.evaluate(work, here.asked.context, stated)?;
+        here.weak_head(work, type_)
+    };
+    let (_, type_) = computed(asked, Budget::new(), step, world).await?;
+    Ok((parts, type_))
 }

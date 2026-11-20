@@ -6,13 +6,13 @@
 use luminus_rules::{Refusal, ask, rule};
 
 use crate::World;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::conversion::fits;
 use crate::features::properties::Fit;
+use crate::features::{evaluated, weak_head};
 use crate::questions::{Check, Infer};
 use crate::values::Node;
+use crate::waiting::Budget;
 use crate::world::{Asked, Typed, Wrong};
 
 /// A form no feature answers yet.
@@ -27,7 +27,6 @@ pub(crate) fn unread<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Re
 #[rule]
 pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
-    let here = Here::new(world, asked);
     let expected = asked.expected.expect("a question to check names a type");
     let mut parts = Parts::default();
     let found = {
@@ -40,13 +39,14 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     };
     let found_type = found.type_(world);
     fits(asked, (asked.context, found_type, expected), world).await?;
-    let mut budget = Budget::new();
     // A type given for a marked sort belongs to it by its class.
+    let (budget, head) = weak_head(asked, Budget::new(), expected, world).await?;
     if let Node::Sort {
         class: Some(sort), ..
-    } = world.store.node(here.weak_head(&mut budget, expected)?)
+    } = world.store.node(head)
     {
-        let type_ = here.evaluate(&mut budget, asked.context, asked.term)?;
+        let read = (asked.context, asked.term);
+        let (_, type_) = evaluated(asked, budget, read, world).await?;
         ask(world.fits(asked, type_, asked.context, Fit::Sort(sort))).await?;
     }
     let parts = place(asked, (parts, found, Stands::Value), world).await?;

@@ -17,11 +17,11 @@ use luminus_terms::{Form, Read};
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::equality::Equality;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
+use crate::features::{Here, computed};
 use crate::questions::Infer;
 use crate::values::{Node, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Typed, Wrong};
 
 pub struct Casts;
@@ -51,8 +51,13 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         };
         let side_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        here.sort_level(&mut budget, side_type)?;
-        sides.push(here.evaluate(&mut budget, context, side)?);
+        let step = move |work: &mut Work<'_>| {
+            here.sort_level(work, side_type)?;
+            here.evaluate(work, context, side)
+        };
+        let value;
+        (budget, value) = computed(asked, budget, step, world).await?;
+        sides.push(value);
     }
     // A proof has to end.
     let typed = {
@@ -61,7 +66,9 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     };
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    proves(here, &mut budget, context, proved, (sides[0], sides[1]))?;
+    let both = (sides[0], sides[1]);
+    let step = move |work: &mut Work<'_>| Ok(proves(here, work, context, proved, both));
+    computed(asked, budget, step, world).await?.1?;
     // A cast is the value it casts.
     let typed = {
         let answered = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
@@ -94,18 +101,18 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     };
     let family_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let family_type = reader
-        .read_type(&mut budget.work(), family_type)
-        .map_err(|wrong| here.refuse(wrong))?;
-    let Node::FunctionType { closure, .. } = world.store.node(family_type) else {
-        return Err(here.refuse(Wrong::Malformed));
+    let step = move |work: &mut Work<'_>| {
+        let family_type = reader.read_type(work, family_type)?;
+        let Node::FunctionType { closure, .. } = world.store.node(family_type) else {
+            return Err(Wrong::Malformed);
+        };
+        if reader.binders(closure) != 1 {
+            return Err(Wrong::Malformed);
+        }
+        Ok((closure, reader.binder_type(work, closure, &[])?))
     };
-    if reader.binders(closure) != 1 {
-        return Err(here.refuse(Wrong::Malformed));
-    }
-    let binder = reader
-        .binder_type(&mut budget.work(), closure, &[])
-        .map_err(|wrong| here.refuse(wrong))?;
+    let (closure, binder);
+    (budget, (closure, binder)) = computed(asked, budget, step, world).await?;
     let mut sides = Vec::with_capacity(2);
     for side in [left, right] {
         let typed = {
@@ -117,12 +124,19 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             parts.part(answered)
         };
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        sides.push(here.evaluate(&mut budget, context, side)?);
+        let step = move |work: &mut Work<'_>| here.evaluate(work, context, side);
+        let value;
+        (budget, value) = computed(asked, budget, step, world).await?;
+        sides.push(value);
     }
-    let sort = reader
-        .result(&mut budget.work(), closure, &sides[..1])
-        .map_err(|wrong| here.refuse(wrong))?;
-    here.sort_level(&mut budget, sort)?;
+    let left_side = sides[0];
+    let step = move |work: &mut Work<'_>| {
+        let sort = reader.result(work, closure, &[left_side])?;
+        here.sort_level(work, sort)?;
+        Ok(sort)
+    };
+    let sort;
+    (budget, sort) = computed(asked, budget, step, world).await?;
     // What `ap` gives is a proof, which has to end.
     let typed = {
         let answered = ask(world.infer(here.erased(proof, context))).await?;
@@ -130,14 +144,19 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     };
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let equality = proves(here, &mut budget, context, proved, (sides[0], sides[1]))?;
-    let function = here.evaluate(&mut budget, context, family)?;
-    let mut at = |side: Value| {
-        reader
-            .apply(&mut budget.work(), function, &[side])
-            .map_err(|wrong| here.refuse(wrong))
+    let both = (sides[0], sides[1]);
+    let step = move |work: &mut Work<'_>| {
+        let equality = match proves(here, work, context, proved, both) {
+            Ok(equality) => equality,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let function = here.evaluate(work, context, family)?;
+        let one = reader.apply(work, function, &[both.0])?;
+        let other = reader.apply(work, function, &[both.1])?;
+        Ok(Ok((equality, one, other)))
     };
-    let (one, other) = (at(sides[0])?, at(sides[1])?);
+    let (_, made) = computed(asked, budget, step, world).await?;
+    let (equality, one, other) = made?;
     let type_ = reader.equal_at(equality.former, sort, one, other);
     answer(asked, (parts, type_), world).await
 }
@@ -146,16 +165,14 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
 /// order, their levels aside; the equality, where it is.
 fn proves(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     context: Context,
     proved: Value,
     (left, right): (Value, Value),
 ) -> Result<Equality, Refusal> {
     let reader = here.reader_in(context);
-    let refuse = |wrong| here.refuse(wrong);
-    let proved = reader
-        .weak_head(&mut budget.work(), proved)
-        .map_err(refuse)?;
+    let refuse = move |wrong| here.refuse(wrong);
+    let proved = reader.weak_head(work, proved).map_err(refuse)?;
     let Some(equality) = reader.as_equality(proved) else {
         return Err(refuse(Wrong::Mismatch {
             found: None,
@@ -168,7 +185,7 @@ fn proves(
         let mut same = true;
         for (stated, side) in [(equality.left, one), (equality.right, other)] {
             if !converting
-                .compare(&mut budget.work(), depth, stated, side, Comparison::Same)
+                .compare(work, depth, stated, side, Comparison::Same)
                 .map_err(refuse)?
             {
                 same = false;

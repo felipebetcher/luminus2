@@ -12,7 +12,6 @@ use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::Need;
-use crate::evaluate::Work;
 use crate::features::actions::{Acting, Reason};
 use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
@@ -20,6 +19,7 @@ use crate::features::uses::{Path, PathNode, Usage, Uses, UsesNode};
 use crate::values::{
     Closure, Elimination, Environment, Head, Node, Refinements, Resume, Source, Spine, Store, Value,
 };
+use crate::waiting::Work;
 
 /// The block in work, and what the rules share.
 pub struct World<'b> {
@@ -43,8 +43,6 @@ pub struct World<'b> {
     /// What the rules tell of the block's levels, read once they end
     /// (`table.rs`).
     pub(crate) told: Interned<crate::table::Told>,
-    /// The answers of questions a computation reads (`waiting.rs`).
-    pub(crate) answers: crate::waiting::Answers,
     /// The layouts asked and found (`layout.rs`).
     pub(crate) layouts: crate::layout::Tables,
     /// The properties of types asked (`features/properties`).
@@ -68,7 +66,6 @@ impl<'b> World<'b> {
             faults: Interned::new(),
             needs: Interned::new(),
             told: Interned::new(),
-            answers: crate::waiting::Answers::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),

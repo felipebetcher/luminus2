@@ -30,9 +30,10 @@
 use luminus_terms::{Known, Read as _, RepWord, Stating, Table, Target};
 
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 impl<'w, 'b> Reader<'w, 'b> {

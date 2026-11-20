@@ -4,11 +4,11 @@
 use luminus_rules::{Feature, Refusal, rule};
 
 use crate::World;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Parts, answer};
+use crate::features::{Here, evaluated};
 use crate::questions::Infer;
 use crate::values::Node;
+use crate::waiting::Budget;
 use crate::world::{Typed, Wrong};
 
 pub struct Sorts;
@@ -18,8 +18,7 @@ impl Feature for Sorts {}
 pub(crate) fn infer_sort<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let mut budget = Budget::new();
-    let sort = here.evaluate(&mut budget, asked.context, asked.term)?;
+    let (_, sort) = evaluated(asked, Budget::new(), (asked.context, asked.term), world).await?;
     let Node::Sort { level, .. } = world.store.node(sort) else {
         return Err(here.refuse(Wrong::Malformed));
     };

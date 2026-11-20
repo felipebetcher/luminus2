@@ -14,7 +14,7 @@ use luminus_terms::{Form, Kind, Read};
 
 use super::{Next, Shape, Walk};
 use crate::compile_time::chosen_type;
-use crate::evaluate::Work;
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 impl Walk<'_, '_> {

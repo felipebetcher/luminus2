@@ -41,7 +41,7 @@ use std::sync::Arc;
 use luminus_structures::{Filled, Id, Interned};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
-use crate::waiting::Wanted;
+use crate::waiting::{Reads, Wanted};
 use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
@@ -190,6 +190,14 @@ pub enum Head {
     /// step of evaluation read it and stopped there. It opens to what it
     /// stands for once the answer is given.
     Unanswered(Id<Waiting>),
+}
+
+/// A value kept for every rule, with the answers computing it read
+/// (`waiting.rs`, `Reads`): a computation that wanted none gave it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Kept {
+    pub(crate) value: Value,
+    pub(crate) reads: Reads,
 }
 
 /// Where evaluation stopped for an answer: the question, and what the
@@ -434,11 +442,13 @@ pub struct Store {
     pub(crate) families: Interned<Family>,
     pub(crate) waitings: Interned<Waiting>,
     /// The value of each closure evaluated so far whose form computes,
-    /// by what it was read under (`evaluate.rs`, `evaluate`).
-    pub(crate) evaluations: Filled<ReadUnder<Closure>, Value>,
+    /// by what it was read under (`evaluate.rs`, `evaluate`), with the
+    /// answers it read.
+    pub(crate) evaluations: Filled<ReadUnder<Closure>, Kept>,
     /// The weak head of each value opened so far, by what it was read
-    /// under.
-    pub(crate) heads: Filled<ReadUnder<Value>, Value>,
+    /// under, with the answers it read.
+    pub(crate) heads: Filled<ReadUnder<Value>, Kept>,
+    reads: Interned<Box<[Wanted]>>,
 }
 
 impl Store {
@@ -458,6 +468,7 @@ impl Store {
             waitings: Interned::new(),
             evaluations: Filled::new(),
             heads: Filled::new(),
+            reads: Interned::new(),
         }
     }
 
@@ -587,18 +598,6 @@ impl Store {
         *self.waitings.get(id)
     }
 
-    /// Whether `waiting` is `value` waiting on an answer as it is, with
-    /// nothing done to it.
-    pub(crate) fn waits_for(&self, waiting: Value, value: Value) -> bool {
-        match self.node(waiting) {
-            Node::Waits {
-                head: Head::Unanswered(id),
-                spine: Spine::NONE,
-            } => self.waiting_of(id).resume == Resume::Value(value),
-            _ => false,
-        }
-    }
-
     /// The question a value waits on, where it waits on one.
     pub(crate) fn unanswered(&self, value: Value) -> Option<Wanted> {
         match self.node(value) {
@@ -608,6 +607,17 @@ impl Store {
             } => Some(self.waiting_of(id).question),
             _ => None,
         }
+    }
+
+    pub(crate) fn reads(&self, reads: Vec<Wanted>) -> Reads {
+        if reads.is_empty() {
+            return Reads(None);
+        }
+        Reads(Some(self.reads.intern(reads.into())))
+    }
+
+    pub(crate) fn reads_of(&self, reads: Reads) -> &[Wanted] {
+        reads.0.map_or(&[], |id| self.reads.get(id))
     }
 
     pub fn statement(&self, statement: StatementClosure) -> Statement {

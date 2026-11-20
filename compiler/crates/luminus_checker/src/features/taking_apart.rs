@@ -30,11 +30,11 @@ use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Re
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::Budget;
 use crate::features::answers::{Event, Fields, Holding, Parts, Stands, event, place};
-use crate::features::{Here, never_built};
+use crate::features::{Here, never_built, stepped};
 use crate::unify::{Equation, Unifying};
 use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
 /// The `type` applied that a scrutinee is of.
@@ -119,7 +119,10 @@ pub(crate) fn constructor_branches<'b>(
     let start = world.depth(asked.context);
     for number in numbers {
         let branch = branches.get(number);
-        let entry = enter(here, &mut budget, &taken, number, scrutinee)?;
+        let held = taken.clone();
+        let step = move |work: &mut Work<'_>| enter(here, work, &held, number, scrutinee);
+        let entry;
+        (budget, entry) = stepped(asked, budget, step, world).await?;
         let (entered, branch, fits) = match (entry, branch) {
             (Entry::Omitted(_), None) => continue,
             (Entry::Fits(_), None) => return Err(here.refuse(Wrong::MissingBranch)),
@@ -136,7 +139,10 @@ pub(crate) fn constructor_branches<'b>(
             world,
         )
         .await?;
-        let expected = motive_at(here, &mut budget, motive, entered.at)?;
+        let at = entered.at;
+        let step = move |work: &mut Work<'_>| motive_at(here, work, motive, at);
+        let expected;
+        (budget, expected) = stepped(asked, budget, step, world).await?;
         let typed = {
             let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
             parts.part(answered)
@@ -193,9 +199,20 @@ pub(crate) fn hypotheses<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        here.sort_level(&mut budget, type_type)?;
-        let type_ = in_context(here, context).evaluate(&mut budget, context, type_term)?;
-        if !states_equation(here, &mut budget, context, type_, equation)? {
+        let step = move |work: &mut Work<'_>| {
+            here.sort_level(work, type_type)
+                .map_err(|wrong| here.refuse(wrong))?;
+            let type_ = in_context(here, context)
+                .evaluate(work, context, type_term)
+                .map_err(|wrong| here.refuse(wrong))?;
+            Ok((
+                type_,
+                states_equation(here, work, context, type_, equation)?,
+            ))
+        };
+        let (type_, states);
+        (budget, (type_, states)) = stepped(asked, budget, step, world).await?;
+        if !states {
             return Err(here.refuse(Wrong::Hypothesis));
         }
         context = world.bind(context, type_, None);
@@ -238,22 +255,33 @@ pub(crate) fn default_branch<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        here.sort_level(&mut budget, type_type)?;
-        let stated = here.evaluate(&mut budget, context, type_term)?;
-        if !states_exclusion(
-            here,
-            &mut budget,
-            context,
-            stated,
-            &taken,
-            number,
-            (scrutinee_value, scrutinee_type),
-        )? {
+        let held = taken.clone();
+        let step = move |work: &mut Work<'_>| {
+            here.sort_level(work, type_type)
+                .map_err(|wrong| here.refuse(wrong))?;
+            let stated = here
+                .evaluate(work, context, type_term)
+                .map_err(|wrong| here.refuse(wrong))?;
+            let excludes = states_exclusion(
+                here,
+                work,
+                context,
+                stated,
+                &held,
+                number,
+                (scrutinee_value, scrutinee_type),
+            )?;
+            Ok((stated, excludes))
+        };
+        let (stated, excludes);
+        (budget, (stated, excludes)) = stepped(asked, budget, step, world).await?;
+        if !excludes {
             return Err(here.refuse(Wrong::Hypothesis));
         }
         context = world.bind(context, stated, None);
     }
-    let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
+    let step = move |work: &mut Work<'_>| motive_at(here, work, motive, scrutinee_value);
+    let (_, expected) = stepped(asked, budget, step, world).await?;
     let typed = {
         let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
         parts.part(answered)
@@ -286,7 +314,7 @@ fn in_context<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Here<'w, 'b> {
 /// the value.
 pub(crate) fn motive_at(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     motive: Motive,
     value: Value,
 ) -> Result<Value, Refusal> {
@@ -300,7 +328,7 @@ pub(crate) fn motive_at(
         .push(world.environment(here.asked.context), value);
     here.reader()
         .evaluate(
-            &mut budget.work(),
+            work,
             crate::values::Source::Work,
             Instance::OWN,
             environment,
@@ -313,12 +341,14 @@ pub(crate) fn motive_at(
 /// another head has no constructors to look at.
 pub(crate) fn taken_apart(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     type_: Value,
 ) -> Result<TakenApart, Refusal> {
     let world = here.world;
     let reader = here.reader();
-    let type_ = here.weak_head(budget, type_)?;
+    let type_ = here
+        .weak_head(work, type_)
+        .map_err(|wrong| here.refuse(wrong))?;
     let (former, instance, arguments) = match world.store.node(type_) {
         Node::Rigid {
             global,
@@ -372,7 +402,7 @@ pub(crate) fn taken_apart(
 /// apart, where it is a function type.
 fn declared_closure(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     taken: &TakenApart,
     global: Global,
 ) -> Result<Option<Closure>, Refusal> {
@@ -384,7 +414,7 @@ fn declared_closure(
         .ok_or_else(|| here.refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(
-            &mut budget.work(),
+            work,
             global.source,
             taken.instance,
             Environment::EMPTY,
@@ -401,7 +431,7 @@ fn declared_closure(
 /// over new variables for its fields bound in `context`.
 fn constructed(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     taken: &TakenApart,
     number: u32,
     context: Context,
@@ -409,12 +439,12 @@ fn constructed(
     let world = here.world;
     let store = &world.store;
     let reader = here.reader();
-    let refuse = |wrong| here.refuse(wrong);
+    let refuse = move |wrong| here.refuse(wrong);
     let constructor = taken.constructors[number as usize];
     let mut arguments = taken.arguments[..taken.parameters].to_vec();
     let mut fields = Vec::new();
     let mut context = context;
-    let type_ = match declared_closure(here, budget, taken, constructor)? {
+    let type_ = match declared_closure(here, work, taken, constructor)? {
         Some(closure) => {
             let count = reader.binders(closure);
             if count < taken.parameters {
@@ -422,15 +452,13 @@ fn constructed(
             }
             for _ in taken.parameters..count {
                 let field_type = reader
-                    .binder_type(&mut budget.work(), closure, &arguments)
+                    .binder_type(work, closure, &arguments)
                     .map_err(refuse)?;
                 arguments.push(store.variable(world.depth(context)));
                 fields.push(field_type);
                 context = world.bind_variable(context, (field_type, None), taken.fields);
             }
-            reader
-                .result(&mut budget.work(), closure, &arguments)
-                .map_err(refuse)?
+            reader.result(work, closure, &arguments).map_err(refuse)?
         }
         None if taken.parameters == 0 => {
             let declaration = world
@@ -439,7 +467,7 @@ fn constructed(
                 .ok_or_else(|| refuse(Wrong::Malformed))?;
             reader
                 .evaluate(
-                    &mut budget.work(),
+                    work,
                     constructor.source,
                     taken.instance,
                     Environment::EMPTY,
@@ -463,7 +491,7 @@ fn constructed(
 /// arguments before it, on its own side.
 fn index_equations(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     taken: &TakenApart,
     other: Value,
 ) -> Result<Vec<Equation>, Refusal> {
@@ -472,8 +500,10 @@ fn index_equations(
     }
     let world = here.world;
     let reader = here.reader();
-    let refuse = |wrong| here.refuse(wrong);
-    let other = here.weak_head(budget, other)?;
+    let refuse = move |wrong| here.refuse(wrong);
+    let other = here
+        .weak_head(work, other)
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::Rigid {
         global, arguments, ..
     } = world.store.node(other)
@@ -484,7 +514,7 @@ fn index_equations(
     if global != taken.former || other.len() != taken.arguments.len() {
         return Err(refuse(Wrong::Malformed));
     }
-    let Some(closure) = declared_closure(here, budget, taken, taken.former)? else {
+    let Some(closure) = declared_closure(here, work, taken, taken.former)? else {
         return Err(refuse(Wrong::Malformed));
     };
     let mut equations = Vec::with_capacity(other.len() - taken.parameters);
@@ -493,10 +523,10 @@ fn index_equations(
             left: taken.arguments[position],
             right: other[position],
             left_type: reader
-                .binder_type(&mut budget.work(), closure, &taken.arguments[..position])
+                .binder_type(work, closure, &taken.arguments[..position])
                 .map_err(refuse)?,
             right_type: reader
-                .binder_type(&mut budget.work(), closure, &other[..position])
+                .binder_type(work, closure, &other[..position])
                 .map_err(refuse)?,
         });
     }
@@ -507,14 +537,14 @@ fn index_equations(
 /// what its branch is checked with.
 pub(crate) fn enter(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     taken: &TakenApart,
     number: u32,
     (scrutinee, scrutinee_type): (Value, Value),
 ) -> Result<Entry, Refusal> {
-    let refuse = |wrong| here.refuse(wrong);
-    let constructed = constructed(here, budget, taken, number, here.asked.context)?;
-    let indices = index_equations(here, budget, taken, constructed.type_)?;
+    let refuse = move |wrong| here.refuse(wrong);
+    let constructed = constructed(here, work, taken, number, here.asked.context)?;
+    let indices = index_equations(here, work, taken, constructed.type_)?;
     let whole = Equation {
         left: scrutinee,
         right: constructed.value,
@@ -522,10 +552,9 @@ pub(crate) fn enter(
         right_type: constructed.type_,
     };
     let mut unifying = Unifying::new(here.reader(), constructed.context);
-    let mut work = budget.work();
-    let fitted = match unifying.unify(&mut work, indices.clone()).map_err(refuse)? {
+    let fitted = match unifying.unify(work, indices.clone()).map_err(refuse)? {
         Some(left) if left.is_empty() => unifying
-            .unify(&mut work, vec![whole])
+            .unify(work, vec![whole])
             .map_err(refuse)?
             .map(|left| (left, constructed.value)),
         Some(left) => Some((left, scrutinee)),
@@ -541,7 +570,7 @@ pub(crate) fn enter(
         return Ok(Entry::Omitted(Entered {
             context: constructed.context,
             fields,
-            equations: one_typed(&unifying, &mut work, began).map_err(refuse)?,
+            equations: one_typed(&unifying, work, began).map_err(refuse)?,
             at: scrutinee,
         }));
     };
@@ -551,7 +580,7 @@ pub(crate) fn enter(
     Ok(Entry::Fits(Entered {
         context,
         fields,
-        equations: one_typed(&unifying, &mut work, left).map_err(refuse)?,
+        equations: one_typed(&unifying, work, left).map_err(refuse)?,
         at,
     }))
 }
@@ -560,7 +589,7 @@ pub(crate) fn enter(
 /// type.
 fn one_typed(
     unifying: &Unifying<'_, '_>,
-    work: &mut crate::evaluate::Work<'_>,
+    work: &mut Work<'_>,
     equations: Vec<Equation>,
 ) -> Result<Vec<Equation>, Wrong> {
     let mut kept = Vec::with_capacity(equations.len());
@@ -582,12 +611,14 @@ fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b
 /// is one: the former the library names `Equal` applied.
 fn equality(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     context: Context,
     value: Value,
 ) -> Result<Option<[Value; 3]>, Refusal> {
     let world = here.world;
-    let value = in_context(here, context).weak_head(budget, value)?;
+    let value = in_context(here, context)
+        .weak_head(work, value)
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::Rigid {
         global, arguments, ..
     } = world.store.node(value)
@@ -611,12 +642,12 @@ fn equality(
 /// equality is at every level.
 pub(crate) fn states_equation(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     context: Context,
     stated: Value,
     equation: Equation,
 ) -> Result<bool, Refusal> {
-    let Some(sides) = equality(here, budget, context, stated)? else {
+    let Some(sides) = equality(here, work, context, stated)? else {
         return Ok(false);
     };
     let mut converting = converting(here, context);
@@ -626,7 +657,7 @@ pub(crate) fn states_equation(
         .zip([equation.left_type, equation.left, equation.right])
     {
         if !converting
-            .compare(&mut budget.work(), depth, stated, own, Comparison::Same)
+            .compare(work, depth, stated, own, Comparison::Same)
             .map_err(|wrong| here.refuse(wrong))?
         {
             return Ok(false);
@@ -642,7 +673,7 @@ pub(crate) fn states_equation(
 /// tuple type of the indices and of the type at them.
 fn states_exclusion(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     context: Context,
     stated: Value,
     taken: &TakenApart,
@@ -652,14 +683,16 @@ fn states_exclusion(
     let world = here.world;
     let store = &world.store;
     let reader = in_context(here, context).reader();
-    let refuse = |wrong| here.refuse(wrong);
-    let stated = here.weak_head(budget, stated)?;
+    let refuse = move |wrong| here.refuse(wrong);
+    let stated = here
+        .weak_head(work, stated)
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::FunctionType { closure, .. } = store.node(stated) else {
         return Ok(false);
     };
     // The binders of the stated type and the fields of the constructor
     // are one run of variables, from the depth of the context.
-    let constructed = constructed(here, budget, taken, number, context)?;
+    let constructed = constructed(here, work, taken, number, context)?;
     let fields = constructed.fields.len();
     if reader.binders(closure) != fields + 1 {
         return Ok(false);
@@ -669,27 +702,27 @@ fn states_exclusion(
         .map(|index| store.variable(depth + index))
         .collect();
     let mut converting = converting(here, context);
-    let mut same = |budget: &mut Budget, at: u32, left: Value, right: Value| {
+    let mut same = |work: &mut Work<'_>, at: u32, left: Value, right: Value| {
         converting
-            .compare(&mut budget.work(), at, left, right, Comparison::Same)
+            .compare(work, at, left, right, Comparison::Same)
             .map_err(refuse)
     };
     for (index, field_type) in constructed.fields.iter().enumerate() {
         let binder = reader
-            .binder_type(&mut budget.work(), closure, &variables[..index])
+            .binder_type(work, closure, &variables[..index])
             .map_err(refuse)?;
-        if !same(budget, depth + index as u32, binder, *field_type)? {
+        if !same(work, depth + index as u32, binder, *field_type)? {
             return Ok(false);
         }
     }
     let equation = reader
-        .binder_type(&mut budget.work(), closure, &variables[..fields])
+        .binder_type(work, closure, &variables[..fields])
         .map_err(refuse)?;
-    let result = reader
-        .result(&mut budget.work(), closure, &variables)
-        .map_err(refuse)?;
+    let result = reader.result(work, closure, &variables).map_err(refuse)?;
     let inside = depth + fields as u32 + 1;
-    let result = here.weak_head(budget, result)?;
+    let result = here
+        .weak_head(work, result)
+        .map_err(|wrong| here.refuse(wrong))?;
     let empty = match store.node(result) {
         Node::Rigid {
             global, arguments, ..
@@ -702,20 +735,22 @@ fn states_exclusion(
         }
         _ => false,
     };
-    let Some([type_, left, right]) = equality(here, budget, context, equation)? else {
+    let Some([type_, left, right]) = equality(here, work, context, equation)? else {
         return Ok(false);
     };
     if !empty {
         return Ok(false);
     }
     if taken.arguments.len() == taken.parameters {
-        return Ok(same(budget, inside, type_, scrutinee_type)?
-            && same(budget, inside, left, scrutinee)?
-            && same(budget, inside, right, constructed.value)?);
+        return Ok(same(work, inside, type_, scrutinee_type)?
+            && same(work, inside, left, scrutinee)?
+            && same(work, inside, right, constructed.value)?);
     }
     // Of a `type` with an index: the tuple type of the indices and of
     // the type at them, binder by binder.
-    let tuple_type = here.weak_head(budget, type_)?;
+    let tuple_type = here
+        .weak_head(work, type_)
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::TupleType(tuple) = store.node(tuple_type) else {
         return Ok(false);
     };
@@ -723,39 +758,37 @@ fn states_exclusion(
     if reader.binders(tuple) != indices + 1 {
         return Ok(false);
     }
-    let Some(former_closure) = declared_closure(here, budget, taken, taken.former)? else {
+    let Some(former_closure) = declared_closure(here, work, taken, taken.former)? else {
         return Ok(false);
     };
     let mut bound: Vec<Value> = Vec::with_capacity(indices);
     let mut of_former = taken.arguments[..taken.parameters].to_vec();
     for index in 0..indices {
         let at = inside + index as u32;
-        let binder = reader
-            .binder_type(&mut budget.work(), tuple, &bound)
-            .map_err(refuse)?;
+        let binder = reader.binder_type(work, tuple, &bound).map_err(refuse)?;
         let own = reader
-            .binder_type(&mut budget.work(), former_closure, &of_former)
+            .binder_type(work, former_closure, &of_former)
             .map_err(refuse)?;
-        if !same(budget, at, binder, own)? {
+        if !same(work, at, binder, own)? {
             return Ok(false);
         }
         let variable = store.variable(at);
         bound.push(variable);
         of_former.push(variable);
     }
-    let last = reader
-        .binder_type(&mut budget.work(), tuple, &bound)
-        .map_err(refuse)?;
+    let last = reader.binder_type(work, tuple, &bound).map_err(refuse)?;
     let family = store.value(Node::Rigid {
         global: taken.former,
         instance: taken.instance,
         arguments: store.values(&of_former),
     });
     let at = inside + indices as u32;
-    if !same(budget, at, last, family)? {
+    if !same(work, at, last, family)? {
         return Ok(false);
     }
-    let constructed_type = here.weak_head(budget, constructed.type_)?;
+    let constructed_type = here
+        .weak_head(work, constructed.type_)
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::Rigid {
         arguments: constructed_arguments,
         ..
@@ -773,7 +806,7 @@ fn states_exclusion(
     own_right.push(constructed.value);
     let own_left = store.value(Node::Tuple(store.values(&own_left)));
     let own_right = store.value(Node::Tuple(store.values(&own_right)));
-    Ok(same(budget, inside, left, own_left)? && same(budget, inside, right, own_right)?)
+    Ok(same(work, inside, left, own_left)? && same(work, inside, right, own_right)?)
 }
 
 /// What the proof of a `match` on a class owes: the context of two
@@ -784,14 +817,14 @@ fn states_exclusion(
 /// other.
 pub(crate) fn respected(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     taken: &TakenApart,
     motive: Motive,
 ) -> Result<(Context, Equation), Refusal> {
     let world = here.world;
     let store = &world.store;
     let reader = here.reader();
-    let refuse = |wrong| here.refuse(wrong);
+    let refuse = move |wrong| here.refuse(wrong);
     let Form::Match {
         branches, default, ..
     } = world.block.form(here.asked.term)
@@ -806,7 +839,7 @@ pub(crate) fn respected(
     let depth = world.depth(context);
     let (one, other) = (store.variable(depth), store.variable(depth + 1));
     let relation = reader
-        .apply(&mut budget.work(), *related, &[one, other])
+        .apply(work, *related, &[one, other])
         .map_err(refuse)?;
     let inside = world.bind(
         world.bind(world.bind(context, *of, None), *of, None),
@@ -822,17 +855,11 @@ pub(crate) fn respected(
             arguments: store.values(&arguments),
         })
     };
-    let at_one = motive_at(here, budget, motive, classed(one))?;
-    let at_other = motive_at(here, budget, motive, classed(other))?;
+    let at_one = motive_at(here, work, motive, classed(one))?;
+    let at_other = motive_at(here, work, motive, classed(other))?;
     let mut converting = converting(here, inside);
     let one_motive = converting
-        .compare(
-            &mut budget.work(),
-            depth + 3,
-            at_one,
-            at_other,
-            Comparison::Same,
-        )
+        .compare(work, depth + 3, at_one, at_other, Comparison::Same)
         .map_err(refuse)?;
     let branch = branches
         .get(0)
@@ -847,7 +874,7 @@ pub(crate) fn respected(
         let fields: &[Value] = if form.fields() == 1 { &[value] } else { &[] };
         reader
             .evaluate(
-                &mut budget.work(),
+                work,
                 crate::values::Source::Work,
                 Instance::OWN,
                 reader.extended(environment, fields),
@@ -879,14 +906,14 @@ pub(crate) fn respected(
 /// constructor and no index applied, and the parameters it is read at.
 pub(crate) fn record_binders(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     former: Global,
     instance: Instance,
     arguments: crate::values::Values,
 ) -> Result<(Closure, Vec<Value>), Refusal> {
     let world = here.world;
     let reader = here.reader();
-    let refuse = |wrong| here.refuse(wrong);
+    let refuse = move |wrong| here.refuse(wrong);
     let Some(Declaration::Former { .. }) = reader.declaration(former) else {
         return Err(refuse(Wrong::Malformed));
     };
@@ -899,21 +926,21 @@ pub(crate) fn record_binders(
         source: former.source,
         member: constructor,
     };
-    constructor_binders(here, budget, constructor, instance, arguments)
+    constructor_binders(here, work, constructor, instance, arguments)
 }
 
 /// The binders of a constructor read under `instance`, and the
 /// parameters of its type among `arguments`, which start with them.
 pub(crate) fn constructor_binders(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     constructor: Global,
     instance: Instance,
     arguments: Vec<Value>,
 ) -> Result<(Closure, Vec<Value>), Refusal> {
     let world = here.world;
     let reader = here.reader();
-    let refuse = |wrong| here.refuse(wrong);
+    let refuse = move |wrong| here.refuse(wrong);
     let parameters = reader
         .parameters_of_constructor(constructor)
         .map_err(refuse)? as usize;
@@ -927,7 +954,7 @@ pub(crate) fn constructor_binders(
         .ok_or_else(|| refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(
-            &mut budget.work(),
+            work,
             constructor.source,
             instance,
             Environment::EMPTY,
@@ -954,13 +981,19 @@ pub(crate) fn fitting_built<'b>(
     let mut budget = Budget::new();
     let mut fitting = 0;
     for number in 0..taken.constructors.len() as u32 {
-        let constructed = constructed(here, &mut budget, &taken, number, asked.context)?;
-        let indices = index_equations(here, &mut budget, &taken, constructed.type_)?;
-        let mut unifying = Unifying::new(here.reader(), constructed.context);
-        let fits = unifying
-            .unify(&mut budget.work(), indices)
-            .map_err(|wrong| here.refuse(wrong))?;
-        if fits.is_none() {
+        let held = taken.clone();
+        let step = move |work: &mut Work<'_>| {
+            let constructed = constructed(here, work, &held, number, asked.context)?;
+            let indices = index_equations(here, work, &held, constructed.type_)?;
+            let mut unifying = Unifying::new(here.reader(), constructed.context);
+            let fits = unifying
+                .unify(work, indices)
+                .map_err(|wrong| here.refuse(wrong))?;
+            Ok((constructed, fits.is_some()))
+        };
+        let (constructed, fits);
+        (budget, (constructed, fits)) = stepped(asked, budget, step, world).await?;
+        if !fits {
             continue;
         }
         let mut built = true;

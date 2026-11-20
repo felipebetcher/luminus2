@@ -28,8 +28,9 @@
 use luminus_structures::natural;
 use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Stating, Table};
 
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Resume, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// A binder of a frame: its type under the binders before it, its mark,

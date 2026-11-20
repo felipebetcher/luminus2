@@ -23,8 +23,8 @@
 use luminus_terms::{Class, Declaration};
 
 use super::{Next, Property, Shape, Then, Walk};
-use crate::evaluate::Work;
 use crate::values::{Global, Instance, Node, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 impl Walk<'_, '_> {

@@ -4,8 +4,9 @@
 use luminus_terms::{Form, Read};
 
 use crate::World;
-use crate::evaluate::{Budget, Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Elimination, Head, Node, Refinements, Resume, Source, Value};
+use crate::waiting::Work;
 use crate::world::{Clock, Fault, Wrong};
 
 impl World<'_> {
@@ -31,9 +32,7 @@ impl World<'_> {
     }
 
     fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
-        let mut budget = Budget::new();
-        let mut work = budget.work();
-        self.written_in(&mut work, value, depth, fuel)
+        crate::waiting::for_words(|work| self.written_in(work, value, depth, fuel))
     }
 
     fn written_in(&self, work: &mut Work<'_>, value: Value, depth: u32, fuel: u32) -> String {

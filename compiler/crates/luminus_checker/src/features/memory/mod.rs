@@ -29,12 +29,13 @@ use luminus_structures::Id;
 use luminus_terms::{Class, Form, Known, Read};
 
 use crate::World;
-use crate::evaluate::{Budget, Reader, Work};
-use crate::features::Here;
+use crate::evaluate::Reader;
 use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::conversion::fits;
+use crate::features::{Here, computed, stepped};
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value, Values};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Missing, Typed, Wrong};
 
 pub struct Memory;
@@ -57,23 +58,26 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
         let answered = ask(world.infer(here.erased(type_, asked.context))).await?;
         parts.part(answered)
     };
-    let mut budget = Budget::new();
     let stated_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, stated_type)?;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
     let address_type = address.type_(world);
-    let of = reader
-        .pointed(&mut budget.work(), address_type)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Malformed))?;
-    let pointer = here.evaluate(&mut budget, asked.context, type_)?;
-    let cell = reader
-        .pointed(&mut budget.work(), pointer)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Malformed))?;
-    for (context, found, expected) in cell_stands(here, &mut budget, of, field, cell)? {
+    let step = move |work: &mut Work<'_>| {
+        here.sort_level(work, stated_type).map_err(refuse)?;
+        let of = reader
+            .pointed(work, address_type)
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Malformed))?;
+        let pointer = here.evaluate(work, asked.context, type_).map_err(refuse)?;
+        let cell = reader
+            .pointed(work, pointer)
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Malformed))?;
+        Ok((pointer, cell_stands(here, work, of, field, cell)?))
+    };
+    let (_, (pointer, needed)) = stepped(asked, Budget::new(), step, world).await?;
+    for (context, found, expected) in needed {
         fits(asked, (context, found, expected), world).await?;
     }
     let at = At::item(asked, address_type);
@@ -86,7 +90,7 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
 /// asked, in a context.
 pub(crate) fn cell_stands(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     of: Value,
     field: u32,
     cell: Value,
@@ -94,7 +98,7 @@ pub(crate) fn cell_stands(
     let refuse = move |wrong| here.refuse(wrong);
     let frame = here
         .reader()
-        .frame(&mut budget.work(), of)
+        .frame(work, of)
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Malformed))?;
     let position = frame.parameters + field as usize;
@@ -102,19 +106,13 @@ pub(crate) fn cell_stands(
         .binders
         .get(position)
         .ok_or_else(|| refuse(Wrong::Malformed))?;
-    match frame
-        .reader
-        .has_cell(&mut budget.work(), binder)
-        .map_err(refuse)?
-    {
+    match frame.reader.has_cell(work, binder).map_err(refuse)? {
         Some(true) => {}
         Some(false) => return Err(refuse(Wrong::Malformed)),
         None => return Err(refuse(Wrong::Missing(Missing::Judgment))),
     }
     let context = frame.reader.context;
-    let mentioned = frame
-        .mentioned_before(&mut budget.work(), position)
-        .map_err(refuse)?;
+    let mentioned = frame.mentioned_before(work, position).map_err(refuse)?;
     if mentioned.is_empty() {
         return Ok(vec![(context, binder.type_, cell)]);
     }
@@ -127,7 +125,9 @@ pub(crate) fn cell_stands(
         })
     };
     let reader = frame.reader;
-    let head = here.read_type(budget, cell)?;
+    let head = here
+        .read_type(work, cell)
+        .map_err(|wrong| here.refuse(wrong))?;
     let Node::TupleType(closure) = world_node(here, head) else {
         return Err(mismatch());
     };
@@ -144,18 +144,14 @@ pub(crate) fn cell_stands(
         if binders.get(index).mark != Some(Class::Ghost) {
             return Err(mismatch());
         }
-        let stated = reader
-            .binder_type(&mut budget.work(), closure, &values)
-            .map_err(refuse)?;
+        let stated = reader.binder_type(work, closure, &values).map_err(refuse)?;
         needed.push((context, named.type_, stated));
         values.push(named.variable);
     }
     if binders.get(mentioned.len()).mark != binder.mark {
         return Err(mismatch());
     }
-    let stated = reader
-        .binder_type(&mut budget.work(), closure, &values)
-        .map_err(refuse)?;
+    let stated = reader.binder_type(work, closure, &values).map_err(refuse)?;
     needed.push((context, binder.type_, stated));
     Ok(needed)
 }
@@ -179,6 +175,7 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let items: Vec<_> = items.iter().collect();
+    let items_count = items.len();
     let refuse = move |wrong| here.refuse(wrong);
     let mut budget = Budget::new();
     let mut parts = Parts::default();
@@ -190,19 +187,29 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        here.sort_level(&mut budget, type_type)?;
-        stated.push(here.evaluate(&mut budget, asked.context, term)?);
+        let step = move |work: &mut Work<'_>| {
+            here.sort_level(work, type_type)?;
+            here.evaluate(work, asked.context, term)
+        };
+        let value;
+        (budget, value) = computed(asked, budget, step, world).await?;
+        stated.push(value);
     }
-    let array = here.weak_head(&mut budget, stated[0])?;
     let reader = here.reader();
-    let (_, _, [held, length]) = reader
-        .array_parts(&mut budget.work(), array)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Malformed))?;
-    if repeated && items.len() != 1 {
-        return Err(refuse(Wrong::Malformed));
-    }
-    let length = here.weak_head(&mut budget, length)?;
+    let type_stated = stated[0];
+    let step = move |work: &mut Work<'_>| {
+        let array = here.weak_head(work, type_stated).map_err(refuse)?;
+        let (_, _, [held, length]) = reader
+            .array_parts(work, array)
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Malformed))?;
+        if repeated && items_count != 1 {
+            return Err(refuse(Wrong::Malformed));
+        }
+        let length = here.weak_head(work, length).map_err(refuse)?;
+        Ok((array, held, length))
+    };
+    let (_, (array, held, length)) = stepped(asked, budget, step, world).await?;
     match world.store.node(length) {
         Node::Natural { magnitude, .. } => {
             let count = luminus_structures::natural::from_word(items.len() as u64);
@@ -249,7 +256,6 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let refuse = move |wrong| here.refuse(wrong);
-    let mut budget = Budget::new();
     let mut parts = Parts::default();
     let typed = {
         let answered = ask(world.infer(here.erased(type_, asked.context))).await?;
@@ -257,22 +263,29 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let type_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, type_type)?;
-    let array = here.evaluate(&mut budget, asked.context, type_)?;
-    let array = here.weak_head(&mut budget, array)?;
     let reader = here.reader();
-    let (_, _, [held, count]) = reader
-        .array_parts(&mut budget.work(), array)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Malformed))?;
+    let step = move |work: &mut Work<'_>| {
+        here.sort_level(work, type_type).map_err(refuse)?;
+        let array = here.evaluate(work, asked.context, type_).map_err(refuse)?;
+        let array = here.weak_head(work, array).map_err(refuse)?;
+        let (_, _, [held, count]) = reader
+            .array_parts(work, array)
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Malformed))?;
+        Ok((array, held, count))
+    };
+    let (budget, (array, held, count)) = stepped(asked, Budget::new(), step, world).await?;
     let stated = {
         let answered = ask(world.infer(here.erased(statement, asked.context))).await?;
         parts.part(answered)
     };
     let statement_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
-    let known = here.evaluate(&mut budget, asked.context, statement)?;
-    let known = here.weak_head(&mut budget, known)?;
+    let step = move |work: &mut Work<'_>| {
+        let known = here.evaluate(work, asked.context, statement)?;
+        here.weak_head(work, known)
+    };
+    let (budget, known) = computed(asked, budget, step, world).await?;
     let Node::Waits {
         head: Head::Global(global, _),
         spine: Spine::NONE,
@@ -290,17 +303,20 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let list_type = list_typed.type_(world);
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
     fits(asked, (asked.context, array, list_type), world).await?;
-    let list = here.evaluate(&mut budget, asked.context, cells)?;
-    let statement_type = here.read_type(&mut budget, statement_type)?;
-    let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
-        return Err(refuse(Wrong::Malformed));
+    let step = move |work: &mut Work<'_>| {
+        let list = here.evaluate(work, asked.context, cells).map_err(refuse)?;
+        let statement_type = here.read_type(work, statement_type).map_err(refuse)?;
+        let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
+            return Err(refuse(Wrong::Malformed));
+        };
+        if reader.binders(closure) != 3 {
+            return Err(refuse(Wrong::Malformed));
+        }
+        reader
+            .result(work, closure, &[held, count, list])
+            .map_err(refuse)
     };
-    if reader.binders(closure) != 3 {
-        return Err(refuse(Wrong::Malformed));
-    }
-    let proved = reader
-        .result(&mut budget.work(), closure, &[held, count, list])
-        .map_err(refuse)?;
+    let (_, proved) = stepped(asked, budget, step, world).await?;
     let length = {
         let answered = ask(world.check(Asked {
             expected: Some(proved),
@@ -392,16 +408,15 @@ pub(crate) fn outer_type<'b>(
 ) -> Result<TypeAnswer, Refusal> {
     let here = Here::new(world, world.asked(question.0));
     let reader = here.reader();
-    let refuse = |wrong| here.refuse(wrong);
-    let mut budget = Budget::new();
+    let refuse = move |wrong| here.refuse(wrong);
     let [_, _, field, _] = *world.store.list(question.1) else {
         return Err(refuse(Wrong::Malformed));
     };
-    let record = reader.field_of(&mut budget.work(), field).map_err(refuse)?;
-    let type_ = match record {
-        Some((record, _)) => reader.type_of(&mut budget.work(), record).map_err(refuse)?,
-        None => None,
+    let step = move |work: &mut Work<'_>| match reader.field_of(work, field)? {
+        Some((record, _)) => reader.type_of(work, record),
+        None => Ok(None),
     };
+    let (_, type_) = computed(here.asked, Budget::new(), step, world).await?;
     type_
         .map(TypeAnswer)
         .ok_or_else(|| refuse(Wrong::NotAFieldAddress))

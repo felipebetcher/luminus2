@@ -70,9 +70,10 @@ pub(crate) use self::fractions::stated_law;
 use crate::arithmetic::System;
 use crate::certificate::Read;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::features::properties::depth::{Bound, Reach};
 use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// A polynomial: a coefficient for each product of unknowns, sorted;

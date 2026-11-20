@@ -34,9 +34,9 @@
 use luminus_terms::{Class, Declaration, Kind};
 
 use super::{Next, Shape, Walk};
-use crate::evaluate::Work;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
+use crate::waiting::Work;
 use crate::world::{Context, Wrong};
 
 /// One answer of a class.

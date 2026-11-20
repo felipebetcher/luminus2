@@ -70,11 +70,12 @@ use luminus_terms::{Declaration, Form, Kind, Measure, Member, Read, Target, Term
 use self::held::{Below, Held};
 use self::instances::Handed;
 use crate::World;
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::Reader;
 use crate::features::Here;
 use crate::features::answers::{Builds, Event, Role, Stands};
 use crate::propositions::erased_binder;
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Typed, Wrong};
 
 /// What an answer carries of termination: what it reaches, and what its
@@ -277,169 +278,177 @@ pub(crate) fn place<'b>(
     // A label's body never calls it.
     ending.labels.none_called(here, answer.reached)?;
     ending.bound = Held::default();
-    let mut budget = Budget::new();
-    match stands {
-        // What stands where nothing runs has to end.
-        Stands::Erased => {
-            let standing = world.standing(typed);
-            ending.add(world, standing);
-            here.ends_here(standing)?;
-        }
-        Stands::Value => {
-            ending.add(world, answer.reached);
-            ending.held = world.held_both(ending.held, answer.held);
-        }
-        Stands::Binder(_) | Stands::Taken(_) | Stands::TakenApart => {
-            ending.add(world, world.standing(typed))
-        }
-        Stands::Field { field, .. } => {
-            ending.add(world, answer.reached);
-            ending.fields.push((field, answer.held));
-        }
-        // An argument of a type former, or of a constructor's parameter,
-        // holds nothing where it stands; a constructor's field holds what
-        // the argument holds, under it; any other argument is taken. What
-        // may not end is given to no erased binder.
-        Stands::Argument { at, role, .. } => {
-            let reached = match role {
-                Role::Former | Role::Parameter => answer.reached,
-                Role::Field(field) => {
-                    ending.fields.push((field, answer.held));
-                    answer.reached
-                }
-                Role::Given => world.standing(typed),
-            };
-            if world.may_not_end(world.standing(typed))
-                && erased_binder(here.reader(), &mut budget.work(), at.mark, at.type_)
-                    .map_err(|wrong| here.refuse(wrong))?
-            {
-                let reached = match role {
-                    Role::Given => here.standing_where_ends(&mut budget, typed, at.type_)?,
-                    _ => reached,
-                };
-                here.ends_here(reached)?;
+    let step = move |work: &mut Work<'_>| -> Result<Ending, Refusal> {
+        let mut ending = ending.clone();
+        match stands.clone() {
+            // What stands where nothing runs has to end.
+            Stands::Erased => {
+                let standing = world.standing(typed);
+                ending.add(world, standing);
+                here.ends_here(standing)?;
             }
-            ending.arguments.push(reached);
-        }
-        Stands::Callee => ending.callee = answer,
-        Stands::Projected(field) => {
-            ending.add(world, answer.reached);
-            let (held, taken) = world.field_held(answer.held, field);
-            ending.add(world, taken);
-            ending.held = world.held_both(ending.held, held);
-        }
-        // A `ghost` binding is erased, and has to end; another gives its
-        // name what its value holds.
-        Stands::Bound { type_, ghost, .. } => {
-            ending.add(world, answer.reached);
-            ending.bound = match ghost {
-                true => {
-                    here.ends_here(here.standing_where_ends(&mut budget, typed, type_)?)?;
-                    Held::default()
-                }
-                false => {
-                    let (local, taken) = world.bound_held(answer.held);
-                    ending.add(world, taken);
-                    local
-                }
-            };
-        }
-        Stands::Opened { .. } => {
-            ending.add(world, answer.reached);
-            let (local, taken) = world.bound_held(answer.held);
-            ending.add(world, taken);
-            ending.bound = local;
-        }
-        // Each call of a join point with an order inside its function
-        // goes down by it; one `unbounded` may not end.
-        Stands::JoinFunction { level, term, order } => {
-            ending.add(world, world.standing(typed));
-            match order {
-                Some(order) => join_ends(here, level, &order, (term, typed))?,
-                None => ending.add(world, world.reached_may_not_end()),
-            }
-        }
-        // The entry jumps to the label; what follows is its body.
-        Stands::LabelEntry { level, parameters } => {
-            ending.add(world, answer.reached);
-            ending.held = world.held_both(ending.held, answer.held);
-            ending.labels.label_body(
-                here,
-                (level, parameters),
-                answer.reached,
-                &mut ending.reaching,
-            )?;
-        }
-        // The body of a function that is erased or tracked has to end,
-        // and takes what it holds there. The result of the function a
-        // definition that runs is holds what the definition holds; any
-        // other function's result is taken.
-        Stands::Body(body) => match (
-            matches!(body.kind, Kind::Runs | Kind::Checked),
-            body.of_member,
-        ) {
-            (false, _) => {
-                let reached = here.standing_where_ends(&mut budget, typed, body.result)?;
-                here.ends_here(reached)?;
-                ending.add(world, reached);
-            }
-            (true, true) => {
+            Stands::Value => {
                 ending.add(world, answer.reached);
-                ending.held = answer.held;
+                ending.held = world.held_both(ending.held, answer.held);
             }
-            (true, false) => ending.add(world, world.standing(typed)),
-        },
-    }
-    Ok(ending)
+            Stands::Binder(_) | Stands::Taken(_) | Stands::TakenApart => {
+                ending.add(world, world.standing(typed))
+            }
+            Stands::Field { field, .. } => {
+                ending.add(world, answer.reached);
+                ending.fields.push((field, answer.held));
+            }
+            // An argument of a type former, or of a constructor's parameter,
+            // holds nothing where it stands; a constructor's field holds what
+            // the argument holds, under it; any other argument is taken. What
+            // may not end is given to no erased binder.
+            Stands::Argument { at, role, .. } => {
+                let reached = match role {
+                    Role::Former | Role::Parameter => answer.reached,
+                    Role::Field(field) => {
+                        ending.fields.push((field, answer.held));
+                        answer.reached
+                    }
+                    Role::Given => world.standing(typed),
+                };
+                if world.may_not_end(world.standing(typed))
+                    && erased_binder(here.reader(), work, at.mark, at.type_)
+                        .map_err(|wrong| here.refuse(wrong))?
+                {
+                    let reached = match role {
+                        Role::Given => here.standing_where_ends(work, typed, at.type_)?,
+                        _ => reached,
+                    };
+                    here.ends_here(reached)?;
+                }
+                ending.arguments.push(reached);
+            }
+            Stands::Callee => ending.callee = answer,
+            Stands::Projected(field) => {
+                ending.add(world, answer.reached);
+                let (held, taken) = world.field_held(answer.held, field);
+                ending.add(world, taken);
+                ending.held = world.held_both(ending.held, held);
+            }
+            // A `ghost` binding is erased, and has to end; another gives its
+            // name what its value holds.
+            Stands::Bound { type_, ghost, .. } => {
+                ending.add(world, answer.reached);
+                ending.bound = match ghost {
+                    true => {
+                        here.ends_here(here.standing_where_ends(work, typed, type_)?)?;
+                        Held::default()
+                    }
+                    false => {
+                        let (local, taken) = world.bound_held(answer.held);
+                        ending.add(world, taken);
+                        local
+                    }
+                };
+            }
+            Stands::Opened { .. } => {
+                ending.add(world, answer.reached);
+                let (local, taken) = world.bound_held(answer.held);
+                ending.add(world, taken);
+                ending.bound = local;
+            }
+            // Each call of a join point with an order inside its function
+            // goes down by it; one `unbounded` may not end.
+            Stands::JoinFunction { level, term, order } => {
+                ending.add(world, world.standing(typed));
+                match order {
+                    Some(order) => join_ends(here, level, &order, (term, typed))?,
+                    None => ending.add(world, world.reached_may_not_end()),
+                }
+            }
+            // The entry jumps to the label; what follows is its body.
+            Stands::LabelEntry { level, parameters } => {
+                ending.add(world, answer.reached);
+                ending.held = world.held_both(ending.held, answer.held);
+                ending.labels.label_body(
+                    here,
+                    (level, parameters),
+                    answer.reached,
+                    &mut ending.reaching,
+                )?;
+            }
+            // The body of a function that is erased or tracked has to end,
+            // and takes what it holds there. The result of the function a
+            // definition that runs is holds what the definition holds; any
+            // other function's result is taken.
+            Stands::Body(body) => match (
+                matches!(body.kind, Kind::Runs | Kind::Checked),
+                body.of_member,
+            ) {
+                (false, _) => {
+                    let reached = here.standing_where_ends(work, typed, body.result)?;
+                    here.ends_here(reached)?;
+                    ending.add(world, reached);
+                }
+                (true, true) => {
+                    ending.add(world, answer.reached);
+                    ending.held = answer.held;
+                }
+                (true, false) => ending.add(world, world.standing(typed)),
+            },
+        }
+        Ok(ending)
+    };
+    let (_, ending) = settled(Some(asked), Budget::new(), step, world).await?;
+    ending
 }
 
 /// Takes what `event` says, read where `asked` stands.
 #[rule]
 pub(crate) fn event<'b>(
     asked: Asked,
-    (mut ending, event): (Ending, Event),
+    (ending, event): (Ending, Event),
     world: &World<'b>,
 ) -> Result<Ending, Refusal> {
     let here = Here::new(world, asked);
-    let mut budget = Budget::new();
-    match event {
-        // A binding is transparent: its name holds what its value held.
-        Event::Variable(index) => ending.held = world.variable(asked.context, index).held,
-        Event::Mention { global, type_ } => {
-            let (reached, held) = mentioned(here, &mut budget, global, type_)?;
-            ending.add(world, reached);
-            ending.held = held;
-        }
-        Event::Call(call) => {
-            let reached = called(
-                here,
-                &mut budget,
-                (call.function, ending.callee.reached, call.join.is_some()),
-                call.type_,
-                &call.values,
-            )?;
-            ending.add(world, reached);
-            for reached in std::mem::take(&mut ending.arguments) {
+    let step = move |work: &mut Work<'_>| -> Result<Ending, Refusal> {
+        let mut ending = ending.clone();
+        match event.clone() {
+            // A binding is transparent: its name holds what its value held.
+            Event::Variable(index) => ending.held = world.variable(asked.context, index).held,
+            Event::Mention { global, type_ } => {
+                let (reached, held) = mentioned(here, work, global, type_)?;
                 ending.add(world, reached);
-            }
-            if call.builds == Builds::Nothing {
-                let (held, taken) = world.called_held(ending.callee.held);
-                ending.add(world, taken);
                 ending.held = held;
             }
+            Event::Call(call) => {
+                let reached = called(
+                    here,
+                    work,
+                    (call.function, ending.callee.reached, call.join.is_some()),
+                    call.type_,
+                    &call.values,
+                )?;
+                ending.add(world, reached);
+                for reached in std::mem::take(&mut ending.arguments) {
+                    ending.add(world, reached);
+                }
+                if call.builds == Builds::Nothing {
+                    let (held, taken) = world.called_held(ending.callee.held);
+                    ending.add(world, taken);
+                    ending.held = held;
+                }
+            }
+            Event::Branches {
+                branches: Some(branches),
+                ..
+            } => ending = ending.absorb(world, branches.ends),
+            Event::Branches { branches: None, .. }
+            | Event::Binds(_)
+            | Event::Moves
+            | Event::Fields(_)
+            | Event::Through(_)
+            | Event::Close => {}
         }
-        Event::Branches {
-            branches: Some(branches),
-            ..
-        } => ending = ending.absorb(world, branches.ends),
-        Event::Branches { branches: None, .. }
-        | Event::Binds(_)
-        | Event::Moves
-        | Event::Fields(_)
-        | Event::Through(_)
-        | Event::Close => {}
-    }
-    Ok(ending)
+        Ok(ending)
+    };
+    let (_, ending) = settled(Some(asked), Budget::new(), step, world).await?;
+    ending
 }
 
 impl World<'_> {
@@ -566,7 +575,7 @@ impl Here<'_, '_> {
     }
 
     /// What an argument of `value` is, read where this question stands.
-    fn passed(self, budget: &mut Budget, value: Value) -> Result<Passed, Refusal> {
+    fn passed(self, work: &mut Work<'_>, value: Value) -> Result<Passed, Refusal> {
         let world = self.world;
         let store = &world.store;
         let refuse = |wrong| self.refuse(wrong);
@@ -593,14 +602,11 @@ impl Here<'_, '_> {
             }
             _ => None,
         };
-        let opened = plain.weak_head(&mut budget.work(), value).map_err(refuse)?;
+        let opened = plain.weak_head(work, value).map_err(refuse)?;
         let made = match made_of_variable(opened) {
             Some(made) => Some(made),
             None => {
-                let read = self
-                    .reader()
-                    .weak_head(&mut budget.work(), opened)
-                    .map_err(refuse)?;
+                let read = self.reader().weak_head(work, opened).map_err(refuse)?;
                 made_of_variable(read)
             }
         };
@@ -624,7 +630,7 @@ impl Here<'_, '_> {
             if !seen.insert((level, strict, applied)) {
                 continue;
             }
-            budget.work().step().map_err(refuse)?;
+            work.step().map_err(refuse)?;
             if !applied {
                 reads.push(Origin {
                     level,
@@ -645,7 +651,7 @@ impl Here<'_, '_> {
 /// what may not end, which its rule takes or passes on (`held.rs`).
 pub(crate) fn mentioned(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     global: Global,
     type_: Value,
 ) -> Result<(Reached, Held), Refusal> {
@@ -657,7 +663,9 @@ pub(crate) fn mentioned(
         .termination(global.member)
         .is_some_and(|termination| !termination.holds.is_empty())
     {
-        let head = here.weak_head(budget, type_)?;
+        let head = here
+            .weak_head(work, type_)
+            .map_err(|wrong| here.refuse(wrong))?;
         let function = matches!(world.store.node(head), Node::FunctionType { .. });
         held = world.mention_held(global, function);
     }
@@ -690,7 +698,7 @@ pub(crate) fn mentioned(
 /// those of the instance binders of `function_type` name.
 pub(crate) fn called(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     (function, reached, join): (Term, Reached, bool),
     function_type: Value,
     arguments: &[Value],
@@ -722,10 +730,10 @@ pub(crate) fn called(
     };
     let mut passed = Vec::with_capacity(arguments.len());
     for &argument in arguments {
-        passed.push(here.passed(budget, argument)?);
+        passed.push(here.passed(work, argument)?);
     }
     let handed = match callee {
-        Callee::Member(_) => instances::handed(here, budget, function_type, arguments, &passed)?,
+        Callee::Member(_) => instances::handed(here, work, function_type, arguments, &passed)?,
         Callee::Join(_) => Box::default(),
     };
     let call = world.reached_leaf(ReachedNode::Call(Call {

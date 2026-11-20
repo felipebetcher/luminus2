@@ -48,10 +48,10 @@ use luminus_structures::{Id, Set};
 use luminus_terms::{Block, Class, Declaration, Form, Kind, Kinded, Read, Target, Term};
 
 use crate::World;
-use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::termination::Reached;
 use crate::values::{Global, Node, Source, Value};
+use crate::waiting::Work;
 use crate::world::Typed;
 
 /// What a value holds that may not end: nothing, or a node.
@@ -315,7 +315,7 @@ impl Here<'_, '_> {
     /// it counts for nothing.
     pub(crate) fn standing_where_ends(
         self,
-        budget: &mut Budget,
+        work: &mut Work<'_>,
         typed: Typed,
         type_: Value,
     ) -> Result<Reached, Refusal> {
@@ -325,7 +325,7 @@ impl Here<'_, '_> {
         if places.is_empty() {
             return Ok(answer.reached);
         }
-        let never = self.never_called(budget, type_)?;
+        let never = self.never_called(work, type_)?;
         let counts = places.iter().any(|place| match (&never, place.at.first()) {
             (Some((_, never)), Some(first)) if never.contains(first) => false,
             (Some((count, never)), None) => match world.below(place.global, &place.path) {
@@ -355,11 +355,13 @@ impl Here<'_, '_> {
     /// `type` declared `linear` or `tracked`. None for another type.
     fn never_called(
         self,
-        budget: &mut Budget,
+        work: &mut Work<'_>,
         type_: Value,
     ) -> Result<Option<(u32, Vec<u32>)>, Refusal> {
         let world = self.world;
-        let head = self.read_type(budget, type_)?;
+        let head = self
+            .read_type(work, type_)
+            .map_err(|wrong| self.refuse(wrong))?;
         let (source, binders, skip) = match world.store.node(head) {
             Node::TupleType(closure) => match world.source(closure.source).form(closure.term) {
                 Form::TupleType { binders } => (closure.source, binders, 0),

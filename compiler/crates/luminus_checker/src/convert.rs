@@ -21,7 +21,7 @@
 //! as one only where they are written alike, and leaves an equality
 //! whose row turns on marks as written.
 //! Two values are one where their type has one value: a property of
-//! the type, which the comparison reads as answered (`waiting.rs`).
+//! the type, read as the reply its rule received (`waiting.rs`).
 //!
 //! **Waiting.** A way of comparing that reads an answer not given yet (a
 //! head that waits on it, a property of a type) does not fail there: it
@@ -30,10 +30,12 @@
 //! under). Parts that must all hold stop at the first that waits, and the
 //! parts after it wait behind it (`Rest`): they are compared once it
 //! holds, and not before. The ways are tried in order past one that
-//! waits as past one that fails, and where none holds the comparison
-//! waits on the first of them that holds (`Residual`). The rule that
+//! waits as past one that fails; where some wait, the comparison waits
+//! on the first of them that holds, a way after them that holds coming
+//! last (`Residual`), so what it needs does not follow what was
+//! answered first. The rule that
 //! asked for the comparison asks what each waits on and takes it up
-//! where it stopped (`features/conversion.rs`, `resolved`). A way that
+//! where it stopped (`features/conversion.rs`, `Comparing`). A way that
 //! stops where a step of it decides by a part that waits (two join
 //! points, two casts, the binders of two types, two sequences taken
 //! apart, two linear forms) is taken again from its start. A comparison
@@ -44,13 +46,14 @@
 
 use crate::World;
 use crate::equality::Opened;
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::features::properties::Property;
 use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement, Value,
 };
 use crate::waiting::Wanted;
+use crate::waiting::Work;
 use crate::world::{Context, Missing, Wrong};
 use luminus_terms::{Branch, Class, Declaration, Form, OneKind, Read as _, SequenceStatement};
 
@@ -136,6 +139,15 @@ pub(crate) enum Residual {
 }
 
 impl Residual {
+    /// What a comparison said, with what it needs where it holds.
+    pub(crate) fn of_same(same: Same, needs: Vec<Need>) -> Residual {
+        match same {
+            Same::Yes => Residual::Needs(needs),
+            Same::No => Residual::Any(Vec::new()),
+            Same::Waits(residual) => residual,
+        }
+    }
+
     /// The parts together, as `All` or `Any` makes them: one part alone
     /// is itself.
     fn of(mut parts: Vec<Residual>, every: bool) -> Residual {
@@ -385,7 +397,16 @@ impl Converting<'_, '_> {
             }
             self.forget(kept);
         }
-        if same == Same::No && !waits.is_empty() {
+        // A way that holds after ways that wait holds where none of them
+        // does: which holds first is known once they are taken up.
+        if !waits.is_empty() {
+            if same == Same::Yes {
+                let needs = self
+                    .needs
+                    .as_mut()
+                    .map_or(Vec::new(), |needs| needs.split_off(kept));
+                waits.push(Residual::Needs(needs));
+            }
             same = Same::Waits(Residual::of(waits, false));
         }
         if same != Same::No {

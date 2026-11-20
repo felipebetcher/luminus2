@@ -6,11 +6,11 @@ use luminus_rules::{Feature, Refusal, rule};
 use luminus_terms::{Form, Read};
 
 use crate::World;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Event, Parts, answer, event};
+use crate::features::{Here, computed};
 use crate::questions::Infer;
 use crate::values::{Environment, Instance, Source};
+use crate::waiting::{Budget, Work};
 use crate::world::{Typed, Wrong};
 
 pub struct Mentions;
@@ -28,16 +28,16 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let declaration = reader
         .declaration(global)
         .ok_or_else(|| here.refuse(Wrong::Undeclared))?;
-    let mut budget = Budget::new();
-    let type_ = reader
-        .evaluate(
-            &mut budget.work(),
+    let step = move |work: &mut Work<'_>| {
+        reader.evaluate(
+            work,
             global.source,
             instance,
             Environment::EMPTY,
             declaration.type_(),
         )
-        .map_err(|wrong| here.refuse(wrong))?;
+    };
+    let (_, type_) = computed(asked, Budget::new(), step, world).await?;
     let mention = Event::Mention { global, type_ };
     let parts = event(asked, (Parts::default(), mention), world).await?;
     answer(asked, (parts, type_), world).await

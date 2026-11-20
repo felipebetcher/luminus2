@@ -56,6 +56,10 @@ use crate::universes::{
 use crate::values::{Global, Instance, Level, LevelAtom, Source, Store};
 use crate::world::{Asked, Wrong};
 
+/// The steps the relaxation of the ranks may take: a bound, past which
+/// it refuses.
+const STEPS: u64 = 1 << 22;
+
 /// What a rule tells of the block's levels, and the question that needed
 /// it, for the fault.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -644,7 +648,7 @@ impl<'w, 'b> Settling<'w, 'b> {
             .map(|raise| raise.2)
             .or_else(|| self.links.first().map(|link| link.at))
             .or_else(|| self.leaving.iter().flatten().find_map(|edge| edge.2));
-        let mut budget = crate::evaluate::Budget::new();
+        let mut left = STEPS;
         self.tie().map_err(|wrong| (fallback, wrong))?;
         while let Some(lower) = self.queue.pop() {
             let mut index = 0;
@@ -652,10 +656,7 @@ impl<'w, 'b> Settling<'w, 'b> {
                 let (upper, steps, at) = self.leaving[lower as usize][index];
                 index += 1;
                 let blame = |wrong| (at.or(fallback), wrong);
-                budget.steps = budget
-                    .steps
-                    .checked_sub(1)
-                    .ok_or_else(|| blame(Wrong::Bound))?;
+                left = left.checked_sub(1).ok_or_else(|| blame(Wrong::Bound))?;
                 let Some(upper) = upper else {
                     continue;
                 };

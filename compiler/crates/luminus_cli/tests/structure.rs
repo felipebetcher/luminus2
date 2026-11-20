@@ -1355,7 +1355,13 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          backend's table (`language/memory.md`, Layout)",
     ),
     (
-        "luminus_checker/src/evaluate.rs",
+        "luminus_checker/src/table.rs",
+        &["STEPS"],
+        "a bound: the steps the relaxation of the ranks of the block's levels takes; past it \
+         the block is refused",
+    ),
+    (
+        "luminus_checker/src/waiting.rs",
         &["STEPS", "STACK"],
         "a bound: the steps the computations of one rule take and the bytes their stacks grow \
          to; past either the rule refuses",

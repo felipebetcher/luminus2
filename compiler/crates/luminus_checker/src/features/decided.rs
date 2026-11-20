@@ -33,17 +33,17 @@ use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::certificate::refutes;
-use crate::evaluate::{Budget, Reader, Work};
-use crate::features::Here;
+use crate::evaluate::Reader;
 use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::properties::depth::Reach;
 use crate::features::properties::judgments::Judged;
 use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
+use crate::features::{Here, computed};
 use crate::propositions::judgment_goal;
 use crate::questions::Infer;
 use crate::reading::{Hole, Wanted};
 use crate::values::{Node, Value};
-use crate::waiting::ask_wanted;
+use crate::waiting::{Budget, Work};
 use crate::world::{Context, Typed, Wrong};
 
 pub struct Decided;
@@ -67,36 +67,27 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         let answered = ask(world.infer(here.erased(goal, Context::EMPTY))).await?;
         parts.part(answered)
     };
-    let mut budget = Budget::new();
     let goal_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, goal_type)?;
-    let goal = here.evaluate(&mut budget, Context::EMPTY, goal)?;
     let reader = here.reader_in(Context::EMPTY);
-    let opened =
-        opened(reader, &mut budget.work(), goal, locals).map_err(|wrong| here.refuse(wrong))?;
-    let judgment = judgment_goal(reader, &mut budget.work(), opened.proved)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let step = move |work: &mut Work<'_>| {
+        here.sort_level(work, goal_type)?;
+        let goal = here.evaluate(work, Context::EMPTY, goal)?;
+        let opened = opened(reader, work, goal, locals)?;
+        let judgment = judgment_goal(reader, work, opened.proved)?;
+        Ok((goal, opened, judgment))
+    };
+    let (mut budget, (goal, opened, judgment)) =
+        computed(asked, Budget::new(), step, world).await?;
     let Some((judgment, part)) = judgment else {
         // What each type a `depth` reads reaches is asked where the
         // reading wants it, and the hole read again.
         let mut depths = Map::default();
         loop {
-            // A layout an atom waits on is asked where the certificate
-            // does not refute what was read, and the hole read again
-            // (`waiting.rs`).
-            let (refuted, asked_for) = {
-                let mut work = budget.work();
-                let refuted = refuted(reader, &mut work, &opened, &certificate, &depths);
-                (refuted, work.wanted().to_vec())
-            };
-            let wanted = match refuted {
-                Err(wrong) if wrong != Wrong::Bound && !asked_for.is_empty() => {
-                    ask_wanted(Some(asked), asked_for, world).await?;
-                    continue;
-                }
-                refuted => refuted.map_err(|wrong| here.refuse(wrong))?,
-            };
+            let read = (opened.clone(), certificate.clone(), depths.clone());
+            let step = move |work: &mut Work<'_>| refuted(reader, work, &read.0, &read.1, &read.2);
+            let wanted;
+            (budget, wanted) = computed(asked, budget, step, world).await?;
             if wanted.is_empty() {
                 return answer(asked, (parts, goal), world).await;
             }

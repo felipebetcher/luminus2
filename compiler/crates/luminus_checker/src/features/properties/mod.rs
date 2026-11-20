@@ -62,11 +62,12 @@ use luminus_structures::{Id, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
 
 use crate::World;
-use crate::evaluate::{Budget, Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value, Values,
 };
 use crate::waiting::settled;
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Clock, Context, Missing, Wrong};
 
 use self::class::TypeClass;
@@ -1697,7 +1698,6 @@ impl Parts {
 #[rule]
 pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answered, Refusal> {
     let asked = *world.properties.asked.get(question.0);
-    let mut budget = Budget::new();
     let within = if question.1 {
         Some(question.0)
     } else {
@@ -1717,15 +1717,15 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
             walk.start(work)
         }
     };
-    let mut next = settled(None, start, world).await?.map_err(fault)?;
+    let (mut budget, next) = settled(None, Budget::new(), start, world).await?;
+    let mut next = next.map_err(fault)?;
     loop {
         match next {
             Next::Answer(answer) if asked.property == Property::Depth => {
                 let walk = Walk::new(world, asked);
-                return walk
-                    .reach_inside(&mut budget.work(), answer)
-                    .map(Answered)
-                    .map_err(|wrong| world.block_fault(None, wrong));
+                let step = move |work: &mut Work<'_>| walk.reach_inside(work, answer);
+                let (_, reach) = settled(None, budget, step, world).await?;
+                return reach.map(Answered).map_err(fault);
             }
             Next::Answer(answer) => return Ok(Answered(answer)),
             Next::Ask(asks, then) => {
@@ -1739,7 +1739,9 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
                     answers.push(answer.0);
                 }
                 let then = move |work: &mut Work<'_>| walk.then(work, then.clone(), &answers);
-                next = settled(None, then, world).await?.map_err(fault)?;
+                let stepped;
+                (budget, stepped) = settled(None, budget, then, world).await?;
+                next = stepped.map_err(fault)?;
             }
         }
     }

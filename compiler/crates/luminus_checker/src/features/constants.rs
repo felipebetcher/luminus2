@@ -60,9 +60,9 @@ use luminus_structures::Id;
 
 use crate::World;
 use crate::compile_time::value_form;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
+use crate::features::{self, Here};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Standing, Wrong};
 
 pub struct Constants;
@@ -113,11 +113,14 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
     let depth = world.depth(asked.context);
     let mut budget = Budget::new();
     for (level, site) in world.answer(typed).uses.variables(world) {
-        if level >= depth
-            || world
-                .closed_variable(&mut budget.work(), asked.context, level)
-                .map_err(|wrong| here.refuse(wrong))?
-        {
+        if level >= depth {
+            continue;
+        }
+        let context = asked.context;
+        let step = move |work: &mut Work<'_>| world.closed_variable(work, context, level);
+        let closed;
+        (budget, closed) = features::computed(asked, budget, step, world).await?;
+        if closed {
             continue;
         }
         let Some(node) = world.variable_node(asked.context, level).copied() else {
@@ -139,7 +142,11 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
             ));
         }
     }
-    let value = here.evaluate(&mut budget, asked.context, asked.term)?;
     let type_ = world.answer(typed).type_;
-    value_form(here.reader(), &mut budget, value, Some(type_)).map_err(|wrong| here.refuse(wrong))
+    let step = move |work: &mut Work<'_>| {
+        let value = here.evaluate(work, asked.context, asked.term)?;
+        value_form(here.reader(), work, value, Some(type_))
+    };
+    features::computed(asked, budget, step, world).await?;
+    Ok(())
 }

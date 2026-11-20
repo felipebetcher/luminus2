@@ -24,8 +24,9 @@ use luminus_structures::{Integer, Rational};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
 
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Global, Head, Node, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// A constant plus atoms with coefficients.

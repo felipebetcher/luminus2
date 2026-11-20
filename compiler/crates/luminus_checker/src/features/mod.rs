@@ -48,10 +48,10 @@ use luminus_rules::{Refusal, ask, rule};
 use luminus_terms::Term;
 
 use crate::World;
-use crate::evaluate::{Budget, Reader, Work};
+use crate::evaluate::Reader;
 use crate::features::properties::Property;
 use crate::values::{Instance, Level, Node, Source, Value};
-use crate::waiting::{head_answered, settled};
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Context, Standing, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
@@ -99,45 +99,142 @@ impl<'w, 'b> Here<'w, 'b> {
     /// `context`.
     pub(crate) fn evaluate(
         self,
-        budget: &mut Budget,
+        work: &mut Work<'_>,
         context: Context,
         term: Term,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<Value, Wrong> {
         let environment = self.world.environment(context);
         self.reader_in(context)
-            .evaluate(
-                &mut budget.work(),
-                Source::Work,
-                Instance::OWN,
-                environment,
-                term,
-            )
-            .map_err(|wrong| self.refuse(wrong))
+            .evaluate(work, Source::Work, Instance::OWN, environment, term)
     }
 
     /// The weak head of `value`.
-    pub(crate) fn weak_head(self, budget: &mut Budget, value: Value) -> Result<Value, Refusal> {
-        self.reader()
-            .weak_head(&mut budget.work(), value)
-            .map_err(|wrong| self.refuse(wrong))
+    pub(crate) fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
+        self.reader().weak_head(work, value)
     }
 
     /// The type a value of `type_` is read as: its weak head, an `Equal`
     /// read as what it stands for (`equality.rs`).
-    pub(crate) fn read_type(self, budget: &mut Budget, type_: Value) -> Result<Value, Refusal> {
-        self.reader()
-            .read_type(&mut budget.work(), type_)
-            .map_err(|wrong| self.refuse(wrong))
+    pub(crate) fn read_type(self, work: &mut Work<'_>, type_: Value) -> Result<Value, Wrong> {
+        self.reader().read_type(work, type_)
     }
 
     /// The level of a type's type, where it is a sort.
-    pub(crate) fn sort_level(self, budget: &mut Budget, type_: Value) -> Result<Level, Refusal> {
-        let type_ = self.weak_head(budget, type_)?;
+    pub(crate) fn sort_level(self, work: &mut Work<'_>, type_: Value) -> Result<Level, Wrong> {
+        let type_ = self.weak_head(work, type_)?;
         match self.world.store.node(type_) {
             Node::Sort { level, .. } => Ok(level),
-            _ => Err(self.refuse(Wrong::NotAType)),
+            _ => Err(Wrong::NotAType),
         }
     }
+}
+
+/// What `step` gives, a computation of the rule that asked `asked`, run
+/// as a step of it on its budget (`waiting.rs`, `settled`); what it
+/// refuses is a fault of that question.
+#[rule]
+pub(crate) fn computed<'b, T, Step>(
+    asked: Asked,
+    budget: Budget,
+    step: Step,
+    world: &World<'b>,
+) -> Result<(Budget, T), Refusal>
+where
+    Step: FnMut(&mut Work<'_>) -> Result<T, Wrong> + Clone,
+    T: Clone,
+{
+    let (budget, result) = settled(Some(asked), budget, step, world).await?;
+    Ok((budget, result.map_err(|wrong| world.fault(asked, wrong))?))
+}
+
+/// What `step` gives, a computation of the rule that asked `asked` that
+/// refuses as the rule does, run as a step of it on its budget.
+#[rule]
+pub(crate) fn stepped<'b, T, Step>(
+    asked: Asked,
+    budget: Budget,
+    step: Step,
+    world: &World<'b>,
+) -> Result<(Budget, T), Refusal>
+where
+    Step: FnMut(&mut Work<'_>) -> Result<T, Refusal> + Clone,
+    T: Clone,
+{
+    let (budget, result) = settled(Some(asked), budget, step, world).await?;
+    Ok((budget, result?))
+}
+
+/// `Here::evaluate`, as a step of the rule that asked `asked`, on its
+/// budget (`waiting.rs`, `settled`).
+#[rule]
+pub(crate) fn evaluated<'b>(
+    asked: Asked,
+    budget: Budget,
+    (context, term): (Context, Term),
+    world: &World<'b>,
+) -> Result<(Budget, Value), Refusal> {
+    let here = Here::new(world, asked);
+    computed(
+        asked,
+        budget,
+        move |work: &mut Work<'_>| here.evaluate(work, context, term),
+        world,
+    )
+    .await
+}
+
+/// `Here::weak_head`, as a step of the rule that asked `asked`.
+#[rule]
+pub(crate) fn weak_head<'b>(
+    asked: Asked,
+    budget: Budget,
+    value: Value,
+    world: &World<'b>,
+) -> Result<(Budget, Value), Refusal> {
+    let here = Here::new(world, asked);
+    computed(
+        asked,
+        budget,
+        move |work: &mut Work<'_>| here.weak_head(work, value),
+        world,
+    )
+    .await
+}
+
+/// `Here::read_type`, as a step of the rule that asked `asked`.
+#[rule]
+pub(crate) fn read_type<'b>(
+    asked: Asked,
+    budget: Budget,
+    type_: Value,
+    world: &World<'b>,
+) -> Result<(Budget, Value), Refusal> {
+    let here = Here::new(world, asked);
+    computed(
+        asked,
+        budget,
+        move |work: &mut Work<'_>| here.read_type(work, type_),
+        world,
+    )
+    .await
+}
+
+/// `Here::sort_level`, as a step of the rule that asked `asked`.
+#[rule]
+pub(crate) fn sort_level<'b>(
+    asked: Asked,
+    budget: Budget,
+    type_: Value,
+    world: &World<'b>,
+) -> Result<(Budget, Level), Refusal> {
+    let here = Here::new(world, asked);
+    computed(
+        asked,
+        budget,
+        move |work: &mut Work<'_>| here.sort_level(work, type_),
+        world,
+    )
+    .await
 }
 
 /// How a head is read: as it is, or as the type a value of it is read as.
@@ -159,19 +256,18 @@ pub(crate) fn head_of<'b>(
     world: &World<'b>,
 ) -> Result<Value, Refusal> {
     let here = Here::new(world, asked);
-    if head == Head::Weak {
-        return head_answered(Some(asked), here.reader().under(value), world)
-            .await?
-            .map_err(|wrong| here.refuse(wrong));
-    }
     let reader = here.reader();
-    settled(
+    let (_, read) = settled(
         Some(asked),
-        move |work: &mut Work<'_>| reader.read_type(work, value),
+        Budget::new(),
+        move |work: &mut Work<'_>| match head {
+            Head::Weak => reader.weak_head(work, value),
+            Head::Type => reader.read_type(work, value),
+        },
         world,
     )
-    .await?
-    .map_err(|wrong| here.refuse(wrong))
+    .await?;
+    read.map_err(|wrong| here.refuse(wrong))
 }
 
 impl Here<'_, '_> {

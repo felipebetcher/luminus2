@@ -23,8 +23,9 @@
 use luminus_terms::{Class, Declaration, Form, Known, Read};
 
 use crate::World;
-use crate::evaluate::{Budget, Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Value};
+use crate::waiting::Work;
 use crate::world::{Bound, Context, Wrong};
 
 /// Whether a binder of `type_`, read by `reader`, is chosen at compile
@@ -112,7 +113,7 @@ impl World<'_> {
 /// constants of the definition.
 pub(crate) fn decided(
     reader: Reader<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     value: Value,
 ) -> Result<bool, Wrong> {
     let world = reader.world;
@@ -120,12 +121,12 @@ pub(crate) fn decided(
         clock: world.whole_clock(),
         ..reader
     };
-    let value = whole.weak_head(&mut budget.work(), value)?;
+    let value = whole.weak_head(work, value)?;
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
-    let names = world.named(&mut budget.work(), value)?;
-    Ok(!names.is_empty() && world.all_closed(&mut budget.work(), reader.context, names)?)
+    let names = world.named(work, value)?;
+    Ok(!names.is_empty() && world.all_closed(work, reader.context, names)?)
 }
 
 /// Reads `value`, of `type_` where it is known, to a normal form part by
@@ -133,7 +134,7 @@ pub(crate) fn decided(
 /// A loop over a stack of the parts still to read.
 pub(crate) fn value_form(
     reader: Reader<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     value: Value,
     type_: Option<Value>,
 ) -> Result<(), Wrong> {
@@ -148,8 +149,8 @@ pub(crate) fn value_form(
     };
     let mut stack = vec![(value, type_)];
     while let Some((value, type_)) = stack.pop() {
-        budget.work().step()?;
-        let value = reader.weak_head(&mut budget.work(), value)?;
+        work.step()?;
+        let value = reader.weak_head(work, value)?;
         match store.node(value) {
             Node::Sort { .. }
             | Node::FunctionType { .. }
@@ -164,7 +165,7 @@ pub(crate) fn value_form(
             Node::Offset { rest, .. } => stack.push((rest, None)),
             Node::Tuple(fields) => {
                 let read = type_
-                    .map(|type_| reader.read_type(&mut budget.work(), type_))
+                    .map(|type_| reader.read_type(work, type_))
                     .transpose()?;
                 let marks = match read {
                     Some(read) => match store.node(read) {
@@ -216,7 +217,7 @@ pub(crate) fn value_form(
                 }
                 if let (Head::Global(global, instance), [Elimination::Apply(arguments), rest @ ..]) =
                     (head, eliminations.as_slice())
-                    && value_form_call(reader, &mut budget.work(), (global, instance), rest)?
+                    && value_form_call(reader, work, (global, instance), rest)?
                 {
                     stack.extend(store.list(*arguments).iter().map(|&part| (part, None)));
                     continue;
@@ -224,15 +225,14 @@ pub(crate) fn value_form(
                 // A proof nothing reads.
                 if let Head::Variable(level) = head
                     && let Some(node) = world.variable_node(context, level)
-                    && reader.is_proposition(&mut budget.work(), node.type_)?
+                    && reader.is_proposition(work, node.type_)?
                 {
                     continue;
                 }
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
-                let names = world.named(&mut budget.work(), value)?;
-                let constants =
-                    !names.is_empty() && world.all_closed(&mut budget.work(), context, names)?;
+                let names = world.named(work, value)?;
+                let constants = !names.is_empty() && world.all_closed(work, context, names)?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;
                 }

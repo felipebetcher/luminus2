@@ -38,8 +38,9 @@ use super::{
     EXACT_QUOTIENT, Hole, Polynomial, Said, Sort, add, constant, facts_of, multiplied, single,
 };
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Environment, Global, Instance, Node, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// A fraction type a reading met, and the laws the block in work states

@@ -41,11 +41,12 @@ use luminus_terms::{
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Budget, Reader, Work};
+use crate::evaluate::Reader;
 use crate::reading::stated_law;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Clock, Context, Wrong};
 
 pub struct KnownNames;
@@ -94,16 +95,18 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
         source: Source::Work,
         member,
     };
-    let mut budget = Budget::new();
-    let holds = holds(reader, &mut budget.work(), itself, known).and_then(|holds| match known {
-        // A law of a fraction type says what it states, read by decided
-        // arithmetic (`reading.rs`).
-        Known::FractionLaw { law, of } if holds => {
-            let (fraction, _) = reader.global(itself.source, Instance::OWN, of, None);
-            stated_law(reader, &mut budget.work(), itself, law, fraction)
-        }
-        _ => Ok(holds),
-    });
+    let step = move |work: &mut Work<'_>| {
+        holds(reader, work, itself, known).and_then(|holds| match known {
+            // A law of a fraction type says what it states, read by decided
+            // arithmetic (`reading.rs`).
+            Known::FractionLaw { law, of } if holds => {
+                let (fraction, _) = reader.global(itself.source, Instance::OWN, of, None);
+                stated_law(reader, work, itself, law, fraction)
+            }
+            _ => Ok(holds),
+        })
+    };
+    let (_, holds) = settled(None, Budget::new(), step, world).await?;
     match holds {
         Ok(true) => Ok(()),
         Ok(false) => Err(world.member_fault(member, Wrong::KnownShape(known.kind()))),

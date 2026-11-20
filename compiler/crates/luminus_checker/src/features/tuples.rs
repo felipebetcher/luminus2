@@ -11,14 +11,15 @@ use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Read};
 
 use crate::World;
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::Reader;
 use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{constructor_binders, record_binders};
-use crate::features::{Head, Here, head_of};
+use crate::features::{Head, Here, computed, evaluated, head_of, stepped};
 use crate::questions::{Check, Infer};
 use crate::values::{Global, Level, Node, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Standing, Typed, Wrong};
 
 pub struct Tuples;
@@ -47,8 +48,13 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        levels.push(here.sort_level(&mut budget, type_type)?);
-        let type_ = here.evaluate(&mut budget, context, binder.type_)?;
+        let step = move |work: &mut Work<'_>| {
+            let level = here.sort_level(work, type_type)?;
+            Ok((level, here.evaluate(work, context, binder.type_)?))
+        };
+        let (level, type_);
+        (budget, (level, type_)) = computed(asked, budget, step, world).await?;
+        levels.push(level);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
@@ -84,10 +90,9 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     let Form::Tuple { fields } = world.block.form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let mut budget = Budget::new();
     let expected_head = head_of(asked, (expected, Head::Type), world).await?;
     let reader = here.reader();
-    let mismatch = || {
+    let mismatch = move || {
         here.refuse(Wrong::Mismatch {
             found: None,
             expected,
@@ -96,17 +101,21 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     // A tuple type, or a proof of an equality that stands for a record:
     // its fields are the record's (`language/theory.md`, Conversion and
     // equality, the rows).
-    let record = match world.store.node(expected_head) {
-        Node::TupleType(closure) => Some((closure, Vec::new())),
-        _ if reader
-            .as_equality(here.weak_head(&mut budget, expected)?)
-            .is_some() =>
-        {
-            reader
-                .record_closure(&mut budget.work(), expected_head)
-                .map_err(|wrong| here.refuse(wrong))?
-        }
-        _ => return Err(mismatch()),
+    let step = move |work: &mut Work<'_>| {
+        Ok(match world.store.node(expected_head) {
+            Node::TupleType(closure) => Some(Some((closure, Vec::new()))),
+            _ if reader
+                .as_equality(here.weak_head(work, expected)?)
+                .is_some() =>
+            {
+                Some(reader.record_closure(work, expected_head)?)
+            }
+            _ => None,
+        })
+    };
+    let (mut budget, record) = computed(asked, Budget::new(), step, world).await?;
+    let Some(record) = record else {
+        return Err(mismatch());
     };
     let (closure, given) = match record {
         Some(record) => record,
@@ -130,9 +139,10 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     };
     for index in 0..fields.len() {
         let field = fields.get(index);
-        let type_ = reader
-            .binder_type(&mut budget.work(), closure, &values)
-            .map_err(|wrong| here.refuse(wrong))?;
+        let before = values.clone();
+        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let type_;
+        (budget, type_) = computed(asked, budget, step, world).await?;
         let mark = marks.get(first + index).copied().flatten();
         let erased = here.uncounted() || mark == Some(Class::Ghost);
         let typed = {
@@ -157,7 +167,9 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             at,
         };
         parts = place(asked, (parts, typed, stands), world).await?;
-        values.push(here.evaluate(&mut budget, asked.context, field)?);
+        let value;
+        (budget, value) = evaluated(asked, budget, (asked.context, field), world).await?;
+        values.push(value);
     }
     answer(asked, (parts, expected), world).await
 }
@@ -174,42 +186,46 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         let answered = ask(world.infer(here.part(value, asked.context, None))).await?;
         parts.part(answered)
     };
-    let mut budget = Budget::new();
     let type_ = head_of(asked, (typed.type_(world), Head::Type), world).await?;
     let reader = here.reader();
-    let whole = here.evaluate(&mut budget, asked.context, value)?;
+    let (mut budget, whole) =
+        evaluated(asked, Budget::new(), (asked.context, value), world).await?;
     // The binders the fields are read from, and the values they are
     // read under before the first field: none for a tuple type, the
     // parameters of the type, under the binders of the constructor the
     // value is of, or of a record's one constructor.
-    let (closure, mut before) = match world.store.node(type_) {
+    let (closure, before) = match world.store.node(type_) {
         Node::TupleType(closure) => (closure, Vec::new()),
         Node::Rigid {
             global,
             instance,
             arguments,
-        } => match reader.rigid_parts(head_of(asked, (whole, Head::Weak), world).await?) {
-            Some((constructor, _, _)) if constructor_of(here, constructor) == Some(global) => {
-                let arguments = world.store.list(arguments).to_vec();
-                constructor_binders(here, &mut budget, constructor, instance, arguments)?
-            }
-            _ => record_binders(here, &mut budget, global, instance, arguments)?,
-        },
+        } => {
+            let head = head_of(asked, (whole, Head::Weak), world).await?;
+            let step = move |work: &mut Work<'_>| match reader.rigid_parts(head) {
+                Some((constructor, _, _)) if constructor_of(here, constructor) == Some(global) => {
+                    let arguments = world.store.list(arguments).to_vec();
+                    constructor_binders(here, work, constructor, instance, arguments)
+                }
+                _ => record_binders(here, work, global, instance, arguments),
+            };
+            let read;
+            (budget, read) = stepped(asked, budget, step, world).await?;
+            read
+        }
         _ => return Err(here.refuse(Wrong::Malformed)),
     };
     if before.len() + field as usize >= reader.binders(closure) {
         return Err(here.refuse(Wrong::Malformed));
     }
-    for index in 0..field {
-        before.push(
-            reader
-                .project(&mut budget.work(), whole, index)
-                .map_err(|wrong| here.refuse(wrong))?,
-        );
-    }
-    let field_type = reader
-        .binder_type(&mut budget.work(), closure, &before)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let step = move |work: &mut Work<'_>| {
+        let mut before = before.clone();
+        for index in 0..field {
+            before.push(reader.project(work, whole, index)?);
+        }
+        reader.binder_type(work, closure, &before)
+    };
+    let (_, field_type) = computed(asked, budget, step, world).await?;
     // A field of a proof is read only where it is a proposition.
     let reading = Reading {
         whole: type_,

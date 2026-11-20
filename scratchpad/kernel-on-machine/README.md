@@ -81,14 +81,22 @@ takes the round whole.
   - The checker adds about 29 seconds of processor to the suite's run of
     134.
 - **Waiting** (`luminus_checker/src/waiting.rs`). Evaluation, conversion
-  and layout are plain functions, and stop where they read an answer no
-  rule gave yet. A step of evaluation stops in its value, which waits on
-  the question (`Head::Unanswered`) and is kept by every memo; a reading
-  goes on from it once the answer is given. A comparison stops the way
-  it was trying, kept where it stopped, the parts after a part that waits
-  held back behind it (`convert.rs`, `Residual`); the rule that compared
-  asks what each waits on and takes it up there. A layout walks its
-  level as rules, asking each answer where it reads it (`layout.rs`).
+  and layout are plain functions, and read an answer only as a reply
+  their rule received. Each runs inside a step of its rule (`settled`),
+  and only `waiting.rs` makes the `Work` a computation runs on, so no
+  rule can run one and drop what it read: the compiler refuses it. A
+  step of evaluation that reads a question with no reply stops in its
+  value, which waits on it (`Head::Unanswered`); a comparison stops the
+  way it was trying, kept where it stopped, the parts after a part that
+  waits held back behind it (`convert.rs`, `Residual`). A step gives
+  nothing back while a question is wanted: the first one is asked, its
+  reply added, and the step taken again, a comparison from where it
+  stands (`features/conversion.rs`, `Comparing`). The store's memos keep
+  what a computation that wanted nothing gave, with the answers it read,
+  which a reader reads again from its own replies; `Filled` shows no
+  reader whether a key was filled. A way of comparing that holds after
+  ways that wait waits on them. A layout walks its level as rules,
+  asking each answer where it reads it (`layout.rs`).
 
 ## The state of the kernel's walk, as read
 
@@ -130,32 +138,22 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 
 ## Open
 
-- **Steps still taken again.** A step of a plain computation inside a
-  rule that decided by a value that waits is taken again once the
-  answer is given (`waiting.rs`, `settled`): the walk of a property
-  (`features/properties`), a step of a layout that decides by what
-  evaluation gives, the reading of a decided hole
-  (`features/decided.rs`), the type a value is read as. What evaluation
-  made is kept, so a step stopped at its first read goes on from there,
-  and one stopped further decides again what it decided before. On the
-  suite's programs: 8006 steps of the walk of a property, 6421 of them
-  stopped at the head of their type, their first read; 670 steps of a
-  layout; 229 readings of a decided hole; 163 types read. A comparison
-  runs nothing again, but a way of it stopped where a step decided by a
-  part that waits (two join points, two casts, the binders of two types,
-  two sequences taken apart, two linear forms) is taken again from that
-  way's start. Waiting in place there is a continuation of each step as
-  data, as a comparison keeps (`convert.rs`, `Residual`).
-- **A computation whose rule does not ask what it read.** A rule that
-  runs a computation and reads only its result drops the questions it
-  noted: the computation decided as if a value that waits were stuck,
-  as the unification of a value taken apart does
-  (`features/taking_apart.rs`), and its
-  answer may then depend on whether the question was asked before. Most
-  reads of `OneValue` with no answer on the suite are of this kind.
-- **A comparison that holds** by a way takes it, with what it needs,
-  though a way before it waits: which needs it tells may depend on what
-  was answered before.
+- **Steps still taken again.** A step of a rule that read a question
+  with no reply is taken again once the reply is added (`waiting.rs`,
+  `settled`): what evaluation kept is read again in one lookup, and
+  what it decided is decided again. On the suite's programs, 121906
+  steps are taken again: 91741 for `OneValue`, 26967 for a layout,
+  3198 for a class. Most are the unification of a value taken apart and
+  the reading of a decided hole, whose comparisons read `OneValue` of
+  every pair that differs. A comparison keeps where it stands, and is
+  taken up there, but where a way of it stopped at a step that decided
+  by a part that waits (two join points, two casts, the binders of two
+  types, two sequences taken apart, two linear forms): that way is taken
+  again from its start. Waiting in place there is a continuation of each
+  step as data, as a comparison keeps.
+- **The words of a fault** are written with no reply (`waiting.rs`,
+  `for_words`): a value in them that waits is written as it stands. No
+  rule reads them; on the mutants, 3 faults wrote one.
 - "Where nothing runs" is two facts: the count's `Standing` and the
   actions' share, which differ at a key's argument (counted nothing, yet
   rule 6 reads what it mentions).

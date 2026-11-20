@@ -11,16 +11,16 @@ use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::compile_time::decided;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Event, Parts, Stands, answer, event, place};
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{
     Motive, constructor_branches, default_branch, motive_at, respected, states_equation,
     taken_apart,
 };
+use crate::features::{Here, computed, evaluated, stepped, weak_head};
 use crate::questions::Infer;
 use crate::values::Node;
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Standing, Typed, Wrong};
 
 pub struct Matches;
@@ -49,8 +49,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let scrutinee_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
-    let mut budget = Budget::new();
-    let mut taken = taken_apart(here, &mut budget, scrutinee_type)?;
+    let step = move |work: &mut Work<'_>| taken_apart(here, work, scrutinee_type);
+    let (mut budget, mut taken) = stepped(asked, Budget::new(), step, world).await?;
     taken.fields = parts.bound().0;
     if branches
         .iter()
@@ -70,7 +70,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let motive_type = motive_typed.type_(world);
     parts = place(asked, (parts, motive_typed, Stands::Erased), world).await?;
-    let motive_sort = here.weak_head(&mut budget, motive_type)?;
+    let motive_sort;
+    (budget, motive_sort) = weak_head(asked, budget, motive_type, world).await?;
     let Node::Sort {
         class: motive_class,
         ..
@@ -78,13 +79,16 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     else {
         return Err(here.refuse(Wrong::NotAType));
     };
-    let scrutinee_value = here.evaluate(&mut budget, asked.context, scrutinee)?;
+    let runs = asked.standing == Standing::Runs;
+    let step = move |work: &mut Work<'_>| {
+        let value = here.evaluate(work, asked.context, scrutinee)?;
+        Ok((value, runs && !decided(here.reader(), work, value)?))
+    };
+    let (scrutinee_value, undecided);
+    (budget, (scrutinee_value, undecided)) = computed(asked, budget, step, world).await?;
     // A branch on a subject the checker does not compute is a path it
     // does not decide (`constants.rs`).
-    let asked = match asked.standing == Standing::Runs
-        && !decided(here.reader(), &mut budget, scrutinee_value)
-            .map_err(|wrong| here.refuse(wrong))?
-    {
+    let asked = match undecided {
         true => Asked {
             context: world.branching(asked.context),
             ..asked
@@ -92,7 +96,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         false => asked,
     };
     let here = Here::new(world, asked);
-    let motive_value = here.evaluate(&mut budget, motive_context, motive)?;
+    let motive_value;
+    (budget, motive_value) = evaluated(asked, budget, (motive_context, motive), world).await?;
     let reading = Reading {
         whole: scrutinee_type,
         context: asked.context,
@@ -154,29 +159,40 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }
-            let (context, equation) = respected(here, &mut budget, &taken, motive)?;
+            let held = taken.clone();
+            let step = move |work: &mut Work<'_>| respected(here, work, &held, motive);
+            let (context, equation);
+            (budget, (context, equation)) = stepped(asked, budget, step, world).await?;
             let typed = {
                 let answered = ask(world.infer(here.erased(form.body, context))).await?;
                 parts.part(answered)
             };
             let stated = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-            if !states_equation(here, &mut budget, context, stated, equation)? {
+            let step =
+                move |work: &mut Work<'_>| states_equation(here, work, context, stated, equation);
+            let states;
+            (budget, states) = stepped(asked, budget, step, world).await?;
+            if !states {
                 return Err(here.refuse(Wrong::Hypothesis));
             }
         }
         (true, None) => {
-            let at = motive_at(here, &mut budget, motive, scrutinee_value)?;
-            if !here
-                .reader()
-                .is_proposition(&mut budget.work(), at)
-                .map_err(|wrong| here.refuse(wrong))?
-            {
+            let step = move |work: &mut Work<'_>| {
+                let at = motive_at(here, work, motive, scrutinee_value)?;
+                here.reader()
+                    .is_proposition(work, at)
+                    .map_err(|wrong| here.refuse(wrong))
+            };
+            let proposition;
+            (budget, proposition) = stepped(asked, budget, step, world).await?;
+            if !proposition {
                 return Err(here.refuse(Wrong::Hypothesis));
             }
         }
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
-    let type_ = motive_at(here, &mut budget, motive, scrutinee_value)?;
+    let step = move |work: &mut Work<'_>| motive_at(here, work, motive, scrutinee_value);
+    let (_, type_) = stepped(asked, budget, step, world).await?;
     answer(asked, (parts, type_), world).await
 }

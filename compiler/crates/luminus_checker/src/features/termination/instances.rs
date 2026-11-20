@@ -33,10 +33,10 @@ use luminus_terms::{Form, Kind, Kinded, Member, Read, Term};
 
 use crate::World;
 use crate::compile_time::chosen_type;
-use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::termination::{Callee, Passed};
 use crate::values::{Closure, Node, Value};
+use crate::waiting::Work;
 use crate::world::{Typed, Wrong};
 
 /// A variable the argument of an instance binder names, by its level;
@@ -54,7 +54,7 @@ pub struct Handed {
 /// the function does not run.
 pub(crate) fn handed(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     function_type: Value,
     arguments: &[Value],
     passed: &[Passed],
@@ -67,16 +67,15 @@ pub(crate) fn handed(
     else {
         return Ok(Box::default());
     };
-    let refuse = |wrong| here.refuse(wrong);
+    let refuse = move |wrong| here.refuse(wrong);
     let reader = here.reader();
     let mut handed = Vec::new();
     for (index, &argument) in arguments.iter().enumerate() {
         let instance = key(world, closure, index) || {
             let type_ = reader
-                .binder_type(&mut budget.work(), closure, &arguments[..index])
+                .binder_type(work, closure, &arguments[..index])
                 .map_err(refuse)?;
-            chosen_type(here.reader(), &mut budget.work(), type_)
-                .map_err(|wrong| here.refuse(wrong))?
+            chosen_type(here.reader(), work, type_).map_err(|wrong| here.refuse(wrong))?
         };
         if !instance {
             continue;
@@ -93,7 +92,7 @@ pub(crate) fn handed(
                 grows: false,
             });
         }
-        for from in world.named(&mut budget.work(), argument).map_err(refuse)? {
+        for from in world.named(work, argument).map_err(refuse)? {
             if !itself.contains(&from) {
                 handed.push(Handed {
                     from,

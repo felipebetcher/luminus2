@@ -35,17 +35,17 @@ use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, Sequ
 use crate::World;
 use crate::compile_time::{chosen_type, value_form};
 use crate::computation::{calls_through, parameters_named};
-use crate::evaluate::Budget;
 use crate::features::answers::{
     At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
 };
 use crate::features::conversion::same;
 use crate::features::properties::class::TypeClass;
 use crate::features::properties::{Fit, Property};
-use crate::features::{Here, never_built};
+use crate::features::{Here, computed, evaluated, never_built, read_type, sort_level, stepped};
 use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Functions;
@@ -82,8 +82,13 @@ pub(crate) fn infer_function_type<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        levels.push(here.sort_level(&mut budget, type_type)?);
-        let type_ = here.evaluate(&mut budget, context, binder.type_)?;
+        let step = move |work: &mut Work<'_>| {
+            let level = here.sort_level(work, type_type)?;
+            Ok((level, here.evaluate(work, context, binder.type_)?))
+        };
+        let (level, type_);
+        (budget, (level, type_)) = computed(asked, budget, step, world).await?;
+        levels.push(level);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
@@ -92,8 +97,11 @@ pub(crate) fn infer_function_type<'b>(
             running.key(here, (binders, index))?;
             running.note(false);
         } else if keyed {
-            let mut runs = !chosen_type(here.reader_in(context), &mut budget.work(), type_)
-                .map_err(|wrong| here.refuse(wrong))?;
+            let reader = here.reader_in(context);
+            let step = move |work: &mut Work<'_>| chosen_type(reader, work, type_);
+            let chosen;
+            (budget, chosen) = computed(asked, budget, step, world).await?;
+            let mut runs = !chosen;
             if runs {
                 let class = world.property(Property::Class, type_, context, world.whole_clock());
                 let class = TypeClass::of_word(ask(class).await?.0);
@@ -125,9 +133,11 @@ pub(crate) fn infer_function_type<'b>(
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    levels.push(here.sort_level(&mut budget, type_type)?);
+    let level;
+    (budget, level) = sort_level(asked, budget, type_type, world).await?;
+    levels.push(level);
     if !defaulted.is_empty() {
-        let result = here.evaluate(&mut budget, context, result)?;
+        let (_, result) = evaluated(asked, budget, (context, result), world).await?;
         let erased = kind == luminus_terms::Kinded::Is(Kind::Erased);
         defaults_stand(asked, (defaulted, erased, result, context), world).await?;
     }
@@ -205,8 +215,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let mut budget = Budget::new();
-    let expected_head = here.read_type(&mut budget, expected)?;
+    let (mut budget, expected_head) = read_type(asked, Budget::new(), expected, world).await?;
     let Node::FunctionType {
         kind: expected_kind,
         closure,
@@ -261,24 +270,34 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        here.sort_level(&mut budget, type_type)?;
-        let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
-        let closed = function_binder(
-            here,
-            &mut budget,
-            (binder.constant, asked_key),
-            (expected_kind, of_member || joins),
-            context,
-            type_,
-        )?;
+        let whole = of_member || joins;
+        let step = move |work: &mut Work<'_>| {
+            here.sort_level(work, type_type)
+                .map_err(|wrong| here.refuse(wrong))?;
+            let type_ = here
+                .evaluate(work, context, binder.type_)
+                .map_err(|wrong| here.refuse(wrong))?;
+            let closed = function_binder(
+                here,
+                work,
+                (binder.constant, asked_key),
+                (expected_kind, whole),
+                context,
+                type_,
+            )?;
+            Ok((type_, closed))
+        };
+        let (type_, closed);
+        (budget, (type_, closed)) = stepped(asked, budget, step, world).await?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
-        let asked_type = reader
-            .binder_type(&mut budget.work(), closure, &variables)
-            .map_err(|wrong| here.refuse(wrong))?;
+        let before = variables.clone();
+        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let asked_type;
+        (budget, asked_type) = computed(asked, budget, step, world).await?;
         let depth = world.depth(context);
         same(asked, (context, type_, asked_type), world).await?;
         let asked_mark = asked_marks.get(index).copied().flatten();
@@ -325,9 +344,9 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             ends,
         });
     }
-    let result = reader
-        .result(&mut budget.work(), closure, &variables)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let step = move |work: &mut Work<'_>| reader.result(work, closure, &variables);
+    let result;
+    (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
         ask(world.fits(here.asked, result, context, Fit::InProgram)).await?;
     }
@@ -413,8 +432,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         (true, Form::Variable(index)) => Some(world.depth(asked.context) - 1 - index),
         _ => None,
     };
-    let mut budget = Budget::new();
-    let function_type = here.read_type(&mut budget, function_type)?;
+    let (mut budget, function_type) = read_type(asked, Budget::new(), function_type, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(function_type) else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -431,37 +449,47 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     let mut values: Vec<Value> = Vec::new();
     for index in 0..arguments.len() {
         let argument = arguments.get(index);
-        let type_ = reader
-            .binder_type(&mut budget.work(), closure, &values)
-            .map_err(|wrong| here.refuse(wrong))?;
         // An argument of a type former, of a constructor's parameter, of
         // an erased function or for an erased binder is erased.
         let mark = marks.get(index).copied().flatten();
         let key = binder_key(world, closure, index);
+        let role = builds.role(index as u32);
+        // Whether the binder is read as erased: where a call of a function
+        // the checker runs computes it, or nothing before says it is.
+        let read = (asked.standing == Standing::Runs && kind == Kind::Checked)
+            || !(here.uncounted()
+                || key
+                || matches!(kind, Kind::Erased | Kind::Checked)
+                || matches!(role, Role::Former | Role::Parameter));
+        let before = values.clone();
+        let step = move |work: &mut Work<'_>| {
+            let type_ = reader.binder_type(work, closure, &before)?;
+            let erased = read && erased_binder(here.reader(), work, mark, type_)?;
+            Ok((type_, erased))
+        };
+        let (type_, erased_by_binder);
+        (budget, (type_, erased_by_binder)) = computed(asked, budget, step, world).await?;
         // The checker computes the argument of a key at a call that is
         // compiled, and each argument of a call of a function it runs
         // (`constants.rs`).
-        let computed = asked.standing == Standing::Runs
+        let computes = asked.standing == Standing::Runs
             && match kind {
                 Kind::Runs => key,
-                Kind::Checked => !erased_binder(here.reader(), &mut budget.work(), mark, type_)
-                    .map_err(|wrong| here.refuse(wrong))?,
+                Kind::Checked => !erased_by_binder,
                 Kind::Erased | Kind::Tracked => false,
             };
-        if computed {
+        if computes {
             let part = here.part(argument, asked.context, Some(type_));
             ask(world.computed(part)).await?;
             if key && let Some(level) = join_level {
                 decided_since(here, level)?;
             }
         }
-        let role = builds.role(index as u32);
         let erased = here.uncounted()
             || key
             || matches!(kind, Kind::Erased | Kind::Checked)
             || matches!(role, Role::Former | Role::Parameter)
-            || erased_binder(here.reader(), &mut budget.work(), mark, type_)
-                    .map_err(|wrong| here.refuse(wrong))?
+            || erased_by_binder
             // A binder that holds its value `ghost` by its class, as one
             // of a `ghost type` (`language/theory.md`, Counting).
             || (asked.standing != Standing::Erased
@@ -490,20 +518,29 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             role,
         };
         parts = place(asked, (parts, typed, stands), world).await?;
-        values.push(here.evaluate(&mut budget, asked.context, argument)?);
+        let value;
+        (budget, value) = evaluated(asked, budget, (asked.context, argument), world).await?;
+        values.push(value);
     }
-    let value = match join {
-        true => world.store.variable(0),
-        false => here.evaluate(&mut budget, asked.context, function)?,
+    let given = values.clone();
+    let step = move |work: &mut Work<'_>| {
+        let value = match join {
+            true => world.store.variable(0),
+            false => here.evaluate(work, asked.context, function)?,
+        };
+        let outer = world.outer_result(reader, work, asked, (value, &given))?;
+        let result = match outer {
+            Some(_) => None,
+            None => Some(reader.result(work, closure, &given)?),
+        };
+        Ok((value, outer, result))
     };
-    let outer = world
-        .outer_result(reader, &mut budget.work(), asked, (value, &values))
-        .map_err(|wrong| here.refuse(wrong))?;
-    let result = match outer {
-        Some(question) => ask(question).await?.0,
-        None => reader
-            .result(&mut budget.work(), closure, &values)
-            .map_err(|wrong| here.refuse(wrong))?,
+    let (value, outer, result);
+    (budget, (value, outer, result)) = computed(asked, budget, step, world).await?;
+    let result = match (outer, result) {
+        (Some(question), _) => ask(question).await?.0,
+        (None, Some(result)) => result,
+        (None, None) => return Err(here.refuse(Wrong::Malformed)),
     };
     let call = Call {
         function,
@@ -522,9 +559,11 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     // A call of a function the checker runs gives a value form where code
     // runs (`constants.rs`).
     if kind == Kind::Checked && asked.standing == Standing::Runs {
-        let value = here.evaluate(&mut budget, asked.context, asked.term)?;
-        value_form(here.reader(), &mut budget, value, Some(result))
-            .map_err(|wrong| here.refuse(wrong))?;
+        let step = move |work: &mut Work<'_>| {
+            let value = here.evaluate(work, asked.context, asked.term)?;
+            value_form(here.reader(), work, value, Some(result))
+        };
+        computed(asked, budget, step, world).await?;
     }
     answer(asked, (parts, result), world).await
 }
@@ -618,7 +657,7 @@ fn function_kind(here: Here<'_, '_>, kind: Kind, whole: bool) -> Result<(), Refu
 /// or one of a function the checker runs.
 fn function_binder(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     (written, asked): (bool, bool),
     (kind, whole): (Kind, bool),
     context: Context,
@@ -628,8 +667,7 @@ fn function_binder(
         return Err(here.refuse(Wrong::KeyOutOfPlace));
     }
     let chosen = kind == Kind::Runs
-        && chosen_type(here.reader_in(context), &mut budget.work(), type_)
-            .map_err(|wrong| here.refuse(wrong))?;
+        && chosen_type(here.reader_in(context), work, type_).map_err(|wrong| here.refuse(wrong))?;
     if !whole && (written || chosen) {
         return Err(here.refuse(Wrong::KeyOutOfPlace));
     }

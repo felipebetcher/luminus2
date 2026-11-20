@@ -120,16 +120,16 @@ use luminus_structures::Id;
 use luminus_terms::{Class, Form, Judgment, Kind, Known, Read, Term};
 
 use crate::World;
-use crate::evaluate::Budget;
 use crate::features::answers::{Binder, Body, Builds, Event, Hold, Holding, Role, Stands, hold_of};
 use crate::features::properties::judgments::Judged;
 use crate::features::properties::{
     Matching, Property, PropertyAsked, Sought, Standing as Standings,
 };
 use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
-use crate::features::{Here, never_built};
+use crate::features::{Here, computed, never_built, stepped, weak_head};
 use crate::propositions::judgment_goal;
 use crate::values::{Global, Instance, Node, Source, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it.
@@ -1059,16 +1059,17 @@ pub(crate) fn event<'b>(
         // A mention of an erased function stands only where no value
         // must exist.
         Event::Mention { type_, .. } => {
-            let mut budget = Budget::new();
-            if !here.uncounted()
-                && matches!(
-                    world.store.node(here.weak_head(&mut budget, type_)?),
+            let erased = !here.uncounted() && {
+                let (_, head) = weak_head(asked, Budget::new(), type_, world).await?;
+                matches!(
+                    world.store.node(head),
                     Node::FunctionType {
                         kind: Kind::Erased,
                         ..
                     }
                 )
-            {
+            };
+            if erased {
                 let flows = using
                     .counting
                     .add_uses(world, world.erased_function_uses(asked.term));
@@ -1329,11 +1330,13 @@ struct Field {
 /// for another type.
 fn fields_of(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     (type_, whole): (Value, Value),
 ) -> Result<Option<Vec<Field>>, Refusal> {
     let world = here.world;
-    let head = here.read_type(budget, type_)?;
+    let head = here
+        .read_type(work, type_)
+        .map_err(|wrong| here.refuse(wrong))?;
     let (closure, mut values, skip) = match world.store.node(head) {
         Node::TupleType(closure) => (closure, Vec::new(), 0),
         Node::Rigid {
@@ -1346,7 +1349,7 @@ fn fields_of(
             .len()
             == 1 =>
         {
-            let (closure, parameters) = record_binders(here, budget, global, instance, arguments)?;
+            let (closure, parameters) = record_binders(here, work, global, instance, arguments)?;
             let skip = parameters.len();
             (closure, parameters, skip)
         }
@@ -1358,10 +1361,10 @@ fn fields_of(
     let mut fields = Vec::with_capacity(count);
     for field in 0..count {
         let type_ = reader
-            .binder_type(&mut budget.work(), closure, &values)
+            .binder_type(work, closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
         let value = reader
-            .project(&mut budget.work(), whole, field as u32)
+            .project(work, whole, field as u32)
             .map_err(|wrong| here.refuse(wrong))?;
         fields.push(Field {
             type_,
@@ -1377,7 +1380,7 @@ fn fields_of(
 /// `whole`; none where a step is no field of a tuple or a record.
 fn at_path(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     (type_, whole): (Value, Value),
     fields: &[u32],
 ) -> Result<Option<Vec<Field>>, Refusal> {
@@ -1386,7 +1389,7 @@ fn at_path(
         let (type_, whole) = steps
             .last()
             .map_or((type_, whole), |step| (step.type_, step.whole));
-        let Some(all) = fields_of(here, budget, (type_, whole))? else {
+        let Some(all) = fields_of(here, work, (type_, whole))? else {
             return Ok(None);
         };
         let Some(&step) = all.get(field as usize) else {
@@ -1480,8 +1483,12 @@ pub(crate) fn close<'b>(
             let mut hold = binder.hold;
             let mut type_ = binder.type_;
             if !fields.is_empty() {
-                let Some(steps) = at_path(inside, &mut budget, (binder.type_, variable), &fields)?
-                else {
+                let read = (binder.type_, variable);
+                let at = fields.clone();
+                let step = move |work: &mut Work<'_>| at_path(inside, work, read, &at);
+                let steps;
+                (budget, steps) = stepped(inside.asked, budget, step, world).await?;
+                let Some(steps) = steps else {
                     continue;
                 };
                 for step in steps {
@@ -1566,14 +1573,18 @@ pub(crate) fn close<'b>(
                 }
                 continue;
             }
-            let Some(steps) = at_path(inside, &mut budget, (binder.type_, variable), &fields)?
-            else {
-                continue;
+            let read = (binder.type_, variable);
+            let at = fields.clone();
+            let step = move |work: &mut Work<'_>| {
+                let Some(steps) = at_path(inside, work, read, &at)? else {
+                    return Ok(None);
+                };
+                let (type_, whole) = steps.last().map_or(read, |step| (step.type_, step.whole));
+                fields_of(inside, work, (type_, whole))
             };
-            let (type_, whole) = steps
-                .last()
-                .map_or((binder.type_, variable), |step| (step.type_, step.whole));
-            let Some(all) = fields_of(inside, &mut budget, (type_, whole))? else {
+            let all;
+            (budget, all) = stepped(inside.asked, budget, step, world).await?;
+            let Some(all) = all else {
                 continue;
             };
             for (field, step) in all.into_iter().enumerate() {
@@ -1743,24 +1754,20 @@ fn judged<'b>(
     }
     let here = Here::new(world, asked);
     let reader = here.reader();
-    let mut budget = Budget::new();
-    let mut facts = Vec::new();
-    for index in 0..world.depth(asked.context) {
-        let Some(fact) = world.type_of(asked.context, index) else {
-            continue;
-        };
-        let mut work = budget.work();
-        let of_judgment = judgment_goal(reader, &mut work, fact)
-            .map_err(|wrong| here.refuse(wrong))?
-            .is_some();
-        if of_judgment
-            || reader
-                .is_proposition(&mut work, fact)
-                .map_err(|wrong| here.refuse(wrong))?
-        {
-            facts.push(fact);
+    let context = asked.context;
+    let step = move |work: &mut Work<'_>| {
+        let mut facts = Vec::new();
+        for index in 0..world.depth(context) {
+            let Some(fact) = world.type_of(context, index) else {
+                continue;
+            };
+            if judgment_goal(reader, work, fact)?.is_some() || reader.is_proposition(work, fact)? {
+                facts.push(fact);
+            }
         }
-    }
+        Ok(facts)
+    };
+    let (_, facts) = computed(asked, Budget::new(), step, world).await?;
     if facts.is_empty() {
         return Ok(false);
     }
@@ -1831,18 +1838,11 @@ pub(crate) fn looks_at<'b>(
     (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
     world: &World<'b>,
 ) -> Result<Uses, Refusal> {
-    let here = Here::new(world, asked);
-    let mut budget = Budget::new();
-    let constant = match path {
-        Some(path) => world
-            .closed_variable(
-                &mut budget.work(),
-                asked.context,
-                world.path_node(path).level,
-            )
-            .map_err(|wrong| here.refuse(wrong))?,
-        None => false,
+    let step = move |work: &mut Work<'_>| match path {
+        Some(path) => world.closed_variable(work, asked.context, world.path_node(path).level),
+        None => Ok(false),
     };
+    let (_, constant) = computed(asked, Budget::new(), step, world).await?;
     if asked.standing != Standing::Runs
         || constant
         || !matches!(hold, Hold::Ghost | Hold::Tracked)

@@ -32,8 +32,9 @@
 use luminus_structures::natural;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
 
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// What a type is to a number written at it.

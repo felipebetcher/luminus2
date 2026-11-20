@@ -9,137 +9,37 @@
 //! block admitted before always unfolds, where its kind of declaration
 //! lets it.
 //!
+//! A step that reads the answer of a question its rule holds no reply to
+//! (a layout, a property of a type: `waiting.rs`) stops there and notes
+//! the question (`Work::want`): its value waits on the question
+//! (`Head::Unanswered`), standing for the value whose step stopped, or
+//! for the closure whose form decides by what it read. Read once the
+//! reply is held, a value that waits opens to what it stands for, and the
+//! reading goes on from there.
+//!
 //! What evaluating a closure gives, and what opening a value to its weak
 //! head gives, is kept in the store by all it read (`values.rs`,
-//! `ReadUnder`), for every rule: a rule that reads again what any rule
-//! read reads it in one lookup. A value kept saves the steps that made it,
-//! and never changes what a computation gives: only one that ends keeps
-//! its value, the one every rule computes.
-//!
-//! A step that reads the answer of a question no rule has given yet (a
-//! layout, a property of a type: `waiting.rs`) stops there and notes the
-//! question (`Work::want`): its value waits on the question
-//! (`Head::Unanswered`), standing for the value whose step stopped, or
-//! for the closure whose form decides by what it read. So every value
-//! made is the one every rule computes, and is kept. Read once the
-//! answer is given, a value that waits opens to what it stands for, and
-//! the reading goes on from there; a weak head kept that waits is read
-//! on from where it stopped.
+//! `ReadUnder`), for every rule, where computing it wanted no answer:
+//! with the answers it read (`Kept`). A rule that reads it again reads it
+//! in one lookup, and reads those answers again from its own replies; the
+//! first it holds no reply to it wants, and the value waits on it. So a
+//! value kept saves the steps that made it and never changes what a rule
+//! gives, whichever rule kept it: what it read is a pure function of the
+//! key and of the replies the reader holds.
 //!
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives, and expected O(1) for each closure or value kept. Space:
 //! the values made, in the store, and one entry for each kept.
 
-use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, Node, ReadUnder, Refinements,
+    Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Resume, Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::waiting::Wanted;
+use crate::waiting::Work;
 use crate::world::{Clock, Context, Wrong};
-
-/// The steps the computations of one rule may take before it refuses.
-#[derive(Clone, Debug)]
-pub struct Budget {
-    pub(crate) steps: u64,
-}
-
-/// The steps a rule may take: a bound, past which it refuses.
-const STEPS: u64 = 1 << 22;
-
-/// The bytes the stacks of one computation may grow to: a bound, past
-/// which it refuses.
-const STACK: usize = 1 << 30;
-
-impl Budget {
-    pub fn new() -> Budget {
-        Budget { steps: STEPS }
-    }
-
-    /// A computation that spends this budget, on a stack that grows.
-    pub fn work(&mut self) -> Work<'_> {
-        Work {
-            budget: self,
-            stack: GrowingStack::new(STACK, Stacks::default()),
-            wanted: Vec::new(),
-            waited: 0,
-            last: None,
-        }
-    }
-}
-
-/// One computation in work: the budget it spends, its stack, and the
-/// questions it read whose answers no rule had given yet (`waiting.rs`).
-pub struct Work<'a> {
-    budget: &'a mut Budget,
-    stack: GrowingStack,
-    wanted: Vec<Wanted>,
-    /// How many times it read such a question: a step that read one
-    /// since a count was taken stopped there.
-    waited: u64,
-    /// The question it read last with no answer given.
-    last: Option<Wanted>,
-}
-
-impl Work<'_> {
-    pub(crate) fn step(&mut self) -> Result<(), Wrong> {
-        self.budget.steps = self.budget.steps.checked_sub(1).ok_or(Wrong::Bound)?;
-        Ok(())
-    }
-
-    /// One level of a computation that nests, on a stack that grows:
-    /// refused where the stack may grow no more.
-    pub fn nested<T>(
-        &mut self,
-        level: impl FnOnce(&mut Self) -> Result<T, Wrong>,
-    ) -> Result<T, Wrong> {
-        deeper(self, |work| &mut work.stack, level).unwrap_or(Err(Wrong::Bound))
-    }
-
-    /// Notes that the computation read `wanted`, a question not answered
-    /// yet: it went on as if what it read waits.
-    pub(crate) fn want(&mut self, wanted: Wanted) {
-        self.waited += 1;
-        self.last = Some(wanted);
-        if !self.wanted.contains(&wanted) {
-            self.wanted.push(wanted);
-        }
-    }
-
-    /// The questions the computation read with no answer given, each
-    /// once, in the order it read them.
-    pub(crate) fn wanted(&self) -> &[Wanted] {
-        &self.wanted
-    }
-
-    /// How many times the computation read a question with no answer.
-    pub(crate) fn waited(&self) -> u64 {
-        self.waited
-    }
-
-    /// The question the computation read last with no answer given.
-    pub(crate) fn last_wanted(&self) -> Option<Wanted> {
-        self.last
-    }
-
-    /// The question the computation read last with no answer given,
-    /// where it read one since `waited` counted `since`.
-    fn stopped_since(&self, since: u64) -> Option<Wanted> {
-        if self.waited == since {
-            return None;
-        }
-        self.last
-    }
-}
-
-impl Default for Budget {
-    fn default() -> Self {
-        Budget::new()
-    }
-}
 
 /// Where a computation reads: the world, the clock of the block in
 /// work, what the branches around it learned of its variables, the
@@ -191,13 +91,28 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(key) = self.kept(closure) else {
             return work.nested(|work| self.evaluate_form(work, closure));
         };
-        let evaluations = &self.store().evaluations;
-        if let Some(value) = evaluations.get(&key) {
-            return Ok(value);
+        // A value is kept where computing it wanted no answer, with those
+        // it read; read from where it is kept, it reads them again
+        // (`waiting.rs`).
+        let store = self.store();
+        let (mark, waited) = (work.read_mark(), work.waited());
+        let kept = store.evaluations.get_or_compute(key, || {
+            let value = work.nested(|work| self.evaluate_form(work, closure));
+            match value {
+                Ok(value) if work.waited() == waited => Ok(Kept {
+                    value,
+                    reads: work.reads_since(store, mark),
+                }),
+                value => Err(value),
+            }
+        });
+        match kept {
+            Err(value) => value,
+            Ok(kept) => Ok(match self.read_again(work, kept.reads) {
+                None => kept.value,
+                Some(question) => store.waiting(question, Resume::Closure(closure), Spine::NONE),
+            }),
         }
-        let value = work.nested(|work| self.evaluate_form(work, closure))?;
-        evaluations.fill(key, value);
-        Ok(value)
     }
 
     /// What the value of `closure` is kept by, where it is kept: the
@@ -1001,47 +916,48 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolded, as far as the clock lets it, and each variable a branch
     /// solved read as its solution.
     pub fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
-        if !matches!(self.store().node(value), Node::Waits { .. }) {
+        let store = self.store();
+        if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        let store = self.store();
-        let heads = &store.heads;
-        let reading = |value| self.under(value);
-        // Each value read whose head was not kept: it is kept as where the
-        // reading ends, a head or a value that waits on an answer, from
-        // which a reading once the answer is given goes on.
-        let mut read = Vec::new();
-        let mut at = value;
-        loop {
-            if let Some(kept) = heads.get(&reading(at)) {
-                if kept != at && store.unanswered(kept).is_some() {
-                    at = kept;
-                    continue;
-                }
-                at = kept;
-                break;
-            }
-            match self.open(work, at)? {
-                // A step that stopped for an answer keeps nothing of the
-                // value it stopped at: read once the answer is given, the
-                // value takes the step again.
-                Some(opened) if store.waits_for(opened, at) => at = opened,
-                Some(opened) => {
-                    read.push(at);
-                    at = opened;
-                }
-                None => {
-                    if store.unanswered(at).is_none() {
-                        read.push(at);
+        // The head is kept where opening wanted no answer, for the value
+        // and for each it opened to, each with the answers its own
+        // opening read (`waiting.rs`).
+        let (mark, waited) = (work.read_mark(), work.waited());
+        let kept = store.heads.get_or_compute(self.under(value), || {
+            let mut opened = vec![(value, mark)];
+            let mut at = value;
+            loop {
+                match self.open(work, at) {
+                    Ok(Some(next)) => {
+                        at = next;
+                        opened.push((at, work.read_mark()));
                     }
-                    break;
+                    Ok(None) => break,
+                    Err(wrong) => return Err(Err(wrong)),
                 }
             }
+            if work.waited() != waited {
+                return Err(Ok(at));
+            }
+            for &(each, from) in &opened[1..] {
+                let reads = work.reads_since(store, from);
+                let _ = store
+                    .heads
+                    .get_or_compute(self.under(each), || Ok::<_, ()>(Kept { value: at, reads }));
+            }
+            Ok(Kept {
+                value: at,
+                reads: work.reads_since(store, mark),
+            })
+        });
+        match kept {
+            Err(head) => head,
+            Ok(kept) => Ok(match self.read_again(work, kept.reads) {
+                None => kept.value,
+                Some(question) => store.waiting(question, Resume::Value(value), Spine::NONE),
+            }),
         }
-        for value in read {
-            heads.fill(reading(value), at);
-        }
-        Ok(at)
     }
 
     /// `value` with what waits at its head opened one step: a variable a

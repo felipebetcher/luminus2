@@ -36,8 +36,9 @@ use std::sync::Arc;
 use luminus_terms::{Block, Member, OneKind, Place, Read, Site, Variance};
 
 use crate::World;
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Global, Instance, InstanceKey, Level, LevelAtom, Source, Store};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 impl Reader<'_, '_> {

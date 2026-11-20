@@ -17,15 +17,16 @@ use luminus_terms::{Declaration, Member, Read};
 
 use crate::World;
 use crate::compile_time::value_form;
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::Reader;
 use crate::features::answers::{Hold, Parts, Stands, hold_of, place};
 use crate::features::declarations::Shape;
 use crate::features::known::StatedKnown;
 use crate::features::levels::FieldsFit;
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
-use crate::features::{Here, actions, termination};
+use crate::features::{Here, actions, computed, sort_level, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Standing, Wrong};
 
 pub struct Blocks;
@@ -169,11 +170,9 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
         let answered = ask(world.infer(type_)).await?;
         parts.part(answered)
     };
-    let mut budget = Budget::new();
-    let here = Here::new(world, type_);
     let type_type = typed.type_(world);
     place(type_, (parts, typed, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, type_type)?;
+    sort_level(type_, Budget::new(), type_type, world).await?;
     ask(Stated(member)).await?;
     match declaration {
         Declaration::Former { .. } | Declaration::External { .. } => ask(Shape(member)).await?,
@@ -210,16 +209,11 @@ fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Re
         context: Context::EMPTY,
         depth: 0,
     };
-    let mut budget = Budget::new();
-    let type_value = reader
-        .evaluate(
-            &mut budget.work(),
-            Source::Work,
-            Instance::OWN,
-            Environment::EMPTY,
-            type_,
-        )
-        .map_err(|wrong| world.member_fault(member, wrong))?;
+    let step = move |work: &mut Work<'_>| {
+        reader.evaluate(work, Source::Work, Instance::OWN, Environment::EMPTY, type_)
+    };
+    let (_, type_value) = settled(None, Budget::new(), step, world).await?;
+    let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, body, clock);
     body_asked.expected = Some(type_value);
     // The checker computes the value of a definition of a `free` type
@@ -248,10 +242,11 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
     // The value the checker computes is a value form (`constants.rs`).
     if body_asked.standing == Standing::Erased {
         let here = Here::new(world, body_asked);
-        let mut budget = Budget::new();
-        let value = here.evaluate(&mut budget, Context::EMPTY, body_asked.term)?;
-        value_form(here.reader(), &mut budget, value, body_asked.expected)
-            .map_err(|wrong| here.refuse(wrong))?;
+        let step = move |work: &mut Work<'_>| {
+            let value = here.evaluate(work, Context::EMPTY, body_asked.term)?;
+            value_form(here.reader(), work, value, body_asked.expected)
+        };
+        computed(body_asked, Budget::new(), step, world).await?;
     }
     let body = body_asked.term;
     let type_ = world

@@ -68,11 +68,11 @@ use luminus_terms::{
 
 use crate::World;
 use crate::compile_time::{chosen_type, value_form};
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
+use crate::features::{Here, computed};
 use crate::layout::{Inside, layout_answered};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
@@ -180,20 +180,13 @@ impl Reading {
     fn evaluate(
         self,
         here: Here<'_, '_>,
-        budget: &mut Budget,
+        work: &mut Work<'_>,
         context: Context,
         term: Term,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<Value, Wrong> {
         let environment = here.world.environment(context);
         here.reader_in(context)
-            .evaluate(
-                &mut budget.work(),
-                self.source,
-                self.instance,
-                environment,
-                term,
-            )
-            .map_err(|wrong| here.refuse(wrong))
+            .evaluate(work, self.source, self.instance, environment, term)
     }
 }
 
@@ -254,37 +247,26 @@ fn laid_out<'b>(
         return Ok(());
     };
     let reader = here.reader_in(context);
-    let laid = layout_answered(
-        Some(asked),
-        (call, Inside::NONE, reader.under(type_)),
-        world,
-    )
-    .await?
-    .map_err(refuse)?;
-    if laid.is_ok() {
+    let read = (call, Inside::NONE, reader.under(type_));
+    let (budget, laid) = layout_answered(Some(asked), Budget::new(), read, world).await?;
+    if laid.map_err(refuse)?.is_ok() {
         return Ok(());
     }
-    let mut budget = Budget::new();
     // A call through an instance binder, as `F(n)`, is read again in each
     // copy, where `F` is known.
-    let head = reader
-        .weak_head(&mut budget.work(), type_)
-        .map_err(refuse)?;
-    let through = match world.store.node(head) {
-        Node::Waits {
-            head: Head::Variable(level),
-            ..
-        } => world
-            .closed_variable(&mut budget.work(), context, level)
-            .map_err(refuse)?,
-        _ => false,
+    let step = move |work: &mut Work<'_>| {
+        let head = reader.weak_head(work, type_)?;
+        let through = match world.store.node(head) {
+            Node::Waits {
+                head: Head::Variable(level),
+                ..
+            } => world.closed_variable(work, context, level)?,
+            _ => false,
+        };
+        let names = world.named(work, type_)?;
+        Ok(through || !names.is_empty() && world.all_closed(work, context, names)?)
     };
-    let names = world.named(&mut budget.work(), type_).map_err(refuse)?;
-    let waits = through
-        || !names.is_empty()
-            && world
-                .all_closed(&mut budget.work(), context, names)
-                .map_err(refuse)?;
+    let (_, waits) = computed(asked, budget, step, world).await?;
     match waits {
         true => Ok(()),
         false => Err(refuse(Wrong::NoLayout)),
@@ -342,10 +324,15 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
     for index in 0..binders.len() {
         let binder = binders.get(index);
         let here = Here::new(world, reading.at(world, binder.type_, context));
-        let type_ = reading.evaluate(here, &mut budget, context, binder.type_)?;
-        let declared_type = reading.evaluate(here, &mut budget, declared, binder.type_)?;
-        let chosen = chosen_type(here.reader_in(context), &mut budget.work(), type_)
-            .map_err(|wrong| here.refuse(wrong))?;
+        let step = move |work: &mut Work<'_>| {
+            let type_ = reading.evaluate(here, work, context, binder.type_)?;
+            let declared_type = reading.evaluate(here, work, declared, binder.type_)?;
+            let chosen = chosen_type(here.reader_in(context), work, type_)?;
+            Ok((type_, declared_type, chosen))
+        };
+        let (type_, declared_type, chosen);
+        (budget, (type_, declared_type, chosen)) =
+            computed(here.asked, budget, step, world).await?;
         if binder.constant || chosen {
             let argument = arguments.get(index).copied();
             let given = argument.filter(|&argument| argument != store.variable(index as u32));
@@ -378,7 +365,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
     let mut parts: Vec<(Term, Context)> = vec![(inside, context)];
     while let Some((term, context)) = parts.pop() {
         let here = Here::new(world, reading.at(world, term, context));
-        budget.work().step().map_err(|wrong| here.refuse(wrong))?;
+        let step = move |work: &mut Work<'_>| work.step();
+        (budget, ()) = computed(here.asked, budget, step, world).await?;
         match block.form(term) {
             Form::Function {
                 kind,
@@ -393,7 +381,11 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 for index in 0..binders.len() {
                     let binder = binders.get(index);
                     let here = Here::new(world, reading.at(world, binder.type_, inner));
-                    let type_ = reading.evaluate(here, &mut budget, inner, binder.type_)?;
+                    let step = move |work: &mut Work<'_>| {
+                        reading.evaluate(here, work, inner, binder.type_)
+                    };
+                    let type_;
+                    (budget, type_) = computed(here.asked, budget, step, world).await?;
                     let hold = hold_of(
                         here.asked,
                         (type_, inner, binder.mark, Standing::Runs),
@@ -415,17 +407,20 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     parts.push((function, context));
                 }
                 let reader = here.reader_in(context);
-                let refuse = |wrong| here.refuse(wrong);
                 // The definition the callee names, as written: its head
                 // opened would be the function it is.
-                let written = reading.evaluate(here, &mut budget, context, function)?;
-                let callee = reader
-                    .weak_head(&mut budget.work(), written)
-                    .map_err(refuse)?;
-                let mut values = Vec::with_capacity(arguments.len());
-                for argument in arguments.iter() {
-                    values.push(reading.evaluate(here, &mut budget, context, argument)?);
-                }
+                let step = move |work: &mut Work<'_>| {
+                    let written = reading.evaluate(here, work, context, function)?;
+                    let callee = reader.weak_head(work, written)?;
+                    let mut values = Vec::with_capacity(arguments.len());
+                    for argument in arguments.iter() {
+                        values.push(reading.evaluate(here, work, context, argument)?);
+                    }
+                    Ok((written, callee, values))
+                };
+                let (written, callee, values);
+                (budget, (written, callee, values)) =
+                    computed(here.asked, budget, step, world).await?;
                 let named = match store.node(written) {
                     Node::Waits {
                         head: Head::Global(global, instance),
@@ -438,42 +433,42 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     } if store.list(arguments).is_empty() => Some((global, instance)),
                     _ => None,
                 };
-                let type_ = match (store.node(callee), named) {
-                    (_, Some((global, instance))) => {
-                        let declared = reader
-                            .declared_type(&mut budget.work(), global, instance)
-                            .map_err(refuse)?;
-                        let declared = reader
-                            .weak_head(&mut budget.work(), declared)
-                            .map_err(refuse)?;
-                        match store.node(declared) {
-                            Node::FunctionType { kind, closure } => Some((kind, closure)),
-                            _ => None,
-                        }
-                    }
-                    (
-                        Node::Waits {
-                            head: Head::Variable(level),
-                            spine,
-                        },
-                        None,
-                    ) if spine == Spine::NONE => {
-                        match world.variable_node(context, level).map(|node| node.type_) {
-                            Some(type_) => {
-                                let type_ = reader
-                                    .weak_head(&mut budget.work(), type_)
-                                    .map_err(refuse)?;
-                                match store.node(type_) {
-                                    Node::FunctionType { kind, closure } => Some((kind, closure)),
-                                    _ => None,
-                                }
+                let step = move |work: &mut Work<'_>| {
+                    Ok(match (store.node(callee), named) {
+                        (_, Some((global, instance))) => {
+                            let declared = reader.declared_type(work, global, instance)?;
+                            let declared = reader.weak_head(work, declared)?;
+                            match store.node(declared) {
+                                Node::FunctionType { kind, closure } => Some((kind, closure)),
+                                _ => None,
                             }
-                            None => None,
                         }
-                    }
-                    (Node::Function { kind, closure }, None) => Some((kind, closure)),
-                    _ => None,
+                        (
+                            Node::Waits {
+                                head: Head::Variable(level),
+                                spine,
+                            },
+                            None,
+                        ) if spine == Spine::NONE => {
+                            match world.variable_node(context, level).map(|node| node.type_) {
+                                Some(type_) => {
+                                    let type_ = reader.weak_head(work, type_)?;
+                                    match store.node(type_) {
+                                        Node::FunctionType { kind, closure } => {
+                                            Some((kind, closure))
+                                        }
+                                        _ => None,
+                                    }
+                                }
+                                None => None,
+                            }
+                        }
+                        (Node::Function { kind, closure }, None) => Some((kind, closure)),
+                        _ => None,
+                    })
                 };
+                let type_;
+                (budget, type_) = computed(here.asked, budget, step, world).await?;
                 // A callee whose binders are not known: what it is given
                 // is walked as code.
                 let Some((kind, closure)) = type_ else {
@@ -485,9 +480,11 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     // A call of a function the checker runs is computed.
                     Kind::Checked => {
                         if !own {
-                            let call = reading.evaluate(here, &mut budget, context, term)?;
-                            value_form(here.reader(), &mut budget, call, None)
-                                .map_err(|wrong| here.refuse(wrong))?;
+                            let step = move |work: &mut Work<'_>| {
+                                let call = reading.evaluate(here, work, context, term)?;
+                                value_form(here.reader(), work, call, None)
+                            };
+                            (budget, ()) = computed(here.asked, budget, step, world).await?;
                         }
                         continue;
                     }
@@ -504,18 +501,19 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         continue;
                     }
                     let here = Here::new(world, reading.at(world, argument, context));
-                    let type_ = reader
-                        .binder_type(&mut budget.work(), closure, &values[..index])
-                        .map_err(|wrong| here.refuse(wrong))?;
                     let (key, mark) = binder_of(world, closure, index);
-                    let chosen = key
-                        || chosen_type(reader, &mut budget.work(), type_)
-                            .map_err(|wrong| here.refuse(wrong))?;
-                    if chosen {
-                        if !own {
-                            value_form(here.reader(), &mut budget, values[index], Some(type_))
-                                .map_err(|wrong| here.refuse(wrong))?;
+                    let before = values[..index + 1].to_vec();
+                    let step = move |work: &mut Work<'_>| {
+                        let type_ = reader.binder_type(work, closure, &before[..index])?;
+                        let chosen = key || chosen_type(reader, work, type_)?;
+                        if chosen && !own {
+                            value_form(here.reader(), work, before[index], Some(type_))?;
                         }
+                        Ok((type_, chosen))
+                    };
+                    let (type_, chosen);
+                    (budget, (type_, chosen)) = computed(here.asked, budget, step, world).await?;
+                    if chosen {
                         instances.push(Some(values[index]));
                         continue;
                     }
@@ -537,13 +535,16 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     {
                         // Instance arguments that name a variable wait
                         // for the copies of this definition.
-                        let mut known = true;
-                        for value in instances.iter().flatten() {
-                            let names = world
-                                .named(&mut budget.work(), *value)
-                                .map_err(|wrong| here.refuse(wrong))?;
-                            known &= names.is_empty();
-                        }
+                        let given = instances.clone();
+                        let step = move |work: &mut Work<'_>| {
+                            let mut known = true;
+                            for value in given.iter().flatten() {
+                                known &= world.named(work, *value)?.is_empty();
+                            }
+                            Ok(known)
+                        };
+                        let known;
+                        (budget, known) = computed(here.asked, budget, step, world).await?;
                         if !known {
                             continue;
                         }
@@ -570,13 +571,17 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         let given = values.len().min(count);
                         for index in 0..given {
                             let (_, mark) = binder_of(world, closure, index);
-                            let at_copy = reader
-                                .binder_type(&mut budget.work(), closure, &values[..index])
-                                .map_err(|wrong| here.refuse(wrong))?;
-                            let declared_type = here
-                                .reader_in(as_declared)
-                                .binder_type(&mut budget.work(), closure, &variables)
-                                .map_err(|wrong| here.refuse(wrong))?;
+                            let (at, before) = (values[..index].to_vec(), variables.clone());
+                            let step = move |work: &mut Work<'_>| {
+                                let at_copy = reader.binder_type(work, closure, &at)?;
+                                let declared_type = here
+                                    .reader_in(as_declared)
+                                    .binder_type(work, closure, &before)?;
+                                Ok((at_copy, declared_type))
+                            };
+                            let (at_copy, declared_type);
+                            (budget, (at_copy, declared_type)) =
+                                computed(here.asked, budget, step, world).await?;
                             if !matches!(mark, Some(Class::Ghost | Class::Tracked)) {
                                 let hold = hold_of(
                                     here.asked,
@@ -609,11 +614,13 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
             } => {
                 parts.push((scrutinee, context));
                 let reader = here.reader_in(context);
-                let refuse = |wrong| here.refuse(wrong);
-                let value = reading.evaluate(here, &mut budget, context, scrutinee)?;
-                let value = reader
-                    .weak_head(&mut budget.work(), value)
-                    .map_err(refuse)?;
+                let refuse = move |wrong| here.refuse(wrong);
+                let step = move |work: &mut Work<'_>| {
+                    let value = reading.evaluate(here, work, context, scrutinee)?;
+                    reader.weak_head(work, value)
+                };
+                let value;
+                (budget, value) = computed(here.asked, budget, step, world).await?;
                 let arms = branches.len() + usize::from(default.is_some());
                 if let Node::Waits {
                     head: Head::Variable(level),
@@ -636,11 +643,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     }
                     continue;
                 }
-                let names = world.named(&mut budget.work(), value).map_err(refuse)?;
-                let closed = !names.is_empty()
-                    && world
-                        .all_closed(&mut budget.work(), context, names)
-                        .map_err(refuse)?;
+                let step = move |work: &mut Work<'_>| {
+                    let names = world.named(work, value)?;
+                    Ok(!names.is_empty() && world.all_closed(work, context, names)?)
+                };
+                let closed;
+                (budget, closed) = computed(here.asked, budget, step, world).await?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
                     let form = block.branch_form(branch);
                     let inner = bind_names(world, context, form.names.len(), &[], closed);
@@ -655,7 +663,6 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 statements.reverse();
                 while let Some(statement) = statements.pop() {
                     let here = Here::new(world, reading.at(world, term, inner));
-                    let refuse = |wrong| here.refuse(wrong);
                     let reader = here.reader_in(inner);
                     match statement {
                         SequenceStatement::Bind {
@@ -666,13 +673,21 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             ..
                         } => {
                             let here = Here::new(world, reading.at(world, type_, inner));
-                            let declared = reading.evaluate(here, &mut budget, inner, type_)?;
-                            let bound = reading.evaluate(here, &mut budget, inner, value)?;
+                            let step = move |work: &mut Work<'_>| {
+                                let declared = reading.evaluate(here, work, inner, type_)?;
+                                let bound = reading.evaluate(here, work, inner, value)?;
+                                Ok((declared, bound))
+                            };
+                            let (declared, bound);
+                            (budget, (declared, bound)) =
+                                computed(here.asked, budget, step, world).await?;
                             if constant {
                                 if !own {
                                     let at = Here::new(world, reading.at(world, value, inner));
-                                    value_form(at.reader(), &mut budget, bound, Some(declared))
-                                        .map_err(|wrong| at.refuse(wrong))?;
+                                    let step = move |work: &mut Work<'_>| {
+                                        value_form(at.reader(), work, bound, Some(declared))
+                                    };
+                                    (budget, ()) = computed(at.asked, budget, step, world).await?;
                                 }
                                 inner = world.bind_variable(
                                     inner,
@@ -692,15 +707,17 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         }
                         SequenceStatement::Open { value, names } => {
                             parts.push((value, inner));
-                            let opened = reading.evaluate(here, &mut budget, inner, value)?;
-                            let mut fields = Vec::with_capacity(names.len());
-                            for field in 0..names.len() {
-                                fields.push(
-                                    reader
-                                        .project(&mut budget.work(), opened, field as u32)
-                                        .map_err(refuse)?,
-                                );
-                            }
+                            let count = names.len();
+                            let step = move |work: &mut Work<'_>| {
+                                let opened = reading.evaluate(here, work, inner, value)?;
+                                let mut fields = Vec::with_capacity(count);
+                                for field in 0..count {
+                                    fields.push(reader.project(work, opened, field as u32)?);
+                                }
+                                Ok(fields)
+                            };
+                            let fields;
+                            (budget, fields) = computed(here.asked, budget, step, world).await?;
                             inner = bind_names(world, inner, names.len(), &fields, false);
                         }
                         SequenceStatement::Take {
@@ -713,10 +730,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             ..
                         } => {
                             parts.push((value, inner));
-                            let taken = reading.evaluate(here, &mut budget, inner, value)?;
-                            let taken = reader
-                                .weak_head(&mut budget.work(), taken)
-                                .map_err(refuse)?;
+                            let step = move |work: &mut Work<'_>| {
+                                let taken = reading.evaluate(here, work, inner, value)?;
+                                reader.weak_head(work, taken)
+                            };
+                            let taken;
+                            (budget, taken) = computed(here.asked, budget, step, world).await?;
                             let known =
                                 reader
                                     .rigid_parts(taken)
@@ -750,12 +769,14 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                     break;
                                 }
                                 None => {
-                                    let named =
-                                        world.named(&mut budget.work(), taken).map_err(refuse)?;
-                                    let closed = !named.is_empty()
-                                        && world
-                                            .all_closed(&mut budget.work(), inner, named)
-                                            .map_err(refuse)?;
+                                    let step = move |work: &mut Work<'_>| {
+                                        let named = world.named(work, taken)?;
+                                        Ok(!named.is_empty()
+                                            && world.all_closed(work, inner, named)?)
+                                    };
+                                    let closed;
+                                    (budget, closed) =
+                                        computed(here.asked, budget, step, world).await?;
                                     for branch in
                                         others.iter().map(|(_, branch)| branch).chain(default)
                                     {
@@ -771,45 +792,47 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         SequenceStatement::Join {
                             type_, value, ends, ..
                         } => {
-                            let joined = reading.evaluate(here, &mut budget, inner, type_)?;
-                            inner = world.bind(inner, joined, None);
-                            parts.push((value, inner));
-                            // A label: its parameters are names of the
-                            // rest.
-                            if let Ends::Rest(names) = ends {
-                                let head = reader
-                                    .weak_head(&mut budget.work(), joined)
-                                    .map_err(refuse)?;
-                                let closure = match store.node(head) {
-                                    Node::FunctionType { closure, .. } => Some(closure),
-                                    _ => None,
-                                };
-                                let mut variables = Vec::new();
-                                for _ in 0..names.len() {
-                                    let type_ = match closure {
-                                        Some(closure)
-                                            if variables.len() < reader.binders(closure) =>
-                                        {
-                                            Some(
-                                                here.reader_in(inner)
-                                                    .binder_type(
-                                                        &mut budget.work(),
-                                                        closure,
-                                                        &variables,
-                                                    )
-                                                    .map_err(refuse)?,
-                                            )
-                                        }
+                            let outer = inner;
+                            let step = move |work: &mut Work<'_>| {
+                                let joined = reading.evaluate(here, work, outer, type_)?;
+                                let mut inner = world.bind(outer, joined, None);
+                                let at_value = inner;
+                                // A label: its parameters are names of the
+                                // rest.
+                                if let Ends::Rest(names) = ends {
+                                    let head = reader.weak_head(work, joined)?;
+                                    let closure = match store.node(head) {
+                                        Node::FunctionType { closure, .. } => Some(closure),
                                         _ => None,
                                     };
-                                    let level = world.depth(inner);
-                                    inner = match type_ {
-                                        Some(type_) => world.bind(inner, type_, None),
-                                        None => bind_names(world, inner, 1, &[], false),
-                                    };
-                                    variables.push(store.variable(level));
+                                    let mut variables = Vec::new();
+                                    for _ in 0..names.len() {
+                                        let type_ = match closure {
+                                            Some(closure)
+                                                if variables.len() < reader.binders(closure) =>
+                                            {
+                                                Some(
+                                                    here.reader_in(inner)
+                                                        .binder_type(work, closure, &variables)?,
+                                                )
+                                            }
+                                            _ => None,
+                                        };
+                                        let level = world.depth(inner);
+                                        inner = match type_ {
+                                            Some(type_) => world.bind(inner, type_, None),
+                                            None => bind_names(world, inner, 1, &[], false),
+                                        };
+                                        variables.push(store.variable(level));
+                                    }
                                 }
-                            }
+                                Ok((at_value, inner))
+                            };
+                            let (at_value, after);
+                            (budget, (at_value, after)) =
+                                computed(here.asked, budget, step, world).await?;
+                            parts.push((value, at_value));
+                            inner = after;
                         }
                     }
                 }

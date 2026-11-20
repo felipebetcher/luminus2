@@ -37,14 +37,15 @@ use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Oper
 use super::cell_stands;
 use crate::World;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Budget, Reader, Work};
-use crate::features::Here;
+use crate::evaluate::Reader;
 use crate::features::answers::{At, Event, Parts, Stands, answer, event, place};
 use crate::features::conversion::fits;
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
+use crate::features::{Here, computed, stepped, weak_head};
 use crate::questions::Infer;
 use crate::values::{Environment, Node, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Cut;
@@ -82,33 +83,39 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
         return Err(here.refuse(Wrong::Malformed));
     };
     let refuse = move |wrong| here.refuse(wrong);
-    let mut budget = Budget::new();
     let mut parts = Parts::default();
     let typed = ask(world.infer(here.erased(pieces, asked.context))).await?;
     let typed = parts.part(typed);
     let pieces_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, pieces_type)?;
-    let stated = here.evaluate(&mut budget, asked.context, pieces)?;
+    let step = move |work: &mut Work<'_>| {
+        here.sort_level(work, pieces_type)?;
+        here.evaluate(work, asked.context, pieces)
+    };
+    let (budget, stated) = computed(asked, Budget::new(), step, world).await?;
     let access_typed = ask(world.infer(here.part(access, asked.context, None))).await?;
     let access_typed = parts.part(access_typed);
     let access_type = access_typed.type_(world);
     let reader = here.reader();
-    let accessed = access_parts(reader, &mut budget.work(), access_type)
-        .map_err(refuse)?
-        .ok_or_else(|| {
-            refuse(Wrong::Mismatch {
-                found: Some(access_type),
-                expected: access_type,
-            })
-        })?;
-    let [of, at, content, part] = accessed;
-    let whole = is_whole(reader, &mut budget.work(), access_type, part).map_err(refuse)?;
-    let value = content_value(reader, &mut budget.work(), content)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Cut))?;
+    let step = move |work: &mut Work<'_>| {
+        let accessed = access_parts(reader, work, access_type)
+            .map_err(refuse)?
+            .ok_or_else(|| {
+                refuse(Wrong::Mismatch {
+                    found: Some(access_type),
+                    expected: access_type,
+                })
+            })?;
+        let whole = is_whole(reader, work, access_type, accessed[3]).map_err(refuse)?;
+        let value = content_value(reader, work, accessed[2])
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Cut))?;
+        Ok((accessed, whole, value))
+    };
+    let (budget, (accessed, whole, value)) = stepped(asked, budget, step, world).await?;
+    let [of, at, _, part] = accessed;
     let derived = cut_pieces(asked, (of, value, whole), world).await?;
-    let head = here.weak_head(&mut budget, stated)?;
+    let (mut budget, head) = weak_head(asked, budget, stated, world).await?;
     let Node::TupleType(closure) = world.store.node(head) else {
         return Err(refuse(Wrong::Cut));
     };
@@ -119,11 +126,19 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
     let mut named = Vec::new();
     let mut context = asked.context;
     for piece in derived {
-        let binder = here
-            .reader_in(context)
-            .binder_type(&mut budget.work(), closure, &values)
-            .map_err(refuse)?;
-        let needed = piece_stands(here, &mut budget, context, binder, piece, [of, at, part])?;
+        let before = values.clone();
+        let step = move |work: &mut Work<'_>| {
+            let binder = here
+                .reader_in(context)
+                .binder_type(work, closure, &before)
+                .map_err(refuse)?;
+            Ok((
+                binder,
+                piece_stands(here, work, context, binder, piece, [of, at, part])?,
+            ))
+        };
+        let (binder, needed);
+        (budget, (binder, needed)) = stepped(asked, budget, step, world).await?;
         for (context, found, expected) in needed {
             fits(asked, (context, found, expected), world).await?;
         }
@@ -139,11 +154,14 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
             named.push((type_, variable));
         }
     }
-    let shell = here
-        .reader_in(context)
-        .binder_type(&mut budget.work(), closure, &values)
-        .map_err(refuse)?;
-    let needed = shell_stands(here, &mut budget, context, shell, accessed, &named)?;
+    let step = move |work: &mut Work<'_>| {
+        let shell = here
+            .reader_in(context)
+            .binder_type(work, closure, &values)
+            .map_err(refuse)?;
+        shell_stands(here, work, context, shell, accessed, &named)
+    };
+    let (_, needed) = stepped(asked, budget, step, world).await?;
     for (context, found, expected) in needed {
         fits(asked, (context, found, expected), world).await?;
     }
@@ -169,59 +187,77 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let pieces: Vec<_> = pieces.iter().collect();
     let refuse = move |wrong| here.refuse(wrong);
     let context = asked.context;
-    let mut budget = Budget::new();
     let mut parts = Parts::default();
     let typed = ask(world.infer(here.erased(type_, context))).await?;
     let typed = parts.part(typed);
     let access_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    here.sort_level(&mut budget, access_type)?;
-    let access = here.evaluate(&mut budget, context, type_)?;
     let reader = here.reader();
+    let step = move |work: &mut Work<'_>| {
+        here.sort_level(work, access_type).map_err(refuse)?;
+        let access = here.evaluate(work, context, type_).map_err(refuse)?;
+        let parts = access_parts(reader, work, access)
+            .map_err(refuse)?
+            .ok_or_else(|| {
+                refuse(Wrong::Mismatch {
+                    found: Some(access),
+                    expected: access,
+                })
+            })?;
+        Ok((access, parts))
+    };
+    let (budget, (access, [of, at, content, part])) =
+        stepped(asked, Budget::new(), step, world).await?;
     let mismatch = move |found| {
         refuse(Wrong::Mismatch {
             found: Some(found),
             expected: access,
         })
     };
-    let [of, at, content, part] = access_parts(reader, &mut budget.work(), access)
-        .map_err(refuse)?
-        .ok_or_else(|| mismatch(access))?;
     let shell_typed = ask(world.infer(here.part(shell, context, None))).await?;
     let shell_typed = parts.part(shell_typed);
     let shell_type = shell_typed.type_(world);
-    let [cell, address, held, shell_part, taken, kept] =
-        shell_parts(reader, &mut budget.work(), shell_type)
+    let step = move |work: &mut Work<'_>| {
+        let shell = shell_parts(reader, work, shell_type)
             .map_err(refuse)?
             .ok_or_else(|| mismatch(shell_type))?;
+        let [_, _, held, _, _, kept] = shell;
+        if !matches!(
+            constructed(reader, work, kept).map_err(refuse)?,
+            Some((0, _))
+        ) {
+            return Err(refuse(Wrong::Mend));
+        }
+        let whole = is_whole(reader, work, access, part).map_err(refuse)?;
+        let same = as_it_stands(reader, work, content, held).map_err(refuse)?;
+        if !same && !whole {
+            return Err(refuse(Wrong::Mend));
+        }
+        let value = content_value(reader, work, content)
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Cut))?;
+        Ok((shell, whole, value))
+    };
+    let (budget, (shell_read, whole, value)) = stepped(asked, budget, step, world).await?;
+    let [cell, address, held, shell_part, taken, _] = shell_read;
     let needed = vec![
         (context, cell, of),
         (context, address, at),
         (context, shell_part, part),
     ];
-    if !matches!(
-        constructed(reader, &mut budget.work(), kept).map_err(refuse)?,
-        Some((0, _))
-    ) {
-        return Err(refuse(Wrong::Mend));
-    }
-    let whole = is_whole(reader, &mut budget.work(), access, part).map_err(refuse)?;
-    let same = as_it_stands(reader, &mut budget.work(), content, held).map_err(refuse)?;
-    if !same && !whole {
-        return Err(refuse(Wrong::Mend));
-    }
-    let value = content_value(reader, &mut budget.work(), content)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Cut))?;
     let derived = cut_pieces(asked, (of, value, whole), world).await?;
     if derived.len() != pieces.len() {
         return Err(refuse(Wrong::Mend));
     }
     // The tokens the shell names, against the fields of its content.
-    let names = named_pieces(reader, &mut budget.work(), taken)
-        .map_err(refuse)?
-        .ok_or_else(|| refuse(Wrong::Mend))?;
-    let held_value = content_value(reader, &mut budget.work(), held).map_err(refuse)?;
+    let step = move |work: &mut Work<'_>| {
+        let names = named_pieces(reader, work, taken)
+            .map_err(refuse)?
+            .ok_or_else(|| refuse(Wrong::Mend))?;
+        let held_value = content_value(reader, work, held).map_err(refuse)?;
+        Ok((names, held_value))
+    };
+    let (mut budget, (names, held_value)) = stepped(asked, budget, step, world).await?;
     let before = match held_value {
         Some(Some(value)) => cut_pieces(asked, (of, Some(value), whole), world).await?,
         _ => Vec::new(),
@@ -251,14 +287,11 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         let given = ask(world.infer(here.part(term, context, None))).await?;
         let given = parts.part(given);
         let given_type = given.type_(world);
-        let needed = piece_stands(
-            here,
-            &mut budget,
-            context,
-            given_type,
-            expected,
-            [of, at, part],
-        )?;
+        let step = move |work: &mut Work<'_>| {
+            piece_stands(here, work, context, given_type, expected, [of, at, part])
+        };
+        let needed;
+        (budget, needed) = stepped(asked, budget, step, world).await?;
         for (context, found, expected) in needed {
             fits(asked, (context, found, expected), world).await?;
         }
@@ -269,14 +302,22 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
             ..
         } = expected
         {
-            let token = here.evaluate(&mut budget, context, term)?;
-            let reader = here.reader();
-            let mut holds =
-                as_it_stands(reader, &mut budget.work(), token, value).map_err(refuse)?;
-            if !holds && let Some(&(_, old, name)) = known.iter().find(|(at, ..)| *at == field) {
-                holds = as_it_stands(reader, &mut budget.work(), value, old).map_err(refuse)?
-                    && as_it_stands(reader, &mut budget.work(), token, name).map_err(refuse)?;
-            }
+            let old = known
+                .iter()
+                .find(|(at, ..)| *at == field)
+                .map(|&(_, old, name)| (old, name));
+            let step = move |work: &mut Work<'_>| {
+                let token = here.evaluate(work, context, term)?;
+                let reader = here.reader();
+                let mut holds = as_it_stands(reader, work, token, value)?;
+                if !holds && let Some((old, name)) = old {
+                    holds = as_it_stands(reader, work, value, old)?
+                        && as_it_stands(reader, work, token, name)?;
+                }
+                Ok(holds)
+            };
+            let holds;
+            (budget, holds) = computed(asked, budget, step, world).await?;
             if !holds {
                 return Err(refuse(Wrong::Mend));
             }
@@ -297,15 +338,14 @@ fn cut_pieces<'b>(
 ) -> Result<Vec<Piece>, Refusal> {
     let here = Here::new(world, asked);
     let refuse = move |wrong| here.refuse(wrong);
-    let mut budget = Budget::new();
-    let (reader, parameters, binders, mentioned) = {
+    let step = move |work: &mut Work<'_>| {
         let reader = here.reader();
         let fresh = reader
-            .frame(&mut budget.work(), of)
+            .frame(work, of)
             .map_err(refuse)?
             .ok_or_else(|| refuse(Wrong::Cut))?;
         let frame = reader
-            .frame_at(&mut budget.work(), of, value)
+            .frame_at(work, of, value)
             .map_err(refuse)?
             .ok_or_else(|| refuse(Wrong::Cut))?;
         if frame.binders.len() != fresh.binders.len() {
@@ -313,14 +353,12 @@ fn cut_pieces<'b>(
         }
         let mut mentioned = Vec::with_capacity(fresh.binders.len());
         for position in 0..fresh.binders.len() {
-            mentioned.push(
-                fresh
-                    .mentioned_before(&mut budget.work(), position)
-                    .map_err(refuse)?,
-            );
+            mentioned.push(fresh.mentioned_before(work, position).map_err(refuse)?);
         }
-        (frame.reader, frame.parameters, frame.binders, mentioned)
+        Ok((frame.reader, frame.parameters, frame.binders, mentioned))
     };
+    let (mut budget, (reader, parameters, binders, mentioned)) =
+        stepped(asked, Budget::new(), step, world).await?;
     let context = reader.context;
     let mut pieces = Vec::new();
     for position in parameters..binders.len() {
@@ -356,17 +394,22 @@ fn cut_pieces<'b>(
         if !tracked || value.is_none() {
             continue;
         }
-        let scaled = if whole {
-            None
-        } else {
-            // Below the whole only a token that has a part comes out.
-            let position = part_position(reader, &mut budget.work(), binder.type_)
-                .map_err(refuse)?
-                .ok_or_else(|| refuse(Wrong::Cut))?;
-            Some(position)
+        let proposition = class.proposition;
+        let step = move |work: &mut Work<'_>| {
+            let scaled = if whole {
+                None
+            } else {
+                // Below the whole only a token that has a part comes out.
+                let position = part_position(reader, work, binder.type_)
+                    .map_err(refuse)?
+                    .ok_or_else(|| refuse(Wrong::Cut))?;
+                Some(position)
+            };
+            let single = proposition || token_former(reader, work, binder.type_).map_err(refuse)?;
+            Ok((scaled, single))
         };
-        let single = class.proposition
-            || token_former(reader, &mut budget.work(), binder.type_).map_err(refuse)?;
+        let (scaled, single);
+        (budget, (scaled, single)) = stepped(asked, budget, step, world).await?;
         pieces.push(Piece::Token {
             field,
             type_: binder.type_,
@@ -385,7 +428,7 @@ fn cut_pieces<'b>(
 /// The questions of levels it needs.
 fn piece_stands(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     context: crate::world::Context,
     stated: Value,
     piece: Piece,
@@ -400,12 +443,11 @@ fn piece_stands(
             position,
             value,
         } => {
-            let [cell_type, address, content, held] =
-                access_parts(reader, &mut budget.work(), stated)
-                    .map_err(refuse)?
-                    .ok_or_else(|| refuse(Wrong::Cut))?;
+            let [cell_type, address, content, held] = access_parts(reader, work, stated)
+                .map_err(refuse)?
+                .ok_or_else(|| refuse(Wrong::Cut))?;
             let fresh = reader
-                .frame(&mut budget.work(), of)
+                .frame(work, of)
                 .map_err(refuse)?
                 .ok_or_else(|| refuse(Wrong::Cut))?;
             let binder = *fresh
@@ -413,16 +455,16 @@ fn piece_stands(
                 .get(position)
                 .ok_or_else(|| refuse(Wrong::Cut))?;
             if fresh
-                .mentioned_before(&mut budget.work(), position)
+                .mentioned_before(work, position)
                 .map_err(refuse)?
                 .is_empty()
             {
                 needed.push((context, binder.type_, cell_type));
             } else {
-                needed.extend(cell_stands(here, budget, of, field, cell_type)?);
+                needed.extend(cell_stands(here, work, of, field, cell_type)?);
             }
             let (address_of, number) = reader
-                .field_of(&mut budget.work(), address)
+                .field_of(work, address)
                 .map_err(refuse)?
                 .ok_or_else(|| refuse(Wrong::Cut))?;
             if number != field {
@@ -430,10 +472,7 @@ fn piece_stands(
             }
             needed.push((context, address_of, at));
             needed.push((context, part, held));
-            match (
-                content_value(reader, &mut budget.work(), content).map_err(refuse)?,
-                value,
-            ) {
+            match (content_value(reader, work, content).map_err(refuse)?, value) {
                 (Some(None), None) => {}
                 (Some(Some(stated)), Some(value)) => {
                     needed.push((context, value, stated));
@@ -451,12 +490,8 @@ fn piece_stands(
             scaled: Some(position),
             ..
         } => {
-            let own = reader
-                .weak_head(&mut budget.work(), type_)
-                .map_err(refuse)?;
-            let given = reader
-                .weak_head(&mut budget.work(), stated)
-                .map_err(refuse)?;
+            let own = reader.weak_head(work, type_).map_err(refuse)?;
+            let given = reader.weak_head(work, stated).map_err(refuse)?;
             let (Some((own, _, mine)), Some((given, _, theirs))) =
                 (reader.applied(own), reader.applied(given))
             else {
@@ -467,9 +502,7 @@ fn piece_stands(
             }
             for (at, (mine, theirs)) in mine.into_iter().zip(theirs).enumerate() {
                 if at == position {
-                    if !part_product(reader, &mut budget.work(), theirs, part, mine)
-                        .map_err(refuse)?
-                    {
+                    if !part_product(reader, work, theirs, part, mine).map_err(refuse)? {
                         return Err(refuse(Wrong::Cut));
                     }
                 } else {
@@ -487,7 +520,7 @@ fn piece_stands(
 /// out of more than one value. The questions of levels it needs.
 fn shell_stands(
     here: Here<'_, '_>,
-    budget: &mut Budget,
+    work: &mut Work<'_>,
     context: crate::world::Context,
     stated: Value,
     access: [Value; 4],
@@ -495,7 +528,7 @@ fn shell_stands(
 ) -> Result<Vec<(crate::world::Context, Value, Value)>, Refusal> {
     let refuse = move |wrong| here.refuse(wrong);
     let reader = here.reader_in(context);
-    let [cell, at, content, part, taken, kept] = shell_parts(reader, &mut budget.work(), stated)
+    let [cell, at, content, part, taken, kept] = shell_parts(reader, work, stated)
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Cut))?;
     let mut needed = Vec::new();
@@ -503,12 +536,12 @@ fn shell_stands(
         needed.push((context, expected, found));
     }
     if !matches!(
-        constructed(reader, &mut budget.work(), kept).map_err(refuse)?,
+        constructed(reader, work, kept).map_err(refuse)?,
         Some((0, _))
     ) {
         return Err(refuse(Wrong::Cut));
     }
-    let items = named_pieces(reader, &mut budget.work(), taken)
+    let items = named_pieces(reader, work, taken)
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Cut))?;
     if items.len() != named.len() {

@@ -29,8 +29,8 @@ use luminus_terms::{Class, Declaration, Kind, Known};
 use super::canonical::Visitor;
 use super::{Ending, Next, Parts, Property, Shape, Walk};
 use crate::World;
-use crate::evaluate::Work;
 use crate::values::{Global, Instance, Node, Value, Values};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// A bound a type reaches.

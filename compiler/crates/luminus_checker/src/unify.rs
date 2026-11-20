@@ -30,8 +30,9 @@
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
+use crate::waiting::Work;
 use crate::world::{Context, Wrong};
 use luminus_terms::{Declaration, Read as _};
 

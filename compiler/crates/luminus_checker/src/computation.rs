@@ -37,10 +37,11 @@ use luminus_terms::{Block, Declaration, Form, Known, Read, Stating, Target, Term
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
 };
+use crate::waiting::Work;
 use crate::world::{Clock, Context, Wrong};
 
 /// A rule of computation, as its lemma states it.

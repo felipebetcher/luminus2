@@ -31,8 +31,9 @@ use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity, Read};
 use super::class::{Answer, TypeClass};
 use super::{Next, Parts, Properties, Property, Shape, Walk};
 use crate::World;
-use crate::evaluate::{Budget, Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Environment, Instance, Node, Refinements, Source, Value};
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 impl Walk<'_, '_> {
@@ -175,10 +176,10 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         context: Context::EMPTY,
         depth: 0,
     };
-    let mut budget = Budget::new();
     let refuse = move |term, wrong| world.fault(at(term), wrong);
-    let (mut fields, result) =
-        fields_of(reader, &mut budget.work(), type_).map_err(|wrong| refuse(type_, wrong))?;
+    let step = move |work: &mut Work<'_>| fields_of(reader, work, type_);
+    let (budget, read) = settled(Some(at(type_)), Budget::new(), step, world).await?;
+    let (mut fields, result) = read.map_err(|wrong| refuse(type_, wrong))?;
     let parameters_bound: Vec<Field> = fields
         .drain(..(parameters as usize).min(fields.len()))
         .collect();
@@ -209,37 +210,41 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
             matching: super::Matching::NONE,
         },
     );
-    if let Some(arguments) = walk
-        .indices(&mut budget.work(), result, parameters)
-        .map_err(|wrong| refuse(type_, wrong))?
-    {
-        for index in arguments {
-            if walk
-                .mentions_declared(&mut budget.work(), index)
-                .map_err(|wrong| refuse(type_, wrong))?
-            {
-                return Err(refuse(type_, Wrong::NotPositive));
+    let step = move |work: &mut Work<'_>| {
+        if let Some(arguments) = walk.indices(work, result, parameters)? {
+            for index in arguments {
+                if walk.mentions_declared(work, index)? {
+                    return Ok(Err(Wrong::NotPositive));
+                }
             }
         }
-    }
-    let stated = stated_sort(reader, &mut budget.work(), former_type)
+        Ok(Ok(stated_sort(reader, work, former_type)?))
+    };
+    let (budget, stated) = settled(Some(at(type_)), budget, step, world).await?;
+    let stated = stated
+        .map_err(|wrong| refuse(type_, wrong))?
         .map_err(|wrong| refuse(type_, wrong))?;
     // A proposition holds a proposition, a value its indices fix, or a
     // value of a parameter whose `Objective` another parameter is.
     if stated == Some(Class::Proposition) {
-        let indices = walk
-            .indices(&mut budget.work(), result, parameters)
-            .map_err(|wrong| refuse(type_, wrong))?
-            .unwrap_or_default();
-        for field in fields.clone() {
-            let held = walk
-                .fixed_or_objective(
-                    &mut budget.work(),
-                    (field.variable, field.type_),
-                    &indices,
-                    &parameters_bound,
-                )
-                .map_err(|wrong| refuse(field.term, wrong))?;
+        let read = (fields.clone(), parameters_bound.clone());
+        let step = move |work: &mut Work<'_>| {
+            let indices = match walk.indices(work, result, parameters) {
+                Ok(indices) => indices.unwrap_or_default(),
+                Err(wrong) => return Err((type_, wrong)),
+            };
+            let mut held = Vec::with_capacity(read.0.len());
+            for field in &read.0 {
+                let fixed = walk
+                    .fixed_or_objective(work, (field.variable, field.type_), &indices, &read.1)
+                    .map_err(|wrong| (field.term, wrong))?;
+                held.push(fixed);
+            }
+            Ok(held)
+        };
+        let (_, held) = settled(Some(at(type_)), budget, step, world).await?;
+        let held = held.map_err(|(term, wrong)| refuse(term, wrong))?;
+        for (field, held) in fields.clone().into_iter().zip(held) {
             if held {
                 continue;
             }

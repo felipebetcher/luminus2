@@ -23,11 +23,11 @@ use luminus_terms::{Declaration, Form, Read, Target, Term};
 
 use super::class::TypeClass;
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
-use crate::evaluate::Work;
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Resume, Source, Spine,
     StatementClosure, Value, Values, Waiting,
 };
+use crate::waiting::Work;
 use crate::world::{Context, Wrong};
 
 /// The variables a term reads of the scope around it, by their index

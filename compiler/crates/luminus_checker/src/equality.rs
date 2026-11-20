@@ -51,11 +51,12 @@ use luminus_terms::{
     Binder, Block, Declaration, Default, Form, Kind, Known, Read, Stating, Term, TermBuilder,
 };
 
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Instance, Node, Spine, Value,
     Values,
 };
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// An `Equal` taken apart: its former, the type of its two sides, and

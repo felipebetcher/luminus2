@@ -54,11 +54,12 @@
 use luminus_structures::{Integer, natural};
 use luminus_terms::{Declaration, Known, NumberOf, Operation, Read as _, Stating, Table};
 
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::number_values::{NumberType, fits};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Spine, Value,
 };
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// How one side of an equation reads the number of the value it names.

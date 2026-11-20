@@ -69,12 +69,12 @@ use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::World;
 use crate::computation::calls_through;
-use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{Builds, Event, Stands};
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
+use crate::features::{Here, computed, read_type};
 use crate::values::{Elimination, Global, Head, Node, Source, Value};
+use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Bound, Context, Typed, Wrong};
 
 /// A reason for the member around to be an action: one of its own, below
@@ -425,9 +425,9 @@ pub(crate) fn takes_or_gives<'b>(
     world: &World<'b>,
 ) -> Result<bool, Refusal> {
     let here = Here::new(world, asked);
-    let mut budget = Budget::new();
-    let head = here.reader_in(context).weak_head(&mut budget.work(), type_);
-    let head = head.map_err(|wrong| here.refuse(wrong))?;
+    let reader = here.reader_in(context);
+    let step = move |work: &mut Work<'_>| reader.weak_head(work, type_);
+    let (mut budget, head) = computed(asked, Budget::new(), step, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Ok(false);
     };
@@ -437,7 +437,6 @@ pub(crate) fn takes_or_gives<'b>(
     if kind == Kind::Erased {
         return Ok(false);
     }
-    let reader = here.reader_in(context);
     let marks = world.binder_marks(closure);
     let mut values = Vec::new();
     let mut inner = context;
@@ -446,18 +445,18 @@ pub(crate) fn takes_or_gives<'b>(
         if mark == Some(Class::Tracked) {
             return Ok(true);
         }
-        let binder = reader
-            .binder_type(&mut budget.work(), closure, &values)
-            .map_err(|wrong| here.refuse(wrong))?;
+        let before = values.clone();
+        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let binder;
+        (budget, binder) = computed(asked, budget, step, world).await?;
         if used_once(asked, (binder, inner, mark), world).await? {
             return Ok(true);
         }
         values.push(world.store.variable(world.depth(inner)));
         inner = world.bind(inner, binder, None);
     }
-    let result = reader
-        .result(&mut budget.work(), closure, &values)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let step = move |work: &mut Work<'_>| reader.result(work, closure, &values);
+    let (_, result) = computed(asked, budget, step, world).await?;
     used_once(asked, (result, inner, None), world).await
 }
 
@@ -566,8 +565,7 @@ fn called<'b>(
     let here = Here::new(world, asked);
     let context = asked.context;
     let depth = world.depth(context);
-    let mut budget = Budget::new();
-    let head = here.read_type(&mut budget, callee.type_)?;
+    let (mut budget, head) = read_type(asked, Budget::new(), callee.type_, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -583,7 +581,12 @@ fn called<'b>(
             term = match kind {
                 Kind::Erased | Kind::Checked => true,
                 Kind::Tracked => false,
-                Kind::Runs => callee_known(here, &mut budget, callee)?,
+                Kind::Runs => {
+                    let step = move |work: &mut Work<'_>| Ok(callee_known(here, work, callee));
+                    let known;
+                    (budget, known) = computed(asked, budget, step, world).await?;
+                    known?
+                }
             };
         }
     }
@@ -638,9 +641,13 @@ fn called<'b>(
             continue;
         }
         let value = given.value.ok_or_else(|| here.refuse(Wrong::Malformed))?;
-        let known = !acting.open_at(depth)
-            && acting.acts.is_none()
-            && !holds_action(here, &mut budget, value)?;
+        let mut known = !acting.open_at(depth) && acting.acts.is_none();
+        if known {
+            let step = move |work: &mut Work<'_>| Ok(holds_action(here, work, value));
+            let holds;
+            (budget, holds) = computed(asked, budget, step, world).await?;
+            known = !holds?;
+        }
         if at_through {
             if !known {
                 return Err(here.refuse(Wrong::CalledThroughNotKnown));
@@ -663,12 +670,14 @@ fn called<'b>(
 /// declared function that is no action, a function written in place
 /// whose body mentions none, a variable that is no variable of the
 /// program, or a join point whose function mentions no action.
-fn callee_known(here: Here<'_, '_>, budget: &mut Budget, callee: Callee) -> Result<bool, Refusal> {
+fn callee_known(here: Here<'_, '_>, work: &mut Work<'_>, callee: Callee) -> Result<bool, Refusal> {
     let world = here.world;
     if let Some(index) = callee.join {
         return Ok(world.variable(here.asked.context, index).acts.is_none());
     }
-    let value = here.weak_head(budget, callee.value)?;
+    let value = here
+        .weak_head(work, callee.value)
+        .map_err(|wrong| here.refuse(wrong))?;
     Ok(match world.store.node(value) {
         Node::Function { closure, .. } => match closure.source {
             // A function of another block is reached only through a
@@ -702,13 +711,16 @@ fn callee_known(here: Here<'_, '_>, budget: &mut Budget, callee: Callee) -> Resu
 /// one, in a part of a value built of constructors and tuples. A function
 /// written in place and a variable are read off the term, by what it
 /// mentions. One loop over the parts still to read.
-fn holds_action(here: Here<'_, '_>, budget: &mut Budget, value: Value) -> Result<bool, Refusal> {
+fn holds_action(here: Here<'_, '_>, work: &mut Work<'_>, value: Value) -> Result<bool, Refusal> {
     let world = here.world;
     let store = &world.store;
     let mut stack = vec![value];
     while let Some(value) = stack.pop() {
-        budget.work().step().map_err(|wrong| here.refuse(wrong))?;
-        match store.node(here.weak_head(budget, value)?) {
+        work.step().map_err(|wrong| here.refuse(wrong))?;
+        let value = here
+            .weak_head(work, value)
+            .map_err(|wrong| here.refuse(wrong))?;
+        match store.node(value) {
             Node::Rigid { arguments, .. } => stack.extend_from_slice(store.list(arguments)),
             Node::Tuple(fields) => stack.extend_from_slice(store.list(fields)),
             Node::Waits {

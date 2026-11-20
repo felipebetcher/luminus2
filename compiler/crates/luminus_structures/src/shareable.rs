@@ -196,16 +196,18 @@ impl<T: Eq + Hash> Default for Interned<T> {
 }
 
 /// A value for each key, each filled once with what a pure function of
-/// the key gives.
+/// the key gives. A reader is never shown whether a key was filled: it
+/// asks for the value and says how to compute it, and is given the value
+/// kept or the one it computed. So what it reads is that pure function,
+/// whoever filled the key and when.
 pub struct Filled<K, V> {
     values: UnsafeCell<Map<K, V>>,
 }
 
-// SAFETY: a key reads as empty until it is filled, then as the value
-// filled, and every filler writes the one value the key determines
-// (`fill`): a reader that finds it empty computes that value itself. The
-// map is reached only inside `get` and `fill`, which hand out no
-// reference into it.
+// SAFETY: a key reads as the one value the key determines, kept by
+// whoever computed it first (`get_or_compute`). The map is reached only
+// inside that function, which hands out no reference into it and holds
+// none while the computation runs.
 unsafe impl<K: Shareable, V: Shareable> Shareable for Filled<K, V> {}
 
 impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
@@ -216,26 +218,34 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
         }
     }
 
-    /// The value `key` was filled with, where it was.
-    #[must_use]
-    pub fn get(&self, key: &K) -> Option<V> {
+    /// The value of `key`: the one kept, or what `compute` gives where
+    /// none is, kept where it is one (`Ok`). What `compute` gives that is
+    /// no value of the key (`Err`) is handed back and not kept.
+    ///
+    /// # Errors
+    ///
+    /// What `compute` gives that is not kept.
+    pub fn get_or_compute<E>(
+        &self,
+        key: K,
+        compute: impl FnOnce() -> Result<V, E>,
+    ) -> Result<V, E> {
         // SAFETY: a `Filled` is not `Sync`, and no reference into the map
-        // outlives this call. Hashing and comparing a key runs `K`'s code,
-        // which reads keys and cannot reach this map.
-        let values = unsafe { &*self.values.get() };
-        values.get(key).copied()
-    }
-
-    /// Fills `key` with `value`, the value every filler of `key` writes.
-    pub fn fill(&self, key: K, value: V) {
-        // SAFETY: as in `get`: no reference into the map is out while it
-        // grows, and `K`'s code cannot reach it.
+        // outlives the lookup. Hashing and comparing a key runs `K`'s
+        // code, which reads keys and cannot reach this map.
+        if let Some(value) = unsafe { &*self.values.get() }.get(&key) {
+            return Ok(*value);
+        }
+        let value = compute()?;
+        // SAFETY: as above; `compute`, which may read this map, has
+        // returned, and no reference into it is out while it grows.
         let values = unsafe { &mut *self.values.get() };
         let before = values.insert(key, value);
         debug_assert!(
             before.is_none_or(|before| before == value),
             "a key filled with two values: {before:?} and {value:?}"
         );
+        Ok(value)
     }
 }
 
@@ -275,16 +285,16 @@ mod tests {
     }
 
     #[test]
-    fn a_key_reads_what_it_was_filled_with() {
+    fn a_key_reads_what_it_was_first_computed_as() {
         let filled = Filled::new();
-        assert_eq!(filled.get(&3), None);
-        filled.fill(3, 9);
-        filled.fill(3, 9);
+        assert_eq!(filled.get_or_compute(3, || Ok::<_, ()>(9)), Ok(9));
+        assert_eq!(filled.get_or_compute(3, || Err(())), Ok(9));
+        assert_eq!(filled.get_or_compute(4, || Err::<u32, _>(1)), Err(1));
         for n in 10..10 * BLOCK as u32 {
-            filled.fill(n, n + 1);
+            filled.get_or_compute(n, || Ok::<_, ()>(n + 1)).ok();
         }
-        assert_eq!(filled.get(&3), Some(9));
-        assert_eq!(filled.get(&11), Some(12));
+        assert_eq!(filled.get_or_compute(11, || Err(())), Ok(12));
+        assert_eq!(filled.get_or_compute(4, || Ok::<_, ()>(5)), Ok(5));
     }
 
     #[test]

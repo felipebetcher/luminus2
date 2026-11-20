@@ -23,8 +23,9 @@
 
 use luminus_terms::{Class, Declaration, Judgment, Read};
 
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Resume, Spine, Value};
+use crate::waiting::Work;
 use crate::world::Wrong;
 
 impl Reader<'_, '_> {

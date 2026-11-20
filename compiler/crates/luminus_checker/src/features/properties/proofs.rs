@@ -24,8 +24,8 @@ use super::canonical::Visitor;
 use super::class::TypeClass;
 use super::{Properties, Property, PropertyAsked, Walk};
 use crate::World;
-use crate::evaluate::{Budget, Work};
 use crate::values::{Global, Node, Value, Values};
+use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Context, Wrong};
 
 /// What a term reads out of a value: of the type `whole` read in
@@ -94,7 +94,7 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
     let ProofRead { at, reading: read } = *world.properties.proofs.get(question.0);
     let at = world.asked(at);
     let place = move |refusal| world.placed(at, refusal);
-    let mut budget = Budget::new();
+    let budget = Budget::new();
     // A value read apart is a proof where its type is a proposition at
     // its head: a `type` or a declared former by the class it states.
     let walk = Walk::new(
@@ -110,17 +110,17 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
             matching: super::Matching::NONE,
         },
     );
-    let proof = walk
-        .known_proposition(&mut budget.work(), read.whole, read.context)
-        .map_err(|wrong| world.fault(at, wrong))?;
+    let step = move |work: &mut Work<'_>| walk.known_proposition(work, read.whole, read.context);
+    let (budget, proof) = settled(Some(at), budget, step, world).await?;
+    let proof = proof.map_err(|wrong| world.fault(at, wrong))?;
     if !proof {
         return Ok(());
     }
     if read.taken_apart {
         // The fields of its one constructor, where it has at most one.
-        let fields = walk
-            .singleton_fields(&mut budget.work(), read.whole)
-            .map_err(|wrong| world.fault(at, wrong))?;
+        let step = move |work: &mut Work<'_>| walk.singleton_fields(work, read.whole);
+        let (_, fields) = settled(Some(at), budget, step, world).await?;
+        let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
         if let Some(fields) = fields {
             let mut stands = true;
             for field in fields {
