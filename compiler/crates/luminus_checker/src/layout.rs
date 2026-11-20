@@ -1179,11 +1179,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 _ => {
                     let class_reader = declared.as_ref().map_or(reader, |(at, _)| *at);
                     match class_reader.class_answer(work, class_type)? {
-                        Some(class) => match class.in_program {
-                            Answer::Yes => Some(false),
-                            Answer::No => Some(true),
-                            Answer::Maybe => return Ok(Err(Stop::Stuck)),
-                        },
+                        // A field that may be in the program has bytes
+                        // where its type, at the arguments, has.
+                        Some(class) => Some(class.in_program == Answer::No),
                         None => None,
                     }
                 }
@@ -1209,7 +1207,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                         }
                         Err(Stop::Stuck) => return Ok(Err(Stop::Stuck)),
                     }
-                    unsigned.push(match reader.number_type(work, type_)? {
+                    let head = reader.weak_head(work, type_)?;
+                    unsigned.push(match reader.number_type(work, head)? {
                         NumberType::Fixed {
                             signed: false,
                             bits,
