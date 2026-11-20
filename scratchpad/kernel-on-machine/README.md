@@ -149,13 +149,15 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 
 ## Open
 
-- **A run with the checker aborts at times.** With `LUMINUS_MEASURE`
-  set, about one run of the programs in three aborts at its start: a
-  debug check of the standard library (`copy_nonoverlapping`) fails
-  while a trial opens and copies a task, cloning the frame of
-  `check_function`. It came with the trials of the levels
-  (`features/levels.rs`); none was seen before them. Under a debugger
-  it did not happen in twelve runs, so it follows timing.
+- **A rule's copy may read what it moved.** rustc's clone of a
+  coroutine clones a local borrowed once and then moved out, at every
+  yield in its scope (`luminus_rules/CLAUDE.md`). The checker threads
+  its state as `parts = place(asked, (parts, ...), world).await` at
+  about 190 places: during that await `parts` is stale, and a copy there
+  reads its old buffers. AddressSanitizer over the three nets finds none
+  freed today. What would make it unwritable is a `Rule` that is `Copy`,
+  its growing state held by handle in the world: 108 errors over 30
+  files of the checker when the bound is changed.
 
 - **A `type` met again at an argument equal by conversion to its own.**
   The key a `type` at its arguments is asked at reads its arguments as
