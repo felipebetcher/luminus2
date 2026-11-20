@@ -1891,7 +1891,7 @@ const SHARED_FEATURES: &[(&str, &str)] = &[
     ),
     (
         "conversion",
-        "how a rule compares two values: what the comparison needs is asked of `Holds`",
+        "how a rule compares two values: what the comparison needs is told to the block",
     ),
     (
         "taking_apart",

@@ -7,11 +7,10 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Refusal, ValueId};
-use luminus_structures::{Id, Interned, Kept, Set};
+use luminus_structures::{Arena, Id, Interned, InternedSets, Kept, Set};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
 use crate::computation::Rules;
-use crate::convert::Need;
 use crate::features::actions::{Acting, Reason};
 use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
@@ -38,11 +37,12 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// What comparisons need (`features/conversion.rs`).
-    pub(crate) needs: Interned<Box<[Need]>>,
-    /// What the rules tell of the block's levels, read once they end
-    /// (`table.rs`).
-    pub(crate) told: Interned<crate::table::Told>,
+    /// What a rule tells of the block's levels, and the sets of it that
+    /// are the values of the block's fact (`table.rs`).
+    pub(crate) told_items: Interned<crate::table::Told>,
+    pub(crate) told_sets: InternedSets<Id<crate::table::Told>>,
+    /// The table of the block's levels, once found (`table.rs`).
+    pub(crate) tables: Arena<crate::table::Table>,
     /// The layouts asked and found (`layout.rs`).
     pub(crate) layouts: crate::layout::Tables,
     /// The properties of types asked (`features/properties`).
@@ -72,8 +72,9 @@ impl<'b> World<'b> {
             uses: Interned::new(),
             paths: Interned::new(),
             faults: Interned::new(),
-            needs: Interned::new(),
-            told: Interned::new(),
+            told_items: Interned::new(),
+            told_sets: InternedSets::new(),
+            tables: Arena::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),

@@ -1,8 +1,9 @@
 //! Universe levels (`language/theory.md`, Universes), as the checker reads
 //! them: in the block in work, as its rules meet its sorts, and in the
 //! blocks it reads, as their tables state them (`luminus_terms`,
-//! `levels.rs`). What the block in work states is settled from what its
-//! rules told once they end (`table.rs`); its own table is never read.
+//! `levels.rs`). What the block in work states is found from what its
+//! rules told, read whole once they are done (`table.rs`); no rule reads
+//! its own table.
 //!
 //! **A level** is a sort of a block read under an instance. An instance is
 //! the mentions from the block in work down to a block, so a level is a
@@ -61,7 +62,7 @@ impl Reader<'_, '_> {
             let last = sites.pop().ok_or(Wrong::Malformed)?;
             let (source, instance) = self.read_under(source, instance, &sites)?;
             // The block in work states no table: the `max` its sorts of
-            // `type`s stand at is settled once its rules end (`table.rs`).
+            // `type`s stand at is found once its rules are done (`table.rs`).
             let defined = match source {
                 Source::Work => None,
                 Source::Imported(_) => self.world.source(source).defined(last),
@@ -355,7 +356,7 @@ pub(crate) fn variance(block: &Block, sites: &[Site]) -> Result<Variance, Wrong>
 /// steps. They are the edges a block on the way states from the rest of
 /// the path, and the same path under each mention that is one with a
 /// mention on it there. The block in work's own edges are not read: its
-/// table is what its rules settle (`table.rs`).
+/// table is found from what its rules tell (`table.rs`).
 pub(crate) fn leaving_below(
     block: &Block,
     sites: &[Site],

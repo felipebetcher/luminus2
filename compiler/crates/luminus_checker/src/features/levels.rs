@@ -1,15 +1,17 @@
 //! Universe levels (`language/theory.md`, Universes): the level of each
 //! field of a constructor, which the sort of its `type` stands at the
 //! `max` of, its parameters not counting (`FieldsFit`). Each is told to
-//! the block's table (`table.rs`), which the facts the comparisons need
-//! join (`features/conversion.rs`).
+//! the block as what the rules tell of its levels (`table.rs`), as the
+//! facts the comparisons need are (`features/conversion.rs`).
 
-use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
+use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule, tells};
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::block::AdmitBlock;
 use crate::features::{Here, computed};
+use crate::table::LevelsTold;
 use crate::values::{Environment, Instance, Node, Refinements, Source};
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Clock, Context, Wrong};
@@ -121,7 +123,9 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let (level, type_);
         (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {
-            world.tell_field(part, sort, level);
+            tells::<LevelsTold>()
+                .tell(AdmitBlock, LevelsTold, world.told_field(part, sort, level))
+                .await;
         }
         context = world.bind(context, type_, None);
     }

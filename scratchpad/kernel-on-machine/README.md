@@ -57,8 +57,8 @@ takes the round whole.
   type in place where two marks differ. A feature talks to another by its
   questions alone, which the CLI's structure test holds
   (`features/mod.rs`). It reads nothing the old kernel writes: the
-  table of the block's levels is its own, settled once its rules end
-  (`table.rs`). What it trusts of a block: of the names it states it
+  table of the block's levels is its own, found from what its rules
+  told, a fact of the engine read whole (`table.rs`). What it trusts of a block: of the names it states it
   knows, the laws of arithmetic and fractions and some properties of
   types (`features/known.rs`); that a rule of computation it states ends
   and joins (below).

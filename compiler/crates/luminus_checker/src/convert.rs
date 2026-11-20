@@ -683,7 +683,7 @@ impl Converting<'_, '_> {
     /// Whether two mentions of `global`, under `left` and `right`, are one
     /// as `kind` asks, and what that needs: a pair whose levels the
     /// comparison relates is one where the block's levels make it so, which
-    /// the block's table settles once its rules end (`table.rs`).
+    /// the block's table holds or refuses (`table.rs`).
     fn one(
         &mut self,
         global: Global,

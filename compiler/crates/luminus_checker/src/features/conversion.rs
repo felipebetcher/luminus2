@@ -4,65 +4,39 @@
 //!
 //! The comparison (`convert.rs`) says the facts about levels it needs
 //! (`Need`): a fact `lower <= upper`, and two mentions of one member that
-//! are one. The rule that compared asks that they hold (`Holds`), named by
-//! the term that needs them, so no rule can compare and drop them, and
-//! tells them to the block's table, which holds every fact told or
-//! refuses the block once its rules end (`table.rs`). No need is searched.
+//! are one. The rule that compared tells them to the block, named by the
+//! term that needs them, so no rule can compare and drop them: a fact of
+//! the engine (`table.rs`, `LevelsTold`), which the block's table holds
+//! or refuses. No need is searched.
 //!
 //! A comparison that waits on answers not given yet (a layout, a
 //! property of a type: `waiting.rs`) is taken up where it stopped once
 //! each is asked (`Comparing`).
 //!
-//! Time: one comparison, then a fact told for each need.
+//! Time: one comparison, then one tell of what it needs.
 
-use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
-use luminus_structures::{Boxed, Id};
+use luminus_rules::{Refusal, rule, tells};
+use luminus_structures::Boxed;
 
 use crate::World;
 use crate::convert::{Comparison, Converting, Levels, Need, Residual, Same};
+use crate::features::block::AdmitBlock;
 use crate::features::{Here, computed};
+use crate::table::{LevelsTold, ToldSet};
 use crate::values::Value as Valued;
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Wrong};
 
-pub struct Conversion;
-impl Feature for Conversion {}
-
-/// That the needs hold, as the question of a term needs them.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Holds(Id<Asked>, Id<Box<[Need]>>);
-
-impl Value for Holds {
-    fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()) | u64::from(self.1.word()) << 32)
-    }
-    fn of(id: ValueId) -> Holds {
-        Holds(
-            Id::from_word(id.0 as u32).expect("a question"),
-            Id::from_word((id.0 >> 32) as u32).expect("a list of needs"),
-        )
-    }
-}
-
-impl Question for Holds {
-    type Answer = ();
-    type Owner = Conversion;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
-}
-
-/// The needs of a comparison that holds, kept once; none where it
-/// needs nothing.
-type Needs = Option<Id<Box<[Need]>>>;
-
-/// That the needs `needs`, which the question `asked` needs, hold.
+/// Tells the block what a comparison needs of its levels, where it needs
+/// anything.
 #[rule]
-fn require<'b>(asked: Asked, needs: Needs, world: &World<'b>) -> Result<(), Refusal> {
-    let Some(needs) = needs else {
-        return Ok(());
-    };
-    ask(Holds(world.asked.intern(asked), needs)).await
+fn tell<'b>(told: Option<ToldSet>, world: &World<'b>) -> Result<(), Refusal> {
+    if let Some(told) = told {
+        tells::<LevelsTold>()
+            .tell(AdmitBlock, LevelsTold, told)
+            .await;
+    }
+    Ok(())
 }
 
 /// That `found` fits where `expected` is asked, at `context`, and what
@@ -74,7 +48,7 @@ pub(crate) fn fits<'b>(
     world: &World<'b>,
 ) -> Result<(), Refusal> {
     let needs = compared(asked, (context, found, expected, Comparison::Fits), world).await?;
-    require(asked, needs, world).await
+    tell(needs, world).await
 }
 
 /// That `found` is `expected`, at `context`, and what that needs.
@@ -85,7 +59,7 @@ pub(crate) fn same<'b>(
     world: &World<'b>,
 ) -> Result<(), Refusal> {
     let needs = compared(asked, (context, found, expected, Comparison::Same), world).await?;
-    require(asked, needs, world).await
+    tell(needs, world).await
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,
@@ -98,7 +72,7 @@ fn compared<'b>(
     asked: Asked,
     (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
     world: &World<'b>,
-) -> Result<Needs, Refusal> {
+) -> Result<Option<ToldSet>, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
@@ -126,7 +100,7 @@ fn compared<'b>(
             expected,
         })
     })?;
-    Ok((!needs.is_empty()).then(|| world.needs.intern(needs.into())))
+    Ok(world.told_of(asked, &needs))
 }
 
 /// Where a comparison stands: being taken up where it waits (the lists
@@ -231,23 +205,6 @@ impl Comparing {
             }
         }
     }
-}
-
-#[rule]
-pub(crate) fn holds<'b>(question: Holds, world: &World<'b>) -> Result<(), Refusal> {
-    let asked = world.asked(question.0);
-    for need in world.needs.get(question.1).iter() {
-        match *need {
-            Need::Level(fact) => world.tell_at_most(asked, fact),
-            Need::One {
-                global,
-                left,
-                right,
-                kind,
-            } => world.tell_one(asked, (global, left, right, kind)),
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

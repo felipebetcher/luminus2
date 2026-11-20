@@ -8,11 +8,21 @@
 //!
 //! The block awaits its members in that order, so the fault it reports is
 //! the first in it, whichever member was checked first; then that no
-//! instance binder grows around a cycle (`termination/instances.rs`), that each
-//! member stated a name the rules know has its shape (`known.rs`), and
-//! that what it states of its levels holds together (`universes.rs`).
+//! instance binder grows around a cycle (`termination/instances.rs`), and
+//! that each member stated a name the rules know has its shape
+//! (`known.rs`).
+//!
+//! Last, the block reads whole what its rules told of its levels
+//! (`table.rs`, `LevelsTold`): the engine answers once nothing in the
+//! block's try can move and no choice is left in it, so every tell of the
+//! block is in what it reads, and none can come after. The table found
+//! from it, or the fault that refuses it, is the block's answer.
 
-use luminus_rules::{Array, Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
+use luminus_rules::{
+    Array, Feature, Question, Refusal, Value, ValueId, ask, attempt, final_value, indices, owned,
+    rule, tells,
+};
+use luminus_structures::Id;
 use luminus_terms::{Declaration, Member, Read};
 
 use crate::World;
@@ -25,6 +35,7 @@ use crate::features::levels::FieldsFit;
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::{Here, actions, computed, sort_level, termination};
+use crate::table::{self, LevelsTold, Table, ToldSet};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::waiting::{Budget, Work, settled};
 use crate::world::{Asked, Clock, Context, Standing, Wrong};
@@ -46,10 +57,23 @@ impl Value for AdmitBlock {
 }
 
 impl Question for AdmitBlock {
-    type Answer = ();
+    type Answer = Settled;
     type Owner = Blocks;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
+    fn join(self, first: Settled, second: Settled) -> Option<Settled> {
+        (first == second).then_some(first)
+    }
+}
+
+/// The table of the levels of a block that stands (`table.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Settled(pub(crate) Id<Table>);
+
+impl Value for Settled {
+    fn id(self) -> ValueId {
+        ValueId(u64::from(self.0.word()))
+    }
+    fn of(id: ValueId) -> Settled {
+        Settled(Id::from_word(id.0 as u32).expect("a table"))
     }
 }
 
@@ -100,7 +124,13 @@ impl Question for Define {
 }
 
 #[rule]
-pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<Settled, Refusal> {
+    attempt(admitted(world)).await
+}
+
+/// The block in its try, the space where its own facts are told.
+#[rule]
+fn admitted<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
     if let Err(wrong) = world.rules {
         return Err(world.block_fault(None, wrong));
     }
@@ -133,7 +163,16 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
             ask(StatedKnown(member)).await?;
         }
     }
-    Ok(())
+    // The set starts empty, so the block holds a value of it to read.
+    tells::<LevelsTold>()
+        .tell(AdmitBlock, LevelsTold, ToldSet::of([], world))
+        .await;
+    let told: ToldSet = final_value(owned(AdmitBlock, LevelsTold)).await;
+    match table::settle(world, told) {
+        Ok(table) => Ok(Settled(world.tables.push(table))),
+        Err((Some(at), wrong)) => Err(world.fault(*world.asked.get(at), wrong)),
+        Err((None, wrong)) => Err(world.block_fault(None, wrong)),
+    }
 }
 
 /// The question of a member's term, at the clock.
