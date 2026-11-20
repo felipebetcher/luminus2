@@ -524,6 +524,10 @@ pub enum Wrong {
     /// is not objective held at `ghost`, a fact of one thread (LUS4028,
     /// `language/syntax.md`, What no lambda captures).
     CapturedFact { path: Path },
+    /// A field read of a value no name holds whose other field is held
+    /// once, which is left with it (LUS4001, `language/memory.md`,
+    /// Records).
+    PartLeft,
     /// An erased function stands where a value must exist (LUS4002,
     /// `language/theory.md`, Three kinds of function).
     ErasedRuns,

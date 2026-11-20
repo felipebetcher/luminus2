@@ -376,7 +376,10 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             let hold = hold_of(here.asked, (type_, asked.context, mark, held_where), world).await?;
             match builds {
                 // A constructor's fields flow out of the value built.
-                Builds::Constructor { .. } => counting.flow(Counting::slotted(flows, hold, false)),
+                Builds::Constructor { parameters } => {
+                    let field = (index as u32).saturating_sub(parameters);
+                    counting.flow(Counting::slotted(flows, hold, false, field));
+                }
                 _ => counting.place(here, flows, Place::Binder(hold))?,
             }
         }

@@ -111,7 +111,7 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         let flows = counting.add(world, typed);
         if !flows.is_empty() {
             let hold = hold_of(here.asked, (type_, asked.context, mark, standing), world).await?;
-            counting.flow(Counting::slotted(flows, hold, true));
+            counting.flow(Counting::slotted(flows, hold, true, index as u32));
         }
         values.push(here.evaluate(&mut budget, asked.context, field)?);
     }
@@ -178,7 +178,8 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     // What flows out is the field of what the value is.
     let mut counting = Counting::default();
     let flows = counting.add(world, typed);
-    counting.flow(Counting::projected(world, flows, field));
+    let flows = counting.projected(here, flows, field)?;
+    counting.flow(flows);
     Ok(here.typed_counted(field_type, reaching, held, counting.uses(world)))
 }
 

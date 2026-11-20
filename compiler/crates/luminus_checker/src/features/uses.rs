@@ -41,8 +41,11 @@
 //! value built (a tuple, a constructor applied) flow out with how the
 //! value holds each (`Flow::slot`), and count where the value is placed
 //! as that place holds its fields; a field of the tuple a function ends
-//! in counts once. A mention or a call of an erased function flows too,
-//! and where a value must exist it is LUS4002.
+//! in counts once. A field read of a value built there flows on where
+//! its slot holds it once, and counts as its slot holds it otherwise; any
+//! other field held once is left with a value no name holds (`PartLeft`).
+//! A mention or a call of an erased function flows too, and where a value
+//! must exist it is LUS4002.
 //!
 //! **A binder closes** where it is bound (`close`): a function's by the
 //! function, a binding's by the sequence, a branch's fields by the
@@ -55,25 +58,36 @@
 //! where a value must exist (LUS4001). A path used once that flows into
 //! a binder held `free` is copied, and a token stands nowhere a value of
 //! the program runs. A path used once that no use reaches is never
-//! used, unless the end is never reached; a record used field by field
+//! used, unless the end is never reached, but the binder that ended the
+//! path, which holds a value none of which can be built; a record used field by field
 //! is read for the fields it holds once. The fields a pattern opens of a
 //! path are that path's fields (`Alias`); in the branch of a `match` on
 //! a path, the fields below it are the branch's fields, and the
 //! scrutinee given back to a default branch is used where the branch
-//! uses it. What flows out of a scope from a binder of it counts once.
+//! uses it. What flows out of a scope from a binder of it counts once
+//! there, and flows on as its binder held it (`Flowing::Closed`): placed
+//! where it is copied, where a value runs or must exist, it is refused as
+//! that binder would be.
 //!
 //! **Captures.** What a function that runs, written inside another, uses
 //! of the variables around it stands where a value runs: a variable held
 //! otherwise than `ghost` is LUS4004. The function of a join point is
 //! code of the one around, and reads all but what is used once, which is
 //! LUS4004 too. Every variable around a tracked lambda is erased there.
+//! An answer carries the variables it mentions outside a type, erased or
+//! not (`UsesNode::mentions`); a function written inside another, of any
+//! kind, captures none whose type `Capturable` does not hold of (LUS4028),
+//! but an erased one whose result is objective.
+//!
+//! **What a `match` looks at** (rule 5 of Rules, `matches::looks_at`):
+//! one that runs on a value out of the program that is no constant, where
+//! more than one constructor that can be built fits, is refused where its
+//! branches use a value held once (LUS4003), and otherwise flows out as
+//! `Flowing::LooksAtNothing`, refused wherever something keeps it.
 //!
 //! Not here: which calls are no term and which bindings are opaque (the
-//! feature of actions, rule 6 of Rules); a `match` that runs on a value
-//! out of the program (LUS4003, rule 5); what a lambda captures of a fact
-//! of a thread (LUS4028), which reads mentions in erased positions as
-//! well, where this count keeps none; a field read of a value with no
-//! name whose other fields are used once; the cells of memory and a
+//! feature of actions, rule 6 of Rules), so a call that makes a new value
+//! does not yet make a `match` around it run; the cells of memory and a
 //! local with an address.
 //!
 //! Time: adding a part's uses is O(its paths × log the paths of the
@@ -242,8 +256,9 @@ pub struct Flow {
     what: Flowing,
     site: Term,
     /// How the value built around it holds it, where it is a field of
-    /// one, and whether that value is a tuple.
+    /// one, which field, and whether that value is a tuple.
     slot: Option<Hold>,
+    field: u32,
     tuple: bool,
 }
 
@@ -252,6 +267,13 @@ enum Flowing {
     Path(Path),
     /// A mention or a call of an erased function.
     ErasedFunction,
+    /// The value of a path of a binder whose scope it flowed out of,
+    /// held so there: it counted once in its scope, and is held as its
+    /// binder held it where it is placed.
+    Closed {
+        path: Path,
+        hold: Hold,
+    },
     /// A `match` that runs on a value out of the program, where several
     /// constructors fit, whose branches run nothing: it stands only
     /// where nothing keeps its value (rule 5 of Rules).
@@ -333,6 +355,7 @@ impl World<'_> {
                 what: Flowing::Path(path),
                 site,
                 slot: None,
+                field: 0,
                 tuple: false,
             }]),
             false => Box::default(),
@@ -351,6 +374,7 @@ impl World<'_> {
             what: Flowing::ErasedFunction,
             site,
             slot: None,
+            field: 0,
             tuple: false,
         })
     }
@@ -361,6 +385,7 @@ impl World<'_> {
             what: Flowing::LooksAtNothing,
             site,
             slot: None,
+            field: 0,
             tuple: false,
         })
     }
@@ -526,6 +551,27 @@ impl Counting {
                     ));
                 }
                 Flowing::ErasedFunction => {}
+                Flowing::Closed { path, hold } => {
+                    let usage = match hold {
+                        Hold::Linear if count.copied.is_some() => Some(Usage::Copied),
+                        Hold::Tracked if count.runs.is_some() => Some(Usage::TokenWhereValueRuns),
+                        Hold::Ghost if count.valued.is_some() => Some(Usage::ErasedUsed),
+                        _ => None,
+                    };
+                    if let Some(usage) = usage {
+                        return Err(here.world.fault(
+                            Asked {
+                                term: site,
+                                ..here.asked
+                            },
+                            Wrong::Usage {
+                                usage,
+                                path,
+                                other: None,
+                            },
+                        ));
+                    }
+                }
                 // Something keeps the value of a `match` that has
                 // nothing to look at.
                 Flowing::LooksAtNothing => {
@@ -542,34 +588,68 @@ impl Counting {
         Ok(())
     }
 
-    /// The flows of a field held `hold` of a value built, a tuple where
-    /// `tuple` says: they flow out with it.
-    pub(crate) fn slotted(flows: Vec<Flow>, hold: Hold, tuple: bool) -> Vec<Flow> {
+    /// The flows of the field `field`, held `hold`, of a value built, a
+    /// tuple where `tuple` says: they flow out with it.
+    pub(crate) fn slotted(flows: Vec<Flow>, hold: Hold, tuple: bool, field: u32) -> Vec<Flow> {
         flows
             .into_iter()
             .map(|flow| Flow {
                 slot: Some(flow.slot.map_or(hold, |slot| hold.field(slot))),
+                field,
                 tuple,
                 ..flow
             })
             .collect()
     }
 
-    /// The flows of a field `field` of a value whose flows are `flows`.
-    pub(crate) fn projected(world: &World<'_>, flows: Vec<Flow>, field: u32) -> Vec<Flow> {
-        flows
-            .into_iter()
-            .filter_map(|flow| match flow.what {
-                Flowing::Path(path) => Some(Flow {
+    /// Counts what flows out of a value whose field `field` is read
+    /// (`language/memory.md`, Records), and gives back what flows out of
+    /// the field. Of a variable, the path below it. Of a value built
+    /// there, each other field is counted as its slot holds it, and one
+    /// held once is left with a value no name holds (`PartLeft`); the
+    /// field read flows on where it is held once, and is counted as its
+    /// slot holds it otherwise.
+    pub(crate) fn projected(
+        &mut self,
+        here: Here<'_, '_>,
+        flows: Vec<Flow>,
+        field: u32,
+    ) -> Result<Vec<Flow>, Refusal> {
+        let world = here.world;
+        let mut out = Vec::new();
+        for flow in flows {
+            match (flow.what, flow.slot) {
+                (Flowing::ErasedFunction | Flowing::Closed { .. }, None) => {}
+                (Flowing::LooksAtNothing, None) => out.push(flow),
+                (Flowing::Path(path), None) => out.push(Flow {
                     what: Flowing::Path(world.path_below(path, &[field])),
+                    ..flow
+                }),
+                (_, Some(slot)) if flow.field == field && slot.once() => out.push(Flow {
                     slot: None,
                     tuple: false,
                     ..flow
                 }),
-                Flowing::ErasedFunction => None,
-                Flowing::LooksAtNothing => Some(flow),
-            })
-            .collect()
+                (_, Some(slot)) if flow.field != field && slot.once() => {
+                    return Err(world.fault(
+                        Asked {
+                            term: flow.site,
+                            ..here.asked
+                        },
+                        Wrong::PartLeft,
+                    ));
+                }
+                (_, Some(slot)) => {
+                    let unslotted = Flow {
+                        slot: None,
+                        tuple: false,
+                        ..flow
+                    };
+                    self.place(here, vec![unslotted], Place::Binder(slot))?;
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// What two branches used: `other` after `self`.
@@ -669,7 +749,7 @@ impl Counting {
                         None => flow,
                     }
                 }
-                Flowing::ErasedFunction | Flowing::LooksAtNothing => flow,
+                Flowing::ErasedFunction | Flowing::LooksAtNothing | Flowing::Closed { .. } => flow,
             })
             .collect();
     }
@@ -922,11 +1002,15 @@ pub(crate) fn close<'b>(
     }
     let levels = |level: u32| binders.iter().any(|binder| binder.level == level);
     counting.mentions.retain(|level, _| !levels(*level));
+    // What flows out of the scope from a binder of it counts once there,
+    // and flows on as its binder holds it.
     let mut flows = Vec::new();
+    let mut closing: Vec<(Path, Term)> = Vec::new();
     for flow in std::mem::take(&mut counting.flows) {
         match flow.what {
             Flowing::Path(path) if levels(world.path_node(path).level) => {
                 counting.count(path, Count::once(flow.site));
+                closing.push((path, flow.site));
             }
             _ => flows.push(flow),
         }
@@ -996,6 +1080,16 @@ pub(crate) fn close<'b>(
                     .await?;
                     hold = hold.field(own);
                 }
+            }
+            let path = world.use_path(binder.level, &fields);
+            for &(_, site) in closing.iter().filter(|(closed, _)| *closed == path) {
+                counting.flow(vec![Flow {
+                    what: Flowing::Closed { path, hold },
+                    site,
+                    slot: None,
+                    field: 0,
+                    tuple: false,
+                }]);
             }
             match hold {
                 Hold::Free => {}
