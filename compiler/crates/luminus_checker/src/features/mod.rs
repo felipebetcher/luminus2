@@ -8,6 +8,7 @@ pub mod decided;
 pub mod functions;
 pub mod levels;
 pub mod matches;
+pub mod memory;
 pub mod mentions;
 pub mod numbers;
 pub mod sequences;

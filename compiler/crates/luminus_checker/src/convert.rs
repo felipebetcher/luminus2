@@ -15,7 +15,7 @@
 use crate::evaluate::{Reader, Work};
 use crate::values::{Closure, Elimination, Head, Level, Node, Spine, Statement, Value};
 use crate::world::{Missing, Wrong};
-use luminus_terms::{Declaration, Form, Known, NumberOf, OneKind, Read as _, SequenceStatement};
+use luminus_terms::{Declaration, Form, Known, OneKind, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -240,8 +240,8 @@ impl Converting<'_, '_> {
     }
 
     /// The feature a value at its weak head waits on, where another
-    /// feature opens what it waits on: a layout, or a function on
-    /// floats.
+    /// feature opens what it waits on: a layout of several constructors,
+    /// and `rep` through one.
     pub(crate) fn waits_on_missing(
         &self,
         work: &mut Work<'_>,
@@ -250,33 +250,37 @@ impl Converting<'_, '_> {
         let value = self.reader.weak_head(work, value)?;
         let store = self.reader.store();
         let Node::Waits {
-            head: Head::Global(global, _),
+            head: Head::Global(global, instance),
             spine,
         } = store.node(value)
         else {
             return Ok(None);
         };
         match self.reader.known(global) {
-            Some(Known::Layout | Known::Rep { .. } | Known::RepWord { .. }) => {
-                return Ok(Some(Missing::Layout));
+            // A layout, and `rep` through it, stuck on what is not known
+            // waits on nothing; one of several constructors waits on the
+            // properties of types.
+            Some(known @ (Known::Layout | Known::Rep { .. })) => {
+                let Some(Elimination::Apply(arguments)) =
+                    store.eliminations(spine).first().copied()
+                else {
+                    return Ok(None);
+                };
+                let (call, type_) = match (known, store.list(arguments)) {
+                    (Known::Layout, &[type_]) => ((global, instance), type_),
+                    (Known::Rep { layout }, &[type_, _]) => (
+                        self.reader.global(global.source, instance, layout, None),
+                        type_,
+                    ),
+                    _ => return Ok(None),
+                };
+                Ok(match self.reader.layout_stop(work, call, type_)? {
+                    Some(crate::layout::Stop::Missing(missing)) => Some(missing),
+                    _ => None,
+                })
             }
-            // The bits of a float that is no literal: what a function on
-            // floats gave.
-            Some(Known::NumberOf {
-                number: NumberOf::Bits,
-                ..
-            }) => return Ok(Some(Missing::Floats)),
-            _ => {}
+            _ => Ok(None),
         }
-        if let Some(Elimination::Apply(arguments)) = store.eliminations(spine).first() {
-            for argument in store.list(*arguments).to_vec() {
-                let argument = self.reader.weak_head(work, argument)?;
-                if self.reader.float_literal(argument).is_some() {
-                    return Ok(Some(Missing::Floats));
-                }
-            }
-        }
-        Ok(None)
     }
 
     /// `compare`, one level down: the two values at their weak heads.
@@ -292,6 +296,15 @@ impl Converting<'_, '_> {
         let right = self.reader.weak_head(work, right)?;
         if left == right {
             return Ok(true);
+        }
+        // An array fits the list of its cells (`language/memory.md`,
+        // Arrays).
+        if comparison == Comparison::Fits
+            && let Some((array, instance, [held, _])) = self.reader.array_parts(work, left)?
+            && self.reader.array_parts(work, right)?.is_none()
+            && let Some(cells) = self.reader.cells_type(work, array, instance, held)?
+        {
+            return self.compare(work, depth, cells, right, Comparison::Same);
         }
         let store = self.reader.store();
         match (store.node(left), store.node(right)) {
@@ -1009,6 +1022,10 @@ impl Converting<'_, '_> {
                     self.all_same(work, depth, &left, &right)?
                 }
                 (Elimination::Project(left), Elimination::Project(right)) => left == right,
+                (
+                    Elimination::Field { field: left, .. },
+                    Elimination::Field { field: right, .. },
+                ) => left == right,
                 (Elimination::Match(left), Elimination::Match(right)) => {
                     self.matches_same(work, depth, left, right)?
                 }

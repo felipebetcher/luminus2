@@ -296,13 +296,6 @@ pub enum Missing {
     /// (`language/theory.md`, Indexed types): the feature of
     /// propositions.
     ProofMatched,
-    /// What a layout gives (`language/memory.md`, Layout), read by
-    /// `layout` and `rep`: the feature of memory.
-    Layout,
-    /// A declared function on float literals, which computes on their
-    /// bits (`language/values.md`, Constants and keys): the feature of
-    /// floats.
-    Floats,
     /// A judgment read off a type by its walk (`language/proofs.md`,
     /// `Objective`, `Splits`, `Capturable`, No size, `Plain`, `NoMask`),
     /// or the `depth` or the `nodes` of a type: the feature of type

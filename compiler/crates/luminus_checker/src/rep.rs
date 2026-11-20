@@ -1,0 +1,263 @@
+//! `rep(T, value)`: a value seen through the layout of its type
+//! (`language/memory.md`, Layout).
+//!
+//! `rep` is a declared function the block states (`Known::Rep`, with
+//! `layout` beside it); a call of it is computed where a head is read
+//! (`number_values.rs`, `computed`), by `layout(T)` (`layout.rs`):
+//!
+//! - an integer is `fixed_integer_bytes(sign, width, x)`, an address
+//!   `address_rep(T, at)` and an array `rep_cells(T, cells)`, whatever
+//!   the value: each the definition the block states it reads as that
+//!   word of this `rep` (`Stating::RepWord`). A word whose type at these
+//!   arguments is not the type `rep` states, by shape, is no answer;
+//! - a `Byte` is the list of itself, the `List` of the type `rep` states;
+//! - a record is the tuple `(head, tail)` of `rep` of each field with
+//!   bytes, along the links of its layout, ending in the one value of the
+//!   `Unit` the type ends in; an erased field gives nothing;
+//! - a value of `Unaligned(T)` is `rep` of its `unpack` at `T`, the member
+//!   the block states it reads as `unpack` of that former.
+//!
+//! It is stuck where the layout is, at a float, at code, and where the
+//! block states no word it needs. A layout of several constructors
+//! waits on the properties of types (`layout.rs`), and so does `rep` of
+//! one.
+//!
+//! Time: O(the links of the layout read), each field a call of `rep`
+//! that waits until it is opened. Space: a value for each link.
+
+use luminus_terms::{Known, Read as _, RepWord, Stating, Table, Target};
+
+use crate::convert::{Comparison, Converting};
+use crate::evaluate::{Reader, Work};
+use crate::layout::LayoutLink;
+use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
+use crate::world::Wrong;
+
+impl<'w, 'b> Reader<'w, 'b> {
+    /// A call of the member stated `rep` at a type and a value, computed;
+    /// none where it is stuck.
+    pub(crate) fn rep_call(
+        self,
+        work: &mut Work<'_>,
+        rep: (Global, Instance),
+        layout: Target,
+        [type_, value]: [Value; 2],
+    ) -> Result<Option<Value>, Wrong> {
+        let layout = self.global(rep.0.source, rep.1, layout, None);
+        let Some(laid) = self.layout_call(work, layout, type_)? else {
+            return Ok(None);
+        };
+        let declared = self.declared_type(work, rep.0, rep.1)?;
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(work, declared)?)
+        else {
+            return Ok(None);
+        };
+        let result = self.result(work, closure, &[type_, value])?;
+        let type_ = self.weak_head(work, type_)?;
+        let applied = self.applied(type_);
+        let table = applied
+            .as_ref()
+            .and_then(|(former, _, _)| match self.known(*former) {
+                Some(Known::Former { table, .. }) => table,
+                _ => None,
+            });
+        let Some((link, fields)) = self.layout_link(work, laid)? else {
+            return Ok(None);
+        };
+        match (link, table, applied) {
+            (LayoutLink::Scalar, None, Some((former, _, arguments)))
+                if matches!(self.known(former), Some(Known::FixedInteger { .. })) =>
+            {
+                let [sign, width] = arguments[..] else {
+                    return Ok(None);
+                };
+                self.rep_word(work, rep, RepWord::Integer, &[sign, width, value], result)
+            }
+            (LayoutLink::Scalar, Some(Table::Address), Some((_, _, arguments))) => {
+                let [pointed] = arguments[..] else {
+                    return Ok(None);
+                };
+                self.rep_word(work, rep, RepWord::Address, &[pointed, value], result)
+            }
+            (LayoutLink::Scalar, Some(Table::Byte), _) => {
+                // `List(Byte)`: the list of the byte alone.
+                let result = self.weak_head(work, result)?;
+                let Some((list, instance, items)) = self.rigid_parts(result) else {
+                    return Ok(None);
+                };
+                let constructors = self.world.source(list.source).constructors(list.member);
+                let (Some(Known::List), [empty, prepend], [byte]) =
+                    (self.known(list), constructors, &items[..])
+                else {
+                    return Ok(None);
+                };
+                let at = |member| Global {
+                    source: list.source,
+                    member,
+                };
+                let end = self.constructed(at(*empty), instance, &[*byte]);
+                Ok(Some(self.constructed(
+                    at(*prepend),
+                    instance,
+                    &[*byte, value, end],
+                )))
+            }
+            (LayoutLink::Array, Some(Table::Array), Some((_, _, arguments))) => {
+                let [element, _] = arguments[..] else {
+                    return Ok(None);
+                };
+                self.rep_word(work, rep, RepWord::Cells, &[element, value], result)
+            }
+            (LayoutLink::Unaligned, Some(Table::Unaligned), Some((former, _, arguments))) => {
+                let [inner] = arguments[..] else {
+                    return Ok(None);
+                };
+                let Some((unpack, instance)) = self.world.rules.as_ref().ok().and_then(|rules| {
+                    rules.stated(Stating::Packing { packs: false }, Some(former))
+                }) else {
+                    return Ok(None);
+                };
+                let unpacked =
+                    self.apply(work, self.mention(unpack, instance)?, &[inner, value])?;
+                Ok(Some(self.rep_at(rep, inner, unpacked)))
+            }
+            (LayoutLink::Record, _, _) => {
+                let [chain, ..] = fields[..] else {
+                    return Err(Wrong::Malformed);
+                };
+                self.record_rep(work, rep, type_, value, chain, result)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The call `rep(type_, value)`, waiting.
+    fn rep_at(self, (rep, instance): (Global, Instance), type_: Value, value: Value) -> Value {
+        let store = self.store();
+        store.value(Node::Waits {
+            head: Head::Global(rep, instance),
+            spine: store.extend(
+                Spine::NONE,
+                Elimination::Apply(store.values(&[type_, value])),
+            ),
+        })
+    }
+
+    /// `rep` of a record: the tuple of `rep` of each field with bytes,
+    /// along the links of its layout, read in a loop.
+    fn record_rep(
+        self,
+        work: &mut Work<'_>,
+        rep: (Global, Instance),
+        type_: Value,
+        value: Value,
+        chain: Value,
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let Some((closure, mut given)) = self.record_closure(work, type_)? else {
+            return Ok(None);
+        };
+        let mut heads = Vec::new();
+        let mut chain = chain;
+        let mut result = result;
+        let mut position = 0;
+        let unit = loop {
+            work.step()?;
+            let Some((link, links)) = self.layout_link(work, chain)? else {
+                return Ok(None);
+            };
+            match (link, &links[..]) {
+                (LayoutLink::End, []) => {
+                    let result = self.weak_head(work, result)?;
+                    let Some((unit, instance, _)) = self.rigid_parts(result) else {
+                        return Ok(None);
+                    };
+                    let (Some(Known::Unit), [constructor]) = (
+                        self.known(unit),
+                        self.world.source(unit.source).constructors(unit.member),
+                    ) else {
+                        return Ok(None);
+                    };
+                    let constructor = Global {
+                        source: unit.source,
+                        member: *constructor,
+                    };
+                    break self.constructed(constructor, instance, &[]);
+                }
+                (LayoutLink::Erased, [rest]) => {
+                    given.push(self.project(work, value, position)?);
+                    position += 1;
+                    chain = *rest;
+                }
+                (LayoutLink::Field, [_, _, rest]) => {
+                    let field_type = self.binder_type(work, closure, &given)?;
+                    let field = self.project(work, value, position)?;
+                    given.push(field);
+                    let head = self.rep_at(rep, field_type, field);
+                    heads.push(head);
+                    // `(head: Rep(layout), tail: Rep(rest))`.
+                    let Node::TupleType(pair) = self.store().node(self.weak_head(work, result)?)
+                    else {
+                        return Ok(None);
+                    };
+                    if self.binders(pair) != 2 {
+                        return Ok(None);
+                    }
+                    result = self.binder_type(work, pair, &[head])?;
+                    position += 1;
+                    chain = *rest;
+                }
+                _ => return Ok(None),
+            }
+        };
+        let store = self.store();
+        let mut tuple = unit;
+        for head in heads.into_iter().rev() {
+            tuple = store.value(Node::Tuple(store.values(&[head, tuple])));
+        }
+        Ok(Some(tuple))
+    }
+
+    /// A word of `rep` at its arguments, where the block states it reads
+    /// one and its type there is the one `rep` states.
+    fn rep_word(
+        self,
+        work: &mut Work<'_>,
+        (rep, _): (Global, Instance),
+        word: RepWord,
+        arguments: &[Value],
+        result: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let Some((read, instance)) = self
+            .world
+            .rules
+            .as_ref()
+            .ok()
+            .and_then(|rules| rules.stated(Stating::RepWord(word), Some(rep)))
+        else {
+            return Ok(None);
+        };
+        let declared = self.declared_type(work, read, instance)?;
+        let Node::FunctionType { closure, .. } = self.store().node(self.weak_head(work, declared)?)
+        else {
+            return Ok(None);
+        };
+        if self.binders(closure) != arguments.len() {
+            return Ok(None);
+        }
+        let gives = self.result(work, closure, arguments)?;
+        // The shape, not the levels: the word is read at the levels of the
+        // mention the block states, whatever `rep` is called at.
+        if !Converting::levels_aside(self).compare(
+            work,
+            self.depth,
+            gives,
+            result,
+            Comparison::Same,
+        )? {
+            return Ok(None);
+        }
+        self.apply(work, self.mention(read, instance)?, arguments)
+            .map(Some)
+    }
+}

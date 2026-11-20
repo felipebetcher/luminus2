@@ -77,6 +77,7 @@ impl Reader<'_, '_> {
             Head::Global(global, instance) => self.declared_type(work, global, instance)?,
             Head::Cast(cast) => cast.to,
             Head::Join(_) => return Ok(None),
+            Head::Repeated(closure) => self.repeated_type(work, closure)?,
         };
         let mut at = store.value(Node::Waits {
             head,
@@ -96,6 +97,7 @@ impl Reader<'_, '_> {
                     Some(type_) => type_,
                     None => return Ok(None),
                 },
+                Elimination::Field { type_: stated, .. } => stated,
                 Elimination::Match(_) | Elimination::Take(_) => return Ok(None),
             };
             at = self.eliminate(work, at, &[elimination])?;

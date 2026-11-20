@@ -222,6 +222,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                     {
                         return known(if left == right { unit } else { empty }).map(Some);
                     }
+                    // Two numbers that compute to closed ones, read past
+                    // the successors each step gives.
+                    if let (Some(left), Some(right)) = (
+                        self.closed_number(work, left)?,
+                        self.closed_number(work, right)?,
+                    ) {
+                        return known(if left == right { unit } else { empty }).map(Some);
+                    }
                 }
                 self.row_at_type(
                     work,
@@ -256,8 +264,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 head: Head::Global(global, _),
                 ..
             } if matches!(self.declaration(global), Some(Declaration::External { .. })) => {
-                // Two floats are compared as the words they stand for,
-                // which is the feature of floats.
+                // Two float literals are one where their bits are
+                // (`language/memory.md`, Floats).
                 if matches!(
                     self.known(global),
                     Some(Known::Former {
@@ -265,7 +273,16 @@ impl<'w, 'b> Reader<'w, 'b> {
                         ..
                     })
                 ) {
-                    return Err(Wrong::Missing(crate::world::Missing::Floats));
+                    let left = self.weak_head(work, equality.left)?;
+                    let right = self.weak_head(work, equality.right)?;
+                    return match (self.float_literal(left), self.float_literal(right)) {
+                        (Some(left), Some(right)) => {
+                            let left = self.weak_head(work, left)?;
+                            let right = self.weak_head(work, right)?;
+                            known(if left == right { unit } else { empty }).map(Some)
+                        }
+                        _ => Ok(None),
+                    };
                 }
                 self.of_view(work, equality, of)
             }

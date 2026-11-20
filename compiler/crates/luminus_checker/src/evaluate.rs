@@ -12,7 +12,7 @@
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives. Space: the values made, in the store.
 
-use luminus_structures::{GrowingStack, Stacks, deeper};
+use luminus_structures::{GrowingStack, Map, Stacks, deeper};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -45,6 +45,7 @@ impl Budget {
         Work {
             budget: self,
             stack: GrowingStack::new(STACK, Stacks::default()),
+            heads: Map::default(),
         }
     }
 }
@@ -53,6 +54,10 @@ impl Budget {
 pub struct Work<'a> {
     budget: &'a mut Budget,
     stack: GrowingStack,
+    /// The weak head each value read in this computation came to, by what
+    /// it was read under: a value that waits is opened once however often
+    /// it is read.
+    heads: Map<(Value, Clock, Refinements, Context, u32), Value>,
 }
 
 impl Work<'_> {
@@ -206,12 +211,19 @@ impl<'w, 'b> Reader<'w, 'b> {
                 left: self.evaluate(work, source, instance, environment, left)?,
                 right: self.evaluate(work, source, instance, environment, right)?,
             }),
-            Form::Field { .. }
-            | Form::Cut { .. }
-            | Form::Mend { .. }
-            | Form::Array { .. }
-            | Form::Sized { .. }
-            | Form::Unknown { .. } => return Err(Wrong::Unread(block.tag(term))),
+            Form::Field { at, type_, field } => {
+                let at = self.evaluate(work, source, instance, environment, at)?;
+                let type_ = self.evaluate(work, source, instance, environment, type_)?;
+                self.field_address(work, at, type_, field)?
+            }
+            Form::Array { .. } => self.array_value(work, closure)?,
+            // A list of cells seen as an array is the list.
+            Form::Sized { cells, .. } => {
+                self.evaluate(work, source, instance, environment, cells)?
+            }
+            Form::Cut { .. } | Form::Mend { .. } | Form::Unknown { .. } => {
+                return Err(Wrong::Unread(block.tag(term)));
+            }
         })
     }
 
@@ -379,6 +391,28 @@ impl<'w, 'b> Reader<'w, 'b> {
             }),
             _ => return Err(Wrong::Malformed),
         })
+    }
+
+    /// The address of the field `field` of the record in the cell at
+    /// `at`, of the type `type_`: a step nothing opens, on an address
+    /// that waits (`language/memory.md`, A record in a cell).
+    pub fn field_address(
+        self,
+        work: &mut Work<'_>,
+        at: Value,
+        type_: Value,
+        field: u32,
+    ) -> Result<Value, Wrong> {
+        work.step()?;
+        let store = self.store();
+        let at = self.weak_head(work, at)?;
+        match store.node(at) {
+            Node::Waits { head, spine } => Ok(store.value(Node::Waits {
+                head,
+                spine: store.extend(spine, Elimination::Field { type_, field }),
+            })),
+            _ => Err(Wrong::Malformed),
+        }
     }
 
     /// How many parameters the `type` of a constructor has: the
@@ -739,11 +773,35 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolded, as far as the clock lets it, and each variable a branch
     /// solved read as its solution.
     pub fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
-        let mut value = value;
-        while let Some(opened) = self.open(work, value)? {
-            value = opened;
+        if !matches!(self.store().node(value), Node::Waits { .. }) {
+            return Ok(value);
         }
-        Ok(value)
+        let key = |value| {
+            (
+                value,
+                self.clock,
+                self.refinements,
+                self.context,
+                self.depth,
+            )
+        };
+        if let Some(head) = work.heads.get(&key(value)) {
+            return Ok(*head);
+        }
+        let mut read = vec![value];
+        let mut at = value;
+        while let Some(opened) = self.open(work, at)? {
+            at = opened;
+            if let Some(head) = work.heads.get(&key(at)) {
+                at = *head;
+                break;
+            }
+            read.push(at);
+        }
+        for value in read {
+            work.heads.insert(key(value), at);
+        }
+        Ok(at)
     }
 
     /// `value` with what waits at its head opened one step: a variable a
@@ -773,6 +831,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => {
                 work.nested(|work| self.join_opened(work, statement, spine))?
             }
+            Head::Repeated(_) => None,
         };
         let opened = match opened {
             Some(opened) => Some(opened),
@@ -850,6 +909,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 Elimination::Project(field) => {
                     work.nested(|work| self.project(work, value, field))?
+                }
+                Elimination::Field { type_, field } => {
+                    work.nested(|work| self.field_address(work, value, type_, field))?
                 }
                 Elimination::Match(closure) => {
                     work.nested(|work| self.match_value(work, value, closure))?

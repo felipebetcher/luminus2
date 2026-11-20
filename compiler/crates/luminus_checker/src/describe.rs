@@ -157,6 +157,7 @@ impl World<'_> {
                         format!("{}.{}{form}", source(global.source), global.member.index())
                     }
                     Head::Join(_) => "join".to_owned(),
+                    Head::Repeated(_) => "repeated".to_owned(),
                     Head::Cast(cast) => format!(
                         "cast({}, {}, {})",
                         self.written_in(work, cast.from, depth, fuel - 1),
@@ -176,6 +177,7 @@ impl World<'_> {
                                 .join(", ")
                         ),
                         Elimination::Project(field) => format!("{written}.{field}"),
+                        Elimination::Field { field, .. } => format!("{written}.&{field}"),
                         Elimination::Match(_) => format!("match {written}"),
                         Elimination::Take(_) => format!("take {written}"),
                     };

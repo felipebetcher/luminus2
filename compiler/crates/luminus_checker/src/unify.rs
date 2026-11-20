@@ -418,7 +418,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                             }
                             met
                         }
-                        Elimination::Project(_) => Occurs::No,
+                        Elimination::Project(_) | Elimination::Field { .. } => Occurs::No,
                         Elimination::Match(closure) => {
                             self.occurs_in_closure(work, level, closure, seen)?
                         }

@@ -172,6 +172,9 @@ pub enum Head {
     Join(Statement),
     /// A `cast` its rules do not open yet (`equality.rs`).
     Cast(Cast),
+    /// An array of one item repeated as many times as a count that is no
+    /// closed number says, a key: nothing opens it (`cells.rs`).
+    Repeated(Closure),
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the
@@ -230,6 +233,14 @@ pub enum Elimination {
     /// A statement that takes the value apart: the rest of its sequence,
     /// its scrutinee the value that waits.
     Take(Statement),
+    /// The address of the field `field` of the record in the cell at the
+    /// address that waits, of the type `type_` states, `Pointer` of the
+    /// cell of the field (`language/memory.md`, A record in a cell). Two
+    /// are one address where their fields are: the type is the cell's.
+    Field {
+        type_: Value,
+        field: u32,
+    },
 }
 
 /// The eliminations of a value that waits, innermost first, interned.
