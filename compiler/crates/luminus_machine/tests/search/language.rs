@@ -179,8 +179,8 @@ impl Value for Numbered {
 
 impl luminus_rules::Fact for Numbered {
     type Holds = Code;
-    fn whole(self) -> bool {
-        self.0 == 2
+    fn whole(self) -> Option<Code> {
+        (self.0 == 2).then(|| Code::number(0))
     }
 }
 

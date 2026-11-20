@@ -123,14 +123,16 @@
      nothing else of the block runs, as a rule's checks run before it
      answers in Design.v; then its group is kept into Root, so the other
      blocks read its facts from then on.
-   - A fact can be declared read whole (`whole`): a set that many rules
-     add to, read once it is complete. A `Final` read of it that waits is
-     answered by a step of a settled group: the group freezes, at what it
-     holds, one fact that tasks inside it wait to read whole, and gives
-     each of them that value. It does so where the fact is told on the
-     group's line to its frame (`made_here`), the group holds a value of
-     it, and no item of the group is left to choose; of several such
-     facts, the greatest code first. A reader that comes later waits for
+   - A fact can be declared read whole (`whole`), with the value it
+     starts from: a set that many rules add to, read once it is complete.
+     A `Final` read of it that waits is answered by a step of a settled
+     group: the group freezes, at what it holds, one fact that tasks
+     inside it wait to read whole, and gives each of them that value.
+     What it holds is what was told of the fact, or the value it starts
+     from where nothing was (`held_whole`): the join's identity, so that
+     a tell of it moves nothing. It does so where the fact is told on the
+     group's line to its frame (`made_here`), and no item of the group is
+     left to choose; of several such facts, the greatest code first. A reader that comes later waits for
      the group to settle again, and gets the same value. Then nothing inside the group can move and
      no choice is left in it, and, the group being
      stable, nothing outside it can wake a task inside it or tell the
@@ -258,7 +260,7 @@ Record machine := Machine {
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.             (* the facts read whole *)
+Variable whole : nat -> option nat.       (* each fact read whole, with the value it starts from *)
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -388,11 +390,16 @@ Definition seen (m : machine) (t : task) (f : nat) : option nat :=
   | Made _ => held m (group_of t) f
   end.
 
+(* What [g] holds of a fact read whole: what was told of it, or, where
+   nothing was, the value it starts from. *)
+Definition held_whole (m : machine) g (c : nat) : option nat :=
+  match held m g c with Some v => Some v | None => whole c end.
+
 (* A fact a group froze that it no longer sees at the value it froze: a
    write moved it. The group, the fact, and the group whose layer holds
    what moved it. *)
 Definition moved_frozen (m : machine) : option (list nat * nat * list nat) :=
-  match List.find (fun e => let '(y, (f, v)) := e in negb (match held m y f with Some w => Nat.eqb w v | None => false end))
+  match List.find (fun e => let '(y, (f, v)) := e in negb (match held_whole m y f with Some w => Nat.eqb w v | None => false end))
                   (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups m)) with
   | Some (y, (f, v)) =>
       let above x := match find (layer_of m x) f with Some w => negb (at_least improve f w v) | None => false end in
@@ -855,14 +862,14 @@ Definition waited (m : machine) g : list (nat * met) :=
   map (fun t => (block_of t, Waited (waits_on t))) (filter (fun t => within m (group_of t) g) (tasks m)).
 
 (* The fact read whole that [t], inside [g], waits to read, where [g] can
-   freeze it: it is told on [g]'s line to its frame, and [g] holds a value
-   of it. *)
+   freeze it: it is told on [g]'s line to its frame. *)
 Definition reads_whole (m : machine) g (t : task) : option nat :=
   match prog_of t with
   | Ask (Final f) _ => let c := fact_code f in
-                       if within m (group_of t) g && whole c && made_here m g c
-                          && match held m g c with Some _ => true | None => false end
-                       then Some c else None
+                       match whole c with
+                       | Some _ => if within m (group_of t) g && made_here m g c then Some c else None
+                       | None => None
+                       end
   | _ => None
   end.
 
@@ -882,7 +889,7 @@ Definition answered (m : machine) g (c v : nat) (t : task) : task :=
   | _ => t
   end.
 Definition freeze (m : machine) g (c : nat) :=
-  match find_group m g, held m g c with
+  match find_group m g, held_whole m g c with
   | Some h, Some v =>
       let m1 := set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)) in
       with_tasks m1 (map (answered m g c v) (tasks m1))

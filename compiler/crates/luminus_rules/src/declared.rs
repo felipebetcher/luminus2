@@ -68,12 +68,14 @@ pub trait Fact: Value {
     type Holds: Value;
     /// The feature that tells it.
     type Owner: Feature = Unowned;
-    /// Whether it is read whole: a set many rules add to. A `Final` read
-    /// of it that its value does not answer waits until the space that
-    /// owns it has settled with no choice left, and gets what the space
-    /// holds then; a write after that moves it is a fault of the rules.
-    fn whole(self) -> bool {
-        false
+    /// Where it is read whole, a set many rules add to, the value it
+    /// starts from: the join's identity, so that a tell of it moves
+    /// nothing. A `Final` read of it that its value does not answer waits
+    /// until the space that owns it has settled with no choice left, and
+    /// gets what was told of it there, or this value where nothing was; a
+    /// write after that moves it is a fault of the rules.
+    fn whole(self) -> Option<Self::Holds> {
+        None
     }
 }
 

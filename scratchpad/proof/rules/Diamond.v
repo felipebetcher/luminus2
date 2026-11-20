@@ -22,7 +22,7 @@ Import ListNotations.
 Section Diamond.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -43,7 +43,7 @@ Inductive does (m : machine) : machine -> Prop :=
 
 (* Where no frozen fact has moved, the steps enabled are the tasks' and
    the groups'. *)
-Lemma enabled_does m m' : moved_frozen improve m = None -> (In m' (enabled m) <-> does m m').
+Lemma enabled_does m m' : moved_frozen improve whole m = None -> (In m' (enabled m) <-> does m m').
 Proof.
   intro M. split.
   - intro H. destruct (in_enabled improve final whole cells_of rule declare m m' H) as

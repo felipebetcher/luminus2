@@ -10,7 +10,7 @@ Import ListNotations.
 Section Alike.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.

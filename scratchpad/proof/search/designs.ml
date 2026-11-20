@@ -26,7 +26,7 @@ open Lang
 type lang = {
   improve : int -> int -> int -> int option;
   final : int -> int -> bool;
-  whole : int -> bool;              (* the facts read whole *)
+  whole : int -> int option;        (* each fact read whole, with the value it starts from *)
   rule : int -> prog;
   declare : int -> declared;
 }

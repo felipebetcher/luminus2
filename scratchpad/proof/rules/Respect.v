@@ -13,7 +13,7 @@ Import ListNotations.
 Section Respect.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -1660,18 +1660,21 @@ Proof.
   - eapply perm_trans; eassumption.
 Qed.
 
-Lemma reads_whole_alike m m' g t : machines_alike m m' -> reads_whole improve whole m g t = reads_whole improve whole m' g t.
+Lemma held_whole_alike m m' g f : machines_alike m m' -> held_whole improve whole m g f = held_whole improve whole m' g f.
+Proof. intro H. unfold held_whole. rewrite (held_alike m m' g f H). reflexivity. Qed.
+
+Lemma reads_whole_alike m m' g t : machines_alike m m' -> reads_whole whole m g t = reads_whole whole m' g t.
 Proof.
   intro H. unfold reads_whole. destruct (prog_of t) as [| [] | | | |]; try reflexivity.
-  rewrite (within_alike m m' _ _ H), (made_here_alike m m' _ _ H), (held_alike m m' _ _ H). reflexivity.
+  rewrite (within_alike m m' _ _ H), (made_here_alike m m' _ _ H). reflexivity.
 Qed.
 
-Lemma to_freeze_alike m m' g : machines_alike m m' -> to_freeze improve whole m g = to_freeze improve whole m' g.
+Lemma to_freeze_alike m m' g : machines_alike m m' -> to_freeze whole m g = to_freeze whole m' g.
 Proof.
   intro H. unfold to_freeze.
-  rewrite (flat_map_ext _ (fun t => match reads_whole improve whole m' g t with Some c => [c] | None => [] end))
+  rewrite (flat_map_ext _ (fun t => match reads_whole whole m' g t with Some c => [c] | None => [] end))
     by (intro; rewrite (reads_whole_alike m m' g _ H); reflexivity).
-  pose proof (flat_map_perm (fun t => match reads_whole improve whole m' g t with Some c => [c] | None => [] end) _ _
+  pose proof (flat_map_perm (fun t => match reads_whole whole m' g t with Some c => [c] | None => [] end) _ _
                 (up_to_eq _ _ (proj1 (proj1 H)))) as P.
   destruct (flat_map _ (tasks m)) as [| c l] eqn:E1, (flat_map _ (tasks m')) as [| c' l'] eqn:E2.
   - reflexivity.
@@ -1683,11 +1686,11 @@ Qed.
 Lemma answered_alike m m' g c v t : machines_alike m m' -> answered m g c v t = answered m' g c v t.
 Proof. intro H. unfold answered. destruct (prog_of t) as [| [] | | | |]; try reflexivity. rewrite (within_alike m m' _ _ H). reflexivity. Qed.
 
-Lemma freeze_alike m m' g c : machines_alike m m' -> alike (freeze improve m g c) (freeze improve m' g c).
+Lemma freeze_alike m m' g c : machines_alike m m' -> alike (freeze improve whole m g c) (freeze improve whole m' g c).
 Proof.
-  intro H. unfold freeze. pose proof (find_group_alike m m' g H) as F. rewrite (held_alike m m' g c H).
+  intro H. unfold freeze. pose proof (find_group_alike m m' g H) as F. rewrite (held_whole_alike m m' g c H).
   destruct (find_group m g) as [h |], (find_group m' g) as [h' |]; simpl in F; try contradiction.
-  - destruct (held improve m' g c) as [v |]; [| exact (proj1 H)].
+  - destruct (held_whole improve whole m' g c) as [v |]; [| exact (proj1 H)].
     destruct F as (Hg & Hu & Hk & Hm & [He Hfz] & Hl & Hc).
     assert (S : machines_alike (set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)))
                                (set_group m' (Group (gid h') (up h') (kind h') (layer h') (made h') (main h') (ends h') ((c, v) :: frozen h')))).
@@ -1696,7 +1699,7 @@ Proof.
     apply alike_tasks; [exact (proj1 S) |]. simpl.
     rewrite (map_ext _ (answered m' g c v)) by (intro; apply answered_alike; assumption).
     apply Permutation_map, up_to_eq, (proj1 H).
-  - destruct (held improve m' g c); exact (proj1 H).
+  - destruct (held_whole improve whole m' g c); exact (proj1 H).
 Qed.
 
 Theorem group_step_alike m m' g :
@@ -1764,9 +1767,9 @@ Proof.
         by (intros; rewrite (attempt_of_alike m m' _ H); reflexivity).
       apply existsb_perm, up_to_eq, I. }
     rewrite Hmine, (to_freeze_alike m m' g H).
-    assert (Hfr : forall c, alike (freeze improve m g c) (freeze improve m' g c)) by (intro; apply freeze_alike; assumption).
+    assert (Hfr : forall c, alike (freeze improve whole m g c) (freeze improve whole m' g c)) by (intro; apply freeze_alike; assumption).
     destruct (existsb (fun e => same_path (attempt_of m' (fst (fst e))) g) (items m'));
-      [| destruct (to_freeze improve whole m' g) as [c |]].
+      [| destruct (to_freeze whole m' g) as [c |]].
     all: destruct (main h') as [[v | d] |], (kind h'); simpl;
       try exact (Hfr _);
       try exact Href;
@@ -1787,9 +1790,9 @@ Qed.
 
 (* Every group still sees each fact it froze at the value it froze. *)
 Definition frozen_hold (m : machine) :=
-  forall h e, In h (groups m) -> In e (frozen h) -> held improve m (gid h) (fst e) = Some (snd e).
+  forall h e, In h (groups m) -> In e (frozen h) -> held_whole improve whole m (gid h) (fst e) = Some (snd e).
 
-Lemma moved_frozen_none m : moved_frozen improve m = None <-> frozen_hold m.
+Lemma moved_frozen_none m : moved_frozen improve whole m = None <-> frozen_hold m.
 Proof.
   unfold moved_frozen, frozen_hold.
   destruct (List.find _ (flat_map _ (groups m))) as [[y [f v]] |] eqn:E.
@@ -1800,7 +1803,7 @@ Proof.
     assert (Hin : In (gid h, (f, v)) (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups m)))
       by (apply in_flat_map; exists h; split; [assumption | apply in_map_iff; exists (f, v); split; [reflexivity | assumption]]).
     pose proof (find_none _ _ E _ Hin) as P. simpl in P.
-    destruct (held improve m (gid h) f) as [w |]; [| discriminate].
+    destruct (held_whole improve whole m (gid h) f) as [w |]; [| discriminate].
     destruct (Nat.eqb w v) eqn:Q; [apply Nat.eqb_eq in Q; subst; reflexivity | discriminate].
 Qed.
 
@@ -1826,13 +1829,13 @@ Proof.
   rewrite (find_gid_alike m' h' (proj2 (proj2 H)) Hh') in F.
   destruct (find_group m (gid h')) as [h |] eqn:Eh; [| contradiction].
   apply find_group_some in Eh as [Hh Eg]. destruct F as (_ & _ & _ & _ & [_ Hfz] & _).
-  rewrite <- (held_alike m m' _ _ H), <- Eg. apply Hd; [assumption | rewrite Hfz; assumption].
+  rewrite <- (held_whole_alike m m' _ _ H), <- Eg. apply Hd; [assumption | rewrite Hfz; assumption].
 Qed.
 
 Lemma machines_alike_sym m m' : machines_alike m m' -> machines_alike m' m.
 Proof. intros [A [N N']]. split; [apply (proj1 (proj2 (alike_equiv whole cells_of rule declare))); assumption | split; assumption]. Qed.
 
-Lemma moved_frozen_alike m m' : machines_alike m m' -> (moved_frozen improve m = None <-> moved_frozen improve m' = None).
+Lemma moved_frozen_alike m m' : machines_alike m m' -> (moved_frozen improve whole m = None <-> moved_frozen improve whole m' = None).
 Proof.
   intro H. rewrite !moved_frozen_none. split; apply frozen_hold_alike; [assumption | apply machines_alike_sym; assumption].
 Qed.
@@ -1848,12 +1851,12 @@ Qed.
 
 Lemma in_enabled m m1 :
   In m1 (enabled improve final whole cells_of rule declare m) ->
-  (exists y f x, moved_frozen improve m = Some (y, f, x) /\ m1 = faulted m (FedBack f y x)) \/
-  (moved_frozen improve m = None /\
+  (exists y f x, moved_frozen improve whole m = Some (y, f, x) /\ m1 = faulted m (FedBack f y x)) \/
+  (moved_frozen improve whole m = None /\
   ((exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of rule declare m i t = Some m1) \/
   (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final whole cells_of rule declare m (gid h) = Some m1))).
 Proof.
-  unfold enabled. intro H. destruct (moved_frozen improve m) as [[[y f] x] |] eqn:Mf.
+  unfold enabled. intro H. destruct (moved_frozen improve whole m) as [[[y f] x] |] eqn:Mf.
   { left. exists y, f, x. split; [reflexivity |]. destruct H as [<- | []]. reflexivity. }
   right. split; [reflexivity |]. apply in_app_iff in H as [H | H].
   - left. apply in_flat_map in H as [[i t] [Hin H]]. simpl in H.
@@ -1865,7 +1868,7 @@ Proof.
 Qed.
 
 Lemma enabled_task m i t m1 :
-  moved_frozen improve m = None ->
+  moved_frozen improve whole m = None ->
   nth_error (tasks m) i = Some t -> step_task improve final cells_of rule declare m i t = Some m1 ->
   In m1 (enabled improve final whole cells_of rule declare m).
 Proof.
@@ -1874,7 +1877,7 @@ Proof.
 Qed.
 
 Lemma enabled_group m h m1 :
-  moved_frozen improve m = None ->
+  moved_frozen improve whole m = None ->
   In h (groups m) -> gid h <> [] -> group_step improve final whole cells_of rule declare m (gid h) = Some m1 ->
   In m1 (enabled improve final whole cells_of rule declare m).
 Proof.
@@ -1890,11 +1893,11 @@ Proof.
   assert (Hm : machines_alike m m') by (split; [| split]; assumption).
   assert (R : ready m) by (split; [| split]; assumption).
   destruct (in_enabled m m1 E) as [(y & f & x & Mf & ->) | [Mf [[i [t [Hi St]]] | [h [Hin [Hr Gs]]]]]].
-  { destruct (moved_frozen improve m') as [[[y' f'] x'] |] eqn:Mf'.
+  { destruct (moved_frozen improve whole m') as [[[y' f'] x'] |] eqn:Mf'.
     - exists (faulted m' (FedBack f' y' x')). split; [unfold enabled; rewrite Mf'; left; reflexivity |].
       apply faulted_alike. assumption.
     - apply (moved_frozen_alike m m' Hm) in Mf'. rewrite Mf' in Mf. discriminate. }
-  all: assert (Mf' : moved_frozen improve m' = None) by (apply (moved_frozen_alike m m' Hm); assumption).
+  all: assert (Mf' : moved_frozen improve whole m' = None) by (apply (moved_frozen_alike m m' Hm); assumption).
   - assert (Ht : In t (tasks m')) by (apply Permutation_in with (tasks m); [apply up_to_eq, H | eapply nth_error_In; eassumption]).
     apply In_nth_error in Ht as [i' Hi'].
     pose proof (step_task_alike m m' i i' t Hm R Hi Hi') as S. rewrite St in S.

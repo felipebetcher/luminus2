@@ -1,13 +1,14 @@
-//! Facts read whole (Machine.v `whole`, `reads_whole`, `to_freeze`,
-//! `answered`, `freeze`, `moved_frozen`, `faulted`).
+//! Facts read whole (Machine.v `whole`, `held_whole`, `reads_whole`,
+//! `to_freeze`, `answered`, `freeze`, `moved_frozen`, `faulted`).
 //!
-//! A fact can be declared read whole (`luminus_rules::Fact::whole`): a set
-//! many rules add to. A `Final` read of it that its value does not answer
-//! waits. A settled space answers it, as the last step it takes before it
-//! refuses what is stuck, where no choice of its attempt is left: it
-//! freezes the fact at what it holds, and gives that value to every task
-//! inside it that waits to read the fact. It does so for a fact told on its
-//! line to its frame (`made_here`), and that it holds a value of. Being
+//! A fact can be declared read whole (`luminus_rules::Fact::whole`), with
+//! the value it starts from: a set many rules add to. A `Final` read of it
+//! that its value does not answer waits. A settled space answers it, as
+//! the last step it takes before it refuses what is stuck, where no choice
+//! of its attempt is left: it freezes the fact at what it holds, what was
+//! told or else the value it starts from, and gives that value to every
+//! task inside it that waits to read the fact. It does so for a fact told
+//! on its line to its frame (`made_here`). Being
 //! stable, nothing outside it can tell the fact or wake a task inside it,
 //! so what it holds is what every order holds there (Kuper, Turon,
 //! Krishnaswami and Newton, "Freeze after writing", POPL 2014). A round
@@ -59,13 +60,19 @@ pub struct Fault {
 }
 
 impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
-    /// Whether the fact is declared read whole. A hole is final at any
-    /// value it holds, so only a block's fact can be.
-    pub(crate) fn whole(&self, fact: Fact) -> bool {
+    /// Where the fact is declared read whole, the value it starts from. A
+    /// hole is final at any value it holds, so only a block's fact can be.
+    pub(crate) fn whole(&self, fact: Fact) -> Option<ValueId> {
         match fact {
             Fact::Owned { kind, form, .. } => self.rules.whole(kind, form),
-            Fact::Made(_) | Fact::Unmade(_) => false,
+            Fact::Made(_) | Fact::Unmade(_) => None,
         }
+    }
+
+    /// What `space` holds of a fact read whole: what was told of it, or,
+    /// where nothing was, the value it starts from (Machine.v `held_whole`).
+    fn held_whole(&self, space: SpaceId, fact: Fact) -> Option<ValueId> {
+        self.held(space, fact).or_else(|| self.whole(fact))
     }
 
     /// The whole fact the task waits to read, where it waits on one.
@@ -74,7 +81,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return None;
         };
         let fact = self.fact_seen(fact);
-        (self.whole(fact) && self.waits(id) == Some(Wait::Fact(fact))).then_some(fact)
+        (self.whole(fact).is_some() && self.waits(id) == Some(Wait::Fact(fact))).then_some(fact)
     }
 
     /// The task, where it waits to read a whole fact, listed on each space
@@ -103,7 +110,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// The fact `space` may freeze for the task: the whole fact it waits
     /// to read, inside `space`, told on `space`'s line to its frame
-    /// (Machine.v `reads_whole`, but that `space` holds a value of it).
+    /// (Machine.v `reads_whole`).
     fn freezable(&self, space: SpaceId, id: TaskId) -> Option<Fact> {
         self.tasks.get(id)?;
         let fact = self.whole_read(id)?;
@@ -130,7 +137,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     ) -> Option<(Fact, ValueId)> {
         readers
             .filter_map(|id| self.freezable(space, id))
-            .filter_map(|fact| self.held(space, fact).map(|value| (fact, value)))
+            .filter_map(|fact| self.held_whole(space, fact).map(|value| (fact, value)))
             .min_by_key(|(fact, _)| Self::freezing_order(*fact))
     }
 
@@ -201,7 +208,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn moved_frozen_in(&self, space: SpaceId, fact: Fact) -> Option<Fault> {
         let frozen = self.spaces.get(space)?;
         let (_, value) = frozen.frozen.iter().find(|(of, _)| *of == fact)?;
-        if self.held(space, fact) == Some(*value) {
+        if self.held_whole(space, fact) == Some(*value) {
             return None;
         }
         let written_in = self
@@ -230,9 +237,20 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// facts are among its fact's freezers, none has moved but at a fault,
     /// and, where the queue is empty, the fact a space would freeze from
     /// its list of readers, and the readers it would answer, are those it
-    /// would find among every task inside it.
+    /// would find among every task inside it. And the law a fact read whole
+    /// is declared with, on each value a layer holds of it: the value it
+    /// starts from is the join's identity.
     pub(crate) fn audit_freezing(&self) -> Result<(), String> {
         for space in self.spaces.ids() {
+            for (fact, value) in self.space(space).layer.entries() {
+                if let Some(start) = self.whole(fact)
+                    && self.improve(fact, start, value) != Some(value)
+                {
+                    return Err(format!(
+                        "{fact:?} starts from {start:?}, which joined with {value:?} is no {value:?}"
+                    ));
+                }
+            }
             for (fact, _) in &self.space(space).frozen {
                 if !self
                     .freezers

@@ -20,9 +20,11 @@ it is, and says where it replaces a scan of the machine by a structure
   (`choosing.rs`): it opens a trial for its least choice, restarts a
   round from what it answered, freezes a fact read whole, or refuses
   what is stuck, logging what each task waited on.
-- A fact can be declared read whole (`luminus_rules::Fact::whole`). A
-  settled space with no choice left freezes it at what it holds, and
-  answers the tasks inside it that wait to read it. A write that moves
+- A fact can be declared read whole (`luminus_rules::Fact::whole`), with
+  the value it starts from, the join's identity. A settled space with no
+  choice left freezes it at what was told of it there, or at that value
+  where nothing was, and answers the tasks inside it that wait to read
+  it. A write that moves
   it after is a fault of the rules: the run ends there, naming the
   fact and the two spaces (`freezing.rs`).
 - A trial gives its frame back by a trail (`trail.rs`), and the memory
@@ -101,7 +103,11 @@ tests, the search on every state of the model); that every run ends (the
 budget refuses where one would not); that a rule is a deterministic
 function of its question and its replies (nothing shared but
 `Shareable`); that each fact's join is commutative, idempotent and
-associative (checked on the values met, in tests); and that a join
+associative (checked on the values met, in tests); that the value a fact
+read whole starts from is its join's identity (checked by
+`Machine::audit` on each value a layer holds; the order theorem holds
+for any value, the identity makes a fact that nothing told mean the
+same as one told it); and that a join
 reads the shared world only through the handles of its two values, the
 content of its result a function of their contents. Machine.v holds a
 value as a number; a handle interned in the world by its content stands

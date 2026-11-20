@@ -40,7 +40,7 @@ Import ListNotations.
 Section DiamondGroups.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -59,6 +59,15 @@ Local Abbreviation reached := (reached improve final whole cells_of rule declare
 Local Abbreviation meet := (meet improve final whole cells_of rule declare).
 Local Abbreviation keep := (keep improve).
 Local Abbreviation held := (held improve).
+Local Abbreviation held_whole := (held_whole improve whole).
+
+(* What a group holds of a fact read whole follows what it holds of it,
+   and is a value wherever the fact is read whole. *)
+Lemma held_whole_eq m m1 g c : held m1 g c = held m g c -> held_whole m1 g c = held_whole m g c.
+Proof. intro E. unfold Machine.held_whole. rewrite E. reflexivity. Qed.
+
+Lemma held_whole_some m g c : whole c <> None -> held_whole m g c <> None.
+Proof. unfold Machine.held_whole. destruct (held m g c); [discriminate | exact id]. Qed.
 Local Abbreviation decide := (decide improve final cells_of rule declare).
 Local Abbreviation resolve := (resolve improve declare).
 Local Abbreviation sees := (sees improve).
@@ -167,7 +176,7 @@ Definition do_plan m g p :=
   | pEnd sa c w r => ended (with_said m sa) c w r
   | pKeep v => keep m g v
   | pAgain q key y start => again m g q key y start
-  | pFreeze c => freeze improve m g c
+  | pFreeze c => freeze improve whole m g c
   end.
 
 Definition opener_at m g := least_at (fun t => same_path (attempt_of m (group_of t)) g && opener t) before_opener (tasks m).
@@ -177,7 +186,7 @@ Definition stuck m g := pEnd (waited m (stuck_least m g) ++ said m) (stuck_least
    left; else the stuck refused. *)
 Definition refusal m g :=
   match (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None
-         else to_freeze improve whole m g) with
+         else to_freeze whole m g) with
   | Some c => pFreeze c
   | None => stuck m g
   end.
@@ -229,7 +238,7 @@ Proof.
   destruct (least_at _ before_opener (tasks m)) as [i |].
   { destruct (nth_error (tasks m) i) as [t |]; [| reflexivity]. destruct (prog_of t); reflexivity. }
   destruct (existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m));
-    [| destruct (to_freeze improve whole m g) as [cf |]].
+    [| destruct (to_freeze whole m g) as [cf |]].
   all: destruct (stuck_inside_cons m g) as (c0 & l0 & Es);
     destruct (least_some (fun a b => earlier a b) c0 l0) as [c Ec];
     assert (Er : stuck_least m g = c) by (unfold stuck_least; rewrite Es, Ec; reflexivity);
@@ -1432,8 +1441,8 @@ Qed.
    it may wait on (`stable_in`), so an edit that keeps what the group
    reads keeps each of them. A round never freezes. *)
 Lemma frame_freezing : no_round (kind_of m g) -> stable_in m g F = true -> kind_of m1 [] = Root ->
-  (if existsb (fun e => same_path (attempt_of m1 (fst (fst e))) g) (items m1) then None else to_freeze improve whole m1 g) =
-  (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None else to_freeze improve whole m g).
+  (if existsb (fun e => same_path (attempt_of m1 (fst (fst e))) g) (items m1) then None else to_freeze whole m1 g) =
+  (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None else to_freeze whole m g).
 Proof.
   intros Kg S Rt1.
   assert (HF : F = frame_of m g).
@@ -1455,7 +1464,7 @@ Proof.
   rewrite Ei. destruct (existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m)); [reflexivity |].
   (* each task inside the group reads whole alike *)
   assert (RW : forall t, In t (tasks m) -> within m (group_of t) g = true ->
-                 reads_whole improve whole m1 g t = reads_whole improve whole m g t).
+                 reads_whole whole m1 g t = reads_whole whole m g t).
   { intros t Ht Wt. unfold reads_whole. destruct (prog_of t) as [| [] k | | | |] eqn:Pt; try reflexivity.
     assert (Ft : found m (group_of t)) by (apply (tasks_in m t W Ht)).
     rewrite (read_within (group_of t) g Ft Wt Fg (within_refl m g)), Wt.
@@ -1464,7 +1473,6 @@ Proof.
       specialize (S (i, t) (nth_in_indexed _ _ _ Hi)). cbn beta iota in S. rewrite Wt in S. cbn [negb orb] in S.
       apply andb_true_iff in S as [_ S]. unfold opener, answering, waits_on in S. rewrite Pt in S. cbn [orb] in S.
       unfold relevant. destruct (untold (fact_code f)), (made_inside m F (fact_code f)), (has_left m (fact_code f)); auto. }
-    rewrite (reads_held _ _ _ K g (fact_code f) Fg (within_refl m g) Rel).
     assert (Mh : made_here m1 g (fact_code f) = made_here m g (fact_code f)).
     { destruct (fact_of_code (fact_code f)) as [b n | c'] eqn:Ec.
       - apply (reads_made_here _ _ _ K g _ Fg (within_refl m g)). intros c'' E. rewrite Ec in E. discriminate.
@@ -1479,9 +1487,10 @@ Proof.
           rewrite (read_line g Fg (within_refl m g)), <- HF in M1.
           rewrite (reads_made_inside _ _ _ K F _ FF read_home_region Rel) in M1. congruence. }
     rewrite Mh. reflexivity. }
-  set (L := fun mm t => match reads_whole improve whole mm g t with Some c => [c] | None => [] end).
+  set (L := fun mm t => match reads_whole whole mm g t with Some c => [c] | None => [] end).
   assert (Off : forall mm, forall t, within mm (group_of t) g = false -> L mm t = []).
-  { intros mm t E. unfold L, reads_whole. destruct (prog_of t) as [| [] | | | |]; try reflexivity. rewrite E. reflexivity. }
+  { intros mm t E. unfold L, reads_whole. destruct (prog_of t) as [| [] | | | |]; try reflexivity.
+    destruct (whole _); [rewrite E |]; reflexivity. }
   assert (P : Permutation (flat_map (L m1) (tasks m1)) (flat_map (L m) (tasks m))).
   { rewrite <- (flat_map_filter_none (L m1) (fun t => within m1 (group_of t) g) (tasks m1)) by (intros t _ E; apply Off, E).
     rewrite <- (flat_map_filter_none (L m) (fun t => within m (group_of t) g) (tasks m)) by (intros t _ E; apply Off, E).
@@ -1582,8 +1591,8 @@ Proof.
       destruct It as (e & E1 & E). rewrite E, E1. destruct e as [[x s] t]. eexists. split; [reflexivity |].
       simpl. split; [reflexivity |]. exists (x, s, t). auto. }
     assert (Fz : no_round (kind h) ->
-      (if existsb (fun e => same_path (attempt_of m1 (fst (fst e))) g) (items m1) then None else to_freeze improve whole m1 g) =
-      (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None else to_freeze improve whole m g)).
+      (if existsb (fun e => same_path (attempt_of m1 (fst (fst e))) g) (items m1) then None else to_freeze whole m1 g) =
+      (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None else to_freeze whole m g)).
     { intro Kn. apply (frame_freezing m m1 g W W1 Rt Fg K); [unfold kind_of; rewrite Hg; exact Kn | exact HS | exact Rt1]. }
     unfold refusal, stuck in *. rewrite (frame_busy m m1 g W W1 Rt Fg K), (frame_stuck_least m m1 g W W1 Rt Fg K).
     destruct (kind h) as [| | | | | q key x st] eqn:Kh.
@@ -1593,7 +1602,7 @@ Proof.
          try (injection Pg as <-; eexists; split; [reflexivity | simpl; auto]). }
     all: rewrite (Fz ltac:(exact Logic.I)).
     all: destruct (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None
-              else to_freeze improve whole m g) as [cf |].
+              else to_freeze whole m g) as [cf |].
     all: destruct (main h) as [[v | d] |]; try discriminate;
       try (destruct (join_of _ _ _); injection Pg as <-; eexists; split; [reflexivity | simpl; repeat split]);
       try (injection Pg as <-; eexists; split; [reflexivity | simpl; auto]);
@@ -3528,31 +3537,31 @@ Proof.
 Qed.
 
 (* The fact a freeze freezes: one a task inside the group waits to read
-   whole, told on the group's line to its frame, of which it holds a value. *)
-Lemma to_freeze_spec m g c : to_freeze improve whole m g = Some c ->
-  exists t, In t (tasks m) /\ reads_whole improve whole m g t = Some c.
+   whole, told on the group's line to its frame. *)
+Lemma to_freeze_spec m g c : to_freeze whole m g = Some c ->
+  exists t, In t (tasks m) /\ reads_whole whole m g t = Some c.
 Proof.
-  unfold to_freeze. set (l := flat_map (fun t => match reads_whole improve whole m g t with Some c => [c] | None => [] end) (tasks m)).
+  unfold to_freeze. set (l := flat_map (fun t => match reads_whole whole m g t with Some c => [c] | None => [] end) (tasks m)).
   intro H. assert (Hin : In c l).
   { destruct l as [| x l']; [discriminate |]. injection H as <-. exact (list_max_in (x :: l') ltac:(discriminate)). }
   unfold l in Hin. apply in_flat_map in Hin as [t [Ht Hc]]. exists t. split; [exact Ht |].
-  destruct (reads_whole improve whole m g t); [destruct Hc as [<- | []]; reflexivity | destruct Hc].
+  destruct (reads_whole whole m g t); [destruct Hc as [<- | []]; reflexivity | destruct Hc].
 Qed.
 
-Lemma reads_whole_spec m g t c : reads_whole improve whole m g t = Some c ->
-  within m (group_of t) g = true /\ made_here m g c = true /\ held m g c <> None /\
+Lemma reads_whole_spec m g t c : reads_whole whole m g t = Some c ->
+  within m (group_of t) g = true /\ made_here m g c = true /\ whole c <> None /\
   exists f k, prog_of t = Ask (Final f) k /\ fact_code f = c.
 Proof.
   unfold reads_whole. destruct (prog_of t) as [| [] k | | | |] eqn:P; try discriminate.
-  destruct (within m (group_of t) g) eqn:W, (whole (fact_code f)), (made_here m g (fact_code f)) eqn:M,
-           (held m g (fact_code f)) eqn:Hd; simpl; try discriminate.
+  destruct (within m (group_of t) g) eqn:W, (whole (fact_code f)) eqn:Hd, (made_here m g (fact_code f)) eqn:M;
+    simpl; try discriminate.
   intro E. injection E as <-. split; [reflexivity | split; [exact M | split; [congruence | exists f, k; auto]]].
 Qed.
 
 Lemma freezing_spec m g c :
-  (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None else to_freeze improve whole m g) = Some c ->
+  (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None else to_freeze whole m g) = Some c ->
   existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) = false /\
-  exists t, In t (tasks m) /\ reads_whole improve whole m g t = Some c.
+  exists t, In t (tasks m) /\ reads_whole whole m g t = Some c.
 Proof.
   destruct (existsb _ _); [discriminate |]. intro E. split; [reflexivity | apply to_freeze_spec; exact E].
 Qed.
@@ -3566,7 +3575,7 @@ Lemma plan_facts m g h p :
   | pEnd _ c _ _ => within m c g = true /\ found m c
   | pKeep _ => no_round (kind h)
   | pAgain _ _ _ _ => True
-  | pFreeze c => no_round (kind h) /\ made_here m g c = true /\ held m g c <> None
+  | pFreeze c => no_round (kind h) /\ made_here m g c = true /\ held_whole m g c <> None
   end.
 Proof.
   intros T Fg P. unfold plan_of in P. destruct (deferring m h); [discriminate |]. destruct (opener_at m g) as [i |] eqn:Eo.
@@ -3589,8 +3598,9 @@ Proof.
     assert (Rg : within m g g = true /\ found m g) by (split; [apply within_refl | exact Fg]).
     unfold refusal, stuck, or_else in P.
     destruct (if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None
-              else to_freeze improve whole m g) as [cf |] eqn:Ef.
-    1: destruct (freezing_spec m g cf Ef) as (_ & t & _ & Rt); destruct (reads_whole_spec m g t cf Rt) as (_ & Mh & Hh & _).
+              else to_freeze whole m g) as [cf |] eqn:Ef.
+    1: destruct (freezing_spec m g cf Ef) as (_ & t & _ & Rt); destruct (reads_whole_spec m g t cf Rt) as (_ & Mh & Hh & _);
+       apply (held_whole_some m g cf) in Hh.
     all: destruct (main h) as [[v | d] |], (kind h);
       try (injection P as <-; first [exact Rf | exact Rg | exact Logic.I | exact (conj Logic.I (conj Mh Hh))]); try discriminate;
       try (destruct (join_of _ _ _); injection P as <-; first [exact Rg | exact Logic.I]);
@@ -3618,46 +3628,46 @@ Lemma find_group_with_tasks m ts y : find_group (with_tasks m ts) y = find_group
 Proof. reflexivity. Qed.
 
 Lemma freeze_find m g c y : names_once m ->
-  option_map (fun h => (gid h, up h, kind h, layer h, made h, main h, ends h)) (find_group (freeze improve m g c) y) =
+  option_map (fun h => (gid h, up h, kind h, layer h, made h, main h, ends h)) (find_group (freeze improve whole m g c) y) =
   option_map (fun h => (gid h, up h, kind h, layer h, made h, main h, ends h)) (find_group m y).
 Proof.
-  intro N. unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held m g c) as [n |]; [| reflexivity].
+  intro N. unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held_whole m g c) as [n |]; [| reflexivity].
   apply find_group_some in Eh as [Hin Gh]. rewrite find_group_with_tasks.
   rewrite (find_group_set m h (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, n) :: frozen h)) y eq_refl Hin).
   destruct (same_path (gid h) y) eqn:E; [| reflexivity].
   apply same_path_true in E. subst y. rewrite (find_group_in m h N Hin). reflexivity.
 Qed.
 
-Lemma freeze_length m g c : length (groups (freeze improve m g c)) = length (groups m).
+Lemma freeze_length m g c : length (groups (freeze improve whole m g c)) = length (groups m).
 Proof.
-  unfold freeze. destruct (find_group m g) as [h |]; [| reflexivity]. destruct (held m g c); [| reflexivity].
+  unfold freeze. destruct (find_group m g) as [h |]; [| reflexivity]. destruct (held_whole m g c); [| reflexivity].
   simpl. apply map_length.
 Qed.
 
 Lemma freeze_reads m g c y : names_once m ->
-  up_of (freeze improve m g c) y = up_of m y /\ kind_of (freeze improve m g c) y = kind_of m y /\
-  layer_of (freeze improve m g c) y = layer_of m y /\ made_of (freeze improve m g c) y = made_of m y.
+  up_of (freeze improve whole m g c) y = up_of m y /\ kind_of (freeze improve whole m g c) y = kind_of m y /\
+  layer_of (freeze improve whole m g c) y = layer_of m y /\ made_of (freeze improve whole m g c) y = made_of m y.
 Proof.
   intro N. pose proof (freeze_find m g c y N) as F. unfold up_of, kind_of, layer_of, made_of.
-  destruct (find_group (freeze improve m g c) y) as [a |], (find_group m y) as [b |]; simpl in F; try discriminate; [| auto].
+  destruct (find_group (freeze improve whole m g c) y) as [a |], (find_group m y) as [b |]; simpl in F; try discriminate; [| auto].
   injection F as Eg Eu Ek El Em _ _. rewrite Eu, Ek, El, Em. auto.
 Qed.
 
-Lemma freeze_chain m g c y : names_once m -> chain (freeze improve m g c) y = chain m y.
+Lemma freeze_chain m g c y : names_once m -> chain (freeze improve whole m g c) y = chain m y.
 Proof. intro N. apply chain_ups; [apply freeze_length | intro z; apply (freeze_reads m g c z N)]. Qed.
 
-Lemma freeze_within m g c x a : names_once m -> within (freeze improve m g c) x a = within m x a.
+Lemma freeze_within m g c x a : names_once m -> within (freeze improve whole m g c) x a = within m x a.
 Proof. intro N. unfold within. rewrite freeze_chain by exact N. reflexivity. Qed.
 
-Lemma freeze_found m g c x : names_once m -> (find_group (freeze improve m g c) x <> None <-> find_group m x <> None).
+Lemma freeze_found m g c x : names_once m -> (find_group (freeze improve whole m g c) x <> None <-> find_group m x <> None).
 Proof.
   intro N. pose proof (freeze_find m g c x N) as F.
-  destruct (find_group (freeze improve m g c) x), (find_group m x); simpl in F; try discriminate; split; congruence.
+  destruct (find_group (freeze improve whole m g c) x), (find_group m x); simpl in F; try discriminate; split; congruence.
 Qed.
 
-Lemma freeze_other m g c x : x <> g -> find_group (freeze improve m g c) x = find_group m x.
+Lemma freeze_other m g c x : x <> g -> find_group (freeze improve whole m g c) x = find_group m x.
 Proof.
-  intro Ne. unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held m g c) as [n |]; [| reflexivity].
+  intro Ne. unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held_whole m g c) as [n |]; [| reflexivity].
   apply find_group_some in Eh as [Hin Gh]. rewrite find_group_with_tasks.
   rewrite (find_group_set m h (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, n) :: frozen h)) x eq_refl Hin).
   destruct (same_path (gid h) x) eqn:E; [| reflexivity]. apply same_path_true in E. congruence.
@@ -3666,11 +3676,11 @@ Qed.
 (* What a freeze leaves as it was: all but one group's frozen facts and
    the tasks inside that group. *)
 Lemma freeze_parts m g c :
-  awaiting (freeze improve m g c) = awaiting m /\ items (freeze improve m g c) = items m /\ aside (freeze improve m g c) = aside m /\
-  verdicts (freeze improve m g c) = verdicts m /\ said (freeze improve m g c) = said m /\
-  (tasks (freeze improve m g c) = tasks m \/ exists v, tasks (freeze improve m g c) = map (answered m g c v) (tasks m)).
+  awaiting (freeze improve whole m g c) = awaiting m /\ items (freeze improve whole m g c) = items m /\ aside (freeze improve whole m g c) = aside m /\
+  verdicts (freeze improve whole m g c) = verdicts m /\ said (freeze improve whole m g c) = said m /\
+  (tasks (freeze improve whole m g c) = tasks m \/ exists v, tasks (freeze improve whole m g c) = map (answered m g c v) (tasks m)).
 Proof.
-  unfold freeze. destruct (find_group m g) as [h |]; [| auto 10]. destruct (held m g c) as [n |]; [| auto 10].
+  unfold freeze. destruct (find_group m g) as [h |]; [| auto 10]. destruct (held_whole m g c) as [n |]; [| auto 10].
   simpl. repeat split; try reflexivity. right. exists n. reflexivity.
 Qed.
 
@@ -3696,16 +3706,16 @@ Qed.
 (* A group with a fact it froze. *)
 Definition froze (h : group) c v := Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h).
 
-Lemma freeze_eq m g c h v : find_group m g = Some h -> held m g c = Some v ->
-  freeze improve m g c = with_tasks (set_group m (froze h c v)) (map (answered m g c v) (tasks m)).
+Lemma freeze_eq m g c h v : find_group m g = Some h -> held_whole m g c = Some v ->
+  freeze improve whole m g c = with_tasks (set_group m (froze h c v)) (map (answered m g c v) (tasks m)).
 Proof. intros Eh Ev. unfold freeze. rewrite Eh, Ev. reflexivity. Qed.
 
-Lemma freeze_fields m g c h v : find_group m g = Some h -> held m g c = Some v ->
-  tasks (freeze improve m g c) = map (answered m g c v) (tasks m) /\
-  (forall y, find_group (freeze improve m g c) y = if same_path g y then Some (froze h c v) else find_group m y) /\
-  groups (freeze improve m g c) = map (fun x => if same_path (gid x) g then froze h c v else x) (groups m) /\
-  awaiting (freeze improve m g c) = awaiting m /\ items (freeze improve m g c) = items m /\ aside (freeze improve m g c) = aside m /\
-  verdicts (freeze improve m g c) = verdicts m.
+Lemma freeze_fields m g c h v : find_group m g = Some h -> held_whole m g c = Some v ->
+  tasks (freeze improve whole m g c) = map (answered m g c v) (tasks m) /\
+  (forall y, find_group (freeze improve whole m g c) y = if same_path g y then Some (froze h c v) else find_group m y) /\
+  groups (freeze improve whole m g c) = map (fun x => if same_path (gid x) g then froze h c v else x) (groups m) /\
+  awaiting (freeze improve whole m g c) = awaiting m /\ items (freeze improve whole m g c) = items m /\ aside (freeze improve whole m g c) = aside m /\
+  verdicts (freeze improve whole m g c) = verdicts m.
 Proof.
   intros Eh Ev. rewrite (freeze_eq m g c h v Eh Ev). pose proof Eh as Eh'. apply find_group_some in Eh' as [Hin Gh].
   split; [reflexivity |]. split; [| split; [unfold set_group, with_groups; simpl; rewrite <- Gh; reflexivity | repeat split]].
@@ -3715,7 +3725,7 @@ Qed.
 (* The tasks of a freeze, read where it does not answer. *)
 Lemma freeze_tasks_off m g c (q : list nat -> bool) :
   (forall t, In t (tasks m) -> q (group_of t) = true -> within m (group_of t) g = false) ->
-  filter (fun t => q (group_of t)) (tasks (freeze improve m g c)) = filter (fun t => q (group_of t)) (tasks m).
+  filter (fun t => q (group_of t)) (tasks (freeze improve whole m g c)) = filter (fun t => q (group_of t)) (tasks m).
 Proof.
   intro H. destruct (proj2 (proj2 (proj2 (proj2 (proj2 (freeze_parts m g c)))))) as [-> | [v ->]]; [reflexivity |].
   induction (tasks m) as [| t l IH]; simpl; [reflexivity |]. rewrite answered_group.
@@ -3727,9 +3737,9 @@ Qed.
 Lemma existsb_mapped {A B} (p : B -> bool) (f : A -> B) l : existsb p (map f l) = existsb (fun x => p (f x)) l.
 Proof. induction l as [| x l IH]; simpl; [reflexivity | rewrite IH; reflexivity]. Qed.
 
-Lemma freeze_made_inside m g c r f : names_once m -> made_inside (freeze improve m g c) r f = made_inside m r f.
+Lemma freeze_made_inside m g c r f : names_once m -> made_inside (freeze improve whole m g c) r f = made_inside m r f.
 Proof.
-  intro N. unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held m g c) as [n |] eqn:En; [| reflexivity].
+  intro N. unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held_whole m g c) as [n |] eqn:En; [| reflexivity].
   pose proof (freeze_within m g c) as Ws. unfold freeze in Ws. rewrite Eh, En in Ws.
   apply find_group_some in Eh as [Hin Gh].
   unfold made_inside, set_group, with_groups, with_tasks. simpl.
@@ -3739,16 +3749,16 @@ Proof.
     rewrite ?(Ws (gid _) r N); reflexivity.
 Qed.
 
-Lemma freeze_visible m g c x f : names_once m -> visible (freeze improve m g c) x f = visible m x f.
+Lemma freeze_visible m g c x f : names_once m -> visible (freeze improve whole m g c) x f = visible m x f.
 Proof.
   intro N. unfold visible. rewrite freeze_chain by exact N. apply filter_ext_in. intros y _.
-  assert (Ra : round_around (freeze improve m g c) y = round_around m y).
+  assert (Ra : round_around (freeze improve whole m g c) y = round_around m y).
   { unfold round_around. rewrite freeze_chain by exact N. apply find_ext_in. intros z _. unfold is_round.
     rewrite (proj1 (proj2 (freeze_reads m g c z N))). reflexivity. }
   rewrite Ra. destruct (round_around m y); [apply freeze_made_inside, N | reflexivity].
 Qed.
 
-Lemma freeze_reads_join m g c : names_once m -> reads_join improve m -> reads_join improve (freeze improve m g c).
+Lemma freeze_reads_join m g c : names_once m -> reads_join improve m -> reads_join improve (freeze improve whole m g c).
 Proof.
   intros N J x f. rewrite freeze_visible by exact N. unfold on_groups.
   rewrite (flat_map_ext _ (fun h => match find (layer_of m h) f with Some v => [v] | None => [] end))
@@ -3756,7 +3766,7 @@ Proof.
   apply J.
 Qed.
 
-Lemma grown_freeze m g c x : names_once m -> reads_join improve m -> tree m -> found m x -> grown m (freeze improve m g c) x.
+Lemma grown_freeze m g c x : names_once m -> reads_join improve m -> tree m -> found m x -> grown m (freeze improve whole m g c) x.
 Proof.
   intros N J T Fx. pose proof (freeze_reads m g c) as Fr.
   split; [exact T |]. split; [exact Fx |]. split; [exact J |].
@@ -3772,10 +3782,10 @@ Qed.
 
 
 Lemma kept_freeze m g c G :
-  wf improve m -> found m g -> found m G -> within m g G = false -> within m G g = false -> kept_for m (freeze improve m g c) G.
+  wf improve m -> found m g -> found m G -> within m g G = false -> within m G g = false -> kept_for m (freeze improve whole m g c) G.
 Proof.
   intros W Fg FG Ogu Ou. pose proof W as (T & Nm & _).
-  set (m1 := freeze improve m g c).
+  set (m1 := freeze improve whole m g c).
   assert (Ws : forall x a, within m1 x a = within m x a) by (intros; apply freeze_within, Nm).
   assert (Fd : forall x, found m1 x <-> found m x) by (intro; apply freeze_found, Nm).
   assert (Off : forall x, found m x -> within m x G = true -> within m x g = false).
@@ -3792,15 +3802,15 @@ Proof.
   - rewrite (filter_ext (fun t => within m1 (group_of t) G) (fun t => within m (group_of t) G)) by (intro; apply Ws).
     unfold m1. rewrite (freeze_tasks_off m g c (fun x => within m x G)); [apply Permutation_refl |].
     intros t Ht Wt. apply (Off _ (tasks_in m t W Ht) Wt).
-  - unfold m1. rewrite It. rewrite (filter_ext (fun e => within (freeze improve m g c) (fst (fst e)) G) (fun e => within m (fst (fst e)) G))
+  - unfold m1. rewrite It. rewrite (filter_ext (fun e => within (freeze improve whole m g c) (fst (fst e)) G) (fun e => within m (fst (fst e)) G))
       by (intro; apply Ws). apply Permutation_refl.
   - intros x f _ _. unfold m1. rewrite (proj1 (proj2 (proj2 (freeze_reads m g c x Nm)))). reflexivity.
   - intros x f c' _ _ _. unfold m1. rewrite (proj2 (proj2 (proj2 (freeze_reads m g c x Nm)))). reflexivity.
   - intros b E. unfold gone in *. unfold m1. rewrite Vs. exact E.
   - intros f b n _ _. unfold gone, m1. rewrite Vs. reflexivity.
-  - unfold m1. rewrite Aw. rewrite (filter_ext (fun e => strictly (freeze improve m g c) (fst (fst e)) G) (fun e => strictly m (fst (fst e)) G))
+  - unfold m1. rewrite Aw. rewrite (filter_ext (fun e => strictly (freeze improve whole m g c) (fst (fst e)) G) (fun e => strictly m (fst (fst e)) G))
       by (intro; unfold strictly; rewrite Ws; reflexivity). apply Permutation_refl.
-  - unfold m1. rewrite Xs. rewrite (filter_ext (fun e => strictly (freeze improve m g c) (trial_of e) G) (fun e => strictly m (trial_of e) G))
+  - unfold m1. rewrite Xs. rewrite (filter_ext (fun e => strictly (freeze improve whole m g c) (trial_of e) G) (fun e => strictly m (trial_of e) G))
       by (intro; unfold strictly; rewrite Ws; reflexivity). apply Permutation_refl.
   - intros r f _ _. unfold m1. apply freeze_made_inside, Nm.
 Qed.
@@ -4326,6 +4336,9 @@ Proof.
   intro E. change (held m1 g f) with (held_in improve m1 (visible m1 g f) f). change (held m g f) with (held_in improve m (visible m g f) f).
   rewrite (groups_visible m m1 g f E). unfold held_in. f_equal. apply map_ext. intro y. unfold layer_of, find_group. rewrite E. reflexivity.
 Qed.
+
+Lemma groups_held_whole m m1 g f : groups m1 = groups m -> held_whole m1 g f = held_whole m g f.
+Proof. intro E. apply held_whole_eq, groups_held, E. Qed.
 
 Lemma notin_same_groups m m' c x : groups m' = groups m -> notin m' c x = notin m c x.
 Proof. intro G. unfold notin, within. rewrite (proj2 (same_groups_reads m m' G)). reflexivity. Qed.
@@ -6396,9 +6409,9 @@ Lemma simple_freeze_alike m g c j u ts gn k ng nw ni j2 :
   wf improve m -> wf improve m1 -> kind_of m [] = Root -> found m g -> g <> [] -> kept_for m m1 g ->
   relevant m (home m g) c = true ->
   nth_error (tasks m) j = Some u -> within m (group_of u) g = false -> simple_from m u ts gn k ng nw ni ->
-  nth_error (tasks (freeze improve m g c)) j2 = Some u ->
-  names_once (freeze improve m1 g c) -> names_once (do_edit (freeze improve m g c) j2 (Simple ts gn k ng nw ni)) ->
-  alike (freeze improve m1 g c) (do_edit (freeze improve m g c) j2 (Simple ts gn k ng nw ni)).
+  nth_error (tasks (freeze improve whole m g c)) j2 = Some u ->
+  names_once (freeze improve whole m1 g c) -> names_once (do_edit (freeze improve whole m g c) j2 (Simple ts gn k ng nw ni)) ->
+  alike (freeze improve whole m1 g c) (do_edit (freeze improve whole m g c) j2 (Simple ts gn k ng nw ni)).
 Proof.
   intros m1 W W1 Rt Fg Ng K Rel Hj Ou Sf Hj2 N3 N4.
   pose proof W as (T & Nm & _). pose proof W1 as (T1 & Nm1 & _).
@@ -6428,10 +6441,10 @@ Proof.
     - assert (Wu : within m1 (group_of u) g = true) by (apply within_iff; exact E1).
       rewrite (Wm _ Fu), Ou in Wu. discriminate. }
   assert (Hg1 : find_group m1 g = find_group m g) by (apply (proj1 K g Fg), within_refl).
-  assert (Hd1 : held m1 g c = held m g c) by (apply (frame_held m m1 g W W1 Rt Fg K g c Fg (within_refl m g) Rel)).
+  assert (Hd1 : held_whole m1 g c = held_whole m g c) by (apply held_whole_eq, (frame_held m m1 g W W1 Rt Fg K g c Fg (within_refl m g) Rel)).
   assert (Ng' : g <> group_of u) by (intro E; rewrite <- E, within_refl in Ou; discriminate).
   unfold freeze in N3, N4, Hj2 |- *. rewrite Hg1, Hd1 in N3 |- *.
-  destruct (find_group m g) as [h |] eqn:Eh; [destruct (held m g c) as [v |] eqn:Ev |].
+  destruct (find_group m g) as [h |] eqn:Eh; [destruct (held_whole m g c) as [v |] eqn:Ev |].
   2, 3: apply alike_by_find; [exact N3 | exact N4 | simpl; apply Permutation_app_head, Permutation_sym; apply (without_of_perm _ _ j2 u Hj2), without_perm, Hj
                              | apply Permutation_refl | apply Permutation_refl | apply up_to_refl, aside_alike_refl | apply Permutation_refl
                              | intro x; apply opt_alike_refl].
@@ -6635,39 +6648,39 @@ Qed.
 Lemma freeze_ended_alike m g c D w r :
   let mE := ended m D w r in
   wf improve m -> wf improve mE -> gives_back_inside m -> found m g -> found m D -> D <> [] ->
-  within m g D = false -> within m D g = false -> held mE g c = held m g c ->
-  names_once (freeze improve mE g c) -> names_once (ended (freeze improve m g c) D w r) ->
-  alike (freeze improve mE g c) (ended (freeze improve m g c) D w r).
+  within m g D = false -> within m D g = false -> held_whole mE g c = held_whole m g c ->
+  names_once (freeze improve whole mE g c) -> names_once (ended (freeze improve whole m g c) D w r) ->
+  alike (freeze improve whole mE g c) (ended (freeze improve whole m g c) D w r).
 Proof.
   intros mE W WE I Fg FD ND Ogd Odg Hd N1 N2.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _ & _ & _ & _ & _ & _ & A & _).
   pose proof WE as (TE & NmE & _ & _ & _ & _ & _ & _ & _ & GE & _).
   destruct (freeze_parts m g c) as (Aw & It & Xs & Vs & _ & _).
-  assert (AF : asides_fresh (freeze improve m g c)) by (unfold asides_fresh; rewrite Xs; exact A).
+  assert (AF : asides_fresh (freeze improve whole m g c)) by (unfold asides_fresh; rewrite Xs; exact A).
   destruct (drop_fields m D w r A) as (Et & Eg & Ew & Ei & Ex & Ev). fold mE in Et, Eg, Ew, Ei, Ex, Ev.
-  destruct (drop_fields (freeze improve m g c) D w r AF) as (Ft & Fg' & Fw & Fi & Fxs & Fv).
-  assert (Bk : back_of (freeze improve m g c) D = back_of m D) by (unfold back_of; rewrite Xs; reflexivity).
-  assert (Ni : forall x, notin (freeze improve m g c) D x = notin m D x) by (intro; unfold notin; rewrite freeze_within by exact Nm; reflexivity).
-  assert (Dv : dropped_verdicts (freeze improve m g c) D r = dropped_verdicts m D r)
+  destruct (drop_fields (freeze improve whole m g c) D w r AF) as (Ft & Fg' & Fw & Fi & Fxs & Fv).
+  assert (Bk : back_of (freeze improve whole m g c) D = back_of m D) by (unfold back_of; rewrite Xs; reflexivity).
+  assert (Ni : forall x, notin (freeze improve whole m g c) D x = notin m D x) by (intro; unfold notin; rewrite freeze_within by exact Nm; reflexivity).
+  assert (Dv : dropped_verdicts (freeze improve whole m g c) D r = dropped_verdicts m D r)
     by (unfold dropped_verdicts; rewrite (proj1 (proj2 (freeze_reads m g c D Nm))), Vs; reflexivity).
   rewrite Bk in Ft, Fg', Fw, Fi, Fxs. rewrite Dv in Fv. rewrite Aw in Fw, Ft. rewrite It in Fi. rewrite Xs in Fxs.
   assert (Hg : find_group mE g = find_group m g) by (apply (find_group_drop m D w r g A NmE Fg Ogd)).
   assert (Wd : forall x, found m x -> within m x D = false -> within mE x g = within m x g)
     by (intros x Fx Ox; unfold within, mE; rewrite (chain_drop m D w r x A NmE T TE Fx Ox); reflexivity).
-  assert (Ff : forall l, filter (fun t => notin (freeze improve m g c) D (group_of t)) l = filter (fun t => notin m D (group_of t)) l)
+  assert (Ff : forall l, filter (fun t => notin (freeze improve whole m g c) D (group_of t)) l = filter (fun t => notin m D (group_of t)) l)
     by (intro l; apply filter_ext; intro t; apply Ni).
-  assert (Fh : forall l, filter (fun h => notin (freeze improve m g c) D (gid h)) l = filter (fun h => notin m D (gid h)) l)
+  assert (Fh : forall l, filter (fun h => notin (freeze improve whole m g c) D (gid h)) l = filter (fun h => notin m D (gid h)) l)
     by (intro l; apply filter_ext; intro t; apply Ni).
   rewrite Ff in Ft. rewrite Fh in Fg'.
   unfold freeze in N1. unfold freeze at 1. rewrite Hg, Hd in N1 |- *.
-  destruct (find_group m g) as [h |] eqn:Eh; [destruct (held m g c) as [v |] eqn:Ev' |].
-  2, 3: assert (Fz : freeze improve m g c = m) by (unfold freeze; rewrite Eh; try rewrite Ev'; reflexivity);
+  destruct (find_group m g) as [h |] eqn:Eh; [destruct (held_whole m g c) as [v |] eqn:Ev' |].
+  2, 3: assert (Fz : freeze improve whole m g c = m) by (unfold freeze; rewrite Eh; try rewrite Ev'; reflexivity);
         rewrite Fz in N2 |- *; apply alike_by_find; [exact N1 | exact N2 | apply Permutation_refl | apply Permutation_refl
           | apply Permutation_refl | apply up_to_refl, aside_alike_refl | apply Permutation_refl | intro x; apply opt_alike_refl].
   pose proof Eh as Eh'. apply find_group_some in Eh' as [Hin Gh].
   set (hF := Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)) in *.
-  assert (Tf : tasks (freeze improve m g c) = map (answered m g c v) (tasks m)) by (unfold freeze; rewrite Eh, Ev'; reflexivity).
-  assert (Gf : groups (freeze improve m g c) = map (fun x => if same_path (gid x) (gid hF) then hF else x) (groups m))
+  assert (Tf : tasks (freeze improve whole m g c) = map (answered m g c v) (tasks m)) by (unfold freeze; rewrite Eh, Ev'; reflexivity).
+  assert (Gf : groups (freeze improve whole m g c) = map (fun x => if same_path (gid x) (gid hF) then hF else x) (groups m))
     by (unfold freeze; rewrite Eh, Ev'; reflexivity).
   rewrite Tf in Ft. rewrite Gf in Fg'.
   assert (Ug : within mE (up_of m D) g = false).
@@ -6693,7 +6706,7 @@ Proof.
   - cbn [items with_tasks]. unfold set_group, with_groups. cbn [items]. rewrite Ei, Fi.
     apply Permutation_refl'. f_equal. apply filter_ext. intro e. rewrite Ni. reflexivity.
   - cbn [aside with_tasks]. unfold set_group, with_groups. cbn [aside]. rewrite Ex, Fxs.
-    rewrite (filter_ext (fun e => notin (freeze improve m g c) D (trial_of e)) (fun e => notin m D (trial_of e))) by (intro; apply Ni).
+    rewrite (filter_ext (fun e => notin (freeze improve whole m g c) D (trial_of e)) (fun e => notin m D (trial_of e))) by (intro; apply Ni).
     apply up_to_refl, aside_alike_refl.
   - cbn [verdicts with_tasks]. unfold set_group, with_groups. cbn [verdicts]. rewrite Ev, Fv. apply Permutation_refl.
   - intro x. unfold find_group. cbn [groups with_tasks]. unfold set_group, with_groups. cbn [groups]. rewrite Eg, Fg', map_app.
@@ -6783,7 +6796,7 @@ Proof.
     { unfold relevant. rewrite (home_frame m g Kg T (through_root m Rt) Fg), (made_here_frame m g cf T (through_root m Rt) Fg Mh).
       reflexivity. }
     apply (freeze_ended_alike m g cf D (Some why) (Refused taken_back) W W1 I Fg FD ND Og Ou);
-      [apply (frame_held m _ g W W1 Rt Fg K g cf Fg (within_refl m g) Rel) | apply W3 | exact N4].
+      [apply held_whole_eq, (frame_held m _ g W W1 Rt Fg K g cf Fg (within_refl m g) Rel) | apply W3 | exact N4].
 Qed.
 
 (* A block's leave keeps what a group apart from the block reads. *)
@@ -6932,12 +6945,12 @@ Qed.
 (* A freeze beside a block's leave, apart from it. *)
 Lemma freeze_leave_alike m j u b r g c h v j2 :
   let mL := do_edit m j (Leave (group_of u) b r) in
-  let mF := freeze improve m g c in
+  let mF := freeze improve whole m g c in
   wf improve m -> wf improve mL -> leave_ok m j u -> leave_ok mF j2 u ->
-  find_group m g = Some h -> held m g c = Some v -> g <> [] -> within m (group_of u) g = false -> within m g (group_of u) = false ->
-  held mL g c = held m g c ->
-  names_once (freeze improve mL g c) -> names_once (do_edit mF j2 (Leave (group_of u) b r)) ->
-  alike (freeze improve mL g c) (do_edit mF j2 (Leave (group_of u) b r)).
+  find_group m g = Some h -> held_whole m g c = Some v -> g <> [] -> within m (group_of u) g = false -> within m g (group_of u) = false ->
+  held_whole mL g c = held_whole m g c ->
+  names_once (freeze improve whole mL g c) -> names_once (do_edit mF j2 (Leave (group_of u) b r)) ->
+  alike (freeze improve whole mL g c) (do_edit mF j2 (Leave (group_of u) b r)).
 Proof.
   intros mL mF W WL L1 L2 Hg Hv Ng Oug Ogu Hd NA NB.
   pose proof W as (T & Nm & _). pose proof WL as (TL & NmL & _).
@@ -6960,7 +6973,7 @@ Proof.
   assert (Tf : tasks mF = map (answered m g c v) (tasks m)) by (unfold mF, freeze; rewrite Hg, Hv; reflexivity).
   assert (Gf : forall y, find_group mF y = if same_path (gid h) y then Some hF else find_group m y).
   { intro y. unfold mF, freeze. rewrite Hg, Hv. rewrite find_group_with_tasks. apply (find_group_set m h hF y eq_refl Hin). }
-  assert (Ff : freeze improve mL g c = with_tasks (set_group mL hF) (map (answered mL g c v) (tasks mL)))
+  assert (Ff : freeze improve whole mL g c = with_tasks (set_group mL hF) (map (answered mL g c v) (tasks mL)))
     by (unfold freeze; rewrite HgL, Hd, Hv; reflexivity).
   assert (HinL : In h (groups mL)) by (apply find_group_some in HgL as [I0 _]; exact I0).
   rewrite Ff in NA |- *.
@@ -7072,45 +7085,45 @@ Proof.
     { unfold relevant. rewrite (home_frame m g Kg T (through_root m Rt) Fg), (made_here_frame m g cf T (through_root m Rt) Fg Mh).
       reflexivity. }
     pose proof (kept_leave m j u b r g R R1 Lo Fg Ng Ou Og) as K.
-    destruct (held m g cf) as [v |] eqn:Ev; [| contradiction].
+    destruct (held_whole m g cf) as [v |] eqn:Ev; [| contradiction].
     apply (freeze_leave_alike m j u b r g cf h v j2 W W1 Lo Lo2 Hg Ev Ng Ou Og);
-      [apply (frame_held m _ g W W1 Rt Fg K g cf Fg (within_refl m g) Rel) | apply W3 | apply W4].
+      [apply held_whole_eq, (frame_held m _ g W W1 Rt Fg K g cf Fg (within_refl m g) Rel) | apply W3 | apply W4].
 Qed.
 
 
 (* A drop of a group around a freeze takes the freeze with it. *)
 Lemma ended_absorbs_freeze m g c C w r :
   wf improve m -> found m g -> within m g C = true ->
-  names_once (ended (freeze improve m g c) C w r) -> names_once (ended m C w r) ->
-  alike (ended (freeze improve m g c) C w r) (ended m C w r).
+  names_once (ended (freeze improve whole m g c) C w r) -> names_once (ended m C w r) ->
+  alike (ended (freeze improve whole m g c) C w r) (ended m C w r).
 Proof.
   intros W Fg Wg N4 N1. pose proof W as (T & Nm & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & A & _).
   destruct (freeze_parts m g c) as (Aw & It & Xs & Vs & _ & _).
-  assert (AF : asides_fresh (freeze improve m g c)) by (unfold asides_fresh; rewrite Xs; exact A).
+  assert (AF : asides_fresh (freeze improve whole m g c)) by (unfold asides_fresh; rewrite Xs; exact A).
   destruct (drop_fields m C w r A) as (Dt & Dg & Dw & Di & Dx & Dv).
-  destruct (drop_fields (freeze improve m g c) C w r AF) as (Et & Eg & Ew & Ei & Ex & Ev).
-  assert (Bk : back_of (freeze improve m g c) C = back_of m C) by (unfold back_of; rewrite Xs; reflexivity).
-  assert (Ni : forall x, notin (freeze improve m g c) C x = notin m C x) by (intro; unfold notin; rewrite freeze_within by exact Nm; reflexivity).
-  assert (Dd : dropped_verdicts (freeze improve m g c) C r = dropped_verdicts m C r)
+  destruct (drop_fields (freeze improve whole m g c) C w r AF) as (Et & Eg & Ew & Ei & Ex & Ev).
+  assert (Bk : back_of (freeze improve whole m g c) C = back_of m C) by (unfold back_of; rewrite Xs; reflexivity).
+  assert (Ni : forall x, notin (freeze improve whole m g c) C x = notin m C x) by (intro; unfold notin; rewrite freeze_within by exact Nm; reflexivity).
+  assert (Dd : dropped_verdicts (freeze improve whole m g c) C r = dropped_verdicts m C r)
     by (unfold dropped_verdicts; rewrite (proj1 (proj2 (freeze_reads m g c C Nm))), Vs; reflexivity).
   rewrite Bk in Et, Eg, Ew, Ei, Ex. rewrite Dd in Ev. rewrite Aw in Ew, Et. rewrite It in Ei. rewrite Xs in Ex.
   assert (Off : forall x, found m x -> notin m C x = true -> within m x g = false).
   { intros x Fx Nx. unfold notin in Nx. apply negb_true_iff in Nx. destruct (within m x g) eqn:E; [| reflexivity].
     rewrite (within_trans m x g C T Fx E Wg) in Nx. discriminate. }
-  assert (Gq : filter (fun h => notin (freeze improve m g c) C (gid h)) (groups (freeze improve m g c)) = filter (fun h => notin m C (gid h)) (groups m)).
+  assert (Gq : filter (fun h => notin (freeze improve whole m g c) C (gid h)) (groups (freeze improve whole m g c)) = filter (fun h => notin m C (gid h)) (groups m)).
   { rewrite (filter_ext _ (fun h => notin m C (gid h))) by (intro; apply Ni).
-    unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held m g c) as [v |]; [| reflexivity].
+    unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| reflexivity]. destruct (held_whole m g c) as [v |]; [| reflexivity].
     apply find_group_some in Eh as [_ Gh]. cbn [groups with_tasks]. unfold set_group, with_groups. cbn [groups].
     rewrite (filter_map_gid (notin m C)) by (intro y; simpl; destruct (same_path (gid y) (gid h)) eqn:E; [apply same_path_true in E; symmetry; exact E | reflexivity]).
     apply map_id_in. intros y Hy. cbn [gid]. apply filter_In in Hy as [Hy Ny]. destruct (same_path (gid y) (gid h)) eqn:E; [| reflexivity].
     apply same_path_true in E. rewrite E, Gh in Ny. unfold notin in Ny. rewrite Wg in Ny. discriminate. }
-  assert (Ng : groups (ended (freeze improve m g c) C w r) = groups (ended m C w r)) by (rewrite Eg, Dg, Gq; reflexivity).
+  assert (Ng : groups (ended (freeze improve whole m g c) C w r) = groups (ended m C w r)) by (rewrite Eg, Dg, Gq; reflexivity).
   apply alike_by_find; [exact N4 | exact N1 | | | | | |].
-  - rewrite Dt, Et. rewrite (filter_ext (fun t => notin (freeze improve m g c) C (group_of t)) (fun t => notin m C (group_of t))) by (intro; apply Ni).
+  - rewrite Dt, Et. rewrite (filter_ext (fun t => notin (freeze improve whole m g c) C (group_of t)) (fun t => notin m C (group_of t))) by (intro; apply Ni).
     rewrite (freeze_tasks_off m g c (notin m C)) by (intros t Ht Nt; apply (Off _ (tasks_in m t W Ht) Nt)). apply Permutation_refl.
   - rewrite Dw, Ew. apply Permutation_refl'. f_equal. f_equal. apply filter_ext. intro e. rewrite Ni. reflexivity.
   - rewrite Di, Ei. apply Permutation_refl'. f_equal. apply filter_ext. intro e. rewrite Ni. reflexivity.
-  - rewrite Dx, Ex. rewrite (filter_ext (fun e => notin (freeze improve m g c) C (trial_of e)) (fun e => notin m C (trial_of e))) by (intro; apply Ni).
+  - rewrite Dx, Ex. rewrite (filter_ext (fun e => notin (freeze improve whole m g c) C (trial_of e)) (fun e => notin m C (trial_of e))) by (intro; apply Ni).
     apply up_to_refl, aside_alike_refl.
   - rewrite Dv, Ev. apply Permutation_refl.
   - intro x. unfold find_group. rewrite Ng. apply opt_alike_refl.
@@ -7645,13 +7658,13 @@ Qed.
 
 (* A trial opened in a group apart from a freeze. *)
 Lemma open_freeze_alike m i t b kk i1 k c h v :
-  let mF := freeze improve m k c in let mO := attempted m i t b kk Trial in
+  let mF := freeze improve whole m k c in let mO := attempted m i t b kk Trial in
   wf improve m -> wf improve mF -> wf improve mO -> kind_of m [] = Root ->
-  find_group m k = Some h -> held m k c = Some v -> held mO k c = held m k c ->
+  find_group m k = Some h -> held_whole m k c = Some v -> held_whole mO k c = held_whole m k c ->
   nth_error (tasks m) i = Some t -> nth_error (tasks mF) i1 = Some t ->
   found m (group_of t) -> group_of t <> [] -> found m k -> k <> [] -> within m (group_of t) k = false -> within m k (group_of t) = false ->
-  names_once (attempted mF i1 t b kk Trial) -> names_once (freeze improve mO k c) ->
-  alike (attempted mF i1 t b kk Trial) (freeze improve mO k c).
+  names_once (attempted mF i1 t b kk Trial) -> names_once (freeze improve whole mO k c) ->
+  alike (attempted mF i1 t b kk Trial) (freeze improve whole mO k c).
 Proof.
   intros mF mO W WF WO Rt Hk Hv Hd Hi Hi1 Fg Ng Fk Nk Ogk Okg NA NB.
   pose proof W as (T & Nm & _). pose proof WO as (TO & NmO & _).
@@ -7664,7 +7677,7 @@ Proof.
     rewrite (within_step m k g T Fk Nk) in Okg. unfold up_of in Okg. rewrite Hk, E, within_refl, orb_true_r in Okg. discriminate. }
   assert (HkO : find_group mO k = Some h) by (unfold mO; rewrite find_group_open; fold g n; rewrite (same_path_ne n k (fun E => Nkn (eq_sym E))), Hk; cbn [option_map]; rewrite reup_same by exact Uh; reflexivity).
   destruct (freeze_fields m k c h v Hk Hv) as (Ft & Fgr & _ & Fw & Fi & Fas & Fv). fold mF in Ft, Fgr, Fw, Fi, Fas, Fv.
-  assert (HvO : held mO k c = Some v) by (rewrite Hd; exact Hv). destruct (freeze_fields mO k c h v HkO HvO) as (Rt' & Rg & _ & Rw & Ri & Rx & Rv).
+  assert (HvO : held_whole mO k c = Some v) by (rewrite Hd; exact Hv). destruct (freeze_fields mO k c h v HkO HvO) as (Rt' & Rg & _ & Rw & Ri & Rx & Rv).
   destruct (open_fields mF i1 t b kk) as (At & Ag & Aw & Ai & _ & Av). fold g n in At, Ag, Aw, Ai, Av.
   destruct (open_fields m i t b kk) as (Bt & Bg & Bw & Bi & _ & Bv). fold g n mO in Bt, Bg, Bw, Bi, Bv.
   assert (WO' : forall x, found m x -> within mO x k = within m x k) by (intros x Fx; apply (open_within m i t b kk x k T TO NmO Fg Ng Fk Fx)).
@@ -7697,14 +7710,14 @@ Qed.
 
 (* An item chosen in a group apart from a freeze. *)
 Lemma choose_freeze_alike m j (e : item) j1 k c h v :
-  find_group m k = Some h -> held m k c = Some v ->
-  nth_error (items m) j = Some e -> nth_error (items (freeze improve m k c)) j1 = Some e -> within m (group_of (snd e)) k = false ->
-  names_once (chose (freeze improve m k c) j1 e) -> names_once (freeze improve (chose m j e) k c) ->
-  alike (chose (freeze improve m k c) j1 e) (freeze improve (chose m j e) k c).
+  find_group m k = Some h -> held_whole m k c = Some v ->
+  nth_error (items m) j = Some e -> nth_error (items (freeze improve whole m k c)) j1 = Some e -> within m (group_of (snd e)) k = false ->
+  names_once (chose (freeze improve whole m k c) j1 e) -> names_once (freeze improve whole (chose m j e) k c) ->
+  alike (chose (freeze improve whole m k c) j1 e) (freeze improve whole (chose m j e) k c).
 Proof.
   intros Hk Hv Hj Hj1 Oe NA NB.
   assert (HkC : find_group (chose m j e) k = Some h) by (unfold find_group; exact Hk).
-  assert (HvC : held (chose m j e) k c = Some v) by (rewrite (groups_held m (chose m j e) k c) by reflexivity; exact Hv).
+  assert (HvC : held_whole (chose m j e) k c = Some v) by (rewrite (groups_held_whole m (chose m j e) k c) by reflexivity; exact Hv).
   destruct (freeze_fields m k c h v Hk Hv) as (Ft & Fgr & _ & Fw & Fi & Fas & Fv).
   destruct (freeze_fields (chose m j e) k c h v HkC HvC) as (Rt & Rg & _ & Rw & Ri & Rx & Rv).
   apply alike_by_find; [exact NA | exact NB | | | | | |].
@@ -7717,29 +7730,29 @@ Proof.
     apply (without_of_perm _ _ j1 e Hj1). rewrite Fi. apply without_perm. exact Hj.
   - rewrite Rx. unfold chose at 1. cbn [aside with_items with_tasks]. rewrite Fas. apply up_to_refl, aside_alike_refl.
   - rewrite Rv. unfold chose at 1. cbn [verdicts with_items with_tasks]. rewrite Fv. apply Permutation_refl.
-  - intro x. rewrite Rg. unfold chose at 1. change (find_group (with_items (with_tasks (freeze improve m k c) (snd e :: tasks (freeze improve m k c)))
-      (without j1 (items (freeze improve m k c)))) x) with (find_group (freeze improve m k c) x).
+  - intro x. rewrite Rg. unfold chose at 1. change (find_group (with_items (with_tasks (freeze improve whole m k c) (snd e :: tasks (freeze improve whole m k c)))
+      (without j1 (items (freeze improve whole m k c)))) x) with (find_group (freeze improve whole m k c) x).
     rewrite Fgr. apply opt_alike_refl.
 Qed.
 
 (* A freeze does not read or write what a step leaves in the log. *)
-Lemma freeze_said m g c s : freeze improve (with_said m s) g c = with_said (freeze improve m g c) s.
+Lemma freeze_said m g c s : freeze improve whole (with_said m s) g c = with_said (freeze improve whole m g c) s.
 Proof.
-  unfold freeze. change (find_group (with_said m s) g) with (find_group m g). rewrite (groups_held m (with_said m s) g c) by reflexivity.
-  destruct (find_group m g) as [h |]; [| reflexivity]. destruct (held m g c) as [v |]; [| reflexivity].
+  unfold freeze. change (find_group (with_said m s) g) with (find_group m g). rewrite (groups_held_whole m (with_said m s) g c) by reflexivity.
+  destruct (find_group m g) as [h |]; [| reflexivity]. destruct (held_whole m g c) as [v |]; [| reflexivity].
   rewrite (map_ext (answered (with_said m s) g c v) (answered m g c v)) by (intro; apply answered_same, groups_within; reflexivity).
   reflexivity.
 Qed.
 
 (* A group kept apart from a freeze. *)
 Lemma keep_freeze_alike m g vp hg hu k c hk v :
-  let mK := keep m g vp in let mF := freeze improve m k c in
+  let mK := keep m g vp in let mF := freeze improve whole m k c in
   wf improve m -> wf improve mK -> wf improve mF ->
   no_round (kind hg) -> find_group m g = Some hg -> g <> [] -> find_group m (up hg) = Some hu ->
-  find_group m k = Some hk -> k <> [] -> held m k c = Some v -> held mK k c = held m k c ->
+  find_group m k = Some hk -> k <> [] -> held_whole m k c = Some v -> held_whole mK k c = held_whole m k c ->
   within m g k = false -> within m k g = false ->
-  names_once (freeze improve mK k c) -> names_once (keep mF g vp) ->
-  alike (freeze improve mK k c) (keep mF g vp).
+  names_once (freeze improve whole mK k c) -> names_once (keep mF g vp) ->
+  alike (freeze improve whole mK k c) (keep mF g vp).
 Proof.
   intros mK mF W WK WF U Hg Ng Hu Hk Nk Hv Hd Ogk Okg NA NB.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _). pose proof WK as (TK & _). clear WK.
@@ -7757,7 +7770,7 @@ Proof.
   pose proof (keep_fields m g vp hg hu Kp U Hg Ng Hu) as KA. fold mK in KA.
   pose proof (keep_fields mF g vp hg hu KpF U HgF Ng HuF) as KB.
   pose proof (kept_as_found m mK g hg hu vp _ _ k hk KA Hk (fun E => Ngk (eq_sym E)) (fun E => Ugk (eq_sym E)) Ukg) as HkK.
-  assert (HvK : held mK k c = Some v) by (rewrite Hd; exact Hv).
+  assert (HvK : held_whole mK k c = Some v) by (rewrite Hd; exact Hv).
   destruct (freeze_fields mK k c hk v HkK HvK) as (Rt & Rg & _ & Rw & Ri & Rx & Rv).
   destruct KA as (At & Aw & Ai & Ax & Av & L & EL & Ag).
   destruct KB as (Bt & Bw & Bi & Bx & Bv & L' & EL' & Bg).
@@ -7789,12 +7802,12 @@ Qed.
 
 (* A round started again apart from a freeze. *)
 Lemma again_freeze_alike m g q key y st k c hk v :
-  let mA := again m g q key y st in let mF := freeze improve m k c in
+  let mA := again m g q key y st in let mF := freeze improve whole m k c in
   wf improve m -> wf improve mA -> g <> [] -> found m g ->
-  find_group m k = Some hk -> held m k c = Some v -> held mA k c = held m k c ->
+  find_group m k = Some hk -> held_whole m k c = Some v -> held_whole mA k c = held_whole m k c ->
   within m g k = false -> within m k g = false ->
-  names_once (freeze improve mA k c) -> names_once (again mF g q key y st) ->
-  alike (freeze improve mA k c) (again mF g q key y st).
+  names_once (freeze improve whole mA k c) -> names_once (again mF g q key y st) ->
+  alike (freeze improve whole mA k c) (again mF g q key y st).
 Proof.
   intros mA mF W WA Ng Fg Hk Hv Hd Ogk Okg NA NB.
   pose proof W as (T & Nm & _). pose proof WA as (TA & _).
@@ -7802,7 +7815,7 @@ Proof.
   assert (Ngk : g <> k) by (intro E; rewrite E, within_refl in Okg; discriminate).
   destruct (freeze_fields m k c hk v Hk Hv) as (Ft & Fgr & _ & Fw & Fi & Fas & Fv). fold mF in Ft, Fgr, Fw, Fi, Fas, Fv.
   assert (HkA : find_group mA k = Some hk) by (unfold mA; rewrite find_again, (same_path_ne k g (fun E => Ngk (eq_sym E))), Okg; exact Hk).
-  assert (HvA : held mA k c = Some v) by (rewrite Hd; exact Hv).
+  assert (HvA : held_whole mA k c = Some v) by (rewrite Hd; exact Hv).
   destruct (freeze_fields mA k c hk v HkA HvA) as (Rt & Rg & _ & Rw & Ri & Rx & Rv).
   destruct (again_fields m g q key y st) as (At & Ag & Aw & Ai & Ax & Av). fold mA in At, Ag, Aw, Ai, Ax, Av.
   destruct (again_fields mF g q key y st) as (Bt & Bg & Bw & Bi & Bx & Bv).
@@ -7831,11 +7844,11 @@ Qed.
 
 (* Two freezes of groups apart. *)
 Lemma freeze_freeze_alike m g c1 hg v1 k c2 hk v2 :
-  let m1 := freeze improve m g c1 in let m2 := freeze improve m k c2 in
-  wf improve m -> find_group m g = Some hg -> held m g c1 = Some v1 -> find_group m k = Some hk -> held m k c2 = Some v2 ->
-  held m1 k c2 = held m k c2 -> held m2 g c1 = held m g c1 -> within m g k = false -> within m k g = false ->
-  names_once (freeze improve m1 k c2) -> names_once (freeze improve m2 g c1) ->
-  alike (freeze improve m1 k c2) (freeze improve m2 g c1).
+  let m1 := freeze improve whole m g c1 in let m2 := freeze improve whole m k c2 in
+  wf improve m -> find_group m g = Some hg -> held_whole m g c1 = Some v1 -> find_group m k = Some hk -> held_whole m k c2 = Some v2 ->
+  held_whole m1 k c2 = held_whole m k c2 -> held_whole m2 g c1 = held_whole m g c1 -> within m g k = false -> within m k g = false ->
+  names_once (freeze improve whole m1 k c2) -> names_once (freeze improve whole m2 g c1) ->
+  alike (freeze improve whole m1 k c2) (freeze improve whole m2 g c1).
 Proof.
   intros m1 m2 W Hg Hv1 Hk Hv2 Hd1 Hd2 Ogk Okg NA NB.
   pose proof W as (T & Nm & _).
@@ -7844,8 +7857,8 @@ Proof.
   destruct (freeze_fields m k c2 hk v2 Hk Hv2) as (Kt & Kg & _ & Kw & Ki & Kx & Kv). fold m2 in Kt, Kg, Kw, Ki, Kx, Kv.
   assert (Hk1 : find_group m1 k = Some hk) by (rewrite Gg, (same_path_ne g k Ngk); exact Hk).
   assert (Hg2 : find_group m2 g = Some hg) by (rewrite Kg, (same_path_ne k g (fun E => Ngk (eq_sym E))); exact Hg).
-  assert (Hv1' : held m2 g c1 = Some v1) by (rewrite Hd2; exact Hv1).
-  assert (Hv2' : held m1 k c2 = Some v2) by (rewrite Hd1; exact Hv2).
+  assert (Hv1' : held_whole m2 g c1 = Some v1) by (rewrite Hd2; exact Hv1).
+  assert (Hv2' : held_whole m1 k c2 = Some v2) by (rewrite Hd1; exact Hv2).
   destruct (freeze_fields m1 k c2 hk v2 Hk1 Hv2') as (At & Ag & _ & Aw & Ai & Ax & Av).
   destruct (freeze_fields m2 g c1 hg v1 Hg2 Hv1') as (Bt & Bg & _ & Bw & Bi & Bx & Bv).
   assert (W1 : forall x a, within m1 x a = within m x a) by (intros; apply freeze_within, Nm).
@@ -7897,20 +7910,20 @@ Proof.
   { intros x Fx Wx. destruct (apart_inside m x k g T Fx Fg Wx Ogk Okg) as [A1 A2]. split; [exact A1 | split; [exact A2 |]].
     apply (inside_off_home m x k g T Fx Fg Wx Ogk OkH). }
   (* what a freeze reads is kept by the other group's plan *)
-  assert (FzK : forall cf, q = pFreeze cf -> held m1 k cf = held m k cf).
+  assert (FzK : forall cf, q = pFreeze cf -> held_whole m1 k cf = held_whole m k cf).
   { intros cf Eq. subst q. destruct Pfq as (Kn & Mh & _).
     assert (Kk : no_round (kind_of m k)) by (unfold kind_of; rewrite Hk; exact Kn).
     assert (Rel : relevant m (home m k) cf = true).
     { unfold relevant. rewrite (home_frame m k Kk T (through_root m Rt) Fk), (made_here_frame m k cf T (through_root m Rt) Fk Mh). reflexivity. }
     pose proof (kept_plan m g h p k R R1 Hg Ng Pl Fk Nk Ogk Okg OgH (fun Kt => home_off_trial_frame m g k W Sb Rt Fg Ng Kt Fk Nk Sk Ogk Okg)) as K1.
-    apply (frame_held m m1 k W W1 Rt Fk K1 k cf Fk (within_refl m k) Rel). }
-  assert (FzG : forall cf, p = pFreeze cf -> held m2 g cf = held m g cf).
+    apply held_whole_eq, (frame_held m m1 k W W1 Rt Fk K1 k cf Fk (within_refl m k) Rel). }
+  assert (FzG : forall cf, p = pFreeze cf -> held_whole m2 g cf = held_whole m g cf).
   { intros cf Ep. subst p. destruct Pfp as (Kn & Mh & _).
     assert (Kg : no_round (kind_of m g)) by (unfold kind_of; rewrite Hg; exact Kn).
     assert (Rel : relevant m (home m g) cf = true).
     { unfold relevant. rewrite (home_frame m g Kg T (through_root m Rt) Fg), (made_here_frame m g cf T (through_root m Rt) Fg Mh). reflexivity. }
     pose proof (kept_plan m k hk q g R R2 Hk Nk Ql Fg Ng Okg Ogk OkH (fun Kt => home_off_trial_frame m k g W Sb Rt Fk Nk Kt Fg Ng Sg Okg Ogk)) as K2.
-    apply (frame_held m m2 g W W2 Rt Fg K2 g cf Fg (within_refl m g) Rel). }
+    apply held_whole_eq, (frame_held m m2 g W W2 Rt Fg K2 g cf Fg (within_refl m g) Rel). }
   subst m1 m2.
   destruct p as [ip tp bp kp | jp tp | sa c w r | vp | qp keyp yp stp | cp]; destruct p1 as [ip1 tp1 bp1 kp1 | jp1 tp1 | sa1 c1 w1 r1 | vp1 | qp1 keyp1 yp1 stp1 | cp1];
     cbn [plan_like] in Lp; try contradiction;
@@ -8010,7 +8023,7 @@ Proof.
     { destruct (within m k (home m (group_of tp))) eqn:E; [| reflexivity]. rewrite (within_trans m _ _ _ T Fk E HH) in OkH. discriminate. }
     apply (again_open_alike m k qq keyq yq stq ip tp bp kp ip1 W W1 W2 Tr Tr2 Rt Nk Fk Ntp Hip Hip1 Opk Okp OkHp); [apply W3 | apply W4].
   - (* open, freeze *)
-    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
+    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held_whole m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
     destruct Lp as (-> & -> & -> & _ & Hip1). destruct Pfp as (Hip & _ & Gp & _).
     assert (Ftp : found m (group_of tp)) by (apply (tasks_in m tp W); eapply nth_error_In; eassumption).
     assert (Ntp : group_of tp <> []) by (apply X; eapply nth_error_In; eassumption).
@@ -8068,12 +8081,12 @@ Proof.
     rewrite <- Et in *. fold (chose m jp e) in *. fold (chose (again m k qq keyq yq stq) jp1 e) in *.
     apply (again_choose_alike m k qq keyq yq stq jp e jp1 Nk Ejp Ejp1 Oek (Sh e (nth_error_In _ _ Ejp))); [apply W3 | apply W4].
   - (* choose, freeze *)
-    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
+    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held_whole m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
     destruct Lp as (-> & e & Ejp & Ejp1 & Et). destruct Pfp as (e' & Ejp' & _ & Eg'). rewrite Ejp in Ejp'. injection Ejp' as <-.
     assert (Fe : found m (fst (fst e))) by (apply W; eapply nth_error_In; eassumption).
     assert (We : within m (fst (fst e)) g = true) by (rewrite <- Eg'; apply attempt_of_within).
     destruct (InG _ Fe We) as (Oek & _ & _).
-    rewrite <- Et in *. fold (chose m jp e) in *. fold (chose (freeze improve m k cq) jp1 e) in *.
+    rewrite <- Et in *. fold (chose m jp e) in *. fold (chose (freeze improve whole m k cq) jp1 e) in *.
     apply alike_sym'. apply (choose_freeze_alike m jp e jp1 k cq hk vq Hk Evq Ejp Ejp1); [| apply W4 | apply W3].
     rewrite <- (Sh e (nth_error_In _ _ Ejp)). exact Oek.
   - (* end, end *)
@@ -8125,19 +8138,19 @@ Proof.
     assert (Nc : c <> []) by (apply (within_root_found m g c T Fg Ng Cg)).
     apply (again_end_plan_alike m k qq keyq yq stq sa c w r sa1 W W2 W1 I Nk Fk Fc Nc Okc Ock); [apply W3 | apply W4].
   - (* end, freeze *)
-    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
+    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held_whole m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
     destruct Lp as (-> & -> & ->). destruct Pfp as [Cg Fc].
     destruct (apart_inside m c g k T Fc Fk Cg Okg Ogk) as [Ock Okc].
     assert (Nc : c <> []) by (apply (within_root_found m g c T Fg Ng Cg)).
-    set (mF := freeze improve m k cq) in *.
+    set (mF := freeze improve whole m k cq) in *.
     destruct (freeze_parts m k cq) as (_ & _ & Xs & _).
     assert (AF : asides_fresh mF) by (unfold asides_fresh, mF; rewrite Xs; exact A).
     destruct (said_ended m sa c w r A) as (_ & Eg & _). destruct (said_ended mF sa1 c w r AF) as (_ & EgF & _).
     assert (Wb : wf improve (ended m c w r)) by (apply (wf_unsaid _ (said (ended (with_said m sa) c w r))); rewrite <- (ended_said_eq m sa c w r A); exact W1).
     assert (NF : names_once (ended mF c w r)) by (unfold names_once; rewrite <- EgF; apply W4).
     rewrite (ended_said_eq m sa c w r A) in W3, FzK |- *. rewrite freeze_said in W3 |- *.
-    assert (HdE : held (ended m c w r) k cq = held m k cq) by (rewrite <- FzK; symmetry; apply groups_held; reflexivity).
-    assert (NE : names_once (freeze improve (ended m c w r) k cq)) by apply W3.
+    assert (HdE : held_whole (ended m c w r) k cq = held_whole m k cq) by (rewrite <- FzK; symmetry; apply groups_held_whole; reflexivity).
+    assert (NE : names_once (freeze improve whole (ended m c w r) k cq)) by apply W3.
     eapply alike_trans'; [apply unsaid_alike; exact NE |].
     eapply alike_trans'; [apply (freeze_ended_alike m k cq c w r W Wb I Fk Fc Nc Okc Ock HdE NE NF) |].
     apply alike_sym'. apply ended_unsaid; [exact AF | exact NF].
@@ -8152,19 +8165,19 @@ Proof.
     subst vp1. destruct Lq as (-> & -> & -> & ->). destruct (up_found m g h T Hg Ng) as [hug Hug].
     apply (again_keep_alike m k qq keyq yq stq g vp h hug W W2 W1 Nk Fk Pfp Hg Ng Hug Ogk Okg); [apply W3 | apply W4].
   - (* keep, freeze *)
-    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
+    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held_whole m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
     subst vp1. destruct (up_found m g h T Hg Ng) as [hug Hug].
     apply (keep_freeze_alike m g vp h hug k cq hk vq W W1 W2 Pfp Hg Ng Hug Hk Nk Evq FzK Ogk Okg); [apply W3 | apply W4].
   - (* again, again *)
     destruct Lp as (-> & -> & -> & ->). destruct Lq as (-> & -> & -> & ->).
     apply (again_again_alike m g qp keyp yp stp k qq keyq yq stq W W1 W2 Ng Nk Fg Fk Ogk Okg); [apply W3 | apply W4].
   - (* again, freeze *)
-    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
+    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held_whole m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
     destruct Lp as (-> & -> & -> & ->).
     apply (again_freeze_alike m g qp keyp yp stp k cq hk vq W W1 Ng Fg Hk Evq FzK Ogk Okg); [apply W3 | apply W4].
   - (* freeze, freeze *)
-    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
-    subst cp1. destruct Pfp as (_ & _ & Hvp). destruct (held m g cp) as [vp |] eqn:Evp; [| contradiction]. specialize (FzG cp eq_refl).
+    subst cq1. destruct Pfq as (_ & _ & Hvq). destruct (held_whole m k cq) as [vq |] eqn:Evq; [| contradiction]. specialize (FzK cq eq_refl).
+    subst cp1. destruct Pfp as (_ & _ & Hvp). destruct (held_whole m g cp) as [vp |] eqn:Evp; [| contradiction]. specialize (FzG cp eq_refl).
     apply (freeze_freeze_alike m g cp h vp k cq hk vq W Hg Evp Hk Evq FzK FzG Ogk Okg); [apply W3 | apply W4].
 Qed.
 

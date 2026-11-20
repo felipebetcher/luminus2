@@ -391,11 +391,14 @@ sees it before, so no read sees less after a step than before. A body,
 and a block's question, answer their group only from the group itself:
 one a trial took waits until the trial is kept or gives it back.
 
-A fact can be declared read whole (`whole`): a set that many rules add
-to. A settled group with no item left freezes such a fact, at what it
-holds of it, where a task inside it waits to read it (`Final`) and the
-fact is told on the group's line to its frame, and gives each such
-reader that value. A write that then moves what the group sees of the
+A fact can be declared read whole (`whole`), with the value it starts
+from: a set that many rules add to. A settled group with no item left
+freezes such a fact, at what was told of it or else the value it starts
+from (`held_whole`), where a task inside it waits to read it (`Final`)
+and the fact is told on the group's line to its frame, and gives each
+such reader that value. The proofs hold for any starting value; the
+join's identity is the one that makes a fact nothing told read as one
+told it, and the Rust engine checks that law on the values it meets. A write that then moves what the group sees of the
 fact, a tell or a kept group's join, leaves the fault as the only step
 (`enabled`, `faulted`): the run ends with Root alone, and the log names
 the fact, the group that froze it and the group whose layer moved it.

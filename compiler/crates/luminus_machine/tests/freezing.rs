@@ -202,6 +202,28 @@ fn a_write_after_the_freeze_that_moves_the_total_faults() {
 }
 
 #[test]
+fn a_total_read_with_nothing_told_is_the_value_it_starts_from() {
+    let ending = check(
+        "a total read with nothing told: the value it starts from",
+        rules(whole("(tell (own 0 3) (var 0) (ok 0))"), ""),
+        Expected::Ends,
+    );
+    let Some(Run::Clean { facts, .. }) = ending else {
+        unreachable!()
+    };
+    assert_eq!(facts, vec![(3, 0)], "the reader read the empty set");
+}
+
+#[test]
+fn a_write_that_moves_a_total_frozen_at_its_start_faults() {
+    check(
+        "a write after a freeze at the value it starts from that moves it",
+        rules(whole("(tell (own 0 2) (lit 8) (ok 0))"), ""),
+        Expected::Faults,
+    );
+}
+
+#[test]
 fn a_write_from_a_check_the_total_wakes_faults() {
     check(
         "a write after the freeze, from a check the total wakes",

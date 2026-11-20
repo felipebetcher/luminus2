@@ -22,7 +22,7 @@ Import ListNotations.
 Section DiamondRounds.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -42,6 +42,8 @@ Local Abbreviation reached := (reached improve final whole cells_of rule declare
 Local Abbreviation meet := (meet improve final whole cells_of rule declare).
 Local Abbreviation keep := (keep improve).
 Local Abbreviation held := (held improve).
+Local Abbreviation held_whole := (held_whole improve whole).
+Local Abbreviation held_whole_eq := (DiamondGroups.held_whole_eq improve whole).
 Local Abbreviation decide := (decide improve final cells_of rule declare).
 Local Abbreviation resolve := (resolve improve declare).
 Local Abbreviation sees := (sees improve).
@@ -56,7 +58,7 @@ Local Abbreviation keepable := (keepable improve).
 Local Abbreviation told_decision := (told_decision improve).
 Local Abbreviation merged := (merged improve).
 Local Abbreviation plan_of := (plan_of improve final whole cells_of rule declare).
-Local Abbreviation do_plan := (do_plan improve).
+Local Abbreviation do_plan := (do_plan improve whole).
 Local Abbreviation ctx := (ctx improve final whole cells_of rule declare).
 Local Abbreviation step_from := (step_from improve final whole cells_of rule declare).
 Local Abbreviation meet_from := (meet_from improve final whole cells_of rule declare).
@@ -1750,7 +1752,7 @@ Proof.
     apply (Gen g (within_refl m g) Sm Ch).
   - (* a fact frozen in [g]: its frozen facts and the tasks inside it *)
     apply (Gen g (within_refl m g)); intros y0 Fy Oy.
-    + apply (freeze_other improve). intro E. subst y0. rewrite within_refl in Oy. discriminate.
+    + apply (freeze_other improve whole). intro E. subst y0. rewrite within_refl in Oy. discriminate.
     + apply (freeze_chain improve), Nm.
 Qed.
 
@@ -5913,15 +5915,15 @@ Qed.
 
 (* A fact frozen in a group beside a round kept, inside it or apart. *)
 Lemma freeze_kept_alike m j u c pp v hc hu q key x s j2 g cf hg w :
-  let K := do_edit m j (Kept c (Ok v) pp v) in let mF := freeze improve m g cf in
+  let K := do_edit m j (Kept c (Ok v) pp v) in let mF := freeze improve whole m g cf in
   wf improve m -> wf improve K -> wf improve mF ->
   find_group m c = Some hc -> kind hc = Round q key x s -> c <> [] -> find_group m (up hc) = Some hu ->
   (forall f w, find (layer hc) f = Some w -> joins_well (answered m j c (Ok v) pp) (up hc) hu f w) ->
   (forall f w, find (layer hc) f = Some w -> joins_well (answered mF j2 c (Ok v) pp) (up hc) hu f w) ->
   nth_error (tasks m) j = Some u -> group_of u = c -> nth_error (tasks mF) j2 = Some u ->
-  find_group m g = Some hg -> held m g cf = Some w -> held K g cf = held m g cf -> within m c g = false ->
-  names_once (freeze improve K g cf) -> names_once (do_edit mF j2 (Kept c (Ok v) pp v)) ->
-  alike (freeze improve K g cf) (do_edit mF j2 (Kept c (Ok v) pp v)).
+  find_group m g = Some hg -> held_whole m g cf = Some w -> held_whole K g cf = held_whole m g cf -> within m c g = false ->
+  names_once (freeze improve whole K g cf) -> names_once (do_edit mF j2 (Kept c (Ok v) pp v)) ->
+  alike (freeze improve whole K g cf) (do_edit mF j2 (Kept c (Ok v) pp v)).
 Proof.
   intros K mF W WK WF Hc Kh Nc Hu AW AWF Hj Gu Hj2 Hg Hv Hd Ocg NA NB.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _). pose proof WK as (TK & _). clear WK.
@@ -5935,7 +5937,7 @@ Proof.
   assert (Ou0 : within m u0 g = false) by (rewrite <- Eu; apply (up_outside m c g T Fc Nc Ocg)).
   assert (Nug : u0 <> g) by (intro E; rewrite E, within_refl in Ou0; discriminate).
   assert (Nuc : u0 <> c) by (intro E; pose proof (up_not_within m c T Fc Nc) as Nw; rewrite Eu, E, within_refl in Nw; discriminate).
-  destruct (freeze_fields improve m g cf hg w Hg Hv) as (Ft & Fgr & _ & Fw & Fi & Fas & Fv). fold mF in Ft, Fgr, Fw, Fi, Fas, Fv.
+  destruct (freeze_fields improve whole m g cf hg w Hg Hv) as (Ft & Fgr & _ & Fw & Fi & Fas & Fv). fold mF in Ft, Fgr, Fw, Fi, Fas, Fv.
   assert (HcF : find_group mF c = Some hc) by (rewrite Fgr, (same_path_ne g c Ngc); exact Hc).
   assert (HuF : find_group mF u0 = Some hu) by (rewrite Fgr, (same_path_ne g u0 (fun E => Nug (eq_sym E))); exact Hu).
   pose proof (kept_fields m j c (Ok v) pp v hc hu q key x s Kp Hc Kh Nc Hu AW) as KA. fold K u0 in KA.
@@ -5944,8 +5946,8 @@ Proof.
   destruct KB as (Bt & Bw & Bi & Bx & Bv & L' & EL' & Bg).
   fold u0 in At, Aw, Ai, Ag, Bt, Bw, Bi, Bg.
   assert (HgK : find_group K g = Some (reup c u0 hg)) by (rewrite Ag, (same_path_ne g c Ngc), (same_path_ne g u0 (fun E => Nug (eq_sym E))), Hg; reflexivity).
-  assert (HvK : held K g cf = Some w) by (rewrite Hd; exact Hv).
-  destruct (freeze_fields improve K g cf (reup c u0 hg) w HgK HvK) as (Rt & Rg & _ & Rw & Ri & Rx & Rv).
+  assert (HvK : held_whole K g cf = Some w) by (rewrite Hd; exact Hv).
+  destruct (freeze_fields improve whole K g cf (reup c u0 hg) w HgK HvK) as (Rt & Rg & _ & Rw & Ri & Rx & Rv).
   assert (WK : forall y, found m y -> y <> c -> within K y g = within m y g)
     by (intros y Fy Ny; apply (kept_within m j c (Ok v) pp v hc hu q key x s g y Kp Hc Kh Nc Hu AW TK Fg Ngc Fy Ny)).
   assert (Uo : within K u0 g = false) by (rewrite (WK u0 Fu Nuc); exact Ou0).
@@ -6134,18 +6136,18 @@ Proof.
       destruct Lk as (-> & -> & -> & ->).
       apply (again_kept_alike m g q1 key1 y1 st1 j u c pp v hc hu q key x s j2 W W2 W1 Nh Fg Hj Gu Hj2 Hc Kh Nc Hu AW Ou ltac:(intro E; rewrite E, within_refl in Ou; discriminate) N3 N4).
     + (* a fact frozen in [g] *)
-      subst cf1. destruct Pf as (Kn & Mh & Hv). destruct (held m g cf) as [w |] eqn:Ew; [| contradiction].
+      subst cf1. destruct Pf as (Kn & Mh & Hv). destruct (held_whole m g cf) as [w |] eqn:Ew; [| contradiction].
       assert (Kg : no_round (kind_of m g)) by (unfold kind_of; rewrite Hg; exact Kn).
       assert (Rel : relevant m (home m g) cf = true).
       { unfold relevant. rewrite (home_frame m g Kg T (through_root m Rt) Fg), (made_here_frame m g cf T (through_root m Rt) Fg Mh).
         reflexivity. }
-      assert (HdK : held K g cf = held m g cf).
+      assert (HdK : held_whole K g cf = held_whole m g cf).
       { destruct (within m g c) eqn:Ogu.
-        - apply (reads_held improve m K g (kept_reads_inside m j u c v pp hc hu q key x s g R R1 Hj St Gu Hc Kh Nc Hu AW Fg Ou Ogu) g cf Fg (within_refl m g) Rel).
-        - apply (frame_held improve final whole cells_of rule declare laws kept m K g W W1 Rt Fg
+        - apply held_whole_eq, (reads_held improve m K g (kept_reads_inside m j u c v pp hc hu q key x s g R R1 Hj St Gu Hc Kh Nc Hu AW Fg Ou Ogu) g cf Fg (within_refl m g) Rel).
+        - apply held_whole_eq, (frame_held improve final whole cells_of rule declare laws kept m K g W W1 Rt Fg
                    (kept_kept_for m j u c v pp hc hu q key x s g W W1 Sb Tr Tr1 Lw Ot Sh Hj St Gu Hc Kh Nc Hu AW Fg Ou Ogu) g cf Fg (within_refl m g) Rel). }
       assert (Nug : u0 <> g) by (intro E; rewrite <- E, Wcu in Ou; discriminate).
-      assert (Ehb : hb = hu) by (fold u0 in HbP; rewrite (freeze_other improve m g cf u0 Nug), Hu in HbP; injection HbP as <-; reflexivity).
+      assert (Ehb : hb = hu) by (fold u0 in HbP; rewrite (freeze_other improve whole m g cf u0 Nug), Hu in HbP; injection HbP as <-; reflexivity).
       subst hb.
 
       apply (freeze_kept_alike m j u c pp v hc hu q key x s j2 g cf h w W W1 W2 Hc Kh Nc Hu AW AWP Hj Gu Hj2 Hg Ew HdK Ou N3 N4).

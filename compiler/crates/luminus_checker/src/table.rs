@@ -114,8 +114,8 @@ impl Value for LevelsTold {
 
 impl Fact for LevelsTold {
     type Holds = ToldSet;
-    fn whole(self) -> bool {
-        true
+    fn whole(self) -> Option<ToldSet> {
+        Some(ToldSet(InternedSet::EMPTY))
     }
 }
 

@@ -12,7 +12,7 @@ Import ListNotations.
 Section Unrounded.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -220,7 +220,7 @@ Proof.
   - exfalso. apply find_group_some in Fh as [Hin _]. pose proof (proj1 U h Hin) as R. rewrite K in R. exact R.
   - destruct U as [G A]. split; assumption.
   - apply un_drop, un_said, U.
-  - unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| exact U]. destruct (held improve m g c); [| exact U].
+  - unfold freeze. destruct (find_group m g) as [h |] eqn:Eh; [| exact U]. destruct (held_whole improve whole m g c); [| exact U].
     apply un_tasks, un_set_group; [simpl | exact U]. apply find_group_some in Eh as [Hin _]. apply U, Hin.
 Qed.
 

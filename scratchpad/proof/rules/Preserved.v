@@ -20,7 +20,7 @@ Import ListNotations.
 Section Preserved.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -5489,7 +5489,7 @@ Lemma group_step_cases m g m1 :
   (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
   (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
   (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
-  (exists c, to_freeze improve whole m g = Some c /\ m1 = freeze improve m g c).
+  (exists c, to_freeze whole m g = Some c /\ m1 = freeze improve whole m g c).
 Proof.
   unfold Machine.group_step. cbv zeta. destruct (negb (settled _ _ _ _ _ m g)); [discriminate |].
   destruct (find_group m g) as [h |] eqn:Fh; [| discriminate]. destruct (deferring _ _ _ _ _ m h); [discriminate |].
@@ -5499,13 +5499,13 @@ Proof.
   set (refuse := match least (fun a b => earlier a b) (stuck_inside m g) with
                  | Some c => Some (drop (with_said m (waited m c ++ said m)) c None) | None => None end).
   set (fz := if existsb (fun e => same_path (attempt_of m (fst (fst e))) g) (items m) then None
-             else option_map (freeze improve m g) (to_freeze improve whole m g)).
+             else option_map (freeze improve whole m g) (to_freeze whole m g)).
   assert (Hr : forall m1, match fz with Some _ => fz | None => refuse end = Some m1 ->
                  (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
-                 (exists c, to_freeze improve whole m g = Some c /\ m1 = freeze improve m g c)).
+                 (exists c, to_freeze whole m g = Some c /\ m1 = freeze improve whole m g c)).
   { intros m2 E. destruct fz as [x |] eqn:Ef.
     - right. injection E as <-. unfold fz in Ef. destruct (existsb _ _); [discriminate |].
-      destruct (to_freeze _ _ _ _) as [c |]; [| discriminate]. injection Ef as <-. exists c. split; reflexivity.
+      destruct (to_freeze _ _ _) as [c |]; [| discriminate]. injection Ef as <-. exists c. split; reflexivity.
     - left. unfold refuse in E. destruct (least _ _) as [c |]; [| discriminate]. injection E as <-. exists c. reflexivity. }
   set (choose := match least_at (fun e => same_path (attempt_of m (fst (fst e))) g) before_item (items m) with
                  | Some j => match nth_error (items m) j with
@@ -5544,7 +5544,7 @@ Lemma group_step_shape m g m1 :
   (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
   (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
   (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
-  (exists c, m1 = freeze improve m g c).
+  (exists c, m1 = freeze improve whole m g c).
 Proof.
   intro S. destruct (group_step_cases m g m1 S) as [H | [H | [H | [H | [H | [H | (c & _ & E)]]]]]];
     [left | right; left | do 2 right; left | do 3 right; left | do 4 right; left | do 5 right; left | do 6 right; exists c]; assumption.
@@ -5604,10 +5604,10 @@ Proof. intros F Step. rewrite <- (app_nil_r (tasks M)). apply (full_rotations M 
    place beside a task kept as it is, put back after. Each reader then
    goes on in place, as a read answered does. A fact to freeze is one a
    task waits to read, so there is a task. *)
-Lemma gstep_freeze m g c : full m -> to_freeze improve whole m g = Some c -> full (freeze improve m g c).
+Lemma gstep_freeze m g c : full m -> to_freeze whole m g = Some c -> full (freeze improve whole m g c).
 Proof.
   intros Fm Tz. unfold freeze. destruct (find_group m g) as [h |] eqn:Fh; [| exact Fm].
-  destruct (held _ m g c) as [v |]; [| exact Fm]. cbv zeta.
+  destruct (held_whole _ _ m g c) as [v |]; [| exact Fm]. cbv zeta.
   set (h' := Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)).
   set (M := set_group m h').
   assert (Ne : tasks m <> []) by (intro E; unfold to_freeze in Tz; rewrite E in Tz; discriminate).

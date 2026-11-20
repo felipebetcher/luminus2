@@ -290,8 +290,9 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
         world: &'w W,
     ) -> Option<ValueId>;
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
-    /// Whether a block's fact of kind `fact` is read whole (`Fact::whole`).
-    fn whole(&self, fact: TypeId, form: ValueId) -> bool;
+    /// Where a block's fact of kind `fact` is read whole, the value it
+    /// starts from (`Fact::whole`).
+    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId>;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
     /// The language with a rule of a question no feature owns, for any
@@ -676,8 +677,8 @@ impl<'w> Rules<'w, ()> for Nothing {
     fn is_final(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w ()) -> bool {
         false
     }
-    fn whole(&self, _: TypeId, _: ValueId) -> bool {
-        false
+    fn whole(&self, _: TypeId, _: ValueId) -> Option<ValueId> {
+        None
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
@@ -716,8 +717,8 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
     fn is_final(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w W) -> bool {
         false
     }
-    fn whole(&self, _: TypeId, _: ValueId) -> bool {
-        false
+    fn whole(&self, _: TypeId, _: ValueId) -> Option<ValueId> {
+        None
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
@@ -1033,7 +1034,7 @@ impl<
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
         self.rest.is_final(fact, form, value, world)
     }
-    fn whole(&self, fact: TypeId, form: ValueId) -> bool {
+    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
         self.rest.whole(fact, form)
     }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
@@ -1124,11 +1125,11 @@ impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for Fac
         }
         F::of(form).is_final(F::Holds::of(value), world)
     }
-    fn whole(&self, fact: TypeId, form: ValueId) -> bool {
+    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
         if !Self::mine(fact) {
             return self.rest.whole(fact, form);
         }
-        F::of(form).whole()
+        F::of(form).whole().map(Value::id)
     }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         if !Self::mine(fact) {

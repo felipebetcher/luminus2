@@ -20,7 +20,7 @@
 
 use luminus_rules::{
     Array, Feature, Question, Refusal, Value, ValueId, ask, attempt, final_value, indices, owned,
-    rule, tells,
+    rule,
 };
 use luminus_structures::Id;
 use luminus_terms::{Declaration, Member, Read};
@@ -163,10 +163,6 @@ fn admitted<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
             ask(StatedKnown(member)).await?;
         }
     }
-    // The set starts empty, so the block holds a value of it to read.
-    tells::<LevelsTold>()
-        .tell(AdmitBlock, LevelsTold, ToldSet::of([], world))
-        .await;
     let told: ToldSet = final_value(owned(AdmitBlock, LevelsTold)).await;
     match table::settle(world, told) {
         Ok(table) => Ok(Settled(world.tables.push(table))),

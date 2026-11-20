@@ -28,7 +28,7 @@ Import ListNotations.
 Section Closing.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
-Variable whole : nat -> bool.
+Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
@@ -41,7 +41,7 @@ Local Abbreviation does := (does improve final whole cells_of rule declare).
 Local Abbreviation meet := (meet improve final whole cells_of rule declare).
 
 (* A step of the machine other than the fault. *)
-Definition goes (m m1 : machine) := moved_frozen improve m = None /\ In m1 (enabled m).
+Definition goes (m m1 : machine) := moved_frozen improve whole m = None /\ In m1 (enabled m).
 
 Lemma goes_does m m1 : goes m m1 -> does m m1.
 Proof. intros [M E]. apply (enabled_does improve final whole cells_of rule declare m m1 M), E. Qed.
@@ -49,7 +49,7 @@ Proof. intros [M E]. apply (enabled_does improve final whole cells_of rule decla
 (* A machine with no step enabled has none of `does`. *)
 Lemma ended_does m : enabled m = [] -> forall m1, ~ does m m1.
 Proof.
-  intros E m1 D. destruct (moved_frozen improve m) as [[[y f] x] |] eqn:M.
+  intros E m1 D. destruct (moved_frozen improve whole m) as [[[y f] x] |] eqn:M.
   - unfold Machine.enabled in E. rewrite M in E. discriminate.
   - apply (enabled_does improve final whole cells_of rule declare m m1 M) in D. rewrite E in D. exact D.
 Qed.

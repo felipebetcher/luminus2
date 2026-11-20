@@ -52,7 +52,7 @@ let rule_of (sys : system) k = match List.assoc_opt k sys with
   | Some w when k >= 10 -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
   | Some w -> prog [] w
   | None -> if k = 3 then every else Ret (Ok 0)
-let lang sys = { improve; final; whole = (fun _ -> false); rule = rule_of sys; declare }
+let lang sys = { improve; final; whole = (fun _ -> None); rule = rule_of sys; declare }
 
 type said = Answer of int | Refusal | Open
 let show_said = function Answer v -> Printf.sprintf "answer %d" v | Refusal -> "refused" | Open -> "undecided"
@@ -249,7 +249,7 @@ let check_confluence l sys m es =
         let pairs, fails, first = !confluence in
         (* a fault ends the run: a pair that reaches one, or a frozen fact
            moved, which only the fault follows, is quasi-confluent only *)
-        let faulty x = is_faulted x || Engine.moved_frozen l.improve x <> None in
+        let faulty x = is_faulted x || Engine.moved_frozen l.improve l.whole x <> None in
         if faulty es_a.(i) || faulty es_a.(j) then incr faulted_pairs else begin
         let meet = List.exists (fun x -> List.mem x b) a in
         if not meet then begin
@@ -1055,13 +1055,13 @@ let reach : (string * lang * int list) list =
   let declare q = if q = block_kind 0 then decl ~assumed:0 0 else { (decl 0) with join_of = (fun _ _ -> None) } in
   let tried = Attempt (Ask (Final (Made 0), fun r -> Ret r), fun r -> Ret r) in
   [ "a question that asks itself makes a check (run_twice)",
-    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> false); declare;
+    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> None); declare;
       rule = (fun q -> if q = block_kind 0 then Check (2, [], 0, Ret (Ok 1)) else tried) }, [0];
     "a block's question asks itself, and its try makes a hole (made_twice)",
-    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> false); declare;
+    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> None); declare;
       rule = (fun _ -> Attempt (Ask (NewCell Hole, fun _ -> Ret (Ok 0)), fun _ -> Ret (Ok 1))) }, [0];
     "one block asked twice (two_tries)",
-    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> false); declare = (fun _ -> { (decl 0) with join_of = (fun _ _ -> None) });
+    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> None); declare = (fun _ -> { (decl 0) with join_of = (fun _ _ -> None) });
       rule = (fun _ -> tried) }, [0; 0] ]
 
 (* #1039's witnesses over Machine.v (rules/Reach6.v, Reach7.v) and the
@@ -1073,7 +1073,7 @@ let witnesses : (string * lang * bool) list =
   let round = { plain with join_of = (fun a b -> note_codes ~bits:false a b; Some (max a b)); assumed = Some 0 } in
   let k = [ key_of (block_kind 0) [] ] in
   let in_try = cell_name Hole k [ 1; 0 ] and bare_hole = cell_name Hole k [ 0; 0 ] in
-  let make rule = { improve = flat; final = (fun _ _ -> false); whole = (fun _ -> false); rule; declare = (fun q -> if q = 3 then round else plain) } in
+  let make rule = { improve = flat; final = (fun _ _ -> false); whole = (fun _ -> None); rule; declare = (fun q -> if q = 3 then round else plain) } in
   let body = Ask (NewCell Hole, fun _ -> Check (2, [], 0, Ask (Ruled (3, []), fun r -> Ret r))) in
   [ "Reach6: a round's check waits on its frame's hole, which a check beside tells",
     make (fun q -> match q with
@@ -1114,7 +1114,7 @@ let freezing : (string * lang * expected) list =
   let set = fact_code (Owned (b, 0)) in
   let join f x y = if f = set then Some (x lor y) else if x = y then Some x else None in
   let base = decl 0 in
-  let make ?(later = []) rule = { improve = join; final = (fun _ _ -> false); whole = (fun f -> f = set); rule;
+  let make ?(later = []) rule = { improve = join; final = (fun _ _ -> false); whole = (fun f -> if f = set then Some 0 else None); rule;
                                   declare = (fun q -> if List.mem q later then decl 1 else base) } in
   let tell n v k = Tell (Owned (b, n), v, k) in
   let adds k = Check (2, [], 0, Check (3, [], 0, Check (4, [], 0, k))) in
@@ -1127,6 +1127,10 @@ let freezing : (string * lang * expected) list =
     make (fun q -> if q = 10 then try_ (adds (whole (fun r -> tell 0 1 (Ret r)))) else writers q), Ends;
     "a write after the freeze that moves the total",
     make (fun q -> if q = 10 then try_ (adds (whole (fun r -> tell 0 8 (Ret r)))) else writers q), Faults;
+    "a total read with nothing told: the value it starts from",
+    make (fun q -> if q = 10 then try_ (whole (fun r -> Ret r)) else writers q), Ends;
+    "a write after a freeze at the value it starts from that moves it",
+    make (fun q -> if q = 10 then try_ (whole (fun r -> tell 0 8 (Ret r))) else writers q), Faults;
     "a write after the freeze, from a check the total wakes",
     make (fun q -> match q with
         | 10 -> try_ (adds (Check (5, [], 0, whole (fun r -> tell 1 1 (Ret r)))))
