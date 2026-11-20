@@ -6,7 +6,9 @@
 //! (`Reached`): each mention of a member of the block in work whose cycle
 //! is not whole where it stands, with what each argument is where the
 //! mention is the function of a call; each call of a join point, with
-//! its arguments; and whether the term holds what may not end. A rule
+//! its arguments; whether the term holds what may not end; and what it
+//! runs that rule 6 reads (`actions.rs`), which a part that stands where
+//! nothing runs masks (`ReachedNode::Masked`). A rule
 //! joins what its parts reached (`Reaching`), in O(1): a node holds two
 //! others, and a walk reads the leaves in the order of the source.
 //!
@@ -65,6 +67,7 @@ use luminus_terms::{Declaration, Form, Measure, Member, Read, Target, Term};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
+use crate::features::actions::Acting;
 use crate::features::held::{Below, Held};
 use crate::features::instances::{self, Handed};
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
@@ -79,22 +82,37 @@ pub enum ReachedNode {
     Call(Call),
     /// An `unbounded` loop or a mention of a definition that may not end.
     MayNotEnd,
+    /// What a term runs that rule 6 reads (`actions.rs`).
+    Acting(Acting),
     /// What two parts reached, the first in the source first, and
-    /// whether any leaf below may not end or calls a join point.
+    /// whether any leaf below may not end or calls a join point, and
+    /// what they run together.
     Both {
         first: Reached,
         second: Reached,
         may_not_end: bool,
         joins: bool,
+        acting: Acting,
+    },
+    /// What a part reached, standing where what it runs counts as
+    /// `acting` (`actions.rs`): its calls and what may not end are
+    /// those of `inner`, whose flags it keeps.
+    Masked {
+        inner: Reached,
+        may_not_end: bool,
+        joins: bool,
+        acting: Acting,
     },
     /// The body of a label, inside which each parameter of the label,
     /// by its level, stands for what every call of the entry gave it;
-    /// and whether any leaf below may not end or calls a join point.
+    /// and whether any leaf below may not end or calls a join point,
+    /// and what it runs.
     Scope {
         stands: Stands,
         inner: Reached,
         may_not_end: bool,
         joins: bool,
+        acting: Acting,
     },
 }
 
@@ -190,7 +208,7 @@ impl Reaching {
 }
 
 impl World<'_> {
-    fn reached_leaf(&self, node: ReachedNode) -> Reached {
+    pub(crate) fn reached_leaf(&self, node: ReachedNode) -> Reached {
         Reached(Some(self.reached.intern(node)))
     }
 
@@ -204,6 +222,7 @@ impl World<'_> {
                 second,
                 may_not_end: self.may_not_end(first) || self.may_not_end(second),
                 joins: self.calls_joins(first) || self.calls_joins(second),
+                acting: self.acting(first).join(self.acting(second)),
             }),
         }
     }
@@ -212,18 +231,20 @@ impl World<'_> {
     pub(crate) fn may_not_end(&self, reached: Reached) -> bool {
         reached.0.is_some_and(|id| match self.reached.get(id) {
             ReachedNode::MayNotEnd => true,
-            ReachedNode::Call(_) => false,
-            ReachedNode::Both { may_not_end, .. } | ReachedNode::Scope { may_not_end, .. } => {
-                *may_not_end
-            }
+            ReachedNode::Call(_) | ReachedNode::Acting(_) => false,
+            ReachedNode::Both { may_not_end, .. }
+            | ReachedNode::Scope { may_not_end, .. }
+            | ReachedNode::Masked { may_not_end, .. } => *may_not_end,
         })
     }
 
-    fn calls_joins(&self, reached: Reached) -> bool {
+    pub(crate) fn calls_joins(&self, reached: Reached) -> bool {
         reached.0.is_some_and(|id| match self.reached.get(id) {
             ReachedNode::Call(call) => matches!(call.callee, Callee::Join(_)),
-            ReachedNode::MayNotEnd => false,
-            ReachedNode::Both { joins, .. } | ReachedNode::Scope { joins, .. } => *joins,
+            ReachedNode::MayNotEnd | ReachedNode::Acting(_) => false,
+            ReachedNode::Both { joins, .. }
+            | ReachedNode::Scope { joins, .. }
+            | ReachedNode::Masked { joins, .. } => *joins,
         })
     }
 
@@ -264,7 +285,12 @@ impl World<'_> {
                     }
                     (arguments, _) => visit(call.callee, arguments.as_deref(), &call.handed)?,
                 },
-                ReachedNode::MayNotEnd => {}
+                ReachedNode::MayNotEnd | ReachedNode::Acting(_) => {}
+                ReachedNode::Masked { inner, .. } => {
+                    if !joins || self.calls_joins(*inner) {
+                        stack.push(Next::Read(*inner));
+                    }
+                }
                 ReachedNode::Both { first, second, .. } => {
                     if !joins || self.calls_joins(*second) {
                         stack.push(Next::Read(*second));
@@ -851,6 +877,7 @@ impl Labels {
                     inner: inner.reached(),
                     may_not_end: world.may_not_end(inner.reached()),
                     joins: world.calls_joins(inner.reached()),
+                    acting: world.acting(inner.reached()),
                 };
                 before.add_reached(world, world.reached_leaf(scope));
             }

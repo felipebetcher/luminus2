@@ -13,6 +13,7 @@ use luminus_terms::{Block, Member, Read, Term};
 use crate::computation::Rules;
 use crate::convert::AtMost;
 use crate::evaluate::Work;
+use crate::features::actions::Bound;
 use crate::features::held::{Held, HeldNode};
 use crate::features::termination::{Reached, ReachedNode};
 use crate::features::uses::{Path, PathNode, Standing, Usage, Uses, UsesNode};
@@ -94,6 +95,18 @@ impl<'b> World<'b> {
         value: Option<Value>,
         held: Held,
     ) -> Context {
+        self.bind_bound(context, (type_, value), held, Bound::CLOSED)
+    }
+
+    /// The context with one more variable, as `bind_holding`, which is
+    /// to rule 6 what `bound` says (`features/actions.rs`).
+    pub(crate) fn bind_bound(
+        &self,
+        context: Context,
+        (type_, value): (Value, Option<Value>),
+        held: Held,
+        bound: Bound,
+    ) -> Context {
         let depth = self.depth(context);
         let value = value.unwrap_or_else(|| self.store.variable(depth));
         let environment = self.store.push(self.environment(context), value);
@@ -103,6 +116,7 @@ impl<'b> World<'b> {
             environment,
             refinements: self.refinements(context),
             held,
+            bound,
             mark: None,
             closed: false,
             undecided: self.undecided(context),
@@ -150,18 +164,6 @@ impl<'b> World<'b> {
             at = self.context(at)?.parent;
         }
         self.context(at)
-    }
-
-    /// The context with one more variable, as `bind`, whose binder is
-    /// written with `mark`.
-    pub(crate) fn bind_marked(
-        &self,
-        context: Context,
-        type_: Value,
-        value: Option<Value>,
-        mark: Option<luminus_terms::Class>,
-    ) -> Context {
-        self.with_mark(self.bind(context, type_, value), mark)
     }
 
     /// The context whose last variable's binder is written with `mark`.
@@ -226,6 +228,19 @@ impl<'b> World<'b> {
             }
         }
         self.context(at).map_or(Held::default(), |node| node.held)
+    }
+
+    /// What the variable `index`, counted from the innermost, is to rule
+    /// 6.
+    pub(crate) fn bound_in(&self, context: Context, index: u32) -> Bound {
+        let mut at = context;
+        for _ in 0..index {
+            match self.context(at) {
+                Some(node) => at = node.parent,
+                None => return Bound::CLOSED,
+            }
+        }
+        self.context(at).map_or(Bound::CLOSED, |node| node.bound)
     }
 
     /// The type of the variable `index`, counted from the innermost.
@@ -311,6 +326,8 @@ pub struct ContextNode {
     pub(crate) refinements: Refinements,
     /// What a mention of the variable holds that may not end.
     pub(crate) held: Held,
+    /// What the variable is to rule 6 (`features/actions.rs`).
+    pub(crate) bound: Bound,
     /// The mark written on its binder.
     pub(crate) mark: Option<luminus_terms::Class>,
     /// Whether it is no variable of the program (`with_closed`).
@@ -502,6 +519,25 @@ pub enum Wrong {
     /// definition stated to end holds one (`language/syntax.md`,
     /// Termination, May not end; LUS5003).
     MayNotEnd,
+    /// A member stated no action where a reason shows it is one
+    /// (`language/theory.md`, rule 6 of Rules).
+    ActionNotStated,
+    /// A member stated an action at a rank where no reason of its own,
+    /// and no mention of an action of its block at a lower rank, shows
+    /// it.
+    ActionNotWitnessed,
+    /// A call that is no term where nothing runs: in a type, an erased
+    /// position, an erased function or the value of a top-level
+    /// definition; or a call of an action in a tracked function
+    /// (LUS4021, rule 6 of Rules).
+    NoTermWhereNothingRuns,
+    /// A binder its function's type calls through, or a key, given what
+    /// may not stand in a type: an action, or a function value that is
+    /// not known (LUS4021, rule 6 of Rules).
+    CalledThroughNotKnown,
+    /// A call that is no term inside an expression, not bound in front
+    /// of its statement (`language/syntax.md`, Blocks).
+    NewValueInside,
     /// What is chosen at compile time where no definition is compiled
     /// (`features/constants.rs`; LUS2018): a key on a binder of a tuple
     /// type; a key, or a binder of a sort or a family of types of a
@@ -547,9 +583,22 @@ pub enum Wrong {
     /// the program around it; or the function of a join point one used
     /// once (LUS4004, `language/syntax.md`, Functions).
     Captured { path: Path, join: bool },
+    /// A function written inside another captures a variable whose type
+    /// is not objective held at `ghost`, a fact of one thread (LUS4028,
+    /// `language/syntax.md`, What no lambda captures).
+    CapturedFact { path: Path },
+    /// A field read of a value no name holds whose other field is held
+    /// once, which is left with it (LUS4001, `language/memory.md`,
+    /// Records).
+    PartLeft,
     /// An erased function stands where a value must exist (LUS4002,
     /// `language/theory.md`, Three kinds of function).
     ErasedRuns,
+    /// A `match` that runs on a value out of the program, where more
+    /// than one constructor that can be built fits its type, whose value
+    /// something keeps or whose branches run (LUS4003,
+    /// `language/theory.md`, rule 5 of Rules).
+    NothingToLookAt,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads

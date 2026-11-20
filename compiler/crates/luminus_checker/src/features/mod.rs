@@ -2,6 +2,7 @@
 //! forms it owns. A rule asks the questions of its parts (`parts`), reads
 //! values through evaluation, and answers what its term is.
 
+pub mod actions;
 pub mod block;
 pub mod casts;
 pub mod constants;
@@ -196,22 +197,31 @@ impl<'w, 'b> Here<'w, 'b> {
         held: Held,
         uses: Uses,
     ) -> crate::world::Typed {
+        // A type runs nothing (rule 1 of Rules): what it mentions gives
+        // no reason to be an action, and is no variable of the program
+        // (`actions.rs`).
+        let reached = match self.world.store.node(type_) {
+            Node::Sort { .. } => self.world.erased(reaching.reached()),
+            _ => reaching.reached(),
+        };
         self.world.typed(TypedNode {
             type_,
-            reached: reaching.reached(),
+            reached,
             held,
             uses,
         })
     }
 
     /// The level of the sort the type `typed` is of: a type holds nothing
-    /// that may not end (`features/termination.rs`).
+    /// that may not end (`features/termination.rs`), and no call that is
+    /// no term (`features/actions.rs`).
     pub(crate) fn type_level(
         self,
         budget: &mut Budget,
         typed: crate::world::Typed,
     ) -> Result<Level, Refusal> {
         self.ends_here(self.world.standing(typed))?;
+        self.runs_nothing(self.world.answer(typed).reached)?;
         self.sort_level(budget, self.world.answer(typed).type_)
     }
 }

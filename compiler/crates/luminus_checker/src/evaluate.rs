@@ -342,10 +342,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// Whether a definition unfolds: one of the block in work only once
-    /// its cycle is whole on the clock, and a lemma never
-    /// (`language/theory.md`, Lemmas).
+    /// its cycle is whole on the clock, and a lemma and an action never
+    /// (`language/theory.md`, Lemmas; rule 6 of Rules: a call of an
+    /// action never reduces).
     pub(crate) fn unfolds(self, global: Global) -> bool {
-        if self.world.source(global.source).gives_proof(global.member) {
+        let block = self.world.source(global.source);
+        if block.gives_proof(global.member) || block.acts(global.member).is_action() {
             return false;
         }
         if global.source != Source::Work {
@@ -648,11 +650,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `taken`, where it is given, is the value the statement at `cursor`
     /// takes apart.
     ///
-    /// A binding's name is its value. A value that is or runs a call that
-    /// is no term makes its name a new value, known only by its type
-    /// (`language/syntax.md`, Blocks): which calls those are is the
-    /// feature of actions, and until it is written every binding is read
-    /// as transparent here.
+    /// A binding's name is its value. Where the checker reads a body, a
+    /// value that runs a call that is no term makes its name a new value
+    /// in the context (`features/sequences.rs`); a value read here is one
+    /// of a body read elsewhere, of a definition that is no action, whose
+    /// calls through its function values are terms once those are known
+    /// (`language/theory.md`, rule 6 of Rules).
     pub fn sequence_from(
         self,
         work: &mut Work<'_>,
