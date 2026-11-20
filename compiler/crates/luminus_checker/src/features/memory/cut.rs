@@ -31,7 +31,7 @@
 //!
 //! Time: O(the fields of the record), one class question for each.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Operation, Read};
 
 use super::cell_stands;
@@ -122,49 +122,51 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
     if reader.binders(closure) != derived.len() + 1 {
         return Err(refuse(Wrong::Cut));
     }
-    let mut values = Vec::with_capacity(derived.len());
-    let mut named = Vec::new();
+    let mut values = Array::new();
+    let mut named = Array::new();
     let mut context = asked.context;
-    for piece in derived {
-        let before = values.clone();
+    for at_piece in indices(0..derived.len()) {
+        let piece = derived.read(world)[at_piece];
         let step = move |work: &mut Work<'_>| {
             let binder = here
                 .reader_in(context)
-                .binder_type(work, closure, &before)
+                .binder_type(work, closure, values.read(world))
                 .map_err(refuse)?;
             Ok((
                 binder,
                 piece_stands(here, work, context, binder, piece, [of, at, part])?,
             ))
         };
-        let (binder, needed);
-        (budget, (binder, needed)) = stepped(asked, budget, step, world).await?;
-        for (context, found, expected) in needed {
-            fits(asked, (context, found, expected), world).await?;
-        }
+        let (binder, needed) = {
+            let (spent, (binder, needed)) = stepped(asked, budget, step, world).await?;
+            budget = spent;
+            (binder, Array::of(needed, world))
+        };
+        fits_each(asked, needed, world).await?;
         let variable = world.store.variable(world.depth(context));
         context = world.bind(context, binder, None);
-        values.push(variable);
+        values = values.with(variable, world);
         if let Piece::Token {
             type_,
             single: false,
             ..
         } = piece
         {
-            named.push((type_, variable));
+            named = named.with((type_, variable), world);
         }
     }
     let step = move |work: &mut Work<'_>| {
         let shell = here
             .reader_in(context)
-            .binder_type(work, closure, &values)
+            .binder_type(work, closure, values.read(world))
             .map_err(refuse)?;
-        shell_stands(here, work, context, shell, accessed, &named)
+        shell_stands(here, work, context, shell, accessed, named.read(world))
     };
-    let (_, needed) = stepped(asked, budget, step, world).await?;
-    for (context, found, expected) in needed {
-        fits(asked, (context, found, expected), world).await?;
-    }
+    let needed = {
+        let (_, needed) = stepped(asked, budget, step, world).await?;
+        Array::of(needed, world)
+    };
+    fits_each(asked, needed, world).await?;
     let parts = event(asked, (parts, Event::Moves), world).await?;
     let taken = Stands::Taken(At::item(asked, stated));
     let parts = place(asked, (parts, access_typed, taken), world).await?;
@@ -184,7 +186,6 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let pieces: Vec<_> = pieces.iter().collect();
     let refuse = move |wrong| here.refuse(wrong);
     let context = asked.context;
     let mut parts = Parts::default();
@@ -240,7 +241,7 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     };
     let (budget, (shell_read, whole, value)) = stepped(asked, budget, step, world).await?;
     let [cell, address, held, shell_part, taken, _] = shell_read;
-    let needed = vec![
+    let needed = [
         (context, cell, of),
         (context, address, at),
         (context, shell_part, part),
@@ -257,44 +258,51 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         let held_value = content_value(reader, work, held).map_err(refuse)?;
         Ok((names, held_value))
     };
-    let (mut budget, (names, held_value)) = stepped(asked, budget, step, world).await?;
+    let (mut budget, names, held_value) = {
+        let (budget, (names, held_value)) = stepped(asked, budget, step, world).await?;
+        let names = Array::of(names.into_iter().map(|(_, token)| token), world);
+        (budget, names, held_value)
+    };
     let before = match held_value {
         Some(Some(value)) => cut_pieces(asked, (of, Some(value), whole), world).await?,
-        _ => Vec::new(),
+        _ => Array::new(),
     };
-    let mut names = names.into_iter().map(|(_, token)| token);
-    let mut known = Vec::new();
-    for old in &before {
-        if let Piece::Token {
-            field,
-            value,
-            single: false,
-            ..
-        } = *old
-        {
-            let name = names.next().ok_or_else(|| refuse(Wrong::Mend))?;
-            known.push((field, value, name));
+    let known = {
+        let mut names = names.read(world).iter().copied();
+        let mut known = Vec::new();
+        for old in before.read(world) {
+            if let Piece::Token {
+                field,
+                value,
+                single: false,
+                ..
+            } = *old
+            {
+                let name = names.next().ok_or_else(|| refuse(Wrong::Mend))?;
+                known.push((field, value, name));
+            }
         }
-    }
-    for (context, found, expected) in needed {
-        fits(asked, (context, found, expected), world).await?;
-    }
+        Array::of(known, world)
+    };
+    fits_each(asked, Array::of(needed, world), world).await?;
     let taken = Stands::Taken(At::item(asked, access));
-    parts = place(asked, (parts, shell_typed, taken.clone()), world).await?;
+    parts = place(asked, (parts, shell_typed, taken), world).await?;
     parts = event(asked, (parts, Event::Moves), world).await?;
-    for (position, expected) in derived.into_iter().enumerate() {
-        let term = pieces[position];
+    for position in indices(0..derived.len()) {
+        let expected = derived.read(world)[position];
+        let term = pieces.get(position);
         let given = ask(world.infer(here.part(term, context, None))).await?;
         let given = parts.part(given);
         let given_type = given.type_(world);
         let step = move |work: &mut Work<'_>| {
             piece_stands(here, work, context, given_type, expected, [of, at, part])
         };
-        let needed;
-        (budget, needed) = stepped(asked, budget, step, world).await?;
-        for (context, found, expected) in needed {
-            fits(asked, (context, found, expected), world).await?;
-        }
+        let needed = {
+            let (spent, needed) = stepped(asked, budget, step, world).await?;
+            budget = spent;
+            Array::of(needed, world)
+        };
+        fits_each(asked, needed, world).await?;
         if let Piece::Token {
             field,
             value,
@@ -303,6 +311,7 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         } = expected
         {
             let old = known
+                .read(world)
                 .iter()
                 .find(|(at, ..)| *at == field)
                 .map(|&(_, old, name)| (old, name));
@@ -322,7 +331,7 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
                 return Err(refuse(Wrong::Mend));
             }
         }
-        parts = place(asked, (parts, given, taken.clone()), world).await?;
+        parts = place(asked, (parts, given, taken), world).await?;
     }
     answer(asked, (parts, access), world).await
 }
@@ -335,7 +344,7 @@ fn cut_pieces<'b>(
     asked: Asked,
     (of, value, whole): (Value, Option<Value>, bool),
     world: &World<'b>,
-) -> Result<Vec<Piece>, Refusal> {
+) -> Result<Array<Piece>, Refusal> {
     let here = Here::new(world, asked);
     let refuse = move |wrong| here.refuse(wrong);
     let step = move |work: &mut Work<'_>| {
@@ -357,12 +366,31 @@ fn cut_pieces<'b>(
         }
         Ok((frame.reader, frame.parameters, frame.binders, mentioned))
     };
-    let (mut budget, (reader, parameters, binders, mentioned)) =
-        stepped(asked, Budget::new(), step, world).await?;
+    // What each binder mentions before it, laid end to end, and where
+    // each binder's starts.
+    let (mut budget, reader, parameters, binders, mentioned, starts) = {
+        let (budget, (reader, parameters, binders, mentioned)) =
+            stepped(asked, Budget::new(), step, world).await?;
+        let starts = mentioned.iter().scan(0, |start, before: &Vec<usize>| {
+            let at = *start;
+            *start += before.len();
+            Some((at, before.len()))
+        });
+        let starts = Array::of(starts, world);
+        let mentioned = Array::of(mentioned.into_iter().flatten(), world);
+        (
+            budget,
+            reader,
+            parameters,
+            Array::of(binders, world),
+            mentioned,
+            starts,
+        )
+    };
     let context = reader.context;
-    let mut pieces = Vec::new();
-    for position in parameters..binders.len() {
-        let binder = binders[position];
+    let mut pieces = Array::new();
+    for position in indices(parameters..binders.len()) {
+        let binder = binders.read(world)[position];
         let field = (position - parameters) as u32;
         let class = ask(world.property(Property::Class, binder.type_, context, asked.clock))
             .await
@@ -371,22 +399,25 @@ fn cut_pieces<'b>(
         let erased = matches!(binder.mark, Some(Class::Ghost | Class::Tracked));
         if !erased && class.in_program == Answer::Yes {
             let value = value.map(|_| {
-                if mentioned[position].is_empty() {
+                let (start, count) = starts.read(world)[position];
+                let mentioned = &mentioned.read(world)[start..start + count];
+                if mentioned.is_empty() {
                     binder.variable
                 } else {
-                    let mut given: Vec<Value> = mentioned[position]
+                    let mut given: Vec<Value> = mentioned
                         .iter()
-                        .map(|&before| binders[before].variable)
+                        .map(|&before| binders.read(world)[before].variable)
                         .collect();
                     given.push(binder.variable);
                     world.store.value(Node::Tuple(world.store.values(&given)))
                 }
             });
-            pieces.push(Piece::Cell {
+            let cell = Piece::Cell {
                 field,
                 position,
                 value,
-            });
+            };
+            pieces = pieces.with(cell, world);
             continue;
         }
         let tracked = binder.mark == Some(Class::Tracked)
@@ -410,15 +441,31 @@ fn cut_pieces<'b>(
         };
         let (scaled, single);
         (budget, (scaled, single)) = stepped(asked, budget, step, world).await?;
-        pieces.push(Piece::Token {
+        let token = Piece::Token {
             field,
             type_: binder.type_,
             value: binder.variable,
             single,
             scaled,
-        });
+        };
+        pieces = pieces.with(token, world);
     }
     Ok(pieces)
+}
+
+/// That each found type fits where its expected one is asked, in its
+/// context.
+#[rule]
+fn fits_each<'b>(
+    asked: Asked,
+    needed: Array<(crate::world::Context, Value, Value)>,
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    for at in indices(0..needed.len()) {
+        let (context, found, expected) = needed.read(world)[at];
+        fits(asked, (context, found, expected), world).await?;
+    }
+    Ok(())
 }
 
 /// That a type stated for a piece of a cut, or found of a part a mend

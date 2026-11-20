@@ -7,7 +7,7 @@
 //! one constructor, its fields those of that constructor
 //! (`language/memory.md`, Records).
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Read};
 
 use crate::World;
@@ -34,9 +34,9 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
     };
     let mut budget = Budget::new();
     let mut parts = Parts::default();
-    let mut levels: Vec<Level> = Vec::new();
+    let mut levels: Array<Level> = Array::new();
     let mut context = asked.context;
-    for index in 0..binders.len() {
+    for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         // A key is a binder of a function (`constants.rs`).
         if binder.constant {
@@ -54,7 +54,7 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         };
         let (level, type_);
         (budget, (level, type_)) = computed(asked, budget, step, world).await?;
-        levels.push(level);
+        levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
@@ -77,7 +77,7 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
     let store = &world.store;
     let sort = store.value(Node::Sort {
         class: None,
-        level: store.max(&levels),
+        level: store.max(levels.read(world)),
     });
     answer(asked, (parts, sort), world).await
 }
@@ -113,7 +113,12 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             _ => None,
         })
     };
-    let (mut budget, record) = computed(asked, Budget::new(), step, world).await?;
+    let (mut budget, record) = {
+        let (budget, record) = computed(asked, Budget::new(), step, world).await?;
+        let record =
+            record.map(|record| record.map(|(closure, given)| (closure, Array::of(given, world))));
+        (budget, record)
+    };
     let Some(record) = record else {
         return Err(mismatch());
     };
@@ -129,21 +134,19 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         return Err(mismatch());
     }
     let mut parts = Parts::default();
-    let mut values: Vec<Value> = given;
-    let marks = world.binder_marks(closure);
+    let mut values = given;
     // What flows out of each field flows out of the tuple, with how its
     // field holds it (`uses.rs`).
     let standing = match asked.standing {
         Standing::Tracked => Standing::Tracked,
         _ => Standing::Runs,
     };
-    for index in 0..fields.len() {
+    for index in indices(0..fields.len()) {
         let field = fields.get(index);
-        let before = values.clone();
-        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, values.read(world));
         let type_;
         (budget, type_) = computed(asked, budget, step, world).await?;
-        let mark = marks.get(first + index).copied().flatten();
+        let mark = world.binder_mark(closure, first + index);
         let erased = here.uncounted() || mark == Some(Class::Ghost);
         let typed = {
             let answered = ask(world.check(Asked {
@@ -169,7 +172,7 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         parts = place(asked, (parts, typed, stands), world).await?;
         let value;
         (budget, value) = evaluated(asked, budget, (asked.context, field), world).await?;
-        values.push(value);
+        values = values.with(value, world);
     }
     answer(asked, (parts, expected), world).await
 }
@@ -195,7 +198,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     // parameters of the type, under the binders of the constructor the
     // value is of, or of a record's one constructor.
     let (closure, before) = match world.store.node(type_) {
-        Node::TupleType(closure) => (closure, Vec::new()),
+        Node::TupleType(closure) => (closure, Array::new()),
         Node::Rigid {
             global,
             instance,
@@ -209,9 +212,9 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
                 }
                 _ => record_binders(here, work, global, instance, arguments),
             };
-            let read;
-            (budget, read) = stepped(asked, budget, step, world).await?;
-            read
+            let (spent, (closure, before)) = stepped(asked, budget, step, world).await?;
+            budget = spent;
+            (closure, Array::of(before, world))
         }
         _ => return Err(here.refuse(Wrong::Malformed)),
     };
@@ -219,7 +222,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         return Err(here.refuse(Wrong::Malformed));
     }
     let step = move |work: &mut Work<'_>| {
-        let mut before = before.clone();
+        let mut before = before.read(world).to_vec();
         for index in 0..field {
             before.push(reader.project(work, whole, index)?);
         }

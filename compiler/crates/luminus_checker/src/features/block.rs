@@ -12,7 +12,7 @@
 //! member stated a name the rules know has its shape (`known.rs`), and
 //! that what it states of its levels holds together (`universes.rs`).
 
-use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
 use luminus_terms::{Declaration, Member, Read};
 
 use crate::World;
@@ -105,29 +105,29 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
         return Err(world.block_fault(None, wrong));
     }
     let count = world.block.members().count();
-    for index in 0..count {
+    for index in indices(0..count) {
         ask(Declare(Member::of_index(index))).await?;
     }
-    for index in 0..count {
+    for index in indices(0..count) {
         ask(Define(Member::of_index(index))).await?;
     }
     // No instance binder grows around a cycle (`termination/instances.rs`).
-    let mut bodies = Vec::new();
-    for index in 0..count {
+    let mut bodies = Array::new();
+    for index in indices(0..count) {
         let member = Member::of_index(index);
         if let Some(body) = body_asked(member, world).await? {
             let typed = ask(world.check(body)).await?;
-            bodies.push((member, body.term, typed));
+            bodies = bodies.with((member, body.term, typed), world);
         }
     }
-    termination::instances::grows(world, &bodies)?;
+    termination::instances::grows(world, bodies.read(world))?;
     // Each copy the block reaches stands (`copies.rs`).
-    for index in 0..count {
+    for index in indices(0..count) {
         if let Some(copy) = world.own_copy(Member::of_index(index)) {
             ask(copy).await?;
         }
     }
-    for index in 0..count {
+    for index in indices(0..count) {
         let member = Member::of_index(index);
         if world.block.known(member).is_some() {
             ask(StatedKnown(member)).await?;

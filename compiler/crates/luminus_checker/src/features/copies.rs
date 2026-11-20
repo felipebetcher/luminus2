@@ -59,7 +59,7 @@
 //! copies asked, each a value of the store, and a stack of the parts of
 //! a body still to read.
 
-use luminus_rules::{Feature, Question, Refusal, ValueId, ask, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Id;
 use luminus_terms::{
     BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Read, Role,
@@ -285,7 +285,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
         return Err(world.block_fault(None, Wrong::Malformed));
     };
     let arguments = match store.eliminations(spine)[..] {
-        [Elimination::Apply(arguments)] => store.list(arguments).to_vec(),
+        [Elimination::Apply(arguments)] => store.list(arguments),
         _ => return Err(world.block_fault(None, Wrong::Malformed)),
     };
     let Some(body) = runs(world, global) else {
@@ -320,8 +320,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
     // differ: the levels the copy erases.
     let mut context = Context::EMPTY;
     let mut declared = Context::EMPTY;
-    let mut erased: Vec<u32> = Vec::new();
-    for index in 0..binders.len() {
+    let mut erased: Array<u32> = Array::new();
+    for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let here = Here::new(world, reading.at(world, binder.type_, context));
         let step = move |work: &mut Work<'_>| {
@@ -356,14 +356,15 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
             )
             .await?;
             if in_program(as_declared) {
-                erased.push(index as u32);
+                erased = erased.with(index as u32, world);
             }
         }
         context = world.bind(context, type_, None);
         declared = world.bind(declared, declared_type, None);
     }
-    let mut parts: Vec<(Term, Context)> = vec![(inside, context)];
-    while let Some((term, context)) = parts.pop() {
+    let mut parts = Array::of([(inside, context)], world);
+    while let Some(&(term, context)) = parts.read(world).last() {
+        parts = parts.prefix(parts.len() - 1);
         let here = Here::new(world, reading.at(world, term, context));
         let step = move |work: &mut Work<'_>| work.step();
         (budget, ()) = computed(here.asked, budget, step, world).await?;
@@ -378,7 +379,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     continue;
                 }
                 let mut inner = context;
-                for index in 0..binders.len() {
+                for index in indices(0..binders.len()) {
                     let binder = binders.get(index);
                     let here = Here::new(world, reading.at(world, binder.type_, inner));
                     let step = move |work: &mut Work<'_>| {
@@ -397,14 +398,14 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     }
                     inner = world.bind(inner, type_, None);
                 }
-                parts.push((body, inner));
+                parts = parts.with((body, inner), world);
             }
             Form::Application {
                 function,
                 arguments,
             } => {
                 if !matches!(block.form(function), Form::Mention(..) | Form::Variable(_)) {
-                    parts.push((function, context));
+                    parts = parts.with((function, context), world);
                 }
                 let reader = here.reader_in(context);
                 // The definition the callee names, as written: its head
@@ -418,9 +419,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     }
                     Ok((written, callee, values))
                 };
-                let (written, callee, values);
-                (budget, (written, callee, values)) =
-                    computed(here.asked, budget, step, world).await?;
+                let (written, callee, values) = {
+                    let (spent, (written, callee, values)) =
+                        computed(here.asked, budget, step, world).await?;
+                    budget = spent;
+                    (written, callee, Array::of(values, world))
+                };
                 let named = match store.node(written) {
                     Node::Waits {
                         head: Head::Global(global, instance),
@@ -472,7 +476,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 // A callee whose binders are not known: what it is given
                 // is walked as code.
                 let Some((kind, closure)) = type_ else {
-                    parts.extend(arguments.iter().map(|argument| (argument, context)));
+                    parts =
+                        parts.extended(arguments.iter().map(|argument| (argument, context)), world);
                     continue;
                 };
                 match kind {
@@ -492,18 +497,18 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     Kind::Erased | Kind::Tracked => continue,
                 }
                 let count = reader.binders(closure);
-                let mut instances: Vec<Option<Value>> = Vec::with_capacity(values.len());
-                let written: Vec<Term> = arguments.iter().collect();
-                for index in 0..written.len() {
-                    let argument = written[index];
+                let mut instances: Array<Option<Value>> = Array::new();
+                for index in indices(0..arguments.len()) {
+                    let argument = arguments.get(index);
                     if index >= count {
-                        parts.push((argument, context));
+                        parts = parts.with((argument, context), world);
                         continue;
                     }
                     let here = Here::new(world, reading.at(world, argument, context));
                     let (key, mark) = binder_of(world, closure, index);
-                    let before = values[..index + 1].to_vec();
+                    let before = values.prefix(index + 1);
                     let step = move |work: &mut Work<'_>| {
+                        let before = before.read(world);
                         let type_ = reader.binder_type(work, closure, &before[..index])?;
                         let chosen = key || chosen_type(reader, work, type_)?;
                         if chosen && !own {
@@ -514,14 +519,14 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     let (type_, chosen);
                     (budget, (type_, chosen)) = computed(here.asked, budget, step, world).await?;
                     if chosen {
-                        instances.push(Some(values[index]));
+                        instances = instances.with(Some(values.read(world)[index]), world);
                         continue;
                     }
-                    instances.push(None);
+                    instances = instances.with(None, world);
                     let hold =
                         hold_of(here.asked, (type_, context, mark, Standing::Runs), world).await?;
                     if in_program(hold) {
-                        parts.push((argument, context));
+                        parts = parts.with((argument, context), world);
                     }
                 }
                 let Some(named) = named else {
@@ -530,15 +535,14 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 let declaration = world.source(named.0.source).declaration(named.0.member);
                 match declaration {
                     Some(Declaration::Definition { .. })
-                        if instances.iter().any(Option::is_some)
+                        if instances.read(world).iter().any(Option::is_some)
                             && runs(world, named.0).is_some() =>
                     {
                         // Instance arguments that name a variable wait
                         // for the copies of this definition.
-                        let given = instances.clone();
                         let step = move |work: &mut Work<'_>| {
                             let mut known = true;
-                            for value in given.iter().flatten() {
+                            for value in instances.read(world).iter().flatten() {
                                 known &= world.named(work, *value)?.is_empty();
                             }
                             Ok(known)
@@ -548,14 +552,17 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         if !known {
                             continue;
                         }
-                        let given: Vec<Value> = instances
-                            .iter()
-                            .enumerate()
-                            .map(|(level, value)| {
-                                value.unwrap_or_else(|| store.variable(level as u32))
-                            })
-                            .collect();
-                        let copy = Copied(copy_of(world, named, &given));
+                        let copy = {
+                            let given: Vec<Value> = instances
+                                .read(world)
+                                .iter()
+                                .enumerate()
+                                .map(|(level, value)| {
+                                    value.unwrap_or_else(|| store.variable(level as u32))
+                                })
+                                .collect();
+                            Copied(copy_of(world, named, &given))
+                        };
                         ask(copy)
                             .await
                             .map_err(|refusal| match world.fault_of(refusal) {
@@ -567,16 +574,18 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     // the program as declared.
                     Some(Declaration::External { .. }) if !own => {
                         let mut as_declared = Context::EMPTY;
-                        let mut variables = Vec::new();
+                        let mut variables = Array::new();
                         let given = values.len().min(count);
-                        for index in 0..given {
+                        for index in indices(0..given) {
                             let (_, mark) = binder_of(world, closure, index);
-                            let (at, before) = (values[..index].to_vec(), variables.clone());
+                            let (at, before) = (values.prefix(index), variables);
                             let step = move |work: &mut Work<'_>| {
-                                let at_copy = reader.binder_type(work, closure, &at)?;
-                                let declared_type = here
-                                    .reader_in(as_declared)
-                                    .binder_type(work, closure, &before)?;
+                                let at_copy = reader.binder_type(work, closure, at.read(world))?;
+                                let declared_type = here.reader_in(as_declared).binder_type(
+                                    work,
+                                    closure,
+                                    before.read(world),
+                                )?;
                                 Ok((at_copy, declared_type))
                             };
                             let (at_copy, declared_type);
@@ -599,7 +608,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                     return Err(here.refuse(Wrong::CopyFails));
                                 }
                             }
-                            variables.push(store.variable(index as u32));
+                            variables = variables.with(store.variable(index as u32), world);
                             as_declared = world.bind(as_declared, declared_type, None);
                         }
                     }
@@ -612,7 +621,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 default,
                 ..
             } => {
-                parts.push((scrutinee, context));
+                parts = parts.with((scrutinee, context), world);
                 let reader = here.reader_in(context);
                 let refuse = move |wrong| here.refuse(wrong);
                 let step = move |work: &mut Work<'_>| {
@@ -628,7 +637,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 } = store.node(value)
                     && spine == Spine::NONE
                     && arms > 1
-                    && erased.contains(&level)
+                    && erased.read(world).contains(&level)
                 {
                     return Err(refuse(Wrong::CopyFails));
                 }
@@ -639,7 +648,10 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 {
                     if let Some(branch) = branches.get(number).or(default) {
                         let form = block.branch_form(branch);
-                        parts.push((form.body, known_branch(world, context, &arguments, form)));
+                        parts = parts.with(
+                            (form.body, known_branch(world, context, &arguments, form)),
+                            world,
+                        );
                     }
                     continue;
                 }
@@ -652,16 +664,15 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
                     let form = block.branch_form(branch);
                     let inner = bind_names(world, context, form.names.len(), &[], closed);
-                    parts.push((form.body, inner));
+                    parts = parts.with((form.body, inner), world);
                 }
             }
             Form::Sequence { statements, result } => {
                 let mut inner = context;
                 let mut ended = false;
-                // Read in order, from the end of a reversed list.
-                let mut statements: Vec<SequenceStatement<'_>> = statements.iter().collect();
-                statements.reverse();
-                while let Some(statement) = statements.pop() {
+                let mut cursor = statements.start().word();
+                while let Some((statement, next)) = statements.read(statements.at(cursor)) {
+                    cursor = next.word();
                     let here = Here::new(world, reading.at(world, term, inner));
                     let reader = here.reader_in(inner);
                     match statement {
@@ -701,12 +712,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                     .await?;
                             if in_program(hold) {
                                 laid_out(here.asked, (inner, declared), world).await?;
-                                parts.push((value, inner));
+                                parts = parts.with((value, inner), world);
                             }
                             inner = world.bind(inner, declared, Some(bound));
                         }
                         SequenceStatement::Open { value, names } => {
-                            parts.push((value, inner));
+                            parts = parts.with((value, inner), world);
                             let count = names.len();
                             let step = move |work: &mut Work<'_>| {
                                 let opened = reading.evaluate(here, work, inner, value)?;
@@ -729,7 +740,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             default,
                             ..
                         } => {
-                            parts.push((value, inner));
+                            parts = parts.with((value, inner), world);
                             let step = move |work: &mut Work<'_>| {
                                 let taken = reading.evaluate(here, work, inner, value)?;
                                 reader.weak_head(work, taken)
@@ -743,13 +754,14 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                         match world.source(global.source).declaration(global.member)
                                         {
                                             Some(Declaration::Constructor { number, .. }) => {
-                                                Some((number, arguments))
+                                                Some((number, Array::of(arguments, world)))
                                             }
                                             _ => None,
                                         }
                                     });
                             match known {
                                 Some((number, arguments)) if number == constructor => {
+                                    let arguments = arguments.read(world);
                                     let fields = names.len() - hypotheses.len();
                                     let given =
                                         &arguments[arguments.len().saturating_sub(fields)..];
@@ -760,10 +772,18 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                 Some((number, arguments)) => {
                                     if let Some(branch) = others.get(number).or(default) {
                                         let form = block.branch_form(branch);
-                                        parts.push((
-                                            form.body,
-                                            known_branch(world, inner, &arguments, form),
-                                        ));
+                                        parts = parts.with(
+                                            (
+                                                form.body,
+                                                known_branch(
+                                                    world,
+                                                    inner,
+                                                    arguments.read(world),
+                                                    form,
+                                                ),
+                                            ),
+                                            world,
+                                        );
                                     }
                                     ended = true;
                                     break;
@@ -783,7 +803,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                         let form = block.branch_form(branch);
                                         let names =
                                             bind_names(world, inner, form.names.len(), &[], closed);
-                                        parts.push((form.body, names));
+                                        parts = parts.with((form.body, names), world);
                                     }
                                     inner = bind_names(world, inner, names.len(), &[], closed);
                                 }
@@ -831,13 +851,13 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             let (at_value, after);
                             (budget, (at_value, after)) =
                                 computed(here.asked, budget, step, world).await?;
-                            parts.push((value, at_value));
+                            parts = parts.with((value, at_value), world);
                             inner = after;
                         }
                     }
                 }
                 if !ended {
-                    parts.push((result, inner));
+                    parts = parts.with((result, inner), world);
                 }
             }
             // A term of any other form runs its parts that run, and no
@@ -849,7 +869,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         running.push((part, context));
                     }
                 });
-                parts.extend(running);
+                parts = parts.extended(running, world);
             }
         }
     }

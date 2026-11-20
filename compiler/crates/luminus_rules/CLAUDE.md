@@ -13,18 +13,25 @@ What a feature is written against, and all it sees of the engine:
   fact.
 - What a language's rules share, `W`: handed to each rule by `&` as a
   parameter `world`, and `Shareable` (`luminus_structures`), so it holds
-  nothing that changes behind a shared reference but an `Arena`, which a
-  rule pushes to and cannot count. So no rule changes what another reads:
-  what one rule tells another goes through the engine, as an answer or a
-  fact, where the memory records it, a trial undoes it, and no order of
-  the steps changes it. A rule's own state is its own, and a trial copies
-  it by rustc's clone of the coroutine. That clone is unsound for one
-  shape: a local borrowed once (`v.push(x)`, `v.clone()`) stays in the
-  saved state after it is moved out, and a copy at a later yield in its
-  scope clones the value that moved, whose memory may be freed. So a
-  rule moves no such local while a yield follows in its scope; it takes
-  it (`std::mem::take`), which leaves a value to clone. A rule that names
-  no `world` runs in any language. A rule's coroutine holds the
+  nothing that changes behind a shared reference but an `Arena` or a
+  `Kept`, which a rule adds to and cannot count. So no rule changes what
+  another reads: what one rule tells another goes through the engine, as
+  an answer or a fact, where the memory records it, a trial undoes it,
+  and no order of the steps changes it. A rule that names no `world`
+  runs in any language.
+- A rule's own state is its own, and a rule is `Copy` (`Rule`,
+  `verbs.rs`): a trial copies its frame as bytes. The bound is `Copy`
+  and not `Clone` because rustc's clone of a coroutine is unsound
+  ([rust-lang/rust#152463](https://github.com/rust-lang/rust/issues/152463)):
+  a local borrowed once and then moved out stays in the saved state at
+  every later yield in its scope, and a clone there clones a value whose
+  memory may be freed. A coroutine is `Copy` only where all it keeps
+  across a yield is `Copy`, and a copy of the bytes of a moved value
+  reads no memory of it, so no rule can be written in that shape. What a
+  rule builds and keeps across its steps is in a `Kept` its world holds:
+  an `Array`, a `Dictionary` or a `Boxed` value, each by a `Copy` handle
+  with no equality, so where a value is kept decides no answer. A loop
+  whose body awaits goes over `indices`, which is `Copy`. A rule's coroutine holds the
   reference, so the shared state is made first, then the language, then
   the machine.
 - The listing (`listing.rs`): a language is a list of rules and facts

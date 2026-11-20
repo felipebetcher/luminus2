@@ -26,7 +26,7 @@
 //! Time: the goal's binders, the reading, once more for each round of
 //! `depth`s it wants, and the check of the certificate. Space: the problem read.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_structures::Map;
 use luminus_terms::arithmetic::Certificate;
 use luminus_terms::{Form, Read};
@@ -42,7 +42,7 @@ use crate::features::{Here, computed};
 use crate::propositions::judgment_goal;
 use crate::questions::Infer;
 use crate::reading::{Hole, Wanted};
-use crate::values::{Node, Value};
+use crate::values::{Node, Value, Values};
 use crate::waiting::{Budget, Work};
 use crate::world::{Context, Typed, Wrong};
 
@@ -61,7 +61,6 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let certificate = certificate.to_vec();
     let mut parts = Parts::default();
     let typed = {
         let answered = ask(world.infer(here.erased(goal, Context::EMPTY))).await?;
@@ -81,24 +80,37 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         computed(asked, Budget::new(), step, world).await?;
     let Some((judgment, part)) = judgment else {
         // What each type a `depth` reads reaches is asked where the
-        // reading wants it, and the hole read again.
-        let mut depths = Map::default();
+        // reading wants it, and the hole read again. Each answer is
+        // kept as its word, in the order given.
+        let mut depths: Array<(Value, u64)> = Array::new();
         loop {
-            let read = (opened.clone(), certificate.clone(), depths.clone());
-            let step = move |work: &mut Work<'_>| refuted(reader, work, &read.0, &read.1, &read.2);
-            let wanted;
-            (budget, wanted) = computed(asked, budget, step, world).await?;
+            let step = move |work: &mut Work<'_>| {
+                let mut reaches = Map::default();
+                for &(of, word) in depths.read(world) {
+                    reaches.insert(of, world.reach(word));
+                }
+                refuted(reader, work, &opened, certificate, &reaches)
+            };
+            let wanted = {
+                let (spent, wanted) = computed(asked, budget, step, world).await?;
+                budget = spent;
+                let at = |Wanted { of, bound }: Wanted| {
+                    let context = bound.iter().fold(opened.context, |context, type_| {
+                        world.bind(context, *type_, None)
+                    });
+                    (of, context)
+                };
+                Array::of(wanted.into_iter().map(at), world)
+            };
             if wanted.is_empty() {
                 return answer(asked, (parts, goal), world).await;
             }
-            for Wanted { of, bound } in wanted {
-                let context = bound.iter().fold(opened.context, |context, type_| {
-                    world.bind(context, *type_, None)
-                });
+            for at in indices(0..wanted.len()) {
+                let (of, context) = wanted.read(world)[at];
                 let reach = ask(world.property(Property::Depth, of, context, asked.clock))
                     .await
                     .map_err(|refusal| world.placed(asked, refusal))?;
-                depths.insert(of, world.reach(reach.0));
+                depths = depths.with((of, reach.0), world);
             }
         }
     };
@@ -110,7 +122,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         type_: part,
         context: opened.context,
         clock: asked.clock,
-        facts: world.store.values(&opened.hypotheses),
+        facts: opened.hypotheses,
         standing: Standing::NONE,
         inside: None,
         matching: Matching::NONE,
@@ -118,7 +130,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     .await
     .map_err(|refusal| world.placed(asked, refusal))?;
     let judged = Judged::of_word(judged.0);
-    if !judged.holds() || judged.read().count() != opened.hypotheses.len() {
+    if !judged.holds() || judged.read().count() != world.store.list(opened.hypotheses).len() {
         return Err(here.refuse(Wrong::Unrefuted));
     }
     answer(asked, (parts, goal), world).await
@@ -127,10 +139,10 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
 /// A closed goal with its binders opened, each a new variable: the
 /// context they are bound in, the types of the hypotheses, and what is
 /// proved.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Opened {
     context: Context,
-    hypotheses: Vec<Value>,
+    hypotheses: Values,
     proved: Value,
 }
 
@@ -162,7 +174,7 @@ fn opened(
     }
     Ok(Opened {
         context,
-        hypotheses,
+        hypotheses: store.values(&hypotheses),
         proved: reader.result(work, closure, &values)?,
     })
 }
@@ -177,7 +189,7 @@ fn refuted(
     certificate: &[u32],
     depths: &Map<Value, Reach>,
 ) -> Result<Vec<Wanted>, Wrong> {
-    let (hypotheses, proved) = (&opened.hypotheses, opened.proved);
+    let (hypotheses, proved) = (reader.store().list(opened.hypotheses), opened.proved);
     let count = reader.world.depth(opened.context);
     // The binders are the variables of what is read, typed in its context.
     let reader = Reader {

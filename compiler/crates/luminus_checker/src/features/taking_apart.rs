@@ -25,7 +25,7 @@
 //! each constructor where there is no default, beside the parts. Space:
 //! the fields and the equations of one constructor at a time.
 
-use luminus_rules::{Refusal, ask, rule};
+use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
 use crate::World;
@@ -33,25 +33,51 @@ use crate::convert::{Comparison, Converting, Levels};
 use crate::features::answers::{Event, Fields, Holding, Parts, Stands, event, place};
 use crate::features::{Here, never_built, stepped};
 use crate::unify::{Equation, Unifying};
-use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value};
+use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value, Values};
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Missing, Variable, Wrong};
 
 /// The `type` applied that a scrutinee is of.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct TakenApart {
     former: Global,
     instance: Instance,
     /// The arguments of the type: its parameters, then its indices.
-    arguments: Vec<Value>,
+    arguments: Values,
     pub(crate) parameters: usize,
-    pub(crate) constructors: Vec<Global>,
     /// Whether the type is a quotient, whose one constructor is its
     /// class.
     pub(crate) quotient: bool,
     /// What each field a branch binds is to the analyses: what the
     /// scrutinee is.
     pub(crate) fields: Variable,
+}
+
+impl TakenApart {
+    /// The arguments of the type: its parameters, then its indices.
+    fn arguments<'w>(&self, world: &'w World<'_>) -> &'w [Value] {
+        world.store.list(self.arguments)
+    }
+
+    /// How many constructors the type has.
+    pub(crate) fn constructor_count(&self, world: &World<'_>) -> usize {
+        world
+            .source(self.former.source)
+            .constructors(self.former.member)
+            .len()
+    }
+
+    /// The constructor `number` of the type, where it has one.
+    pub(crate) fn constructor(&self, world: &World<'_>, number: u32) -> Option<Global> {
+        let member = *world
+            .source(self.former.source)
+            .constructors(self.former.member)
+            .get(number as usize)?;
+        Some(Global {
+            source: self.former.source,
+            member,
+        })
+    }
 }
 
 /// A constructor of the type of a scrutinee over new variables for its
@@ -68,19 +94,19 @@ struct Constructed {
 }
 
 /// What the branch of a constructor is checked with.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Entered {
     /// The fields bound, and what the unification solved in force.
     context: Context,
     pub(crate) fields: usize,
     /// One hypothesis for each, in order.
-    equations: Vec<Equation>,
+    equations: Array<Equation>,
     /// The value the motive is read at.
     at: Value,
 }
 
 /// What a constructor is to a `match`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Entry {
     /// No value of it is at the type of the scrutinee.
     Omitted(Entered),
@@ -107,7 +133,7 @@ pub(crate) fn constructor_branches<'b>(
     asked: Asked,
     parent: Parts,
     taken: TakenApart,
-    numbers: Vec<u32>,
+    numbers: Array<u32>,
     branches: Branches<'b>,
     scrutinee: (Value, Value),
     motive: Motive,
@@ -117,10 +143,10 @@ pub(crate) fn constructor_branches<'b>(
     let mut budget = Budget::new();
     let mut joined: Option<Parts> = None;
     let start = world.depth(asked.context);
-    for number in numbers {
+    for at in indices(0..numbers.len()) {
+        let number = numbers.read(world)[at];
         let branch = branches.get(number);
-        let held = taken.clone();
-        let step = move |work: &mut Work<'_>| enter(here, work, &held, number, scrutinee);
+        let step = move |work: &mut Work<'_>| enter(here, work, &taken, number, scrutinee);
         let entry;
         (budget, entry) = stepped(asked, budget, step, world).await?;
         let (entered, branch, fits) = match (entry, branch) {
@@ -133,12 +159,8 @@ pub(crate) fn constructor_branches<'b>(
         if form.fields() != entered.fields {
             return Err(here.refuse(Wrong::Hypothesis));
         }
-        let (context, mut parts) = hypotheses(
-            asked,
-            (parent.clone(), entered.clone(), form.hypotheses),
-            world,
-        )
-        .await?;
+        let (context, mut parts) =
+            hypotheses(asked, (parent, entered, form.hypotheses), world).await?;
         let at = entered.at;
         let step = move |work: &mut Work<'_>| motive_at(here, work, motive, at);
         let expected;
@@ -155,7 +177,7 @@ pub(crate) fn constructor_branches<'b>(
             let fields = entered.fields as u32;
             parts = event(asked, (parts, Event::Through(Some((start, fields)))), world).await?;
             let bound = Fields {
-                constructor: taken.constructors.get(number as usize).copied(),
+                constructor: taken.constructor(world, number),
                 parameters: taken.parameters,
                 start,
                 count: entered.fields,
@@ -190,8 +212,8 @@ pub(crate) fn hypotheses<'b>(
     }
     let mut budget = Budget::new();
     let mut context = entered.context;
-    // An iterator of its own: no borrow is held across a question.
-    for (position, equation) in entered.equations.clone().into_iter().enumerate() {
+    for position in indices(0..entered.equations.len()) {
+        let equation = entered.equations.read(world)[position];
         let type_term = stated.get(position);
         let typed = {
             let answered = ask(world.infer(here.erased(type_term, context))).await?;
@@ -228,7 +250,7 @@ pub(crate) fn hypotheses<'b>(
 pub(crate) fn default_branch<'b>(
     asked: Asked,
     (parent, taken): (Parts, TakenApart),
-    own: Vec<u32>,
+    own: Array<u32>,
     default: Branch,
     (scrutinee_value, scrutinee_type): (Value, Value),
     motive: Motive,
@@ -242,12 +264,8 @@ pub(crate) fn default_branch<'b>(
         return Err(here.refuse(Wrong::Hypothesis));
     }
     let mut context = asked.context;
-    for (position, number) in own
-        .clone()
-        .into_iter()
-        .enumerate()
-        .take(form.hypotheses.len())
-    {
+    for position in indices(0..own.len().min(form.hypotheses.len())) {
+        let number = own.read(world)[position];
         let type_term = form.hypotheses.get(position);
         let typed = {
             let answered = ask(world.infer(here.erased(type_term, context))).await?;
@@ -255,7 +273,6 @@ pub(crate) fn default_branch<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let held = taken.clone();
         let step = move |work: &mut Work<'_>| {
             here.sort_level(work, type_type)
                 .map_err(|wrong| here.refuse(wrong))?;
@@ -267,7 +284,7 @@ pub(crate) fn default_branch<'b>(
                 work,
                 context,
                 stated,
-                &held,
+                &taken,
                 number,
                 (scrutinee_value, scrutinee_type),
             )?;
@@ -375,24 +392,14 @@ pub(crate) fn taken_apart(
     };
     let block = world.source(former.source);
     let quotient = matches!(block.known(former.member), Some(Known::Quotient { .. }));
-    let arguments = world.store.list(arguments).to_vec();
-    if arguments.len() < parameters as usize {
+    if world.store.list(arguments).len() < parameters as usize {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let constructors = block
-        .constructors(former.member)
-        .iter()
-        .map(|member| Global {
-            source: former.source,
-            member: *member,
-        })
-        .collect();
     Ok(TakenApart {
         former,
         instance,
         arguments,
         parameters: parameters as usize,
-        constructors,
         quotient,
         fields: Variable::CLOSED,
     })
@@ -440,8 +447,10 @@ fn constructed(
     let store = &world.store;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
-    let constructor = taken.constructors[number as usize];
-    let mut arguments = taken.arguments[..taken.parameters].to_vec();
+    let constructor = taken
+        .constructor(world, number)
+        .expect("a constructor of the type");
+    let mut arguments = taken.arguments(world)[..taken.parameters].to_vec();
     let mut fields = Vec::new();
     let mut context = context;
     let type_ = match declared_closure(here, work, taken, constructor)? {
@@ -495,10 +504,10 @@ fn index_equations(
     taken: &TakenApart,
     other: Value,
 ) -> Result<Vec<Equation>, Refusal> {
-    if taken.arguments.len() == taken.parameters {
+    let world = here.world;
+    if taken.arguments(world).len() == taken.parameters {
         return Ok(Vec::new());
     }
-    let world = here.world;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
     let other = here
@@ -511,7 +520,7 @@ fn index_equations(
         return Err(refuse(Wrong::Malformed));
     };
     let other = world.store.list(arguments).to_vec();
-    if global != taken.former || other.len() != taken.arguments.len() {
+    if global != taken.former || other.len() != taken.arguments(world).len() {
         return Err(refuse(Wrong::Malformed));
     }
     let Some(closure) = declared_closure(here, work, taken, taken.former)? else {
@@ -520,10 +529,10 @@ fn index_equations(
     let mut equations = Vec::with_capacity(other.len() - taken.parameters);
     for position in taken.parameters..other.len() {
         equations.push(Equation {
-            left: taken.arguments[position],
+            left: taken.arguments(world)[position],
             right: other[position],
             left_type: reader
-                .binder_type(work, closure, &taken.arguments[..position])
+                .binder_type(work, closure, &taken.arguments(world)[..position])
                 .map_err(refuse)?,
             right_type: reader
                 .binder_type(work, closure, &other[..position])
@@ -570,7 +579,10 @@ pub(crate) fn enter(
         return Ok(Entry::Omitted(Entered {
             context: constructed.context,
             fields,
-            equations: one_typed(&unifying, work, began).map_err(refuse)?,
+            equations: Array::of(
+                one_typed(&unifying, work, began).map_err(refuse)?,
+                here.world,
+            ),
             at: scrutinee,
         }));
     };
@@ -580,7 +592,10 @@ pub(crate) fn enter(
     Ok(Entry::Fits(Entered {
         context,
         fields,
-        equations: one_typed(&unifying, work, left).map_err(refuse)?,
+        equations: Array::of(
+            one_typed(&unifying, work, left).map_err(refuse)?,
+            here.world,
+        ),
         at,
     }))
 }
@@ -741,7 +756,7 @@ fn states_exclusion(
     if !empty {
         return Ok(false);
     }
-    if taken.arguments.len() == taken.parameters {
+    if taken.arguments(world).len() == taken.parameters {
         return Ok(same(work, inside, type_, scrutinee_type)?
             && same(work, inside, left, scrutinee)?
             && same(work, inside, right, constructed.value)?);
@@ -754,7 +769,7 @@ fn states_exclusion(
     let Node::TupleType(tuple) = store.node(tuple_type) else {
         return Ok(false);
     };
-    let indices = taken.arguments.len() - taken.parameters;
+    let indices = taken.arguments(world).len() - taken.parameters;
     if reader.binders(tuple) != indices + 1 {
         return Ok(false);
     }
@@ -762,7 +777,7 @@ fn states_exclusion(
         return Ok(false);
     };
     let mut bound: Vec<Value> = Vec::with_capacity(indices);
-    let mut of_former = taken.arguments[..taken.parameters].to_vec();
+    let mut of_former = taken.arguments(world)[..taken.parameters].to_vec();
     for index in 0..indices {
         let at = inside + index as u32;
         let binder = reader.binder_type(work, tuple, &bound).map_err(refuse)?;
@@ -797,10 +812,10 @@ fn states_exclusion(
         return Ok(false);
     };
     let constructed_arguments = store.list(constructed_arguments).to_vec();
-    if constructed_arguments.len() != taken.arguments.len() {
+    if constructed_arguments.len() != taken.arguments(world).len() {
         return Ok(false);
     }
-    let mut own_left = taken.arguments[taken.parameters..].to_vec();
+    let mut own_left = taken.arguments(world)[taken.parameters..].to_vec();
     own_left.push(scrutinee);
     let mut own_right = constructed_arguments[taken.parameters..].to_vec();
     own_right.push(constructed.value);
@@ -831,7 +846,7 @@ pub(crate) fn respected(
     else {
         return Err(refuse(Wrong::Malformed));
     };
-    let ([of, related, ..], Some(&class)) = (&taken.arguments[..], taken.constructors.first())
+    let ([of, related, ..], Some(class)) = (taken.arguments(world), taken.constructor(world, 0))
     else {
         return Err(refuse(Wrong::Malformed));
     };
@@ -847,7 +862,7 @@ pub(crate) fn respected(
         None,
     );
     let classed = |value: Value| {
-        let mut arguments = taken.arguments[..taken.parameters].to_vec();
+        let mut arguments = taken.arguments(world)[..taken.parameters].to_vec();
         arguments.push(value);
         store.value(Node::Rigid {
             global: class,
@@ -980,25 +995,28 @@ pub(crate) fn fitting_built<'b>(
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
     let mut fitting = 0;
-    for number in 0..taken.constructors.len() as u32 {
-        let held = taken.clone();
+    for number in indices(0..taken.constructor_count(world) as u32) {
         let step = move |work: &mut Work<'_>| {
-            let constructed = constructed(here, work, &held, number, asked.context)?;
-            let indices = index_equations(here, work, &held, constructed.type_)?;
+            let constructed = constructed(here, work, &taken, number, asked.context)?;
+            let indices = index_equations(here, work, &taken, constructed.type_)?;
             let mut unifying = Unifying::new(here.reader(), constructed.context);
             let fits = unifying
                 .unify(work, indices)
                 .map_err(|wrong| here.refuse(wrong))?;
             Ok((constructed, fits.is_some()))
         };
-        let (constructed, fits);
-        (budget, (constructed, fits)) = stepped(asked, budget, step, world).await?;
-        if !fits {
-            continue;
-        }
+        let (fields, context) = {
+            let (spent, (constructed, fits)) = stepped(asked, budget, step, world).await?;
+            budget = spent;
+            if !fits {
+                continue;
+            }
+            (Array::of(constructed.fields, world), constructed.context)
+        };
         let mut built = true;
-        for type_ in constructed.fields {
-            if never_built(asked, (type_, constructed.context), world).await? {
+        for field in indices(0..fields.len()) {
+            let type_ = fields.read(world)[field];
+            if never_built(asked, (type_, context), world).await? {
                 built = false;
                 break;
             }

@@ -10,7 +10,8 @@ it is, and says where it replaces a scan of the machine by a structure
   question runs the question's rule in the same task, on a frame above
   the asker's (`task.rs`). Each rule's frames are kept in a table of its
   own coroutine type (`luminus_rules`, `listing.rs`), so a frame is held
-  at its size and nothing is boxed.
+  at its size and nothing is boxed. A frame is `Copy`, and a trial
+  copies it as bytes.
 - A **space** (Machine.v's group) is a part of the run with its own layer
   of the store: the root, a block's, a block's try, an attempt's, a
   trial's or a round's (`spaces.rs`). A space commits into the one

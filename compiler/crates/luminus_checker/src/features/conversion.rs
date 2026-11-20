@@ -16,7 +16,7 @@
 //! Time: one comparison, then a fact told for each need.
 
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
-use luminus_structures::Id;
+use luminus_structures::{Boxed, Id};
 
 use crate::World;
 use crate::convert::{Comparison, Converting, Levels, Need, Residual, Same};
@@ -52,18 +52,17 @@ impl Question for Holds {
     }
 }
 
+/// The needs of a comparison that holds, kept once; none where it
+/// needs nothing.
+type Needs = Option<Id<Box<[Need]>>>;
+
 /// That the needs `needs`, which the question `asked` needs, hold.
 #[rule]
-pub(crate) fn require<'b>(
-    asked: Asked,
-    needs: Vec<Need>,
-    world: &World<'b>,
-) -> Result<(), Refusal> {
-    if needs.is_empty() {
+fn require<'b>(asked: Asked, needs: Needs, world: &World<'b>) -> Result<(), Refusal> {
+    let Some(needs) = needs else {
         return Ok(());
-    }
-    let question = Holds(world.asked.intern(asked), world.needs.intern(needs.into()));
-    ask(question).await
+    };
+    ask(Holds(world.asked.intern(asked), needs)).await
 }
 
 /// That `found` fits where `expected` is asked, at `context`, and what
@@ -99,37 +98,43 @@ fn compared<'b>(
     asked: Asked,
     (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
     world: &World<'b>,
-) -> Result<Vec<Need>, Refusal> {
+) -> Result<Needs, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    let mut comparing = Comparing::Begun;
-    let step = move |work: &mut Work<'_>| match &comparing {
-        Comparing::Begun => {
-            let mut converting = Converting::new(reader, Levels::Told);
-            let same = converting.same(work, depth, found, expected, comparison)?;
-            let needs = converting.needs();
-            comparing = Comparing::Resolving(Vec::new(), Residual::of_same(same, needs));
-            comparing.resolve(world, work)
-        }
-        _ => comparing.resolve(world, work),
+    // Where the comparison stands after the last step; none before the
+    // first. Each step reads it and keeps where it stands after.
+    let mut kept: Option<Boxed<Comparing>> = None;
+    let step = move |work: &mut Work<'_>| {
+        let mut comparing = match kept {
+            None => {
+                let mut converting = Converting::new(reader, Levels::Told);
+                let same = converting.same(work, depth, found, expected, comparison)?;
+                let needs = converting.needs();
+                Comparing::Resolving(Vec::new(), Residual::of_same(same, needs))
+            }
+            Some(kept) => kept.read(world).clone(),
+        };
+        let resolved = comparing.resolve(world, work);
+        kept = Some(Boxed::new(comparing, world));
+        resolved
     };
     let (_, holds) = computed(asked, Budget::new(), step, world).await?;
-    holds.ok_or_else(|| {
+    let needs = holds.ok_or_else(|| {
         here.refuse(Wrong::Mismatch {
             found: Some(found),
             expected,
         })
-    })
+    })?;
+    Ok((!needs.is_empty()).then(|| world.needs.intern(needs.into())))
 }
 
-/// Where a comparison stands: begun, being taken up where it waits (the
-/// lists of parts being read, each with whether every part or the first
-/// that holds gives the answer, the part read, and the needs so far; and
-/// the part to read next), or ended with what it needs where it holds.
+/// Where a comparison stands: being taken up where it waits (the lists
+/// of parts being read, each with whether every part or the first that
+/// holds gives the answer, the part read, and the needs so far; and the
+/// part to read next), or ended with what it needs where it holds.
 #[derive(Clone)]
 enum Comparing {
-    Begun,
     Resolving(Vec<(Vec<Residual>, bool, usize, Vec<Need>)>, Residual),
     Ended(Option<Vec<Need>>),
 }
@@ -148,7 +153,6 @@ impl Comparing {
         loop {
             let (frames, next) = match self {
                 Comparing::Ended(holds) => return Ok(holds.clone()),
-                Comparing::Begun => return Ok(None),
                 Comparing::Resolving(frames, next) => (frames, next),
             };
             let (same, needs) = match next.clone() {

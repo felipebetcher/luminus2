@@ -64,7 +64,7 @@ pub(crate) mod held;
 pub(crate) mod instances;
 
 use luminus_rules::{Refusal, rule};
-use luminus_structures::{Id, Set};
+use luminus_structures::{Array, Boxed, Id, Set};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Read, Target, Term};
 
 use self::held::{Below, Held};
@@ -200,19 +200,19 @@ impl Reaching {
 
 /// What the parts of a rule reached and what its value holds, as they
 /// are placed (`answers.rs`).
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Ending {
     reaching: Reaching,
     /// What the value holds: what each part whose value is the rule's
     /// holds.
     held: Held,
     /// The fields of the value built, each with what it holds.
-    fields: Vec<(u32, Held)>,
+    fields: Array<(u32, Held)>,
     labels: Labels,
     /// The function of a call, and what each argument reaches where it
     /// stands, until the call is told.
     callee: Ends,
-    arguments: Vec<Reached>,
+    arguments: Array<Reached>,
     /// What the name the last part binds holds (`held.rs`).
     bound: Held,
 }
@@ -227,8 +227,8 @@ impl Ending {
     pub(crate) fn branch(&self) -> Ending {
         Ending {
             labels: Labels {
-                levels: self.labels.levels.clone(),
-                bodies: Vec::new(),
+                levels: self.labels.levels,
+                bodies: Array::new(),
             },
             ..Ending::default()
         }
@@ -239,7 +239,9 @@ impl Ending {
         let reached = other.labels.closed(world, other.reaching).reached();
         self.add(world, reached);
         self.held = world.held_both(self.held, other.held);
-        self.fields.extend(other.fields);
+        self.fields = self
+            .fields
+            .extended(other.fields.read(world).iter().copied(), world);
         self
     }
 
@@ -257,7 +259,10 @@ impl Ending {
     /// The share of the answer: each label's body closed around what
     /// followed it, and what the value holds.
     pub(crate) fn answer(self, world: &World<'_>) -> Ends {
-        let held = world.held_both(self.held, world.built_held(self.fields));
+        let held = world.held_both(
+            self.held,
+            world.built_held(self.fields.read(world).iter().copied()),
+        );
         Ends {
             reached: self.labels.closed(world, self.reaching).reached(),
             held,
@@ -279,8 +284,8 @@ pub(crate) fn place<'b>(
     ending.labels.none_called(here, answer.reached)?;
     ending.bound = Held::default();
     let step = move |work: &mut Work<'_>| -> Result<Ending, Refusal> {
-        let mut ending = ending.clone();
-        match stands.clone() {
+        let mut ending = ending;
+        match stands {
             // What stands where nothing runs has to end.
             Stands::Erased => {
                 let standing = world.standing(typed);
@@ -296,7 +301,7 @@ pub(crate) fn place<'b>(
             }
             Stands::Field { field, .. } => {
                 ending.add(world, answer.reached);
-                ending.fields.push((field, answer.held));
+                ending.fields = ending.fields.with((field, answer.held), world);
             }
             // An argument of a type former, or of a constructor's parameter,
             // holds nothing where it stands; a constructor's field holds what
@@ -306,7 +311,7 @@ pub(crate) fn place<'b>(
                 let reached = match role {
                     Role::Former | Role::Parameter => answer.reached,
                     Role::Field(field) => {
-                        ending.fields.push((field, answer.held));
+                        ending.fields = ending.fields.with((field, answer.held), world);
                         answer.reached
                     }
                     Role::Given => world.standing(typed),
@@ -321,7 +326,7 @@ pub(crate) fn place<'b>(
                     };
                     here.ends_here(reached)?;
                 }
-                ending.arguments.push(reached);
+                ending.arguments = ending.arguments.with(reached, world);
             }
             Stands::Callee => ending.callee = answer,
             Stands::Projected(field) => {
@@ -357,7 +362,7 @@ pub(crate) fn place<'b>(
             Stands::JoinFunction { level, term, order } => {
                 ending.add(world, world.standing(typed));
                 match order {
-                    Some(order) => join_ends(here, level, &order, (term, typed))?,
+                    Some(order) => join_ends(here, level, order.read(world), (term, typed))?,
                     None => ending.add(world, world.reached_may_not_end()),
                 }
             }
@@ -407,8 +412,8 @@ pub(crate) fn event<'b>(
 ) -> Result<Ending, Refusal> {
     let here = Here::new(world, asked);
     let step = move |work: &mut Work<'_>| -> Result<Ending, Refusal> {
-        let mut ending = ending.clone();
-        match event.clone() {
+        let mut ending = ending;
+        match event {
             // A binding is transparent: its name holds what its value held.
             Event::Variable(index) => ending.held = world.variable(asked.context, index).held,
             Event::Mention { global, type_ } => {
@@ -422,12 +427,13 @@ pub(crate) fn event<'b>(
                     work,
                     (call.function, ending.callee.reached, call.join.is_some()),
                     call.type_,
-                    &call.values,
+                    call.values.read(world),
                 )?;
                 ending.add(world, reached);
-                for reached in std::mem::take(&mut ending.arguments) {
+                for &reached in ending.arguments.read(world) {
                     ending.add(world, reached);
                 }
+                ending.arguments = Array::new();
                 if call.builds == Builds::Nothing {
                     let (held, taken) = world.called_held(ending.callee.held);
                     ending.add(world, taken);
@@ -437,7 +443,7 @@ pub(crate) fn event<'b>(
             Event::Branches {
                 branches: Some(branches),
                 ..
-            } => ending = ending.absorb(world, branches.ends),
+            } => ending = ending.absorb(world, branches.read(world).ends),
             Event::Branches { branches: None, .. }
             | Event::Binds(_)
             | Event::Moves
@@ -912,12 +918,12 @@ pub(crate) fn join_ends(
 
 /// The labels a sequence bound so far, by the levels of their names:
 /// what is read after one is its body, which never calls it.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Labels {
-    levels: Vec<u32>,
+    levels: Array<u32>,
     /// For each label, what was reached before its body, and what its
     /// parameters stand for.
-    bodies: Vec<(Reaching, Standing)>,
+    bodies: Array<(Reaching, Boxed<Standing>)>,
 }
 
 /// What each parameter of a label, by its level, stands for.
@@ -930,9 +936,10 @@ impl Labels {
         if self.levels.is_empty() || !world.calls_joins(reached) {
             return Ok(());
         }
+        let levels = self.levels.read(world);
         world
             .each_call(reached, true, |callee, _, _| match callee {
-                Callee::Join(level) if self.levels.contains(&level) => Err(Wrong::Recursion),
+                Callee::Join(level) if levels.contains(&level) => Err(Wrong::Recursion),
                 _ => Ok(()),
             })
             .map_err(|wrong| here.refuse(wrong))
@@ -1035,10 +1042,13 @@ impl Labels {
         entry: Reached,
         reaching: &mut Reaching,
     ) -> Result<(), Refusal> {
+        let world = here.world;
         let stands =
-            stands_for(here.world, level, parameters, entry).map_err(|wrong| here.refuse(wrong))?;
-        self.levels.push(level);
-        self.bodies.push((std::mem::take(reaching), stands));
+            stands_for(world, level, parameters, entry).map_err(|wrong| here.refuse(wrong))?;
+        self.levels = self.levels.with(level, world);
+        self.bodies = self
+            .bodies
+            .with((std::mem::take(reaching), Boxed::new(stands, world)), world);
         Ok(())
     }
 
@@ -1046,10 +1056,10 @@ impl Labels {
     /// followed it.
     fn closed(self, world: &World<'_>, reaching: Reaching) -> Reaching {
         let mut inner = reaching;
-        for (mut before, stands) in self.bodies.into_iter().rev() {
+        for &(mut before, stands) in self.bodies.read(world).iter().rev() {
             if inner.reached().0.is_some() {
                 let scope = ReachedNode::Scope {
-                    stands,
+                    stands: stands.read(world).clone(),
                     inner: inner.reached(),
                     may_not_end: world.may_not_end(inner.reached()),
                     joins: world.calls_joins(inner.reached()),

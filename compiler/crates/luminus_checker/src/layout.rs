@@ -83,7 +83,7 @@
 //! once each, and the run left out found in O(k log k) for `k` values put
 //! out. Space: one value for each node, and one answer for each type.
 
-use luminus_rules::{Feature, Question, Refusal, ValueId, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, indices, rule};
 use luminus_structures::{Id, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
@@ -418,14 +418,19 @@ fn level<'b>(asked: LayoutAsked, world: &World<'b>) -> Result<Found, Refusal> {
             )));
         }
         Node::TupleType(closure) => {
-            record(reader, budget, words, closure, (Vec::new(), None), world).await?
+            record(reader, budget, words, closure, (Array::new(), None), world).await?
         }
-        _ => match reader.applied(type_) {
-            Some((global, instance, arguments)) => {
-                former(reader, budget, words, (global, instance), arguments, world).await?
+        _ => {
+            let applied = reader.applied(type_).map(|(global, instance, arguments)| {
+                (global, instance, Array::of(arguments, world))
+            });
+            match applied {
+                Some((global, instance, arguments)) => {
+                    former(reader, budget, words, (global, instance), arguments, world).await?
+                }
+                None => return Ok(Err(Stuck)),
             }
-            None => return Ok(Err(Stuck)),
-        },
+        }
     };
     Ok(laid.1)
 }
@@ -437,14 +442,14 @@ fn former<'w, 'b>(
     budget: Budget,
     words: Words<'w>,
     (global, instance): (Global, Instance),
-    arguments: Vec<Value>,
+    arguments: Array<Value>,
     world: &'w World<'b>,
 ) -> Result<(Budget, Found), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     match reader.known(global) {
         Some(Known::FixedInteger { .. }) => {
             let step = move |work: &mut Work<'_>| {
-                reader.fixed_integer(work, words, (global, instance), &arguments)
+                reader.fixed_integer(work, words, (global, instance), arguments.read(world))
             };
             let (budget, laid) = settled(None, budget, step, world).await?;
             return Ok((budget, laid.map_err(fault)?));
@@ -476,14 +481,14 @@ fn former<'w, 'b>(
         }
         count => {
             let mut budget = budget;
-            let mut built = Vec::with_capacity(count);
-            for index in 0..count {
+            let mut built = Array::new();
+            for index in indices(0..count) {
                 let each = constructor(index);
                 let can;
-                (budget, can) =
-                    built_at(reader, budget, former, each, arguments.clone(), world).await?;
-                built.push(can);
+                (budget, can) = built_at(reader, budget, former, each, arguments, world).await?;
+                built = built.with(can, world);
             }
+            let built = built.read(world);
             match built.iter().filter(|built| **built).count() {
                 0 => return Ok((budget, Ok(reader.empty(words, false)))),
                 1 => {
@@ -499,22 +504,15 @@ fn former<'w, 'b>(
                 }
                 _ => {}
             }
-            let mut records = Vec::with_capacity(count);
-            for index in 0..count {
+            let mut records = Array::new();
+            for index in indices(0..count) {
                 let each = constructor(index);
                 let record;
-                (budget, record) = constructor_record(
-                    reader,
-                    budget,
-                    words,
-                    former,
-                    each,
-                    arguments.clone(),
-                    world,
-                )
-                .await?;
+                (budget, record) =
+                    constructor_record(reader, budget, words, former, each, arguments, world)
+                        .await?;
                 match record {
-                    Ok(record) => records.push(record),
+                    Ok(record) => records = records.with(record, world),
                     Err(Stuck) => return Ok((budget, Err(Stuck))),
                 }
             }
@@ -530,7 +528,7 @@ fn former<'w, 'b>(
             let (budget, needs_tag) = settled(None, budget, step, world).await?;
             Ok((
                 budget,
-                reader.choices(words, &records, needs_tag.map_err(fault)?, tag),
+                reader.choices(words, records.read(world), needs_tag.map_err(fault)?, tag),
             ))
         }
     }
@@ -543,11 +541,12 @@ fn table_row<'w, 'b>(
     budget: Budget,
     words: Words<'w>,
     table: Option<Table>,
-    arguments: Vec<Value>,
+    arguments: Array<Value>,
     world: &'w World<'b>,
 ) -> Result<(Budget, Found), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let store = &world.store;
+    let arguments = arguments.read(world);
     let laid = match (table, arguments.len()) {
         (Some(Table::Byte), 0) => {
             Ok(reader.scalar(words, ScalarKind::Byte as usize, None, 1, None))
@@ -630,7 +629,7 @@ fn built_at<'w, 'b>(
     budget: Budget,
     (_, instance, parameters): (Global, Instance, usize),
     constructor: Global,
-    arguments: Vec<Value>,
+    arguments: Array<Value>,
     world: &'w World<'b>,
 ) -> Result<(Budget, bool), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
@@ -639,14 +638,13 @@ fn built_at<'w, 'b>(
     let Node::FunctionType { closure, .. } = world.store.node(declared.map_err(fault)?) else {
         return Ok((budget, true));
     };
-    let Some(given) = arguments.get(..parameters) else {
+    let Some(given) = arguments.read(world).get(..parameters) else {
         return Err(fault(Wrong::Malformed));
     };
     let mut inner = reader;
-    let mut values = given.to_vec();
-    for _ in parameters..reader.binders(closure) {
-        let before = values.clone();
-        let step = move |work: &mut Work<'_>| inner.binder_type(work, closure, &before);
+    let mut values = Array::of(given.iter().copied(), world);
+    for _ in indices(parameters..reader.binders(closure)) {
+        let step = move |work: &mut Work<'_>| inner.binder_type(work, closure, values.read(world));
         let type_;
         (budget, type_) = settled(None, budget, step, world).await?;
         let type_ = type_.map_err(fault)?;
@@ -656,7 +654,7 @@ fn built_at<'w, 'b>(
         }
         let (inside, variable) = inner.bound(type_);
         inner = inside;
-        values.push(variable);
+        values = values.with(variable, world);
     }
     Ok((budget, true))
 }
@@ -670,27 +668,24 @@ fn constructor_record<'w, 'b>(
     words: Words<'w>,
     former: (Global, Instance, usize),
     constructor: Global,
-    arguments: Vec<Value>,
+    arguments: Array<Value>,
     world: &'w World<'b>,
 ) -> Result<(Budget, Found), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let step =
-        move |work: &mut Work<'_>| reader.declared_fields(work, former, constructor, &arguments);
+    let step = move |work: &mut Work<'_>| {
+        reader.declared_fields(work, former, constructor, arguments.read(world))
+    };
     let (budget, declared) = settled(None, budget, step, world).await?;
-    match declared.map_err(fault)? {
+    let declared = declared
+        .map_err(fault)?
+        .map(|(closure, given, (at, declared))| {
+            let declared = (at, Array::of(declared, world));
+            (closure, (Array::of(given, world), Some(declared)))
+        });
+    match declared {
         // A constructor of no binder is a record of no field.
         None => Ok((budget, Ok(reader.empty(words, false)))),
-        Some((closure, given, declared)) => {
-            record(
-                reader,
-                budget,
-                words,
-                closure,
-                (given, Some(declared)),
-                world,
-            )
-            .await
-        }
+        Some((closure, given)) => record(reader, budget, words, closure, given, world).await,
     }
 }
 
@@ -704,27 +699,28 @@ fn record<'w, 'b>(
     budget: Budget,
     words: Words<'w>,
     closure: Closure,
-    (given, declared): (Vec<Value>, Option<(Reader<'w, 'b>, Vec<Value>)>),
+    (given, declared): (Array<Value>, Option<(Reader<'w, 'b>, Array<Value>)>),
     world: &'w World<'b>,
 ) -> Result<(Budget, Found), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
     let marks = binder_marks(world, closure).ok_or_else(|| fault(Wrong::Malformed))?;
+    let marks = Array::of(marks, world);
     let mut budget = budget;
     let mut inner = reader;
-    let mut values = given.clone();
+    let mut values = given;
     let mut declared = declared;
-    let mut fields: Vec<Option<Laid>> = Vec::new();
+    let mut fields: Array<Option<Laid>> = Array::new();
     // The facts the erased fields state, and the variable and width of
     // each unsigned field, for the niches the facts leave.
-    let mut facts = Vec::new();
-    let mut unsigned: Vec<Option<(Value, u32)>> = Vec::new();
-    for mark in marks.into_iter().skip(given.len()) {
+    let mut facts = Array::new();
+    let mut unsigned: Array<Option<(Value, u32)>> = Array::new();
+    for index in indices(given.len().min(marks.len())..marks.len()) {
+        let mark = marks.read(world)[index];
         // The field's type, and its type as its `type` declares it.
-        let (before, at) = (values.clone(), declared.clone());
         let step = move |work: &mut Work<'_>| {
-            let type_ = inner.binder_type(work, closure, &before)?;
-            let class_type = match &at {
-                Some((at, at_values)) => at.binder_type(work, closure, at_values)?,
+            let type_ = inner.binder_type(work, closure, values.read(world))?;
+            let class_type = match declared {
+                Some((at, at_values)) => at.binder_type(work, closure, at_values.read(world))?,
                 None => type_,
             };
             Ok((type_, class_type))
@@ -734,7 +730,7 @@ fn record<'w, 'b>(
         let (type_, class_type) = types.map_err(fault)?;
         // A field that holds, as its `type` declares it, a `type` whose
         // layout asks this one holds itself by value: it has no size.
-        if let Some((declared_reader, _)) = declared.clone()
+        if let Some((declared_reader, _)) = declared
             && !matches!(mark, Some(Class::Ghost | Class::Tracked))
         {
             let inside = words.inside;
@@ -759,15 +755,15 @@ fn record<'w, 'b>(
         };
         let (inside, variable) = inner.bound(type_);
         if erased {
-            fields.push(None);
-            unsigned.push(None);
-            facts.push(type_);
+            fields = fields.with(None, world);
+            unsigned = unsigned.with(None, world);
+            facts = facts.with(type_, world);
         } else {
             let read = (words.call, words.inside, inner.under(type_));
             let laid;
             (budget, laid) = layout_answered(None, budget, read, world).await?;
             match laid.map_err(fault)? {
-                Ok(laid) => fields.push(Some(laid)),
+                Ok(laid) => fields = fields.with(Some(laid), world),
                 Err(Stuck) => return Ok((budget, Err(Stuck))),
             }
             let step = move |work: &mut Work<'_>| {
@@ -776,33 +772,34 @@ fn record<'w, 'b>(
             };
             let number;
             (budget, number) = settled(None, budget, step, world).await?;
-            unsigned.push(match number.map_err(fault)? {
+            let width = match number.map_err(fault)? {
                 NumberType::Fixed {
                     signed: false,
                     bits,
                 } => Some((variable, bits / 8)),
                 _ => None,
-            });
+            };
+            unsigned = unsigned.with(width, world);
         }
         inner = inside;
-        values.push(variable);
+        values = values.with(variable, world);
         if let Some((declared_reader, declared_values)) = &mut declared {
             let (inside, variable) = declared_reader.bound(class_type);
             *declared_reader = inside;
-            declared_values.push(variable);
+            *declared_values = declared_values.with(variable, world);
         }
     }
     // The values of each unsigned field the facts leave, and the record.
-    let read = (facts.clone(), unsigned.clone());
     let step = move |work: &mut Work<'_>| {
+        let (facts, unsigned) = (facts.read(world), unsigned.read(world));
         let mut left = None;
-        if read.1.iter().any(Option::is_some) && !read.0.is_empty() {
-            match inner.left_by_facts(work, &read.0, &read.1)? {
+        if unsigned.iter().any(Option::is_some) && !facts.is_empty() {
+            match inner.left_by_facts(work, facts, unsigned)? {
                 Some(found) => left = Some(found),
                 None => return Ok(Err(Stuck)),
             }
         }
-        reader.record_laid(work, words, fields.clone(), left)
+        reader.record_laid(work, words, fields.read(world).to_vec(), left)
     };
     let (budget, laid) = settled(None, budget, step, world).await?;
     Ok((budget, laid.map_err(fault)?))

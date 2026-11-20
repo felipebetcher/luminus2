@@ -7,7 +7,7 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Refusal, ValueId};
-use luminus_structures::{Id, Interned, Set};
+use luminus_structures::{Id, Interned, Kept, Set};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
 use crate::computation::Rules;
@@ -49,6 +49,14 @@ pub struct World<'b> {
     pub(crate) properties: crate::features::properties::Tables,
     /// The rules of computation the block states (`computation.rs`).
     pub(crate) rules: Result<Rules, Wrong>,
+    /// What each rule keeps of its own across its steps.
+    pub(crate) kept: Kept,
+}
+
+impl AsRef<Kept> for World<'_> {
+    fn as_ref(&self) -> &Kept {
+        &self.kept
+    }
 }
 
 impl<'b> World<'b> {
@@ -69,6 +77,7 @@ impl<'b> World<'b> {
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
+            kept: Kept::new(),
         };
         world.rules = Rules::read(&world);
         world
@@ -827,6 +836,20 @@ impl World<'_> {
                 head: Head::Join(_),
                 spine: Spine::NONE,
             } => self.type_of(context, index),
+            _ => None,
+        }
+    }
+
+    /// The mark written on the binder `index` of the form of `closure`.
+    pub(crate) fn binder_mark(&self, closure: Closure, index: usize) -> Option<Class> {
+        match self.source(closure.source).form(closure.term) {
+            luminus_terms::Form::FunctionType { binders, .. }
+            | luminus_terms::Form::Function { binders, .. }
+            | luminus_terms::Form::TupleType { binders }
+                if index < binders.len() =>
+            {
+                binders.get(index).mark
+            }
             _ => None,
         }
     }

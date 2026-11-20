@@ -6,7 +6,7 @@
 //!
 //! Time: that of taking the scrutinee apart, beside the parts.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Boxed, Feature, Refusal, ask, rule};
 use luminus_terms::{Form, Read};
 
 use crate::World;
@@ -54,7 +54,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     taken.fields = parts.bound().0;
     if branches
         .iter()
-        .any(|(number, _)| number as usize >= taken.constructors.len())
+        .any(|(number, _)| number as usize >= taken.constructor_count(world))
     {
         return Err(here.refuse(Wrong::Malformed));
     }
@@ -109,16 +109,16 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
 
     let motive = Motive::Over(motive);
     let scrutinee = (scrutinee_value, scrutinee_type);
-    let own: Vec<u32> = branches.iter().map(|(number, _)| number).collect();
-    let numbers: Vec<u32> = if default.is_some() {
-        own.clone()
+    let own = Array::of(branches.iter().map(|(number, _)| number), world);
+    let numbers = if default.is_some() {
+        own
     } else {
-        (0..taken.constructors.len() as u32).collect()
+        Array::of(0..taken.constructor_count(world) as u32, world)
     };
     let mut branched = constructor_branches(
         asked,
         parts.branch(),
-        taken.clone(),
+        taken,
         numbers,
         branches,
         scrutinee,
@@ -129,7 +129,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     if let Some(default) = default {
         let other = default_branch(
             asked,
-            (parts.branch(), taken.clone()),
+            (parts.branch(), taken),
             own,
             default,
             scrutinee,
@@ -144,8 +144,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     }
     // A `match` with no branch never ends.
     let met = Event::Branches {
-        branches: branched.map(Box::new),
-        taken: taken.clone(),
+        branches: branched.map(|branched| Boxed::new(branched, world)),
+        taken,
         rest: false,
     };
     parts = event(asked, (parts, met), world).await?;
@@ -159,8 +159,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }
-            let held = taken.clone();
-            let step = move |work: &mut Work<'_>| respected(here, work, &held, motive);
+            let step = move |work: &mut Work<'_>| respected(here, work, &taken, motive);
             let (context, equation);
             (budget, (context, equation)) = stepped(asked, budget, step, world).await?;
             let typed = {

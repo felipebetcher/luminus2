@@ -2,7 +2,7 @@
 //! engine resumes.
 //!
 //! `fn name(PARAMETERS) -> RETURN { BODY }` becomes
-//! `fn name(PARAMETERS) -> impl Coroutine<Reply, Yield = Verb, Return = RETURN> + Clone + Unpin`,
+//! `fn name(PARAMETERS) -> impl Coroutine<Reply, Yield = Verb, Return = RETURN> + Copy + Unpin`,
 //! a coroutine whose body is BODY, and each `REQUEST.await` in BODY runs
 //! the request (itself such a coroutine) until it answers: each verb it
 //! yields is yielded on, and each reply handed back to it. The expression
@@ -40,7 +40,7 @@ pub fn rule(_: TokenStream, item: TokenStream) -> TokenStream {
     let clause: TokenStream = tokens[bounds..tokens.len() - 1].iter().cloned().collect();
     let head: TokenStream = with_world(&tokens[..arrow]).into_iter().collect();
     let signature: TokenStream = format!(
-        "-> impl ::std::ops::Coroutine<::luminus_rules::Reply, Yield = ::luminus_rules::Verb, Return = {returns}> + ::std::clone::Clone + ::std::marker::Unpin"
+        "-> impl ::std::ops::Coroutine<::luminus_rules::Reply, Yield = ::luminus_rules::Verb, Return = {returns}> + ::std::marker::Copy + ::std::marker::Unpin"
     )
     .parse()
     .expect("the signature of a rule");
@@ -145,11 +145,14 @@ fn awaits(stream: TokenStream) -> TokenStream {
             out.pop();
             let start = receiver(&out);
             let request: TokenStream = out.drain(start..).collect();
+            // The state the request gave is gone before the yield, so
+            // that what the request answers is kept across no yield.
             let run = format!(
                 "{{ let mut running = {request}; let mut reply = ::luminus_rules::Reply::Start; loop {{ \
-                 match ::std::ops::Coroutine::resume(::std::pin::Pin::new(&mut running), reply) {{ \
-                 ::std::ops::CoroutineState::Yielded(verb) => reply = (yield verb), \
-                 ::std::ops::CoroutineState::Complete(answer) => break answer }} }} }}"
+                 let verb = match ::std::ops::Coroutine::resume(::std::pin::Pin::new(&mut running), reply) {{ \
+                 ::std::ops::CoroutineState::Yielded(verb) => verb, \
+                 ::std::ops::CoroutineState::Complete(answer) => break answer }}; \
+                 reply = (yield verb); }} }}"
             );
             out.push(TokenTree::Group(Group::new(
                 Delimiter::Parenthesis,

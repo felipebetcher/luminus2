@@ -25,7 +25,7 @@
 //! Time: the walk of each field's type, and one visit of each part a
 //! position reads that must not name a type being declared.
 
-use luminus_rules::{Question, Refusal, ValueId, ask, rule};
+use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity, Read};
 
 use super::class::{Answer, TypeClass};
@@ -178,12 +178,16 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
     };
     let refuse = move |term, wrong| world.fault(at(term), wrong);
     let step = move |work: &mut Work<'_>| fields_of(reader, work, type_);
-    let (budget, read) = settled(Some(at(type_)), Budget::new(), step, world).await?;
-    let (mut fields, result) = read.map_err(|wrong| refuse(type_, wrong))?;
-    let parameters_bound: Vec<Field> = fields
-        .drain(..(parameters as usize).min(fields.len()))
-        .collect();
-    for field in fields.clone() {
+    let (budget, fields, parameters_bound, result) = {
+        let (budget, read) = settled(Some(at(type_)), Budget::new(), step, world).await?;
+        let (fields, result) = read.map_err(|wrong| refuse(type_, wrong))?;
+        let bound = (parameters as usize).min(fields.len());
+        let parameters_bound = Array::of(fields[..bound].iter().copied(), world);
+        let fields = Array::of(fields[bound..].iter().copied(), world);
+        (budget, fields, parameters_bound, result)
+    };
+    for at_field in indices(0..fields.len()) {
+        let field = fields.read(world)[at_field];
         let positive = ask(world.property(
             Property::Positive,
             field.type_,
@@ -202,7 +206,10 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         super::PropertyAsked {
             property: Property::Positive,
             type_: result,
-            context: fields.last().map_or(Context::EMPTY, |field| field.context),
+            context: fields
+                .read(world)
+                .last()
+                .map_or(Context::EMPTY, |field| field.context),
             clock: world.whole_clock(),
             facts: crate::values::Values::NONE,
             standing: super::Standing::NONE,
@@ -227,25 +234,28 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
     // A proposition holds a proposition, a value its indices fix, or a
     // value of a parameter whose `Objective` another parameter is.
     if stated == Some(Class::Proposition) {
-        let read = (fields.clone(), parameters_bound.clone());
         let step = move |work: &mut Work<'_>| {
             let indices = match walk.indices(work, result, parameters) {
                 Ok(indices) => indices.unwrap_or_default(),
                 Err(wrong) => return Err((type_, wrong)),
             };
-            let mut held = Vec::with_capacity(read.0.len());
-            for field in &read.0 {
+            let bound = parameters_bound.read(world);
+            let mut held = Vec::with_capacity(fields.len());
+            for field in fields.read(world) {
                 let fixed = walk
-                    .fixed_or_objective(work, (field.variable, field.type_), &indices, &read.1)
+                    .fixed_or_objective(work, (field.variable, field.type_), &indices, bound)
                     .map_err(|wrong| (field.term, wrong))?;
                 held.push(fixed);
             }
             Ok(held)
         };
-        let (_, held) = settled(Some(at(type_)), budget, step, world).await?;
-        let held = held.map_err(|(term, wrong)| refuse(term, wrong))?;
-        for (field, held) in fields.clone().into_iter().zip(held) {
-            if held {
+        let held = {
+            let (_, held) = settled(Some(at(type_)), budget, step, world).await?;
+            Array::of(held.map_err(|(term, wrong)| refuse(term, wrong))?, world)
+        };
+        for at_field in indices(0..fields.len().min(held.len())) {
+            let field = fields.read(world)[at_field];
+            if held.read(world)[at_field] {
                 continue;
             }
             let class = ask(world.property(
@@ -263,7 +273,8 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
     }
     // A `type` that states `free` holds nothing used once.
     if stated == Some(Class::Free) {
-        for field in fields.clone() {
+        for at_field in indices(0..fields.len()) {
+            let field = fields.read(world)[at_field];
             let class = ask(world.property(
                 Property::Class.of_part(field.mark),
                 field.type_,

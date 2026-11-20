@@ -9,11 +9,35 @@ use crate::values::{Answer, CellKind, Refusal, ValueId};
 
 /// A rule of answers of type `A`: the engine starts it, resumes it with
 /// each reply, and it answers by returning.
+///
+/// A rule is `Copy`: a trial copies its frame as bytes. So everything a
+/// rule keeps across a yield is `Copy`, and what grows is kept in the
+/// language's `Kept`, by handle. A rule that keeps a `Vec` across a
+/// yield is refused:
+///
+/// ```compile_fail,E0277
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # struct Size;
+/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Question for Size {
+/// #     type Answer = u32;
+/// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// # }
+/// #[rule]
+/// fn sizes(question: Size) -> Result<u32, Refusal> {
+///     let mut seen = Vec::new();
+///     seen.push(ask(question).await?);
+///     seen.push(ask(question).await?);
+///     Ok(seen.iter().sum())
+/// }
+/// ```
 pub trait Rule<A>:
-    Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Clone + Unpin
+    Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Copy + Unpin
 {
 }
-impl<A, C: Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Clone + Unpin> Rule<A>
+impl<A, C: Coroutine<Reply, Yield = Verb, Return = Result<A, Refusal>> + Copy + Unpin> Rule<A>
     for C
 {
 }

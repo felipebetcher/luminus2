@@ -57,8 +57,8 @@ pub(crate) mod positivity;
 pub(crate) mod proofs;
 pub(crate) mod stated;
 
-use luminus_rules::{Feature, Question, Refusal, ValueId, ask, rule};
-use luminus_structures::{Id, Interned};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
+use luminus_structures::{Boxed, Id, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
 
 use crate::World;
@@ -519,6 +519,23 @@ enum Asking {
 enum Next {
     Answer(u64),
     Ask(Vec<Asking>, Then),
+}
+
+/// What the walk does next, as its rule keeps it across the questions
+/// it asks.
+#[derive(Clone, Copy)]
+enum Kept {
+    Answer(u64),
+    Ask(Array<Asking>, Boxed<Then>),
+}
+
+impl Next {
+    fn kept(self, world: &World<'_>) -> Kept {
+        match self {
+            Next::Answer(answer) => Kept::Answer(answer),
+            Next::Ask(asks, then) => Kept::Ask(Array::of(asks, world), Boxed::new(then, world)),
+        }
+    }
 }
 
 /// What the walk does with the answers of the questions it asked.
@@ -1717,31 +1734,37 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
             walk.start(work)
         }
     };
-    let (mut budget, next) = settled(None, Budget::new(), start, world).await?;
-    let mut next = next.map_err(fault)?;
+    let (mut budget, mut next) = {
+        let (budget, next) = settled(None, Budget::new(), start, world).await?;
+        (budget, next.map_err(fault)?.kept(world))
+    };
     loop {
         match next {
-            Next::Answer(answer) if asked.property == Property::Depth => {
+            Kept::Answer(answer) if asked.property == Property::Depth => {
                 let walk = Walk::new(world, asked);
                 let step = move |work: &mut Work<'_>| walk.reach_inside(work, answer);
                 let (_, reach) = settled(None, budget, step, world).await?;
                 return reach.map(Answered).map_err(fault);
             }
-            Next::Answer(answer) => return Ok(Answered(answer)),
-            Next::Ask(asks, then) => {
-                let mut answers = Vec::with_capacity(asks.len());
-                for asking in asks {
-                    let (asked, former) = match asking {
+            Kept::Answer(answer) => return Ok(Answered(answer)),
+            Kept::Ask(asks, then) => {
+                let mut answers = Array::new();
+                for at in indices(0..asks.len()) {
+                    let (asked, former) = match asks.read(world)[at] {
                         Asking::Type(asked) => (asked, false),
                         Asking::Former(asked) => (asked, true),
                     };
                     let answer = ask(OfType::new(world, asked, former)).await?;
-                    answers.push(answer.0);
+                    answers = answers.with(answer.0, world);
                 }
-                let then = move |work: &mut Work<'_>| walk.then(work, then.clone(), &answers);
-                let stepped;
-                (budget, stepped) = settled(None, budget, then, world).await?;
-                next = stepped.map_err(fault)?;
+                let then = move |work: &mut Work<'_>| {
+                    walk.then(work, then.read(world).clone(), answers.read(world))
+                };
+                next = {
+                    let (spent, stepped) = settled(None, budget, then, world).await?;
+                    budget = spent;
+                    stepped.map_err(fault)?.kept(world)
+                };
             }
         }
     }

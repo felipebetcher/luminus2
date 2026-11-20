@@ -55,7 +55,7 @@
 //! runs, one class question for each variable of the program it uses, and
 //! the steps of its normal form, one for each node.
 
-use luminus_rules::{Feature, Question, Refusal, ValueId, ask, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Id;
 
 use crate::World;
@@ -112,7 +112,9 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
     };
     let depth = world.depth(asked.context);
     let mut budget = Budget::new();
-    for (level, site) in world.answer(typed).uses.variables(world) {
+    let variables = Array::of(world.answer(typed).uses.variables(world), world);
+    for at in indices(0..variables.len()) {
+        let (level, site) = variables.read(world)[at];
         if level >= depth {
             continue;
         }

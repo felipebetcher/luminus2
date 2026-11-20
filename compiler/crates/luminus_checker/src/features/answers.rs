@@ -31,7 +31,7 @@
 //! Time: each hook is the analysis' own, stated at the top of its
 //! module; a placement adds O(1) beside them.
 
-use luminus_rules::{Refusal, rule};
+use luminus_rules::{Array, Boxed, Refusal, rule};
 use luminus_terms::{Class, Kind, Term};
 
 use crate::World;
@@ -130,7 +130,7 @@ pub(crate) struct Body {
 }
 
 /// Where a part stands, as the rule that places it says.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Stands {
     /// Where nothing runs and nothing is counted: a type, a binder's
     /// default, a proof, a hypothesis. It holds nothing that may not end
@@ -169,7 +169,7 @@ pub(crate) enum Stands {
     JoinFunction {
         level: u32,
         term: Term,
-        order: Option<Box<[u32]>>,
+        order: Option<Array<u32>>,
     },
     /// The entry of the label named at `level`, of `parameters`: what
     /// follows is its body.
@@ -179,7 +179,7 @@ pub(crate) enum Stands {
 }
 
 /// A call whose function and arguments were placed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Call {
     pub(crate) function: Term,
     /// The function's value: the name of a join point stands for its
@@ -193,7 +193,7 @@ pub(crate) struct Call {
     pub(crate) join: Option<u32>,
     pub(crate) builds: Builds,
     /// The value of each argument.
-    pub(crate) values: Vec<Value>,
+    pub(crate) values: Array<Value>,
     /// The type the call has.
     pub(crate) result: Value,
 }
@@ -230,7 +230,7 @@ pub(crate) struct Fields {
 }
 
 /// What only the rule knows, told to each analysis once.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Event {
     /// The variable `index`, counted from the innermost, is the term.
     Variable(u32),
@@ -242,7 +242,7 @@ pub(crate) enum Event {
     /// of a tracked function does (rule 6 of Rules).
     Moves,
     /// Binders bound, to close where the scope does.
-    Binds(Vec<Binder>),
+    Binds(Array<Binder>),
     /// The fields bound, to close where the scope does.
     Fields(Fields),
     /// The value taken apart is used through the fields a branch binds,
@@ -254,14 +254,14 @@ pub(crate) enum Event {
     /// there are none. Where `rest`, the rest of the rule is one more
     /// branch, which it absorbs after.
     Branches {
-        branches: Option<Box<Parts>>,
+        branches: Option<Boxed<Parts>>,
         taken: TakenApart,
         rest: bool,
     },
 }
 
 /// What each analysis carries of the parts placed so far.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Parts {
     pub(crate) uses: Using,
     pub(crate) ends: Ending,
@@ -273,7 +273,7 @@ pub(crate) struct Parts {
 
 /// A part asked, to be placed.
 #[must_use = "a part asked is placed where it stands"]
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Part(Typed);
 
 impl Part {
@@ -340,8 +340,8 @@ pub(crate) fn place<'b>(
         placed,
     } = parts;
     let typed = part.0;
-    let uses = uses::place(asked, (uses, typed, stands.clone()), world).await?;
-    let ends = termination::place(asked, (ends, typed, stands.clone()), world).await?;
+    let uses = uses::place(asked, (uses, typed, stands), world).await?;
+    let ends = termination::place(asked, (ends, typed, stands), world).await?;
     let acting = actions::place(asked, (acting, typed, stands), world).await?;
     Ok(Parts {
         uses,
@@ -364,6 +364,7 @@ pub(crate) fn event<'b>(
         ..
     } = &event
     {
+        let branches = branches.read(world);
         debug_assert_eq!(branches.asked, branches.placed, "a branch places its parts");
     }
     let Parts {
@@ -373,8 +374,8 @@ pub(crate) fn event<'b>(
         asked: count,
         placed,
     } = parts;
-    let uses = uses::event(asked, (uses, event.clone()), world).await?;
-    let ends = termination::event(asked, (ends, event.clone()), world).await?;
+    let uses = uses::event(asked, (uses, event), world).await?;
+    let ends = termination::event(asked, (ends, event), world).await?;
     let acting = actions::event(asked, (acting, event), world).await?;
     Ok(Parts {
         uses,

@@ -18,7 +18,9 @@
 //! Time: an evaluation of each binder's type and a comparison of each
 //! parameter's; space: one variable for each binder.
 
-use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, rule};
+use luminus_rules::{
+    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, rule,
+};
 use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Read};
 
 use crate::World;
@@ -192,18 +194,23 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                 }
                 Ok((of_former, own, variables, pairs))
             };
-            let (budget, (of_former, own, variables, pairs)) =
-                stepped(fault, Budget::new(), step, world).await?;
+            let (budget, of_former, own, variables, pairs) = {
+                let (budget, (of_former, own, variables, pairs)) =
+                    stepped(fault, Budget::new(), step, world).await?;
+                let (variables, pairs) = (Array::of(variables, world), Array::of(pairs, world));
+                (budget, of_former, own, variables, pairs)
+            };
             // Of the same type, at the same levels: each fits where the
             // other is asked.
-            for (context, found, expected) in pairs {
-                for (found, expected) in [(found, expected), (expected, found)] {
+            for pair in indices(0..pairs.len()) {
+                let (context, found, expected) = pairs.read(world)[pair];
+                for side in indices(0..2) {
+                    let (found, expected) = [(found, expected), (expected, found)][side];
                     fits(at(context), (context, found, expected), world).await?;
                 }
             }
-            let given = variables.clone();
             let step = move |work: &mut Work<'_>| {
-                let result = own.result(reader, work, &given)?;
+                let result = own.result(reader, work, variables.read(world))?;
                 reader.weak_head(work, result)
             };
             let (_, result) = settled(Some(fault), budget, step, world).await?;
@@ -215,7 +222,7 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
             let is_former_at = applied(world, result).is_some_and(|(global, arguments)| {
                 global == own_former
                     && arguments.len() == of_former.binders
-                    && arguments[..parameters] == variables[..parameters]
+                    && arguments[..parameters] == variables.read(world)[..parameters]
             });
             if is_former_at {
                 Ok(())

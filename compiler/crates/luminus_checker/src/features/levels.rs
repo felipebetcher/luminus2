@@ -4,7 +4,7 @@
 //! the block's table (`table.rs`), which the facts the comparisons need
 //! join (`features/conversion.rs`).
 
-use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
+use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
@@ -108,7 +108,7 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         return Ok(());
     };
     let mut context = Context::EMPTY;
-    for index in 0..binders.len() {
+    for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let part = at(binder.type_, context);
         let here = Here::new(world, part);

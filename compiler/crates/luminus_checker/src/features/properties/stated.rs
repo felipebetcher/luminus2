@@ -18,7 +18,7 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
-use luminus_rules::{Question, Refusal, ValueId, ask, rule};
+use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
 
 use super::class::{Answer, TypeClass};
@@ -186,15 +186,15 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         _ => return Err(refuse(Wrong::Malformed)),
     };
     let mut context = Context::EMPTY;
-    let mut variables = Vec::with_capacity(binders.len());
-    for index in 0..binders.len() {
+    let mut variables = Array::new();
+    for index in indices(0..binders.len()) {
         let reader = Reader {
             context,
             depth: index as u32,
             ..reader
         };
-        let before = variables.clone();
-        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let step =
+            move |work: &mut Work<'_>| reader.binder_type(work, closure, variables.read(world));
         let type_;
         (budget, type_) = settled(Some(at), budget, step, world).await?;
         let type_ = type_.map_err(refuse)?;
@@ -216,14 +216,14 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
             }
         }
         context = world.bind(context, type_, None);
-        variables.push(world.store.variable(index as u32));
+        variables = variables.with(world.store.variable(index as u32), world);
     }
     let reader = Reader {
         context,
         depth: binders.len() as u32,
         ..reader
     };
-    let step = move |work: &mut Work<'_>| reader.result(work, closure, &variables);
+    let step = move |work: &mut Work<'_>| reader.result(work, closure, variables.read(world));
     let (_, result) = settled(Some(at), budget, step, world).await?;
     let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {

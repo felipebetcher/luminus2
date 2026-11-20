@@ -115,8 +115,8 @@
 
 use std::collections::BTreeMap;
 
-use luminus_rules::{Refusal, ask, rule};
-use luminus_structures::Id;
+use luminus_rules::{Refusal, ask, indices, rule};
+use luminus_structures::{Array, Dictionary, Id};
 use luminus_terms::{Class, Form, Judgment, Kind, Known, Read, Term};
 
 use crate::World;
@@ -402,9 +402,8 @@ impl World<'_> {
 
     /// The variables `uses` mentions, each by its level with where it is
     /// first mentioned.
-    pub(crate) fn mentions(&self, uses: Uses) -> Vec<(u32, Term)> {
-        self.uses_node(uses)
-            .map_or_else(Vec::new, |node| node.mentions.to_vec())
+    pub(crate) fn mentions(&self, uses: Uses) -> &[(u32, Term)] {
+        self.uses_node(uses).map_or(&[], |node| &node.mentions)
     }
 
     /// The one path that flows out of `typed`, where exactly one does.
@@ -430,47 +429,52 @@ impl World<'_> {
 }
 
 /// What the parts of a rule used, as a rule adds and places them.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Counting {
-    counts: BTreeMap<Path, Count>,
-    flows: Vec<Flow>,
+    counts: Dictionary<Path, Count>,
+    flows: Array<Flow>,
     diverges: bool,
-    mentions: BTreeMap<u32, Term>,
+    mentions: Dictionary<u32, Term>,
 }
 
 impl Counting {
     /// Adds what `typed` used, and gives back what flows out of it.
-    pub(crate) fn add(&mut self, world: &World<'_>, typed: Typed) -> Vec<Flow> {
+    pub(crate) fn add<'w>(&mut self, world: &'w World<'_>, typed: Typed) -> &'w [Flow] {
         self.add_uses(world, world.answer(typed).uses)
     }
 
     /// Adds what `uses` used, and gives back what flows out of it.
-    pub(crate) fn add_uses(&mut self, world: &World<'_>, uses: Uses) -> Vec<Flow> {
+    pub(crate) fn add_uses<'w>(&mut self, world: &'w World<'_>, uses: Uses) -> &'w [Flow] {
         let Some(node) = world.uses_node(uses) else {
-            return Vec::new();
+            return &[];
         };
         for &(path, count) in &node.counts {
-            self.count(path, count);
+            self.count(world, path, count);
         }
         for &(level, site) in &node.mentions {
-            self.mentions.entry(level).or_insert(site);
+            self.mention(world, level, site);
         }
         self.diverges |= node.diverges;
-        node.flows.to_vec()
+        &node.flows
     }
 
     /// Adds what `typed` used, and what flows out of it flows out of the
     /// rule too.
     pub(crate) fn pass(&mut self, world: &World<'_>, typed: Typed) {
         let flows = self.add(world, typed);
-        self.flow(flows);
+        self.flow(world, flows);
     }
 
     /// What flows out of the rule.
-    pub(crate) fn flow(&mut self, flows: Vec<Flow>) {
-        for flow in flows {
-            if !self.flows.iter().any(|kept| kept.what == flow.what) {
-                self.flows.push(flow);
+    pub(crate) fn flow(&mut self, world: &World<'_>, flows: &[Flow]) {
+        for &flow in flows {
+            if !self
+                .flows
+                .read(world)
+                .iter()
+                .any(|kept| kept.what == flow.what)
+            {
+                self.flows = self.flows.with(flow, world);
             }
         }
     }
@@ -480,21 +484,31 @@ impl Counting {
         self.diverges = true;
     }
 
-    fn count(&mut self, path: Path, count: Count) {
-        self.counts
-            .entry(path)
-            .and_modify(|kept| *kept = kept.sum(count))
-            .or_insert(count);
+    fn count(&mut self, world: &World<'_>, path: Path, count: Count) {
+        let count = match self.counts.get(&path, world) {
+            Some(kept) => kept.sum(count),
+            None => count,
+        };
+        self.counts = self.counts.insert(path, count, world);
+    }
+
+    /// The variable at `level` is mentioned at `site`, where it was not
+    /// before.
+    fn mention(&mut self, world: &World<'_>, level: u32, site: Term) {
+        if self.mentions.get(&level, world).is_none() {
+            self.mentions = self.mentions.insert(level, site, world);
+        }
     }
 
     /// Counts `flows` where they stand.
     pub(crate) fn place(
         &mut self,
         here: Here<'_, '_>,
-        flows: Vec<Flow>,
+        flows: &[Flow],
         place: Place,
     ) -> Result<(), Refusal> {
-        for flow in flows {
+        let world = here.world;
+        for &flow in flows {
             // A field of a value built is held as the value holds its
             // fields, but a field of the tuple a function ends in, which
             // counts once.
@@ -535,15 +549,16 @@ impl Counting {
             };
             let count = Count { misplaced, ..count };
             match flow.what {
-                Flowing::Path(path) => self.count(path, count),
+                Flowing::Path(path) => self.count(world, path, count),
                 Flowing::Counted(path) => {
-                    self.counts
-                        .entry(path)
-                        .and_modify(|kept| *kept = kept.placed(count))
-                        .or_insert(count);
+                    let count = match self.counts.get(&path, world) {
+                        Some(kept) => kept.placed(count),
+                        None => count,
+                    };
+                    self.counts = self.counts.insert(path, count, world);
                 }
                 Flowing::ErasedFunction if count.valued.is_some() => {
-                    return Err(here.world.fault(
+                    return Err(world.fault(
                         Asked {
                             term: site,
                             ..here.asked
@@ -559,7 +574,7 @@ impl Counting {
                         _ => None,
                     };
                     if let Some(usage) = usage {
-                        return Err(here.world.fault(
+                        return Err(world.fault(
                             Asked {
                                 term: site,
                                 ..here.asked
@@ -575,7 +590,7 @@ impl Counting {
                 // Something keeps the value of a `match` that has
                 // nothing to look at.
                 Flowing::LooksAtNothing => {
-                    return Err(here.world.fault(
+                    return Err(world.fault(
                         Asked {
                             term: site,
                             ..here.asked
@@ -590,14 +605,14 @@ impl Counting {
 
     /// The flows of the field `field`, held `hold`, of a value built, a
     /// tuple where `tuple` says: they flow out with it.
-    pub(crate) fn slotted(flows: Vec<Flow>, hold: Hold, tuple: bool, field: u32) -> Vec<Flow> {
+    pub(crate) fn slotted(flows: &[Flow], hold: Hold, tuple: bool, field: u32) -> Vec<Flow> {
         flows
-            .into_iter()
+            .iter()
             .map(|flow| Flow {
                 slot: Some(flow.slot.map_or(hold, |slot| hold.field(slot))),
                 field,
                 tuple,
-                ..flow
+                ..*flow
             })
             .collect()
     }
@@ -612,12 +627,12 @@ impl Counting {
     pub(crate) fn projected(
         &mut self,
         here: Here<'_, '_>,
-        flows: Vec<Flow>,
+        flows: &[Flow],
         field: u32,
     ) -> Result<Vec<Flow>, Refusal> {
         let world = here.world;
         let mut out = Vec::new();
-        for flow in flows {
+        for &flow in flows {
             match (flow.what, flow.slot) {
                 (Flowing::ErasedFunction | Flowing::Closed { .. }, None) => {}
                 (Flowing::LooksAtNothing, None) => out.push(flow),
@@ -649,7 +664,7 @@ impl Counting {
                         tuple: false,
                         ..flow
                     };
-                    self.place(here, vec![unslotted], Place::Binder(slot))?;
+                    self.place(here, &[unslotted], Place::Binder(slot))?;
                 }
             }
         }
@@ -660,12 +675,10 @@ impl Counting {
     pub(crate) fn join(&mut self, world: &World<'_>, mut other: Counting) {
         // What either mentions is mentioned, whether its end is reached
         // or not.
-        let mut mentions = std::mem::take(&mut self.mentions);
-        for (level, site) in std::mem::take(&mut other.mentions) {
-            mentions.entry(level).or_insert(site);
+        for (level, site) in other.mentions.entries(world) {
+            self.mention(world, level, site);
         }
-        other.mentions.clone_from(&mentions);
-        self.mentions = mentions;
+        other.mentions = self.mentions;
         match (self.diverges, other.diverges) {
             (true, false) => {
                 *self = other;
@@ -674,15 +687,15 @@ impl Counting {
             (false, true) => return,
             _ => {}
         }
-        let mut other = other;
         // A path that flows out of one branch alone is used there, once.
-        self.flows_alone(&other.flows);
-        other.flows_alone(&self.flows);
-        let mut theirs = other.counts;
-        lift(world, &self.counts, &mut theirs);
-        lift(world, &theirs, &mut self.counts);
+        self.flows_alone(world, other.flows);
+        other.flows_alone(world, self.flows);
+        let mut mine: BTreeMap<Path, Count> = self.counts.entries(world).into_iter().collect();
+        let mut theirs: BTreeMap<Path, Count> = other.counts.entries(world).into_iter().collect();
+        lift(world, &mine, &mut theirs);
+        lift(world, &theirs, &mut mine);
         let mut joined = BTreeMap::new();
-        for (path, count) in std::mem::take(&mut self.counts) {
+        for (path, count) in mine {
             let count = match theirs.remove(&path) {
                 Some(their) => count.join(their),
                 None => count.alone(),
@@ -692,15 +705,17 @@ impl Counting {
         for (path, count) in theirs {
             joined.insert(path, count.alone());
         }
-        self.counts = joined;
-        self.flow(other.flows);
+        self.counts = Dictionary::of(joined, world);
+        self.flow(world, other.flows.read(world));
     }
 
     /// Counts once each path that flows out of this branch and not out
     /// of the other, whose flows are `others`.
-    fn flows_alone(&mut self, others: &[Flow]) {
+    fn flows_alone(&mut self, world: &World<'_>, others: Array<Flow>) {
+        let others = others.read(world);
         let alone: Vec<Flow> = self
             .flows
+            .read(world)
             .iter()
             .filter(|flow| {
                 matches!(flow.what, Flowing::Path(_))
@@ -708,15 +723,41 @@ impl Counting {
             })
             .copied()
             .collect();
-        for flow in alone {
+        if alone.is_empty() {
+            return;
+        }
+        for flow in &alone {
             if let Flowing::Path(path) = flow.what {
-                self.count(path, Count::once(flow.site));
-                for kept in &mut self.flows {
-                    if kept.what == flow.what {
-                        kept.what = Flowing::Counted(path);
-                    }
-                }
+                self.count(world, path, Count::once(flow.site));
             }
+        }
+        let flows = self.flows.read(world).iter().map(|kept| match kept.what {
+            Flowing::Path(path) if alone.iter().any(|flow| flow.what == kept.what) => Flow {
+                what: Flowing::Counted(path),
+                ..*kept
+            },
+            _ => *kept,
+        });
+        self.flows = Array::of(flows, world);
+    }
+
+    /// The counts of the paths `moves` picks, each in order of the paths
+    /// taken out and counted again where `to` puts it.
+    fn recount(
+        &mut self,
+        world: &World<'_>,
+        moves: impl Fn(Path) -> bool,
+        to: impl Fn(&mut Counting, Path, Count),
+    ) {
+        let moved: Vec<(Path, Count)> = self
+            .counts
+            .entries(world)
+            .into_iter()
+            .filter(|(path, _)| moves(*path))
+            .collect();
+        for (path, count) in moved {
+            self.counts = self.counts.remove(&path, world);
+            to(self, path, count);
         }
     }
 
@@ -726,95 +767,84 @@ impl Counting {
         if aliases.is_empty() {
             return;
         }
-        let moved: Vec<(Path, Count)> = self
-            .counts
-            .iter()
-            .filter(|(path, _)| {
-                let level = world.path_node(**path).level;
-                aliases.iter().any(|alias| alias.level == level)
-            })
-            .map(|(path, count)| (*path, *count))
-            .collect();
-        for (path, count) in moved {
-            self.counts.remove(&path);
-            let node = world.path_node(path);
-            let alias = aliases
-                .iter()
-                .find(|alias| alias.level == node.level)
-                .expect("an alias of the level");
-            self.count(world.path_below(alias.path, &node.fields), count);
-        }
-        self.flows = std::mem::take(&mut self.flows)
-            .into_iter()
-            .map(|flow| match flow.what {
-                Flowing::Path(path) | Flowing::Counted(path) => {
-                    let node = world.path_node(path);
-                    let Some(alias) = aliases.iter().find(|alias| alias.level == node.level) else {
-                        return flow;
-                    };
-                    let path = world.path_below(alias.path, &node.fields);
-                    Flow {
-                        what: match flow.what {
-                            Flowing::Counted(_) => Flowing::Counted(path),
-                            _ => Flowing::Path(path),
-                        },
-                        ..flow
-                    }
+        let alias_of = |level: u32| aliases.iter().find(|alias| alias.level == level);
+        self.recount(
+            world,
+            |path| alias_of(world.path_node(path).level).is_some(),
+            |counting, path, count| {
+                let node = world.path_node(path);
+                let alias = alias_of(node.level).expect("an alias of the level");
+                counting.count(world, world.path_below(alias.path, &node.fields), count);
+            },
+        );
+        let flows = self.flows.read(world).iter().map(|&flow| match flow.what {
+            Flowing::Path(path) | Flowing::Counted(path) => {
+                let node = world.path_node(path);
+                let Some(alias) = alias_of(node.level) else {
+                    return flow;
+                };
+                let path = world.path_below(alias.path, &node.fields);
+                Flow {
+                    what: match flow.what {
+                        Flowing::Counted(_) => Flowing::Counted(path),
+                        _ => Flowing::Path(path),
+                    },
+                    ..flow
                 }
-                Flowing::ErasedFunction | Flowing::LooksAtNothing | Flowing::Closed { .. } => flow,
-            })
-            .collect();
+            }
+            Flowing::ErasedFunction | Flowing::LooksAtNothing | Flowing::Closed { .. } => flow,
+        });
+        self.flows = Array::of(flows, world);
     }
 
     /// In the branch of a `match` on `scrutinee` that binds `fields`, a
     /// path below the scrutinee is a path below the field it goes
     /// through, and the scrutinee whole is each field.
     pub(crate) fn through(&mut self, world: &World<'_>, scrutinee: Path, fields: &[u32]) {
-        let root = world.path_node(scrutinee).clone();
-        let moved: Vec<(Path, Count)> = self
-            .counts
-            .iter()
-            .filter(|(path, _)| {
-                let node = world.path_node(**path);
+        let root = world.path_node(scrutinee);
+        self.recount(
+            world,
+            |path| {
+                let node = world.path_node(path);
                 node.level == root.level && node.fields.starts_with(&root.fields)
-            })
-            .map(|(path, count)| (*path, *count))
-            .collect();
-        for (path, count) in moved {
-            self.counts.remove(&path);
-            let node = world.path_node(path).clone();
-            match node.fields.get(root.fields.len()) {
-                Some(&field) => match fields.get(field as usize) {
-                    Some(&level) => {
-                        let rest = &node.fields[root.fields.len() + 1..];
-                        self.count(world.use_path(level, rest), count);
-                    }
-                    None => self.count(path, count),
-                },
-                None => {
-                    for &level in fields {
-                        self.count(world.use_path(level, &[]), count);
+            },
+            |counting, path, count| {
+                let node = world.path_node(path);
+                match node.fields.get(root.fields.len()) {
+                    Some(&field) => match fields.get(field as usize) {
+                        Some(&level) => {
+                            let rest = &node.fields[root.fields.len() + 1..];
+                            counting.count(world, world.use_path(level, rest), count);
+                        }
+                        None => counting.count(world, path, count),
+                    },
+                    None => {
+                        for &level in fields {
+                            counting.count(world, world.use_path(level, &[]), count);
+                        }
                     }
                 }
-            }
-        }
+            },
+        );
     }
 
     /// Whether a use of `path` itself was counted.
-    pub(crate) fn uses_path(&self, path: Path) -> bool {
-        self.counts.contains_key(&path)
+    pub(crate) fn uses_path(&self, world: &World<'_>, path: Path) -> bool {
+        self.counts.get(&path, world).is_some()
     }
 
     /// What the rule mentions, with nothing counted: the answer of a
     /// part where nothing is counted. The variables of `depth` and above,
     /// bound inside it, are none of the scope's.
-    pub(crate) fn mentioned(self, depth: u32) -> Counting {
+    pub(crate) fn mentioned(self, world: &World<'_>, depth: u32) -> Counting {
         Counting {
-            mentions: self
-                .mentions
-                .into_iter()
-                .filter(|(level, _)| *level < depth)
-                .collect(),
+            mentions: Dictionary::of(
+                self.mentions
+                    .entries(world)
+                    .into_iter()
+                    .filter(|(level, _)| *level < depth),
+                world,
+            ),
             ..Counting::default()
         }
     }
@@ -829,10 +859,10 @@ impl Counting {
             return Uses::default();
         }
         Uses(Some(world.uses.intern(UsesNode {
-            counts: self.counts.into_iter().collect(),
-            flows: self.flows.into_boxed_slice(),
+            counts: self.counts.entries(world).into_boxed_slice(),
+            flows: self.flows.read(world).into(),
             diverges: self.diverges,
-            mentions: self.mentions.into_iter().collect(),
+            mentions: self.mentions.entries(world).into_boxed_slice(),
         })))
     }
 }
@@ -855,17 +885,17 @@ fn calls_end_of_cell(here: Here<'_, '_>) -> bool {
 /// What a `match`, or a statement of a sequence, reads of the value it
 /// takes apart: the path it is, where it is one, how it is held, and
 /// what flows out of it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct TakenUse {
     pub(crate) path: Option<Path>,
     pub(crate) hold: Hold,
-    pub(crate) flows: Vec<Flow>,
+    pub(crate) flows: Array<Flow>,
 }
 
 /// The branches of a value a statement takes apart, whose rest is one
 /// more branch: the statement, what the other branches used, the type
 /// taken apart and how it is used.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Pending {
     asked: Asked,
     others: Option<Counting>,
@@ -876,13 +906,13 @@ struct Pending {
 
 /// What the parts of a rule used, as they are placed (`answers.rs`),
 /// and what its scope owes where it closes.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Using {
     counting: Counting,
     /// The binders bound in the scope, which close where it does.
-    binders: Vec<Binder>,
+    binders: Array<Binder>,
     /// The names a pattern opened of a path, which are its fields.
-    aliases: Vec<Alias>,
+    aliases: Array<Alias>,
     /// The value the rule takes apart, which its branches read.
     taken: Option<TakenUse>,
     /// The value taken apart that this is a branch of.
@@ -898,7 +928,7 @@ impl Using {
     /// What a branch of the rule starts from: the value taken apart.
     pub(crate) fn branch(&self) -> Using {
         Using {
-            branch_of: self.taken.clone(),
+            branch_of: self.taken,
             ..Using::default()
         }
     }
@@ -911,14 +941,15 @@ impl Using {
 
     /// The binders `binders` bound: one that holds a value none of which
     /// can be built ends the path where it had not ended.
-    fn binds(&mut self, binders: Vec<Binder>) {
-        for mut binder in binders {
+    fn binds(&mut self, world: &World<'_>, binders: &[Binder]) {
+        for &binder in binders {
+            let mut binder = binder;
             if self.counting.diverges {
                 binder.ends = false;
             } else if binder.ends {
                 self.counting.diverge();
             }
-            self.binders.push(binder);
+            self.binders = self.binders.with(binder, world);
         }
     }
 }
@@ -954,19 +985,19 @@ pub(crate) fn place<'b>(
                 match stands {
                     Stands::Field { field, .. } => using
                         .counting
-                        .flow(Counting::slotted(flows, hold, true, field)),
+                        .flow(world, &Counting::slotted(flows, hold, true, field)),
                     Stands::Argument {
                         role: Role::Field(field),
                         ..
                     } => using
                         .counting
-                        .flow(Counting::slotted(flows, hold, false, field)),
+                        .flow(world, &Counting::slotted(flows, hold, false, field)),
                     Stands::Argument {
                         role: Role::Parameter,
                         ..
                     } => using
                         .counting
-                        .flow(Counting::slotted(flows, hold, false, 0)),
+                        .flow(world, &Counting::slotted(flows, hold, false, 0)),
                     // The end of a cell takes the mark of its cell.
                     Stands::Argument { .. } if calls_end_of_cell(here) => {
                         using.counting.place(here, flows, Place::EndsCell(hold))?;
@@ -983,7 +1014,7 @@ pub(crate) fn place<'b>(
         Stands::Projected(field) => {
             let flows = using.counting.add(world, typed);
             let flows = using.counting.projected(here, flows, field)?;
-            using.counting.flow(flows);
+            using.counting.flow(world, &flows);
         }
         Stands::Bound { hold, .. } => {
             let flows = using.counting.add(world, typed);
@@ -999,10 +1030,13 @@ pub(crate) fn place<'b>(
                 // A record of no field has no name to carry its use:
                 // opening it uses it whole.
                 (Some(_), _) if names == 0 => using.counting.place(here, flows, Place::Once)?,
-                (Some(path), _) => using.aliases.extend((0..names).map(|field| Alias {
-                    level: start + field,
-                    path: world.path_below(path, &[field]),
-                })),
+                (Some(path), _) => {
+                    let aliases = (0..names).map(|field| Alias {
+                        level: start + field,
+                        path: world.path_below(path, &[field]),
+                    });
+                    using.aliases = using.aliases.extended(aliases, world);
+                }
                 (None, _) => {
                     using.counting.place(here, flows, Place::Once)?;
                     let type_ = world.answer(typed).type_;
@@ -1017,6 +1051,7 @@ pub(crate) fn place<'b>(
             let flows = using.counting.add(world, typed);
             let type_ = world.answer(typed).type_;
             let hold = scrutinee_hold(asked, (path, type_), world).await?;
+            let flows = Array::of(flows.iter().copied(), world);
             using.taken = Some(TakenUse { path, hold, flows });
         }
         // The body's value is the result, which counts once; a result
@@ -1054,7 +1089,7 @@ pub(crate) fn event<'b>(
             let level = world.depth(asked.context) - 1 - index;
             let uses = world.variable_uses(level, asked.term, !here.uncounted());
             let flows = using.counting.add_uses(world, uses);
-            using.counting.flow(flows);
+            using.counting.flow(world, flows);
         }
         // A mention of an erased function stands only where no value
         // must exist.
@@ -1073,7 +1108,7 @@ pub(crate) fn event<'b>(
                 let flows = using
                     .counting
                     .add_uses(world, world.erased_function_uses(asked.term));
-                using.counting.flow(flows);
+                using.counting.flow(world, flows);
             }
         }
         Event::Call(call) => {
@@ -1091,19 +1126,19 @@ pub(crate) fn event<'b>(
                 let flows = using
                     .counting
                     .add_uses(world, world.erased_function_uses(asked.term));
-                using.counting.flow(flows);
+                using.counting.flow(world, flows);
             }
         }
-        Event::Binds(binders) => using.binds(binders),
+        Event::Binds(binders) => using.binds(world, binders.read(world)),
         Event::Moves => {}
         Event::Fields(fields) => {
             let hold = match fields.holding {
-                Holding::Taken => using.branch_of.as_ref().map(|taken| taken.hold),
+                Holding::Taken => using.branch_of.map(|taken| taken.hold),
                 Holding::Opened => using.opened.take(),
                 Holding::Ghost => Some(Hold::Ghost),
             };
             if let Some(hold) = hold {
-                let (mut binders, ended) = branch_binders(
+                let (binders, ended) = branch_binders(
                     asked,
                     (
                         fields.constructor,
@@ -1117,15 +1152,15 @@ pub(crate) fn event<'b>(
                 // A branch no value reaches never returns, and owes
                 // nothing; fields bound where the path had ended end
                 // nothing.
-                if !fields.reached || (!fields.fresh && using.counting.diverges) {
-                    for binder in &mut binders {
-                        binder.ends = false;
-                    }
-                }
+                let ends = fields.reached && (fields.fresh || !using.counting.diverges);
                 if ended || !fields.reached {
                     using.counting.diverge();
                 }
-                using.binders.extend(binders);
+                let binders = binders.read(world).iter().map(|&binder| Binder {
+                    ends: binder.ends && ends,
+                    ..binder
+                });
+                using.binders = using.binders.extended(binders, world);
             }
         }
         // The value taken apart is taken apart, once, where a branch of a
@@ -1133,21 +1168,22 @@ pub(crate) fn event<'b>(
         // branch stands where the branch puts it, and one the branch does
         // not name is taken apart there.
         Event::Through(fields) => {
-            if let (Some(taken), false) = (using.branch_of.clone(), here.uncounted()) {
+            if let (Some(taken), false) = (using.branch_of, here.uncounted()) {
+                let flows = taken.flows.read(world);
                 match fields {
                     Some((start, count)) => {
                         let fields: Vec<u32> = (start..start + count).collect();
                         if let Some(path) = taken.path {
                             using.counting.through(world, path, &fields);
                         }
-                        using.counting.place(here, taken.flows, Place::Once)?;
+                        using.counting.place(here, flows, Place::Once)?;
                     }
                     None => {
                         if !taken
                             .path
-                            .is_some_and(|path| using.counting.uses_path(path))
+                            .is_some_and(|path| using.counting.uses_path(world, path))
                         {
-                            using.counting.place(here, taken.flows, Place::Once)?;
+                            using.counting.place(here, flows, Place::Once)?;
                         }
                     }
                 }
@@ -1159,17 +1195,16 @@ pub(crate) fn event<'b>(
                 Some(body) => (body.standing, body.outer),
                 None => (asked.standing, world.depth(asked.context)),
             };
-            let counting = std::mem::take(&mut using.counting);
+            let mut counting = using.counting;
+            let binders = using.binders;
+            let aliases = using.aliases;
+            using.binders = Array::new();
+            using.aliases = Array::new();
             using.counting = match standing {
-                Standing::Erased => {
-                    using.binders.clear();
-                    using.aliases.clear();
-                    counting.mentioned(outer)
-                }
+                Standing::Erased => counting.mentioned(world, outer),
                 _ => {
-                    let mut counting = counting;
-                    counting.alias(world, &std::mem::take(&mut using.aliases));
-                    close(asked, (counting, std::mem::take(&mut using.binders)), world).await?
+                    counting.alias(world, aliases.read(world));
+                    close(asked, (counting, binders), world).await?
                 }
             };
         }
@@ -1181,9 +1216,8 @@ pub(crate) fn event<'b>(
         } => {
             let (hold, path) = using
                 .taken
-                .as_ref()
                 .map_or((Hold::Ghost, None), |used| (used.hold, used.path));
-            let others = branches.map(|branches| branches.uses.counting);
+            let others = branches.map(|branches| branches.read(world).uses.counting);
             match (rest, others) {
                 (true, others) => {
                     using.pending = Some(Pending {
@@ -1195,12 +1229,11 @@ pub(crate) fn event<'b>(
                     });
                 }
                 (false, Some(branched)) => {
-                    let looks =
-                        looks_at(asked, (taken, hold, path, branched.clone()), world).await?;
+                    let looks = looks_at(asked, (taken, hold, path, branched), world).await?;
                     let flows = using.counting.add_uses(world, branched.uses(world));
-                    using.counting.flow(flows);
+                    using.counting.flow(world, flows);
                     let flows = using.counting.add_uses(world, looks);
-                    using.counting.flow(flows);
+                    using.counting.flow(world, flows);
                 }
                 (false, None) => using.counting.diverge(),
             }
@@ -1222,7 +1255,7 @@ pub(crate) fn absorb<'b>(
     if let Some(pending) = using.pending.take() {
         if asked.standing == Standing::Erased {
             let flows = using.counting.add_uses(world, rest.uses(world));
-            using.counting.flow(flows);
+            using.counting.flow(world, flows);
             if let Some(others) = pending.others {
                 using.counting.add_uses(world, others.uses(world));
             }
@@ -1233,18 +1266,18 @@ pub(crate) fn absorb<'b>(
         }
         let looks = looks_at(
             pending.asked,
-            (pending.taken, pending.hold, pending.path, rest.clone()),
+            (pending.taken, pending.hold, pending.path, rest),
             world,
         )
         .await?;
         let flows = using.counting.add_uses(world, rest.uses(world));
-        using.counting.flow(flows);
+        using.counting.flow(world, flows);
         let flows = using.counting.add_uses(world, looks);
-        using.counting.flow(flows);
+        using.counting.flow(world, flows);
         return Ok(using);
     }
     let flows = using.counting.add_uses(world, rest.uses(world));
-    using.counting.flow(flows);
+    using.counting.flow(world, flows);
     Ok(using)
 }
 
@@ -1264,9 +1297,9 @@ pub(crate) fn answer<'b>(asked: Asked, using: Using, world: &World<'b>) -> Resul
     let uses = match (asked.context == Context::EMPTY, body.standing) {
         (true, _) | (false, Standing::Erased) => counting.uses(world),
         // Every outer variable a tracked lambda mentions is erased there.
-        (false, Standing::Tracked) => counting.mentioned(body.outer).uses(world),
+        (false, Standing::Tracked) => counting.mentioned(world, body.outer).uses(world),
         (false, Standing::Runs) => {
-            captures(asked, (counting.clone(), body.join), world).await?;
+            captures(asked, (counting, body.join), world).await?;
             counting.uses(world)
         }
     };
@@ -1406,48 +1439,71 @@ fn at_path(
 #[rule]
 pub(crate) fn close<'b>(
     asked: Asked,
-    (mut counting, binders): (Counting, Vec<Binder>),
+    (mut counting, binders): (Counting, Array<Binder>),
     world: &World<'b>,
 ) -> Result<Counting, Refusal> {
     if binders.is_empty() {
         return Ok(counting);
     }
-    let levels = |level: u32| binders.iter().any(|binder| binder.level == level);
-    counting.mentions.retain(|level, _| !levels(*level));
+    let levels = |level: u32| {
+        binders
+            .read(world)
+            .iter()
+            .any(|binder| binder.level == level)
+    };
+    counting.mentions = Dictionary::of(
+        counting
+            .mentions
+            .entries(world)
+            .into_iter()
+            .filter(|(level, _)| !levels(*level)),
+        world,
+    );
     // What flows out of the scope from a binder of it counts once there,
     // and flows on as its binder holds it.
-    let mut flows = Vec::new();
-    let mut closing: Vec<(Path, Flow)> = Vec::new();
-    for flow in std::mem::take(&mut counting.flows) {
-        match flow.what {
-            Flowing::Path(path) if levels(world.path_node(path).level) => {
-                counting.count(path, Count::once(flow.site));
-                closing.push((path, flow));
+    let closing = {
+        let mut flows = Vec::new();
+        let mut closing: Vec<(Path, Flow)> = Vec::new();
+        for &flow in counting.flows.read(world) {
+            match flow.what {
+                Flowing::Path(path) if levels(world.path_node(path).level) => {
+                    counting.count(world, path, Count::once(flow.site));
+                    closing.push((path, flow));
+                }
+                Flowing::Counted(path) if levels(world.path_node(path).level) => {
+                    closing.push((path, flow));
+                }
+                _ => flows.push(flow),
             }
-            Flowing::Counted(path) if levels(world.path_node(path).level) => {
-                closing.push((path, flow));
-            }
-            _ => flows.push(flow),
         }
-    }
-    counting.flows = flows;
+        counting.flows = Array::of(flows, world);
+        Array::of(closing, world)
+    };
     let mut budget = Budget::new();
-    for binder in binders {
-        let mut used: Vec<(Box<[u32]>, Count)> = Vec::new();
-        let paths: Vec<Path> = counting
-            .counts
-            .keys()
-            .filter(|path| world.path_node(**path).level == binder.level)
-            .copied()
-            .collect();
-        for path in paths {
-            let count = counting.counts.remove(&path).expect("a path counted");
-            used.push((world.path_node(path).fields.clone(), count));
-        }
+    for at in indices(0..binders.len()) {
+        let binder = binders.read(world)[at];
+        // The paths of the binder used, by their fields.
+        let used = {
+            let mut used: Vec<(Path, Count)> = counting
+                .counts
+                .entries(world)
+                .into_iter()
+                .filter(|(path, _)| world.path_node(*path).level == binder.level)
+                .collect();
+            for (path, _) in &used {
+                counting.counts = counting.counts.remove(path, world);
+            }
+            used.sort_by(|(left, _), (right, _)| {
+                world
+                    .path_node(*left)
+                    .fields
+                    .cmp(&world.path_node(*right).fields)
+            });
+            Array::of(used, world)
+        };
         if used.is_empty() && !binder.hold.once() {
             continue;
         }
-        used.sort_by(|left, right| left.0.cmp(&right.0));
         let inside = Here::new(
             world,
             Asked {
@@ -1472,10 +1528,12 @@ pub(crate) fn close<'b>(
             )
         };
         // Each path used, with what the paths above it used.
-        for index in 0..used.len() {
-            let (fields, own) = used[index].clone();
+        for index in indices(0..used.len()) {
+            let (used_path, own) = used.read(world)[index];
+            let fields: &[u32] = &world.path_node(used_path).fields;
             let mut count = own;
-            for (above, their) in &used[..index] {
+            for &(above, their) in &used.read(world)[..index] {
+                let above: &[u32] = &world.path_node(above).fields;
                 if fields.starts_with(above) && above.len() < fields.len() {
                     count = their.sum(count);
                 }
@@ -1484,14 +1542,17 @@ pub(crate) fn close<'b>(
             let mut type_ = binder.type_;
             if !fields.is_empty() {
                 let read = (binder.type_, variable);
-                let at = fields.clone();
-                let step = move |work: &mut Work<'_>| at_path(inside, work, read, &at);
-                let steps;
-                (budget, steps) = stepped(inside.asked, budget, step, world).await?;
+                let step = move |work: &mut Work<'_>| at_path(inside, work, read, fields);
+                let steps = {
+                    let (spent, steps) = stepped(inside.asked, budget, step, world).await?;
+                    budget = spent;
+                    steps.map(|steps| Array::of(steps, world))
+                };
                 let Some(steps) = steps else {
                     continue;
                 };
-                for step in steps {
+                for step in indices(0..steps.len()) {
+                    let step = steps.read(world)[step];
                     let own = hold_of(
                         inside.asked,
                         (step.type_, binder.context, step.mark, hold.under()),
@@ -1514,39 +1575,46 @@ pub(crate) fn close<'b>(
                         ..asked
                     },
                     Wrong::FrameMarkOutOfPlace {
-                        path: world.use_path(binder.level, &fields),
+                        path: world.use_path(binder.level, fields),
                     },
                 ));
             }
-            let path = world.use_path(binder.level, &fields);
-            for &(_, flow) in closing.iter().filter(|(closed, _)| *closed == path) {
-                counting.flow(vec![Flow {
-                    what: Flowing::Closed { path, hold },
-                    ..flow
-                }]);
+            let path = world.use_path(binder.level, fields);
+            for &(_, flow) in closing
+                .read(world)
+                .iter()
+                .filter(|(closed, _)| *closed == path)
+            {
+                counting.flow(
+                    world,
+                    &[Flow {
+                        what: Flowing::Closed { path, hold },
+                        ..flow
+                    }],
+                );
             }
             match hold {
                 Hold::Free => {}
                 Hold::Ghost => {
                     if let Some(site) = count.valued {
-                        return Err(fault(Usage::ErasedUsed, &fields, site, None));
+                        return Err(fault(Usage::ErasedUsed, fields, site, None));
                     }
                 }
                 Hold::Linear | Hold::Tracked => {
                     if let (Hold::Linear, Some(site)) = (hold, count.copied) {
-                        return Err(fault(Usage::Copied, &fields, site, None));
+                        return Err(fault(Usage::Copied, fields, site, None));
                     }
                     if let (Hold::Tracked, Some(site)) = (hold, count.runs) {
-                        return Err(fault(Usage::TokenWhereValueRuns, &fields, site, None));
+                        return Err(fault(Usage::TokenWhereValueRuns, fields, site, None));
                     }
                     match count.times {
                         Times::One => {}
                         Times::Many => {
                             let site = count.second.unwrap_or(count.first);
-                            return Err(fault(Usage::UsedTwice, &fields, site, Some(count.first)));
+                            return Err(fault(Usage::UsedTwice, fields, site, Some(count.first)));
                         }
                         Times::Disagree => {
-                            return Err(fault(Usage::BranchesDisagree, &fields, count.first, None));
+                            return Err(fault(Usage::BranchesDisagree, fields, count.first, None));
                         }
                     }
                 }
@@ -1558,45 +1626,55 @@ pub(crate) fn close<'b>(
             continue;
         }
         // Each part held once that no use reaches: a part some use is
-        // below is read for its fields.
-        let mut parts: Vec<(Vec<u32>, Hold)> = vec![(Vec::new(), binder.hold)];
-        while let Some((fields, hold)) = parts.pop() {
-            if used.iter().any(|(above, _)| fields.starts_with(above)) {
+        // below is read for its fields. A part is its fields.
+        let mut parts = Array::of([(Array::<u32>::new(), binder.hold)], world);
+        while let Some(&(part, hold)) = parts.read(world).last() {
+            parts = parts.prefix(parts.len() - 1);
+            let fields: &[u32] = part.read(world);
+            let used_fields = |path: Path| -> &[u32] { &world.path_node(path).fields };
+            if used
+                .read(world)
+                .iter()
+                .any(|(above, _)| fields.starts_with(used_fields(*above)))
+            {
                 continue;
             }
-            let below = used
-                .iter()
-                .any(|(path, _)| path.starts_with(&fields) && path.len() > fields.len());
+            let below = used.read(world).iter().any(|(path, _)| {
+                let path = used_fields(*path);
+                path.starts_with(fields) && path.len() > fields.len()
+            });
             if !below {
                 if hold.once() {
-                    return Err(fault(Usage::NeverUsed, &fields, binder.site, None));
+                    return Err(fault(Usage::NeverUsed, fields, binder.site, None));
                 }
                 continue;
             }
             let read = (binder.type_, variable);
-            let at = fields.clone();
             let step = move |work: &mut Work<'_>| {
-                let Some(steps) = at_path(inside, work, read, &at)? else {
+                let Some(steps) = at_path(inside, work, read, fields)? else {
                     return Ok(None);
                 };
                 let (type_, whole) = steps.last().map_or(read, |step| (step.type_, step.whole));
                 fields_of(inside, work, (type_, whole))
             };
-            let all;
-            (budget, all) = stepped(inside.asked, budget, step, world).await?;
+            let all = {
+                let (spent, all) = stepped(inside.asked, budget, step, world).await?;
+                budget = spent;
+                all.map(|all| Array::of(all, world))
+            };
             let Some(all) = all else {
                 continue;
             };
-            for (field, step) in all.into_iter().enumerate() {
+            for field in indices(0..all.len()) {
+                let step = all.read(world)[field];
                 let own = hold_of(
                     inside.asked,
                     (step.type_, binder.context, step.mark, hold.under()),
                     world,
                 )
                 .await?;
-                let mut path = fields.clone();
-                path.push(field as u32);
-                parts.push((path, hold.field(own)));
+                let below = part.with(field as u32, world);
+                parts = parts.with((below, hold.field(own)), world);
             }
         }
     }
@@ -1673,24 +1751,25 @@ fn around<'b>(
     world: &World<'b>,
 ) -> Result<Vec<(Path, Term, Hold)>, Refusal> {
     let depth = world.depth(asked.context);
-    let mut seen: Vec<u32> = Vec::new();
-    let mut around = Vec::new();
-    let counts: Vec<(Path, Count)> = counting.counts.into_iter().collect();
-    for (path, count) in counts {
+    let mut seen: Array<u32> = Array::new();
+    let mut around = Array::new();
+    let counts = Array::of(counting.counts.entries(world), world);
+    for at in indices(0..counts.len()) {
+        let (path, count) = counts.read(world)[at];
         let level = world.path_node(path).level;
-        if level >= depth || seen.contains(&level) {
+        if level >= depth || seen.read(world).contains(&level) {
             continue;
         }
-        seen.push(level);
+        seen = seen.with(level, world);
         let index = depth - 1 - level;
         let Some(type_) = world.type_of(asked.context, index) else {
             continue;
         };
         let mark = world.mark_of(asked.context, index);
         let hold = hold_of(asked, (type_, asked.context, mark, Standing::Runs), world).await?;
-        around.push((path, count.first, hold));
+        around = around.with((path, count.first, hold), world);
     }
-    Ok(around)
+    Ok(around.read(world).to_vec())
 }
 
 /// Refuses what a function written inside another captures that is not
@@ -1705,18 +1784,18 @@ pub(crate) fn objective_captures<'b>(
     (uses, outer, kind, result): (Uses, u32, Kind, Value),
     world: &World<'b>,
 ) -> Result<(), Refusal> {
-    let captured: Vec<(u32, Term)> = world
-        .mentions(uses)
-        .into_iter()
-        .filter(|(level, _)| *level < outer)
-        .collect();
-    if captured.is_empty()
+    let mentions = world.mentions(uses);
+    if !mentions.iter().any(|(level, _)| *level < outer)
         || (kind == Kind::Erased && judged(asked, (Judgment::Objective, result), world).await?)
     {
         return Ok(());
     }
     let depth = world.depth(asked.context);
-    for (level, site) in captured {
+    for at in indices(0..mentions.len()) {
+        let (level, site) = mentions[at];
+        if level >= outer {
+            continue;
+        }
         let Some(type_) = world.type_of(asked.context, depth - 1 - level) else {
             continue;
         };
@@ -1767,22 +1846,25 @@ fn judged<'b>(
         }
         Ok(facts)
     };
-    let (_, facts) = computed(asked, Budget::new(), step, world).await?;
-    if facts.is_empty() {
-        return Ok(false);
-    }
-    let with_facts = ask(world.property_asked(PropertyAsked {
-        property,
-        type_,
-        context: asked.context,
-        clock: world.whole_clock(),
-        facts: world.store.values(&facts),
-        standing: Standings::NONE,
-        inside: None,
-        matching: Matching::NONE,
-    }))
-    .await
-    .map_err(|refusal| world.placed(asked, refusal))?;
+    let with_facts = {
+        let (_, facts) = computed(asked, Budget::new(), step, world).await?;
+        if facts.is_empty() {
+            return Ok(false);
+        }
+        world.property_asked(PropertyAsked {
+            property,
+            type_,
+            context: asked.context,
+            clock: world.whole_clock(),
+            facts: world.store.values(&facts),
+            standing: Standings::NONE,
+            inside: None,
+            matching: Matching::NONE,
+        })
+    };
+    let with_facts = ask(with_facts)
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
     Ok(Judged::of_word(with_facts.0).holds())
 }
 
@@ -1846,7 +1928,7 @@ pub(crate) fn looks_at<'b>(
     if asked.standing != Standing::Runs
         || constant
         || !matches!(hold, Hold::Ghost | Hold::Tracked)
-        || taken.constructors.len() < 2
+        || taken.constructor_count(world) < 2
         || fitting_built(asked, taken, world).await? < 2
     {
         return Ok(Uses::default());
@@ -1870,23 +1952,24 @@ pub(crate) fn branch_binders<'b>(
         Hold,
     ),
     world: &World<'b>,
-) -> Result<(Vec<Binder>, bool), Refusal> {
+) -> Result<(Array<Binder>, bool), Refusal> {
     let depth = world.depth(context);
     let mut ended = false;
-    let marks = constructor.map_or_else(Vec::new, |constructor| {
+    let marks = constructor.map_or_else(Array::new, |constructor| {
         let block = world.source(constructor.source);
         match block
             .declaration(constructor.member)
             .map(|declared| block.form(declared.type_()))
         {
-            Some(Form::FunctionType { binders, .. }) => (0..binders.len())
-                .map(|index| binders.get(index).mark)
-                .collect(),
-            _ => Vec::new(),
+            Some(Form::FunctionType { binders, .. }) => Array::of(
+                (0..binders.len()).map(|index| binders.get(index).mark),
+                world,
+            ),
+            _ => Array::new(),
         }
     });
-    let mut binders = Vec::new();
-    for level in start..depth {
+    let mut binders = Array::new();
+    for level in indices(start..depth) {
         let index = depth - 1 - level;
         let Some(type_) = world.type_of(context, index) else {
             continue;
@@ -1896,20 +1979,23 @@ pub(crate) fn branch_binders<'b>(
         ended |= ends;
         let hold = match field < fields {
             true => {
-                let mark = marks.get(parameters + field).copied().flatten();
+                let mark = marks.read(world).get(parameters + field).copied().flatten();
                 let own = hold_of(asked, (type_, context, mark, hold.under()), world).await?;
                 hold.field(own)
             }
             false => Hold::Ghost,
         };
-        binders.push(Binder {
-            level,
-            hold,
-            type_,
-            context,
-            site: asked.term,
-            ends,
-        });
+        binders = binders.with(
+            Binder {
+                level,
+                hold,
+                type_,
+                context,
+                site: asked.term,
+                ends,
+            },
+            world,
+        );
     }
     Ok((binders, ended))
 }

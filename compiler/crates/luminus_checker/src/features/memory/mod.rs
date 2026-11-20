@@ -24,7 +24,7 @@
 
 pub(crate) mod cut;
 
-use luminus_rules::{Feature, Question, Refusal, ValueId, ask, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Id;
 use luminus_terms::{Class, Form, Known, Read};
 
@@ -76,8 +76,12 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
             .ok_or_else(|| refuse(Wrong::Malformed))?;
         Ok((pointer, cell_stands(here, work, of, field, cell)?))
     };
-    let (_, (pointer, needed)) = stepped(asked, Budget::new(), step, world).await?;
-    for (context, found, expected) in needed {
+    let (pointer, needed) = {
+        let (_, (pointer, needed)) = stepped(asked, Budget::new(), step, world).await?;
+        (pointer, Array::of(needed, world))
+    };
+    for at in indices(0..needed.len()) {
+        let (context, found, expected) = needed.read(world)[at];
         fits(asked, (context, found, expected), world).await?;
     }
     let at = At::item(asked, address_type);
@@ -174,13 +178,13 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let items: Vec<_> = items.iter().collect();
     let items_count = items.len();
     let refuse = move |wrong| here.refuse(wrong);
     let mut budget = Budget::new();
     let mut parts = Parts::default();
-    let mut stated = Vec::with_capacity(2);
-    for term in [type_, cells] {
+    let mut stated = Array::new();
+    for at in indices(0..2) {
+        let term = [type_, cells][at];
         let typed = {
             let answered = ask(world.infer(here.erased(term, asked.context))).await?;
             parts.part(answered)
@@ -193,8 +197,9 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
         };
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
-        stated.push(value);
+        stated = stated.with(value, world);
     }
+    let stated = [stated.read(world)[0], stated.read(world)[1]];
     let reader = here.reader();
     let type_stated = stated[0];
     let step = move |work: &mut Work<'_>| {
@@ -230,7 +235,8 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
         }
     }
     fits(asked, (asked.context, array, stated[1]), world).await?;
-    for term in items {
+    for item in indices(0..items_count) {
+        let term = items.get(item);
         let typed = {
             let answered = ask(world.check(here.part(term, asked.context, Some(held)))).await?;
             parts.part(answered)

@@ -119,7 +119,7 @@ mod sealed {
 pub struct Unguarded;
 
 /// The guard of an unguarded rule: never started.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct NeverGuard;
 
 impl Coroutine<Reply> for NeverGuard {
@@ -210,13 +210,10 @@ pub struct Reading<T> {
 
 impl<T> Clone for Reading<T> {
     fn clone(&self) -> Self {
-        Reading {
-            verb: self.verb,
-            sent: self.sent,
-            yes: self.yes,
-        }
+        *self
     }
 }
+impl<T> Copy for Reading<T> {}
 
 impl<T: Value> Coroutine<Reply> for Reading<T> {
     type Yield = Verb;
@@ -973,18 +970,17 @@ impl<
             return self.rest.copy(&mut frames.2, frame);
         }
         if frame.guard {
-            let guard = frames
+            let guard = *frames
                 .1
                 .get(Id::from_index(frame.index as usize))
-                .expect("a live frame")
-                .clone();
+                .expect("a live frame");
             return Self::guard_frame(frames.1.insert(guard));
         }
-        let rule = frames
+        // A copy of the frame's bytes (`verbs.rs`, `Rule`).
+        let rule = *frames
             .0
             .get(Id::from_index(frame.index as usize))
-            .expect("a live frame")
-            .clone();
+            .expect("a live frame");
         Self::body(frames.0.insert(rule))
     }
 

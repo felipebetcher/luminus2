@@ -15,7 +15,7 @@
 //!
 //! Time: O(the words of the number), or one question for each item.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Form, Known, Read, Term};
 
 use crate::World;
@@ -90,7 +90,6 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let items: Vec<Term> = items.iter().collect();
     let mut parts = Parts::default();
     let typed = {
         let answered = ask(world.infer(here.erased(stated, asked.context))).await?;
@@ -112,7 +111,8 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
             }));
         }
     };
-    for term in items {
+    for item in indices(0..items.len()) {
+        let term = items.get(item);
         let typed = {
             let answered =
                 ask(world.check(here.part(term, asked.context, Some(item_type)))).await?;

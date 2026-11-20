@@ -16,7 +16,7 @@
 //! Time: the class of the proof's type, and of each field of its one
 //! constructor where it has one, past the class of what is read.
 
-use luminus_rules::{Question, Refusal, ValueId, ask, rule};
+use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Id;
 use luminus_terms::Declaration;
 
@@ -119,11 +119,15 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
     if read.taken_apart {
         // The fields of its one constructor, where it has at most one.
         let step = move |work: &mut Work<'_>| walk.singleton_fields(work, read.whole);
-        let (_, fields) = settled(Some(at), budget, step, world).await?;
-        let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
+        let fields = {
+            let (_, fields) = settled(Some(at), budget, step, world).await?;
+            let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
+            fields.map(|fields| Array::of(fields, world))
+        };
         if let Some(fields) = fields {
             let mut stands = true;
-            for field in fields {
+            for at_field in indices(0..fields.len()) {
+                let field = fields.read(world)[at_field];
                 if field.fixed {
                     continue;
                 }

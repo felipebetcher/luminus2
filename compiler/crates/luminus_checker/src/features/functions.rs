@@ -29,7 +29,7 @@
 //! (`decided_since`). A call of the member stated `outer` has the type
 //! memory answers (`OuterResult`).
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, SequenceStatement};
 
 use crate::World;
@@ -68,13 +68,13 @@ pub(crate) fn infer_function_type<'b>(
     };
     let mut budget = Budget::new();
     let mut parts = Parts::default();
-    let mut defaulted: Vec<Defaulted> = Vec::new();
-    let mut levels: Vec<Level> = Vec::new();
+    let mut defaulted: Array<Defaulted> = Array::new();
+    let mut levels: Array<Level> = Array::new();
     // The binders a key's type may not name (`constants.rs`).
     let keyed = (0..binders.len()).any(|index| binders.get(index).constant);
     let mut running = Running::default();
     let mut context = asked.context;
-    for index in 0..binders.len() {
+    for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let typed = {
             let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
@@ -88,14 +88,14 @@ pub(crate) fn infer_function_type<'b>(
         };
         let (level, type_);
         (budget, (level, type_)) = computed(asked, budget, step, world).await?;
-        levels.push(level);
+        levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
         if keyed && binder.constant {
             running.key(here, (binders, index))?;
-            running.note(false);
+            running.note(world, false);
         } else if keyed {
             let reader = here.reader_in(context);
             let step = move |work: &mut Work<'_>| chosen_type(reader, work, type_);
@@ -107,12 +107,12 @@ pub(crate) fn infer_function_type<'b>(
                 let class = TypeClass::of_word(ask(class).await?.0);
                 runs = class.marked(binder.mark) != TypeClass::GHOST;
             }
-            running.note(runs);
+            running.note(world, runs);
         }
         if binder.default != Default::Written && !binder.constant {
             let at = here.part(binder.type_, context, None);
             let given = matches!(binder.default, Default::Given(_));
-            defaulted.push((index, at, binder.mark, type_, given));
+            defaulted = defaulted.with((index, at, binder.mark, type_, given), world);
         }
         if let Default::Given(default) = binder.default {
             let typed = {
@@ -135,7 +135,7 @@ pub(crate) fn infer_function_type<'b>(
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let level;
     (budget, level) = sort_level(asked, budget, type_type, world).await?;
-    levels.push(level);
+    levels = levels.with(level, world);
     if !defaulted.is_empty() {
         let (_, result) = evaluated(asked, budget, (context, result), world).await?;
         let erased = kind == luminus_terms::Kinded::Is(Kind::Erased);
@@ -144,7 +144,7 @@ pub(crate) fn infer_function_type<'b>(
     let store = &world.store;
     let sort = store.value(Node::Sort {
         class: None,
-        level: store.max(&levels),
+        level: store.max(levels.read(world)),
     });
     answer(asked, (parts, sort), world).await
 }
@@ -165,7 +165,7 @@ type Defaulted = (usize, Asked, Option<luminus_terms::Class>, Value, bool);
 #[rule]
 fn defaults_stand<'b>(
     asked: Asked,
-    (defaulted, erased, result, context): (Vec<Defaulted>, bool, Value, Context),
+    (defaulted, erased, result, context): (Array<Defaulted>, bool, Value, Context),
     world: &World<'b>,
 ) -> Result<(), Refusal> {
     let here = Here::new(world, asked);
@@ -186,7 +186,8 @@ fn defaults_stand<'b>(
         }
         None => !erased,
     };
-    for (index, at, mark, type_, given) in defaulted {
+    for position in indices(0..defaulted.len()) {
+        let (index, at, mark, type_, given) = defaulted.read(world)[position];
         if !fields_run || parameters.is_some_and(|parameters| index < parameters) {
             continue;
         }
@@ -239,8 +240,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             expected,
         }));
     }
-    let asked_marks = world.binder_marks(closure);
-    let bounds = parameters(world, closure);
+    let bounds = Array::of(parameters(world, closure), world);
     let of_member = asked.context == crate::world::Context::EMPTY
         && matches!(
             world.block.declaration(asked.member),
@@ -259,10 +259,10 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
     };
     let mut parts = Parts::default();
     let mut context = asked.context;
-    let mut variables: Vec<Value> = Vec::new();
-    let mut bound = Vec::new();
+    let mut variables: Array<Value> = Array::new();
+    let mut bound = Array::new();
     let mut ended = false;
-    for index in 0..binders.len() {
+    for index in indices(0..binders.len()) {
         let binder = binders.get(index);
         let typed = {
             let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
@@ -294,13 +294,13 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             let at = here.part(binder.type_, context, None);
             ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
-        let before = variables.clone();
-        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let step =
+            move |work: &mut Work<'_>| reader.binder_type(work, closure, variables.read(world));
         let asked_type;
         (budget, asked_type) = computed(asked, budget, step, world).await?;
         let depth = world.depth(context);
         same(asked, (context, type_, asked_type), world).await?;
-        let asked_mark = asked_marks.get(index).copied().flatten();
+        let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
             let alike = Fit::Alike(binder.mark, asked_mark);
@@ -322,9 +322,12 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             && standing != Standing::Erased
             && never_built(here.asked, (type_, context), world).await?;
         ended |= ends;
-        variables.push(world.store.variable(depth));
+        variables = variables.with(world.store.variable(depth), world);
         let variable = Variable {
-            bound: match (closed, bounds.get(index).copied().unwrap_or(false)) {
+            bound: match (
+                closed,
+                bounds.read(world).get(index).copied().unwrap_or(false),
+            ) {
                 (true, _) => Bound::Constant,
                 (false, true) => Bound::Program,
                 (false, false) => Bound::Closed,
@@ -335,28 +338,23 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             world.bind_variable(context, (type_, None), variable),
             binder.mark,
         );
-        bound.push(Binder {
+        let binder = Binder {
             level: depth,
             hold,
             type_,
             context,
             site: binder.type_,
             ends,
-        });
+        };
+        bound = bound.with(binder, world);
     }
-    let variables = std::mem::take(&mut variables);
-    let step = move |work: &mut Work<'_>| reader.result(work, closure, &variables);
+    let step = move |work: &mut Work<'_>| reader.result(work, closure, variables.read(world));
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
         ask(world.fits(here.asked, result, context, Fit::InProgram)).await?;
     }
-    let mut parts = event(
-        asked,
-        (parts, Event::Binds(std::mem::take(&mut bound))),
-        world,
-    )
-    .await?;
+    let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
     let typed = {
         let answered = ask(world.check(Asked {
             standing,
@@ -446,18 +444,17 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     if reader.binders(closure) != arguments.len() {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let marks = world.binder_marks(closure);
     // How the binders of a tracked function hold what they are given.
     let held_where = match (kind, asked.standing) {
         (Kind::Tracked, _) | (_, Standing::Tracked) => Standing::Tracked,
         _ => Standing::Runs,
     };
-    let mut values: Vec<Value> = Vec::new();
-    for index in 0..arguments.len() {
+    let mut values: Array<Value> = Array::new();
+    for index in indices(0..arguments.len()) {
         let argument = arguments.get(index);
         // An argument of a type former, of a constructor's parameter, of
         // an erased function or for an erased binder is erased.
-        let mark = marks.get(index).copied().flatten();
+        let mark = world.binder_mark(closure, index);
         let key = binder_key(world, closure, index);
         let role = builds.role(index as u32);
         // Whether the binder is read as erased: where a call of a function
@@ -467,9 +464,8 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
                 || key
                 || matches!(kind, Kind::Erased | Kind::Checked)
                 || matches!(role, Role::Former | Role::Parameter));
-        let before = values.clone();
         let step = move |work: &mut Work<'_>| {
-            let type_ = reader.binder_type(work, closure, &before)?;
+            let type_ = reader.binder_type(work, closure, values.read(world))?;
             let erased = read && erased_binder(here.reader(), work, mark, type_)?;
             Ok((type_, erased))
         };
@@ -526,18 +522,18 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         parts = place(asked, (parts, typed, stands), world).await?;
         let value;
         (budget, value) = evaluated(asked, budget, (asked.context, argument), world).await?;
-        values.push(value);
+        values = values.with(value, world);
     }
-    let given = values.clone();
     let step = move |work: &mut Work<'_>| {
+        let given = values.read(world);
         let value = match join {
             true => world.store.variable(0),
             false => here.evaluate(work, asked.context, function)?,
         };
-        let outer = world.outer_result(reader, work, asked, (value, &given))?;
+        let outer = world.outer_result(reader, work, asked, (value, given))?;
         let result = match outer {
             Some(_) => None,
-            None => Some(reader.result(work, closure, &given)?),
+            None => Some(reader.result(work, closure, given)?),
         };
         Ok((value, outer, result))
     };
@@ -617,13 +613,13 @@ fn type_binder(
 
 /// What a function type's binders before the one in work are: whether
 /// each runs, which the type of a key may not name.
-#[derive(Clone, Default)]
-struct Running(Vec<bool>);
+#[derive(Clone, Copy, Default)]
+struct Running(Array<bool>);
 
 impl Running {
     /// Notes whether the next binder runs.
-    fn note(&mut self, runs: bool) {
-        self.0.push(runs);
+    fn note(&mut self, world: &World<'_>, runs: bool) {
+        self.0 = self.0.with(runs, world);
     }
 
     /// Refuses the binder `index` of `binders`, a key, where its type
@@ -636,7 +632,7 @@ impl Running {
         let named = parameters_named(here.world.block, binders.get(index).type_, index as u32);
         match named
             .iter()
-            .zip(&self.0)
+            .zip(self.0.read(here.world))
             .any(|(named, runs)| *named && *runs)
         {
             true => Err(here.refuse(Wrong::KeyOutOfPlace)),

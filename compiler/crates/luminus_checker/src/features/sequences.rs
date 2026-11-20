@@ -53,7 +53,7 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Boxed, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 
 use crate::World;
@@ -126,14 +126,14 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
     let mut context = asked.context;
     // The values opened, each with where it was opened: what is read out
     // of a proof is asked of the type of the sequence (`properties`).
-    let mut opened_values = Vec::new();
+    let mut opened_values = Array::new();
     let mut cursor = statements.start().word();
     let mut before = 0;
     // What the statements placed; a statement that takes a value apart
     // starts a frame, its rest a branch of what came before it, which
     // closes where the sequence ends.
     let mut parts = Parts::default();
-    let mut frames: Vec<Frame> = Vec::new();
+    let mut frames: Array<Frame> = Array::new();
     let standing = asked.standing;
     while let Some((statement, next)) = statements.read(statements.at(cursor)) {
         let inside = Here::new(world, at(asked, context));
@@ -212,7 +212,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     site: value,
                     ends,
                 };
-                parts = event(inside.asked, (parts, Event::Binds(vec![binder])), world).await?;
+                let binders = Array::of([binder], world);
+                parts = event(inside.asked, (parts, Event::Binds(binders)), world).await?;
             }
             SequenceStatement::Open { value, names } => {
                 let typed = {
@@ -226,7 +227,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     names: names.len() as u32,
                 };
                 parts = place(inside.asked, (parts, typed, stands), world).await?;
-                opened_values.push((inside.asked, value_type, context));
+                opened_values = opened_values.with((inside.asked, value_type, context), world);
                 let (variable, new_value) = parts.bound();
                 let (count, refines) = (names.len(), matches!(ending, Ending::Checked { .. }));
                 let at_context = context;
@@ -306,7 +307,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                                 if !order.is_empty() {
                                     loop_without_key(inside, closure)?;
                                 }
-                                Some(order.into())
+                                Some(Array::of(order.iter().copied(), world))
                             }
                             _ => {
                                 loop_without_key(inside, closure)?;
@@ -352,19 +353,17 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                             parameters: count as u32,
                         };
                         parts = place(inside.asked, (parts, typed, stands), world).await?;
-                        let mut variables = Vec::with_capacity(count);
-                        let mut label_binders = Vec::new();
-                        let marks = world.binder_marks(closure);
+                        let mut variables = Array::new();
+                        let mut label_binders = Array::new();
                         context = named;
-                        for index in 0..count {
-                            let before = variables.clone();
+                        for index in indices(0..count) {
                             let step = move |work: &mut Work<'_>| {
-                                reader.binder_type(work, closure, &before)
+                                reader.binder_type(work, closure, variables.read(world))
                             };
                             let type_;
                             (budget, type_) = computed(inside.asked, budget, step, world).await?;
                             let level = world.depth(context);
-                            let mark = marks.get(index).copied().flatten();
+                            let mark = world.binder_mark(closure, index);
                             let hold = match standing {
                                 Standing::Erased => Hold::Ghost,
                                 _ => {
@@ -372,24 +371,26 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                                         .await?
                                 }
                             };
-                            variables.push(store.variable(level));
+                            variables = variables.with(store.variable(level), world);
                             context = world.with_mark(
                                 world.bind_variable(context, (type_, None), Variable::PROGRAM),
                                 mark,
                             );
-                            label_binders.push(Binder {
+                            let binder = Binder {
                                 level,
                                 hold,
                                 type_,
                                 context,
                                 site: value,
                                 ends: false,
-                            });
+                            };
+                            label_binders = label_binders.with(binder, world);
                         }
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
-                        let step =
-                            move |work: &mut Work<'_>| reader.result(work, closure, &variables);
+                        let step = move |work: &mut Work<'_>| {
+                            reader.result(work, closure, variables.read(world))
+                        };
                         let rest;
                         (budget, rest) = computed(inside.asked, budget, step, world).await?;
                         ending = Ending::Checked { sequence, rest };
@@ -450,26 +451,27 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let step = move |work: &mut Work<'_>| taken_apart(inside, work, value_type);
                 let taken;
                 (budget, taken) = stepped(inside.asked, budget, step, world).await?;
-                let count = taken.constructors.len() as u32;
-                let own: Vec<u32> = others.iter().map(|(number, _)| number).collect();
+                let count = taken.constructor_count(world) as u32;
+                let own = Array::of(others.iter().map(|(number, _)| number), world);
                 if constructor >= count
                     || own
+                        .read(world)
                         .iter()
                         .any(|&number| number >= count || number == constructor)
                 {
                     return Err(inside.refuse(Wrong::Malformed));
                 }
-                let numbers: Vec<u32> = if default.is_some() {
-                    own.clone()
+                let numbers = if default.is_some() {
+                    own
                 } else {
-                    (0..count).filter(|&number| number != constructor).collect()
+                    Array::of((0..count).filter(|&number| number != constructor), world)
                 };
                 let statement_asked = at(asked, context);
                 let scrutinee = (whole, value_type);
                 let mut branched = constructor_branches(
                     statement_asked,
                     parts.branch(),
-                    taken.clone(),
+                    taken,
                     numbers,
                     others,
                     scrutinee,
@@ -478,12 +480,15 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 )
                 .await?;
                 if let Some(default) = default {
-                    let mut excluded = own;
-                    let place = excluded.partition_point(|&number| number < constructor);
-                    excluded.insert(place, constructor);
+                    let excluded = {
+                        let mut excluded = own.read(world).to_vec();
+                        let place = excluded.partition_point(|&number| number < constructor);
+                        excluded.insert(place, constructor);
+                        Array::of(excluded, world)
+                    };
                     let other = default_branch(
                         statement_asked,
-                        (parts.branch(), taken.clone()),
+                        (parts.branch(), taken),
                         excluded,
                         default,
                         scrutinee,
@@ -499,14 +504,13 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 // The rest of the sequence is the branch of the
                 // constructor, which meets the others where it ends.
                 let met = Event::Branches {
-                    branches: branched.map(Box::new),
-                    taken: taken.clone(),
+                    branches: branched.map(|branched| Boxed::new(branched, world)),
+                    taken,
                     rest: true,
                 };
                 parts = event(statement_asked, (parts, met), world).await?;
-                let held = taken.clone();
                 let step =
-                    move |work: &mut Work<'_>| enter(inside, work, &held, constructor, scrutinee);
+                    move |work: &mut Work<'_>| enter(inside, work, &taken, constructor, scrutinee);
                 let entry;
                 (budget, entry) = stepped(inside.asked, budget, step, world).await?;
                 let Entry::Fits(entered) = entry else {
@@ -524,7 +528,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 // constructor: a frame of its own.
                 let mut rest = parts.branch();
                 let bound = Fields {
-                    constructor: taken.constructors.get(constructor as usize).copied(),
+                    constructor: taken.constructor(world, constructor),
                     parameters: taken.parameters,
                     start,
                     count: fields,
@@ -534,10 +538,11 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     reached: true,
                 };
                 rest = event(statement_asked, (rest, Event::Fields(bound)), world).await?;
-                frames.push(Frame {
+                let frame = Frame {
                     outer: std::mem::replace(&mut parts, rest),
                     fields: (start, fields as u32),
-                });
+                };
+                frames = frames.with(frame, world);
                 context = entered;
             }
         }
@@ -556,7 +561,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
         }
     };
     parts = place(inside.asked, (parts, typed, Stands::Value), world).await?;
-    for (at, whole, opened_context) in opened_values {
+    for opened in indices(0..opened_values.len()) {
+        let (at, whole, opened_context) = opened_values.read(world)[opened];
         let reading = Reading {
             whole,
             context: opened_context,
@@ -568,7 +574,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
     }
     // Each frame closes, innermost first, and meets the other branches
     // of its statement.
-    while let Some(frame) = frames.pop() {
+    for closed in indices(0..frames.len()) {
+        let frame = frames.read(world)[frames.len() - 1 - closed];
         parts = event(asked, (parts, Event::Through(Some(frame.fields))), world).await?;
         parts = event(asked, (parts, Event::Close), world).await?;
         parts = absorb(asked, (frame.outer, parts), world).await?;
@@ -580,7 +587,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
 /// What a statement that takes a value apart leaves to the end of the
 /// sequence: what was placed before it, and the fields its rest binds,
 /// by the first and how many.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Frame {
     outer: Parts,
     fields: (u32, u32),

@@ -11,7 +11,7 @@
 //!
 //! How a cast computes, and what an `Equal` stands for, is `equality.rs`.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Form, Read};
 
 use crate::World;
@@ -43,8 +43,9 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let context = asked.context;
     let mut budget = Budget::new();
     let mut parts = Parts::default();
-    let mut sides = Vec::with_capacity(2);
-    for side in [from, to] {
+    let mut sides = Array::new();
+    for at in indices(0..2) {
+        let side = [from, to][at];
         let typed = {
             let answered = ask(world.infer(here.erased(side, context))).await?;
             parts.part(answered)
@@ -57,8 +58,9 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         };
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
-        sides.push(value);
+        sides = sides.with(value, world);
     }
+    let sides = [sides.read(world)[0], sides.read(world)[1]];
     // A proof has to end.
     let typed = {
         let answered = ask(world.infer(here.erased(proof, context))).await?;
@@ -113,8 +115,9 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     };
     let (closure, binder);
     (budget, (closure, binder)) = computed(asked, budget, step, world).await?;
-    let mut sides = Vec::with_capacity(2);
-    for side in [left, right] {
+    let mut sides = Array::new();
+    for at in indices(0..2) {
+        let side = [left, right][at];
         let typed = {
             let answered = ask(world.check(Asked {
                 expected: Some(binder),
@@ -127,8 +130,9 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         let step = move |work: &mut Work<'_>| here.evaluate(work, context, side);
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
-        sides.push(value);
+        sides = sides.with(value, world);
     }
+    let sides = [sides.read(world)[0], sides.read(world)[1]];
     let left_side = sides[0];
     let step = move |work: &mut Work<'_>| {
         let sort = reader.result(work, closure, &[left_side])?;

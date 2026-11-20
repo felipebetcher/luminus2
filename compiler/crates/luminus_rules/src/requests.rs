@@ -22,13 +22,10 @@ pub struct Once<A> {
 
 impl<A> Clone for Once<A> {
     fn clone(&self) -> Self {
-        Once {
-            verb: self.verb,
-            sent: self.sent,
-            read: self.read,
-        }
+        *self
     }
 }
+impl<A> Copy for Once<A> {}
 
 impl<A> Coroutine<Reply> for Once<A> {
     type Yield = Verb;
@@ -199,14 +196,14 @@ pub fn in_force<T: Value>(slot: u32) -> Once<Option<T>> {
 }
 
 /// Runs `body` with what it sees changed; what it saw comes back after.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Under<B, T> {
     change: ScopeChange,
     body: Option<B>,
     state: UnderState<T>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 enum UnderState<T> {
     Start,
     Entered,
@@ -214,7 +211,7 @@ enum UnderState<T> {
     Left(T),
 }
 
-pub fn under<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Clone + Unpin>(
+pub fn under<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Copy + Unpin>(
     change: ScopeChange,
     body: B,
 ) -> Under<B, Result<T, Refusal>> {
@@ -270,7 +267,7 @@ impl<T, B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Unpin>
 /// Runs `body` in a space of its own: a conflict in it is a refusal, and
 /// it leaves nothing. The engine keeps this as it is when the space opens,
 /// and gives it the attempt's answer there.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Attempt<B, T> {
     body: Option<B>,
     opened: bool,
@@ -279,7 +276,7 @@ pub struct Attempt<B, T> {
 
 pub fn attempt<
     T: Value,
-    B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Clone + Unpin,
+    B: Coroutine<Reply, Yield = Verb, Return = Result<T, Refusal>> + Copy + Unpin,
 >(
     body: B,
 ) -> Attempt<B, T> {

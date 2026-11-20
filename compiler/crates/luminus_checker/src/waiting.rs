@@ -32,7 +32,7 @@
 //! rule, and the answers each kept value read.
 
 use luminus_rules::{Reason, Refusal, ask, rule};
-use luminus_structures::{GrowingStack, Id, Map, Stacks, deeper};
+use luminus_structures::{Dictionary, GrowingStack, Id, Kept, Stacks, deeper};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -54,10 +54,10 @@ pub(crate) struct Reads(pub(crate) Option<Id<Box<[Wanted]>>>);
 
 /// What a rule's computations spend and read: the steps they may take
 /// before it refuses, and the replies the rule received.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Budget {
     steps: u64,
-    replies: Map<Wanted, u64>,
+    replies: Dictionary<Wanted, u64>,
     /// Whether a computation reached a bound: taken again, it would reach
     /// it again.
     bounded: bool,
@@ -74,15 +74,17 @@ impl Budget {
     pub fn new() -> Budget {
         Budget {
             steps: STEPS,
-            replies: Map::default(),
+            replies: Dictionary::new(),
             bounded: false,
         }
     }
 
-    /// A computation that spends this budget, on a stack that grows.
-    fn work(&mut self) -> Work<'_> {
+    /// A computation that spends this budget, on a stack that grows,
+    /// reading the replies in `kept`.
+    fn work<'a>(&'a mut self, kept: &'a Kept) -> Work<'a> {
         Work {
             budget: self,
+            kept,
             stack: GrowingStack::new(STACK, Stacks::default()),
             first: None,
             last: None,
@@ -103,6 +105,7 @@ impl Default for Budget {
 /// answers it read.
 pub struct Work<'a> {
     budget: &'a mut Budget,
+    kept: &'a Kept,
     stack: GrowingStack,
     /// The question it read first with no reply: the one its step asks.
     first: Option<Wanted>,
@@ -191,10 +194,10 @@ impl Reader<'_, '_> {
     /// The answer of `wanted`, as the rule received it; none, and the
     /// question wanted, where it holds no reply to it.
     pub(crate) fn answered(self, work: &mut Work<'_>, wanted: Wanted) -> Option<u64> {
-        match work.budget.replies.get(&wanted) {
+        match work.budget.replies.get(&wanted, work.kept) {
             Some(answer) => {
                 work.reads.push(wanted);
-                Some(*answer)
+                Some(answer)
             }
             None => {
                 work.want(wanted);
@@ -228,14 +231,13 @@ pub(crate) fn settled<'b, T, Step>(
     world: &World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Step: FnMut(&mut Work<'_>) -> T + Clone,
-    T: Clone,
+    Step: FnMut(&mut Work<'_>) -> T + Copy,
 {
     let mut step = step;
     let mut budget = budget;
     loop {
         let (result, first) = {
-            let mut work = budget.work();
+            let mut work = budget.work(&world.kept);
             let result = step(&mut work);
             (result, work.first)
         };
@@ -245,7 +247,7 @@ where
         };
         drop(result);
         let answer = answer_of(at, wanted, world).await?;
-        budget.replies.insert(wanted, answer);
+        budget.replies = budget.replies.insert(wanted, answer, world);
     }
 }
 
@@ -301,5 +303,5 @@ pub(crate) fn answer_of<'b>(
 /// words of a fault, written once the rules ended. It holds no reply:
 /// what waits on an answer is written as it stands.
 pub(crate) fn for_words<T>(read: impl FnOnce(&mut Work<'_>) -> T) -> T {
-    read(&mut Budget::new().work())
+    read(&mut Budget::new().work(&Kept::new()))
 }

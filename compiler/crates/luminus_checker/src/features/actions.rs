@@ -64,7 +64,7 @@
 //! functions it holds; at a member, the binders of its type. Space: one
 //! value for each answer.
 
-use luminus_rules::{Refusal, ask, rule};
+use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::World;
@@ -164,13 +164,13 @@ fn least<T: Ord>(one: Option<T>, other: Option<T>) -> Option<T> {
 }
 
 /// What the parts of a rule run, as they are placed (`answers.rs`).
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Acts {
     acting: Acting,
     /// The function of a call, and its arguments, until the call is
     /// told.
     callee: Acting,
-    given: Vec<Given>,
+    given: Array<Given>,
     /// What the name the last part binds holds and how it is bound,
     /// and whether that part runs a call that is no term.
     bound: (Option<Reason>, Bound, bool),
@@ -265,14 +265,17 @@ pub(crate) fn place<'b>(
             };
             acts.bound = (holds, bound, acting.new_value);
         }
-        Stands::Argument { term, at, .. } => acts.given.push(Given {
-            term,
-            typed,
-            acting,
-            type_: at.type_,
-            mark: at.mark,
-            value: None,
-        }),
+        Stands::Argument { term, at, .. } => {
+            let given = Given {
+                term,
+                typed,
+                acting,
+                type_: at.type_,
+                mark: at.mark,
+                value: None,
+            };
+            acts.given = acts.given.with(given, world);
+        }
         Stands::Callee => acts.callee = acting,
         // Nothing runs in an erased function; what the body of any other
         // runs is bound in it.
@@ -309,21 +312,27 @@ pub(crate) fn event<'b>(
                 join: call.join,
                 builds: call.builds != Builds::Nothing,
             };
-            let mut given = std::mem::take(&mut acts.given);
-            for (given, value) in given.iter_mut().zip(call.values) {
-                given.value = Some(value);
-            }
+            let given = acts.given.read(world);
+            let values = call.values.read(world);
+            let given = Array::of(
+                given.iter().enumerate().map(|(position, &given)| Given {
+                    value: values.get(position).copied().or(given.value),
+                    ..given
+                }),
+                world,
+            );
+            acts.given = Array::new();
             let calling = called(asked, (callee, given), world).await?;
             acts.add(acts.callee);
             acts.add(calling.own);
-            for acting in calling.arguments {
+            for &acting in calling.arguments.read(world) {
                 acts.add(acting);
             }
         }
         Event::Branches {
             branches: Some(branches),
             ..
-        } => acts.add(branches.acting.acting),
+        } => acts.add(branches.read(world).acting.acting),
         Event::Moves => acts.add(Acting {
             new_value: true,
             ..Acting::NOTHING
@@ -437,25 +446,23 @@ pub(crate) fn takes_or_gives<'b>(
     if kind == Kind::Erased {
         return Ok(false);
     }
-    let marks = world.binder_marks(closure);
-    let mut values = Vec::new();
+    let mut values = Array::new();
     let mut inner = context;
-    for index in 0..reader.binders(closure) {
-        let mark = marks.get(index).copied().flatten();
+    for index in indices(0..reader.binders(closure)) {
+        let mark = world.binder_mark(closure, index);
         if mark == Some(Class::Tracked) {
             return Ok(true);
         }
-        let before = values.clone();
-        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, &before);
+        let step = move |work: &mut Work<'_>| reader.binder_type(work, closure, values.read(world));
         let binder;
         (budget, binder) = computed(asked, budget, step, world).await?;
         if used_once(asked, (binder, inner, mark), world).await? {
             return Ok(true);
         }
-        values.push(world.store.variable(world.depth(inner)));
+        values = values.with(world.store.variable(world.depth(inner)), world);
         inner = world.bind(inner, binder, None);
     }
-    let step = move |work: &mut Work<'_>| reader.result(work, closure, &values);
+    let step = move |work: &mut Work<'_>| reader.result(work, closure, values.read(world));
     let (_, result) = computed(asked, budget, step, world).await?;
     used_once(asked, (result, inner, None), world).await
 }
@@ -549,9 +556,9 @@ pub(crate) struct Given {
 
 /// What rule 6 makes of a call: what each argument runs where it stands,
 /// and what the call runs itself.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Calling {
-    arguments: Vec<Acting>,
+    arguments: Array<Acting>,
     own: Acting,
 }
 
@@ -559,7 +566,7 @@ struct Calling {
 #[rule]
 fn called<'b>(
     asked: Asked,
-    (callee, arguments): (Callee, Vec<Given>),
+    (callee, arguments): (Callee, Array<Given>),
     world: &World<'b>,
 ) -> Result<Calling, Refusal> {
     let here = Here::new(world, asked);
@@ -601,18 +608,18 @@ fn called<'b>(
                     (0..binders.len() as u32).filter(|&at| binders.get(at as usize).constant),
                 );
             }
-            through
+            Array::of(through, world)
         }
-        _ => Vec::new(),
+        _ => Array::new(),
     };
-    let mut placed = Vec::with_capacity(arguments.len());
-    // An iterator of its own: no borrow is held across a question.
-    for (position, given) in arguments.clone().into_iter().enumerate() {
+    let mut placed = Array::new();
+    for position in indices(0..arguments.len()) {
+        let given = arguments.read(world)[position];
         let acting = given.acting;
-        let at_through = through.contains(&(position as u32));
+        let at_through = through.read(world).contains(&(position as u32));
         let decides = (term && kind == Kind::Runs && !callee.builds) || at_through;
         if acting == Acting::NOTHING && !decides {
-            placed.push(acting);
+            placed = placed.with(acting, world);
             continue;
         }
         let held = match given.mark {
@@ -636,7 +643,7 @@ fn called<'b>(
                 }
             }
         };
-        placed.push(placing);
+        placed = placed.with(placing, world);
         if !decides || !held.code {
             continue;
         }
