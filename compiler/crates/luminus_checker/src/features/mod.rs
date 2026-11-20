@@ -5,6 +5,7 @@
 pub mod block;
 pub mod casts;
 pub mod decided;
+pub mod declarations;
 pub mod functions;
 pub mod held;
 pub mod known;

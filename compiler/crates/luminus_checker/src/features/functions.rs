@@ -118,6 +118,15 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
     let mut variables: Vec<Value> = Vec::new();
     for index in 0..binders.len() {
         let binder = binders.get(index);
+        // A key is a binder of its function's type: one is written where
+        // the type has one, and none elsewhere (`language/values.md`,
+        // Constants and keys).
+        if type_binder(world, closure, index).map(|asked| asked.constant) != Some(binder.constant) {
+            return Err(here.refuse(Wrong::Mismatch {
+                found: None,
+                expected,
+            }));
+        }
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
         reaching.add(world, typed);
         here.type_level(&mut budget, typed)?;
@@ -310,8 +319,17 @@ fn binder_mark(
     closure: crate::values::Closure,
     index: usize,
 ) -> Option<luminus_terms::Class> {
+    type_binder(world, closure, index).and_then(|binder| binder.mark)
+}
+
+/// The binder `index` of the function type of `closure`, as written.
+fn type_binder(
+    world: &World<'_>,
+    closure: crate::values::Closure,
+    index: usize,
+) -> Option<luminus_terms::Binder> {
     match world.source(closure.source).form(closure.term) {
-        Form::FunctionType { binders, .. } if index < binders.len() => binders.get(index).mark,
+        Form::FunctionType { binders, .. } if index < binders.len() => Some(binders.get(index)),
         _ => None,
     }
 }
