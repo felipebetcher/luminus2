@@ -640,12 +640,7 @@ impl Frame<'_, '_> {
 
 /// The mark of each binder of the form of a closure.
 fn binder_marks(reader: Reader<'_, '_>, closure: Closure) -> Vec<Option<Class>> {
-    match reader.world.source(closure.source).form(closure.term) {
-        Form::FunctionType { binders, .. }
-        | Form::Function { binders, .. }
-        | Form::TupleType { binders } => (0..binders.len())
-            .map(|index| binders.get(index).mark)
-            .collect(),
-        _ => Vec::new(),
-    }
+    (0..reader.binders(closure))
+        .map(|index| reader.binder_mark(closure, index))
+        .collect()
 }

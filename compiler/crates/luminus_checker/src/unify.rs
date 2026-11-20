@@ -130,7 +130,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// fit leaves the equation, which a branch then states. Their levels
     /// are aside: an equation is at every level.
     pub fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        let mut converting = Converting::levels_aside(self.reader);
+        let mut converting = Converting::shapes(self.reader);
         let depth = self.world().depth(self.context);
         match converting.compare(work, depth, left, right, Comparison::Same) {
             Err(Wrong::Missing(_)) => Ok(false),

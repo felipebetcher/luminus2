@@ -39,7 +39,7 @@ use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
 use crate::features::answers::{Event, Parts, Stands, answer, event, place};
-use crate::features::levels::fits;
+use crate::features::conversion::fits;
 use crate::features::memory::cell_stands;
 use crate::features::numbers::item;
 use crate::features::properties::Property;
@@ -660,7 +660,7 @@ fn as_it_stands(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::levels_aside(reader).compare(work, reader.depth, left, right, Comparison::Same)
+    Converting::shapes(reader).compare(work, reader.depth, left, right, Comparison::Same)
 }
 
 /// The place of the part among the arguments of a token type: the first

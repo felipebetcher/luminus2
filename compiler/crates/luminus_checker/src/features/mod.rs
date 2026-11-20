@@ -7,6 +7,7 @@ pub mod answers;
 pub mod block;
 pub mod casts;
 pub mod constants;
+pub mod conversion;
 pub mod copies;
 pub mod cut;
 pub mod decided;

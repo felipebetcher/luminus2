@@ -248,13 +248,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let gives = self.result(work, closure, arguments)?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
-        if !Converting::levels_aside(self).compare(
-            work,
-            self.depth,
-            gives,
-            result,
-            Comparison::Same,
-        )? {
+        if !Converting::shapes(self).compare(work, self.depth, gives, result, Comparison::Same)? {
             return Ok(None);
         }
         self.apply(work, self.mention(read, instance)?, arguments)

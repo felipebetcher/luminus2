@@ -23,7 +23,7 @@ use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Read};
 
 use crate::World;
 use crate::evaluate::{Budget, Reader, Work};
-use crate::features::levels::fits;
+use crate::features::conversion::fits;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };

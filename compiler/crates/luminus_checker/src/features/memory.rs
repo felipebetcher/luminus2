@@ -29,7 +29,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::levels::fits;
+use crate::features::conversion::fits;
 use crate::features::numbers::item;
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value};

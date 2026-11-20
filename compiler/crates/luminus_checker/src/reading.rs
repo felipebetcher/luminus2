@@ -169,7 +169,7 @@ impl Reading {
     /// not refute what was read, that feature may read the atom as a
     /// number. A computation that stops names none.
     pub(crate) fn waits(&self, reader: Reader<'_, '_>, work: &mut Work<'_>) -> Option<Missing> {
-        let converting = Converting::levels_aside(reader);
+        let converting = Converting::shapes(reader);
         self.atoms
             .iter()
             .find_map(|atom| converting.waits_on_missing(work, *atom).ok().flatten())
@@ -760,7 +760,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             let read = match bound {
                 Bound::Number(number) => self.read_number(work, number, Sort::Natural)?,
                 Bound::Part(part) => {
-                    let mut converting = Converting::levels_aside(self.reader);
+                    let mut converting = Converting::shapes(self.reader);
                     if converting.compare(work, self.depth, whole, part, Comparison::Same)? {
                         return Ok(None);
                     }
@@ -981,7 +981,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// its sort it converts with.
     fn atom(&mut self, work: &mut Work<'_>, met: Value, sort: Sort) -> Result<Polynomial, Wrong> {
         let mut found = None;
-        let mut converting = Converting::levels_aside(self.reader);
+        let mut converting = Converting::shapes(self.reader);
         for &(atom, of, unknown) in &self.atoms {
             if of == sort && converting.compare(work, self.depth, atom, met, Comparison::Same)? {
                 found = Some(unknown);

@@ -992,8 +992,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let scrutinee_type = self.reader.weak_head(work, scrutinee_type)?;
         // A closed scrutinee that waits on what another feature computes
         // is a value there, which takes one branch.
-        if let Some(missing) =
-            Converting::levels_aside(self.reader).waits_on_missing(work, scrutinee)?
+        if let Some(missing) = Converting::shapes(self.reader).waits_on_missing(work, scrutinee)?
             && self.closed(work, scrutinee)?
         {
             return Err(Wrong::Missing(missing));
@@ -1703,6 +1702,20 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
             }
         }
     }
+}
+
+/// The class of `type_`, read in `context`, where the question `asked`
+/// needs it.
+#[rule]
+pub(crate) fn class_of<'b>(
+    asked: Asked,
+    (type_, context): (Value, Context),
+    world: &World<'b>,
+) -> Result<TypeClass, Refusal> {
+    let class = ask(world.property(Property::Class, type_, context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(TypeClass::of_word(class.0))
 }
 
 #[rule]

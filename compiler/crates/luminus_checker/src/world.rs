@@ -11,7 +11,7 @@ use luminus_structures::{Id, Interned, Set};
 use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
-use crate::convert::AtMost;
+use crate::convert::Need;
 use crate::evaluate::Work;
 use crate::features::actions::{Acting, Reason};
 use crate::features::held::{Held, HeldNode};
@@ -38,8 +38,8 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// The facts about levels a comparison needs (`features/levels.rs`).
-    pub(crate) level_facts: Interned<Box<[AtMost]>>,
+    /// What comparisons need (`features/conversion.rs`).
+    pub(crate) needs: Interned<Box<[Need]>>,
     /// The properties of types asked (`features/properties`).
     pub(crate) properties: crate::features::properties::Tables,
     /// The rules of computation the block states (`computation.rs`).
@@ -59,7 +59,7 @@ impl<'b> World<'b> {
             uses: Interned::new(),
             paths: Interned::new(),
             faults: Interned::new(),
-            level_facts: Interned::new(),
+            needs: Interned::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
         };

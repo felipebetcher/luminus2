@@ -28,7 +28,7 @@ use crate::features::answers::{
     At, Body, Builds, Call, Event, Parts, Role, Stands, answer, event, place,
 };
 use crate::features::constants::{self, Running};
-use crate::features::levels::same;
+use crate::features::conversion::same;
 use crate::features::memory;
 use crate::features::properties::class::TypeClass;
 use crate::features::properties::{Fit, Property, binders_of};

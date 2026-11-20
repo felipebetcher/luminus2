@@ -9,7 +9,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::levels::fits;
+use crate::features::conversion::fits;
 use crate::features::properties::Fit;
 use crate::questions::{Check, Infer};
 use crate::values::Node;

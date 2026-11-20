@@ -1078,6 +1078,16 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.evaluate(work, closure.source, closure.instance, environment, result)
     }
 
+    /// The mark written on binder `index` of the form of a closure.
+    pub fn binder_mark(self, closure: Closure, index: usize) -> Option<luminus_terms::Class> {
+        match self.world.source(closure.source).form(closure.term) {
+            Form::FunctionType { binders, .. }
+            | Form::Function { binders, .. }
+            | Form::TupleType { binders } => binders.get(index).mark,
+            _ => None,
+        }
+    }
+
     /// How many binders the form of a closure has.
     pub fn binders(self, closure: Closure) -> usize {
         match self.world.source(closure.source).form(closure.term) {

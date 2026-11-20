@@ -294,7 +294,7 @@ impl Hole<'_, '_> {
         met: Value,
         sort: u32,
     ) -> Result<Polynomial, Wrong> {
-        let mut converting = Converting::levels_aside(self.reader);
+        let mut converting = Converting::shapes(self.reader);
         for &(atom, of, unknown) in &self.atoms {
             if of == Sort::Fraction(sort)
                 && converting.compare(work, self.depth, atom, met, Comparison::Same)?
@@ -465,7 +465,7 @@ pub(crate) fn stated_law(
     let mut hole = Hole::new(reader, reader.depth, luminus_structures::Map::default());
     let (types, values) = hole.opened(work, closure)?;
     let result = reader.result(work, closure, &values)?;
-    let mut converting = Converting::levels_aside(reader);
+    let mut converting = Converting::shapes(reader);
     let mut same = |work: &mut Work<'_>, depth, left, right| {
         converting.compare(work, depth, left, right, Comparison::Same)
     };

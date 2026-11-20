@@ -2,13 +2,9 @@
 //! levels the rules need, and the levels a block states
 //! (`crate::universes`).
 //!
-//! A comparison of two types (`fits`, `same`) asks, before it answers,
-//! that the facts `lower <= upper` it needs hold (`Holds`), named by the
-//! term that needs them, so no rule can compare and drop them; so do the
-//! fields of a constructor (`FieldsFit`). Each is found among the edges
-//! the block states, which a block that mentions this one reads
-//! (`World::holds`), with no search.
-//! The block asks at its end that what it states of its levels holds
+//! The facts `lower <= upper` a comparison needs are what it needs of
+//! levels (`features/conversion.rs`); so are those of the fields of a
+//! constructor (`FieldsFit`), asked the same way. The block asks at its end that what it states of its levels holds
 //! together (`StatedLevels`).
 //!
 //! A `type` stands at the `max` of the levels of the fields of its
@@ -16,22 +12,18 @@
 //! level is at most the sort of its `type`.
 
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
-use luminus_structures::Id;
 use luminus_terms::{Declaration, Form, Member, Read};
 
 use crate::World;
-use crate::convert::{AtMost, Comparison, Converting};
+use crate::convert::{AtMost, Need};
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
-use crate::values::{Environment, Instance, Node, Refinements, Source, Value as Valued};
+use crate::features::conversion::require;
+use crate::values::{Environment, Instance, Node, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
 pub struct Levels;
 impl Feature for Levels {}
-
-/// That the facts hold, as the question of a term needs them.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Holds(Id<Asked>, Id<Box<[AtMost]>>);
 
 /// That each field of a constructor of the block is at most the sort of
 /// its `type`.
@@ -41,18 +33,6 @@ pub struct FieldsFit(pub Member);
 /// That what the block states of its levels holds together.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct StatedLevels;
-
-impl Value for Holds {
-    fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()) | u64::from(self.1.word()) << 32)
-    }
-    fn of(id: ValueId) -> Holds {
-        Holds(
-            Id::from_word(id.0 as u32).expect("a question"),
-            Id::from_word((id.0 >> 32) as u32).expect("a list of facts"),
-        )
-    }
-}
 
 impl Value for FieldsFit {
     fn id(self) -> ValueId {
@@ -72,14 +52,6 @@ impl Value for StatedLevels {
     }
 }
 
-impl Question for Holds {
-    type Answer = ();
-    type Owner = Levels;
-    fn join(self, (): (), (): ()) -> Option<()> {
-        Some(())
-    }
-}
-
 impl Question for FieldsFit {
     type Answer = ();
     type Owner = Levels;
@@ -94,76 +66,6 @@ impl Question for StatedLevels {
     fn join(self, (): (), (): ()) -> Option<()> {
         Some(())
     }
-}
-
-/// That the facts `needs`, which the question `asked` needs, hold.
-#[rule]
-fn require<'b>(asked: Asked, needs: Vec<AtMost>, world: &World<'b>) -> Result<(), Refusal> {
-    if needs.is_empty() {
-        return Ok(());
-    }
-    let question = Holds(
-        world.asked.intern(asked),
-        world.level_facts.intern(needs.into()),
-    );
-    ask(question).await
-}
-
-/// That `found` fits where `expected` is asked, at `context`, and the
-/// facts about levels that needs.
-#[rule]
-pub(crate) fn fits<'b>(
-    asked: Asked,
-    (context, found, expected): (Context, Valued, Valued),
-    world: &World<'b>,
-) -> Result<(), Refusal> {
-    let needs = compared(asked, (context, found, expected), Comparison::Fits, world)?;
-    require(asked, needs, world).await
-}
-
-/// That `found` is `expected`, at `context`, and the facts about levels
-/// that needs.
-#[rule]
-pub(crate) fn same<'b>(
-    asked: Asked,
-    (context, found, expected): (Context, Valued, Valued),
-    world: &World<'b>,
-) -> Result<(), Refusal> {
-    let needs = compared(asked, (context, found, expected), Comparison::Same, world)?;
-    require(asked, needs, world).await
-}
-
-/// The facts about levels the comparison of `found` with `expected` at
-/// `context` needs, where it holds.
-fn compared(
-    asked: Asked,
-    (context, found, expected): (Context, Valued, Valued),
-    comparison: Comparison,
-    world: &World<'_>,
-) -> Result<Vec<AtMost>, Refusal> {
-    let here = Here::new(world, asked);
-    let mut budget = Budget::new();
-    let mut converting = Converting::new(here.reader_in(context));
-    let depth = world.depth(context);
-    match converting.compare(&mut budget.work(), depth, found, expected, comparison) {
-        Ok(true) => Ok(converting.needs()),
-        Ok(false) => Err(here.refuse(Wrong::Mismatch {
-            found: Some(found),
-            expected,
-        })),
-        Err(wrong) => Err(here.refuse(wrong)),
-    }
-}
-
-#[rule]
-pub(crate) fn holds<'b>(question: Holds, world: &World<'b>) -> Result<(), Refusal> {
-    let asked = world.asked(question.0);
-    for fact in world.level_facts.get(question.1).iter() {
-        world
-            .holds(*fact)
-            .map_err(|wrong| world.fault(asked, wrong))?;
-    }
-    Ok(())
 }
 
 #[rule]
@@ -252,10 +154,10 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let typed = ask(world.infer(part)).await?;
         let level = here.sort_level(&mut budget, world.answer(typed).type_)?;
         if index >= parameters as usize {
-            needs.push(AtMost {
+            needs.push(Need::Level(AtMost {
                 lower: level,
                 upper: sort,
-            });
+            }));
         }
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         context = world.bind(context, type_, None);
