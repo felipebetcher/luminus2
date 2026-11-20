@@ -400,10 +400,10 @@ Definition moved_frozen (m : machine) : option (list nat * nat * list nat) :=
   | None => None
   end.
 
-(* The run ends at a fault of the rules: nothing is left to step, and the
-   log says what was fed back. *)
+(* The run ends at a fault of the rules: nothing is left to step but Root
+   as it stands, and the log says what was fed back. *)
 Definition faulted (m : machine) (why : met) : machine :=
-  Machine [] [] [] [] [] (verdicts m) ((0, why) :: said m) (steps m).
+  Machine [] (filter (fun h => same_path (gid h) []) (groups m)) [] [] [] (verdicts m) ((0, why) :: said m) (steps m).
 
 (* ------------------------------------------------------------ editing the machine *)
 

@@ -687,7 +687,7 @@ let rec checks_of ?l (m : machine) =
   checks @ restored @ [ ("what a trial gives back lands in its frame", back_inside) ]
 
 let check_invariants ?l name (m : machine) =
-  let checks = if is_faulted m then [] else checks_of ?l m in
+  let checks = checks_of ?l m in
   let ok = List.for_all snd checks in
   List.iter (fun (k, v) -> if not v && not (Hashtbl.mem broken_why k) then Hashtbl.add broken_why k (Lazy.force name)) checks;
   let runs, fails, first = !broken in
