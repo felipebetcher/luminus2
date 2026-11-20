@@ -24,6 +24,7 @@ dependencies = [
 name = "luminus_cli"
 version = "0.0.0"
 dependencies = [
+ "luminus_checker",
  "luminus_decide",
  "luminus_diagnostics",
  "luminus_elaborator",

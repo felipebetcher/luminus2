@@ -12,8 +12,12 @@
 //! blocks, and must be refused. The elaborator has no part in it: what is
 //! tested is the kernel's own check.
 //!
-//! Each block is also written again with no change, which must be
-//! admitted, and with its names changed, which must be admitted too. Each
+//! Each block is also shown to the checker, which replaces this kernel
+//! and must admit it on its own (`luminus_checker`): the marks of the
+//! program say which errors stand, so a block admitted where none is
+//! marked is one the language admits. Each block is also written again
+//! with no change, which must be admitted, and with its names changed,
+//! which must be admitted too. Each
 //! copy, and with `tunings=all` each mutant, is shown again to a kernel
 //! with no shortcut, no collection and the smallest stacks, which must
 //! answer the same.
@@ -548,6 +552,16 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
             .failures
             .push(format!("{program}, block {print:x}: {message}"));
     };
+    // The checker, which the kernel of today is replaced by, admits the
+    // block on its own: the program's marks say which errors stand, so a
+    // block admitted where none is marked is one the language admits.
+    let (verdict, described) = luminus_checker::admit_described(block);
+    if verdict != luminus_checker::Verdict::Admitted {
+        fail(
+            found,
+            format!("the checker answers {verdict:?}: {described}"),
+        );
+    }
     for (change, said) in [
         (Change::Nothing, "its copy"),
         (Change::Names, "its copy with other names"),

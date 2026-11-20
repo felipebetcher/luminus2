@@ -24,6 +24,9 @@ luminus_diagnostics = { workspace = true }
 luminus_decide = { workspace = true }
 luminus_elaborator = { workspace = true }
 
+[dev-dependencies]
+luminus_checker = { workspace = true }
+
 [[test]]
 name = "programs"
 path = "tests/programs.rs"
