@@ -13,10 +13,10 @@ use luminus_terms::{Class, Declaration, Form, Read};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::properties::proofs::Reading;
 use crate::features::properties::{Fit, binders_of};
-use crate::features::termination::Reaching;
-use crate::features::uses::{Counting, Standing, hold_of};
+use crate::features::uses::Standing;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
 use crate::world::{Asked, Typed, Wrong};
@@ -32,7 +32,7 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
+    let mut parts = Parts::default();
     let mut levels: Vec<Level> = Vec::new();
     let mut context = asked.context;
     for index in 0..binders.len() {
@@ -41,9 +41,13 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         if binder.constant {
             return Err(here.refuse(Wrong::KeyOutOfPlace));
         }
-        let typed = ask(world.infer(here.erased(binder.type_, context))).await?;
-        reaching.add(world, typed);
-        levels.push(here.type_level(&mut budget, typed)?);
+        let typed = {
+            let answered = ask(world.infer(here.erased(binder.type_, context))).await?;
+            parts.part(answered)
+        };
+        let type_type = typed.type_(world);
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        levels.push(here.sort_level(&mut budget, type_type)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
@@ -52,13 +56,11 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         context = world.bind(context, type_, None);
     }
     let store = &world.store;
-    Ok(here.typed_reaching(
-        store.value(Node::Sort {
-            class: None,
-            level: store.max(&levels),
-        }),
-        reaching,
-    ))
+    let sort = store.value(Node::Sort {
+        class: None,
+        level: store.max(&levels),
+    });
+    answer(asked, (parts, sort), world).await
 }
 
 #[rule]
@@ -84,13 +86,11 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             expected,
         }));
     }
-    let mut reaching = Reaching::default();
-    let mut held = Vec::with_capacity(fields.len());
+    let mut parts = Parts::default();
     let mut values: Vec<Value> = Vec::new();
     let marks = binders_of(world, closure);
     // What flows out of each field flows out of the tuple, with how its
     // field holds it (`uses.rs`).
-    let mut counting = Counting::default();
     let standing = match asked.standing {
         Standing::Tracked => Standing::Tracked,
         _ => Standing::Runs,
@@ -102,25 +102,31 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             .map_err(|wrong| here.refuse(wrong))?;
         let mark = marks.get(index).copied().flatten();
         let erased = here.uncounted() || mark == Some(Class::Ghost);
-        let typed = ask(world.check(Asked {
-            standing: if erased {
-                Standing::Erased
-            } else {
-                asked.standing
-            },
-            ..here.part(field, asked.context, Some(type_))
-        }))
-        .await?;
-        held.push((index as u32, reaching.add_passing(world, typed)));
-        let flows = counting.add(world, typed);
-        if !flows.is_empty() {
-            let hold = hold_of(here.asked, (type_, asked.context, mark, standing), world).await?;
-            counting.flow(Counting::slotted(flows, hold, true, index as u32));
-        }
+        let typed = {
+            let answered = ask(world.check(Asked {
+                standing: if erased {
+                    Standing::Erased
+                } else {
+                    asked.standing
+                },
+                ..here.part(field, asked.context, Some(type_))
+            }))
+            .await?;
+            parts.part(answered)
+        };
+        let at = At {
+            type_,
+            mark,
+            standing,
+        };
+        let stands = Stands::Field {
+            field: index as u32,
+            at,
+        };
+        parts = place(asked, (parts, typed, stands), world).await?;
         values.push(here.evaluate(&mut budget, asked.context, field)?);
     }
-    let held = world.built_held(held);
-    Ok(here.typed_counted(expected, reaching, held, counting.uses(world)))
+    answer(asked, (parts, expected), world).await
 }
 
 #[rule]
@@ -130,9 +136,13 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     let Form::Projection { value, field } = world.block.form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let typed = ask(world.infer(here.part(value, asked.context, None))).await?;
+    let mut parts = Parts::default();
+    let typed = {
+        let answered = ask(world.infer(here.part(value, asked.context, None))).await?;
+        parts.part(answered)
+    };
     let mut budget = Budget::new();
-    let type_ = here.read_type(&mut budget, world.answer(typed).type_)?;
+    let type_ = here.read_type(&mut budget, typed.type_(world))?;
     let reader = here.reader();
     let whole = here.evaluate(&mut budget, asked.context, value)?;
     // The binders the fields are read from, and the values they are
@@ -176,15 +186,8 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         taken_apart: false,
     };
     ask(world.reads_proof(asked, reading)).await?;
-    let mut reaching = Reaching::default();
-    let (held, taken) = world.field_held(reaching.add_passing(world, typed), field);
-    reaching.add_reached(world, taken);
-    // What flows out is the field of what the value is.
-    let mut counting = Counting::default();
-    let flows = counting.add(world, typed);
-    let flows = counting.projected(here, flows, field)?;
-    counting.flow(flows);
-    Ok(here.typed_counted(field_type, reaching, held, counting.uses(world)))
+    let parts = place(asked, (parts, typed, Stands::Projected(field)), world).await?;
+    answer(asked, (parts, field_type), world).await
 }
 
 /// The binders of the constructor of a record's type, a `type` of one

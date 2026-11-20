@@ -18,12 +18,12 @@
 //! Time: an evaluation of each binder's type and a comparison of each
 //! parameter's; space: one variable for each binder.
 
-use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, ask, rule};
+use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, rule};
 use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Read};
 
 use crate::World;
 use crate::evaluate::{Budget, Reader, Work};
-use crate::features::Here;
+use crate::features::levels::fits;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
@@ -193,12 +193,8 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                     .map_err(refuse)?;
                 // Of the same type, at the same levels: each fits where
                 // the other is asked.
-                let here = Here::new(world, at(context));
                 for (found, expected) in [(found, expected), (expected, found)] {
-                    let needed = here.fits(&mut budget, context, found, expected)?;
-                    if let Some(holds) = needed.question() {
-                        ask(holds).await?;
-                    }
+                    fits(at(context), (context, found, expected), world).await?;
                 }
                 context = world.bind(context, found, None);
             }

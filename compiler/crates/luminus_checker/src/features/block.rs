@@ -18,6 +18,7 @@ use luminus_terms::{Declaration, Member, Read};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
+use crate::features::answers::{Parts, Stands, place};
 use crate::features::declarations::Shape;
 use crate::features::known::StatedKnown;
 use crate::features::levels::{FieldsFit, StatedLevels};
@@ -158,10 +159,17 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
         position: written.declared,
     };
     let type_ = asked(member, declaration.type_(), clock);
-    let typed = ask(world.infer(type_)).await?;
+    // A declared type is erased: it stands as a part of no rule.
+    let mut parts = Parts::default();
+    let typed = {
+        let answered = ask(world.infer(type_)).await?;
+        parts.part(answered)
+    };
     let mut budget = Budget::new();
     let here = Here::new(world, type_);
-    here.type_level(&mut budget, typed)?;
+    let type_type = typed.type_(world);
+    place(type_, (parts, typed, Stands::Erased), world).await?;
+    here.sort_level(&mut budget, type_type)?;
     ask(Stated(member)).await?;
     match declaration {
         Declaration::Former { .. } | Declaration::External { .. } => ask(Shape(member)).await?,

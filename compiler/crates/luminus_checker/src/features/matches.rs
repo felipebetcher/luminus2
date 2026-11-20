@@ -30,19 +30,16 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::actions::{self, Bound};
+use crate::features::answers::{Event, Fields, Holding, Parts, Stands, answer, event, place};
 use crate::features::constants;
-use crate::features::held::Held;
 use crate::features::properties::proofs::Reading;
-use crate::features::termination::{Reached, Reaching};
 use crate::features::uses::{
-    Binder, Counting, Flow, Hold, Path, Place, Standing, Uses, close, hold_of, never_built,
-    runs_something, under,
+    Binder, Counting, Hold, Path, Standing, Uses, hold_of, never_built, runs_something, under,
 };
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value};
-use crate::world::{Asked, Context, Missing, Typed, Wrong};
+use crate::world::{Asked, Context, Missing, Typed, Variable, Wrong};
 
 pub struct Matches;
 impl Feature for Matches {}
@@ -59,9 +56,9 @@ pub(crate) struct TakenApart {
     /// Whether the type is a quotient, whose one constructor is its
     /// class.
     quotient: bool,
-    /// What each field a branch binds is to rule 6: what the scrutinee
-    /// is (`actions.rs`).
-    pub(crate) fields: Bound,
+    /// What each field a branch binds is to the analyses: what the
+    /// scrutinee is.
+    pub(crate) fields: Variable,
 }
 
 /// A constructor of the type of a scrutinee over new variables for its
@@ -111,20 +108,18 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    let typed = ask(world.infer(here.part(scrutinee, asked.context, None))).await?;
-    let mut reaching = Reaching::default();
-    reaching.add(world, typed);
-    let scrutinee_type = world.answer(typed).type_;
     // The scrutinee is taken apart, once; in a branch the paths below it
     // are the fields the branch binds (`uses.rs`).
-    let mut counting = Counting::default();
-    let taken_path = world.flowing_path(typed);
-    let taken_flows = counting.add(world, typed);
-    let taken_hold = scrutinee_hold(here.asked, (taken_path, scrutinee_type), world).await?;
+    let mut parts = Parts::default();
+    let typed = {
+        let answered = ask(world.infer(here.part(scrutinee, asked.context, None))).await?;
+        parts.part(answered)
+    };
+    let scrutinee_type = typed.type_(world);
+    parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
     let mut budget = Budget::new();
     let mut taken = taken_apart(here, &mut budget, scrutinee_type)?;
-    let depth = world.depth(asked.context);
-    taken.fields = actions::binding(world.acting(world.answer(typed).reached), depth);
+    taken.fields = parts.bound().0;
     if branches
         .iter()
         .any(|(number, _)| number as usize >= taken.constructors.len())
@@ -137,10 +132,13 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     }
     let motive = motive.body;
     let motive_context = world.bind(asked.context, scrutinee_type, None);
-    let motive_typed = ask(world.infer(here.erased(motive, motive_context))).await?;
-    reaching.add(world, motive_typed);
-    here.ends_here(world.standing(motive_typed))?;
-    let motive_sort = here.weak_head(&mut budget, world.answer(motive_typed).type_)?;
+    let motive_typed = {
+        let answered = ask(world.infer(here.erased(motive, motive_context))).await?;
+        parts.part(answered)
+    };
+    let motive_type = motive_typed.type_(world);
+    parts = place(asked, (parts, motive_typed, Stands::Erased), world).await?;
+    let motive_sort = here.weak_head(&mut budget, motive_type)?;
     let Node::Sort {
         class: motive_class,
         ..
@@ -179,61 +177,40 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     } else {
         (0..taken.constructors.len() as u32).collect()
     };
-    let (reached, mut held, mut branched) = constructor_branches(
+    let mut branched = constructor_branches(
         asked,
+        parts.branch(),
         taken.clone(),
         numbers,
         branches,
-        (
-            scrutinee,
-            TakenUse {
-                path: taken_path,
-                hold: taken_hold,
-                flows: taken_flows.clone(),
-            },
-        ),
+        scrutinee,
         motive,
         world,
     )
     .await?;
-    reaching.add_reached(world, reached);
     if let Some(default) = default {
-        let (reached, other, counted) = default_branch(
+        let other = default_branch(
             asked,
-            taken.clone(),
+            (parts.branch(), taken.clone()),
             own,
             default,
-            (scrutinee, (taken_path, taken_flows)),
+            scrutinee,
             motive,
             world,
         )
         .await?;
-        reaching.add_reached(world, reached);
-        held = world.held_both(held, other);
         branched = Some(match branched {
-            Some(mut joined) => {
-                joined.join(world, counted);
-                joined
-            }
-            None => counted,
+            Some(joined) => joined.join(world, other),
+            None => other,
         });
     }
-    match branched {
-        Some(branched) => {
-            let looks = looks_at(
-                asked,
-                (taken.clone(), taken_hold, taken_path, branched.clone()),
-                world,
-            )
-            .await?;
-            let flows = counting.add_uses(world, branched.uses(world));
-            counting.flow(flows);
-            let flows = counting.add_uses(world, looks);
-            counting.flow(flows);
-        }
-        // A `match` with no branch never ends.
-        None => counting.diverge(),
-    }
+    // A `match` with no branch never ends.
+    let met = Event::Branches {
+        branches: branched.map(Box::new),
+        taken: taken.clone(),
+        rest: false,
+    };
+    parts = event(asked, (parts, met), world).await?;
     // A class of a quotient read where data is asked owes that related
     // values give one value; a proof owes nothing.
     match (taken.quotient, respects) {
@@ -245,15 +222,13 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
                 return Err(here.refuse(Wrong::Malformed));
             }
             let (context, equation) = respected(here, &mut budget, &taken, motive)?;
-            let typed = ask(world.infer(here.erased(form.body, context))).await?;
-            reaching.add(world, typed);
-            if !states_equation(
-                here,
-                &mut budget,
-                context,
-                world.answer(typed).type_,
-                equation,
-            )? {
+            let typed = {
+                let answered = ask(world.infer(here.erased(form.body, context))).await?;
+                parts.part(answered)
+            };
+            let stated = typed.type_(world);
+            parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+            if !states_equation(here, &mut budget, context, stated, equation)? {
                 return Err(here.refuse(Wrong::Hypothesis));
             }
         }
@@ -270,16 +245,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
     let type_ = motive_at(here, &mut budget, motive, scrutinee_value)?;
-    Ok(here.typed_counted(type_, reaching, held, counting.uses(world)))
-}
-
-/// What a `match` reads of the value it takes apart: the path it is,
-/// where it is one, how it is held, and what flows out of it.
-#[derive(Clone, Debug)]
-pub(crate) struct TakenUse {
-    pub(crate) path: Option<Path>,
-    pub(crate) hold: Hold,
-    pub(crate) flows: Vec<Flow>,
+    answer(asked, (parts, type_), world).await
 }
 
 /// How the value a `match` takes apart is held: by the class of its
@@ -443,30 +409,26 @@ pub(crate) enum Motive {
 }
 
 /// The branches of the constructors `numbers` of the type taken apart,
-/// each read under `asked`'s context: a constructor that fits needs a
-/// branch, and one that has a branch is checked with what its
-/// unification left, against the motive.
+/// each read under `asked`'s context, each placed into a copy of
+/// `parent`, a branch of the rule: a constructor that fits needs a branch, and one that has a
+/// branch is checked with what its unification left, against the
+/// motive. What they placed, met; none where there is none.
 #[rule]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn constructor_branches<'b>(
     asked: Asked,
+    parent: Parts,
     taken: TakenApart,
     numbers: Vec<u32>,
     branches: Branches<'b>,
-    (scrutinee, taken_use): ((Value, Value), TakenUse),
+    scrutinee: (Value, Value),
     motive: Motive,
     world: &World<'b>,
-) -> Result<(Reached, Held, Option<Counting>), Refusal> {
+) -> Result<Option<Parts>, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
-    let mut held = Held::default();
-    let mut joined: Option<Counting> = None;
+    let mut joined: Option<Parts> = None;
     let start = world.depth(asked.context);
-    let TakenUse {
-        path: taken_path,
-        hold: taken_hold,
-        flows: taken_flows,
-    } = taken_use;
     for number in numbers {
         let branch = branches.get(number);
         let entry = enter(here, &mut budget, &taken, number, scrutinee)?;
@@ -480,118 +442,96 @@ pub(crate) fn constructor_branches<'b>(
         if form.fields() != entered.fields {
             return Err(here.refuse(Wrong::Hypothesis));
         }
-        let (context, reached) = hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
-        reaching.add_reached(world, reached);
-        let expected = motive_at(here, &mut budget, motive, entered.at)?;
-        let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-        held = world.held_both(held, reaching.add_passing(world, typed));
-        // Where nothing is counted, a branch only mentions.
-        if here.uncounted() {
-            let mut counting = Counting::default();
-            counting.add(world, typed);
-            let counting = counting.mentioned(start);
-            joined = Some(match joined {
-                Some(mut joined) => {
-                    joined.join(world, counting);
-                    joined
-                }
-                None => counting,
-            });
-            continue;
-        }
-        // The scrutinee is taken apart, once, where a branch of a
-        // constructor is taken.
-        let mut counting = Counting::default();
-        counting.pass(world, typed);
-        let fields: Vec<u32> = (start..start + entered.fields as u32).collect();
-        if let Some(path) = taken_path {
-            counting.through(world, path, &fields);
-        }
-        counting.place(here, taken_flows.clone(), Place::Once)?;
-        let constructor = taken.constructors.get(number as usize).copied();
-        let (mut binders, ended) = branch_binders(
+        let (context, mut parts) = hypotheses(
             asked,
-            (
-                constructor,
-                taken.parameters,
-                (start, entered.fields, context),
-                taken_hold,
-            ),
+            (parent.clone(), entered.clone(), form.hypotheses),
             world,
         )
         .await?;
-        // A branch no value reaches never returns, and owes nothing.
-        if !fits {
-            for binder in &mut binders {
-                binder.ends = false;
-            }
+        let expected = motive_at(here, &mut budget, motive, entered.at)?;
+        let typed = {
+            let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+            parts.part(answered)
+        };
+        parts = place(asked, (parts, typed, Stands::Value), world).await?;
+        // The scrutinee is taken apart, once, where a branch of a
+        // constructor is taken; where nothing is counted, a branch only
+        // mentions.
+        if !here.uncounted() {
+            let fields = entered.fields as u32;
+            parts = event(asked, (parts, Event::Through(Some((start, fields)))), world).await?;
+            let bound = Fields {
+                constructor: taken.constructors.get(number as usize).copied(),
+                parameters: taken.parameters,
+                start,
+                count: entered.fields,
+                context,
+                holding: Holding::Taken,
+                fresh: true,
+                reached: fits,
+            };
+            parts = event(asked, (parts, Event::Fields(bound)), world).await?;
         }
-        if ended || !fits {
-            counting.diverge();
-        }
-        let counting = close(asked, (counting, binders), world).await?;
+        parts = event(asked, (parts, Event::Close), world).await?;
         joined = Some(match joined {
-            Some(mut joined) => {
-                joined.join(world, counting);
-                joined
-            }
-            None => counting,
+            Some(joined) => joined.join(world, parts),
+            None => parts,
         });
     }
-    Ok((reaching.reached(), held, joined))
+    Ok(joined)
 }
 
 /// The hypotheses of the branch of a constructor, each the `Equal` of an
-/// equation its unification left, in order: the context of the branch
-/// with them bound.
+/// equation its unification left, in order, placed into `parts`: the
+/// context of the branch with them bound.
 #[rule]
 pub(crate) fn hypotheses<'b>(
     asked: Asked,
-    entered: Entered,
-    stated: Terms<'b>,
+    (mut parts, entered, stated): (Parts, Entered, Terms<'b>),
     world: &World<'b>,
-) -> Result<(Context, Reached), Refusal> {
+) -> Result<(Context, Parts), Refusal> {
     let here = Here::new(world, asked);
     if stated.len() != entered.equations.len() {
         return Err(here.refuse(Wrong::Hypothesis));
     }
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
     let mut context = entered.context;
     // An iterator of its own: no borrow is held across a question.
     for (position, equation) in entered.equations.clone().into_iter().enumerate() {
         let type_term = stated.get(position);
-        let typed = ask(world.infer(here.erased(type_term, context))).await?;
-        reaching.add(world, typed);
-        here.type_level(&mut budget, typed)?;
+        let typed = {
+            let answered = ask(world.infer(here.erased(type_term, context))).await?;
+            parts.part(answered)
+        };
+        let type_type = typed.type_(world);
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        here.sort_level(&mut budget, type_type)?;
         let type_ = in_context(here, context).evaluate(&mut budget, context, type_term)?;
         if !states_equation(here, &mut budget, context, type_, equation)? {
             return Err(here.refuse(Wrong::Hypothesis));
         }
         context = world.bind(context, type_, None);
     }
-    Ok((context, reaching.reached()))
+    Ok((context, parts))
 }
 
-/// The default branch, of every constructor not in `own`: it refines
-/// nothing, and its hypotheses, where it states them, say that the
-/// scrutinee is no value of each constructor of `own`.
+/// The default branch, of every constructor not in `own`, placed into
+/// `parent`, a branch of the rule: it refines nothing, and its hypotheses, where it
+/// states them, say that the scrutinee is no value of each constructor
+/// of `own`.
 #[rule]
 pub(crate) fn default_branch<'b>(
     asked: Asked,
-    taken: TakenApart,
+    (parent, taken): (Parts, TakenApart),
     own: Vec<u32>,
     default: Branch,
-    ((scrutinee_value, scrutinee_type), (taken_path, taken_flows)): (
-        (Value, Value),
-        (Option<Path>, Vec<Flow>),
-    ),
+    (scrutinee_value, scrutinee_type): (Value, Value),
     motive: Motive,
     world: &World<'b>,
-) -> Result<(Reached, Held, Counting), Refusal> {
+) -> Result<Parts, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
+    let mut parts = parent;
     let form = world.block.branch_form(default);
     if form.fields() != 0 || !(form.hypotheses.is_empty() || form.hypotheses.len() == own.len()) {
         return Err(here.refuse(Wrong::Hypothesis));
@@ -604,9 +544,13 @@ pub(crate) fn default_branch<'b>(
         .take(form.hypotheses.len())
     {
         let type_term = form.hypotheses.get(position);
-        let typed = ask(world.infer(here.erased(type_term, context))).await?;
-        reaching.add(world, typed);
-        here.type_level(&mut budget, typed)?;
+        let typed = {
+            let answered = ask(world.infer(here.erased(type_term, context))).await?;
+            parts.part(answered)
+        };
+        let type_type = typed.type_(world);
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        here.sort_level(&mut budget, type_type)?;
         let stated = here.evaluate(&mut budget, context, type_term)?;
         if !states_exclusion(
             here,
@@ -622,29 +566,26 @@ pub(crate) fn default_branch<'b>(
         context = world.bind(context, stated, None);
     }
     let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
-    let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-    let held = reaching.add_passing(world, typed);
-    let mut counting = Counting::default();
+    let typed = {
+        let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+        parts.part(answered)
+    };
+    parts = place(asked, (parts, typed, Stands::Value), world).await?;
     if !here.uncounted() {
-        counting.pass(world, typed);
-        // The scrutinee given back to the default branch stands where
-        // the branch puts it; one the branch does not name is taken
-        // apart there.
-        if !taken_path.is_some_and(|path| counting.uses_path(path)) {
-            counting.place(here, taken_flows, Place::Once)?;
-        }
-        let start = world.depth(asked.context);
-        let (binders, ended) =
-            branch_binders(asked, (None, 0, (start, 0, context), Hold::Ghost), world).await?;
-        if ended {
-            counting.diverge();
-        }
-        counting = close(asked, (counting, binders), world).await?;
-    } else {
-        counting.add(world, typed);
-        counting = counting.mentioned(world.depth(asked.context));
+        parts = event(asked, (parts, Event::Through(None)), world).await?;
+        let bound = Fields {
+            constructor: None,
+            parameters: 0,
+            start: world.depth(asked.context),
+            count: 0,
+            context,
+            holding: Holding::Ghost,
+            fresh: true,
+            reached: true,
+        };
+        parts = event(asked, (parts, Event::Fields(bound)), world).await?;
     }
-    Ok((reaching.reached(), held, counting))
+    event(asked, (parts, Event::Close), world).await
 }
 
 /// The question of this rule, read in `context`: its reader holds the
@@ -735,7 +676,7 @@ pub(crate) fn taken_apart(
         parameters: parameters as usize,
         constructors,
         quotient,
-        fields: Bound::CLOSED,
+        fields: Variable::CLOSED,
     })
 }
 
@@ -797,8 +738,7 @@ fn constructed(
                     .map_err(refuse)?;
                 arguments.push(store.variable(world.depth(context)));
                 fields.push(field_type);
-                context =
-                    world.bind_bound(context, (field_type, None), Held::default(), taken.fields);
+                context = world.bind_variable(context, (field_type, None), taken.fields);
             }
             reader
                 .result(&mut budget.work(), closure, &arguments)

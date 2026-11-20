@@ -3,6 +3,7 @@
 //! values through evaluation, and answers what its term is.
 
 pub mod actions;
+pub mod answers;
 pub mod block;
 pub mod casts;
 pub mod constants;
@@ -30,14 +31,9 @@ use luminus_rules::Refusal;
 use luminus_terms::Term;
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
-use crate::features::held::Held;
-use crate::features::levels::Needed;
-use crate::features::termination::Reaching;
-use crate::features::uses::Uses;
 use crate::values::{Instance, Level, Node, Source, Value};
-use crate::world::{Asked, Context, TypedNode, Wrong};
+use crate::world::{Asked, Context, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
 #[derive(Clone, Copy)]
@@ -122,105 +118,5 @@ impl<'w, 'b> Here<'w, 'b> {
             Node::Sort { level, .. } => Ok(level),
             _ => Err(self.refuse(Wrong::NotAType)),
         }
-    }
-
-    /// Whether `found` fits where `expected` is asked, at `context`, and
-    /// the facts about levels it needs.
-    pub(crate) fn fits(
-        self,
-        budget: &mut Budget,
-        context: Context,
-        found: Value,
-        expected: Value,
-    ) -> Result<Needed, Refusal> {
-        self.compared(budget, context, (found, expected), Comparison::Fits)
-    }
-
-    /// Whether `found` is `expected`, at `context`, and the facts about
-    /// levels it needs.
-    pub(crate) fn same(
-        self,
-        budget: &mut Budget,
-        context: Context,
-        found: Value,
-        expected: Value,
-    ) -> Result<Needed, Refusal> {
-        self.compared(budget, context, (found, expected), Comparison::Same)
-    }
-
-    fn compared(
-        self,
-        budget: &mut Budget,
-        context: Context,
-        (found, expected): (Value, Value),
-        comparison: Comparison,
-    ) -> Result<Needed, Refusal> {
-        let mut converting = Converting::new(self.reader_in(context));
-        let depth = self.world.depth(context);
-        match converting.compare(&mut budget.work(), depth, found, expected, comparison) {
-            Ok(true) => Ok(self.world.needed(self.asked, converting.needs())),
-            Ok(false) => Err(self.refuse(Wrong::Mismatch {
-                found: Some(found),
-                expected,
-            })),
-            Err(wrong) => Err(self.refuse(wrong)),
-        }
-    }
-
-    pub(crate) fn typed(self, type_: Value) -> crate::world::Typed {
-        self.typed_reaching(type_, Reaching::default())
-    }
-
-    /// The answer of type `type_` that carries what its parts reached.
-    pub(crate) fn typed_reaching(self, type_: Value, reaching: Reaching) -> crate::world::Typed {
-        self.typed_holding(type_, reaching, Held::default())
-    }
-
-    /// The answer of type `type_` that carries what its parts reached,
-    /// whose value holds `held`.
-    pub(crate) fn typed_holding(
-        self,
-        type_: Value,
-        reaching: Reaching,
-        held: Held,
-    ) -> crate::world::Typed {
-        self.typed_counted(type_, reaching, held, Uses::default())
-    }
-
-    /// The answer of type `type_` that carries what its parts reached,
-    /// whose value holds `held`, and what it used (`uses.rs`).
-    pub(crate) fn typed_counted(
-        self,
-        type_: Value,
-        reaching: Reaching,
-        held: Held,
-        uses: Uses,
-    ) -> crate::world::Typed {
-        // A type runs nothing (rule 1 of Rules): what it mentions gives
-        // no reason to be an action, and is no variable of the program
-        // (`actions.rs`).
-        let reached = match self.world.store.node(type_) {
-            Node::Sort { .. } => self.world.erased(reaching.reached()),
-            _ => reaching.reached(),
-        };
-        self.world.typed(TypedNode {
-            type_,
-            reached,
-            held,
-            uses,
-        })
-    }
-
-    /// The level of the sort the type `typed` is of: a type holds nothing
-    /// that may not end (`features/termination.rs`), and no call that is
-    /// no term (`features/actions.rs`).
-    pub(crate) fn type_level(
-        self,
-        budget: &mut Budget,
-        typed: crate::world::Typed,
-    ) -> Result<Level, Refusal> {
-        self.ends_here(self.world.standing(typed))?;
-        self.runs_nothing(self.world.answer(typed).reached)?;
-        self.sort_level(budget, self.world.answer(typed).type_)
     }
 }

@@ -21,13 +21,12 @@ use luminus_terms::{Form, Known, Read, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::held::Held;
-use crate::features::termination::Reaching;
-use crate::features::uses::{Counting, placed};
+use crate::features::answers::{At, Part, Parts, Stands, answer, place};
+use crate::features::uses::Standing;
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
-use crate::world::{Typed, Wrong};
+use crate::world::{Asked, Typed, Wrong};
 
 pub struct Numbers;
 impl Feature for Numbers {}
@@ -49,8 +48,13 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     if magnitude.last() == Some(&0) || (negative && magnitude.is_empty()) {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let typed = ask(world.infer(here.erased(stated, asked.context))).await?;
-    let type_ = stated_type(here, typed, stated)?;
+    let mut parts = Parts::default();
+    let typed = {
+        let answered = ask(world.infer(here.erased(stated, asked.context))).await?;
+        parts.part(answered)
+    };
+    let (parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
+    let mut parts = parts;
     let mut budget = Budget::new();
     let number_type = here
         .reader()
@@ -66,15 +70,15 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     if !fits {
         return Err(here.refuse(Wrong::DoesNotFit));
     }
-    let mut reaching = Reaching::default();
-    reaching.add(world, typed);
-    let mut counting = Counting::default();
     if let Some(rest) = rest {
-        let typed = ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
-        reaching.add(world, typed);
-        counting = placed(here.asked, (counting, typed, type_), world).await?;
+        let typed = {
+            let answered = ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
+            parts.part(answered)
+        };
+        let at = item(asked, type_);
+        parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
-    Ok(here.typed_counted(type_, reaching, Held::default(), counting.uses(world)))
+    answer(asked, (parts, type_), world).await
 }
 
 /// A list.
@@ -90,8 +94,12 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         return Err(here.refuse(Wrong::Malformed));
     };
     let items: Vec<Term> = items.iter().collect();
-    let typed = ask(world.infer(here.erased(stated, asked.context))).await?;
-    let type_ = stated_type(here, typed, stated)?;
+    let mut parts = Parts::default();
+    let typed = {
+        let answered = ask(world.infer(here.erased(stated, asked.context))).await?;
+        parts.part(answered)
+    };
+    let (mut parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let reader = here.reader();
     let item_type = match reader.rigid_parts(type_) {
         Some((former, _, arguments)) if reader.known(former) == Some(Known::List) => {
@@ -107,22 +115,45 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
             }));
         }
     };
-    let mut reaching = Reaching::default();
-    reaching.add(world, typed);
-    let mut counting = Counting::default();
-    for item in items {
-        let typed = ask(world.check(here.part(item, asked.context, Some(item_type)))).await?;
-        reaching.add(world, typed);
-        counting = placed(here.asked, (counting, typed, item_type), world).await?;
+    for term in items {
+        let typed = {
+            let answered =
+                ask(world.check(here.part(term, asked.context, Some(item_type)))).await?;
+            parts.part(answered)
+        };
+        let at = item(asked, item_type);
+        parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
-    Ok(here.typed_counted(type_, reaching, Held::default(), counting.uses(world)))
+    answer(asked, (parts, type_), world).await
+}
+
+/// Where an item of a literal of `type_` stands: at a binder of the
+/// type, with no mark.
+pub(crate) fn item(asked: Asked, type_: Value) -> At {
+    let standing = match asked.standing {
+        Standing::Tracked => Standing::Tracked,
+        _ => Standing::Runs,
+    };
+    At {
+        type_,
+        mark: None,
+        standing,
+    }
 }
 
 /// The type a literal states, `typed` as `typed` says, checked to be a
 /// type, at its weak head.
-fn stated_type(here: Here<'_, '_>, typed: Typed, stated: Term) -> Result<Value, Refusal> {
+#[rule]
+fn stated_type<'b>(
+    asked: Asked,
+    (parts, typed, stated): (Parts, Part, Term),
+    world: &World<'b>,
+) -> Result<(Parts, Value), Refusal> {
+    let here = Here::new(world, asked);
     let mut budget = Budget::new();
-    here.type_level(&mut budget, typed)?;
+    let type_type = typed.type_(world);
+    let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+    here.sort_level(&mut budget, type_type)?;
     let type_ = here.evaluate(&mut budget, here.asked.context, stated)?;
-    here.weak_head(&mut budget, type_)
+    Ok((parts, here.weak_head(&mut budget, type_)?))
 }

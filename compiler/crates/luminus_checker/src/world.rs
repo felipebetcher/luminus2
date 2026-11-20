@@ -13,9 +13,9 @@ use luminus_terms::{Block, Member, Read, Term};
 use crate::computation::Rules;
 use crate::convert::AtMost;
 use crate::evaluate::Work;
-use crate::features::actions::Bound;
+use crate::features::actions::{Acting, Reason};
 use crate::features::held::{Held, HeldNode};
-use crate::features::termination::{Reached, ReachedNode};
+use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Standing, Usage, Uses, UsesNode};
 use crate::values::{
     Closure, Elimination, Environment, Head, Node, Refinements, Source, Store, Value,
@@ -38,7 +38,7 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// The facts about levels a rule tells at once (`features/levels.rs`).
+    /// The facts about levels a comparison needs (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
     /// The properties of types asked (`features/properties`).
     pub(crate) properties: crate::features::properties::Tables,
@@ -81,31 +81,18 @@ impl<'b> World<'b> {
 
     /// The context with one more variable, of `type_`, whose value is
     /// `value` where a binding gives one and the variable itself
-    /// otherwise.
+    /// otherwise, which is no variable of the program and holds nothing.
     pub(crate) fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
-        self.bind_holding(context, type_, value, Held::default())
+        self.bind_variable(context, (type_, value), Variable::CLOSED)
     }
 
-    /// The context with one more variable, as `bind`, whose mention
-    /// holds `held` (`features/held.rs`).
-    pub(crate) fn bind_holding(
-        &self,
-        context: Context,
-        type_: Value,
-        value: Option<Value>,
-        held: Held,
-    ) -> Context {
-        self.bind_bound(context, (type_, value), held, Bound::CLOSED)
-    }
-
-    /// The context with one more variable, as `bind_holding`, which is
-    /// to rule 6 what `bound` says (`features/actions.rs`).
-    pub(crate) fn bind_bound(
+    /// The context with one more variable, as `bind`, which is to the
+    /// analyses what `variable` says.
+    pub(crate) fn bind_variable(
         &self,
         context: Context,
         (type_, value): (Value, Option<Value>),
-        held: Held,
-        bound: Bound,
+        variable: Variable,
     ) -> Context {
         let depth = self.depth(context);
         let value = value.unwrap_or_else(|| self.store.variable(depth));
@@ -115,26 +102,10 @@ impl<'b> World<'b> {
             parent: context,
             environment,
             refinements: self.refinements(context),
-            held,
-            bound,
+            variable,
             mark: None,
-            closed: false,
             undecided: self.undecided(context),
         })))
-    }
-
-    /// The context whose last variable is no variable of the program
-    /// (`features/constants.rs`): a key, a binder chosen at compile time
-    /// or of a function the checker runs, a constant, or a name bound to
-    /// a closed value.
-    pub(crate) fn with_closed(&self, context: Context) -> Context {
-        match self.context(context) {
-            Some(node) => Context(Some(self.contexts.intern(ContextNode {
-                closed: true,
-                ..*node
-            }))),
-            None => context,
-        }
     }
 
     /// The context inside a branch of a `match` on a subject the checker
@@ -217,30 +188,18 @@ impl<'b> World<'b> {
             .map_or(Environment::EMPTY, |node| node.environment)
     }
 
-    /// What a mention of the variable `index`, counted from the
-    /// innermost, holds.
-    pub(crate) fn held_in(&self, context: Context, index: u32) -> Held {
+    /// What the variable `index`, counted from the innermost, is to the
+    /// analyses.
+    pub(crate) fn variable(&self, context: Context, index: u32) -> Variable {
         let mut at = context;
         for _ in 0..index {
             match self.context(at) {
                 Some(node) => at = node.parent,
-                None => return Held::default(),
+                None => return Variable::CLOSED,
             }
         }
-        self.context(at).map_or(Held::default(), |node| node.held)
-    }
-
-    /// What the variable `index`, counted from the innermost, is to rule
-    /// 6.
-    pub(crate) fn bound_in(&self, context: Context, index: u32) -> Bound {
-        let mut at = context;
-        for _ in 0..index {
-            match self.context(at) {
-                Some(node) => at = node.parent,
-                None => return Bound::CLOSED,
-            }
-        }
-        self.context(at).map_or(Bound::CLOSED, |node| node.bound)
+        self.context(at)
+            .map_or(Variable::CLOSED, |node| node.variable)
     }
 
     /// The type of the variable `index`, counted from the innermost.
@@ -316,6 +275,59 @@ impl Context {
     pub const EMPTY: Context = Context(None);
 }
 
+/// What a variable is to the analyses: what a mention of it holds that
+/// may not end (`features/held.rs`), the least reason its value holds to
+/// be an action (`features/actions.rs`), and how it is bound (`Bound`).
+/// It is said once, where the variable is bound.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Variable {
+    pub(crate) held: Held,
+    pub(crate) acts: Option<Reason>,
+    pub(crate) bound: Bound,
+}
+
+/// How a variable is bound (`language/values.md`, What is closed, and
+/// Constants and keys): rule 6 reads which are variables of the program
+/// (`features/actions.rs`), and what the checker computes reads which are
+/// constants (`features/constants.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Bound {
+    /// A variable of the program: a parameter, or a name a binding or a
+    /// pattern binds whose value mentions one or is a new value.
+    Program,
+    /// Chosen where a definition is compiled: a key, a binder chosen at
+    /// compile time or of a function the checker runs, a constant.
+    Constant,
+    /// Neither: a binder held `ghost` or that its function's type calls
+    /// through, a binder in a type, a name bound to a closed value.
+    #[default]
+    Closed,
+}
+
+impl Variable {
+    /// A variable that holds nothing and is closed.
+    pub(crate) const CLOSED: Variable = Variable {
+        held: Held(None),
+        acts: None,
+        bound: Bound::Closed,
+    };
+
+    /// A variable of the program that holds nothing.
+    pub(crate) const PROGRAM: Variable = Variable {
+        held: Held(None),
+        acts: None,
+        bound: Bound::Program,
+    };
+
+    /// What a field taken out of a value of this variable is.
+    pub(crate) fn field(self, world: &World<'_>, field: u32) -> Variable {
+        Variable {
+            held: world.field_held(self.held, field).0,
+            ..self
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ContextNode {
     pub(crate) type_: Value,
@@ -324,14 +336,10 @@ pub struct ContextNode {
     /// What the branches around it learned of the variables, all of
     /// them: the innermost node holds the whole list.
     pub(crate) refinements: Refinements,
-    /// What a mention of the variable holds that may not end.
-    pub(crate) held: Held,
-    /// What the variable is to rule 6 (`features/actions.rs`).
-    pub(crate) bound: Bound,
+    /// What the variable is to the analyses.
+    pub(crate) variable: Variable,
     /// The mark written on its binder.
     pub(crate) mark: Option<luminus_terms::Class>,
-    /// Whether it is no variable of the program (`with_closed`).
-    pub(crate) closed: bool,
     /// Where the innermost branch around it on a subject the checker
     /// does not compute starts, by the variables bound there.
     pub(crate) undecided: Option<u32>,
@@ -373,16 +381,17 @@ pub struct Asked {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Typed(pub(crate) Id<TypedNode>);
 
+/// The type, and the share of each analysis (`features/answers.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TypedNode {
     pub(crate) type_: Value,
-    /// What the term reaches of the cycles of calls around it and what
-    /// may not end (`features/termination.rs`).
-    pub(crate) reached: Reached,
-    /// What its value holds that may not end (`features/held.rs`).
-    pub(crate) held: Held,
     /// What it used, and what flows out of it (`features/uses.rs`).
     pub(crate) uses: Uses,
+    /// What it reaches of the cycles of calls around it, and what its
+    /// value holds that may not end (`features/termination.rs`).
+    pub(crate) ends: Ends,
+    /// What it runs that rule 6 reads (`features/actions.rs`).
+    pub(crate) acting: Acting,
 }
 
 impl luminus_rules::Value for Typed {

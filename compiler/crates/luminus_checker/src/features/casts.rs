@@ -19,7 +19,7 @@ use crate::convert::{Comparison, Converting};
 use crate::equality::Equality;
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::termination::Reaching;
+use crate::features::answers::{Parts, Stands, answer, place};
 use crate::questions::Infer;
 use crate::values::{Node, Value};
 use crate::world::{Asked, Context, Typed, Wrong};
@@ -42,30 +42,33 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     };
     let context = asked.context;
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
+    let mut parts = Parts::default();
     let mut sides = Vec::with_capacity(2);
     for side in [from, to] {
-        let typed = ask(world.infer(here.erased(side, context))).await?;
-        reaching.add(world, typed);
-        here.type_level(&mut budget, typed)?;
+        let typed = {
+            let answered = ask(world.infer(here.erased(side, context))).await?;
+            parts.part(answered)
+        };
+        let side_type = typed.type_(world);
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+        here.sort_level(&mut budget, side_type)?;
         sides.push(here.evaluate(&mut budget, context, side)?);
     }
-    let typed = ask(world.infer(here.erased(proof, context))).await?;
-    reaching.add(world, typed);
     // A proof has to end.
-    here.ends_here(world.standing(typed))?;
-    proves(
-        here,
-        &mut budget,
-        context,
-        world.answer(typed).type_,
-        (sides[0], sides[1]),
-    )?;
-    let typed = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
-    let held = reaching.add_passing(world, typed);
+    let typed = {
+        let answered = ask(world.infer(here.erased(proof, context))).await?;
+        parts.part(answered)
+    };
+    let proved = typed.type_(world);
+    parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+    proves(here, &mut budget, context, proved, (sides[0], sides[1]))?;
     // A cast is the value it casts.
-    let uses = world.answer(typed).uses;
-    Ok(here.typed_counted(sides[1], reaching, held, uses))
+    let typed = {
+        let answered = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
+        parts.part(answered)
+    };
+    let parts = place(asked, (parts, typed, Stands::Value), world).await?;
+    answer(asked, (parts, sides[1]), world).await
 }
 
 #[rule]
@@ -84,11 +87,15 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let context = asked.context;
     let reader = here.reader();
     let mut budget = Budget::new();
-    let mut reaching = Reaching::default();
-    let typed = ask(world.infer(here.erased(family, context))).await?;
-    reaching.add(world, typed);
+    let mut parts = Parts::default();
+    let typed = {
+        let answered = ask(world.infer(here.erased(family, context))).await?;
+        parts.part(answered)
+    };
+    let family_type = typed.type_(world);
+    parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let family_type = reader
-        .read_type(&mut budget.work(), world.answer(typed).type_)
+        .read_type(&mut budget.work(), family_type)
         .map_err(|wrong| here.refuse(wrong))?;
     let Node::FunctionType { closure, .. } = world.store.node(family_type) else {
         return Err(here.refuse(Wrong::Malformed));
@@ -101,29 +108,29 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         .map_err(|wrong| here.refuse(wrong))?;
     let mut sides = Vec::with_capacity(2);
     for side in [left, right] {
-        let typed = ask(world.check(Asked {
-            expected: Some(binder),
-            ..here.erased(side, context)
-        }))
-        .await?;
-        reaching.add(world, typed);
+        let typed = {
+            let answered = ask(world.check(Asked {
+                expected: Some(binder),
+                ..here.erased(side, context)
+            }))
+            .await?;
+            parts.part(answered)
+        };
+        parts = place(asked, (parts, typed, Stands::Erased), world).await?;
         sides.push(here.evaluate(&mut budget, context, side)?);
     }
     let sort = reader
         .result(&mut budget.work(), closure, &sides[..1])
         .map_err(|wrong| here.refuse(wrong))?;
     here.sort_level(&mut budget, sort)?;
-    let typed = ask(world.infer(here.erased(proof, context))).await?;
-    reaching.add(world, typed);
     // What `ap` gives is a proof, which has to end.
-    here.ends_here(reaching.reached())?;
-    let equality = proves(
-        here,
-        &mut budget,
-        context,
-        world.answer(typed).type_,
-        (sides[0], sides[1]),
-    )?;
+    let typed = {
+        let answered = ask(world.infer(here.erased(proof, context))).await?;
+        parts.part(answered)
+    };
+    let proved = typed.type_(world);
+    parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+    let equality = proves(here, &mut budget, context, proved, (sides[0], sides[1]))?;
     let function = here.evaluate(&mut budget, context, family)?;
     let mut at = |side: Value| {
         reader
@@ -131,7 +138,8 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             .map_err(|wrong| here.refuse(wrong))
     };
     let (one, other) = (at(sides[0])?, at(sides[1])?);
-    Ok(here.typed_reaching(reader.equal_at(equality.former, sort, one, other), reaching))
+    let type_ = reader.equal_at(equality.former, sort, one, other);
+    answer(asked, (parts, type_), world).await
 }
 
 /// Refuses unless `proved` is an `Equal` of the two sides, in either

@@ -59,27 +59,25 @@ use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::actions::{self, Bound};
+use crate::features::answers::{
+    Event, Fields, Holding, Parts, Stands, absorb, answer, event, place,
+};
 use crate::features::constants;
 use crate::features::functions::in_program;
-use crate::features::held::Held;
+use crate::features::levels::fits;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
 };
-use crate::features::matches::{TakenApart, TakenUse, branch_binders, looks_at, scrutinee_hold};
 use crate::features::properties::Fit;
 use crate::features::properties::binders_of;
 use crate::features::properties::proofs::Reading;
-use crate::features::termination::{self, Labels, Reached, Reaching};
 use crate::features::tuples::record_binders;
-use crate::features::uses::{
-    Alias, Binder, Counting, Hold, Path, Place, Standing, close, hold_of, never_built,
-};
+use crate::features::uses::{Binder, Hold, Standing, hold_of, never_built};
 use crate::questions::{Check, Infer};
 use crate::values::{
     Closure, Global, Head, Instance, Node, Source, Spine, StatementClosure, Value,
 };
-use crate::world::{Asked, Context, Typed, Wrong};
+use crate::world::{Asked, Context, Typed, Variable, Wrong};
 
 pub struct Sequences;
 impl Feature for Sequences {}
@@ -134,20 +132,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
     let mut opened_values = Vec::new();
     let mut cursor = statements.start().word();
     let mut before = 0;
-    // What the parts reached, each read against the labels bound before
-    // it.
-    let mut reaching = Reaching::default();
-    let mut labels = Labels::default();
-    // What the value of the sequence holds: what each of its ends holds.
-    let mut held = Held::default();
-    // What the statements used, and the binders they bound, which close
-    // where the sequence ends; a statement that takes a value apart
-    // starts a frame, its rest the branch of its constructor
-    // (`uses.rs`).
-    let mut counting = Counting::default();
-    let mut binders: Vec<Binder> = Vec::new();
-    let mut aliases: Vec<Alias> = Vec::new();
-    let mut through: Option<Through> = None;
+    // What the statements placed; a statement that takes a value apart
+    // starts a frame, its rest a branch of what came before it, which
+    // closes where the sequence ends.
+    let mut parts = Parts::default();
     let mut frames: Vec<Frame> = Vec::new();
     let standing = asked.standing;
     while let Some((statement, next)) = statements.read(statements.at(cursor)) {
@@ -160,9 +148,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 constant,
                 ..
             } => {
-                let (declared, reached) = a_type(inside.asked, type_, world).await?;
-                labels.none_called(inside, reached)?;
-                reaching.add_reached(world, reached);
+                let (declared, placed) = a_type(inside.asked, (parts, type_), world).await?;
+                parts = placed;
                 if let Some(mark) = mark {
                     let at = inside.part(type_, context, None);
                     ask(world.fits_class(at, declared, context, Fit::Mark(mark))).await?;
@@ -170,11 +157,14 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 // A `ghost` binding is erased, and the checker computes a
                 // constant: nothing is counted in either.
                 let ghost = mark == Some(luminus_terms::Class::Ghost) || constant;
-                let typed = ask(world.check(Asked {
-                    standing: if ghost { Standing::Erased } else { standing },
-                    ..inside.part(value, context, Some(declared))
-                }))
-                .await?;
+                let typed = {
+                    let answered = ask(world.check(Asked {
+                        standing: if ghost { Standing::Erased } else { standing },
+                        ..inside.part(value, context, Some(declared))
+                    }))
+                    .await?;
+                    parts.part(answered)
+                };
                 // The checker computes a constant where code runs
                 // (`constants.rs`).
                 if constant && standing == Standing::Runs {
@@ -188,145 +178,85 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     let at = inside.part(type_, context, None);
                     in_program(at, (declared, context), world).await?;
                 }
-                let flows = counting.add(world, typed);
-                counting.place(inside, flows, Place::Binder(hold))?;
-                let answer = world.answer(typed);
-                labels.none_called(inside, answer.reached)?;
                 let ghost = mark == Some(luminus_terms::Class::Ghost);
-                // Nothing runs in a `ghost` binding (`actions.rs`).
-                match ghost {
-                    true => {
-                        inside.runs_nothing(answer.reached)?;
-                        reaching.add_reached(world, world.erased(answer.reached));
-                    }
-                    false => reaching.add_reached(world, answer.reached),
-                }
-                // A `ghost` binding is erased, and has to end; another
-                // gives its name what its value holds.
-                let local = match ghost {
-                    true => {
-                        inside.ends_here(inside.standing_where_ends(
-                            &mut budget,
-                            typed,
-                            declared,
-                        )?)?;
-                        Held::default()
-                    }
-                    false => {
-                        let (local, taken) = world.bound_held(answer.held);
-                        reaching.add_reached(world, taken);
-                        local
-                    }
+                let stands = Stands::Bound {
+                    hold,
+                    type_: declared,
+                    ghost,
+                    constant,
                 };
+                parts = place(inside.asked, (parts, typed, stands), world).await?;
                 let ends = standing != Standing::Erased
                     && never_built(inside.asked, (declared, context), world).await?;
-                let ends = ends && !counting.diverges();
-                if ends {
-                    counting.diverge();
-                }
                 // A value that runs a call that is no term makes its name
                 // a new value, known only by its type; a sequence whose
                 // type is found from its result names none, so that its
                 // type names no variable bound inside it.
-                let acting = world.acting(answer.reached);
-                let bound = match ghost || constant {
-                    true => Bound::CLOSED,
-                    false => actions::binding(acting, world.depth(context)),
-                };
-                let evaluated = match (acting.new_value && !ghost, ending) {
+                let (variable, new_value) = parts.bound();
+                let evaluated = match (new_value && !ghost, ending) {
                     (true, Ending::Found) => return Err(inside.refuse(Wrong::NewValueInside)),
                     (true, Ending::Checked { .. }) => None,
                     (false, _) => Some(inside.evaluate(&mut budget, context, value)?),
                 };
                 let level = world.depth(context);
-                context = world.bind_bound(context, (declared, evaluated), local, bound);
+                context = world.bind_variable(context, (declared, evaluated), variable);
                 context = world.with_mark(context, mark);
-                if constant {
-                    context = world.with_closed(context);
-                }
-                binders.push(Binder {
+                let binder = Binder {
                     level,
                     hold,
                     type_: declared,
                     context,
                     site: value,
                     ends,
-                });
+                };
+                parts = event(inside.asked, (parts, Event::Binds(vec![binder])), world).await?;
             }
             SequenceStatement::Open { value, names } => {
-                let typed = ask(world.infer(inside.part(value, context, None))).await?;
-                labels.none_called(inside, world.answer(typed).reached)?;
-                let (local, taken) = world.bound_held(reaching.add_passing(world, typed));
-                reaching.add_reached(world, taken);
-                let whole = inside.evaluate(&mut budget, context, value)?;
-                opened_values.push((inside.asked, world.answer(typed).type_, context));
-                let acting = world.acting(world.answer(typed).reached);
-                // The names a pattern opens of a path are its fields; of
-                // any other value, new binders, the value taken apart.
-                let start = world.depth(context);
-                let path = world.flowing_path(typed);
-                let flows = counting.add(world, typed);
-                let value_type = world.answer(typed).type_;
-                let fresh = match (path, standing) {
-                    (_, Standing::Erased) => None,
-                    // A record of no field has no name to carry its use:
-                    // opening it uses it whole.
-                    (Some(_), _) if names.is_empty() => {
-                        counting.place(inside, flows, Place::Once)?;
-                        None
-                    }
-                    (Some(path), _) => {
-                        aliases.extend((0..names.len() as u32).map(|field| Alias {
-                            level: start + field,
-                            path: world.path_below(path, &[field]),
-                        }));
-                        None
-                    }
-                    (None, _) => {
-                        counting.place(inside, flows, Place::Once)?;
-                        Some(scrutinee_hold(inside.asked, (None, value_type), world).await?)
-                    }
+                let typed = {
+                    let answered = ask(world.infer(inside.part(value, context, None))).await?;
+                    parts.part(answered)
                 };
+                let value_type = typed.type_(world);
+                let start = world.depth(context);
+                let stands = Stands::Opened {
+                    start,
+                    names: names.len() as u32,
+                };
+                parts = place(inside.asked, (parts, typed, stands), world).await?;
+                let whole = inside.evaluate(&mut budget, context, value)?;
+                opened_values.push((inside.asked, value_type, context));
+                let (variable, new_value) = parts.bound();
                 context = opened(
                     inside,
                     &mut budget,
-                    (whole, world.answer(typed).type_, local),
+                    (whole, value_type, variable),
                     names.len(),
-                    (
-                        matches!(ending, Ending::Checked { .. }),
-                        acting.new_value,
-                        actions::binding(acting, world.depth(context)),
-                    ),
+                    (matches!(ending, Ending::Checked { .. }), new_value),
                 )?;
-                if let Some(hold) = fresh {
-                    let (constructor, parameters) =
-                        match record_constructor(world, inside, &mut budget, value_type)? {
-                            Some((constructor, parameters)) => (Some(constructor), parameters),
-                            None => (None, 0),
-                        };
-                    let (mut opened_binders, ended) = branch_binders(
-                        inside.asked,
-                        (constructor, parameters, (start, names.len(), context), hold),
-                        world,
-                    )
-                    .await?;
-                    if counting.diverges() {
-                        for binder in &mut opened_binders {
-                            binder.ends = false;
-                        }
-                    }
-                    binders.extend(opened_binders);
-                    if ended {
-                        counting.diverge();
-                    }
-                }
+                // The names of a value that is no path are new binders,
+                // the value taken apart (`uses.rs`).
+                let (constructor, parameters) =
+                    match record_constructor(world, inside, &mut budget, value_type)? {
+                        Some((constructor, parameters)) => (Some(constructor), parameters),
+                        None => (None, 0),
+                    };
+                let bound = Fields {
+                    constructor,
+                    parameters,
+                    start,
+                    count: names.len(),
+                    context,
+                    holding: Holding::Opened,
+                    fresh: false,
+                    reached: true,
+                };
+                parts = event(inside.asked, (parts, Event::Fields(bound)), world).await?;
             }
             SequenceStatement::Join {
                 type_, value, ends, ..
             } => {
-                let (declared, reached) = a_type(inside.asked, type_, world).await?;
-                labels.none_called(inside, reached)?;
-                reaching.add_reached(world, reached);
+                let (declared, placed) = a_type(inside.asked, (parts, type_), world).await?;
+                parts = placed;
                 let level = world.depth(context);
                 let name = store.value(Node::Waits {
                     head: Head::Join(store.statement(StatementClosure {
@@ -350,33 +280,39 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     }));
                 };
                 let reader = inside.reader();
-                let mut label_binders = Vec::new();
                 let count = reader.binders(closure);
                 match ends {
-                    Ends::Order(order) => {
-                        if order.iter().any(|&position| position as usize >= count) {
-                            return Err(inside.refuse(Wrong::Malformed));
-                        }
-                        if !order.is_empty() {
-                            constants::loop_without_key(inside, closure)?;
-                        }
-                        let typed =
-                            ask(world.check(inside.part(value, named, Some(declared)))).await?;
-                        labels.none_called(inside, world.answer(typed).reached)?;
-                        reaching.add(world, typed);
-                        counting.add(world, typed);
-                        termination::join_ends(inside, level, order, (value, typed))?;
-                        context = join_named(world, context, (declared, name), typed);
-                    }
-                    Ends::Unbounded => {
-                        constants::loop_without_key(inside, closure)?;
-                        let typed =
-                            ask(world.check(inside.part(value, named, Some(declared)))).await?;
-                        labels.none_called(inside, world.answer(typed).reached)?;
-                        reaching.add(world, typed);
-                        counting.add(world, typed);
-                        reaching.add_reached(world, world.reached_may_not_end());
-                        context = join_named(world, context, (declared, name), typed);
+                    Ends::Order(_) | Ends::Unbounded => {
+                        let order = match ends {
+                            Ends::Order(order) => {
+                                if order.iter().any(|&position| position as usize >= count) {
+                                    return Err(inside.refuse(Wrong::Malformed));
+                                }
+                                if !order.is_empty() {
+                                    constants::loop_without_key(inside, closure)?;
+                                }
+                                Some(order.into())
+                            }
+                            _ => {
+                                constants::loop_without_key(inside, closure)?;
+                                None
+                            }
+                        };
+                        let typed = {
+                            let answered =
+                                ask(world.check(inside.part(value, named, Some(declared)))).await?;
+                            parts.part(answered)
+                        };
+                        let stands = Stands::JoinFunction {
+                            level,
+                            term: value,
+                            order,
+                        };
+                        parts = place(inside.asked, (parts, typed, stands), world).await?;
+                        // A call of it runs what its function mentions
+                        // (`actions.rs`).
+                        let (variable, _) = parts.bound();
+                        context = world.bind_variable(context, (declared, Some(name)), variable);
                     }
                     Ends::Rest(parameters) => {
                         if parameters.len() != count {
@@ -388,24 +324,21 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                             Ending::Checked { rest, .. } => {
                                 let typed =
                                     ask(world.check(inside.part(value, named, Some(rest)))).await?;
-                                (rest, typed)
+                                (rest, parts.part(typed))
                             }
                             Ending::Found => {
                                 let typed =
                                     ask(world.infer(inside.part(value, named, None))).await?;
-                                (world.answer(typed).type_, typed)
+                                (world.answer(typed).type_, parts.part(typed))
                             }
                         };
-                        labels.none_called(inside, world.answer(typed).reached)?;
-                        held = world.held_both(held, reaching.add_passing(world, typed));
-                        counting.pass(world, typed);
-                        labels.label_body(
-                            inside,
-                            (level, count as u32),
-                            world.answer(typed).reached,
-                            &mut reaching,
-                        )?;
+                        let stands = Stands::LabelEntry {
+                            level,
+                            parameters: count as u32,
+                        };
+                        parts = place(inside.asked, (parts, typed, stands), world).await?;
                         let mut variables = Vec::with_capacity(count);
+                        let mut label_binders = Vec::new();
                         let marks = binders_of(world, closure);
                         context = named;
                         for index in 0..count {
@@ -423,12 +356,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                             };
                             variables.push(store.variable(level));
                             context = world.with_mark(
-                                world.bind_bound(
-                                    context,
-                                    (type_, None),
-                                    Held::default(),
-                                    Bound::PROGRAM,
-                                ),
+                                world.bind_variable(context, (type_, None), Variable::PROGRAM),
                                 mark,
                             );
                             label_binders.push(Binder {
@@ -440,7 +368,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                                 ends: false,
                             });
                         }
-                        binders.append(&mut label_binders);
+                        parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
+                            .await?;
                         let rest = reader
                             .result(&mut budget.work(), closure, &variables)
                             .map_err(|wrong| inside.refuse(wrong))?;
@@ -457,33 +386,27 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 others,
                 default,
             } => {
-                let typed = ask(world.infer(inside.part(value, context, None))).await?;
-                labels.none_called(inside, world.answer(typed).reached)?;
-                reaching.add(world, typed);
-                let value_type = world.answer(typed).type_;
-                let taken_path = world.flowing_path(typed);
-                let taken_flows = counting.add(world, typed);
-                let taken_hold =
-                    scrutinee_hold(inside.asked, (taken_path, value_type), world).await?;
+                let typed = {
+                    let answered = ask(world.infer(inside.part(value, context, None))).await?;
+                    parts.part(answered)
+                };
+                let value_type = typed.type_(world);
+                parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let whole = inside.evaluate(&mut budget, context, value)?;
                 // The rest is a branch on a path the checker may not decide
                 // (`constants.rs`).
                 if standing == Standing::Runs && !constants::decided(inside, &mut budget, whole)? {
                     context = world.branching(context);
                 }
-                let (motive, reached) = a_type(inside.asked, type_, world).await?;
-                labels.none_called(inside, reached)?;
-                reaching.add_reached(world, reached);
+                let (motive, placed) = a_type(inside.asked, (parts, type_), world).await?;
+                parts = placed;
                 ending = match ending {
                     Ending::Found => Ending::Checked {
                         sequence: motive,
                         rest: motive,
                     },
                     Ending::Checked { sequence, rest } => {
-                        let needed = inside.fits(&mut budget, context, motive, rest)?;
-                        if let Some(holds) = needed.question() {
-                            ask(holds).await?;
-                        }
+                        fits(inside.asked, (context, motive, rest), world).await?;
                         Ending::Checked {
                             sequence,
                             rest: motive,
@@ -515,53 +438,44 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 };
                 let statement_asked = at(asked, context);
                 let scrutinee = (whole, value_type);
-                let reached = constructor_branches(
+                let mut branched = constructor_branches(
                     statement_asked,
+                    parts.branch(),
                     taken.clone(),
                     numbers,
                     others,
-                    (
-                        scrutinee,
-                        TakenUse {
-                            path: taken_path,
-                            hold: taken_hold,
-                            flows: taken_flows.clone(),
-                        },
-                    ),
+                    scrutinee,
                     Motive::Constant(motive),
                     world,
                 )
                 .await?;
-                let (reached, other, mut others_counted) = reached;
-                labels.none_called(inside, reached)?;
-                reaching.add_reached(world, reached);
-                held = world.held_both(held, other);
                 if let Some(default) = default {
                     let mut excluded = own;
                     let place = excluded.partition_point(|&number| number < constructor);
                     excluded.insert(place, constructor);
-                    let reached = default_branch(
+                    let other = default_branch(
                         statement_asked,
-                        taken.clone(),
+                        (parts.branch(), taken.clone()),
                         excluded,
                         default,
-                        (scrutinee, (taken_path, taken_flows.clone())),
+                        scrutinee,
                         Motive::Constant(motive),
                         world,
                     )
                     .await?;
-                    let (reached, other, counted) = reached;
-                    labels.none_called(inside, reached)?;
-                    reaching.add_reached(world, reached);
-                    held = world.held_both(held, other);
-                    others_counted = Some(match others_counted {
-                        Some(mut joined) => {
-                            joined.join(world, counted);
-                            joined
-                        }
-                        None => counted,
+                    branched = Some(match branched {
+                        Some(joined) => joined.join(world, other),
+                        None => other,
                     });
                 }
+                // The rest of the sequence is the branch of the
+                // constructor, which meets the others where it ends.
+                let met = Event::Branches {
+                    branches: branched.map(Box::new),
+                    taken: taken.clone(),
+                    rest: true,
+                };
+                parts = event(statement_asked, (parts, met), world).await?;
                 let Entry::Fits(entered) =
                     enter(inside, &mut budget, &taken, constructor, scrutinee)?
                 else {
@@ -571,58 +485,46 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     return Err(inside.refuse(Wrong::Hypothesis));
                 }
                 let fields = entered.fields;
-                let (entered, reached) =
-                    hypotheses(statement_asked, entered, stated, world).await?;
+                let (entered, placed) =
+                    hypotheses(statement_asked, (parts, entered, stated), world).await?;
+                parts = placed;
                 let start = world.depth(context);
-                labels.none_called(inside, reached)?;
-                reaching.add_reached(world, reached);
                 // The rest of the sequence is the branch of the
                 // constructor: a frame of its own.
-                let (fields_bound, ended) = branch_binders(
-                    statement_asked,
-                    (
-                        taken.constructors.get(constructor as usize).copied(),
-                        taken.parameters,
-                        (start, fields, entered),
-                        taken_hold,
-                    ),
-                    world,
-                )
-                .await?;
+                let mut rest = parts.branch();
+                let bound = Fields {
+                    constructor: taken.constructors.get(constructor as usize).copied(),
+                    parameters: taken.parameters,
+                    start,
+                    count: fields,
+                    context: entered,
+                    holding: Holding::Taken,
+                    fresh: true,
+                    reached: true,
+                };
+                rest = event(statement_asked, (rest, Event::Fields(bound)), world).await?;
                 frames.push(Frame {
-                    outer: std::mem::take(&mut counting),
-                    binders: std::mem::replace(&mut binders, fields_bound),
-                    aliases: std::mem::take(&mut aliases),
-                    through: through.take(),
-                    others: others_counted,
-                    looks: (statement_asked, taken.clone(), taken_hold, taken_path),
+                    outer: std::mem::replace(&mut parts, rest),
+                    fields: (start, fields as u32),
                 });
-                if ended {
-                    counting.diverge();
-                }
-                through = Some((
-                    taken_path,
-                    (start..start + fields as u32).collect(),
-                    taken_flows,
-                ));
                 context = entered;
             }
         }
         before += statement.slots();
         cursor = next.word();
     }
+    let inside = Here::new(world, at(asked, context));
     let (type_, typed, type_context) = match ending {
         Ending::Found => {
             let typed = ask(world.infer(here.part(result, context, None))).await?;
-            (world.answer(typed).type_, typed, context)
+            (world.answer(typed).type_, parts.part(typed), context)
         }
         Ending::Checked { sequence, rest } => {
             let typed = ask(world.check(here.part(result, context, Some(rest)))).await?;
-            (sequence, typed, asked.context)
+            (sequence, parts.part(typed), asked.context)
         }
     };
-    let inside = Here::new(world, at(asked, context));
-    labels.none_called(inside, world.answer(typed).reached)?;
+    parts = place(inside.asked, (parts, typed, Stands::Value), world).await?;
     for (at, whole, opened_context) in opened_values {
         let reading = Reading {
             whole,
@@ -633,78 +535,25 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
         };
         ask(world.reads_proof(at, reading)).await?;
     }
-    held = world.held_both(held, reaching.add_passing(world, typed));
-    let uses = match standing {
-        // Where nothing is counted, the sequence only mentions.
-        Standing::Erased => {
-            counting.add(world, typed);
-            for frame in frames.drain(..).rev() {
-                counting.add_uses(world, frame.outer.uses(world));
-                if let Some(others) = frame.others {
-                    counting.add_uses(world, others.uses(world));
-                }
-            }
-            counting.mentioned(world.depth(asked.context)).uses(world)
-        }
-        _ => {
-            counting.pass(world, typed);
-            loop {
-                if let Some((path, fields, taken)) = through.take() {
-                    if let Some(path) = path {
-                        counting.through(world, path, &fields);
-                    }
-                    counting.place(here, taken, Place::Once)?;
-                }
-                counting.alias(world, &aliases);
-                counting =
-                    close(here.asked, (counting, std::mem::take(&mut binders)), world).await?;
-                let Some(frame) = frames.pop() else {
-                    break;
-                };
-                if let Some(others) = frame.others {
-                    counting.join(world, others);
-                }
-                let (statement_asked, taken, taken_hold, taken_path) = frame.looks;
-                let looks = looks_at(
-                    statement_asked,
-                    (taken, taken_hold, taken_path, counting.clone()),
-                    world,
-                )
-                .await?;
-                let rest = std::mem::replace(&mut counting, frame.outer);
-                let flows = counting.add_uses(world, rest.uses(world));
-                counting.flow(flows);
-                let flows = counting.add_uses(world, looks);
-                counting.flow(flows);
-                binders = frame.binders;
-                aliases = frame.aliases;
-                through = frame.through;
-            }
-            counting.uses(world)
-        }
-    };
-    Ok(here.typed_counted(type_, labels.closed(world, reaching), held, uses))
+    // Each frame closes, innermost first, and meets the other branches
+    // of its statement.
+    while let Some(frame) = frames.pop() {
+        parts = event(asked, (parts, Event::Through(Some(frame.fields))), world).await?;
+        parts = event(asked, (parts, Event::Close), world).await?;
+        parts = absorb(asked, (frame.outer, parts), world).await?;
+    }
+    let parts = event(asked, (parts, Event::Close), world).await?;
+    answer(asked, (parts, type_), world).await
 }
 
 /// What a statement that takes a value apart leaves to the end of the
-/// sequence: what was counted before it, the binders and aliases that
-/// close around its rest, and what its other branches used.
+/// sequence: what was placed before it, and the fields its rest binds,
+/// by the first and how many.
 #[derive(Clone, Debug)]
 struct Frame {
-    outer: Counting,
-    binders: Vec<Binder>,
-    aliases: Vec<Alias>,
-    through: Option<Through>,
-    others: Option<Counting>,
-    /// The statement, the type it takes apart and how it holds the
-    /// value, which say what it looks at (`matches::looks_at`).
-    looks: (Asked, TakenApart, Hold, Option<Path>),
+    outer: Parts,
+    fields: (u32, u32),
 }
-
-/// The rest of a statement that takes a value apart: the path taken
-/// apart, where it is one, the fields bound, and what flows out of the
-/// value, taken apart there.
-type Through = (Option<Path>, Vec<u32>, Vec<crate::features::uses::Flow>);
 
 /// The constructor of the record `type_` is, where it is one.
 fn record_constructor(
@@ -733,16 +582,25 @@ fn record_constructor(
     )))
 }
 
-/// The value of `term`, a type, read where `here` stands, and what it
-/// reached.
+/// The value of `term`, a type, read where `asked` stands, placed into
+/// `parts`.
 #[rule]
-fn a_type<'b>(asked: Asked, term: Term, world: &World<'b>) -> Result<(Value, Reached), Refusal> {
+fn a_type<'b>(
+    asked: Asked,
+    (mut parts, term): (Parts, Term),
+    world: &World<'b>,
+) -> Result<(Value, Parts), Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
-    let typed = ask(world.infer(here.erased(term, here.asked.context))).await?;
-    here.type_level(&mut budget, typed)?;
+    let typed = {
+        let answered = ask(world.infer(here.erased(term, here.asked.context))).await?;
+        parts.part(answered)
+    };
+    let type_type = typed.type_(world);
+    let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
+    here.sort_level(&mut budget, type_type)?;
     let value = here.evaluate(&mut budget, here.asked.context, term)?;
-    Ok((value, world.answer(typed).reached))
+    Ok((value, parts))
 }
 
 /// The context after a statement that opens `whole`, of `type_`, into
@@ -751,9 +609,9 @@ fn a_type<'b>(asked: Asked, term: Term, world: &World<'b>) -> Result<(Value, Rea
 fn opened(
     here: Here<'_, '_>,
     budget: &mut Budget,
-    (whole, type_, held): (Value, Value, Held),
+    (whole, type_, facts): (Value, Value, Variable),
     names: usize,
-    (refines, opaque, bound): (bool, bool, Bound),
+    (refines, opaque): (bool, bool),
 ) -> Result<Context, Refusal> {
     let world = here.world;
     let store = &world.store;
@@ -809,7 +667,6 @@ fn opened(
         let field_type = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(refuse)?;
-        let field_held = world.field_held(held, field).0;
         let value = match fresh {
             true => store.variable(world.depth(context)),
             false => reader
@@ -817,7 +674,7 @@ fn opened(
                 .map_err(refuse)?,
         };
         let given = (!fresh).then_some(value);
-        context = world.bind_bound(context, (field_type, given), field_held, bound);
+        context = world.bind_variable(context, (field_type, given), facts.field(world, field));
         values.push(value);
     }
     let Some(level) = variable else {
@@ -833,22 +690,6 @@ fn opened(
     };
     let refinements = store.refine(world.refinements(context), level, constructed);
     Ok(world.refine(context, refinements))
-}
-
-/// The context with the name of a join point bound, whose function is
-/// `typed`: a call of it runs what its function mentions
-/// (`actions.rs`).
-fn join_named(
-    world: &World<'_>,
-    context: Context,
-    (type_, name): (Value, Value),
-    typed: Typed,
-) -> Context {
-    let bound = Bound {
-        holds: world.acting(world.answer(typed).reached).acts,
-        program: false,
-    };
-    world.bind_bound(context, (type_, Some(name)), Held::default(), bound)
 }
 
 /// The type of a join point's name where `term` is one, read in
