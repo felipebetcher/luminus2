@@ -404,6 +404,13 @@ pub enum Wrong {
     },
     /// What stands where a type is asked is no type.
     NotAType,
+    /// A cut of an access whose content is no constructor of `Content`,
+    /// below part 1 at a token with no part, or whose pieces or shell are
+    /// stated otherwise than the cut gives them (`features/cut.rs`).
+    Cut,
+    /// A mend whose pieces are not those the cut of its content gives, or
+    /// that changes the content below part 1 (`features/cut.rs`).
+    Mend,
     /// A form the checker has no rule for yet.
     Unread(luminus_terms::Tag),
     /// A rule of a feature the checker does not have yet, met inside a
@@ -569,10 +576,6 @@ pub enum Missing {
     /// access to it: the properties of types answer it as a question
     /// (`features/properties`), which memory does not ask yet.
     Judgment,
-    /// A number of a fraction type, `Part`, `Rational` or one a block
-    /// declares, read by decided arithmetic (`language/proofs.md`, Decided
-    /// arithmetic, Terms): the feature of fractions.
-    Fractions,
 }
 
 /// A fault: the member where one is named, the term where one is named,
@@ -630,7 +633,9 @@ impl World<'_> {
                             in_closure(statement.closure, statement.before, &mut stack)?;
                         }
                         Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure) => in_closure(closure, 0, &mut stack)?,
+                        Head::Repeated(closure) | Head::Moved(closure) => {
+                            in_closure(closure, 0, &mut stack)?;
+                        }
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

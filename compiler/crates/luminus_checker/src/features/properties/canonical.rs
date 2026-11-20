@@ -244,6 +244,9 @@ impl Walk<'_, '_> {
                         to: self.visit(work, cast.to, visitor)?,
                         value: self.visit(work, cast.value, visitor)?,
                     }),
+                    Head::Moved(closure) => {
+                        Head::Moved(self.visit_closure(work, closure, 0, visitor)?)
+                    }
                     Head::Repeated(closure) => {
                         Head::Repeated(self.visit_closure(work, closure, 0, visitor)?)
                     }

@@ -266,7 +266,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sized { cells, .. } => {
                 self.evaluate(work, source, instance, environment, cells)?
             }
-            Form::Cut { .. } | Form::Mend { .. } | Form::Unknown { .. } => {
+            // A move gives new tokens, which nothing opens.
+            Form::Cut { .. } | Form::Mend { .. } => self.store().value(Node::Waits {
+                head: Head::Moved(closure),
+                spine: Spine::NONE,
+            }),
+            Form::Unknown { .. } => {
                 return Err(Wrong::Unread(block.tag(term)));
             }
         })
@@ -880,7 +885,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => {
                 work.nested(|work| self.join_opened(work, statement, spine))?
             }
-            Head::Repeated(_) => None,
+            Head::Repeated(_) | Head::Moved(_) => None,
         };
         let opened = match opened {
             Some(opened) => Some(opened),

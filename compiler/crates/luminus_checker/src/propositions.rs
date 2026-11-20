@@ -79,6 +79,7 @@ impl Reader<'_, '_> {
             Head::Cast(cast) => cast.to,
             Head::Join(_) => return Ok(None),
             Head::Repeated(closure) => self.repeated_type(work, closure)?,
+            Head::Moved(closure) => self.moved_type(work, closure)?,
         };
         let mut at = store.value(Node::Waits {
             head,
