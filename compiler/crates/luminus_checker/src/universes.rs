@@ -10,13 +10,19 @@
 //! one path is one atom whoever read it.
 //!
 //! **A fact** `lower <= upper` holds of two levels where each atom of the
-//! lower one is named as high by the upper one, or where the ranks the
-//! block states show it: the rank of a path the block raised, the rank
-//! the block it reads gives it otherwise, and zero for a sort of the
-//! block. The ranks are a model of the facts, so they go up a level
-//! around no cycle: the feasible potential of a system of difference
-//! constraints (Cormen, Leiserson, Rivest and Stein, *Introduction to
-//! Algorithms*, section 24.4).
+//! lower one is named as high by the upper one, or is at most one of its
+//! atoms by an edge the block states, or one the block it reads gives
+//! the rest of the path under its first site, or one that ties it to the
+//! same path under a mention stated one with a mention on it
+//! (`leaving`). The edges are what the typing of the block asks
+//! (`luminus_terms`, `levels.rs`), and what a block that mentions this
+//! one reads: so each fact a rule needs is found among them, by lookups.
+//! The ranks the block states are a model of the edges, so they go up a
+//! level around no cycle: the feasible potential of a system of
+//! difference constraints (Cormen, Leiserson, Rivest and Stein,
+//! *Introduction to Algorithms*, section 24.4). The rank of a path is the
+//! one the block raised it to, the rank the block it reads gives it
+//! otherwise, and zero for a sort of the block.
 //!
 //! **The table** a block states is checked once, at its end
 //! (`check_table`): every edge holds under the ranks, every level the
@@ -32,8 +38,8 @@
 //! **Variance** is read from the places the block states: that of a path
 //! is the place of its first site joined with the variance below it.
 //!
-//! Time: a fact is O(depth) lookups for each atom, the depth being that of
-//! its path; a sort read is O(the atoms it comes to); the check of a table
+//! Time: a fact is, for each atom, O(depth) lookups and the edges that
+//! leave its path, the depth being that of the path; a sort read is O(the atoms it comes to); the check of a table
 //! is O(depth) lookups for each edge, and for each rank the edges that
 //! leave its level. Space: the paths read.
 
@@ -125,49 +131,76 @@ impl Reader<'_, '_> {
 
 impl World<'_> {
     /// Whether `fact` holds: each atom of the lower level named as high
-    /// by the upper one, or at most it by the ranks the block states.
+    /// by the upper one, or at most one of its atoms by an edge that
+    /// leaves it, of those the block states or the blocks it reads give
+    /// under their mentions (`leaving`). The edges are what a block that
+    /// mentions this one reads of its levels, so a fact found there holds
+    /// at every instance; the ranks only show that the edges stand
+    /// together (`check_table`).
     pub(crate) fn holds(&self, fact: AtMost) -> Result<(), Wrong> {
         let store = &self.store;
         let upper = store.atoms(fact.upper);
-        let mut highest = None;
+        let mut paths: Option<Vec<(Option<Vec<Site>>, u32)>> = None;
         for lower in store.atoms(fact.lower) {
             if upper.iter().any(|atom| {
                 atom.steps >= lower.steps && (atom.at == lower.at || lower.at.is_none())
-            }) {
+            }) || (lower.at.is_none() && lower.steps == 0)
+            {
                 continue;
             }
-            let blamed = || {
-                upper
+            let refused = || {
+                let blamed = upper
                     .iter()
                     .chain([lower])
                     .find_map(|atom| self.path(atom.at?))
-                    .map(|path| path[0])
+                    .map(|path| path[0]);
+                Wrong::Level(blamed)
             };
-            let at_most = match highest {
-                Some(rank) => rank,
+            let uppers = match &paths {
+                Some(paths) => paths,
                 None => {
-                    let mut rank = 0;
-                    for atom in upper {
-                        let at = self.rank(atom.at).ok_or_else(|| Wrong::Level(blamed()))?;
-                        rank = rank.max(at.saturating_add(atom.steps));
+                    // A `max` of nothing is the lowest level.
+                    let mut found = Vec::with_capacity(upper.len().max(1));
+                    if upper.is_empty() {
+                        found.push((None, 0));
                     }
-                    *highest.insert(rank)
+                    for atom in upper {
+                        let path = match atom.at {
+                            None => None,
+                            Some(at) => Some(self.path(at).ok_or_else(refused)?),
+                        };
+                        found.push((path, atom.steps));
+                    }
+                    paths.insert(found)
                 }
             };
-            let rank = self.rank(lower.at).ok_or_else(|| Wrong::Level(blamed()))?;
-            if rank.saturating_add(lower.steps) > at_most {
-                return Err(Wrong::Level(blamed()));
+            let mut found = false;
+            let mut edge = |to: Option<Vec<Site>>, steps: u32| {
+                found |= uppers.iter().any(|(path, above)| {
+                    *path == to && steps.saturating_add(*above) >= lower.steps
+                });
+                Ok(())
+            };
+            match lower.at {
+                Some(at) => {
+                    let path = self.path(at).ok_or_else(refused)?;
+                    leaving(self.block, &path, &mut edge)?;
+                }
+                None => {
+                    for stated in self.block.levels().edges_from(None) {
+                        let to = match stated.upper {
+                            None => None,
+                            Some(upper) => Some(sites_of(self.block, upper)?),
+                        };
+                        edge(to, stated.steps)?;
+                    }
+                }
+            }
+            if !found {
+                return Err(refused());
             }
         }
         Ok(())
-    }
-
-    /// The rank of an atom's level; none where it has no path.
-    fn rank(&self, at: Option<(Source, InstanceKey, Site)>) -> Option<u32> {
-        match at {
-            None => Some(0),
-            Some(at) => rank_at(self.block, &self.path(at)?).ok(),
-        }
     }
 
     /// The path of a level from the block in work: none where a mention
@@ -529,4 +562,53 @@ pub(crate) fn check_table(block: &Block) -> Result<(), Wrong> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use luminus_terms::{Block, Edge, Levels, TermBuilder};
+
+    use crate::world::Wrong;
+    use crate::{Verdict, admit};
+
+    /// `T: Type = Type`, the two sorts at two levels, the higher raised
+    /// to rank 1, stating the fact its typing asks where `stated`.
+    fn sort_in_sort(stated: bool) -> Block {
+        let mut builder = TermBuilder::new();
+        let member = builder.reserve();
+        let (high, low) = (builder.site(), builder.site());
+        let type_ = builder.sort(None, Some(high));
+        let body = builder.sort(None, Some(low));
+        builder.define(member, type_, body);
+        builder.close_cycle(&[(member, &[], Box::default())]);
+        let (mut block, sites) = builder.freeze_with_sites().unwrap();
+        let [Some(high), Some(low)] = [sites[high.index()], sites[low.index()]] else {
+            panic!("each sort keeps its site");
+        };
+        let edges = match stated {
+            true => vec![Edge {
+                lower: Some(low),
+                upper: Some(high),
+                steps: 1,
+            }],
+            false => Vec::new(),
+        };
+        block.set_levels(Levels::new(
+            edges,
+            vec![(high, 1)],
+            &[],
+            Vec::new(),
+            Vec::new(),
+        ));
+        block
+    }
+
+    #[test]
+    fn a_fact_the_ranks_show_is_refused_where_no_edge_states_it() {
+        assert_eq!(admit(&sort_in_sort(true)), Verdict::Admitted);
+        assert!(matches!(
+            admit(&sort_in_sort(false)),
+            Verdict::Refused(fault) if matches!(fault.wrong, Wrong::Level(_))
+        ));
+    }
 }
