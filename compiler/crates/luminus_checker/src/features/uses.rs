@@ -926,7 +926,10 @@ pub(crate) fn place<'b>(
         Stands::JoinFunction { .. } => {
             using.counting.add(world, typed);
         }
-        Stands::Binder(at) | Stands::Argument { at, .. } | Stands::Field { at, .. } => {
+        Stands::Binder(at)
+        | Stands::Taken(at)
+        | Stands::Argument { at, .. }
+        | Stands::Field { at, .. } => {
             let flows = using.counting.add(world, typed);
             if !flows.is_empty() {
                 let hold = hold_of(
@@ -1075,6 +1078,7 @@ pub(crate) fn event<'b>(
             }
         }
         Event::Binds(binders) => using.binds(binders),
+        Event::Moves => {}
         Event::Fields(fields) => {
             let hold = match fields.holding {
                 Holding::Taken => using.branch_of.as_ref().map(|taken| taken.hold),

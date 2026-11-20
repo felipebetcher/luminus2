@@ -277,7 +277,9 @@ pub(crate) fn place<'b>(
             ending.add(world, answer.reached);
             ending.held = world.held_both(ending.held, answer.held);
         }
-        Stands::Binder(_) | Stands::TakenApart => ending.add(world, world.standing(typed)),
+        Stands::Binder(_) | Stands::Taken(_) | Stands::TakenApart => {
+            ending.add(world, world.standing(typed))
+        }
         Stands::Field { field, .. } => {
             ending.add(world, answer.reached);
             ending.fields.push((field, answer.held));
@@ -419,6 +421,7 @@ pub(crate) fn event<'b>(
         } => ending = ending.absorb(world, branches.ends),
         Event::Branches { branches: None, .. }
         | Event::Binds(_)
+        | Event::Moves
         | Event::Fields(_)
         | Event::Through(_)
         | Event::Close => {}

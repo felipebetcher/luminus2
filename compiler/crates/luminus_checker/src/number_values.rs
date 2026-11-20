@@ -21,7 +21,8 @@
 //! more than `x`, and a difference or an order of two numbers each more
 //! than a value drops the lesser closed part from both. The number of a
 //! word (`NumberOf`) is the number of a literal word, and the bits of a
-//! float literal are the word it is made of.
+//! float literal are the word it is made of. `pack` of `unpack` of a
+//! value, and `unpack` of `pack`, is the value.
 //!
 //! Time: O(1) to make a number; a computation O(the words of its
 //! numbers), a product and a quotient O(n·m), and the power of two
@@ -358,6 +359,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 _ => None,
             },
             Some(Known::Allocates) => self.allocated(work, global, instance, &arguments)?,
+            Some(Known::Packing { packs, .. }) => match arguments[..] {
+                [_, item] => self.unpacked(work, packs, item)?,
+                _ => None,
+            },
             _ if declared => self.declared_value(work, global, instance, &arguments)?,
             _ => None,
         };
@@ -365,6 +370,27 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(value) => self.eliminate(work, value, &eliminations[used..]).map(Some),
             None => Ok(None),
         }
+    }
+
+    /// `pack(T, unpack(U, x))` or `unpack(T, pack(U, x))` is `x`: each
+    /// undoes the other, keeping the bytes (`language/memory.md`, Bytes;
+    /// `luminus_terms`, `Known::Packing`). None for any other item.
+    fn unpacked(
+        self,
+        work: &mut Work<'_>,
+        packs: bool,
+        item: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let item = self.weak_head(work, item)?;
+        let Some((inner, _, arguments)) = self.applied(item) else {
+            return Ok(None);
+        };
+        Ok(match (self.known(inner), &arguments[..]) {
+            (Some(Known::Packing { packs: other, .. }), [_, value]) if other != packs => {
+                Some(*value)
+            }
+            _ => None,
+        })
     }
 
     /// A call of an operation of the `Natural` or of the number of a

@@ -26,14 +26,15 @@
 //! array, each a step.
 
 use luminus_structures::natural;
-use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Table};
+use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Stating, Table};
 
 use crate::evaluate::{Reader, Work};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
 use crate::world::Wrong;
 
 /// A binder of a frame: its type under the binders before it, its mark,
-/// and the variable that stands for it.
+/// and the value that stands for it: a new variable, or the field of
+/// the value the frame is read at.
 #[derive(Clone, Copy)]
 pub(crate) struct FrameBinder {
     pub(crate) type_: Value,
@@ -43,7 +44,7 @@ pub(crate) struct FrameBinder {
 
 /// The frame of a cell type: the parameters a some-type leaves out, then
 /// the fields of its record, read by `reader`, which has a variable for
-/// each.
+/// each binder that is not given a field.
 pub(crate) struct Frame<'w, 'b> {
     pub(crate) reader: Reader<'w, 'b>,
     pub(crate) parameters: usize,
@@ -249,12 +250,40 @@ impl<'w, 'b> Reader<'w, 'b> {
         )
     }
 
+    /// The type a cut or a mend states of what it gives.
+    pub(crate) fn moved_type(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
+        let (Form::Cut { pieces: type_, .. } | Form::Mend { type_, .. }) =
+            self.world.source(closure.source).form(closure.term)
+        else {
+            return Err(Wrong::Malformed);
+        };
+        self.evaluate(
+            work,
+            closure.source,
+            closure.instance,
+            closure.environment,
+            type_,
+        )
+    }
+
     /// The frame of a cell type, each binder a new variable; none where
     /// the type is no record, no some-type of one and no packed one.
     pub(crate) fn frame(
         self,
         work: &mut Work<'_>,
         cell: Value,
+    ) -> Result<Option<Frame<'w, 'b>>, Wrong> {
+        self.frame_at(work, cell, None)
+    }
+
+    /// The frame of a cell type, each binder the field of `value` where
+    /// one is given, and a new variable otherwise: a packed cell is read
+    /// through `unpack`, and each field with a cell through `pack`.
+    pub(crate) fn frame_at(
+        self,
+        work: &mut Work<'_>,
+        cell: Value,
+        value: Option<Value>,
     ) -> Result<Option<Frame<'w, 'b>>, Wrong> {
         let cell = self.weak_head(work, cell)?;
         if let Some((
@@ -270,20 +299,50 @@ impl<'w, 'b> Reader<'w, 'b> {
             let [inner] = arguments[..] else {
                 return Ok(None);
             };
-            let Some(mut frame) = work.nested(|work| self.frame(work, inner))? else {
+            let Some(fresh) = work.nested(|work| self.frame(work, inner))? else {
                 return Ok(None);
             };
-            if frame.parameters != 0 {
+            if fresh.parameters != 0 {
                 return Ok(None);
             }
-            for position in 0..frame.binders.len() {
-                if !frame.mentioned_before(work, position)?.is_empty() {
+            for position in 0..fresh.binders.len() {
+                if !fresh.mentioned_before(work, position)?.is_empty() {
                     return Ok(None);
                 }
             }
+            // At a value, the record read through `unpack`, and each field
+            // with a cell given through `pack`.
+            let packing = |packs| {
+                self.world
+                    .rules
+                    .as_ref()
+                    .ok()
+                    .and_then(|rules| rules.stated(Stating::Packing { packs }, Some(unaligned)))
+            };
+            let mut frame = match value {
+                None => fresh,
+                Some(value) => {
+                    let Some((unpack, at)) = packing(false) else {
+                        return Ok(None);
+                    };
+                    let unpacked = self.apply(work, self.mention(unpack, at)?, &[inner, value])?;
+                    match work.nested(|work| self.frame_at(work, inner, Some(unpacked)))? {
+                        Some(frame) => frame,
+                        None => return Ok(None),
+                    }
+                }
+            };
             let reader = frame.reader;
             for binder in &mut frame.binders {
                 if reader.has_cell(work, *binder)? == Some(true) {
+                    if value.is_some() {
+                        let Some((pack, at)) = packing(true) else {
+                            return Ok(None);
+                        };
+                        let pack = self.mention(pack, at)?;
+                        binder.variable =
+                            self.apply(work, pack, &[binder.type_, binder.variable])?;
+                    }
                     let former = self.mention(unaligned, instance)?;
                     binder.type_ = self.apply(work, former, &[binder.type_])?;
                 }
@@ -296,6 +355,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             binders: Vec::new(),
         };
         let mut record = cell;
+        let mut record_value = value;
         // A some-type cell a record: its parameters, then the record.
         if let Node::TupleType(closure) = self.store().node(cell) {
             let count = self.binders(closure);
@@ -306,13 +366,26 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .all(|mark| *mark == Some(Class::Ghost))
             {
                 let mut values = Vec::new();
-                for mark in &marks[..count - 1] {
-                    frame.push(work, closure, &mut values, *mark)?;
+                for (index, mark) in marks[..count - 1].iter().enumerate() {
+                    let given = match value {
+                        Some(value) => Some(self.project(work, value, index as u32)?),
+                        None => None,
+                    };
+                    frame.push(work, closure, &mut values, *mark, given)?;
                 }
                 let inner = frame.reader.binder_type(work, closure, &values)?;
                 let inner = frame.reader.weak_head(work, inner)?;
-                if frame.reader.record_closure(work, inner)?.is_some() {
+                let inner_value = match value {
+                    Some(value) => Some(self.project(work, value, (count - 1) as u32)?),
+                    None => None,
+                };
+                if frame
+                    .reader
+                    .record_closure_at(work, inner, inner_value)?
+                    .is_some()
+                {
                     record = inner;
+                    record_value = inner_value;
                     frame.parameters = values.len();
                 } else {
                     frame = Frame {
@@ -323,24 +396,44 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
         }
-        let Some((closure, mut values)) = frame.reader.record_closure(work, record)? else {
+        let Some((closure, mut values)) =
+            frame.reader.record_closure_at(work, record, record_value)?
+        else {
             return Ok(None);
         };
         let marks = binder_marks(self, closure);
-        for mark in &marks[values.len()..] {
-            frame.push(work, closure, &mut values, *mark)?;
+        let first = values.len();
+        for (index, mark) in marks.iter().enumerate().skip(first) {
+            let given = match record_value {
+                Some(record) => Some(self.project(work, record, (index - first) as u32)?),
+                None => None,
+            };
+            frame.push(work, closure, &mut values, *mark, given)?;
         }
         Ok(Some(frame))
     }
 
-    /// The binders cell the fields cell a record type at its weak head, and
+    /// The binders of the fields of a record type at its weak head, and
     /// the values they are read under before the first field: a tuple
-    /// type's, or the constructor's cell a `type` cell one constructor at the
+    /// type's, or the constructor's of a `type` of one constructor at the
     /// parameters it is applied to.
     pub(crate) fn record_closure(
         self,
         work: &mut Work<'_>,
         record: Value,
+    ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
+        self.record_closure_at(work, record, None)
+    }
+
+    /// The binders of the fields of a record type, as `record_closure`
+    /// reads them; of a variant, a `type` of several constructors, those
+    /// of the constructor `value` is of, where a value is given
+    /// (`language/memory.md`, A variant in a cell).
+    pub(crate) fn record_closure_at(
+        self,
+        work: &mut Work<'_>,
+        record: Value,
+        value: Option<Value>,
     ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
         let store = self.store();
         Ok(match store.node(record) {
@@ -354,12 +447,25 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 };
                 let block = self.world.source(global.source);
-                let [constructor] = *block.constructors(global.member) else {
-                    return Ok(None);
-                };
-                let constructor = Global {
-                    source: global.source,
-                    member: constructor,
+                let constructor = match (block.constructors(global.member), value) {
+                    ([constructor], _) => Global {
+                        source: global.source,
+                        member: *constructor,
+                    },
+                    (_, Some(value)) => {
+                        let value = self.weak_head(work, value)?;
+                        let Some((constructor, ..)) = self.rigid_parts(value) else {
+                            return Ok(None);
+                        };
+                        match self.declaration(constructor) {
+                            Some(Declaration::Constructor { former, .. })
+                                if constructor.source == global.source
+                                    && former == global.member => {}
+                            _ => return Ok(None),
+                        }
+                        constructor
+                    }
+                    _ => return Ok(None),
                 };
                 let declared = self.declared_type(work, constructor, instance)?;
                 let Node::FunctionType { closure, .. } = store.node(declared) else {
@@ -435,7 +541,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     Head::Join(statement) => {
                         closures.push(store.statement_closure(statement).closure);
                     }
-                    Head::Repeated(closure) => closures.push(closure),
+                    Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
                 }
                 for elimination in store.eliminations(spine) {
                     match elimination {
@@ -470,18 +576,25 @@ impl<'w, 'b> Reader<'w, 'b> {
 }
 
 impl Frame<'_, '_> {
-    /// Gives the next binder of `closure` a new variable, with `values`
-    /// the binders before it.
+    /// Gives the next binder of `closure` the value `given`, or a new
+    /// variable where none is, with `values` the binders before it.
     fn push(
         &mut self,
         work: &mut Work<'_>,
         closure: Closure,
         values: &mut Vec<Value>,
         mark: Option<Class>,
+        given: Option<Value>,
     ) -> Result<(), Wrong> {
         let type_ = self.reader.binder_type(work, closure, values)?;
-        let (inside, variable) = self.reader.bound(type_);
-        self.reader = inside;
+        let variable = match given {
+            Some(given) => given,
+            None => {
+                let (inside, variable) = self.reader.bound(type_);
+                self.reader = inside;
+                variable
+            }
+        };
         values.push(variable);
         self.binders.push(FrameBinder {
             type_,

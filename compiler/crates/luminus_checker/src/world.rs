@@ -312,6 +312,13 @@ impl Variable {
         bound: Bound::Closed,
     };
 
+    /// A constant that holds nothing.
+    pub(crate) const CONSTANT: Variable = Variable {
+        held: Held(None),
+        acts: None,
+        bound: Bound::Constant,
+    };
+
     /// A variable of the program that holds nothing.
     pub(crate) const PROGRAM: Variable = Variable {
         held: Held(None),
@@ -430,6 +437,13 @@ pub enum Wrong {
     },
     /// What stands where a type is asked is no type.
     NotAType,
+    /// A cut of an access whose content is no constructor of `Content`,
+    /// below part 1 at a token with no part, or whose pieces or shell are
+    /// stated otherwise than the cut gives them (`features/cut.rs`).
+    Cut,
+    /// A mend whose pieces are not those the cut of its content gives, or
+    /// that changes the content below part 1 (`features/cut.rs`).
+    Mend,
     /// A form the checker has no rule for yet.
     Unread(luminus_terms::Tag),
     /// A rule of a feature the checker does not have yet, met inside a
@@ -572,6 +586,13 @@ pub enum Wrong {
     /// call of the cycle grows from a binder it reaches again
     /// (`features/instances.rs`; LUS6004).
     InstanceGrows,
+    /// A binder in the program whose type has no layout once the
+    /// instance binders are known (`features/copies.rs`; LUS6002).
+    NoLayout,
+    /// A copy a call demands that does not stand: what it computes is
+    /// stuck, a binder it holds has no layout, or it erases a binder its
+    /// body reads (`features/copies.rs`; LUS6008).
+    CopyFails,
     /// A value used otherwise than how its binder holds it (LUS4001,
     /// `language/theory.md`, Classes): the path, the place of the use
     /// (the fault's term), and the other place the message names, the
@@ -627,10 +648,6 @@ pub enum Missing {
     /// access to it: the properties of types answer it as a question
     /// (`features/properties`), which memory does not ask yet.
     Judgment,
-    /// A number of a fraction type, `Part`, `Rational` or one a block
-    /// declares, read by decided arithmetic (`language/proofs.md`, Decided
-    /// arithmetic, Terms): the feature of fractions.
-    Fractions,
 }
 
 /// A fault: the member where one is named, the term where one is named,
@@ -688,7 +705,9 @@ impl World<'_> {
                             in_closure(statement.closure, statement.before, &mut stack)?;
                         }
                         Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure) => in_closure(closure, 0, &mut stack)?,
+                        Head::Repeated(closure) | Head::Moved(closure) => {
+                            in_closure(closure, 0, &mut stack)?;
+                        }
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

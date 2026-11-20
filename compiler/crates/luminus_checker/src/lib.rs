@@ -47,8 +47,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, casts, decided, declarations, functions, known, levels, matches, memory, mentions,
-    numbers, properties, sequences, sorts, tuples, typing, variables,
+    block, casts, copies, cut, decided, declarations, functions, known, levels, matches, memory,
+    mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -86,6 +86,7 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule(block::declare)
                 .rule(block::define)
         })
+        .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<levels::Levels, _>(|feature| {
             feature
                 .rule(levels::holds)
@@ -144,8 +145,11 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule_for::<FieldForm, _, _, _>(memory::infer_field)
                 .rule_for::<ArrayForm, _, _, _>(memory::infer_array)
                 .rule_for::<SizedForm, _, _, _>(memory::infer_sized)
-                .rule_for::<CutForm, _, _, _>(memory::infer_moved)
-                .rule_for::<MendForm, _, _, _>(memory::infer_moved)
+        })
+        .feature::<cut::Cut, _>(|feature| {
+            feature
+                .rule_for::<CutForm, _, _, _>(cut::infer_cut)
+                .rule_for::<MendForm, _, _, _>(cut::infer_mend)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

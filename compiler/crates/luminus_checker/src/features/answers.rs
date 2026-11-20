@@ -122,6 +122,9 @@ pub(crate) enum Stands {
     Value,
     /// At a binder: an item of a literal, an address.
     Binder(At),
+    /// A token a move takes, at a binder: it runs nothing there, as an
+    /// argument of a tracked function.
+    Taken(At),
     /// A field of the tuple the rule builds.
     Field { field: u32, at: At },
     /// An argument of a call, whose term is `term`.
@@ -216,6 +219,9 @@ pub(crate) enum Event {
     Mention { global: Global, type_: Value },
     /// The call the parts placed make.
     Call(Call),
+    /// The rule moves tokens: it runs a call that is no term, as a call
+    /// of a tracked function does (rule 6 of Rules).
+    Moves,
     /// Binders bound, to close where the scope does.
     Binds(Vec<Binder>),
     /// The fields bound, to close where the scope does.

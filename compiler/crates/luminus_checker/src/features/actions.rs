@@ -228,6 +228,10 @@ pub(crate) fn place<'b>(
             here.runs_nothing(acting)?;
             acts.add(acting);
         }
+        Stands::Taken(_) => {
+            here.runs_nothing(acting)?;
+            acts.add(acting.erased());
+        }
         Stands::Value
         | Stands::Binder(_)
         | Stands::Field { .. }
@@ -320,6 +324,10 @@ pub(crate) fn event<'b>(
             branches: Some(branches),
             ..
         } => acts.add(branches.acting.acting),
+        Event::Moves => acts.add(Acting {
+            new_value: true,
+            ..Acting::NOTHING
+        }),
         Event::Branches { branches: None, .. }
         | Event::Binds(_)
         | Event::Fields(_)
@@ -749,7 +757,7 @@ fn callee_known(here: Here<'_, '_>, budget: &mut Budget, callee: Callee) -> Resu
                         })
                 }
                 Head::Join(_) => true,
-                Head::Cast(_) | Head::Repeated(_) => false,
+                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) => false,
             }
         }
         _ => false,
