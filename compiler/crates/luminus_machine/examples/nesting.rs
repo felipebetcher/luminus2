@@ -10,8 +10,8 @@
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least, attempt, owned,
-    rule, tells,
+    Fact, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least, attempt,
+    indices, owned, rule, tells,
 };
 
 /// The block: how deep it nests, and how many reads it makes.
@@ -103,7 +103,7 @@ impl Question for Nest {
 #[rule]
 fn nest(question: Nest) -> Result<u32, Refusal> {
     if question.left == 0 {
-        for _ in 0..question.block.reads {
+        for _ in indices(0..question.block.reads) {
             at_least(owned(question.block, Count), 1u32).await;
         }
         return Ok(question.block.reads);

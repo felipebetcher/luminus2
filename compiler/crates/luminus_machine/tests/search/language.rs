@@ -14,8 +14,8 @@ use std::pin::Pin;
 
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
-    Answer, Asked, Asking, Cell, CellKind, FactRef, Refusal, Reply, Rules, ScopeChange, Stage,
-    Uses, Value, ValueId, Verb,
+    Answer, Array, Arrays, Asked, Asking, Cell, CellKind, FactRef, NothingIn, Refusal, Reply,
+    Rules, ScopeChange, Stage, Uses, Value, ValueId, Verb,
 };
 use luminus_structures::{Id, Interner};
 
@@ -205,16 +205,16 @@ pub const BARE: u32 = 99;
 
 type System = &'static [(u32, Program)];
 /// The results of the asks so far, the latest last.
-type Results = Vec<Code>;
+type Results = Array<Code>;
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 enum Now {
     Run(&'static Program, Results),
     Give(Answer),
     Wait(Waiting),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 enum Waiting {
     Ask {
         reads: Reads,
@@ -263,7 +263,7 @@ enum Reads {
     CodeOf,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 enum Work {
     AttemptBody,
     PutBody {
@@ -273,14 +273,16 @@ enum Work {
 }
 
 /// The rule of every question of the search: its program interpreted.
-#[derive(Clone)]
-pub struct Interpreter {
-    work: Vec<Work>,
+#[derive(Clone, Copy)]
+pub struct Interpreter<'w> {
+    /// Where the interpreter keeps its work and its results.
+    arrays: &'w Arrays,
+    work: Array<Work>,
     now: Now,
 }
 
-impl Interpreter {
-    pub fn new(system: System, kind: Kind) -> Interpreter {
+impl<'w> Interpreter<'w> {
+    pub fn new(system: System, kind: Kind, arrays: &'w Arrays) -> Interpreter<'w> {
         let program = system
             .iter()
             .find(|(key, _)| *key == kind.0)
@@ -292,7 +294,7 @@ impl Interpreter {
             Some(program) if kind.0 >= FIRST_BLOCK && !bare => {
                 Now::Wait(Waiting::BlockOpened { body: program })
             }
-            Some(program) => Now::Run(program, Vec::new()),
+            Some(program) => Now::Run(program, Array::new()),
             None if kind.0 == 3 => Now::Wait(Waiting::Every {
                 step: 0,
                 first: None,
@@ -300,20 +302,21 @@ impl Interpreter {
             None => Now::Give(Ok(Code::number(0).id())),
         };
         Interpreter {
-            work: Vec::new(),
+            arrays,
+            work: Array::new(),
             now,
         }
     }
 }
 
-fn latest(results: &Results, index: u32) -> Code {
+fn latest(results: &[Code], index: u32) -> Code {
     results
         .len()
         .checked_sub(index as usize + 1)
         .map_or(Code::number(0), |at| results[at])
 }
 
-fn value(results: &Results, value: ValueName) -> Code {
+fn value(results: &[Code], value: ValueName) -> Code {
     match value {
         ValueName::Literal(n) => Code::number(u64::from(n)),
         ValueName::Latest(index) => latest(results, index),
@@ -327,7 +330,7 @@ fn cell_fact(code: Code) -> FactRef {
     }
 }
 
-fn fact(results: &Results, fact: FactName) -> FactRef {
+fn fact(results: &[Code], fact: FactName) -> FactRef {
     match fact {
         FactName::Owned { block, number } => FactRef::Owned {
             kind: TypeId::of::<Numbered>(),
@@ -339,27 +342,20 @@ fn fact(results: &Results, fact: FactName) -> FactRef {
     }
 }
 
-fn with(results: &Results, code: Code) -> Results {
-    let mut results = results.clone();
-    results.push(code);
-    results
-}
-
 fn answer_code(answer: Answer) -> Result<Code, Code> {
     answer.map(Code::of).map_err(Code::of_refusal)
 }
 
-impl Coroutine<Reply> for Interpreter {
+impl Coroutine<Reply> for Interpreter<'_> {
     type Yield = Verb;
     type Return = Result<Code, Refusal>;
 
     fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, Result<Code, Refusal>> {
         let this = self.get_mut();
-        if let Now::Wait(waiting) = &this.now {
-            let waiting = waiting.clone();
-            if let Some(verb) = this.reply(waiting, reply) {
-                return CoroutineState::Yielded(verb);
-            }
+        if let Now::Wait(waiting) = this.now
+            && let Some(verb) = this.reply(waiting, reply)
+        {
+            return CoroutineState::Yielded(verb);
         }
         loop {
             match std::mem::replace(&mut this.now, Now::Wait(Waiting::Closed)) {
@@ -368,7 +364,7 @@ impl Coroutine<Reply> for Interpreter {
                         return CoroutineState::Yielded(verb);
                     }
                 }
-                Now::Give(answer) => match this.work.pop() {
+                Now::Give(answer) => match this.pop() {
                     None => return CoroutineState::Complete(answer.map(Code::of)),
                     Some(Work::AttemptBody) => {
                         this.now = Now::Wait(Waiting::Closed);
@@ -392,7 +388,18 @@ impl Coroutine<Reply> for Interpreter {
     }
 }
 
-impl Interpreter {
+impl Interpreter<'_> {
+    /// The work on top, taken off.
+    fn pop(&mut self) -> Option<Work> {
+        let top = self.work.read(self.arrays).last().copied()?;
+        self.work = self.work.prefix(self.work.len() - 1);
+        Some(top)
+    }
+
+    fn push(&mut self, work: Work) {
+        self.work = self.work.with(work, self.arrays);
+    }
+
     /// Takes the reply to what the interpreter waited on; gives the next
     /// verb where it yields at once.
     fn reply(&mut self, waiting: Waiting, reply: Reply) -> Option<Verb> {
@@ -418,8 +425,8 @@ impl Interpreter {
                     (_, reply) => unreachable!("an ask is answered as it reads: {reply:?}"),
                 };
                 match read {
-                    Ok(code) => Now::Run(then, with(&results, code)),
-                    Err(code) => Now::Run(otherwise, with(&results, code)),
+                    Ok(code) => Now::Run(then, results.with(code, self.arrays)),
+                    Err(code) => Now::Run(otherwise, results.with(code, self.arrays)),
                 }
             }
             Waiting::Then { next, results } => Now::Run(next, results),
@@ -430,12 +437,12 @@ impl Interpreter {
                 results,
             } => match reply {
                 Reply::Run => {
-                    self.work.push(Work::AttemptBody);
+                    self.push(Work::AttemptBody);
                     Now::Run(body, results)
                 }
                 Reply::Ended(answer) => match answer_code(answer) {
-                    Ok(code) => Now::Run(then, with(&results, code)),
-                    Err(code) => Now::Run(otherwise, with(&results, code)),
+                    Ok(code) => Now::Run(then, results.with(code, self.arrays)),
+                    Err(code) => Now::Run(otherwise, results.with(code, self.arrays)),
                 },
                 other => unreachable!("an attempt is answered `Run` or `Ended`: {other:?}"),
             },
@@ -445,15 +452,12 @@ impl Interpreter {
                 results,
             } => match reply {
                 Reply::Run => {
-                    self.work.push(Work::PutBody {
-                        next,
-                        results: results.clone(),
-                    });
+                    self.push(Work::PutBody { next, results });
                     Now::Run(body, results)
                 }
                 Reply::Ended(answer) => Now::Run(
                     next,
-                    with(&results, answer_code(answer).unwrap_or_else(|code| code)),
+                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.arrays),
                 ),
                 other => unreachable!("a put is answered `Run` or `Ended`: {other:?}"),
             },
@@ -464,7 +468,7 @@ impl Interpreter {
             } => match reply {
                 Reply::Done => Now::Run(
                     next,
-                    with(&results, answer_code(answer).unwrap_or_else(|code| code)),
+                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.arrays),
                 ),
                 other => unreachable!("a put's end is answered `Done`: {other:?}"),
             },
@@ -475,8 +479,8 @@ impl Interpreter {
                     return Some(Verb::Open);
                 }
                 Reply::Run => {
-                    self.work.push(Work::AttemptBody);
-                    Now::Run(body, Vec::new())
+                    self.push(Work::AttemptBody);
+                    Now::Run(body, Array::new())
                 }
                 Reply::Ended(Ok(value)) => Now::Give(ok(Code::of(value).after())),
                 Reply::Ended(Err(_)) => Now::Give(ok(Code::number(0))),
@@ -540,11 +544,15 @@ impl Interpreter {
             }
             Program::Ask(question, then, otherwise) => {
                 let (asking, reads) = match *question {
-                    QuestionName::Final(fact_name) => {
-                        (Asking::Final(fact(&results, fact_name)), Reads::Value)
-                    }
+                    QuestionName::Final(fact_name) => (
+                        Asking::Final(fact(results.read(self.arrays), fact_name)),
+                        Reads::Value,
+                    ),
                     QuestionName::AtLeast(fact_name, at) => (
-                        Asking::AtLeast(fact(&results, fact_name), value(&results, at).id()),
+                        Asking::AtLeast(
+                            fact(results.read(self.arrays), fact_name),
+                            value(results.read(self.arrays), at).id(),
+                        ),
                         Reads::Done,
                     ),
                     QuestionName::Hole => (Asking::NewCell(CellKind::Hole), Reads::Cell),
@@ -570,7 +578,10 @@ impl Interpreter {
                 )
             }
             Program::Tell(fact_name, told, next) => (
-                Verb::Tell(fact(&results, *fact_name), value(&results, *told).id()),
+                Verb::Tell(
+                    fact(results.read(self.arrays), *fact_name),
+                    value(results.read(self.arrays), *told).id(),
+                ),
                 Waiting::Then { next, results },
             ),
             Program::Check(kind, told, next) | Program::CheckOnSlot(kind, told, next) => {
@@ -583,7 +594,7 @@ impl Interpreter {
                     Verb::Require {
                         question: asked(*kind),
                         uses,
-                        answer: value(&results, *told).id(),
+                        answer: value(results.read(self.arrays), *told).id(),
                     },
                     Waiting::Then { next, results },
                 )
@@ -598,8 +609,10 @@ impl Interpreter {
                 },
             ),
             Program::Define(defined, body, next) => {
-                let change =
-                    ScopeChange::Define(Code::number(0).id(), value(&results, *defined).id());
+                let change = ScopeChange::Define(
+                    Code::number(0).id(),
+                    value(results.read(self.arrays), *defined).id(),
+                );
                 (
                     Verb::Enter(change),
                     Waiting::Entered {
@@ -632,10 +645,10 @@ impl Interpreter {
 // ------------------------------------------------------------ a case run
 
 /// The language of a system.
-pub fn language<'w>(system: System) -> impl Rules<'w, ()> {
-    luminus_rules::Nothing
+pub fn language<'w>(system: System) -> impl Rules<'w, Arrays> {
+    NothingIn::<Arrays>::new()
         .fact::<Numbered>()
-        .rule(move |kind: Kind, _: &()| Interpreter::new(system, kind))
+        .rule(move |kind: Kind, arrays: &'w Arrays| Interpreter::new(system, kind, arrays))
 }
 
 /// How the machine ends a system, written as the corpus writes it.

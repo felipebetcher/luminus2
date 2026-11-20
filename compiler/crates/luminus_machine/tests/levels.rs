@@ -24,8 +24,8 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked, attempt, final_value, owned,
-    require, rule, tells,
+    Array, Arrays, Fact, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked,
+    attempt, final_value, indices, owned, require, rule, tells,
 };
 use luminus_structures::{Id, Interner};
 
@@ -278,13 +278,12 @@ fn joined_then_ranked(question: One) -> Result<bool, Refusal> {
     tells::<Joined>()
         .tell(question.block, Joined(question.at), true)
         .await;
-    let mut joined = vec![false; question.block.comparisons() as usize];
-    joined[question.at as usize] = true;
-    ask(LeastRanks::new(
-        question.block.facts(&joined),
-        question.block.levels,
-    ))
-    .await?;
+    let least = {
+        let mut joined = vec![false; question.block.comparisons() as usize];
+        joined[question.at as usize] = true;
+        LeastRanks::new(question.block.facts(&joined), question.block.levels)
+    };
+    ask(least).await?;
     Ok(true)
 }
 
@@ -309,7 +308,7 @@ fn block(question: Block) -> Result<bool, Refusal> {
 
 #[rule]
 fn choices(question: Block) -> Result<bool, Refusal> {
-    for at in 0..question.comparisons() {
+    for at in indices(0..question.comparisons()) {
         // The join's unit: either answer agrees with it.
         require(
             One {
@@ -372,14 +371,15 @@ impl Fact for RanksOf {
 }
 
 #[rule]
-fn settle(question: Settle) -> Result<bool, Refusal> {
+fn settle(question: Settle, world: &Arrays) -> Result<bool, Refusal> {
     let block = question.0;
-    let mut joined = Vec::new();
-    for at in 0..block.comparisons() {
+    let mut joined = Array::new();
+    for at in indices(0..block.comparisons()) {
         let held = final_value::<bool>(owned(block, Joined(at))).await;
-        joined.push(held);
+        joined = joined.with(held, world);
     }
-    let ranks = ask(LeastRanks::new(block.facts(&joined), block.levels)).await?;
+    let least = LeastRanks::new(block.facts(joined.read(world)), block.levels);
+    let ranks = ask(least).await?;
     tells::<RanksOf>().tell(block, RanksOf, ranks).await;
     Ok(true)
 }
@@ -387,14 +387,14 @@ fn settle(question: Settle) -> Result<bool, Refusal> {
 /// The block's verdict, and its ranks where it stood.
 fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>> {
     let question = Block::new(program, levels, 0);
-    let language = luminus_rules::Nothing
+    let language = NothingIn::<Arrays>::new()
         .fact::<Joined>()
         .fact::<RanksOf>()
         .rule(least_ranks)
         .rule(one)
         .rule(settle)
         .rule(block);
-    let world = ();
+    let world = Arrays::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(1_000_000, Machine::audit),
@@ -542,13 +542,17 @@ fn holds(question: Holds) -> Result<bool, Refusal> {
 }
 
 #[rule]
-fn stated(question: Stated) -> Result<bool, Refusal> {
-    let joined: Vec<bool> = LISTS
-        .with_borrow(|lists| lists.get(question.joined).clone())
-        .into_iter()
-        .map(|one| one == 1)
-        .collect();
-    for fact in question.block.facts(&joined) {
+fn stated(question: Stated, world: &Arrays) -> Result<bool, Refusal> {
+    let facts = {
+        let joined: Vec<bool> = LISTS
+            .with_borrow(|lists| lists.get(question.joined).clone())
+            .into_iter()
+            .map(|one| one == 1)
+            .collect();
+        Array::of(question.block.facts(&joined), world)
+    };
+    for at in indices(0..facts.len()) {
+        let fact = facts.read(world)[at];
         require(
             Holds {
                 fact,
@@ -574,8 +578,8 @@ fn check(
         ranks: Ranks::new(ranks),
         joined: LISTS.with_borrow_mut(|lists| lists.intern(joined)),
     };
-    let language = luminus_rules::Nothing.rule(holds).rule(stated);
-    let world = ();
+    let language = NothingIn::<Arrays>::new().rule(holds).rule(stated);
+    let world = Arrays::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(100_000, Machine::audit),

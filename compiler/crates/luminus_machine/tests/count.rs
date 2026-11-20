@@ -170,11 +170,10 @@ const NOT_USED_ONCE: u32 = 3;
 
 #[rule]
 fn infer(question: Infer) -> Result<Typed, Refusal> {
-    let open = kinds(question.context);
-    let depth = open.len() as u32;
+    let depth = kinds(question.context).len() as u32;
     match node(question.term) {
         Term::Variable(index) => Ok(typed(
-            open[(depth - 1 - index) as usize],
+            kinds(question.context)[(depth - 1 - index) as usize],
             uses(vec![(depth - 1 - index, 1)]),
         )),
         Term::Zero => Ok(typed(kind(Kind::Natural), uses(Vec::new()))),
@@ -202,12 +201,15 @@ fn infer(question: Infer) -> Result<Typed, Refusal> {
             Ok(typed(result, added(function_uses, argument_uses)))
         }
         Term::Function(once, parameter, body) => {
-            let mut inner = open.clone();
-            inner.push(parameter);
+            let inner = {
+                let mut inner = kinds(question.context);
+                inner.push(parameter);
+                context(inner)
+            };
             let (result, body_uses) = parts(
                 ask(Infer {
                     term: body,
-                    context: context(inner),
+                    context: inner,
                 })
                 .await?,
             );

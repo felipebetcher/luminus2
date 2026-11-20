@@ -9,18 +9,20 @@
 pub use luminus_rule::rule;
 
 mod declared;
+mod indices;
 mod listing;
 mod requests;
 mod values;
 mod verbs;
 
 pub use declared::{Declared, Fact, Feature, Kind, Law, Question, Stage, Unowned};
+pub use indices::{Indices, indices};
 pub use listing::{
     Any, ByFact, ByQuestion, Candidate, FactOf, FrameRef, Guard, Keys, Listing, NeverGuard,
     Nothing, NothingIn, Of, Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded, Within,
     by_fact, by_question,
 };
-pub use luminus_structures::{Arena, Shareable};
+pub use luminus_structures::{Arena, Array, Arrays, Dictionary, Shareable};
 pub use requests::{
     Attempt, Once, Tells, Under, ask, ask_on, asked, at_least, attempt, depth, fill, final_value,
     hole, in_force, owned, refusal, refused, require, symbol, tells, under, variable_type,
