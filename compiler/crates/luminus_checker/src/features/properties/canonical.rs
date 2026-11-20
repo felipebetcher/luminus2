@@ -25,8 +25,8 @@ use super::class::TypeClass;
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
 use crate::evaluate::Work;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Node, Source, Spine, StatementClosure, Value,
-    Values,
+    Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Source, Spine,
+    StatementClosure, Value, Values,
 };
 use crate::world::{Context, Wrong};
 
@@ -166,6 +166,65 @@ impl Walk<'_, '_> {
                 negative,
                 magnitude,
             },
+            Node::Ap {
+                family,
+                left,
+                right,
+            } => Node::Ap {
+                family: self.visit(work, family, visitor)?,
+                left: self.visit(work, left, visitor)?,
+                right: self.visit(work, right, visitor)?,
+            },
+            Node::Family(id) => {
+                let family = match store.family_of(id) {
+                    Family::Binder {
+                        closure,
+                        given,
+                        index,
+                    } => Family::Binder {
+                        closure: self.visit_closure(work, closure, 0, visitor)?,
+                        given: self.visit_values(work, given, visitor)?,
+                        index,
+                    },
+                    Family::Pointwise {
+                        equal,
+                        closure,
+                        left,
+                        right,
+                    } => {
+                        visitor.global(equal.0);
+                        Family::Pointwise {
+                            equal,
+                            closure: self.visit_closure(work, closure, 0, visitor)?,
+                            left: self.visit(work, left, visitor)?,
+                            right: self.visit(work, right, visitor)?,
+                        }
+                    }
+                    Family::Part {
+                        equal,
+                        sort,
+                        left,
+                        right,
+                        index,
+                    } => {
+                        visitor.global(equal.0);
+                        Family::Part {
+                            equal,
+                            sort: self.visit(work, sort, visitor)?,
+                            left: (
+                                self.visit_closure(work, left.0, 0, visitor)?,
+                                self.visit_values(work, left.1, visitor)?,
+                            ),
+                            right: (
+                                self.visit_closure(work, right.0, 0, visitor)?,
+                                self.visit_values(work, right.1, visitor)?,
+                            ),
+                            index,
+                        }
+                    }
+                };
+                return Ok(store.family(family));
+            }
             Node::Waits { head, spine } => {
                 let head = match head {
                     Head::Variable(level) => Head::Variable(visitor.variable(level)?),
@@ -175,6 +234,14 @@ impl Walk<'_, '_> {
                     }
                     Head::Join(statement) => {
                         Head::Join(self.visit_statement(work, statement, visitor)?)
+                    }
+                    Head::Cast(cast) => Head::Cast(Cast {
+                        from: self.visit(work, cast.from, visitor)?,
+                        to: self.visit(work, cast.to, visitor)?,
+                        value: self.visit(work, cast.value, visitor)?,
+                    }),
+                    Head::Repeated(closure) => {
+                        Head::Repeated(self.visit_closure(work, closure, 0, visitor)?)
                     }
                 };
                 let mut rebuilt = Spine::NONE;
@@ -190,6 +257,10 @@ impl Walk<'_, '_> {
                         Elimination::Take(statement) => {
                             Elimination::Take(self.visit_statement(work, statement, visitor)?)
                         }
+                        Elimination::Field { type_, field } => Elimination::Field {
+                            type_: self.visit(work, type_, visitor)?,
+                            field,
+                        },
                     };
                     rebuilt = store.extend(rebuilt, elimination);
                 }
@@ -430,7 +501,7 @@ impl Walk<'_, '_> {
             context,
             clock: self.asked.clock,
             facts: store.values(&facts),
-            standing: self.world.standing(stands),
+            standing: self.world.standing_of(stands),
             inside: None,
             matching: super::Matching::NONE,
         };

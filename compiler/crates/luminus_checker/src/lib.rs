@@ -10,22 +10,32 @@
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
 //! the conversion of numbers by linear forms (`arithmetic.rs`); the levels
-//! a block states, read (`universes.rs`). A decided hole is read into a
-//! problem of arithmetic (`reading.rs`) that its certificate refutes
+//! a block states, read (`universes.rs`); what an `Equal` stands for and
+//! how a `cast` computes (`equality.rs`); what is known of a value with no
+//! type inferred, which the irrelevance of proofs reads
+//! (`propositions.rs`); and the rules of computation a block states
+//! (`computation.rs`). A decided hole is read into a problem of
+//! arithmetic (`reading.rs`) that its certificate refutes
 //! (`certificate.rs`).
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
 mod arithmetic;
+mod cells;
 pub mod certificate;
+mod computation;
 mod convert;
 mod declared;
 mod describe;
+mod equality;
 mod evaluate;
 mod features;
+mod layout;
 mod number_values;
+mod propositions;
 mod questions;
 mod reading;
+mod rep;
 mod unify;
 mod universes;
 mod values;
@@ -37,13 +47,14 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, decided, functions, levels, matches, mentions, numbers, properties, sequences, sorts,
-    tuples, typing, variables,
+    block, casts, decided, functions, levels, matches, memory, mentions, numbers, properties,
+    sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
-    ApplicationForm, DecidedForm, FunctionForm, FunctionTypeForm, ListForm, MatchForm, MentionForm,
-    NumberForm, OffsetForm, ProjectionForm, SequenceForm, SortForm, TupleForm, TupleTypeForm,
-    Typing, VariableForm,
+    ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
+    FunctionTypeForm, ListForm, MatchForm, MendForm, MentionForm, NumberForm, OffsetForm,
+    ProjectionForm, SequenceForm, SizedForm, SortForm, TupleForm, TupleTypeForm, Typing,
+    VariableForm,
 };
 
 pub use crate::world::{Fault, World, Wrong};
@@ -120,6 +131,19 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule(properties::positivity::constructed)
                 .rule(properties::proofs::reads_proof)
                 .rule(properties::stated::stated)
+        })
+        .feature::<casts::Casts, _>(|feature| {
+            feature
+                .rule_for::<CastForm, _, _, _>(casts::infer_cast)
+                .rule_for::<ApForm, _, _, _>(casts::infer_ap)
+        })
+        .feature::<memory::Memory, _>(|feature| {
+            feature
+                .rule_for::<FieldForm, _, _, _>(memory::infer_field)
+                .rule_for::<ArrayForm, _, _, _>(memory::infer_array)
+                .rule_for::<SizedForm, _, _, _>(memory::infer_sized)
+                .rule_for::<CutForm, _, _, _>(memory::infer_moved)
+                .rule_for::<MendForm, _, _, _>(memory::infer_moved)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

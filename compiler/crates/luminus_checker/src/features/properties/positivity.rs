@@ -171,6 +171,8 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         world,
         clock,
         refinements: Refinements::NONE,
+        context: Context::EMPTY,
+        depth: 0,
     };
     let mut budget = Budget::new();
     let refuse = move |term, wrong| world.fault(at(term), wrong);

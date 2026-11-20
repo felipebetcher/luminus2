@@ -38,9 +38,10 @@ use crate::features::Here;
 use crate::features::properties::depth::Reach;
 use crate::features::properties::judgments::{Judged, judgment_goal};
 use crate::features::properties::{Matching, Property, PropertyAsked, Standing};
+use crate::features::termination::Reaching;
 use crate::questions::Infer;
 use crate::reading::{Hole, Wanted};
-use crate::values::{Node, Refinements, Value};
+use crate::values::{Node, Value};
 use crate::world::{Context, Typed, Wrong};
 
 pub struct Decided;
@@ -61,13 +62,11 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let certificate = certificate.to_vec();
     let typed = ask(world.infer(here.part(goal, Context::EMPTY, None))).await?;
     let mut budget = Budget::new();
-    here.sort_level(&mut budget, world.answer(typed).type_)?;
+    here.type_level(&mut budget, typed)?;
     let goal = here.evaluate(&mut budget, Context::EMPTY, goal)?;
-    let reader = Reader {
-        world,
-        clock: asked.clock,
-        refinements: Refinements::NONE,
-    };
+    let reader = here.reader_in(Context::EMPTY);
+    let mut reaching = Reaching::default();
+    reaching.add(world, typed);
     let opened =
         opened(reader, &mut budget.work(), goal, locals).map_err(|wrong| here.refuse(wrong))?;
     let judgment = judgment_goal(reader, &mut budget.work(), opened.proved)
@@ -80,7 +79,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
             let wanted = refuted(reader, &mut budget.work(), &opened, &certificate, &depths)
                 .map_err(|wrong| here.refuse(wrong))?;
             if wanted.is_empty() {
-                return Ok(here.typed(goal));
+                return Ok(here.typed_reaching(goal, reaching));
             }
             for Wanted { of, bound } in wanted {
                 let context = bound.iter().fold(opened.context, |context, type_| {
@@ -112,7 +111,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     if !judged.holds() || judged.read().count() != opened.hypotheses.len() {
         return Err(here.refuse(Wrong::Unrefuted));
     }
-    Ok(here.typed(goal))
+    Ok(here.typed_reaching(goal, reaching))
 }
 
 /// A closed goal with its binders opened, each a new variable: the
@@ -142,7 +141,7 @@ fn opened(
     }
     let mut values = Vec::with_capacity(count);
     let mut hypotheses = Vec::with_capacity(count - locals as usize);
-    let mut context = Context::EMPTY;
+    let mut context = reader.context;
     for place in 0..count {
         let type_ = reader.binder_type(work, closure, &values)?;
         if place >= locals as usize {
@@ -170,6 +169,13 @@ fn refuted(
 ) -> Result<Vec<Wanted>, Wrong> {
     let (hypotheses, proved) = (&opened.hypotheses, opened.proved);
     let count = reader.world.depth(opened.context);
+    // The binders are the variables of what is read, typed in its context.
+    let reader = Reader {
+        context: opened.context,
+        depth: count,
+        refinements: reader.world.refinements(opened.context),
+        ..reader
+    };
     let reading =
         match Hole::new(reader, count, depths.clone()).read_hole(work, hypotheses, proved)? {
             Ok(reading) => reading.ok_or(Wrong::Unrefuted)?,

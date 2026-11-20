@@ -68,6 +68,8 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
         world,
         clock: at.clock,
         refinements: Refinements::NONE,
+        context: Context::EMPTY,
+        depth: 0,
     };
     let mut budget = Budget::new();
     let type_ = reader
@@ -85,7 +87,7 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
             .await
             .map_err(|refusal| world.placed(at, refusal))?;
         if !TypeClass::of_word(class.0).proposition {
-            return Err(refuse(Wrong::NotAProposition));
+            return Err(refuse(Wrong::ProofNotShown));
         }
     }
     let (external, mark) = match declaration {

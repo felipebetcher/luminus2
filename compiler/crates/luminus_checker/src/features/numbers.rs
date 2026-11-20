@@ -21,6 +21,7 @@ use luminus_terms::{Form, Known, Read, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::termination::Reaching;
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
@@ -63,10 +64,13 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     if !fits {
         return Err(here.refuse(Wrong::DoesNotFit));
     }
+    let mut reaching = Reaching::default();
+    reaching.add(world, typed);
     if let Some(rest) = rest {
-        ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
+        let typed = ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
+        reaching.add(world, typed);
     }
-    Ok(here.typed(type_))
+    Ok(here.typed_reaching(type_, reaching))
 }
 
 /// A list.
@@ -99,17 +103,20 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
             }));
         }
     };
+    let mut reaching = Reaching::default();
+    reaching.add(world, typed);
     for item in items {
-        ask(world.check(here.part(item, asked.context, Some(item_type)))).await?;
+        let typed = ask(world.check(here.part(item, asked.context, Some(item_type)))).await?;
+        reaching.add(world, typed);
     }
-    Ok(here.typed(type_))
+    Ok(here.typed_reaching(type_, reaching))
 }
 
 /// The type a literal states, `typed` as `typed` says, checked to be a
 /// type, at its weak head.
 fn stated_type(here: Here<'_, '_>, typed: Typed, stated: Term) -> Result<Value, Refusal> {
     let mut budget = Budget::new();
-    here.sort_level(&mut budget, here.world.answer(typed).type_)?;
+    here.type_level(&mut budget, typed)?;
     let type_ = here.evaluate(&mut budget, here.asked.context, stated)?;
     here.weak_head(&mut budget, type_)
 }

@@ -427,7 +427,7 @@ impl World<'_> {
             .map_or(&[], |id| self.properties.standing.get(id))
     }
 
-    fn standing(&self, mut stands: Vec<Stand>) -> Standing {
+    fn standing_of(&self, mut stands: Vec<Stand>) -> Standing {
         if stands.is_empty() {
             return Standing::NONE;
         }
@@ -566,6 +566,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                 world,
                 clock: asked.clock,
                 refinements: world.refinements(asked.context),
+                context: asked.context,
+                depth: world.depth(asked.context),
             },
         }
     }
@@ -898,16 +900,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         global: Global,
         instance: Instance,
     ) -> Result<Value, Wrong> {
-        let Some(declaration) = self.reader.declaration(global) else {
-            return Err(Wrong::Undeclared);
-        };
-        self.reader.evaluate(
-            work,
-            global.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )
+        self.reader.declared_type(work, global, instance)
     }
 
     /// The class the sort that ends the declared type of a member writes,
@@ -1134,93 +1127,21 @@ impl<'w, 'b> Walk<'w, 'b> {
         ))
     }
 
-    /// The type of a value that waits, where it is found: of its head,
-    /// through its calls and projections.
+    /// The type of a value that waits, read in `context`, where it is
+    /// known.
     fn type_of_waiting(
         &self,
         work: &mut Work<'_>,
         value: Value,
         context: Context,
     ) -> Result<Option<Value>, Wrong> {
-        let store = self.store();
-        let Node::Waits { head, spine } = store.node(value) else {
-            return Ok(None);
-        };
-        let mut type_ = match head {
-            Head::Variable(level) => {
-                let index = self
-                    .world
-                    .depth(context)
-                    .checked_sub(level + 1)
-                    .ok_or(Wrong::Malformed)?;
-                self.world.type_of(context, index).ok_or(Wrong::Malformed)?
-            }
-            Head::Global(global, instance) => self.declared_type(work, global, instance)?,
-            Head::Join(_) => return Ok(None),
-        };
-        let mut so_far = store.value(Node::Waits {
-            head,
-            spine: Spine::NONE,
-        });
-        for elimination in store.eliminations(spine) {
-            let head = self.reader.weak_head(work, type_)?;
-            type_ = match (elimination, store.node(head)) {
-                (Elimination::Apply(arguments), Node::FunctionType { closure, .. }) => {
-                    self.reader.result(work, closure, store.list(arguments))?
-                }
-                (Elimination::Match(closure), _) => {
-                    let block = self.world.source(closure.source);
-                    let luminus_terms::Form::Match { motive, .. } = block.form(closure.term) else {
-                        return Err(Wrong::Malformed);
-                    };
-                    let environment = store.push(closure.environment, so_far);
-                    self.reader.evaluate(
-                        work,
-                        closure.source,
-                        closure.instance,
-                        environment,
-                        block.branch_form(motive).body,
-                    )?
-                }
-                (
-                    Elimination::Project(field),
-                    Node::Rigid {
-                        global,
-                        instance,
-                        arguments,
-                    },
-                ) => {
-                    let Some(Declaration::Former { parameters, .. }) =
-                        self.reader.declaration(global)
-                    else {
-                        return Ok(None);
-                    };
-                    let [constructor] = self.constructors(global)[..] else {
-                        return Ok(None);
-                    };
-                    let Some(closure) = self.constructor_closure(work, constructor, instance)?
-                    else {
-                        return Ok(None);
-                    };
-                    let mut before = store.list(arguments).to_vec();
-                    before.truncate(parameters as usize);
-                    for earlier in 0..field {
-                        before.push(self.reader.project(work, so_far, earlier)?);
-                    }
-                    self.reader.binder_type(work, closure, &before)?
-                }
-                (Elimination::Project(field), Node::TupleType(closure)) => {
-                    let mut before = Vec::with_capacity(field as usize);
-                    for earlier in 0..field {
-                        before.push(self.reader.project(work, so_far, earlier)?);
-                    }
-                    self.reader.binder_type(work, closure, &before)?
-                }
-                _ => return Ok(None),
-            };
-            so_far = self.reader.eliminate(work, so_far, &[elimination])?;
+        Reader {
+            context,
+            depth: self.world.depth(context),
+            refinements: self.world.refinements(context),
+            ..self.reader
         }
-        Ok(Some(type_))
+        .type_of(work, value)
     }
 
     /// The class of the sort a value that waits, read in `context`,

@@ -3,15 +3,19 @@
 //! values through evaluation, and answers what its term is.
 
 pub mod block;
+pub mod casts;
 pub mod decided;
 pub mod functions;
+pub mod held;
 pub mod levels;
 pub mod matches;
+pub mod memory;
 pub mod mentions;
 pub mod numbers;
 pub mod properties;
 pub mod sequences;
 pub mod sorts;
+pub mod termination;
 pub mod tuples;
 pub mod typing;
 pub mod variables;
@@ -22,7 +26,9 @@ use luminus_terms::Term;
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
+use crate::features::held::Held;
 use crate::features::levels::Needed;
+use crate::features::termination::Reaching;
 use crate::values::{Instance, Level, Node, Source, Value};
 use crate::world::{Asked, Context, TypedNode, Wrong};
 
@@ -39,10 +45,17 @@ impl<'w, 'b> Here<'w, 'b> {
     }
 
     pub(crate) fn reader(self) -> Reader<'w, 'b> {
+        self.reader_in(self.asked.context)
+    }
+
+    /// What a computation reads at this question's clock, in `context`.
+    pub(crate) fn reader_in(self, context: Context) -> Reader<'w, 'b> {
         Reader {
             world: self.world,
             clock: self.asked.clock,
-            refinements: self.world.refinements(self.asked.context),
+            refinements: self.world.refinements(context),
+            context,
+            depth: self.world.depth(context),
         }
     }
 
@@ -69,7 +82,7 @@ impl<'w, 'b> Here<'w, 'b> {
         term: Term,
     ) -> Result<Value, Refusal> {
         let environment = self.world.environment(context);
-        self.reader()
+        self.reader_in(context)
             .evaluate(
                 &mut budget.work(),
                 Source::Work,
@@ -84,6 +97,14 @@ impl<'w, 'b> Here<'w, 'b> {
     pub(crate) fn weak_head(self, budget: &mut Budget, value: Value) -> Result<Value, Refusal> {
         self.reader()
             .weak_head(&mut budget.work(), value)
+            .map_err(|wrong| self.refuse(wrong))
+    }
+
+    /// The type a value of `type_` is read as: its weak head, an `Equal`
+    /// read as what it stands for (`equality.rs`).
+    pub(crate) fn read_type(self, budget: &mut Budget, type_: Value) -> Result<Value, Refusal> {
+        self.reader()
+            .read_type(&mut budget.work(), type_)
             .map_err(|wrong| self.refuse(wrong))
     }
 
@@ -127,7 +148,7 @@ impl<'w, 'b> Here<'w, 'b> {
         (found, expected): (Value, Value),
         comparison: Comparison,
     ) -> Result<Needed, Refusal> {
-        let mut converting = Converting::new(self.reader());
+        let mut converting = Converting::new(self.reader_in(context));
         let depth = self.world.depth(context);
         match converting.compare(&mut budget.work(), depth, found, expected, comparison) {
             Ok(true) => Ok(self.world.needed(self.asked, converting.needs())),
@@ -140,6 +161,37 @@ impl<'w, 'b> Here<'w, 'b> {
     }
 
     pub(crate) fn typed(self, type_: Value) -> crate::world::Typed {
-        self.world.typed(TypedNode { type_ })
+        self.typed_reaching(type_, Reaching::default())
+    }
+
+    /// The answer of type `type_` that carries what its parts reached.
+    pub(crate) fn typed_reaching(self, type_: Value, reaching: Reaching) -> crate::world::Typed {
+        self.typed_holding(type_, reaching, Held::default())
+    }
+
+    /// The answer of type `type_` that carries what its parts reached,
+    /// whose value holds `held`.
+    pub(crate) fn typed_holding(
+        self,
+        type_: Value,
+        reaching: Reaching,
+        held: Held,
+    ) -> crate::world::Typed {
+        self.world.typed(TypedNode {
+            type_,
+            reached: reaching.reached(),
+            held,
+        })
+    }
+
+    /// The level of the sort the type `typed` is of: a type holds nothing
+    /// that may not end (`features/termination.rs`).
+    pub(crate) fn type_level(
+        self,
+        budget: &mut Budget,
+        typed: crate::world::Typed,
+    ) -> Result<Level, Refusal> {
+        self.ends_here(self.world.standing(typed))?;
+        self.sort_level(budget, self.world.answer(typed).type_)
     }
 }

@@ -347,6 +347,16 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.called(work, global, instance, known, &arguments)?
             }
             Some(Known::FromBits { .. }) => None,
+            Some(Known::Layout) => match arguments[..] {
+                [type_] => self.layout_call(work, (global, instance), type_)?,
+                _ => None,
+            },
+            Some(Known::Rep { layout }) => match arguments[..] {
+                [type_, value] => {
+                    self.rep_call(work, (global, instance), layout, [type_, value])?
+                }
+                _ => None,
+            },
             _ if declared => self.declared_value(work, global, instance, &arguments)?,
             _ => None,
         };

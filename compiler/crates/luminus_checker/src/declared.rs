@@ -30,11 +30,11 @@
 //! equation. Space: the values those make.
 
 use luminus_structures::{Integer, natural};
-use luminus_terms::{Declaration, Known, NumberOf, Operation, Read as _};
+use luminus_terms::{Declaration, Known, NumberOf, Operation, Read as _, Stating, Table};
 
 use crate::evaluate::{Reader, Work};
 use crate::number_values::{NumberType, fits};
-use crate::values::{Closure, Environment, Global, Instance, Node, Value};
+use crate::values::{Closure, Elimination, Environment, Global, Instance, Node, Value};
 use crate::world::Wrong;
 
 /// How one side of an equation reads the number of the value it names.
@@ -103,7 +103,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let word_type = self.binder_type(work, fields, &[])?;
         let word_type = self.weak_head(work, word_type)?;
         let NumberType::Fixed { signed, bits } = self.number_type(work, word_type)? else {
-            return Ok(None);
+            return self.float_by_equation(work, fields, word_type);
         };
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
@@ -150,6 +150,126 @@ impl<'w, 'b> Reader<'w, 'b> {
         let proposition = self.binder_type(work, fields, &[word])?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
+    }
+
+    /// The value of a result type `(r: Float(p), same: P(r))` whose
+    /// equation, `P(r)` read to `Equal(bits_of(r), n)` or its mirror,
+    /// names `r` by a closed `n`: the float literal of `n`, made with the
+    /// member the block states `from_bits` of that `bits_of`, where `n`
+    /// fits the word of `p` (`language/memory.md`, Floats).
+    fn float_by_equation(
+        self,
+        work: &mut Work<'_>,
+        fields: Closure,
+        float: Value,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let Some((former, _, precision)) = self.applied(float) else {
+            return Ok(None);
+        };
+        let (
+            &[precision],
+            Some(Known::Former {
+                table: Some(Table::Float),
+                ..
+            }),
+        ) = (&precision[..], self.known(former))
+        else {
+            return Ok(None);
+        };
+        let named = store.variable(u32::MAX);
+        let equation = self.binder_type(work, fields, &[named])?;
+        let Some([_, left, right]) = self.equality(work, equation)? else {
+            return Ok(None);
+        };
+        let (bits_of, number) = match self.bits_side(work, left, named)? {
+            Some(bits_of) => (bits_of, right),
+            None => match self.bits_side(work, right, named)? {
+                Some(bits_of) => (bits_of, left),
+                None => return Ok(None),
+            },
+        };
+        let Some(Closed::Number(number)) = self.closed(work, number)? else {
+            return Ok(None);
+        };
+        let (negative, magnitude) = number.numerator().parts();
+        if !number.is_whole() || negative {
+            return Ok(None);
+        }
+        let Some((from_bits, instance)) = self
+            .world
+            .rules
+            .as_ref()
+            .ok()
+            .and_then(|rules| rules.stated(Stating::FromBits, Some(bits_of)))
+        else {
+            return Ok(None);
+        };
+        if !matches!(
+            self.declaration(from_bits),
+            Some(Declaration::External { .. })
+        ) {
+            return Ok(None);
+        }
+        let declared = self.declared_type(work, from_bits, instance)?;
+        let Node::FunctionType { closure, .. } = store.node(self.weak_head(work, declared)?) else {
+            return Ok(None);
+        };
+        if self.binders(closure) != 2 {
+            return Ok(None);
+        }
+        let word_type = self.binder_type(work, closure, &[precision])?;
+        let word_type = self.weak_head(work, word_type)?;
+        let NumberType::Fixed {
+            signed: false,
+            bits,
+        } = self.number_type(work, word_type)?
+        else {
+            return Ok(None);
+        };
+        if natural::bits(&magnitude) > u64::from(bits) {
+            return Ok(None);
+        }
+        let word = store.value(Node::Word {
+            type_: word_type,
+            negative: false,
+            magnitude: store.magnitude(&magnitude),
+        });
+        let call = self.apply(work, self.mention(from_bits, instance)?, &[precision, word])?;
+        let literal = self.eliminate(work, call, &[Elimination::Project(0)])?;
+        let proposition = self.binder_type(work, fields, &[literal])?;
+        let proof = store.value(Node::Proof { proposition });
+        Ok(Some(
+            store.value(Node::Tuple(store.values(&[literal, proof]))),
+        ))
+    }
+
+    /// The member stated the bits of a float, where one side of an
+    /// equation reads them of `named`; each step the side opens to is
+    /// looked at.
+    fn bits_side(
+        self,
+        work: &mut Work<'_>,
+        side: Value,
+        named: Value,
+    ) -> Result<Option<Global>, Wrong> {
+        let mut at = side;
+        loop {
+            work.step()?;
+            if let Some((global, _, arguments)) = self.applied(at)
+                && let Some(Known::NumberOf {
+                    number: NumberOf::Bits,
+                    ..
+                }) = self.known(global)
+                && arguments.last() == Some(&named)
+            {
+                return Ok(Some(global));
+            }
+            match self.open(work, at)? {
+                Some(opened) => at = opened,
+                None => return Ok(None),
+            }
+        }
     }
 
     /// The type and the two sides of an `Equal`, where a value is one at
@@ -319,10 +439,19 @@ impl<'w, 'b> Reader<'w, 'b> {
                 (Some(Known::Equal { .. }), [_, left, right]) => {
                     let left = self.closed(work, *left)?;
                     let right = self.closed(work, *right)?;
-                    return Ok(match (left, right) {
-                        (Some(left), Some(right)) => (left == right) == wanted,
-                        _ => false,
-                    });
+                    if let (Some(left), Some(right)) = (left, right) {
+                        return Ok((left == right) == wanted);
+                    }
+                    // Any other equality by what it stands for: two
+                    // constructors that differ stand for the `Empty`.
+                    let row = match self.as_equality(head) {
+                        Some(equality) => self.row(work, equality)?,
+                        None => None,
+                    };
+                    return match row {
+                        Some(row) => work.nested(|work| self.holds_closed(work, row, wanted)),
+                        None => Ok(false),
+                    };
                 }
                 _ => return Ok(false),
             }

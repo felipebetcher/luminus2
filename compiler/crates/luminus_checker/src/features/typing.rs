@@ -9,6 +9,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::properties::Fit;
+use crate::features::termination::Reaching;
 use crate::questions::{Check, Infer};
 use crate::values::Node;
 use crate::world::{Asked, Typed, Wrong};
@@ -50,5 +51,7 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
         let type_ = here.evaluate(&mut budget, asked.context, asked.term)?;
         ask(world.fits_class(asked, type_, asked.context, Fit::Sort(sort))).await?;
     }
-    Ok(here.typed(expected))
+    let mut reaching = Reaching::default();
+    let held = reaching.add_passing(world, found);
+    Ok(here.typed_holding(expected, reaching, held))
 }

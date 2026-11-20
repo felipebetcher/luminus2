@@ -56,8 +56,12 @@ takes the round whole.
   the context; sequences, with bindings, statements that open or take
   apart a value, and join points and labels; numbers, lists and offsets,
   the operations the library states computed on closed numbers, and
-  conversion by linear forms; decided holes, the goal read into a
-  problem its certificate refutes; the block, each member declared then
+  conversion by linear forms; `Equal` computed from the head of its
+  type, `cast` and `ap`, the irrelevance of proofs, lemmas that never
+  unfold, and the rules of computation a block states; decided holes, the goal read into a
+  problem its certificate refutes; memory (fields, arrays, layouts,
+  reps, floats); termination and what may not end, carried up in
+  answers, through the fields of records too; the block, each member declared then
   defined; levels, each fact a comparison needs asked of the ranks the
   block states, and the table checked at its end. Every binding is
   transparent until the feature of actions says which name a call that
@@ -68,12 +72,10 @@ takes the round whole.
   which a block that mentions this one reads.
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` writes a line for each block admitted, what
-  the kernel and the checker said. Of 29012 blocks of the suite, 25361
-  are admitted by both. The rest wait on judgments and fractions in
-  decided holes, casts, memory
-  (fields, arrays, layouts), computed `Equal`, floats (`Missing`, or
-  `Unread` of a form), on rules of computation, the irrelevance of
-  proofs and the names of actions (a `Mismatch` or a `Hypothesis`), and
+  the kernel and the checker said. Of 29012 blocks of the suite, 27371
+  are admitted by both. The rest wait on judgments (in decided holes,
+  cut and mend) and fractions (`Missing`), on the names of actions and on refinements read through nested
+  `match`es (a `Mismatch` or a `Hypothesis`), and
   on 12 blocks of `tests/equality/casts_open.lus` the kernel admits by
   fitting a function's written binder into the binder asked, where the
   language asks them to be one (`language/theory.md`, Universes: a
@@ -119,6 +121,13 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   splicing faults in source order.
 
 ## Open
+
+- Whether a rule of computation fires in evaluation: the language says
+  it does not, the checker reads it wherever a head is read, which gives
+  equal values.
+- Who checks that a rule of computation a block states ends and joins
+  (`language/theory.md`, Rules of computation): the kernel of today
+  leaves it to the proposer (`writer/rule_stands.rs`), which is no check.
 
 - How the count reads records, paths and cells (`language/memory.md`):
   what a use of a path is in an answer, and what giving a part back is.

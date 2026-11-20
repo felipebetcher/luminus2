@@ -48,6 +48,8 @@ impl World<'_> {
                 position: 0,
             },
             refinements: Refinements::NONE,
+            context: crate::world::Context::EMPTY,
+            depth: 0,
         };
         let source = |source: Source| match source {
             Source::Work => "w".to_owned(),
@@ -121,6 +123,17 @@ impl World<'_> {
                 if negative { "-" } else { "" },
                 luminus_structures::natural::to_decimal(self.store.words(magnitude))
             ),
+            Node::Ap {
+                family,
+                left,
+                right,
+            } => format!(
+                "ap({}, {}, {})",
+                self.written_in(work, family, depth, fuel - 1),
+                self.written_in(work, left, depth, fuel - 1),
+                self.written_in(work, right, depth, fuel - 1)
+            ),
+            Node::Family(_) => "family".to_owned(),
             Node::Proof { proposition } => {
                 format!(
                     "proof({})",
@@ -144,6 +157,13 @@ impl World<'_> {
                         format!("{}.{}{form}", source(global.source), global.member.index())
                     }
                     Head::Join(_) => "join".to_owned(),
+                    Head::Repeated(_) => "repeated".to_owned(),
+                    Head::Cast(cast) => format!(
+                        "cast({}, {}, {})",
+                        self.written_in(work, cast.from, depth, fuel - 1),
+                        self.written_in(work, cast.to, depth, fuel - 1),
+                        self.written_in(work, cast.value, depth, fuel - 1)
+                    ),
                 };
                 for elimination in self.store.eliminations(spine) {
                     written = match elimination {
@@ -157,6 +177,7 @@ impl World<'_> {
                                 .join(", ")
                         ),
                         Elimination::Project(field) => format!("{written}.{field}"),
+                        Elimination::Field { field, .. } => format!("{written}.&{field}"),
                         Elimination::Match(_) => format!("match {written}"),
                         Elimination::Take(_) => format!("take {written}"),
                     };

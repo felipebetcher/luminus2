@@ -76,7 +76,15 @@ pub struct Unifying<'w, 'b> {
 
 impl<'w, 'b> Unifying<'w, 'b> {
     pub fn new(reader: Reader<'w, 'b>, context: Context) -> Unifying<'w, 'b> {
-        Unifying { reader, context }
+        let depth = reader.world.depth(context);
+        Unifying {
+            reader: Reader {
+                context,
+                depth,
+                ..reader
+            },
+            context,
+        }
     }
 
     fn world(&self) -> &'w World<'b> {
@@ -351,6 +359,18 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Proof { proposition } => {
                 found = found.max(self.occurs(work, level, proposition, false, seen)?);
             }
+            Node::Ap {
+                family,
+                left,
+                right,
+            } => {
+                for part in [family, left, right] {
+                    found = found.max(self.occurs(work, level, part, false, seen)?);
+                }
+            }
+            // A function no term writes stands only in the rows a type
+            // computes to, which are read where they are applied.
+            Node::Family(_) => found = Occurs::Somewhere,
             Node::Natural { .. } => {}
             Node::Offset { rest, .. } => {
                 found = found.max(self.occurs(work, level, rest, constructors, seen)?);
@@ -384,6 +404,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 if let Head::Join(statement) = head {
                     found = found.max(self.occurs_in_statement(work, level, statement, seen)?);
                 }
+                if let Head::Cast(cast) = head {
+                    for part in [cast.from, cast.to, cast.value] {
+                        found = found.max(self.occurs(work, level, part, false, seen)?);
+                    }
+                }
                 for elimination in eliminations {
                     let met = match elimination {
                         Elimination::Apply(arguments) => {
@@ -393,7 +418,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                             }
                             met
                         }
-                        Elimination::Project(_) => Occurs::No,
+                        Elimination::Project(_) | Elimination::Field { .. } => Occurs::No,
                         Elimination::Match(closure) => {
                             self.occurs_in_closure(work, level, closure, seen)?
                         }

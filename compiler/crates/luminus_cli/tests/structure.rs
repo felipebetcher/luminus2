@@ -1342,6 +1342,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          of bounds",
     ),
     (
+        "luminus_checker/src/layout.rs",
+        &["WORD"],
+        "no bound: the bytes of an address and of code on the target, a row of the \
+         backend's table (`language/memory.md`, Layout)",
+    ),
+    (
         "luminus_checker/src/evaluate.rs",
         &["STEPS", "STACK"],
         "a bound: the steps the computations of one rule take and the bytes their stacks grow \

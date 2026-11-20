@@ -13,9 +13,10 @@ use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
+use crate::features::termination::Reaching;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
-use crate::world::{Missing, Typed, Wrong};
+use crate::world::{Typed, Wrong};
 
 pub struct Tuples;
 impl Feature for Tuples {}
@@ -28,12 +29,14 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let mut levels: Vec<Level> = Vec::new();
     let mut context = asked.context;
     for index in 0..binders.len() {
         let binder = binders.get(index);
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
-        levels.push(here.sort_level(&mut budget, world.answer(typed).type_)?);
+        reaching.add(world, typed);
+        levels.push(here.type_level(&mut budget, typed)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
@@ -42,10 +45,13 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         context = world.bind(context, type_, None);
     }
     let store = &world.store;
-    Ok(here.typed(store.value(Node::Sort {
-        class: None,
-        level: store.max(&levels),
-    })))
+    Ok(here.typed_reaching(
+        store.value(Node::Sort {
+            class: None,
+            level: store.max(&levels),
+        }),
+        reaching,
+    ))
 }
 
 #[rule]
@@ -57,15 +63,11 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
-    let expected_head = here.weak_head(&mut budget, expected)?;
+    let expected_head = here.read_type(&mut budget, expected)?;
     let Node::TupleType(closure) = world.store.node(expected_head) else {
-        return Err(here.refuse(if here.reader().is_equality(expected_head) {
-            Wrong::Missing(Missing::Equality)
-        } else {
-            Wrong::Mismatch {
-                found: None,
-                expected,
-            }
+        return Err(here.refuse(Wrong::Mismatch {
+            found: None,
+            expected,
         }));
     };
     let reader = here.reader();
@@ -75,16 +77,20 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             expected,
         }));
     }
+    let mut reaching = Reaching::default();
+    let mut held = Vec::with_capacity(fields.len());
     let mut values: Vec<Value> = Vec::new();
     for index in 0..fields.len() {
         let field = fields.get(index);
         let type_ = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
-        ask(world.check(here.part(field, asked.context, Some(type_)))).await?;
+        let typed = ask(world.check(here.part(field, asked.context, Some(type_)))).await?;
+        held.push((index as u32, reaching.add_passing(world, typed)));
         values.push(here.evaluate(&mut budget, asked.context, field)?);
     }
-    Ok(here.typed(expected))
+    let held = world.built_held(held);
+    Ok(here.typed_holding(expected, reaching, held))
 }
 
 #[rule]
@@ -96,7 +102,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     };
     let typed = ask(world.infer(here.part(value, asked.context, None))).await?;
     let mut budget = Budget::new();
-    let type_ = here.weak_head(&mut budget, world.answer(typed).type_)?;
+    let type_ = here.read_type(&mut budget, world.answer(typed).type_)?;
     let reader = here.reader();
     // The binders the fields are read from, and the values they are
     // read under before the first field: none for a tuple type, the
@@ -111,11 +117,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         _ => return Err(here.refuse(Wrong::Malformed)),
     };
     if before.len() + field as usize >= reader.binders(closure) {
-        return Err(here.refuse(if reader.is_equality(type_) {
-            Wrong::Missing(Missing::Equality)
-        } else {
-            Wrong::Malformed
-        }));
+        return Err(here.refuse(Wrong::Malformed));
     }
     let whole = here.evaluate(&mut budget, asked.context, value)?;
     for index in 0..field {
@@ -137,7 +139,10 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         taken_apart: false,
     };
     ask(world.reads_proof(asked, reading)).await?;
-    Ok(here.typed(field_type))
+    let mut reaching = Reaching::default();
+    let (held, taken) = world.field_held(reaching.add_passing(world, typed), field);
+    reaching.add_reached(world, taken);
+    Ok(here.typed_holding(field_type, reaching, held))
 }
 
 /// The binders of the constructor of a record's type, a `type` of one

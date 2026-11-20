@@ -12,7 +12,7 @@
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives. Space: the values made, in the store.
 
-use luminus_structures::{GrowingStack, Stacks, deeper};
+use luminus_structures::{GrowingStack, Map, Stacks, deeper};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -20,7 +20,7 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine,
     Statement, StatementClosure, Store, Value,
 };
-use crate::world::{Clock, Missing, Wrong};
+use crate::world::{Clock, Context, Missing, Wrong};
 
 /// The steps the computations of one rule may take before it refuses.
 #[derive(Clone, Debug)]
@@ -45,6 +45,7 @@ impl Budget {
         Work {
             budget: self,
             stack: GrowingStack::new(STACK, Stacks::default()),
+            heads: Map::default(),
         }
     }
 }
@@ -53,6 +54,10 @@ impl Budget {
 pub struct Work<'a> {
     budget: &'a mut Budget,
     stack: GrowingStack,
+    /// The weak head each value read in this computation came to, by what
+    /// it was read under: a value that waits is opened once however often
+    /// it is read.
+    heads: Map<(Value, Clock, Refinements, Context, u32), Value>,
 }
 
 impl Work<'_> {
@@ -78,12 +83,18 @@ impl Default for Budget {
 }
 
 /// Where a computation reads: the world, the clock of the block in
-/// work, and what the branches around it learned of its variables.
+/// work, what the branches around it learned of its variables, the
+/// context that gives their types, and how many variables are bound
+/// where it reads, so that a variable it binds is new. A unification
+/// learns ahead of its context, and a comparison binds past it, so each
+/// is kept apart.
 #[derive(Clone, Copy)]
 pub struct Reader<'w, 'b> {
     pub world: &'w World<'b>,
     pub clock: Clock,
     pub refinements: Refinements,
+    pub context: Context,
+    pub depth: u32,
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -182,14 +193,37 @@ impl<'w, 'b> Reader<'w, 'b> {
                     self.evaluate(work, source, instance, Environment::EMPTY, goal)?;
                 store.value(Node::Proof { proposition })
             }
-            Form::Field { .. }
-            | Form::Cut { .. }
-            | Form::Mend { .. }
-            | Form::Cast { .. }
-            | Form::Ap { .. }
-            | Form::Array { .. }
-            | Form::Sized { .. }
-            | Form::Unknown { .. } => return Err(Wrong::Unread(block.tag(term))),
+            Form::Cast {
+                from, to, value, ..
+            } => {
+                let from = self.evaluate(work, source, instance, environment, from)?;
+                let to = self.evaluate(work, source, instance, environment, to)?;
+                let value = self.evaluate(work, source, instance, environment, value)?;
+                self.cast(from, to, value)
+            }
+            Form::Ap {
+                family,
+                left,
+                right,
+                ..
+            } => store.value(Node::Ap {
+                family: self.evaluate(work, source, instance, environment, family)?,
+                left: self.evaluate(work, source, instance, environment, left)?,
+                right: self.evaluate(work, source, instance, environment, right)?,
+            }),
+            Form::Field { at, type_, field } => {
+                let at = self.evaluate(work, source, instance, environment, at)?;
+                let type_ = self.evaluate(work, source, instance, environment, type_)?;
+                self.field_address(work, at, type_, field)?
+            }
+            Form::Array { .. } => self.array_value(work, closure)?,
+            // A list of cells seen as an array is the list.
+            Form::Sized { cells, .. } => {
+                self.evaluate(work, source, instance, environment, cells)?
+            }
+            Form::Cut { .. } | Form::Mend { .. } | Form::Unknown { .. } => {
+                return Err(Wrong::Unread(block.tag(term)));
+            }
         })
     }
 
@@ -258,8 +292,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// Whether a definition unfolds: one of the block in work only once
-    /// its cycle is whole on the clock.
+    /// its cycle is whole on the clock, and a lemma never
+    /// (`language/theory.md`, Lemmas).
     pub(crate) fn unfolds(self, global: Global) -> bool {
+        if self.world.source(global.source).gives_proof(global.member) {
+            return false;
+        }
         if global.source != Source::Work {
             return true;
         }
@@ -320,6 +358,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let proposition = self.result(work, closure, arguments)?;
                 store.value(Node::Proof { proposition })
             }
+            Node::Family(family) => {
+                work.nested(|work| self.family_applied(work, store.family_of(family), arguments))?
+            }
             _ => return Err(Wrong::Malformed),
         })
     }
@@ -352,6 +393,28 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
+    /// The address of the field `field` of the record in the cell at
+    /// `at`, of the type `type_`: a step nothing opens, on an address
+    /// that waits (`language/memory.md`, A record in a cell).
+    pub fn field_address(
+        self,
+        work: &mut Work<'_>,
+        at: Value,
+        type_: Value,
+        field: u32,
+    ) -> Result<Value, Wrong> {
+        work.step()?;
+        let store = self.store();
+        let at = self.weak_head(work, at)?;
+        match store.node(at) {
+            Node::Waits { head, spine } => Ok(store.value(Node::Waits {
+                head,
+                spine: store.extend(spine, Elimination::Field { type_, field }),
+            })),
+            _ => Err(Wrong::Malformed),
+        }
+    }
+
     /// How many parameters the `type` of a constructor has: the
     /// arguments of a value of it that are no fields.
     pub fn parameters_of_constructor(self, constructor: Global) -> Result<u32, Wrong> {
@@ -375,17 +438,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::FunctionType { binders, .. } => binders.len(),
             _ => 0,
         })
-    }
-
-    /// Whether a value is the `Equal` the library names, applied.
-    pub fn is_equality(self, value: Value) -> bool {
-        let Node::Rigid { global, .. } = self.store().node(value) else {
-            return false;
-        };
-        matches!(
-            self.world.source(global.source).known(global.member),
-            Some(Known::Equal { .. })
-        )
     }
 
     /// How many fields a constructor has, where its `type` is a record:
@@ -434,12 +486,34 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             return self.branch_value(work, closure, number, &arguments);
         }
+        // A proof the checker is not shown takes the branch its type
+        // takes; a value that waits is read so where its head is.
+        if let Node::Proof { .. } = store.node(scrutinee) {
+            match work.nested(|work| self.taken_by_its_type(work, scrutinee)) {
+                Ok(Some(arguments)) => return self.branch_value(work, closure, 0, &arguments),
+                Err(Wrong::Bound) => return Err(Wrong::Bound),
+                Ok(None) | Err(_) => {}
+            }
+        }
         match store.node(scrutinee) {
             Node::Waits { head, spine } => Ok(store.value(Node::Waits {
                 head,
                 spine: store.extend(spine, Elimination::Match(closure)),
             })),
-            Node::Proof { .. } => Err(Wrong::Missing(Missing::ProofMatched)),
+            // A proof whose type takes no one branch gives a proof of the
+            // motive at it: a `match` on a proof gives no data but where
+            // its type has one constructor (rule 4 of Rules).
+            Node::Proof { .. } | Node::Ap { .. } => {
+                let block = self.world.source(closure.source);
+                let Form::Match { motive, .. } = block.form(closure.term) else {
+                    return Err(Wrong::Malformed);
+                };
+                let motive = block.branch_form(motive).body;
+                let environment = store.push(closure.environment, scrutinee);
+                let proposition =
+                    self.evaluate(work, closure.source, closure.instance, environment, motive)?;
+                Ok(store.value(Node::Proof { proposition }))
+            }
             _ => Err(Wrong::Malformed),
         }
     }
@@ -596,16 +670,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                         None => self.evaluate(work, source, instance, environment, value)?,
                     };
                     let scrutinee = self.weak_head(work, scrutinee)?;
-                    match store.node(scrutinee) {
-                        Node::Rigid {
-                            global, arguments, ..
-                        } => {
+                    match (self.rigid_parts(scrutinee), store.node(scrutinee)) {
+                        (Some((global, _, arguments)), _) => {
                             let Some(Declaration::Constructor { number, .. }) =
                                 self.world.source(global.source).declaration(global.member)
                             else {
                                 return Err(Wrong::Malformed);
                             };
-                            let arguments = store.list(arguments).to_vec();
                             if number != constructor {
                                 let branch =
                                     others.get(number).or(default).ok_or(Wrong::Malformed)?;
@@ -618,13 +689,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                             environment =
                                 self.fields_and_proofs(work, here, &arguments, fields, hypotheses)?;
                         }
-                        Node::Waits { head, spine } => {
+                        (None, Node::Waits { head, spine }) => {
                             return Ok(store.value(Node::Waits {
                                 head,
                                 spine: store.extend(spine, Elimination::Take(at(before))),
                             }));
                         }
-                        Node::Proof { .. } => return Err(Wrong::Missing(Missing::ProofMatched)),
+                        (None, Node::Proof { .. } | Node::Ap { .. }) => {
+                            return Err(Wrong::Missing(Missing::ProofMatched));
+                        }
                         _ => return Err(Wrong::Malformed),
                     }
                 }
@@ -700,11 +773,35 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolded, as far as the clock lets it, and each variable a branch
     /// solved read as its solution.
     pub fn weak_head(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
-        let mut value = value;
-        while let Some(opened) = self.open(work, value)? {
-            value = opened;
+        if !matches!(self.store().node(value), Node::Waits { .. }) {
+            return Ok(value);
         }
-        Ok(value)
+        let key = |value| {
+            (
+                value,
+                self.clock,
+                self.refinements,
+                self.context,
+                self.depth,
+            )
+        };
+        if let Some(head) = work.heads.get(&key(value)) {
+            return Ok(*head);
+        }
+        let mut read = vec![value];
+        let mut at = value;
+        while let Some(opened) = self.open(work, at)? {
+            at = opened;
+            if let Some(head) = work.heads.get(&key(at)) {
+                at = *head;
+                break;
+            }
+            read.push(at);
+        }
+        for value in read {
+            work.heads.insert(key(value), at);
+        }
+        Ok(at)
     }
 
     /// `value` with what waits at its head opened one step: a variable a
@@ -718,34 +815,72 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let opened = match head {
             Head::Variable(level) => match self.store().refined(self.refinements, level) {
-                Some(solution) => solution,
-                None => return Ok(None),
+                Some(solution) => {
+                    work.step()?;
+                    return self.eliminated(work, solution, spine).map(Some);
+                }
+                None => None,
             },
             Head::Global(global, instance) => {
-                if let Some(computed) =
-                    work.nested(|work| self.computed(work, global, instance, spine))?
-                {
-                    work.step()?;
-                    return Ok(Some(computed));
+                match work.nested(|work| self.computed(work, global, instance, spine))? {
+                    Some(computed) => Some(computed),
+                    None => work.nested(|work| self.call_opened(work, global, instance, spine))?,
                 }
-                let Some(Declaration::Definition { body, .. }) = self.declaration(global) else {
-                    return Ok(None);
-                };
-                if !self.unfolds(global) {
-                    return Ok(None);
-                }
-                self.evaluate(work, global.source, instance, Environment::EMPTY, body)?
             }
+            Head::Cast(cast) => work.nested(|work| self.cast_opened(work, cast, spine))?,
             Head::Join(statement) => {
-                let opened = work.nested(|work| self.join_opened(work, statement, spine))?;
-                if opened.is_some() {
-                    work.step()?;
-                }
-                return Ok(opened);
+                work.nested(|work| self.join_opened(work, statement, spine))?
             }
+            Head::Repeated(_) => None,
         };
-        work.step()?;
-        self.eliminated(work, opened, spine).map(Some)
+        let opened = match opened {
+            Some(opened) => Some(opened),
+            None => work.nested(|work| self.match_by_type(work, head, spine))?,
+        };
+        if opened.is_some() {
+            work.step()?;
+        }
+        Ok(opened)
+    }
+
+    /// A value that waits, at the first `match` in its spine read as the
+    /// branch its scrutinee's type takes (`equality.rs`,
+    /// `taken_by_its_type`): none where there is none, or the type takes
+    /// none.
+    fn match_by_type(
+        self,
+        work: &mut Work<'_>,
+        head: Head,
+        spine: Spine,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let eliminations = store.eliminations(spine);
+        let Some(at) = eliminations
+            .iter()
+            .position(|elimination| matches!(elimination, Elimination::Match(_)))
+        else {
+            return Ok(None);
+        };
+        let Elimination::Match(closure) = eliminations[at] else {
+            return Ok(None);
+        };
+        let mut before = Spine::NONE;
+        for elimination in &eliminations[..at] {
+            before = store.extend(before, *elimination);
+        }
+        let scrutinee = store.value(Node::Waits {
+            head,
+            spine: before,
+        });
+        // A type not found takes no branch by its type.
+        let arguments = match self.taken_by_its_type(work, scrutinee) {
+            Ok(Some(arguments)) => arguments,
+            Err(Wrong::Bound) => return Err(Wrong::Bound),
+            Ok(None) | Err(_) => return Ok(None),
+        };
+        let taken = self.branch_value(work, closure, 0, &arguments)?;
+        self.eliminate(work, taken, &eliminations[at + 1..])
+            .map(Some)
     }
 
     /// `value` given the eliminations of `spine`, outermost first.
@@ -774,6 +909,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 Elimination::Project(field) => {
                     work.nested(|work| self.project(work, value, field))?
+                }
+                Elimination::Field { type_, field } => {
+                    work.nested(|work| self.field_address(work, value, type_, field))?
                 }
                 Elimination::Match(closure) => {
                     work.nested(|work| self.match_value(work, value, closure))?
