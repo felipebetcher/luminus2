@@ -16,11 +16,15 @@
 //! and never changes what a computation gives: only one that ends keeps
 //! its value, the one every rule computes.
 //!
-//! A computation that reads the answer of a question no rule has given
-//! yet (a layout, a property of a type: `waiting.rs`) goes on as if it
-//! waits there, and notes the question (`Work::want`): whoever runs it
-//! asks what it wants and runs it again. Nothing it made past that read
-//! is kept.
+//! A step that reads the answer of a question no rule has given yet (a
+//! layout, a property of a type: `waiting.rs`) stops there and notes the
+//! question (`Work::want`): its value waits on the question
+//! (`Head::Unanswered`), standing for the value whose step stopped, or
+//! for the closure whose form decides by what it read. So every value
+//! made is the one every rule computes, and is kept. Read once the
+//! answer is given, a value that waits opens to what it stands for, and
+//! the reading goes on from there; a weak head kept that waits is read
+//! on from where it stopped.
 //!
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives, and expected O(1) for each closure or value kept. Space:
@@ -32,7 +36,7 @@ use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Tar
 use crate::World;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, ReadUnder, Refinements,
-    Source, Spine, Statement, StatementClosure, Store, Value,
+    Resume, Source, Spine, Statement, StatementClosure, Store, Value,
 };
 use crate::waiting::Wanted;
 use crate::world::{Clock, Context, Wrong};
@@ -62,6 +66,7 @@ impl Budget {
             stack: GrowingStack::new(STACK, Stacks::default()),
             wanted: Vec::new(),
             waited: 0,
+            last: None,
         }
     }
 }
@@ -72,9 +77,11 @@ pub struct Work<'a> {
     budget: &'a mut Budget,
     stack: GrowingStack,
     wanted: Vec<Wanted>,
-    /// How many times it read such a question: what read none since a
-    /// count was taken may be kept.
+    /// How many times it read such a question: a step that read one
+    /// since a count was taken stopped there.
     waited: u64,
+    /// The question it read last with no answer given.
+    last: Option<Wanted>,
 }
 
 impl Work<'_> {
@@ -96,6 +103,7 @@ impl Work<'_> {
     /// yet: it went on as if what it read waits.
     pub(crate) fn want(&mut self, wanted: Wanted) {
         self.waited += 1;
+        self.last = Some(wanted);
         if !self.wanted.contains(&wanted) {
             self.wanted.push(wanted);
         }
@@ -107,10 +115,23 @@ impl Work<'_> {
         &self.wanted
     }
 
-    /// How many times the computation read a question with no answer: a
-    /// value made while this count did not move is kept.
+    /// How many times the computation read a question with no answer.
     pub(crate) fn waited(&self) -> u64 {
         self.waited
+    }
+
+    /// The question the computation read last with no answer given.
+    pub(crate) fn last_wanted(&self) -> Option<Wanted> {
+        self.last
+    }
+
+    /// The question the computation read last with no answer given,
+    /// where it read one since `waited` counted `since`.
+    fn stopped_since(&self, since: u64) -> Option<Wanted> {
+        if self.waited == since {
+            return None;
+        }
+        self.last
     }
 }
 
@@ -136,6 +157,17 @@ pub struct Reader<'w, 'b> {
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
+    /// The reader that reads where `read` is read.
+    pub(crate) fn of<T>(world: &'w World<'b>, read: ReadUnder<T>) -> Self {
+        Reader {
+            world,
+            clock: read.clock,
+            refinements: read.refinements,
+            context: read.context,
+            depth: read.depth,
+        }
+    }
+
     pub fn store(self) -> &'w Store {
         &self.world.store
     }
@@ -163,13 +195,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         if let Some(value) = evaluations.get(&key) {
             return Ok(value);
         }
-        let waited = work.waited();
         let value = work.nested(|work| self.evaluate_form(work, closure))?;
-        // A value read through a question not answered yet is not kept:
-        // the answer may open it further.
-        if work.waited() == waited {
-            evaluations.fill(key, value);
-        }
+        evaluations.fill(key, value);
         Ok(value)
     }
 
@@ -269,7 +296,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.sequence_from(work, closure, (statements.start().word(), 0), None)?
             }
             Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
-                self.literal(work, closure)?
+                self.deciding(work, closure, |work| self.literal(work, closure))?
             }
             // A proof nothing opens, of its goal, which is closed
             // (`features/decided.rs`).
@@ -301,7 +328,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let type_ = self.evaluate(work, source, instance, environment, type_)?;
                 self.field_address(work, at, type_, field)?
             }
-            Form::Array { .. } => self.array_value(work, closure)?,
+            Form::Array { .. } => {
+                self.deciding(work, closure, |work| self.array_value(work, closure))?
+            }
             // A list of cells seen as an array is the list.
             Form::Sized { cells, .. } => {
                 self.evaluate(work, source, instance, environment, cells)?
@@ -315,6 +344,27 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return Err(Wrong::Unread(block.tag(term)));
             }
         })
+    }
+
+    /// The value of `closure` as `evaluate` reads it, where the form
+    /// decides by what it reads: one that read an answer not given yet
+    /// waits on it, and is read again once it is given.
+    fn deciding(
+        self,
+        work: &mut Work<'_>,
+        closure: Closure,
+        evaluate: impl FnOnce(&mut Work<'_>) -> Result<Value, Wrong>,
+    ) -> Result<Value, Wrong> {
+        let waited = work.waited();
+        let value = evaluate(work);
+        match (value, work.stopped_since(waited)) {
+            (Err(Wrong::Bound), _) | (_, None) => value,
+            (_, Some(question)) => {
+                Ok(self
+                    .store()
+                    .waiting(question, Resume::Closure(closure), Spine::NONE))
+            }
+        }
     }
 
     /// The member a mention names, and the instance it is read under: a
@@ -439,9 +489,15 @@ impl<'w, 'b> Reader<'w, 'b> {
             // A proof of a function type given its binders is a proof of
             // its result there.
             Node::Proof { proposition } => {
-                let Node::FunctionType { closure, .. } =
-                    store.node(work.nested(|work| self.weak_head(work, proposition))?)
-                else {
+                let proposition = work.nested(|work| self.weak_head(work, proposition))?;
+                if let Some(question) = store.unanswered(proposition) {
+                    return Ok(store.waiting(
+                        question,
+                        Resume::Value(function),
+                        store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
+                    ));
+                }
+                let Node::FunctionType { closure, .. } = store.node(proposition) else {
                     return Err(Wrong::Malformed);
                 };
                 if self.binders(closure) != arguments.len() {
@@ -605,10 +661,19 @@ impl<'w, 'b> Reader<'w, 'b> {
         // A proof the checker is not shown takes the branch its type
         // takes; a value that waits is read so where its head is.
         if let Node::Proof { .. } = store.node(scrutinee) {
+            let waited = work.waited();
             match work.nested(|work| self.taken_by_its_type(work, scrutinee)) {
                 Ok(Some(arguments)) => return self.branch_value(work, closure, 0, &arguments),
                 Err(Wrong::Bound) => return Err(Wrong::Bound),
-                Ok(None) | Err(_) => {}
+                Ok(None) | Err(_) => {
+                    if let Some(question) = work.stopped_since(waited) {
+                        return Ok(store.waiting(
+                            question,
+                            Resume::Value(scrutinee),
+                            store.extend(Spine::NONE, Elimination::Match(closure)),
+                        ));
+                    }
+                }
             }
         }
         match store.node(scrutinee) {
@@ -792,10 +857,21 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // constructor, and otherwise to a proof of the motive.
                     let by_type = match store.node(scrutinee) {
                         Node::Proof { .. } => {
+                            let waited = work.waited();
                             match work.nested(|work| self.taken_by_its_type(work, scrutinee)) {
                                 Ok(Some(arguments)) => Some((0, arguments)),
                                 Err(Wrong::Bound) => return Err(Wrong::Bound),
-                                Ok(None) | Err(_) => None,
+                                Ok(None) | Err(_) => {
+                                    if let Some(question) = work.stopped_since(waited) {
+                                        return Ok(store.waiting(
+                                            question,
+                                            Resume::Value(scrutinee),
+                                            store
+                                                .extend(Spine::NONE, Elimination::Take(at(before))),
+                                        ));
+                                    }
+                                    None
+                                }
                             }
                         }
                         _ => None,
@@ -911,7 +987,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// `subject` with all this reader reads it under.
-    fn under<T>(self, subject: T) -> ReadUnder<T> {
+    pub(crate) fn under<T>(self, subject: T) -> ReadUnder<T> {
         ReadUnder {
             subject,
             clock: self.clock,
@@ -928,26 +1004,42 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(self.store().node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        let heads = &self.store().heads;
+        let store = self.store();
+        let heads = &store.heads;
         let reading = |value| self.under(value);
-        if let Some(head) = heads.get(&reading(value)) {
-            return Ok(head);
-        }
-        let waited = work.waited();
-        let mut read = vec![value];
+        // Each value read whose head was not kept: it is kept as where the
+        // reading ends, a head or a value that waits on an answer, from
+        // which a reading once the answer is given goes on.
+        let mut read = Vec::new();
         let mut at = value;
-        while let Some(opened) = self.open(work, at)? {
-            at = opened;
-            if let Some(head) = heads.get(&reading(at)) {
-                at = head;
+        loop {
+            if let Some(kept) = heads.get(&reading(at)) {
+                if kept != at && store.unanswered(kept).is_some() {
+                    at = kept;
+                    continue;
+                }
+                at = kept;
                 break;
             }
-            read.push(at);
-        }
-        if work.waited() == waited {
-            for value in read {
-                heads.fill(reading(value), at);
+            match self.open(work, at)? {
+                // A step that stopped for an answer keeps nothing of the
+                // value it stopped at: read once the answer is given, the
+                // value takes the step again.
+                Some(opened) if store.waits_for(opened, at) => at = opened,
+                Some(opened) => {
+                    read.push(at);
+                    at = opened;
+                }
+                None => {
+                    if store.unanswered(at).is_none() {
+                        read.push(at);
+                    }
+                    break;
+                }
             }
+        }
+        for value in read {
+            heads.fill(reading(value), at);
         }
         Ok(at)
     }
@@ -958,8 +1050,32 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolded as far as the clock lets it. None where its head opens no
     /// further.
     pub fn open(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
-        let Node::Waits { head, spine } = self.store().node(value) else {
+        let store = self.store();
+        let Node::Waits { head, spine } = store.node(value) else {
             return Ok(None);
+        };
+        // A value that waits opens to what it stands for once its
+        // question is answered.
+        if let Head::Unanswered(id) = head {
+            let waiting = store.waiting_of(id);
+            if self.answered(work, waiting.question).is_none() {
+                return Ok(None);
+            }
+            work.step()?;
+            let stands = match waiting.resume {
+                Resume::Value(stands) => stands,
+                Resume::Closure(closure) => {
+                    work.nested(|work| self.evaluate_form(work, closure))?
+                }
+            };
+            return self.eliminated(work, stands, spine).map(Some);
+        }
+        // A step that reads an answer not given yet stops there: the
+        // value waits on it.
+        let waited = work.waited();
+        let stopped = |work: &mut Work<'_>| {
+            work.stopped_since(waited)
+                .map(|question| store.waiting(question, Resume::Value(value), Spine::NONE))
         };
         let opened = match head {
             Head::Variable(level) => match self.store().refined(self.refinements, level) {
@@ -972,6 +1088,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Global(global, instance) => {
                 match work.nested(|work| self.computed(work, global, instance, spine))? {
                     Some(computed) => Some(computed),
+                    None if work.waited() != waited => stopped(work),
                     None => work.nested(|work| self.call_opened(work, global, instance, spine))?,
                 }
             }
@@ -979,11 +1096,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => {
                 work.nested(|work| self.join_opened(work, statement, spine))?
             }
-            Head::Repeated(_) | Head::Moved(_) => None,
+            Head::Repeated(_) | Head::Moved(_) | Head::Unanswered(_) => None,
         };
         let opened = match opened {
             Some(opened) => Some(opened),
-            None => work.nested(|work| self.match_by_type(work, head, spine))?,
+            None => match work.nested(|work| self.match_by_type(work, head, spine))? {
+                Some(opened) => Some(opened),
+                None => stopped(work),
+            },
         };
         if opened.is_some() {
             work.step()?;

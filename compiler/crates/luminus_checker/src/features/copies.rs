@@ -71,8 +71,8 @@ use crate::compile_time::{chosen_type, value_form};
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::answers::{Hold, hold_of};
+use crate::layout::{Inside, layout_answered};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
-use crate::waiting::ask_wanted;
 use crate::world::{Asked, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
@@ -254,21 +254,17 @@ fn laid_out<'b>(
         return Ok(());
     };
     let reader = here.reader_in(context);
-    let mut budget = Budget::new();
-    loop {
-        let (laid, wanted) = {
-            let mut work = budget.work();
-            let laid = reader.has_layout(&mut work, call, type_);
-            (laid, work.wanted().to_vec())
-        };
-        if laid.map_err(refuse)? {
-            return Ok(());
-        }
-        if wanted.is_empty() {
-            break;
-        }
-        ask_wanted(Some(asked), wanted, world).await?;
+    let laid = layout_answered(
+        Some(asked),
+        (call, Inside::NONE, reader.under(type_)),
+        world,
+    )
+    .await?
+    .map_err(refuse)?;
+    if laid.is_ok() {
+        return Ok(());
     }
+    let mut budget = Budget::new();
     // A call through an instance binder, as `F(n)`, is read again in each
     // copy, where `F` is known.
     let head = reader

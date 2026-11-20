@@ -17,8 +17,9 @@
 //!   binders' types must say the binders are apart, or not, as the
 //!   comparison took them (`TypeClass::apart`).
 //!
-//! A comparison that failed where it read an answer not given yet (a
-//! layout, a property of a type: `waiting.rs`) asks it and compares again.
+//! A comparison that waits on answers not given yet (a layout, a
+//! property of a type: `waiting.rs`) is taken up where it stopped once
+//! each is asked (`resolved`).
 //!
 //! Time: one comparison, then for each need a fact told or a question of
 //! a class; an equality read by marks walks the binders of its two types
@@ -28,13 +29,13 @@ use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
 use luminus_structures::Id;
 
 use crate::World;
-use crate::convert::{Comparison, Converting, Need};
+use crate::convert::{Comparison, Converting, Need, Residual, Same};
 use crate::evaluate::Budget;
 use crate::features::properties::class::TypeClass;
 use crate::features::properties::{Fit, Property};
 use crate::features::{Here, property_at};
 use crate::values::{Node, Value as Valued};
-use crate::waiting::ask_wanted;
+use crate::waiting::answer_of;
 use crate::world::{Asked, Context, Wrong};
 
 pub struct Conversion;
@@ -102,8 +103,8 @@ pub(crate) fn same<'b>(
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,
-/// where it holds. A comparison that failed where it read an answer not
-/// given yet asks what it wanted and compares again (`waiting.rs`).
+/// where it holds. A comparison that waits on answers not given yet is
+/// taken up where it stopped once they are (`resolved`).
 #[rule]
 fn compared<'b>(
     asked: Asked,
@@ -111,26 +112,99 @@ fn compared<'b>(
     world: &World<'b>,
 ) -> Result<Vec<Need>, Refusal> {
     let here = Here::new(world, asked);
+    let (same, needs) = {
+        let mut budget = Budget::new();
+        let mut converting = Converting::new(here.reader_in(context));
+        let depth = world.depth(context);
+        let same = converting.same(&mut budget.work(), depth, found, expected, comparison);
+        (same, converting.needs())
+    };
+    let holds = match same.map_err(|wrong| here.refuse(wrong))? {
+        Same::Yes => Some(needs),
+        Same::No => None,
+        Same::Waits(residual) => resolved(asked, residual, world)
+            .await?
+            .map_err(|wrong| here.refuse(wrong))?,
+    };
+    holds.ok_or_else(|| {
+        here.refuse(Wrong::Mismatch {
+            found: Some(found),
+            expected,
+        })
+    })
+}
+
+/// What a comparison that waits needs, once the answers it waits on are
+/// given: each comparison that stopped is taken up where it stopped once
+/// its question is answered (`convert.rs`, `Stopped`). None where it does
+/// not hold. A loop over the parts still to read.
+#[rule]
+fn resolved<'b>(
+    asked: Asked,
+    residual: Residual,
+    world: &World<'b>,
+) -> Result<Result<Option<Vec<Need>>, Wrong>, Refusal> {
+    // Each list of parts being read: whether every part or the first
+    // that holds gives the answer, the part read, and the needs so far.
+    let mut frames: Vec<(Vec<Residual>, bool, usize, Vec<Need>)> = Vec::new();
     let mut budget = Budget::new();
+    let mut next = residual;
     loop {
-        let (same, wanted, needs) = {
-            let mut converting = Converting::new(here.reader_in(context));
-            let mut work = budget.work();
-            let depth = world.depth(context);
-            let same = converting.compare(&mut work, depth, found, expected, comparison);
-            (same, work.wanted().to_vec(), converting.needs())
-        };
-        match same {
-            Ok(true) => return Ok(needs),
-            Err(Wrong::Bound) => return Err(here.refuse(Wrong::Bound)),
-            _ if !wanted.is_empty() => ask_wanted(Some(asked), wanted, world).await?,
-            Ok(false) => {
-                return Err(here.refuse(Wrong::Mismatch {
-                    found: Some(found),
-                    expected,
-                }));
+        let (same, needs) = match next {
+            Residual::Needs(needs) => (Ok(Same::Yes), needs),
+            Residual::All(parts) if parts.is_empty() => (Ok(Same::Yes), Vec::new()),
+            Residual::Any(parts) if parts.is_empty() => (Ok(Same::No), Vec::new()),
+            Residual::All(parts) => {
+                next = parts[0].clone();
+                frames.push((parts, true, 0, Vec::new()));
+                continue;
             }
-            Err(wrong) => return Err(here.refuse(wrong)),
+            Residual::Any(parts) => {
+                next = parts[0].clone();
+                frames.push((parts, false, 0, Vec::new()));
+                continue;
+            }
+            Residual::Stopped(stopped) => {
+                answer_of(Some(asked), stopped.question, world).await?;
+                stopped.resume(world, &mut budget.work())
+            }
+            Residual::Rest(rest) => rest.resume(world, &mut budget.work()),
+        };
+        let mut answer = match same {
+            Ok(Same::Yes) => Some(needs),
+            Ok(Same::No) => None,
+            Ok(Same::Waits(residual)) => {
+                next = residual;
+                continue;
+            }
+            Err(wrong) => return Ok(Err(wrong)),
+        };
+        // The answer handed up to the lists it is a part of.
+        loop {
+            let Some((parts, every, at, needs)) = frames.last_mut() else {
+                return Ok(Ok(answer));
+            };
+            match (answer, *every) {
+                (Some(part), true) => {
+                    needs.extend(part);
+                    *at += 1;
+                    if let Some(part) = parts.get(*at) {
+                        next = part.clone();
+                        break;
+                    }
+                    answer = Some(std::mem::take(needs));
+                }
+                (None, false) => {
+                    *at += 1;
+                    if let Some(part) = parts.get(*at) {
+                        next = part.clone();
+                        break;
+                    }
+                    answer = None;
+                }
+                (holds, _) => answer = holds,
+            }
+            frames.pop();
         }
     }
 }

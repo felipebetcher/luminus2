@@ -48,10 +48,10 @@ use luminus_rules::{Refusal, ask, rule};
 use luminus_terms::Term;
 
 use crate::World;
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::{Budget, Reader, Work};
 use crate::features::properties::Property;
 use crate::values::{Instance, Level, Node, Source, Value};
-use crate::waiting::ask_wanted;
+use crate::waiting::{head_answered, settled};
 use crate::world::{Asked, Context, Standing, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
@@ -148,8 +148,10 @@ pub(crate) enum Head {
 }
 
 /// The weak head of `value` where `asked` reads, or the type a value of
-/// it is read as (`Reader::read_type`), each answer it reads asked first
-/// (`waiting.rs`): a head read so is the one every answer gives.
+/// it is read as (`Reader::read_type`): where the reading stops for an
+/// answer not given yet, the answer is asked and the reading goes on
+/// from where it stopped (`waiting.rs`), so a head read so is the one
+/// every answer gives.
 #[rule]
 pub(crate) fn head_of<'b>(
     asked: Asked,
@@ -157,21 +159,19 @@ pub(crate) fn head_of<'b>(
     world: &World<'b>,
 ) -> Result<Value, Refusal> {
     let here = Here::new(world, asked);
-    let mut budget = Budget::new();
-    loop {
-        let (read, wanted) = {
-            let mut work = budget.work();
-            let read = match head {
-                Head::Weak => here.reader().weak_head(&mut work, value),
-                Head::Type => here.reader().read_type(&mut work, value),
-            };
-            (read, work.wanted().to_vec())
-        };
-        if wanted.is_empty() || read == Err(Wrong::Bound) {
-            return read.map_err(|wrong| here.refuse(wrong));
-        }
-        ask_wanted(Some(asked), wanted, world).await?;
+    if head == Head::Weak {
+        return head_answered(Some(asked), here.reader().under(value), world)
+            .await?
+            .map_err(|wrong| here.refuse(wrong));
     }
+    let reader = here.reader();
+    settled(
+        Some(asked),
+        move |work: &mut Work<'_>| reader.read_type(work, value),
+        world,
+    )
+    .await?
+    .map_err(|wrong| here.refuse(wrong))
 }
 
 impl Here<'_, '_> {

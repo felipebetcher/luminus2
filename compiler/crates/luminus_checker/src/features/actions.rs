@@ -691,7 +691,7 @@ fn callee_known(here: Here<'_, '_>, budget: &mut Budget, callee: Callee) -> Resu
                         })
                 }
                 Head::Join(_) => true,
-                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) => false,
+                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) | Head::Unanswered(_) => false,
             }
         }
         _ => false,

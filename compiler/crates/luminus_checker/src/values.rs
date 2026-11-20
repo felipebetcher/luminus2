@@ -18,7 +18,9 @@
 //! instantiating it.
 //!
 //! A `cast` that waits is the head of a value, as a variable is, and its
-//! rules open it where the head is read (`equality.rs`). A type an
+//! rules open it where the head is read (`equality.rs`). So is the answer
+//! of a question no rule has given yet, where evaluation stopped for it
+//! (`Waiting`, `evaluate.rs`). A type an
 //! `Equal` stands for that no term writes is a closure of a term the
 //! checker writes, read under functions applied by computing
 //! (`Family`).
@@ -39,6 +41,7 @@ use std::sync::Arc;
 use luminus_structures::{Filled, Id, Interned};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
+use crate::waiting::Wanted;
 use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
@@ -183,6 +186,26 @@ pub enum Head {
     /// A cut or a mend (`features/memory/cut.rs`): it gives new tokens, which
     /// nothing opens, of the type its term states.
     Moved(Closure),
+    /// The answer of a question no rule has given yet (`waiting.rs`): a
+    /// step of evaluation read it and stopped there. It opens to what it
+    /// stands for once the answer is given.
+    Unanswered(Id<Waiting>),
+}
+
+/// Where evaluation stopped for an answer: the question, and what the
+/// value stands for, which is read again once the question is answered.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Waiting {
+    pub(crate) question: Wanted,
+    pub(crate) resume: Resume,
+}
+
+/// What a value that waits stands for: a value to open, or a closure to
+/// evaluate.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Resume {
+    Value(Value),
+    Closure(Closure),
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the
@@ -409,6 +432,7 @@ pub struct Store {
     pub(crate) statements: Interned<StatementClosure>,
     pub(crate) magnitudes: Interned<Box<[u32]>>,
     pub(crate) families: Interned<Family>,
+    pub(crate) waitings: Interned<Waiting>,
     /// The value of each closure evaluated so far whose form computes,
     /// by what it was read under (`evaluate.rs`, `evaluate`).
     pub(crate) evaluations: Filled<ReadUnder<Closure>, Value>,
@@ -431,6 +455,7 @@ impl Store {
             statements: Interned::new(),
             magnitudes: Interned::new(),
             families: Interned::new(),
+            waitings: Interned::new(),
             evaluations: Filled::new(),
             heads: Filled::new(),
         }
@@ -547,6 +572,42 @@ impl Store {
 
     pub fn family_of(&self, id: Id<Family>) -> Family {
         *self.families.get(id)
+    }
+
+    /// A value that waits on `question` for what `resume` stands for,
+    /// with `spine` done to it.
+    pub(crate) fn waiting(&self, question: Wanted, resume: Resume, spine: Spine) -> Value {
+        self.value(Node::Waits {
+            head: Head::Unanswered(self.waitings.intern(Waiting { question, resume })),
+            spine,
+        })
+    }
+
+    pub(crate) fn waiting_of(&self, id: Id<Waiting>) -> Waiting {
+        *self.waitings.get(id)
+    }
+
+    /// Whether `waiting` is `value` waiting on an answer as it is, with
+    /// nothing done to it.
+    pub(crate) fn waits_for(&self, waiting: Value, value: Value) -> bool {
+        match self.node(waiting) {
+            Node::Waits {
+                head: Head::Unanswered(id),
+                spine: Spine::NONE,
+            } => self.waiting_of(id).resume == Resume::Value(value),
+            _ => false,
+        }
+    }
+
+    /// The question a value waits on, where it waits on one.
+    pub(crate) fn unanswered(&self, value: Value) -> Option<Wanted> {
+        match self.node(value) {
+            Node::Waits {
+                head: Head::Unanswered(id),
+                ..
+            } => Some(self.waiting_of(id).question),
+            _ => None,
+        }
     }
 
     pub fn statement(&self, statement: StatementClosure) -> Statement {
