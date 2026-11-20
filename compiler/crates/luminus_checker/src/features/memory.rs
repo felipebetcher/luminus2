@@ -14,6 +14,8 @@
 //!   fits the type of the list; its statement is the mention of the
 //!   member stated `array_length`, and its proof of what that member
 //!   states at `T`, `n` and the list (The length of a content).
+//! - `outer` of the address of a field: the call has the type of the
+//!   address of the record, and computes to it (The record of a field).
 //!
 //! The cut and the mend of an access are `cut.rs`.
 //!

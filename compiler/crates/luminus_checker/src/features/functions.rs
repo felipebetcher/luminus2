@@ -5,7 +5,8 @@
 //! result, under the binders, and a binder's mark fits the class of its
 //! type (`properties`); it stands at the `max` of their levels. A
 //! function is checked against a function type of its kind, binder for
-//! binder, and its body against the result. A call gives each binder an
+//! binder, and its body against the result. A default stands where its
+//! binder does not run (`language/syntax.md`, Defaults). A call gives each binder an
 //! argument of its type, read under the arguments before it, and has the
 //! result's type at the arguments. What may not end is given to no
 //! erased binder, and stands in no function that is erased or tracked
