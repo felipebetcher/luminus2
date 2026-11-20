@@ -91,6 +91,10 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each five bits of a hash of 64, and one split at each",
     ),
     (
+        "luminus_structures/src/shareable/arrays.rs inserted",
+        "one level for each five bits of a hash of 64, and one past them",
+    ),
+    (
         "luminus_structures/src/persistent_maps.rs replace_in_list",
         "one level for each key of the map whose 64 bits of hash are equal to another's",
     ),
@@ -1119,6 +1123,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["BLOCK"],
         "how many values a block of an arena holds: where a new block starts, not what \
          the arena holds",
+    ),
+    (
+        "luminus_structures/src/shareable/arrays.rs",
+        &["BITS"],
+        "the bits of a hash read at each level of a trie: its shape, not what it holds",
     ),
     (
         "luminus_structures/src/persistent_maps.rs",
