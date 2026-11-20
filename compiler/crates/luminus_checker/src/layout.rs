@@ -1178,12 +1178,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Some(Class::Ghost | Class::Tracked) => Some(true),
                 _ => {
                     let class_reader = declared.as_ref().map_or(reader, |(at, _)| *at);
-                    match class_reader.class_answer(work, class_type)? {
-                        // A field that may be in the program has bytes
-                        // where its type, at the arguments, has.
-                        Some(class) => Some(class.in_program == Answer::No),
-                        None => None,
-                    }
+                    // A field that may be in the program has bytes where
+                    // its type, at the arguments, has.
+                    class_reader
+                        .class_answer(work, class_type)?
+                        .map(|class| class.in_program == Answer::No)
                 }
             };
             let (inside, variable) = reader.bound(type_);
