@@ -39,7 +39,8 @@
 //! holding `V(.Successor(n))`, is read until a budget refuses.
 //!
 //! Whether a type holds a function type with something chosen at
-//! compile time is one too (`chooses.rs`).
+//! compile time is one too (`chooses.rs`), and whether a value of it
+//! holds the mark of a cell in the frame (`frame_leaf`).
 //!
 //! Time: one question for each part of each type asked, each kept by the
 //! engine's memory, and a `type` reads its fields once for each key.
@@ -100,6 +101,9 @@ pub(crate) enum Property {
     /// Whether it has one value, which every value of it is
     /// (`one_value.rs`).
     OneValue,
+    /// Whether a value of it holds the mark of a cell in the frame, a
+    /// `Frame` (`language/memory.md`, A local with an address).
+    Frame,
 }
 
 impl Property {
@@ -113,6 +117,7 @@ impl Property {
             Property::Code => 5,
             Property::Chooses => 6,
             Property::OneValue => 7,
+            Property::Frame => 8,
             Property::Judgment(judgment) => 8 + judgments::code(judgment),
         }
     }
@@ -127,6 +132,7 @@ impl Property {
             5 => Property::Code,
             6 => Property::Chooses,
             7 => Property::OneValue,
+            8 => Property::Frame,
             code => Property::Judgment(judgments::of_code(code - 8)),
         }
     }
@@ -139,7 +145,7 @@ impl Property {
             Property::Built | Property::Code => 0,
             Property::Positive => 1,
             Property::Depth => depth::NOTHING,
-            Property::Chooses => 0,
+            Property::Chooses | Property::Frame => 0,
             // A `type` met again inside its own fields has no value built
             // of them, and so not one.
             Property::OneValue => 0,
@@ -174,7 +180,7 @@ impl Property {
             Property::Judgment(_) => Judged::of_word(whole).and(Judged::of_word(part)).word(),
             Property::Built | Property::Positive | Property::OneValue => whole & part,
             Property::Code => whole | part,
-            Property::Chooses => whole | part,
+            Property::Chooses | Property::Frame => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
             Property::Depth => whole,
         }
@@ -675,6 +681,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 Property::Code => self.code_leaf(work, shape),
                 Property::Chooses => self.chooses_leaf(work, shape),
                 Property::OneValue => self.one_value_leaf(work, type_, shape),
+                Property::Frame => self.frame_leaf(work, shape),
             },
         }
     }
@@ -1219,6 +1226,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::Code => self.code_leaf(work, shape),
             Property::Chooses => self.chooses_leaf(work, shape),
             Property::OneValue => self.one_value_leaf(work, type_, shape),
+            Property::Frame => self.frame_leaf(work, shape),
         }
     }
 
@@ -1228,6 +1236,23 @@ impl<'w, 'b> Walk<'w, 'b> {
     fn code_leaf(&self, work: &mut Work<'_>, shape: Shape) -> Result<Next, Wrong> {
         match shape {
             Shape::Function { kind, .. } => Ok(Next::Answer(u64::from(kind == Kind::Runs))),
+            Shape::Declared {
+                global,
+                instance,
+                arguments,
+            } => self.contained(work, global, instance, arguments),
+            _ => Ok(Next::Answer(0)),
+        }
+    }
+
+    /// Whether a type the walk reads without its parts holds the mark of a
+    /// cell in the frame: a `Frame` does; another declared former holds
+    /// what the arguments it contains hold; anything else holds none.
+    fn frame_leaf(&self, work: &mut Work<'_>, shape: Shape) -> Result<Next, Wrong> {
+        match shape {
+            Shape::Declared { global, .. } if self.reader.known(global) == Some(Known::Frame) => {
+                Ok(Next::Answer(1))
+            }
             Shape::Declared {
                 global,
                 instance,
@@ -1724,6 +1749,20 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
             }
         }
     }
+}
+
+/// The class of `type_`, read in `context`, where the question `asked`
+/// needs it.
+#[rule]
+pub(crate) fn class_of<'b>(
+    asked: Asked,
+    (type_, context): (Value, Context),
+    world: &World<'b>,
+) -> Result<TypeClass, Refusal> {
+    let class = ask(world.property(Property::Class, type_, context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(TypeClass::of_word(class.0))
 }
 
 #[rule]

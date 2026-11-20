@@ -14,6 +14,8 @@
 //!   fits the type of the list; its statement is the mention of the
 //!   member stated `array_length`, and its proof of what that member
 //!   states at `T`, `n` and the list (The length of a content).
+//! - `outer` of the address of a field: the call has the type of the
+//!   address of the record, and computes to it (The record of a field).
 //!
 //! The cut and the mend of an access are `cut.rs`.
 //!
@@ -27,7 +29,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::levels::fits;
+use crate::features::conversion::fits;
 use crate::features::numbers::item;
 use crate::questions::Infer;
 use crate::values::{Head, Node, Spine, Value};
@@ -307,4 +309,44 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let parts = place(asked, (parts, length, Stands::Erased), world).await?;
     answer(asked, (parts, array), world).await
+}
+
+/// The type of a call of `function`, given `values`, where it is the
+/// member stated `outer` (`language/memory.md`, The record of a field):
+/// the type of the address whose field its `field` is, in normal form, a
+/// `Pointer` of the record (LUS2011 where it is no address of a field);
+/// none for a call of any other function.
+pub(crate) fn outer_result(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    function: Value,
+    values: &[Value],
+) -> Result<Option<Value>, Refusal> {
+    let reader = here.reader();
+    let function = here.weak_head(budget, function)?;
+    let Node::Waits {
+        head: Head::Global(global, _),
+        spine: Spine::NONE,
+    } = here.world.store.node(function)
+    else {
+        return Ok(None);
+    };
+    if reader.known(global) != Some(Known::Outer) {
+        return Ok(None);
+    }
+    let [_, _, field, _] = *values else {
+        return Err(here.refuse(Wrong::Malformed));
+    };
+    let record = reader
+        .field_of(&mut budget.work(), field)
+        .map_err(|wrong| here.refuse(wrong))?;
+    let type_ = match record {
+        Some((record, _)) => reader
+            .type_of(&mut budget.work(), record)
+            .map_err(|wrong| here.refuse(wrong))?,
+        None => None,
+    };
+    type_
+        .map(Some)
+        .ok_or_else(|| here.refuse(Wrong::NotAFieldAddress))
 }

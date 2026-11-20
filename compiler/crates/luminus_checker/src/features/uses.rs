@@ -86,22 +86,38 @@
 //! branches use a value held once (LUS4003), and otherwise flows out as
 //! `Flowing::LooksAtNothing`, refused wherever something keeps it.
 //!
+//! **A local with an address** (`language/memory.md`) is written out in
+//! the finished term: where it is bound, a call of `cell` opened into the
+//! address, its whole access and the mark of the cell (a `Frame`), then
+//! the write of the value; a read by name and a write are calls on the
+//! access; and on each path out of its scope, `end_cell` takes the
+//! access, empty, and the mark. So the count above is the count of a
+//! cell: the access and the mark are tokens, used once on each path, a
+//! loop carries the access as any local, and what each call asks of the
+//! content is its type. What is left is that the mark never leaves the
+//! frame: a use counts where it was taken (`Count::misplaced`), but at
+//! the binder of a `Frame` of the member stated `EndCell`
+//! (`Place::EndsCell`), and the names a statement opens are the fields
+//! of what it opens; a path held once whose type holds a mark (the
+//! property `Frame`), taken anywhere else, flowing out of its scope
+//! included, is LUS4031 where its binder closes.
+//!
 //! Not here: which calls are no term and which bindings are opaque (the
 //! feature of actions, rule 6 of Rules), so a call that makes a new value
-//! does not yet make a `match` around it run; the cells of memory and a
-//! local with an address.
+//! does not yet make a `match` around it run.
 //!
 //! Time: adding a part's uses is O(its paths × log the paths of the
 //! rule), placing O(its flows); a binder closes in O(the paths of its
-//! scope) and, for the paths below it, O(their fields) class questions,
-//! each kept by the engine. Space: one interned node for each answer
+//! scope) and, for the paths below it, O(their fields) class questions
+//! and, for each path held once taken out of place, one question of the
+//! property `Frame`, each kept by the engine. Space: one interned node for each answer
 //! that uses something, one for each path.
 
 use std::collections::BTreeMap;
 
 use luminus_rules::{Refusal, ask, rule};
 use luminus_structures::Id;
-use luminus_terms::{Class, Judgment, Kind, Read, Term};
+use luminus_terms::{Class, Form, Judgment, Kind, Known, Read, Term};
 
 use crate::World;
 use crate::evaluate::Budget;
@@ -114,7 +130,7 @@ use crate::features::properties::{
     Matching, Property, PropertyAsked, Standing as Standings, binders_of,
 };
 use crate::features::tuples::record_binders;
-use crate::values::{Node, Value};
+use crate::values::{Instance, Node, Source, Value};
 use crate::world::{Asked, Context, Typed, Wrong};
 
 /// Where a term stands: where its code runs, where it is tracked (the
@@ -204,6 +220,10 @@ pub struct Count {
     runs: Option<Term>,
     /// Where it stood where a value must exist.
     valued: Option<Term>,
+    /// Where it was taken other than at the binder of a `Frame` of the
+    /// end of a cell: a value that holds a mark may be taken nowhere
+    /// else (LUS4031).
+    misplaced: Option<Term>,
 }
 
 impl Count {
@@ -215,6 +235,7 @@ impl Count {
             copied: None,
             runs: None,
             valued: None,
+            misplaced: Some(site),
         }
     }
 
@@ -230,6 +251,7 @@ impl Count {
             copied: self.copied.or(other.copied),
             runs: self.runs.or(other.runs),
             valued: self.valued.or(other.valued),
+            misplaced: self.misplaced.or(other.misplaced),
         }
     }
 
@@ -241,6 +263,16 @@ impl Count {
                 false => Times::Disagree,
             },
             ..self.sum(other)
+        }
+    }
+
+    /// A use counted already, placed where `place` says.
+    fn placed(self, place: Count) -> Count {
+        Count {
+            copied: self.copied.or(place.copied),
+            runs: self.runs.or(place.runs),
+            valued: self.valued.or(place.valued),
+            ..self
         }
     }
 
@@ -268,6 +300,10 @@ pub struct Flow {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Flowing {
     Path(Path),
+    /// A path that flowed out of one branch alone, counted once there:
+    /// where it is placed, what the place asks of a value is asked of
+    /// it, and it is used no more.
+    Counted(Path),
     /// A mention or a call of an erased function.
     ErasedFunction,
     /// The value of a path of a binder whose scope it flowed out of,
@@ -309,6 +345,10 @@ pub enum Place {
     Result(Hold),
     /// The function of a call, or a value taken apart.
     Once,
+    /// The binder of a `Frame` of the member stated `EndCell`, held so:
+    /// the one place a value that holds the mark of a cell is taken
+    /// besides the statement that opens it.
+    EndsCell(Hold),
 }
 
 /// The fields a name stands for: the uses of the variable of `level`
@@ -361,7 +401,9 @@ impl World<'_> {
             .iter()
             .map(|(path, count)| (self.path_node(*path).level, count.first));
         let flowing = node.flows.iter().filter_map(|flow| match &flow.what {
-            Flowing::Path(path) => Some((self.path_node(*path).level, flow.site)),
+            Flowing::Path(path) | Flowing::Counted(path) => {
+                Some((self.path_node(*path).level, flow.site))
+            }
             _ => None,
         });
         counted.chain(flowing).collect()
@@ -535,6 +577,10 @@ impl Counting {
                 (place, _) => place,
             };
             let site = flow.site;
+            let (place, misplaced) = match place {
+                Place::EndsCell(hold) => (Place::Binder(hold), None),
+                place => (place, Some(site)),
+            };
             let count = match place {
                 Place::Binder(Hold::Ghost) => continue,
                 Place::Binder(Hold::Free) => Count {
@@ -553,10 +599,17 @@ impl Counting {
                     valued: Some(site),
                     ..Count::once(site)
                 },
-                Place::Once => Count::once(site),
+                Place::Once | Place::EndsCell(_) => Count::once(site),
             };
+            let count = Count { misplaced, ..count };
             match flow.what {
                 Flowing::Path(path) => self.count(path, count),
+                Flowing::Counted(path) => {
+                    self.counts
+                        .entry(path)
+                        .and_modify(|kept| *kept = kept.placed(count))
+                        .or_insert(count);
+                }
                 Flowing::ErasedFunction if count.valued.is_some() => {
                     return Err(here.world.fault(
                         Asked {
@@ -638,6 +691,10 @@ impl Counting {
                 (Flowing::LooksAtNothing, None) => out.push(flow),
                 (Flowing::Path(path), None) => out.push(Flow {
                     what: Flowing::Path(world.path_below(path, &[field])),
+                    ..flow
+                }),
+                (Flowing::Counted(path), None) => out.push(Flow {
+                    what: Flowing::Counted(world.path_below(path, &[field])),
                     ..flow
                 }),
                 (_, Some(slot)) if flow.field == field && slot.once() => out.push(Flow {
@@ -722,8 +779,12 @@ impl Counting {
         for flow in alone {
             if let Flowing::Path(path) = flow.what {
                 self.count(path, Count::once(flow.site));
+                for kept in &mut self.flows {
+                    if kept.what == flow.what {
+                        kept.what = Flowing::Counted(path);
+                    }
+                }
             }
-            self.flows.retain(|kept| kept.what != flow.what);
         }
     }
 
@@ -754,14 +815,18 @@ impl Counting {
         self.flows = std::mem::take(&mut self.flows)
             .into_iter()
             .map(|flow| match flow.what {
-                Flowing::Path(path) => {
+                Flowing::Path(path) | Flowing::Counted(path) => {
                     let node = world.path_node(path);
-                    match aliases.iter().find(|alias| alias.level == node.level) {
-                        Some(alias) => Flow {
-                            what: Flowing::Path(world.path_below(alias.path, &node.fields)),
-                            ..flow
+                    let Some(alias) = aliases.iter().find(|alias| alias.level == node.level) else {
+                        return flow;
+                    };
+                    let path = world.path_below(alias.path, &node.fields);
+                    Flow {
+                        what: match flow.what {
+                            Flowing::Counted(_) => Flowing::Counted(path),
+                            _ => Flowing::Path(path),
                         },
-                        None => flow,
+                        ..flow
                     }
                 }
                 Flowing::ErasedFunction | Flowing::LooksAtNothing | Flowing::Closed { .. } => flow,
@@ -838,6 +903,21 @@ impl Counting {
             mentions: self.mentions.into_iter().collect(),
         })))
     }
+}
+
+/// Whether the rule `here` asks is a call of the member stated
+/// `EndCell`. O(1).
+fn calls_end_of_cell(here: Here<'_, '_>) -> bool {
+    let world = here.world;
+    let Form::Application { function, .. } = world.block.form(here.asked.term) else {
+        return false;
+    };
+    let Form::Mention(target, site) = world.block.form(function) else {
+        return false;
+    };
+    let reader = here.reader();
+    let (global, _) = reader.global(Source::Work, Instance::OWN, target, site);
+    reader.known(global) == Some(Known::EndCell)
 }
 
 /// What a `match`, or a statement of a sequence, reads of the value it
@@ -955,6 +1035,10 @@ pub(crate) fn place<'b>(
                     } => using
                         .counting
                         .flow(Counting::slotted(flows, hold, false, 0)),
+                    // The end of a cell takes the mark of its cell.
+                    Stands::Argument { .. } if calls_end_of_cell(here) => {
+                        using.counting.place(here, flows, Place::EndsCell(hold))?;
+                    }
                     _ => using.counting.place(here, flows, Place::Binder(hold))?,
                 }
             }
@@ -1453,6 +1537,9 @@ pub(crate) fn close<'b>(
                 counting.count(path, Count::once(flow.site));
                 closing.push((path, flow));
             }
+            Flowing::Counted(path) if levels(world.path_node(path).level) => {
+                closing.push((path, flow));
+            }
             _ => flows.push(flow),
         }
     }
@@ -1507,6 +1594,7 @@ pub(crate) fn close<'b>(
                 }
             }
             let mut hold = binder.hold;
+            let mut type_ = binder.type_;
             if !fields.is_empty() {
                 let Some(steps) = at_path(inside, &mut budget, (binder.type_, variable), &fields)?
                 else {
@@ -1520,7 +1608,24 @@ pub(crate) fn close<'b>(
                     )
                     .await?;
                     hold = hold.field(own);
+                    type_ = step.type_;
                 }
+            }
+            // A value that holds the mark of a cell is taken where its
+            // cell ends, or opened: it never leaves the frame. A type
+            // that holds one is used once.
+            if let (true, Some(site)) = (hold.once(), count.misplaced)
+                && holds_mark(inside.asked, (type_, binder.context), world).await?
+            {
+                return Err(world.fault(
+                    Asked {
+                        term: site,
+                        ..asked
+                    },
+                    Wrong::FrameMarkOutOfPlace {
+                        path: world.use_path(binder.level, &fields),
+                    },
+                ));
             }
             let path = world.use_path(binder.level, &fields);
             for &(_, flow) in closing.iter().filter(|(closed, _)| *closed == path) {
@@ -1601,6 +1706,20 @@ pub(crate) fn close<'b>(
         }
     }
     Ok(counting)
+}
+
+/// Whether a value of `type_`, read in `context`, holds the mark of a
+/// cell in the frame.
+#[rule]
+fn holds_mark<'b>(
+    asked: Asked,
+    (type_, context): (Value, Context),
+    world: &World<'b>,
+) -> Result<bool, Refusal> {
+    let holds = ask(world.property(Property::Frame, type_, context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(holds.0 != 0)
 }
 
 /// Refuses what a function written inside another uses of the
@@ -1802,4 +1921,157 @@ pub(crate) fn never_built<'b>(
         .await
         .map_err(|refusal| world.placed(asked, refusal))?;
     Ok(built.0 == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use luminus_terms::{
+        Acts, Binder, Block, Class, Default, Kind, Known, Member, MemoryFormer, Table, Target,
+        Term, TermBuilder, Variable,
+    };
+
+    use crate::world::Wrong;
+    use crate::{Verdict, admit};
+
+    fn binder(type_: Term, mark: Option<Class>) -> Binder {
+        Binder {
+            type_,
+            name: None,
+            mark,
+            constant: false,
+            default: Default::Written,
+        }
+    }
+
+    /// The binders `T: ghost Type, at: Pointer(T)`, bound, and a term
+    /// built under them.
+    fn cell_binders(
+        builder: &mut TermBuilder,
+        pointer: Member,
+    ) -> (Variable, Binder, Variable, Binder) {
+        let types = builder.sort(None, None);
+        let of = builder.bind();
+        let held = builder.variable(of);
+        let pointer = builder.mention(Target::Own(pointer), None);
+        let address_type = builder.application(pointer, &[held]);
+        let at = builder.bind();
+        (
+            of,
+            binder(types, Some(Class::Ghost)),
+            at,
+            binder(address_type, None),
+        )
+    }
+
+    /// `Frame(T, at)` of the variables `of` and `at`.
+    fn frame_of(builder: &mut TermBuilder, frame: Member, of: Variable, at: Variable) -> Term {
+        let frame = builder.mention(Target::Own(frame), None);
+        let (of, at) = (builder.variable(of), builder.variable(at));
+        builder.application(frame, &[of, at])
+    }
+
+    /// A block of `Unit`, `Pointer`, `Frame` and `end_cell`, and a
+    /// definition that takes a mark and ends its cell where `ends`, or
+    /// gives the mark back otherwise.
+    fn mark_taken(ends: bool) -> Block {
+        let mut builder = TermBuilder::new();
+        let [unit, nothing, pointer, frame, end_cell, taker] =
+            std::array::from_fn(|_| builder.reserve());
+        let proposition = builder.sort(Some(Class::Proposition), None);
+        builder.former(unit, proposition, 0, None);
+        let unit_type = builder.mention(Target::Own(unit), None);
+        builder.constructor(nothing, unit, unit_type);
+        builder.state_known(unit, Some(Known::Unit));
+
+        let types = builder.sort(None, None);
+        let of = builder.bind();
+        let free = builder.sort(Some(Class::Free), None);
+        let type_ = builder.function_type(Kind::Erased, &[(of, binder(types, None))], free);
+        builder.external(pointer, type_);
+        builder.state_known(
+            pointer,
+            Some(Known::Former {
+                table: Some(Table::Address),
+                memory: Some(MemoryFormer::Pointer),
+                cells: None,
+            }),
+        );
+
+        let (of, of_binder, at, at_binder) = cell_binders(&mut builder, pointer);
+        let tracked = builder.sort(Some(Class::Tracked), None);
+        let type_ =
+            builder.function_type(Kind::Erased, &[(of, of_binder), (at, at_binder)], tracked);
+        builder.external(frame, type_);
+        builder.state_known(frame, Some(Known::Frame));
+
+        let (of, of_binder, at, at_binder) = cell_binders(&mut builder, pointer);
+        let access_type = builder.mention(Target::Own(unit), None);
+        let access = builder.bind();
+        let mark_type = frame_of(&mut builder, frame, of, at);
+        let mark = builder.bind();
+        let result = builder.mention(Target::Own(unit), None);
+        let type_ = builder.function_type(
+            Kind::Runs,
+            &[
+                (of, of_binder),
+                (at, at_binder),
+                (access, binder(access_type, None)),
+                (mark, binder(mark_type, None)),
+            ],
+            result,
+        );
+        builder.external(end_cell, type_);
+        builder.state_known(end_cell, Some(Known::EndCell));
+
+        // The type of the definition, then its function.
+        let binders = |builder: &mut TermBuilder| {
+            let (of, of_binder, at, at_binder) = cell_binders(builder, pointer);
+            let mark_type = frame_of(builder, frame, of, at);
+            let mark = builder.bind();
+            let result = match ends {
+                true => builder.mention(Target::Own(unit), None),
+                false => frame_of(builder, frame, of, at),
+            };
+            (
+                [
+                    (of, of_binder),
+                    (at, at_binder),
+                    (mark, binder(mark_type, None)),
+                ],
+                result,
+            )
+        };
+        let (written, result) = binders(&mut builder);
+        let type_ = builder.function_type(Kind::Runs, &written, result);
+        let (written, _) = binders(&mut builder);
+        let [(of, _), (at, _), (mark, _)] = written;
+        let body = match ends {
+            true => {
+                let end_cell = builder.mention(Target::Own(end_cell), None);
+                let nothing = builder.mention(Target::Own(nothing), None);
+                let (of, at, mark) = (
+                    builder.variable(of),
+                    builder.variable(at),
+                    builder.variable(mark),
+                );
+                builder.application(end_cell, &[of, at, nothing, mark])
+            }
+            false => builder.variable(mark),
+        };
+        let function = builder.function(Kind::Runs, &written, body);
+        builder.define(taker, type_, function);
+        builder.close_cycle(&[(taker, &[], Box::default())]);
+        let rank = std::num::NonZeroU32::MIN;
+        builder.set_acts(taker, Acts::Yes { rank });
+        builder.freeze().unwrap()
+    }
+
+    #[test]
+    fn a_mark_is_taken_where_its_cell_ends_and_nowhere_else() {
+        assert_eq!(admit(&mark_taken(true)), Verdict::Admitted);
+        assert!(matches!(
+            admit(&mark_taken(false)),
+            Verdict::Refused(fault) if matches!(fault.wrong, Wrong::FrameMarkOutOfPlace { .. })
+        ));
+    }
 }

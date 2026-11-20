@@ -66,9 +66,12 @@ order. The store only grows (`Interned`, beside `Arena` in
   context.
 
 Evaluation and conversion are plain functions of the store and a
-context. Conversion answers what it needs of levels (the facts `a + k <=
-b` that make two sorts one), and the rule that asked tells them: no fact
-is told from inside a comparison. A budget of steps is the rule's; at
+context. Conversion answers what it needs that only a question says
+(`convert.rs`, `Need`): the facts `a + k <= b` that make two sorts one,
+two marks of one binder that must hold a value of its type alike, and
+the row an equality of two function types takes by their marks. The
+rule that asked checks them (`features/conversion.rs`): no fact is told
+and no question asked from inside a comparison. A budget of steps is the rule's; at
 the bound it refuses.
 
 ## Questions
@@ -198,7 +201,7 @@ the call turns around.
   one stops and says so, and the rule waits on the hole's fill and asks
   again. A shared memo keeps nothing whose value went through a hole.
 - **Conversion that meets a hole fills it**: it answers its fills beside
-  the facts about levels it needs, and the rule tells them. A hole filled
+  what else it needs, and the rule tells them. A hole filled
   twice is one where the two fills convert: the machine's join of a fill
   is by conversion, so the verdict does not follow the order of the
   producers.

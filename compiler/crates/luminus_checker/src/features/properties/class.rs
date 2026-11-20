@@ -237,6 +237,29 @@ impl TypeClass {
     }
 }
 
+impl TypeClass {
+    /// Whether two binders, of types of the classes given, hold their
+    /// values apart by their marks (`language/theory.md`, The class):
+    /// none where a class is not known whatever the type variables stand
+    /// for, and two marks written alike are never apart.
+    pub(crate) fn apart(
+        (left, one): (Option<Class>, TypeClass),
+        (right, other): (Option<Class>, TypeClass),
+    ) -> Option<bool> {
+        if left == right {
+            return Some(false);
+        }
+        let holds = |mark, class: TypeClass| {
+            held(
+                mark,
+                class.in_program == Answer::Yes,
+                class.used_once == Answer::Yes,
+            )
+        };
+        (one.known() && other.known()).then(|| holds(left, one) != holds(right, other))
+    }
+}
+
 /// How a binder holds a value of a class under a mark: in the program,
 /// and used once.
 fn held(mark: Option<Class>, in_program: bool, once: bool) -> (bool, bool) {

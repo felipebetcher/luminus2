@@ -1420,7 +1420,7 @@ fn same(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::levels_aside(reader).compare(work, reader.depth, left, right, Comparison::Same)
+    Converting::shapes(reader).compare(work, reader.depth, left, right, Comparison::Same)
 }
 
 #[cfg(test)]

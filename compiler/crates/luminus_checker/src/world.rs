@@ -11,6 +11,7 @@ use luminus_structures::{Id, Interned, Set};
 use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
+use crate::convert::Need;
 use crate::evaluate::Work;
 use crate::features::actions::{Acting, Reason};
 use crate::features::held::{Held, HeldNode};
@@ -37,8 +38,8 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// The facts about levels a comparison needs (`features/levels.rs`).
-    pub(crate) level_facts: Interned<Box<[crate::convert::AtMost]>>,
+    /// What comparisons need (`features/conversion.rs`).
+    pub(crate) needs: Interned<Box<[Need]>>,
     /// The answers of questions a computation reads (`waiting.rs`).
     pub(crate) answers: crate::waiting::Answers,
     /// The layouts asked and found (`layout.rs`).
@@ -62,7 +63,7 @@ impl<'b> World<'b> {
             uses: Interned::new(),
             paths: Interned::new(),
             faults: Interned::new(),
-            level_facts: Interned::new(),
+            needs: Interned::new(),
             answers: crate::waiting::Answers::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
@@ -559,6 +560,12 @@ pub enum Wrong {
     /// A call that is no term inside an expression, not bound in front
     /// of its statement (`language/syntax.md`, Blocks).
     NewValueInside,
+    /// The `field` of a call of `outer` that is no address of a field of
+    /// a record (`language/memory.md`, The record of a field; LUS2011).
+    NotAFieldAddress,
+    /// A default on a binder that runs, or a default given for a token
+    /// (`language/syntax.md`, Defaults; LUS2022).
+    DefaultWhereItRuns,
     /// What is chosen at compile time where no definition is compiled
     /// (`features/constants.rs`; LUS2018): a key on a binder of a tuple
     /// type; a key, or a binder of a sort or a family of types of a
@@ -627,6 +634,11 @@ pub enum Wrong {
     /// something keeps or whose branches run (LUS4003,
     /// `language/theory.md`, rule 5 of Rules).
     NothingToLookAt,
+    /// A value that holds the mark of a cell in the frame, of `path`,
+    /// taken where its cell does not end: anywhere but the binder of a
+    /// `Frame` of the member stated `EndCell` and the statement that
+    /// opens it (LUS4031, `language/memory.md`, A local with an address).
+    FrameMarkOutOfPlace { path: Path },
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads
@@ -640,15 +652,6 @@ pub enum Missing {
     /// A `match` on an address (`language/syntax.md`, A `match` on an
     /// address): the feature of memory.
     AddressMatched,
-    /// A `match` that computes on a proof the checker is not shown,
-    /// which takes its branch by the type of the proof
-    /// (`language/theory.md`, Indexed types): the feature of
-    /// propositions.
-    ProofMatched,
-    /// `nodes(T, value)` read by decided arithmetic, the count of the
-    /// constructors a value is made of (`language/values.md`, How it
-    /// ends): the feature of termination.
-    Nodes,
     /// The class of a type read where memory lays it out or cuts an
     /// access to it: the properties of types answer it as a question
     /// (`features/properties`), which memory does not ask yet.

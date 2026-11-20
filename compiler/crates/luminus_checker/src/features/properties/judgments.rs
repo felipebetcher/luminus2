@@ -170,7 +170,7 @@ impl Walk<'_, '_> {
 
     /// Whether two values convert, their levels aside.
     fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        let mut converting = Converting::levels_aside(self.reader);
+        let mut converting = Converting::shapes(self.reader);
         match converting.compare(work, self.depth(), left, right, Comparison::Same) {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,

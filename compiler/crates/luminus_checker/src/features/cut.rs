@@ -39,13 +39,13 @@ use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
 use crate::features::answers::{Event, Parts, Stands, answer, event, place};
-use crate::features::levels::fits;
+use crate::features::conversion::fits;
 use crate::features::memory::cell_stands;
 use crate::features::numbers::item;
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::questions::Infer;
-use crate::values::{Elimination, Environment, Node, Spine, Value};
+use crate::values::{Environment, Node, Value};
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Cut;
@@ -422,7 +422,8 @@ fn piece_stands(
             } else {
                 needed.extend(cell_stands(here, budget, of, field, cell_type)?);
             }
-            let (address_of, number) = field_of(reader, &mut budget.work(), address)
+            let (address_of, number) = reader
+                .field_of(&mut budget.work(), address)
                 .map_err(refuse)?
                 .ok_or_else(|| refuse(Wrong::Cut))?;
             if number != field {
@@ -659,31 +660,7 @@ fn as_it_stands(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::levels_aside(reader).compare(work, reader.depth, left, right, Comparison::Same)
-}
-
-/// The address a field address is of, and the number of its field; none
-/// for any other value.
-fn field_of(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    address: Value,
-) -> Result<Option<(Value, u32)>, Wrong> {
-    let store = reader.store();
-    let address = reader.weak_head(work, address)?;
-    let Node::Waits { head, spine } = store.node(address) else {
-        return Ok(None);
-    };
-    let mut eliminations = store.eliminations(spine);
-    let Some(Elimination::Field { field, .. }) = eliminations.pop() else {
-        return Ok(None);
-    };
-    let spine = eliminations
-        .into_iter()
-        .fold(Spine::NONE, |spine, elimination| {
-            store.extend(spine, elimination)
-        });
-    Ok(Some((store.value(Node::Waits { head, spine }), field)))
+    Converting::shapes(reader).compare(work, reader.depth, left, right, Comparison::Same)
 }
 
 /// The place of the part among the arguments of a token type: the first

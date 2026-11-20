@@ -887,7 +887,7 @@ fn one_typed(
 /// A comparison read in `context`, its levels aside: what a branch
 /// states is at every level.
 fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b> {
-    Converting::levels_aside(here.reader_in(context))
+    Converting::shapes(here.reader_in(context))
 }
 
 /// The type, the left and the right side of an `Equal`, where `value`

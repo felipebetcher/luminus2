@@ -164,7 +164,7 @@ fn proves(
     };
     let depth = here.world.depth(context);
     for (one, other) in [(left, right), (right, left)] {
-        let mut converting = Converting::levels_aside(reader);
+        let mut converting = Converting::shapes(reader);
         let mut same = true;
         for (stated, side) in [(equality.left, one), (equality.right, other)] {
             if !converting
