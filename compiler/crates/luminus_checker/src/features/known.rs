@@ -21,8 +21,9 @@
 //!
 //! What a row does not read is read by the feature whose rule needs it:
 //! that an operation of a number system computes it, its types past its
-//! companions, and the laws of a fraction type (`Known::Operation`,
-//! `Known::FractionLaw`), by the features of arithmetic and of fractions;
+//! companions (`Known::Operation`), by the feature of arithmetic; the laws
+//! of a fraction type (`Known::FractionLaw`), read by decided arithmetic
+//! (`reading.rs`, `stated_law`) once the row holds;
 //! the class of the binders of an instruction on values, that each binder
 //! of a static address is chosen at compile time, and the instance of a
 //! judgment (`Known::Instruction`, `Known::StaticAddress`,
@@ -41,6 +42,7 @@ use luminus_terms::{
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader, Work};
+use crate::reading::stated_law;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
 };
@@ -93,7 +95,16 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
         member,
     };
     let mut budget = Budget::new();
-    match holds(reader, &mut budget.work(), itself, known) {
+    let holds = holds(reader, &mut budget.work(), itself, known).and_then(|holds| match known {
+        // A law of a fraction type says what it states, read by decided
+        // arithmetic (`reading.rs`).
+        Known::FractionLaw { law, of } if holds => {
+            let (fraction, _) = reader.global(itself.source, Instance::OWN, of, None);
+            stated_law(reader, &mut budget.work(), itself, law, fraction)
+        }
+        _ => Ok(holds),
+    });
+    match holds {
         Ok(true) => Ok(()),
         Ok(false) => Err(world.member_fault(member, Wrong::KnownShape(known.kind()))),
         Err(wrong) => Err(world.member_fault(member, wrong)),
