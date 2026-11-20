@@ -149,6 +149,14 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 
 ## Open
 
+- **A run with the checker aborts at times.** With `LUMINUS_MEASURE`
+  set, about one run of the programs in three aborts at its start: a
+  debug check of the standard library (`copy_nonoverlapping`) fails
+  while a trial opens and copies a task, cloning the frame of
+  `check_function`. It came with the trials of the levels
+  (`features/levels.rs`); none was seen before them. Under a debugger
+  it did not happen in twelve runs, so it follows timing.
+
 - **A `type` met again at an argument equal by conversion to its own.**
   The key a `type` at its arguments is asked at reads its arguments as
   written (`features/properties/canonical.rs`), so `Tree(n)` holding
