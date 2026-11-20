@@ -88,8 +88,16 @@ invariants of a reached machine (`Machine::audit` at every step of the
 tests, the search on every state of the model); that every run ends (the
 budget refuses where one would not); that a rule is a deterministic
 function of its question and its replies (nothing shared but
-`Shareable`); and that each fact's join is commutative, idempotent and
-associative (checked on the values met, in tests).
+`Shareable`); that each fact's join is commutative, idempotent and
+associative, and takes nothing above a final value (Design.v,
+`join_laws`, `final_is_kept`; checked on the values met, in tests); and
+that a join reads the shared world only through the handles of its two
+values, the content of its result a function of their contents. Design.v
+holds a value as a number, and a handle interned in the world by its
+content stands for one: equal contents are one handle, so the laws held
+of contents hold of handles, and two orders of the steps that name one
+content by two handles end alike up to that naming, as answers that are
+handles already do.
 
 ## How it is checked
 

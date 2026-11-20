@@ -194,6 +194,13 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   refuse no program, which reads as the facts of the whole block.
 - The set of what was told of the levels is read where it is closed
   (`table.rs`), and is final there because nothing of the block tells
-  after: the engine checks no such thing.
+  after: the engine checks no such thing, and the closing breaks
+  Design.v's `final_is_kept` (a closed set takes more). No join can
+  refuse what is told after a close: a join that does is not
+  associative, as a set told in parts joins a close in either order. A
+  close that holds the law names the set it closes, which a rule cannot
+  read before it is final; Design.v carries a set many rules add to up
+  in answers instead (`told_is_forced`), which a check of a trial, made
+  in the middle of the walk, cannot read.
 - Whether the elaborator needs a priority key before it writes default
   instances.

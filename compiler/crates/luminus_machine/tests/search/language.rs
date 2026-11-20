@@ -177,14 +177,17 @@ impl Value for Numbered {
 
 impl luminus_rules::Fact for Numbered {
     type Holds = Code;
-    fn join(self, old: Code, new: Code) -> Option<Code> {
+}
+
+impl<W: ?Sized> luminus_rules::Join<W> for Numbered {
+    fn join(self, old: Code, new: Code, _: &W) -> Option<Code> {
         Some(if self.0 == 1 {
             old.union(new)
         } else {
             old.max(new)
         })
     }
-    fn is_final(self, value: Code) -> bool {
+    fn is_final(self, value: Code, _: &W) -> bool {
         match value.tree() {
             Tree::Number(n) => {
                 if self.0 == 1 {

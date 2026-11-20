@@ -11,13 +11,14 @@
 //! in a trial that fails is gone with it. The set is read whole once it is
 //! closed, where nothing of the block tells any more: at the end of the
 //! block, and in a check of a trial, in a trial of its own that leaves
-//! nothing (`features/levels.rs`). It follows no order of the rules.
+//! nothing (`features/levels.rs`). That nothing tells after a close is
+//! held by where the closes are, not by the join: a join that refused it
+//! would not be associative. It follows no order of the rules.
 //! Nothing is searched: each fact is what a rule needed, and a level is
 //! the least that holds them.
 //!
-//! The sets are held in a table of the thread, as the engine's own model
-//! of levels holds its lists (`luminus_machine/tests/levels.rs`): a join
-//! is given no world. Each admission makes the table anew (`Sets`).
+//! A set is interned in the world by its content, and the fact's value is
+//! its handle: the join is given the world, and builds the union there.
 //!
 //! **The sort of a `type`** of the block is the `max` of the levels of its
 //! fields, and no level of its own: a fact names it as that `max`. A sort
@@ -49,11 +50,10 @@
 //! tell joins its set in O(the set). Space: the levels named and the
 //! edges; each set told once.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use luminus_rules::{Fact, Value, ValueId};
-use luminus_structures::{Id, Interner, Map, Set};
+use luminus_rules::{Fact, Join, Value, ValueId};
+use luminus_structures::{Id, Map, Set};
 use luminus_terms::{
     Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
     Site, Target, Term, Variance,
@@ -98,37 +98,9 @@ pub(crate) enum Told {
     },
 }
 
-/// The sets told, and their items, of the admission in work.
-#[derive(Default)]
-struct Tables {
-    items: Interner<Told>,
-    sets: Interner<Box<[Id<Told>]>>,
-}
-
-thread_local! {
-    static TABLES: RefCell<Tables> = RefCell::new(Tables::default());
-}
-
-/// The sets of one admission: made anew where it begins, and those of the
-/// admission around given back where it ends.
-pub(crate) struct Sets(Option<Tables>);
-
-impl Sets {
-    pub(crate) fn begin() -> Sets {
-        Sets(Some(TABLES.with_borrow_mut(std::mem::take)))
-    }
-}
-
-impl Drop for Sets {
-    fn drop(&mut self) {
-        if let Some(around) = self.0.take() {
-            TABLES.with_borrow_mut(|tables| *tables = around);
-        }
-    }
-}
-
-/// A set of what was told of the block's levels, and whether it is
-/// closed: read whole.
+/// A set of what was told of the block's levels, interned in the world
+/// by its content (`World::told_sets`), and whether it is closed: read
+/// whole.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ToldSet {
     items: Id<Box<[Id<Told>]>>,
@@ -137,39 +109,35 @@ pub(crate) struct ToldSet {
 
 impl ToldSet {
     /// The set of `told`, open.
-    pub(crate) fn of(told: impl IntoIterator<Item = Told>) -> ToldSet {
-        TABLES.with_borrow_mut(|tables| {
-            let mut items: Vec<Id<Told>> = told
-                .into_iter()
-                .map(|told| tables.items.intern(told))
-                .collect();
-            items.sort_unstable();
-            items.dedup();
-            ToldSet {
-                items: tables.sets.intern(items.into()),
-                closed: false,
-            }
-        })
+    pub(crate) fn of(told: impl IntoIterator<Item = Told>, world: &World<'_>) -> ToldSet {
+        let mut items: Vec<Id<Told>> = told
+            .into_iter()
+            .map(|told| world.told.intern(told))
+            .collect();
+        items.sort_unstable();
+        items.dedup();
+        ToldSet {
+            items: world.told_sets.intern(items.into()),
+            closed: false,
+        }
     }
 
     /// What closes a set: nothing told, closed.
-    pub(crate) fn closing() -> ToldSet {
+    pub(crate) fn closing(world: &World<'_>) -> ToldSet {
         ToldSet {
             closed: true,
-            ..ToldSet::of([])
+            ..ToldSet::of([], world)
         }
     }
 
     /// What the set holds, in the order first told.
-    pub(crate) fn items(self) -> Vec<Told> {
-        TABLES.with_borrow(|tables| {
-            tables
-                .sets
-                .get(self.items)
-                .iter()
-                .map(|item| *tables.items.get(*item))
-                .collect()
-        })
+    pub(crate) fn items(self, world: &World<'_>) -> Vec<Told> {
+        world
+            .told_sets
+            .get(self.items)
+            .iter()
+            .map(|item| *world.told.get(*item))
+            .collect()
     }
 }
 
@@ -200,30 +168,34 @@ impl Value for LevelsTold {
 
 impl Fact for LevelsTold {
     type Holds = ToldSet;
+}
+
+impl<'b> Join<World<'b>> for LevelsTold {
     /// The union, closed where either is.
-    fn join(self, old: ToldSet, new: ToldSet) -> Option<ToldSet> {
+    fn join(self, old: ToldSet, new: ToldSet, world: &World<'b>) -> Option<ToldSet> {
         if old == new {
             return Some(old);
         }
-        let items = TABLES.with_borrow_mut(|tables| {
-            let (first, second) = (tables.sets.get(old.items), tables.sets.get(new.items));
-            if second.iter().all(|item| first.binary_search(item).is_ok()) {
-                return old.items;
-            }
-            if first.iter().all(|item| second.binary_search(item).is_ok()) {
-                return new.items;
-            }
+        let (first, second) = (
+            world.told_sets.get(old.items),
+            world.told_sets.get(new.items),
+        );
+        let items = if second.iter().all(|item| first.binary_search(item).is_ok()) {
+            old.items
+        } else if first.iter().all(|item| second.binary_search(item).is_ok()) {
+            new.items
+        } else {
             let mut items: Vec<Id<Told>> = first.iter().chain(second.iter()).copied().collect();
             items.sort_unstable();
             items.dedup();
-            tables.sets.intern(items.into())
-        });
+            world.told_sets.intern(items.into())
+        };
         Some(ToldSet {
             items,
             closed: old.closed || new.closed,
         })
     }
-    fn is_final(self, set: ToldSet) -> bool {
+    fn is_final(self, set: ToldSet, _: &World<'b>) -> bool {
         set.closed
     }
 }

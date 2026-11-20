@@ -560,14 +560,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     pub(crate) fn improve(&self, fact: Fact, old: ValueId, new: ValueId) -> Option<ValueId> {
         match fact {
-            Fact::Owned { kind, form, .. } => self.rules.improve(kind, form, old, new),
+            Fact::Owned { kind, form, .. } => self.rules.improve(kind, form, old, new, self.world),
             Fact::Made(_) | Fact::Unmade(_) => (old == new).then_some(old),
         }
     }
 
     pub(crate) fn is_final(&self, fact: Fact, value: ValueId) -> bool {
         match fact {
-            Fact::Owned { kind, form, .. } => self.rules.is_final(kind, form, value),
+            Fact::Owned { kind, form, .. } => self.rules.is_final(kind, form, value, self.world),
             Fact::Made(_) | Fact::Unmade(_) => true,
         }
     }

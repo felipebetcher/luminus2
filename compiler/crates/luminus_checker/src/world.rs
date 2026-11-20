@@ -41,6 +41,10 @@ pub struct World<'b> {
     /// Two mentions whose being one is the block's choice
     /// (`features/levels.rs`).
     pub(crate) pairs: Interned<Pair>,
+    /// What the rules told of the block's levels, and the sets of it
+    /// (`table.rs`).
+    pub(crate) told: Interned<crate::table::Told>,
+    pub(crate) told_sets: Interned<Box<[Id<crate::table::Told>]>>,
     /// The tables of the block's levels found (`table.rs`).
     pub(crate) tables: Interned<crate::table::Table>,
     /// The layouts asked and found (`layout.rs`).
@@ -65,6 +69,8 @@ impl<'b> World<'b> {
             paths: Interned::new(),
             faults: Interned::new(),
             pairs: Interned::new(),
+            told: Interned::new(),
+            told_sets: Interned::new(),
             tables: Interned::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),

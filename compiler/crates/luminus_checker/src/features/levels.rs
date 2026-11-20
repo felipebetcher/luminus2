@@ -37,8 +37,8 @@
 //! (`table.rs`), in one more trial.
 
 use luminus_rules::{
-    Cell, Fact, FactRef, Feature, Question, Refusal, Stage, Value, ValueId, ask, attempt, fill,
-    final_value, hole, owned, require, rule, tells,
+    Cell, Fact, FactRef, Feature, Join, Question, Refusal, Stage, Value, ValueId, ask, attempt,
+    fill, final_value, hole, owned, require, rule, tells,
 };
 use luminus_structures::Id;
 use luminus_terms::{Declaration, Form, Member, Read};
@@ -160,7 +160,7 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let (level, type_);
         (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {
-            let told = ToldSet::of([world.told_field(part, sort, level)]);
+            let told = ToldSet::of([world.told_field(part, sort, level)], world);
             tells::<LevelsTold>()
                 .tell(AdmitBlock, LevelsTold, told)
                 .await;
@@ -211,10 +211,10 @@ impl Question for Settle {
 #[rule]
 pub(crate) fn settle<'b>(_: Settle, world: &World<'b>) -> Result<Settled, Refusal> {
     tells::<LevelsTold>()
-        .tell(AdmitBlock, LevelsTold, ToldSet::closing())
+        .tell(AdmitBlock, LevelsTold, ToldSet::closing(world))
         .await;
     let told: ToldSet = final_value(owned(AdmitBlock, LevelsTold)).await;
-    match table::settle(world, told.items()) {
+    match table::settle(world, told.items(world)) {
         Ok(table) => Ok(Settled(world.tables.intern(table))),
         Err((Some(at), wrong)) => Err(world.fault(*world.asked.get(at), wrong)),
         Err((None, wrong)) => Err(world.block_fault(None, wrong)),
@@ -259,10 +259,13 @@ impl Value for HowChosen {
 
 impl Fact for HowChosen {
     type Holds = Choosing;
-    fn join(self, old: Choosing, new: Choosing) -> Option<Choosing> {
+}
+
+impl<W: ?Sized> Join<W> for HowChosen {
+    fn join(self, old: Choosing, new: Choosing, _: &W) -> Option<Choosing> {
         (old == new).then_some(old)
     }
-    fn is_final(self, _: Choosing) -> bool {
+    fn is_final(self, _: Choosing, _: &W) -> bool {
         true
     }
 }
@@ -282,10 +285,13 @@ impl Value for Joined {
 
 impl Fact for Joined {
     type Holds = bool;
-    fn join(self, old: bool, new: bool) -> Option<bool> {
+}
+
+impl<W: ?Sized> Join<W> for Joined {
+    fn join(self, old: bool, new: bool, _: &W) -> Option<bool> {
         (old == new).then_some(old)
     }
-    fn is_final(self, _: bool) -> bool {
+    fn is_final(self, _: bool, _: &W) -> bool {
         true
     }
 }

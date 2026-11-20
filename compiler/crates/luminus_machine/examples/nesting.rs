@@ -10,8 +10,8 @@
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least, attempt, owned,
-    rule, tells,
+    Fact, Join, Nothing, Question, Refusal, Rules, Value, ValueId, ask, asked, at_least, attempt,
+    owned, rule, tells,
 };
 
 /// The block: how deep it nests, and how many reads it makes.
@@ -58,10 +58,13 @@ impl Value for Count {
 
 impl Fact for Count {
     type Holds = u32;
-    fn join(self, old: u32, new: u32) -> Option<u32> {
+}
+
+impl<W: ?Sized> Join<W> for Count {
+    fn join(self, old: u32, new: u32, _: &W) -> Option<u32> {
         Some(old.max(new))
     }
-    fn is_final(self, _: u32) -> bool {
+    fn is_final(self, _: u32, _: &W) -> bool {
         false
     }
 }

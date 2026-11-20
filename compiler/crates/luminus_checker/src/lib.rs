@@ -97,7 +97,6 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
 /// of its levels where it stands, for `Table::state` to write into it.
 #[must_use]
 pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
-    let _sets = table::Sets::begin();
     let mut world = World::new(block);
     let language = NothingIn::new()
         .fact::<table::LevelsTold>()

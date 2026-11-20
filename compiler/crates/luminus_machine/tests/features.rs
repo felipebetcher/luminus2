@@ -7,8 +7,8 @@ use std::any::TypeId;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Fact, Feature, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked, attempt,
-    by_fact, by_question, rule, tells,
+    Fact, Feature, Join, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked,
+    attempt, by_fact, by_question, rule, tells,
 };
 
 /// A piece of one of two kinds, and its number.
@@ -273,10 +273,13 @@ impl Value for Large {
 
 impl Fact for Large {
     type Holds = bool;
-    fn join(self, old: bool, new: bool) -> Option<bool> {
+}
+
+impl<W: ?Sized> Join<W> for Large {
+    fn join(self, old: bool, new: bool, _: &W) -> Option<bool> {
         (old == new).then_some(new)
     }
-    fn is_final(self, _: bool) -> bool {
+    fn is_final(self, _: bool, _: &W) -> bool {
         true
     }
 }

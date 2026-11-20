@@ -33,7 +33,7 @@ pub(crate) fn tell<'b>(asked: Asked, needs: Vec<Need>, world: &World<'b>) -> Res
     let told = world.told_of(asked, &needs);
     if !told.is_empty() {
         tells::<LevelsTold>()
-            .tell(AdmitBlock, LevelsTold, ToldSet::of(told))
+            .tell(AdmitBlock, LevelsTold, ToldSet::of(told, world))
             .await;
     }
     Ok(())

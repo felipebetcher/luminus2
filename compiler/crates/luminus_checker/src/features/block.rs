@@ -20,7 +20,8 @@
 //! run, as its verdict is.
 
 use luminus_rules::{
-    Fact, Feature, Question, Reason, Refusal, Value, ValueId, ask, attempt, require, rule, tells,
+    Fact, Feature, Join, Question, Reason, Refusal, Value, ValueId, ask, attempt, require, rule,
+    tells,
 };
 use luminus_terms::{Declaration, Member, Read};
 
@@ -216,10 +217,13 @@ fn reason(number: u64) -> Reason {
 
 impl Fact for Outcome {
     type Holds = Came;
-    fn join(self, old: Came, new: Came) -> Option<Came> {
+}
+
+impl<W: ?Sized> Join<W> for Outcome {
+    fn join(self, old: Came, new: Came, _: &W) -> Option<Came> {
         (old == new).then_some(old)
     }
-    fn is_final(self, _: Came) -> bool {
+    fn is_final(self, _: Came, _: &W) -> bool {
         true
     }
 }

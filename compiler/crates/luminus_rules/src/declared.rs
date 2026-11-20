@@ -68,9 +68,16 @@ pub trait Fact: Value {
     type Holds: Value;
     /// The feature that tells it.
     type Owner: Feature = Unowned;
+}
+
+/// How a fact joins, in a language whose rules share `W`: its value may
+/// be a handle to what is interned in `W` by its content, and its join
+/// reads it there. A fact whose join reads nothing of the world joins in
+/// every language, as a rule that names no world runs in every one.
+pub trait Join<W: ?Sized>: Fact {
     /// The fact told `old`, then `new`; `None` refuses.
-    fn join(self, old: Self::Holds, new: Self::Holds) -> Option<Self::Holds>;
-    fn is_final(self, value: Self::Holds) -> bool;
+    fn join(self, old: Self::Holds, new: Self::Holds, world: &W) -> Option<Self::Holds>;
+    fn is_final(self, value: Self::Holds, world: &W) -> bool;
 }
 
 /// What the engine reads of a question's declaration.

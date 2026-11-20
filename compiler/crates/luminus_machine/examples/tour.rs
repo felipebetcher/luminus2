@@ -7,8 +7,8 @@
 
 use luminus_machine::{Ending, Fact as Held, Machine};
 use luminus_rules::{
-    Arena, Fact, Feature, NothingIn, Question, Refusal, Rules, Value, ValueId, ask, asked, attempt,
-    rule,
+    Arena, Fact, Feature, Join, NothingIn, Question, Refusal, Rules, Value, ValueId, ask, asked,
+    attempt, rule,
 };
 
 // ------------------------------------------------------------ values
@@ -107,7 +107,9 @@ fn doubling<'w>(rules: impl Rules<'w, Shared>) -> impl Rules<'w, Shared> {
 // ------------------------------------------------------------ a fact
 // A fact is what a block keeps: a value under a form, owned by the block
 // that tells it. Its join says how a second tell meets the first, and
-// `is_final` when nothing can change it any more.
+// `is_final` when nothing can change it any more. Both are given what the
+// rules share: a value may be a handle to what is interned there. This
+// one reads nothing of it, so it joins in every language.
 
 /// The total a program computed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -124,10 +126,13 @@ impl Value for Total {
 
 impl Fact for Total {
     type Holds = u32;
-    fn join(self, old: u32, new: u32) -> Option<u32> {
+}
+
+impl<W: ?Sized> Join<W> for Total {
+    fn join(self, old: u32, new: u32, _: &W) -> Option<u32> {
         (old == new).then_some(new)
     }
-    fn is_final(self, _: u32) -> bool {
+    fn is_final(self, _: u32, _: &W) -> bool {
         true
     }
 }

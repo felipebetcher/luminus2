@@ -27,7 +27,7 @@ use std::pin::Pin;
 
 use luminus_structures::{Id, Slots};
 
-use crate::declared::{Declared, Fact, Feature, Kind, Law, Question, Unowned};
+use crate::declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Unowned};
 use crate::requests::{Tells, asked, owned};
 use crate::values::{Answer, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
@@ -284,8 +284,15 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     fn remove(&self, frames: &mut Self::Frames, frame: FrameRef);
 
     /// A block's fact of kind `fact`, told `old` and then `new`.
-    fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId>;
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool;
+    fn improve(
+        &self,
+        fact: TypeId,
+        form: ValueId,
+        old: ValueId,
+        new: ValueId,
+        world: &'w W,
+    ) -> Option<ValueId>;
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
     /// The language with a rule of a question no feature owns, for any
@@ -331,7 +338,7 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     }
 
     /// The language with one more kind of fact, which no feature owns.
-    fn fact<F: Fact<Owner = Unowned>>(self) -> FactOf<F, Self>
+    fn fact<F: Join<W, Owner = Unowned>>(self) -> FactOf<F, Self>
     where
         Self: Sized,
     {
@@ -388,8 +395,10 @@ pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Unowned;
-/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
-/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # impl<W: ?Sized> Join<W> for Seen {
+/// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -421,8 +430,10 @@ pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Unowned;
-/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
-/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # impl<W: ?Sized> Join<W> for Seen {
+/// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -454,8 +465,10 @@ pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Theirs;
-/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
-/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # impl<W: ?Sized> Join<W> for Seen {
+/// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -490,8 +503,10 @@ pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Unowned;
-/// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
-/// #     fn is_final(self, _: bool) -> bool { false }
+/// # }
+/// # impl<W: ?Sized> Join<W> for Seen {
+/// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
+/// #     fn is_final(self, _: bool, _: &W) -> bool { false }
 /// # }
 /// # #[rule]
 /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -537,8 +552,10 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # impl Fact for Seen {
     /// #     type Holds = bool;
     /// #     type Owner = Unowned;
-    /// #     fn join(self, a: bool, b: bool) -> Option<bool> { Some(a | b) }
-    /// #     fn is_final(self, _: bool) -> bool { false }
+    /// # }
+    /// # impl<W: ?Sized> Join<W> for Seen {
+    /// #     fn join(self, a: bool, b: bool, _: &W) -> Option<bool> { Some(a | b) }
+    /// #     fn is_final(self, _: bool, _: &W) -> bool { false }
     /// # }
     /// # #[rule]
     /// # fn size(_: Size) -> Result<u32, Refusal> { Ok(1) }
@@ -580,7 +597,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     }
 
     /// One of the feature's kinds of fact.
-    pub fn fact<Fa: Fact<Owner = Ft>>(self) -> Within<'w, W, Ft, FactOf<Fa, Rs>> {
+    pub fn fact<Fa: Join<W, Owner = Ft>>(self) -> Within<'w, W, Ft, FactOf<Fa, Rs>> {
         Within::of(FactOf::new(self.rules))
     }
 
@@ -654,10 +671,10 @@ impl<'w> Rules<'w, ()> for Nothing {
     fn remove(&self, _: &mut (), frame: FrameRef) {
         unreachable!("no rule has frame {frame:?}")
     }
-    fn improve(&self, _: TypeId, _: ValueId, _: ValueId, _: ValueId) -> Option<ValueId> {
+    fn improve(&self, _: TypeId, _: ValueId, _: ValueId, _: ValueId, _: &'w ()) -> Option<ValueId> {
         None
     }
-    fn is_final(&self, _: TypeId, _: ValueId, _: ValueId) -> bool {
+    fn is_final(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w ()) -> bool {
         false
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
@@ -691,10 +708,10 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
     fn remove(&self, _: &mut (), frame: FrameRef) {
         unreachable!("no rule has frame {frame:?}")
     }
-    fn improve(&self, _: TypeId, _: ValueId, _: ValueId, _: ValueId) -> Option<ValueId> {
+    fn improve(&self, _: TypeId, _: ValueId, _: ValueId, _: ValueId, _: &'w W) -> Option<ValueId> {
         None
     }
-    fn is_final(&self, _: TypeId, _: ValueId, _: ValueId) -> bool {
+    fn is_final(&self, _: TypeId, _: ValueId, _: ValueId, _: &'w W) -> bool {
         false
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
@@ -999,11 +1016,18 @@ impl<
         }
     }
 
-    fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId> {
-        self.rest.improve(fact, form, old, new)
+    fn improve(
+        &self,
+        fact: TypeId,
+        form: ValueId,
+        old: ValueId,
+        new: ValueId,
+        world: &'w W,
+    ) -> Option<ValueId> {
+        self.rest.improve(fact, form, old, new, world)
     }
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool {
-        self.rest.is_final(fact, form, value)
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
+        self.rest.is_final(fact, form, value, world)
     }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         self.rest.holds_a_hole(fact, value)
@@ -1037,7 +1061,7 @@ impl<F: Fact, Rest: Listing> Listing for FactOf<F, Rest> {
     const KEYS: &'static Keys = Rest::KEYS;
 }
 
-impl<'w, W: Shareable + 'w, F: Fact, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
+impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for FactOf<F, Rest> {
     fn declared(&self, question: Asked) -> Option<Declared> {
         self.rest.declared(question)
     }
@@ -1072,19 +1096,26 @@ impl<'w, W: Shareable + 'w, F: Fact, Rest: Rules<'w, W>> Rules<'w, W> for FactOf
         self.rest.remove(frames, frame)
     }
 
-    fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId> {
+    fn improve(
+        &self,
+        fact: TypeId,
+        form: ValueId,
+        old: ValueId,
+        new: ValueId,
+        world: &'w W,
+    ) -> Option<ValueId> {
         if !Self::mine(fact) {
-            return self.rest.improve(fact, form, old, new);
+            return self.rest.improve(fact, form, old, new, world);
         }
         F::of(form)
-            .join(F::Holds::of(old), F::Holds::of(new))
+            .join(F::Holds::of(old), F::Holds::of(new), world)
             .map(Value::id)
     }
-    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool {
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
         if !Self::mine(fact) {
-            return self.rest.is_final(fact, form, value);
+            return self.rest.is_final(fact, form, value, world);
         }
-        F::of(form).is_final(F::Holds::of(value))
+        F::of(form).is_final(F::Holds::of(value), world)
     }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         if !Self::mine(fact) {
