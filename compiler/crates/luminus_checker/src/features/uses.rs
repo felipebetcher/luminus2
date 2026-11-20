@@ -266,6 +266,16 @@ impl Count {
         }
     }
 
+    /// A use counted already, placed where `place` says.
+    fn placed(self, place: Count) -> Count {
+        Count {
+            copied: self.copied.or(place.copied),
+            runs: self.runs.or(place.runs),
+            valued: self.valued.or(place.valued),
+            ..self
+        }
+    }
+
     /// What a branch used that another did not.
     fn alone(self) -> Count {
         Count {
@@ -290,6 +300,10 @@ pub struct Flow {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Flowing {
     Path(Path),
+    /// A path that flowed out of one branch alone, counted once there:
+    /// where it is placed, what the place asks of a value is asked of
+    /// it, and it is used no more.
+    Counted(Path),
     /// A mention or a call of an erased function.
     ErasedFunction,
     /// The value of a path of a binder whose scope it flowed out of,
@@ -387,7 +401,9 @@ impl World<'_> {
             .iter()
             .map(|(path, count)| (self.path_node(*path).level, count.first));
         let flowing = node.flows.iter().filter_map(|flow| match &flow.what {
-            Flowing::Path(path) => Some((self.path_node(*path).level, flow.site)),
+            Flowing::Path(path) | Flowing::Counted(path) => {
+                Some((self.path_node(*path).level, flow.site))
+            }
             _ => None,
         });
         counted.chain(flowing).collect()
@@ -588,6 +604,12 @@ impl Counting {
             let count = Count { misplaced, ..count };
             match flow.what {
                 Flowing::Path(path) => self.count(path, count),
+                Flowing::Counted(path) => {
+                    self.counts
+                        .entry(path)
+                        .and_modify(|kept| *kept = kept.placed(count))
+                        .or_insert(count);
+                }
                 Flowing::ErasedFunction if count.valued.is_some() => {
                     return Err(here.world.fault(
                         Asked {
@@ -669,6 +691,10 @@ impl Counting {
                 (Flowing::LooksAtNothing, None) => out.push(flow),
                 (Flowing::Path(path), None) => out.push(Flow {
                     what: Flowing::Path(world.path_below(path, &[field])),
+                    ..flow
+                }),
+                (Flowing::Counted(path), None) => out.push(Flow {
+                    what: Flowing::Counted(world.path_below(path, &[field])),
                     ..flow
                 }),
                 (_, Some(slot)) if flow.field == field && slot.once() => out.push(Flow {
@@ -753,8 +779,12 @@ impl Counting {
         for flow in alone {
             if let Flowing::Path(path) = flow.what {
                 self.count(path, Count::once(flow.site));
+                for kept in &mut self.flows {
+                    if kept.what == flow.what {
+                        kept.what = Flowing::Counted(path);
+                    }
+                }
             }
-            self.flows.retain(|kept| kept.what != flow.what);
         }
     }
 
@@ -785,14 +815,18 @@ impl Counting {
         self.flows = std::mem::take(&mut self.flows)
             .into_iter()
             .map(|flow| match flow.what {
-                Flowing::Path(path) => {
+                Flowing::Path(path) | Flowing::Counted(path) => {
                     let node = world.path_node(path);
-                    match aliases.iter().find(|alias| alias.level == node.level) {
-                        Some(alias) => Flow {
-                            what: Flowing::Path(world.path_below(alias.path, &node.fields)),
-                            ..flow
+                    let Some(alias) = aliases.iter().find(|alias| alias.level == node.level) else {
+                        return flow;
+                    };
+                    let path = world.path_below(alias.path, &node.fields);
+                    Flow {
+                        what: match flow.what {
+                            Flowing::Counted(_) => Flowing::Counted(path),
+                            _ => Flowing::Path(path),
                         },
-                        None => flow,
+                        ..flow
                     }
                 }
                 Flowing::ErasedFunction | Flowing::LooksAtNothing | Flowing::Closed { .. } => flow,
@@ -1501,6 +1535,9 @@ pub(crate) fn close<'b>(
         match flow.what {
             Flowing::Path(path) if levels(world.path_node(path).level) => {
                 counting.count(path, Count::once(flow.site));
+                closing.push((path, flow));
+            }
+            Flowing::Counted(path) if levels(world.path_node(path).level) => {
                 closing.push((path, flow));
             }
             _ => flows.push(flow),

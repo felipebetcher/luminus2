@@ -28,7 +28,7 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::world::{Clock, Context, Missing, Wrong};
+use crate::world::{Clock, Context, Wrong};
 
 /// The steps the computations of one rule may take before it refuses.
 #[derive(Clone, Debug)]
@@ -467,6 +467,30 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
     }
 
+    /// The address a field address is of, and the number of its field;
+    /// none for any other value.
+    pub(crate) fn field_of(
+        self,
+        work: &mut Work<'_>,
+        address: Value,
+    ) -> Result<Option<(Value, u32)>, Wrong> {
+        let store = self.store();
+        let address = self.weak_head(work, address)?;
+        let Node::Waits { head, spine } = store.node(address) else {
+            return Ok(None);
+        };
+        let mut eliminations = store.eliminations(spine);
+        let Some(Elimination::Field { field, .. }) = eliminations.pop() else {
+            return Ok(None);
+        };
+        let spine = eliminations
+            .into_iter()
+            .fold(Spine::NONE, |spine, elimination| {
+                store.extend(spine, elimination)
+            });
+        Ok(Some((store.value(Node::Waits { head, spine }), field)))
+    }
+
     /// How many parameters the `type` of a constructor has: the
     /// arguments of a value of it that are no fields.
     pub fn parameters_of_constructor(self, constructor: Global) -> Result<u32, Wrong> {
@@ -711,25 +735,47 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 SequenceStatement::Take {
                     value,
+                    type_,
                     constructor,
                     names,
                     hypotheses,
                     others,
                     default,
-                    ..
                 } => {
                     let scrutinee = match taken.take() {
                         Some(scrutinee) => scrutinee,
                         None => self.evaluate(work, source, instance, environment, value)?,
                     };
                     let scrutinee = self.weak_head(work, scrutinee)?;
-                    match (self.rigid_parts(scrutinee), store.node(scrutinee)) {
-                        (Some((global, _, arguments)), _) => {
-                            let Some(Declaration::Constructor { number, .. }) =
-                                self.world.source(global.source).declaration(global.member)
-                            else {
-                                return Err(Wrong::Malformed);
-                            };
+                    // A proof the checker is not shown is taken apart as
+                    // a `match` takes it: by its type where that takes one
+                    // constructor, and otherwise to a proof of the motive.
+                    let by_type = match store.node(scrutinee) {
+                        Node::Proof { .. } => {
+                            match work.nested(|work| self.taken_by_its_type(work, scrutinee)) {
+                                Ok(Some(arguments)) => Some((0, arguments)),
+                                Err(Wrong::Bound) => return Err(Wrong::Bound),
+                                Ok(None) | Err(_) => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                    let parts = match by_type {
+                        Some((number, arguments)) => Some((number, arguments)),
+                        None => match self.rigid_parts(scrutinee) {
+                            Some((global, _, arguments)) => {
+                                let Some(Declaration::Constructor { number, .. }) =
+                                    self.world.source(global.source).declaration(global.member)
+                                else {
+                                    return Err(Wrong::Malformed);
+                                };
+                                Some((number, arguments))
+                            }
+                            None => None,
+                        },
+                    };
+                    match (parts, store.node(scrutinee)) {
+                        (Some((number, arguments)), _) => {
                             if number != constructor {
                                 let branch =
                                     others.get(number).or(default).ok_or(Wrong::Malformed)?;
@@ -749,7 +795,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                             }));
                         }
                         (None, Node::Proof { .. } | Node::Ap { .. }) => {
-                            return Err(Wrong::Missing(Missing::ProofMatched));
+                            let proposition =
+                                self.evaluate(work, source, instance, environment, type_)?;
+                            return Ok(store.value(Node::Proof { proposition }));
                         }
                         _ => return Err(Wrong::Malformed),
                     }

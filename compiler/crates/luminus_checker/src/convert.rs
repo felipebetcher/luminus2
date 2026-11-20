@@ -108,6 +108,10 @@ impl Converting<'_, '_> {
         if self.known_proof(work, left)? && self.known_proof(work, right)? {
             return Ok(true);
         }
+        // Two values of a type of one value.
+        if self.of_one_value(work, left, right)? {
+            return Ok(true);
+        }
         for side in [left, right] {
             if let Some(missing) = self.waits_on_missing(work, side)? {
                 return Err(Wrong::Missing(missing));
@@ -165,6 +169,25 @@ impl Converting<'_, '_> {
             Err(_) => Ok(false),
             answer => answer,
         }
+    }
+
+    /// Whether the type of one of two values, where it is known, has one
+    /// value: then the two are one. A type not read is none.
+    fn of_one_value(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
+        let mut typed = |side| match self.reader.type_of(work, side) {
+            Ok(Some(type_)) => self.reader.has_one_value(work, type_),
+            Ok(None) => Ok(false),
+            Err(wrong) => Err(wrong),
+        };
+        for side in [left, right] {
+            match typed(side) {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(Wrong::Bound) => return Err(Wrong::Bound),
+                Err(_) => {}
+            }
+        }
+        Ok(false)
     }
 
     /// Drops the facts a comparison that failed asked past `mark`.
