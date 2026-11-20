@@ -134,7 +134,7 @@ let fingerprint ?(log = true) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of l.rule l.declare m g in
+  let settled m g = Engine.settled0 l.improve l.final cells_of l.rule l.declare m g in
   let group_step m g = Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
@@ -148,7 +148,7 @@ let check_settled l sys (m : machine) =
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
         List.iteri (fun i t ->
             if not (Engine.within m t.group_of g) then
-              match Engine.step_task l.improve l.final l.whole cells_of l.rule l.declare m i t with Some m' -> after m' | None -> ())
+              match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with Some m' -> after m' | None -> ())
           m.tasks;
         List.iter (fun h ->
             let h = h.gid in
@@ -196,7 +196,7 @@ let group_step_kind (m : machine) (h : group) (m' : machine) =
     | _ -> "refuse a stuck group"
 let labelled l (m : machine) =
   let ts = List.concat (List.mapi (fun i t ->
-      match Engine.step_task l.improve l.final l.whole cells_of l.rule l.declare m i t with
+      match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
       match Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m h.gid with
@@ -247,8 +247,10 @@ let check_confluence l sys m es =
   List.iteri (fun i a -> List.iteri (fun j b ->
       if i < j then begin
         let pairs, fails, first = !confluence in
-        (* a fault ends the run: a pair with one is quasi-confluent only *)
-        if is_faulted es_a.(i) || is_faulted es_a.(j) then incr faulted_pairs else begin
+        (* a fault ends the run: a pair that reaches one, or a frozen fact
+           moved, which only the fault follows, is quasi-confluent only *)
+        let faulty x = is_faulted x || Engine.moved_frozen l.improve x <> None in
+        if faulty es_a.(i) || faulty es_a.(j) then incr faulted_pairs else begin
         let meet = List.exists (fun x -> List.mem x b) a in
         if not meet then begin
           let rec find k = if k > 12 then 13 else
@@ -636,7 +638,7 @@ let rec checks_of ?l (m : machine) =
           (let f = Engine.frame_of m h.gid in
            let beside g = within_ g f n_ && not (within_ g h.up n_) in
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
-               not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of l.rule l.declare m i t = None) m.tasks)
+               not (beside t.group_of) || Engine.step_task l.improve l.final cells_of l.rule l.declare m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
                 Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with

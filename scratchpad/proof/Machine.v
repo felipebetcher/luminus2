@@ -24,8 +24,8 @@
      own tells. No program of the catalogue or the search tells them
      apart.
    - A block given as having left is not asked.
-   - A `Final` read of a fact declared read whole answers once a group
-     around it has frozen the fact; Design.v waits for a final answer.
+   - A `Final` read of a fact declared read whole is answered by the
+     group that freezes the fact; Design.v waits for a final answer.
 
    - A task is a program running, with the frames it returns to. A task
      whose read cannot answer has no step: it is blocked, and it steps
@@ -124,28 +124,30 @@
      answers in Design.v; then its group is kept into Root, so the other
      blocks read its facts from then on.
    - A fact can be declared read whole (`whole`): a set that many rules
-     add to, read once it is complete. A `Final` read of it answers with
-     what its reader sees once a group on the reader's chain has frozen
-     the fact. A settled group freezes the fact that the earliest reader
-     inside it waits on, where the fact is told on the group's line to its
-     frame (`made_here`) and the reader sees a value, once no item of the
-     group is left to choose. Then nothing inside the group can move and
+     add to, read once it is complete. A `Final` read of it that waits is
+     answered by a step of a settled group: the group freezes the fact
+     that the earliest such reader inside it waits on, at what the group
+     holds of it, and gives the reader that value. It does so where the
+     fact is told on the group's line to its frame (`made_here`), holds a
+     value, and no item of the group is left to choose. A reader that
+     comes later waits for the group to settle again, and gets the same
+     value. Then nothing inside the group can move and
      no choice is left in it, and, the group being
      stable, nothing outside it can wake a task inside it or tell the
      fact: what it holds of the fact is what every order holds there
      (Kuper, Turon, Krishnaswami and Newton, "Freeze after writing", POPL
-     2014, freeze at quiescence). The mark is the group's, and goes with
-     it. A write after the freeze that leaves what the group sees of the
-     fact as it was is nothing. One that moves it, a tell or the join of a
-     group kept, is a fault of the language's rules, not a refusal of the
-     program: a rule read the total and fed it back. The run ends there
-     (`faulted`): nothing is left to step, and the log names the fact,
-     the group that froze it and the group of the writer. No attempt and
-     no choice catches it, so no search takes it for a failed
-     alternative. Which writer the log names follows the order, and so
-     does whether the run faults at all where a conflict may drop the
-     writer first: two runs that end without a fault end alike
-     (rules/Closing.v).
+     2014, freeze at quiescence). The group keeps the fact with the value
+     it froze, and the mark goes with the group. A write after the freeze
+     that leaves what the group sees of the fact as it was is nothing. One
+     that moves it, a tell or the join of a group kept, is a fault of the
+     language's rules, not a refusal of the program: a rule read the total
+     and fed it back. Where a frozen fact has moved, the only step left is
+     the fault (`enabled`, `faulted`): the run ends, and the log names the
+     fact, the group that froze it and the group whose layer holds what
+     moved it. No attempt and no choice catches it, so no search takes it
+     for a failed alternative. Whether the run faults follows the order
+     where a conflict may drop the writer first; two runs that end without
+     a fault end alike (rules/Closing.v).
    - A trial is an attempt made by a task of a later stage: the way an
      item searches. It opens only as a step of its attempt, settled (a
      round, which is no attempt, has its trials opened by the attempt
@@ -221,7 +223,7 @@ Record group := Group {
   made : list nat;                      (* the holes made in it *)
   main : option result;                 (* what its body answered *)
   ends : list nat;                      (* where its body ended *)
-  frozen : list nat;                    (* the facts read whole it froze, at its last step *)
+  frozen : list (nat * nat);            (* each fact read whole it froze, with the value it held *)
 }.
 
 (* What a block's try met, in the log. *)
@@ -230,7 +232,7 @@ Inductive met :=
   | Unmet (q a : nat)                   (* a check whose question answered otherwise *)
   | Gave (d : nat)                      (* the refusal its body answered *)
   | Waited (f : nat)                    (* a read of a group refused as stuck *)
-  | FedBack (f : nat) (frozen_in writer : list nat).  (* a write that moved a fact a group froze *)
+  | FedBack (f : nat) (frozen_in written_in : list nat).  (* a fact a group froze, moved by what a layer holds *)
 
 Definition waiter := (list nat * (result -> prog) * task)%type.  (* a group, the attempt waiting for it *)
 Definition item := (list nat * nat * task)%type.                 (* a group, a stage, an item *)
@@ -386,23 +388,22 @@ Definition seen (m : machine) (t : task) (f : nat) : option nat :=
   | Made _ => held m (group_of t) f
   end.
 
-(* A fact read whole that [g], or a group around it, has frozen. *)
-Definition frozen_of (m : machine) g := match find_group m g with Some h => frozen h | None => [] end.
-Definition frozen_for (m : machine) g (f : nat) : bool := existsb (fun y => existsb (Nat.eqb f) (frozen_of m y)) (chain m g).
-
-Definition same_value (a b : option nat) : bool :=
-  match a, b with Some x, Some y => Nat.eqb x y | None, None => true | _, _ => false end.
-
-(* A fact a group froze, which a write from [m] to [m1] moved as that
-   group sees it: the group and the fact. *)
-Definition moved_frozen (m m1 : machine) : option (list nat * nat) :=
-  List.find (fun e => negb (same_value (held m1 (fst e) (snd e)) (held m (fst e) (snd e))))
-            (flat_map (fun h => map (fun f => (gid h, f)) (frozen h)) (groups m)).
+(* A fact a group froze that it no longer sees at the value it froze: a
+   write moved it. The group, the fact, and the group whose layer holds
+   what moved it. *)
+Definition moved_frozen (m : machine) : option (list nat * nat * list nat) :=
+  match List.find (fun e => let '(y, (f, v)) := e in negb (match held m y f with Some w => Nat.eqb w v | None => false end))
+                  (flat_map (fun h => map (fun e => (gid h, e)) (frozen h)) (groups m)) with
+  | Some (y, (f, v)) =>
+      let above x := match find (layer_of m x) f with Some w => negb (at_least improve f w v) | None => false end in
+      Some (y, f, hd y (filter above (chain m y)))
+  | None => None
+  end.
 
 (* The run ends at a fault of the rules: nothing is left to step, and the
    log says what was fed back. *)
-Definition faulted (m : machine) (b : nat) (why : met) : machine :=
-  Machine [] [] [] [] [] (verdicts m) ((b, why) :: said m) (steps m).
+Definition faulted (m : machine) (why : met) : machine :=
+  Machine [] [] [] [] [] (verdicts m) ((0, why) :: said m) (steps m).
 
 (* ------------------------------------------------------------ editing the machine *)
 
@@ -525,17 +526,13 @@ Definition join_into (m : machine) u (l : list (nat * nat)) : machine + (nat * n
 
 (* A group kept: its layer is joined into the group around, its cells and
    what is still inside it go there, and a trial's frame forgets what was
-   set aside. Where a join refuses, the group around fails; where it moves
-   a fact a group froze, the run faults. *)
+   set aside. Where a join refuses, the group around fails. *)
 Definition keep (m : machine) g (v : nat) :=
   let u := up_of m g in
   match join_into m u (layer_of m g) with
   | inr (f, w) =>
       conflict m u (Clash f w)
   | inl m1 =>
-      match moved_frozen m m1 with
-      | Some (y, f) => faulted m 0 (FedBack f y g)
-      | None =>
       let m2 := match find_group m1 u with
                 | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h) (frozen h))
                 | None => m1 end in
@@ -544,7 +541,6 @@ Definition keep (m : machine) g (v : nat) :=
                         (filter (fun e => negb (same_path (trial_of e) g)) (aside m3))
                         (verdicts m3) (said m3) (steps m3) in
       resume m4 g (Ok v) (match kind_of m g with Frame | Try _ => Some (ends_of m g) | _ => None end)
-      end
   end.
 
 (* ------------------------------------------------------------ the step of a task *)
@@ -718,10 +714,8 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       | None => None
       end
   | Ask (Final f) k =>
-      (* a fact read whole is final once a group around has frozen it *)
-      let c := fact_code f in
-      match seen m t c with
-      | Some w => if final c w || (whole c && frozen_for m g c) then Some (replace m i [stays t (k (Ok w))]) else None
+      match seen m t (fact_code f) with
+      | Some w => if final (fact_code f) w then Some (replace m i [stays t (k (Ok w))]) else None
       | None => None
       end
   | Ask (Ruled q us) k =>
@@ -742,10 +736,7 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       if negb (holds_no_hole f v) then fails
       else if made_here m g c then
         match told_in m g c v with
-        | Some m1 => match moved_frozen m m1 with
-                     | Some (y, f') => Some (faulted m (block_of t) (FedBack f' y g))
-                     | None => Some (replace m1 i [stays t k])
-                     end
+        | Some m1 => Some (replace m1 i [stays t k])
         | None => fails
         end
       else
@@ -868,15 +859,22 @@ Definition waited (m : machine) g : list (nat * met) :=
 Definition reads_whole (m : machine) g (t : task) : bool :=
   match prog_of t with
   | Ask (Final f) _ => let c := fact_code f in
-                       whole c && made_here m g c && match seen m t c with Some _ => true | None => false end
+                       whole c && made_here m g c && match held m g c with Some _ => true | None => false end
   | _ => false
   end.
 
-(* [g] freezes [f]. *)
-Definition freeze (m : machine) g (f : nat) :=
-  match find_group m g with
-  | Some h => set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) (f :: frozen h))
-  | None => m
+(* [g] freezes what it holds of the fact [t], at [i], reads whole, and
+   [t] reads it. *)
+Definition freeze (m : machine) g (i : nat) (t : task) :=
+  match prog_of t, find_group m g with
+  | Ask (Final f) k, Some h =>
+      match held m g (fact_code f) with
+      | Some v => replace (set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h)
+                                             ((fact_code f, v) :: frozen h)))
+                          i [stays t (k (Ok v))]
+      | None => m
+      end
+  | _, _ => m
   end.
 
 (* The step of a settled group: open a trial, choose an item, be kept,
@@ -902,7 +900,7 @@ Definition group_step (m : machine) g : option machine :=
           let freezing :=
             if existsb mine (items m) then None else
             match least_at (fun t => within m (group_of t) g && reads_whole m g t) before_opener (tasks m) with
-            | Some i => match nth_error (tasks m) i with Some t => Some (freeze m g (waits_on t)) | None => None end
+            | Some i => match nth_error (tasks m) i with Some t => Some (freeze m g i t) | None => None end
             | None => None
             end in
           let refuse :=
@@ -942,11 +940,13 @@ Definition group_step (m : machine) g : option machine :=
 (* ------------------------------------------------------------ running *)
 
 (* Every step enabled: each task that can step, then each group that has a
-   step. *)
+   step; or, where a write has moved a fact a group froze, only the fault. *)
 Definition enabled (m : machine) : list machine :=
+  match moved_frozen m with Some (y, f, x) => [faulted m (FedBack f y x)] | None =>
   flat_map (fun e => match step_task m (fst e) (snd e) with Some m' => [m'] | None => [] end) (indexed (tasks m)) ++
   flat_map (fun h => if same_path (gid h) [] then [] else
-                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m).
+                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m)
+  end.
 
 Definition tick (m : machine) :=
   Machine (tasks m) (groups m) (awaiting m) (items m) (aside m) (verdicts m) (said m) (S (steps m)).
