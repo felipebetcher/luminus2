@@ -7,6 +7,7 @@ use luminus_rules::{Refusal, ask, rule};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::termination::Reaching;
 use crate::questions::{Check, Infer};
 use crate::world::{Asked, Typed, Wrong};
 
@@ -39,5 +40,7 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     if let Some(holds) = needed.question() {
         ask(holds).await?;
     }
-    Ok(here.typed(expected))
+    let mut reaching = Reaching::default();
+    reaching.add(world, found);
+    Ok(here.typed_reaching(expected, reaching))
 }

@@ -6,7 +6,9 @@
 //! function is checked against a function type of its kind, binder for
 //! binder, and its body against the result. A call gives each binder an
 //! argument of its type, read under the arguments before it, and has the
-//! result's type at the arguments.
+//! result's type at the arguments. What may not end is given to no
+//! erased binder, and stands in no function that is erased or tracked
+//! (`termination.rs`).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Default, Form, Read};
@@ -15,6 +17,7 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::sequences::join_point;
+use crate::features::termination::{self, Reached, Reaching};
 use crate::questions::{Check, Infer};
 use crate::values::{Level, Node, Value};
 use crate::world::{Typed, Wrong};
@@ -36,25 +39,32 @@ pub(crate) fn infer_function_type<'b>(
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let mut levels: Vec<Level> = Vec::new();
     let mut context = asked.context;
     for index in 0..binders.len() {
         let binder = binders.get(index);
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
-        levels.push(here.sort_level(&mut budget, world.answer(typed).type_)?);
+        reaching.add(world, typed);
+        levels.push(here.type_level(&mut budget, typed)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         if let Default::Given(default) = binder.default {
-            ask(world.check(here.part(default, context, Some(type_)))).await?;
+            let typed = ask(world.check(here.part(default, context, Some(type_)))).await?;
+            reaching.add(world, typed);
         }
         context = world.bind(context, type_, None);
     }
     let typed = ask(world.infer(here.part(result, context, None))).await?;
-    levels.push(here.sort_level(&mut budget, world.answer(typed).type_)?);
+    reaching.add(world, typed);
+    levels.push(here.type_level(&mut budget, typed)?);
     let store = &world.store;
-    Ok(here.typed(store.value(Node::Sort {
-        class: None,
-        level: store.max(&levels),
-    })))
+    Ok(here.typed_reaching(
+        store.value(Node::Sort {
+            class: None,
+            level: store.max(&levels),
+        }),
+        reaching,
+    ))
 }
 
 #[rule]
@@ -95,12 +105,14 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             expected,
         }));
     }
+    let mut reaching = Reaching::default();
     let mut context = asked.context;
     let mut variables: Vec<Value> = Vec::new();
     for index in 0..binders.len() {
         let binder = binders.get(index);
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
-        here.sort_level(&mut budget, world.answer(typed).type_)?;
+        reaching.add(world, typed);
+        here.type_level(&mut budget, typed)?;
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         let asked_type = reader
             .binder_type(&mut budget.work(), closure, &variables)
@@ -116,8 +128,13 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
     let result = reader
         .result(&mut budget.work(), closure, &variables)
         .map_err(|wrong| here.refuse(wrong))?;
-    ask(world.check(here.part(body, context, Some(result)))).await?;
-    Ok(here.typed(expected))
+    let typed = ask(world.check(here.part(body, context, Some(result)))).await?;
+    reaching.add(world, typed);
+    // The body of a function that is erased or tracked has to end.
+    if expected_kind != luminus_terms::Kind::Runs && expected_kind != luminus_terms::Kind::Checked {
+        here.ends_here(world.answer(typed).reached)?;
+    }
+    Ok(here.typed_reaching(expected, reaching))
 }
 
 #[rule]
@@ -132,11 +149,12 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         return Err(here.refuse(Wrong::Malformed));
     };
     // A join point's name is no value: its type is read only here.
-    let function_type = match join_point(world, asked.context, function) {
-        Some(type_) => type_,
+    let (function_type, reached, join) = match join_point(world, asked.context, function) {
+        Some(type_) => (type_, Reached::default(), true),
         None => {
             let typed = ask(world.infer(here.part(function, asked.context, None))).await?;
-            world.answer(typed).type_
+            let answer = world.answer(typed);
+            (answer.type_, answer.reached, false)
         }
     };
     let mut budget = Budget::new();
@@ -149,16 +167,49 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         return Err(here.refuse(Wrong::Malformed));
     }
     let mut values: Vec<Value> = Vec::new();
+    let mut given = Reaching::default();
     for index in 0..arguments.len() {
         let argument = arguments.get(index);
         let type_ = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
-        ask(world.check(here.part(argument, asked.context, Some(type_)))).await?;
+        let typed = ask(world.check(here.part(argument, asked.context, Some(type_)))).await?;
+        given.add(world, typed);
+        // What may not end is given to no erased binder.
+        let reached = world.answer(typed).reached;
+        if world.may_not_end(reached)
+            && termination::erased_binder(
+                here,
+                &mut budget,
+                binder_mark(world, closure, index),
+                type_,
+            )?
+        {
+            here.ends_here(reached)?;
+        }
         values.push(here.evaluate(&mut budget, asked.context, argument)?);
     }
     let result = reader
         .result(&mut budget.work(), closure, &values)
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(here.typed(result))
+    let mut reaching = Reaching::default();
+    reaching.add_reached(
+        world,
+        termination::called(here, &mut budget, (function, reached, join), &values)?,
+    );
+    reaching.add_reached(world, given.reached());
+    Ok(here.typed_reaching(result, reaching))
+}
+
+/// The mark of the binder `index` of the function type of `closure`, as
+/// written.
+fn binder_mark(
+    world: &World<'_>,
+    closure: crate::values::Closure,
+    index: usize,
+) -> Option<luminus_terms::Class> {
+    match world.source(closure.source).form(closure.term) {
+        Form::FunctionType { binders, .. } if index < binders.len() => binders.get(index).mark,
+        _ => None,
+    }
 }

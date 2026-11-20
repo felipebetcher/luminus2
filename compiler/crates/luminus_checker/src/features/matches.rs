@@ -30,6 +30,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::termination::{Reached, Reaching};
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Closure, Environment, Global, Head, Instance, Node, Value};
@@ -100,6 +101,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::Malformed));
     };
     let typed = ask(world.infer(here.part(scrutinee, asked.context, None))).await?;
+    let mut reaching = Reaching::default();
+    reaching.add(world, typed);
     let scrutinee_type = world.answer(typed).type_;
     let mut budget = Budget::new();
     let taken = taken_apart(here, &mut budget, scrutinee_type)?;
@@ -116,6 +119,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let motive = motive.body;
     let motive_context = world.bind(asked.context, scrutinee_type, None);
     let motive_typed = ask(world.infer(here.part(motive, motive_context, None))).await?;
+    reaching.add(world, motive_typed);
+    here.ends_here(world.answer(motive_typed).reached)?;
     let motive_sort = here.weak_head(&mut budget, world.answer(motive_typed).type_)?;
     let Node::Sort {
         class: motive_class,
@@ -134,7 +139,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     } else {
         (0..taken.constructors.len() as u32).collect()
     };
-    constructor_branches(
+    let reached = constructor_branches(
         asked,
         taken.clone(),
         numbers,
@@ -144,8 +149,11 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         world,
     )
     .await?;
+    reaching.add_reached(world, reached);
     if let Some(default) = default {
-        default_branch(asked, taken.clone(), own, default, scrutinee, motive, world).await?;
+        let reached =
+            default_branch(asked, taken.clone(), own, default, scrutinee, motive, world).await?;
+        reaching.add_reached(world, reached);
     }
     // A class of a quotient read where data is asked owes that related
     // values give one value; a proof owes nothing.
@@ -159,6 +167,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             }
             let (context, equation) = respected(here, &mut budget, &taken, motive)?;
             let typed = ask(world.infer(here.part(form.body, context, None))).await?;
+            reaching.add(world, typed);
             if !states_equation(
                 here,
                 &mut budget,
@@ -182,7 +191,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
     let type_ = motive_at(here, &mut budget, motive, scrutinee_value)?;
-    Ok(here.typed(type_))
+    Ok(here.typed_reaching(type_, reaching))
 }
 
 /// What the branches of a `match` are checked against, at the value of
@@ -207,9 +216,10 @@ pub(crate) fn constructor_branches<'b>(
     scrutinee: (Value, Value),
     motive: Motive,
     world: &World<'b>,
-) -> Result<(), Refusal> {
+) -> Result<Reached, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     for number in numbers {
         let branch = branches.get(number);
         let entry = enter(here, &mut budget, &taken, number, scrutinee)?;
@@ -222,11 +232,13 @@ pub(crate) fn constructor_branches<'b>(
         if form.fields() != entered.fields {
             return Err(here.refuse(Wrong::Hypothesis));
         }
-        let context = hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
+        let (context, reached) = hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
+        reaching.add_reached(world, reached);
         let expected = motive_at(here, &mut budget, motive, entered.at)?;
-        ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+        let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+        reaching.add(world, typed);
     }
-    Ok(())
+    Ok(reaching.reached())
 }
 
 /// The hypotheses of the branch of a constructor, each the `Equal` of an
@@ -238,25 +250,27 @@ pub(crate) fn hypotheses<'b>(
     entered: Entered,
     stated: Terms<'b>,
     world: &World<'b>,
-) -> Result<Context, Refusal> {
+) -> Result<(Context, Reached), Refusal> {
     let here = Here::new(world, asked);
     if stated.len() != entered.equations.len() {
         return Err(here.refuse(Wrong::Hypothesis));
     }
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let mut context = entered.context;
     // An iterator of its own: no borrow is held across a question.
     for (position, equation) in entered.equations.clone().into_iter().enumerate() {
         let type_term = stated.get(position);
         let typed = ask(world.infer(here.part(type_term, context, None))).await?;
-        here.sort_level(&mut budget, world.answer(typed).type_)?;
+        reaching.add(world, typed);
+        here.type_level(&mut budget, typed)?;
         let type_ = in_context(here, context).evaluate(&mut budget, context, type_term)?;
         if !states_equation(here, &mut budget, context, type_, equation)? {
             return Err(here.refuse(Wrong::Hypothesis));
         }
         context = world.bind(context, type_, None);
     }
-    Ok(context)
+    Ok((context, reaching.reached()))
 }
 
 /// The default branch, of every constructor not in `own`: it refines
@@ -271,9 +285,10 @@ pub(crate) fn default_branch<'b>(
     (scrutinee_value, scrutinee_type): (Value, Value),
     motive: Motive,
     world: &World<'b>,
-) -> Result<(), Refusal> {
+) -> Result<Reached, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let form = world.block.branch_form(default);
     if form.fields() != 0 || !(form.hypotheses.is_empty() || form.hypotheses.len() == own.len()) {
         return Err(here.refuse(Wrong::Hypothesis));
@@ -287,7 +302,8 @@ pub(crate) fn default_branch<'b>(
     {
         let type_term = form.hypotheses.get(position);
         let typed = ask(world.infer(here.part(type_term, context, None))).await?;
-        here.sort_level(&mut budget, world.answer(typed).type_)?;
+        reaching.add(world, typed);
+        here.type_level(&mut budget, typed)?;
         let stated = here.evaluate(&mut budget, context, type_term)?;
         if !states_exclusion(
             here,
@@ -303,8 +319,9 @@ pub(crate) fn default_branch<'b>(
         context = world.bind(context, stated, None);
     }
     let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
-    ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-    Ok(())
+    let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
+    reaching.add(world, typed);
+    Ok(reaching.reached())
 }
 
 /// The question of this rule, read in `context`: its reader holds the

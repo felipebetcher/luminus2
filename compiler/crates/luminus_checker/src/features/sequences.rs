@@ -29,9 +29,11 @@
 //!   the function of a call (`join_point`). A label is a join point whose
 //!   body is the rest of the sequence: its entry is the value of the
 //!   sequence, under its name; its parameters are new variables, and the
-//!   rest has the result of its type at them. How the calls of a join
-//!   point go down is only read for its form here: whether it ends is the
-//!   feature of termination.
+//!   rest has the result of its type at them. Each call of a join point
+//!   with an order inside its function goes down by it, one `unbounded`
+//!   may not end, and the body of a label never calls it
+//!   (`termination.rs`). A `ghost` binding holds nothing that may not
+//!   end.
 //!
 //! A sequence inferred has the type of its result while every name it
 //! binds has a value. A statement that takes a value apart, or a label,
@@ -58,6 +60,7 @@ use crate::features::Here;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
 };
+use crate::features::termination::{self, Labels, Reached, Reaching};
 use crate::features::tuples::record_binders;
 use crate::questions::{Check, Infer};
 use crate::values::{
@@ -115,17 +118,34 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
     let mut context = asked.context;
     let mut cursor = statements.start().word();
     let mut before = 0;
+    // What the parts reached, each read against the labels bound before
+    // it.
+    let mut reaching = Reaching::default();
+    let mut labels = Labels::default();
     while let Some((statement, next)) = statements.read(statements.at(cursor)) {
         let inside = Here::new(world, at(asked, context));
         match statement {
-            SequenceStatement::Bind { type_, value, .. } => {
-                let declared = a_type(inside.asked, type_, world).await?;
-                ask(world.check(inside.part(value, context, Some(declared)))).await?;
+            SequenceStatement::Bind {
+                type_, value, mark, ..
+            } => {
+                let (declared, reached) = a_type(inside.asked, type_, world).await?;
+                labels.none_called(inside, reached)?;
+                reaching.add_reached(world, reached);
+                let typed = ask(world.check(inside.part(value, context, Some(declared)))).await?;
+                let reached = world.answer(typed).reached;
+                labels.none_called(inside, reached)?;
+                reaching.add_reached(world, reached);
+                // A `ghost` binding is erased, and has to end.
+                if mark == Some(luminus_terms::Class::Ghost) {
+                    inside.ends_here(reached)?;
+                }
                 let value = inside.evaluate(&mut budget, context, value)?;
                 context = world.bind(context, declared, Some(value));
             }
             SequenceStatement::Open { value, names } => {
                 let typed = ask(world.infer(inside.part(value, context, None))).await?;
+                labels.none_called(inside, world.answer(typed).reached)?;
+                reaching.add(world, typed);
                 let whole = inside.evaluate(&mut budget, context, value)?;
                 context = opened(
                     inside,
@@ -138,7 +158,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
             SequenceStatement::Join {
                 type_, value, ends, ..
             } => {
-                let declared = a_type(inside.asked, type_, world).await?;
+                let (declared, reached) = a_type(inside.asked, type_, world).await?;
+                labels.none_called(inside, reached)?;
+                reaching.add_reached(world, reached);
+                let level = world.depth(context);
                 let name = store.value(Node::Waits {
                     head: Head::Join(store.statement(StatementClosure {
                         closure: Closure {
@@ -167,28 +190,47 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         if order.iter().any(|&position| position as usize >= binders) {
                             return Err(inside.refuse(Wrong::Malformed));
                         }
-                        ask(world.check(inside.part(value, named, Some(declared)))).await?;
+                        let typed =
+                            ask(world.check(inside.part(value, named, Some(declared)))).await?;
+                        labels.none_called(inside, world.answer(typed).reached)?;
+                        reaching.add(world, typed);
+                        termination::join_ends(inside, level, order, (value, typed))?;
                         context = named;
                     }
                     Ends::Unbounded => {
-                        ask(world.check(inside.part(value, named, Some(declared)))).await?;
+                        let typed =
+                            ask(world.check(inside.part(value, named, Some(declared)))).await?;
+                        labels.none_called(inside, world.answer(typed).reached)?;
+                        reaching.add(world, typed);
+                        reaching.add_reached(world, termination::unbounded(world));
                         context = named;
                     }
                     Ends::Rest(parameters) => {
                         if parameters.len() != binders {
                             return Err(inside.refuse(Wrong::Malformed));
                         }
-                        let sequence = match ending {
+                        // The entry jumps to the label; what follows is its
+                        // body, which never calls it.
+                        let (sequence, typed) = match ending {
                             Ending::Checked { rest, .. } => {
-                                ask(world.check(inside.part(value, named, Some(rest)))).await?;
-                                rest
+                                let typed =
+                                    ask(world.check(inside.part(value, named, Some(rest)))).await?;
+                                (rest, typed)
                             }
                             Ending::Found => {
                                 let typed =
                                     ask(world.infer(inside.part(value, named, None))).await?;
-                                world.answer(typed).type_
+                                (world.answer(typed).type_, typed)
                             }
                         };
+                        labels.none_called(inside, world.answer(typed).reached)?;
+                        reaching.add(world, typed);
+                        labels.label_body(
+                            inside,
+                            (level, binders as u32),
+                            world.answer(typed).reached,
+                            &mut reaching,
+                        )?;
                         let mut variables = Vec::with_capacity(binders);
                         context = named;
                         for _ in 0..binders {
@@ -215,9 +257,13 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 default,
             } => {
                 let typed = ask(world.infer(inside.part(value, context, None))).await?;
+                labels.none_called(inside, world.answer(typed).reached)?;
+                reaching.add(world, typed);
                 let value_type = world.answer(typed).type_;
                 let whole = inside.evaluate(&mut budget, context, value)?;
-                let motive = a_type(inside.asked, type_, world).await?;
+                let (motive, reached) = a_type(inside.asked, type_, world).await?;
+                labels.none_called(inside, reached)?;
+                reaching.add_reached(world, reached);
                 ending = match ending {
                     Ending::Found => Ending::Checked {
                         sequence: motive,
@@ -251,7 +297,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 };
                 let statement_asked = at(asked, context);
                 let scrutinee = (whole, value_type);
-                constructor_branches(
+                let reached = constructor_branches(
                     statement_asked,
                     taken.clone(),
                     numbers,
@@ -261,11 +307,13 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     world,
                 )
                 .await?;
+                labels.none_called(inside, reached)?;
+                reaching.add_reached(world, reached);
                 if let Some(default) = default {
                     let mut excluded = own;
                     let place = excluded.partition_point(|&number| number < constructor);
                     excluded.insert(place, constructor);
-                    default_branch(
+                    let reached = default_branch(
                         statement_asked,
                         taken.clone(),
                         excluded,
@@ -275,6 +323,8 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         world,
                     )
                     .await?;
+                    labels.none_called(inside, reached)?;
+                    reaching.add_reached(world, reached);
                 }
                 let Entry::Fits(entered) =
                     enter(inside, &mut budget, &taken, constructor, scrutinee)?
@@ -284,32 +334,42 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 if names.len() != entered.fields + stated.len() {
                     return Err(inside.refuse(Wrong::Hypothesis));
                 }
-                context = hypotheses(statement_asked, entered, stated, world).await?;
+                let (entered, reached) =
+                    hypotheses(statement_asked, entered, stated, world).await?;
+                labels.none_called(inside, reached)?;
+                reaching.add_reached(world, reached);
+                context = entered;
             }
         }
         before += statement.slots();
         cursor = next.word();
     }
-    match ending {
+    let (type_, typed) = match ending {
         Ending::Found => {
             let typed = ask(world.infer(here.part(result, context, None))).await?;
-            Ok(here.typed(world.answer(typed).type_))
+            (world.answer(typed).type_, typed)
         }
         Ending::Checked { sequence, rest } => {
-            ask(world.check(here.part(result, context, Some(rest)))).await?;
-            Ok(here.typed(sequence))
+            let typed = ask(world.check(here.part(result, context, Some(rest)))).await?;
+            (sequence, typed)
         }
-    }
+    };
+    let inside = Here::new(world, at(asked, context));
+    labels.none_called(inside, world.answer(typed).reached)?;
+    reaching.add(world, typed);
+    Ok(here.typed_reaching(type_, labels.closed(world, reaching)))
 }
 
-/// The value of `term`, a type, read where `here` stands.
+/// The value of `term`, a type, read where `here` stands, and what it
+/// reached.
 #[rule]
-fn a_type<'b>(asked: Asked, term: Term, world: &World<'b>) -> Result<Value, Refusal> {
+fn a_type<'b>(asked: Asked, term: Term, world: &World<'b>) -> Result<(Value, Reached), Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
     let typed = ask(world.infer(here.part(term, here.asked.context, None))).await?;
-    here.sort_level(&mut budget, world.answer(typed).type_)?;
-    here.evaluate(&mut budget, here.asked.context, term)
+    here.type_level(&mut budget, typed)?;
+    let value = here.evaluate(&mut budget, here.asked.context, term)?;
+    Ok((value, world.answer(typed).reached))
 }
 
 /// The context after a statement that opens `whole`, of `type_`, into

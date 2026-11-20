@@ -12,6 +12,7 @@ use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::AtMost;
+use crate::features::termination::{Reached, ReachedNode};
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
 /// The block in work, and what the rules share.
@@ -21,6 +22,9 @@ pub struct World<'b> {
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     pub(crate) typed: Interned<TypedNode>,
+    /// What answers carry of the cycles around them
+    /// (`features/termination.rs`).
+    pub(crate) reached: Interned<ReachedNode>,
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
@@ -36,6 +40,7 @@ impl<'b> World<'b> {
             contexts: Interned::new(),
             asked: Interned::new(),
             typed: Interned::new(),
+            reached: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
             rules: Ok(Rules::default()),
@@ -209,6 +214,9 @@ pub struct Typed(pub(crate) Id<TypedNode>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TypedNode {
     pub(crate) type_: Value,
+    /// What the term reaches of the cycles of calls around it and what
+    /// may not end (`features/termination.rs`).
+    pub(crate) reached: Reached,
 }
 
 impl luminus_rules::Value for Typed {
@@ -278,6 +286,21 @@ pub enum Wrong {
     /// that the ranks the block states break. The site is where the level
     /// the fact rises to stands in the block, where it has one.
     Level(Option<luminus_terms::Site>),
+    /// A mention of a member of its own cycle that is no call smaller
+    /// by the lists the block states, or of a member whose cycle closes
+    /// after its own; a call of a join point inside its function that is
+    /// not smaller by its order, or of a label inside its body
+    /// (`language/syntax.md`, Termination; LUS5001, LUS5005).
+    Recursion,
+    /// A definition whose body is written after the position its cycle
+    /// is stated to close at, or that states no termination.
+    Position,
+    /// What may not end, an `unbounded` loop or a mention of a definition
+    /// that may not end, stands where code has to end: in a type, an
+    /// erased position, or a function that is erased or tracked; or a
+    /// definition stated to end holds one (`language/syntax.md`,
+    /// Termination, May not end; LUS5003).
+    MayNotEnd,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads
@@ -308,6 +331,11 @@ pub enum Missing {
     /// or the `depth` or the `nodes` of a type: the feature of type
     /// properties.
     Judgment,
+    /// What a record holds that may not end below its fields
+    /// (`language/syntax.md`, Termination, In a record): a mention of a
+    /// definition that states such places, or a definition that states
+    /// them.
+    HeldInRecord,
     /// A number of a fraction type, `Part`, `Rational` or one a block
     /// declares, read by decided arithmetic (`language/proofs.md`, Decided
     /// arithmetic, Terms): the feature of fractions.

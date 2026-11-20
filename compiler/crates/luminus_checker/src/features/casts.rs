@@ -19,6 +19,7 @@ use crate::convert::{Comparison, Converting};
 use crate::equality::Equality;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::termination::Reaching;
 use crate::questions::Infer;
 use crate::values::{Node, Value};
 use crate::world::{Context, Typed, Wrong};
@@ -41,13 +42,18 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     };
     let context = asked.context;
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let mut sides = Vec::with_capacity(2);
     for side in [from, to] {
         let typed = ask(world.infer(here.part(side, context, None))).await?;
-        here.sort_level(&mut budget, world.answer(typed).type_)?;
+        reaching.add(world, typed);
+        here.type_level(&mut budget, typed)?;
         sides.push(here.evaluate(&mut budget, context, side)?);
     }
     let typed = ask(world.infer(here.part(proof, context, None))).await?;
+    reaching.add(world, typed);
+    // A proof has to end.
+    here.ends_here(world.answer(typed).reached)?;
     proves(
         here,
         &mut budget,
@@ -55,8 +61,9 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         world.answer(typed).type_,
         (sides[0], sides[1]),
     )?;
-    ask(world.check(here.part(value, context, Some(sides[0])))).await?;
-    Ok(here.typed(sides[1]))
+    let typed = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
+    reaching.add(world, typed);
+    Ok(here.typed_reaching(sides[1], reaching))
 }
 
 #[rule]
@@ -75,7 +82,9 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let context = asked.context;
     let reader = here.reader();
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let typed = ask(world.infer(here.part(family, context, None))).await?;
+    reaching.add(world, typed);
     let family_type = reader
         .read_type(&mut budget.work(), world.answer(typed).type_)
         .map_err(|wrong| here.refuse(wrong))?;
@@ -90,7 +99,8 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         .map_err(|wrong| here.refuse(wrong))?;
     let mut sides = Vec::with_capacity(2);
     for side in [left, right] {
-        ask(world.check(here.part(side, context, Some(binder)))).await?;
+        let typed = ask(world.check(here.part(side, context, Some(binder)))).await?;
+        reaching.add(world, typed);
         sides.push(here.evaluate(&mut budget, context, side)?);
     }
     let sort = reader
@@ -98,6 +108,9 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         .map_err(|wrong| here.refuse(wrong))?;
     here.sort_level(&mut budget, sort)?;
     let typed = ask(world.infer(here.part(proof, context, None))).await?;
+    reaching.add(world, typed);
+    // What `ap` gives is a proof, which has to end.
+    here.ends_here(reaching.reached())?;
     let equality = proves(
         here,
         &mut budget,
@@ -112,7 +125,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             .map_err(|wrong| here.refuse(wrong))
     };
     let (one, other) = (at(sides[0])?, at(sides[1])?);
-    Ok(here.typed(reader.equal_at(equality.former, sort, one, other)))
+    Ok(here.typed_reaching(reader.equal_at(equality.former, sort, one, other), reaching))
 }
 
 /// Refuses unless `proved` is an `Equal` of the two sides, in either

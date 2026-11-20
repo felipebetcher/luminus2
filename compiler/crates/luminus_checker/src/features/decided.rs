@@ -31,6 +31,7 @@ use crate::World;
 use crate::certificate::refutes;
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
+use crate::features::termination::Reaching;
 use crate::questions::Infer;
 use crate::reading::Hole;
 use crate::values::{Node, Value};
@@ -54,12 +55,14 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let certificate = certificate.to_vec();
     let typed = ask(world.infer(here.part(goal, Context::EMPTY, None))).await?;
     let mut budget = Budget::new();
-    here.sort_level(&mut budget, world.answer(typed).type_)?;
+    here.type_level(&mut budget, typed)?;
     let goal = here.evaluate(&mut budget, Context::EMPTY, goal)?;
     let reader = here.reader_in(Context::EMPTY);
     refuted(reader, &mut budget.work(), goal, locals, &certificate)
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(here.typed(goal))
+    let mut reaching = Reaching::default();
+    reaching.add(world, typed);
+    Ok(here.typed_reaching(goal, reaching))
 }
 
 /// Whether `certificate` refutes what the hypotheses and the result of

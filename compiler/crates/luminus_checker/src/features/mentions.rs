@@ -7,6 +7,7 @@ use luminus_terms::{Form, Read};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::termination::{self, Reaching};
 use crate::questions::Infer;
 use crate::values::{Environment, Instance, Source};
 use crate::world::{Typed, Wrong};
@@ -36,5 +37,7 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
             declaration.type_(),
         )
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(here.typed(type_))
+    let mut reaching = Reaching::default();
+    reaching.add_reached(world, termination::mentioned(here, global)?);
+    Ok(here.typed_reaching(type_, reaching))
 }

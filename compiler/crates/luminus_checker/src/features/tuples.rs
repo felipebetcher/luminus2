@@ -11,6 +11,7 @@ use luminus_terms::{Declaration, Form, Read};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::termination::Reaching;
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
 use crate::world::{Typed, Wrong};
@@ -26,20 +27,25 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         return Err(here.refuse(Wrong::Malformed));
     };
     let mut budget = Budget::new();
+    let mut reaching = Reaching::default();
     let mut levels: Vec<Level> = Vec::new();
     let mut context = asked.context;
     for index in 0..binders.len() {
         let binder = binders.get(index);
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
-        levels.push(here.sort_level(&mut budget, world.answer(typed).type_)?);
+        reaching.add(world, typed);
+        levels.push(here.type_level(&mut budget, typed)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         context = world.bind(context, type_, None);
     }
     let store = &world.store;
-    Ok(here.typed(store.value(Node::Sort {
-        class: None,
-        level: store.max(&levels),
-    })))
+    Ok(here.typed_reaching(
+        store.value(Node::Sort {
+            class: None,
+            level: store.max(&levels),
+        }),
+        reaching,
+    ))
 }
 
 #[rule]
@@ -65,16 +71,18 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             expected,
         }));
     }
+    let mut reaching = Reaching::default();
     let mut values: Vec<Value> = Vec::new();
     for index in 0..fields.len() {
         let field = fields.get(index);
         let type_ = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
-        ask(world.check(here.part(field, asked.context, Some(type_)))).await?;
+        let typed = ask(world.check(here.part(field, asked.context, Some(type_)))).await?;
+        reaching.add(world, typed);
         values.push(here.evaluate(&mut budget, asked.context, field)?);
     }
-    Ok(here.typed(expected))
+    Ok(here.typed_reaching(expected, reaching))
 }
 
 #[rule]
@@ -114,7 +122,9 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     let field_type = reader
         .binder_type(&mut budget.work(), closure, &before)
         .map_err(|wrong| here.refuse(wrong))?;
-    Ok(here.typed(field_type))
+    let mut reaching = Reaching::default();
+    reaching.add(world, typed);
+    Ok(here.typed_reaching(field_type, reaching))
 }
 
 /// The binders of the constructor of a record's type, a `type` of one

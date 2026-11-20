@@ -12,6 +12,7 @@ pub mod mentions;
 pub mod numbers;
 pub mod sequences;
 pub mod sorts;
+pub mod termination;
 pub mod tuples;
 pub mod typing;
 pub mod variables;
@@ -23,6 +24,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
 use crate::features::levels::Needed;
+use crate::features::termination::Reaching;
 use crate::values::{Instance, Level, Node, Source, Value};
 use crate::world::{Asked, Context, TypedNode, Wrong};
 
@@ -155,6 +157,26 @@ impl<'w, 'b> Here<'w, 'b> {
     }
 
     pub(crate) fn typed(self, type_: Value) -> crate::world::Typed {
-        self.world.typed(TypedNode { type_ })
+        self.typed_reaching(type_, Reaching::default())
+    }
+
+    /// The answer of type `type_` that carries what its parts reached.
+    pub(crate) fn typed_reaching(self, type_: Value, reaching: Reaching) -> crate::world::Typed {
+        self.world.typed(TypedNode {
+            type_,
+            reached: reaching.reached(),
+        })
+    }
+
+    /// The level of the sort the type `typed` is of: a type holds nothing
+    /// that may not end (`features/termination.rs`).
+    pub(crate) fn type_level(
+        self,
+        budget: &mut Budget,
+        typed: crate::world::Typed,
+    ) -> Result<Level, Refusal> {
+        let answer = self.world.answer(typed);
+        self.ends_here(answer.reached)?;
+        self.sort_level(budget, answer.type_)
     }
 }
