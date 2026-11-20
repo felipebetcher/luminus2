@@ -50,38 +50,33 @@ takes the round whole.
 ## Where the work stands
 
 - The design: `design.md`.
-- `luminus_checker`: the store, evaluation and conversion; sorts,
-  function types, functions, calls, variables, mentions, tuples,
-  records; `match`, with the unification of indices and refinements in
-  the context; sequences, with bindings, statements that open or take
-  apart a value, and join points and labels; numbers, lists and offsets,
-  the operations the library states computed on closed numbers, and
-  conversion by linear forms; `Equal` computed from the head of its
-  type, `cast` and `ap`, the irrelevance of proofs, lemmas that never
-  unfold, and the rules of computation a block states; decided holes, the goal read into a
-  problem its certificate refutes; memory (fields, arrays, layouts,
-  reps, floats); termination and what may not end, carried up in
-  answers, through the fields of records too; the block, each member
-  declared then defined; levels, each fact a comparison needs found
-  among the edges the block states, and the table checked at its end;
-  each name the rules know a block states checked against the shape its
-  rules read (`features/known.rs`). Every binding is
-  transparent until the feature of actions says which name a call that
-  is no term makes opaque. The class of a type is not asked where a
-  marked sort is, nor whether a `match` on a proof gives data (rule 4);
-  of the names a block states, what the features of arithmetic,
-  fractions and type properties read is theirs to check (`known.rs`).
+- `luminus_checker` checks every construct of `language/`, one feature to
+  a file of `features/`, each answer built through `features/answers.rs`
+  and each comparison's needs (levels, marks) asked through
+  `features/conversion.rs`. What it trusts of a block: of the names it
+  states it knows, the laws of arithmetic and fractions and some
+  properties of types (`features/known.rs`); that a rule of computation
+  it states ends and joins (below).
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
-  programs -- net=programs` writes a line for each block admitted, what
-  the kernel and the checker said. Of 29012 blocks of the suite, 27371
-  are admitted by both. The rest wait on judgments (in decided holes,
-  cut and mend) and fractions (`Missing`), on the names of actions and on refinements read through nested
-  `match`es (a `Mismatch` or a `Hypothesis`), and
-  on 12 blocks of `tests/equality/casts_open.lus` the kernel admits by
-  fitting a function's written binder into the binder asked, where the
-  language asks them to be one (`language/theory.md`, Universes: a
-  function type fits by its result). Every block the kernel refuses, the
-  checker refuses.
+  programs -- net=programs` (or `net=oracle`, the mutants) writes a line
+  for each block admitted, what the kernel and the checker said.
+  - Programs, 29012 blocks: 28940 admitted by both, 60 refused by both,
+    12 admitted by the kernel and refused by the checker, none the other
+    way.
+  - Mutants, 65734 blocks: 27575 admitted by both, 36781 refused by
+    both; 1364 refused by the kernel and admitted by the checker, of
+    which 1361 are shown the kernel with no budget (`Bound(Steps)`) and 3
+    are keys of join points the language allows (`UndecidedPath`); 14
+    admitted by the kernel and refused by the checker.
+  - The 12 and the 14 are one difference: the kernel fits a function's
+    written binder into the binder asked (`tests/equality/casts_open.lus`,
+    `tests/usage/no_value.lus`), where the language asks them to be one
+    (`language/theory.md`, Universes: a function type fits by its
+    result).
+  - A program the elaborator refuses never reaches the kernel, so the
+    checker's refusals are measured by the mutants alone.
+  - The checker adds about 29 seconds of processor to the suite's run of
+    134.
 
 ## The state of the kernel's walk, as read
 
@@ -123,16 +118,25 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 
 ## Open
 
+- **Evaluation and conversion cannot ask the machine.** They are plain
+  functions: what they need of the engine they answer (the needs of a
+  comparison), or, for a layout not asked yet, they note the question
+  and the computation runs again once it is answered (`waiting.rs`):
+  48680 computations of the suite run again, asking 60203 questions.
+  Waiting in place would make them coroutines, or keep them plain and
+  ask before.
+- "Where nothing runs" is two facts: the count's `Standing` and the
+  actions' share, which differ at a key's argument (counted nothing, yet
+  rule 6 reads what it mentions).
+- The numbers of the properties are written by hand in two tables.
 - Whether a rule of computation fires in evaluation: the language says
   it does not, the checker reads it wherever a head is read, which gives
   equal values.
 - Who checks that a rule of computation a block states ends and joins
-  (`language/theory.md`, Rules of computation): the kernel of today
-  leaves it to the proposer (`writer/rule_stands.rs`), which is no check.
-
-- How the count reads records, paths and cells (`language/memory.md`):
-  what a use of a path is in an answer, and what giving a part back is.
-- How the kernel decides that two calls of one definition are one level
-  (`language/theory.md`, Universes) from the ranks it is given.
+  (`language/theory.md`, Rules of computation): neither the kernel nor
+  the checker; the kernel leaves it to the proposer
+  (`writer/rule_stands.rs`).
+- Keys on join points: the checker allows them where the language does,
+  the kernel refuses them all.
 - Whether the elaborator needs a priority key before it writes default
   instances.
