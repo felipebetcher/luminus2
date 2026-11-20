@@ -118,7 +118,7 @@ impl Property {
             Property::Chooses => 6,
             Property::OneValue => 7,
             Property::Frame => 8,
-            Property::Judgment(judgment) => 8 + judgments::code(judgment),
+            Property::Judgment(judgment) => 9 + judgments::code(judgment),
         }
     }
 
@@ -133,7 +133,7 @@ impl Property {
             6 => Property::Chooses,
             7 => Property::OneValue,
             8 => Property::Frame,
-            code => Property::Judgment(judgments::of_code(code - 8)),
+            code => Property::Judgment(judgments::of_code(code - 9)),
         }
     }
 
