@@ -86,6 +86,14 @@ impl TypeClass {
         }
     }
 
+    /// Whether a binder or a result of the type makes its function one
+    /// that takes or gives a value used once (rule 6 of Rules): used once,
+    /// or, out of the program, counted as `tracked` in a generic body.
+    pub(crate) fn known_used_once(self) -> bool {
+        self.used_once == Answer::Yes
+            || (self.in_program == Answer::No && self.used_once == Answer::Maybe)
+    }
+
     pub(crate) fn word(self) -> u64 {
         self.in_program as u64 | (self.used_once as u64) << 2 | u64::from(self.proposition) << 4
     }

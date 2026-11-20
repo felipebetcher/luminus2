@@ -5,7 +5,8 @@
 //! of the rule.
 //!
 //! - A binding's type is a type, and its value has it. Its name is bound
-//!   with its value, so a type after it reads the value.
+//!   with its value, so a type after it reads the value, but for a value
+//!   that runs a call that is no term (below).
 //! - A statement that opens a value takes a tuple or a value of a `type`
 //!   of one constructor apart: each name is a field, at the type of its
 //!   binder under the fields before it. Where the value is a variable
@@ -42,10 +43,10 @@
 //! inside the sequence.
 //!
 //! A binding's mark fits the class of its type, and a proof opened or
-//! taken apart gives data only where rule 4 lets it (`properties`). Not
-//! read here: a value that runs a call that is no term, whose name is
-//! then opaque, is the feature of actions (`evaluate.rs`,
-//! `sequence_from`).
+//! taken apart gives data only where rule 4 lets it (`properties`). A
+//! binding, or a statement that opens a value, whose value runs a call
+//! that is no term makes its names new values, known only by their
+//! types (`actions.rs`); nothing runs in a `ghost` binding.
 //!
 //! Time: one question for each part of each statement, and one
 //! unification for each constructor a statement that takes a value apart
@@ -57,6 +58,7 @@ use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::actions::{self, Bound};
 use crate::features::held::Held;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
@@ -134,7 +136,11 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
         let inside = Here::new(world, at(asked, context));
         match statement {
             SequenceStatement::Bind {
-                type_, value, mark, ..
+                type_,
+                value,
+                mark,
+                constant,
+                ..
             } => {
                 let (declared, reached) = a_type(inside.asked, type_, world).await?;
                 labels.none_called(inside, reached)?;
@@ -146,10 +152,18 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let typed = ask(world.check(inside.part(value, context, Some(declared)))).await?;
                 let answer = world.answer(typed);
                 labels.none_called(inside, answer.reached)?;
-                reaching.add_reached(world, answer.reached);
+                let ghost = mark == Some(luminus_terms::Class::Ghost);
+                // Nothing runs in a `ghost` binding (`actions.rs`).
+                match ghost {
+                    true => {
+                        inside.runs_nothing(answer.reached)?;
+                        reaching.add_reached(world, world.erased(answer.reached));
+                    }
+                    false => reaching.add_reached(world, answer.reached),
+                }
                 // A `ghost` binding is erased, and has to end; another
                 // gives its name what its value holds.
-                let local = match mark == Some(luminus_terms::Class::Ghost) {
+                let local = match ghost {
                     true => {
                         inside.ends_here(inside.standing_where_ends(
                             &mut budget,
@@ -164,8 +178,21 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         local
                     }
                 };
-                let value = inside.evaluate(&mut budget, context, value)?;
-                context = world.bind_holding(context, declared, Some(value), local);
+                // A value that runs a call that is no term makes its name
+                // a new value, known only by its type; a sequence whose
+                // type is found from its result names none, so that its
+                // type names no variable bound inside it.
+                let acting = world.acting(answer.reached);
+                let bound = match ghost || constant {
+                    true => Bound::CLOSED,
+                    false => actions::binding(acting, world.depth(context)),
+                };
+                let value = match (acting.new_value && !ghost, ending) {
+                    (true, Ending::Found) => return Err(inside.refuse(Wrong::NewValueInside)),
+                    (true, Ending::Checked { .. }) => None,
+                    (false, _) => Some(inside.evaluate(&mut budget, context, value)?),
+                };
+                context = world.bind_bound(context, (declared, value), local, bound);
             }
             SequenceStatement::Open { value, names } => {
                 let typed = ask(world.infer(inside.part(value, context, None))).await?;
@@ -174,12 +201,17 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 reaching.add_reached(world, taken);
                 let whole = inside.evaluate(&mut budget, context, value)?;
                 opened_values.push((inside.asked, world.answer(typed).type_, context));
+                let acting = world.acting(world.answer(typed).reached);
                 context = opened(
                     inside,
                     &mut budget,
                     (whole, world.answer(typed).type_, local),
                     names.len(),
-                    matches!(ending, Ending::Checked { .. }),
+                    (
+                        matches!(ending, Ending::Checked { .. }),
+                        acting.new_value,
+                        actions::binding(acting, world.depth(context)),
+                    ),
                 )?;
             }
             SequenceStatement::Join {
@@ -222,7 +254,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         labels.none_called(inside, world.answer(typed).reached)?;
                         reaching.add(world, typed);
                         termination::join_ends(inside, level, order, (value, typed))?;
-                        context = named;
+                        context = join_named(world, context, (declared, name), typed);
                     }
                     Ends::Unbounded => {
                         let typed =
@@ -230,7 +262,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         labels.none_called(inside, world.answer(typed).reached)?;
                         reaching.add(world, typed);
                         reaching.add_reached(world, world.reached_may_not_end());
-                        context = named;
+                        context = join_named(world, context, (declared, name), typed);
                     }
                     Ends::Rest(parameters) => {
                         if parameters.len() != binders {
@@ -265,7 +297,12 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                                 .binder_type(&mut budget.work(), closure, &variables)
                                 .map_err(|wrong| inside.refuse(wrong))?;
                             variables.push(store.variable(world.depth(context)));
-                            context = world.bind(context, type_, None);
+                            context = world.bind_bound(
+                                context,
+                                (type_, None),
+                                Held::default(),
+                                Bound::PROGRAM,
+                            );
                         }
                         let rest = reader
                             .result(&mut budget.work(), closure, &variables)
@@ -429,7 +466,7 @@ fn opened(
     budget: &mut Budget,
     (whole, type_, held): (Value, Value, Held),
     names: usize,
-    refines: bool,
+    (refines, opaque, bound): (bool, bool, Bound),
 ) -> Result<Context, Refusal> {
     let world = here.world;
     let store = &world.store;
@@ -475,6 +512,9 @@ fn opened(
         } if refines => Some(level),
         _ => None,
     };
+    // The fields of a new value are known only by their types: each is a
+    // new variable.
+    let fresh = variable.is_some() || opaque;
     let mut context = here.asked.context;
     let mut values = parameters;
     let first = values.len();
@@ -482,26 +522,15 @@ fn opened(
         let field_type = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(refuse)?;
-        let value = match variable {
-            Some(_) => {
-                let value = store.variable(world.depth(context));
-                context =
-                    world.bind_holding(context, field_type, None, world.field_held(held, field).0);
-                value
-            }
-            None => {
-                let value = reader
-                    .project(&mut budget.work(), whole, field)
-                    .map_err(refuse)?;
-                context = world.bind_holding(
-                    context,
-                    field_type,
-                    Some(value),
-                    world.field_held(held, field).0,
-                );
-                value
-            }
+        let field_held = world.field_held(held, field).0;
+        let value = match fresh {
+            true => store.variable(world.depth(context)),
+            false => reader
+                .project(&mut budget.work(), whole, field)
+                .map_err(refuse)?,
         };
+        let given = (!fresh).then_some(value);
+        context = world.bind_bound(context, (field_type, given), field_held, bound);
         values.push(value);
     }
     let Some(level) = variable else {
@@ -517,6 +546,22 @@ fn opened(
     };
     let refinements = store.refine(world.refinements(context), level, constructed);
     Ok(world.refine(context, refinements))
+}
+
+/// The context with the name of a join point bound, whose function is
+/// `typed`: a call of it runs what its function mentions
+/// (`actions.rs`).
+fn join_named(
+    world: &World<'_>,
+    context: Context,
+    (type_, name): (Value, Value),
+    typed: Typed,
+) -> Context {
+    let bound = Bound {
+        holds: world.acting(world.answer(typed).reached).acts,
+        program: false,
+    };
+    world.bind_bound(context, (type_, Some(name)), Held::default(), bound)
 }
 
 /// The type of a join point's name where `term` is one, read in

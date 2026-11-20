@@ -84,6 +84,10 @@ pub(crate) enum Property {
     Positive,
     /// The bounds of the masks it reaches (`depth.rs`).
     Depth,
+    /// Whether a value of it may hold a code address: a function that
+    /// runs, in a part not held `ghost` (`language/values.md`, Constants
+    /// and keys; rule 6 of Rules reads it, `features/actions.rs`).
+    Code,
 }
 
 impl Property {
@@ -94,7 +98,8 @@ impl Property {
             Property::Built => 2,
             Property::Positive => 3,
             Property::Depth => 4,
-            Property::Judgment(judgment) => 5 + judgments::code(judgment),
+            Property::Code => 5,
+            Property::Judgment(judgment) => 6 + judgments::code(judgment),
         }
     }
 
@@ -105,7 +110,8 @@ impl Property {
             2 => Property::Built,
             3 => Property::Positive,
             4 => Property::Depth,
-            code => Property::Judgment(judgments::of_code(code - 5)),
+            5 => Property::Code,
+            code => Property::Judgment(judgments::of_code(code - 6)),
         }
     }
 
@@ -114,7 +120,7 @@ impl Property {
         match self {
             Property::Class | Property::Fields => TypeClass::GHOST.word(),
             Property::Judgment(_) => Judged::HOLDS.word(),
-            Property::Built => 0,
+            Property::Built | Property::Code => 0,
             Property::Positive => 1,
             Property::Depth => depth::NOTHING,
         }
@@ -147,6 +153,7 @@ impl Property {
                 .word(),
             Property::Judgment(_) => Judged::of_word(whole).and(Judged::of_word(part)).word(),
             Property::Built | Property::Positive => whole & part,
+            Property::Code => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
             Property::Depth => whole,
         }
@@ -187,6 +194,8 @@ impl Property {
     fn marked(self, answer: u64, mark: Option<Class>) -> u64 {
         match self {
             Property::Class | Property::Fields => TypeClass::of_word(answer).marked(mark).word(),
+            // A part held `ghost` is not in the program.
+            Property::Code if mark == Some(Class::Ghost) => 0,
             _ => answer,
         }
     }
@@ -640,6 +649,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 Property::Built => Ok(Next::Answer(1)),
                 Property::Positive => self.positive_leaf(work, type_, shape),
                 Property::Depth => self.depth_leaf(work, type_, shape),
+                Property::Code => self.code_leaf(work, shape),
             },
         }
     }
@@ -1178,6 +1188,22 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::Built => Ok(Next::Answer(1)),
             Property::Positive => self.positive_leaf(work, type_, shape),
             Property::Depth => self.depth_leaf(work, type_, shape),
+            Property::Code => self.code_leaf(work, shape),
+        }
+    }
+
+    /// Whether a type the walk reads without its parts holds a code
+    /// address: a function type that runs does; a declared former holds
+    /// what the arguments it contains hold; anything else holds none.
+    fn code_leaf(&self, work: &mut Work<'_>, shape: Shape) -> Result<Next, Wrong> {
+        match shape {
+            Shape::Function { kind, .. } => Ok(Next::Answer(u64::from(kind == Kind::Runs))),
+            Shape::Declared {
+                global,
+                instance,
+                arguments,
+            } => self.contained(work, global, instance, arguments),
+            _ => Ok(Next::Answer(0)),
         }
     }
 

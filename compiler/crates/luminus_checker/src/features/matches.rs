@@ -30,6 +30,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::actions::{self, Bound};
 use crate::features::held::Held;
 use crate::features::properties::proofs::Reading;
 use crate::features::termination::{Reached, Reaching};
@@ -53,6 +54,9 @@ pub(crate) struct TakenApart {
     /// Whether the type is a quotient, whose one constructor is its
     /// class.
     quotient: bool,
+    /// What each field a branch binds is to rule 6: what the scrutinee
+    /// is (`actions.rs`).
+    pub(crate) fields: Bound,
 }
 
 /// A constructor of the type of a scrutinee over new variables for its
@@ -107,7 +111,9 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     reaching.add(world, typed);
     let scrutinee_type = world.answer(typed).type_;
     let mut budget = Budget::new();
-    let taken = taken_apart(here, &mut budget, scrutinee_type)?;
+    let mut taken = taken_apart(here, &mut budget, scrutinee_type)?;
+    let depth = world.depth(asked.context);
+    taken.fields = actions::binding(world.acting(world.answer(typed).reached), depth);
     if branches
         .iter()
         .any(|(number, _)| number as usize >= taken.constructors.len())
@@ -425,6 +431,7 @@ pub(crate) fn taken_apart(
         parameters: parameters as usize,
         constructors,
         quotient,
+        fields: Bound::CLOSED,
     })
 }
 
@@ -486,7 +493,8 @@ fn constructed(
                     .map_err(refuse)?;
                 arguments.push(store.variable(world.depth(context)));
                 fields.push(field_type);
-                context = world.bind(context, field_type, None);
+                context =
+                    world.bind_bound(context, (field_type, None), Held::default(), taken.fields);
             }
             reader
                 .result(&mut budget.work(), closure, &arguments)

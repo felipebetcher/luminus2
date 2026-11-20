@@ -1,4 +1,5 @@
-//! Variables: a variable has the type its binder gave it.
+//! Variables: a variable has the type its binder gave it, and runs what
+//! the binder says to rule 6 (`actions.rs`).
 
 use luminus_rules::{Feature, Refusal, rule};
 use luminus_terms::{Form, Read};
@@ -27,5 +28,7 @@ pub(crate) fn infer_variable<'b>(question: Infer, world: &World<'b>) -> Result<T
         .ok_or_else(|| here.refuse(Wrong::Malformed))?;
     // A binding is transparent: its name holds what its value held.
     let held = world.held_in(asked.context, index);
-    Ok(here.typed_holding(type_, Reaching::default(), held))
+    let mut reaching = Reaching::default();
+    reaching.add_reached(world, here.variable_acting(index));
+    Ok(here.typed_holding(type_, reaching, held))
 }

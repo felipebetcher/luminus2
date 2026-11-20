@@ -1,13 +1,14 @@
 //! Mentions: a member of the block or of another, of the type its
-//! declaration states, read under the mention's instance.
+//! declaration states, read under the mention's instance. A mention of
+//! an action gives a reason to be one (`actions.rs`).
 
 use luminus_rules::{Feature, Refusal, rule};
 use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::termination::{self, Reaching};
+use crate::features::{Here, actions};
 use crate::questions::Infer;
 use crate::values::{Environment, Instance, Source};
 use crate::world::{Typed, Wrong};
@@ -38,7 +39,10 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         )
         .map_err(|wrong| here.refuse(wrong))?;
     let (reached, held) = termination::mentioned(here, &mut budget, global, type_)?;
+    // What it runs comes before the mention, which a call reads last.
+    let acting = actions::mentioned(asked, (global, type_), world).await?;
     let mut reaching = Reaching::default();
+    reaching.add_reached(world, acting);
     reaching.add_reached(world, reached);
     Ok(here.typed_holding(type_, reaching, held))
 }
