@@ -1,0 +1,1076 @@
+//! The count of uses (`language/theory.md`, Classes, Where marks are
+//! written, rule 1 of Rules; `language/syntax.md`, Inductive types,
+//! Functions, Blocks; `language/memory.md`, Records).
+//!
+//! **What an answer carries** (`Uses`), beside its type: what the term
+//! used, a count for each path, as if it stood where a use counts once;
+//! and what flows out of it, the paths its value is (a variable, a field
+//! of one, what a block or each branch ends in), each with where it was
+//! written. A path is a variable, by its level, and the fields taken of
+//! it: a use of `v` alone is a use of each of its fields.
+//!
+//! **A count** is one use, many, or a disagreement of two branches
+//! (`Times`), with the first two places used and the first place of each
+//! kind of position that a class may refuse: where the path flowed into
+//! a binder held `free`, where a value of the program runs, where a
+//! value must exist. Counts add (one and one is many, a disagreement
+//! stays one) and branches join path by path (equal counts stay, others
+//! disagree, a path one branch leaves is a disagreement). A path that
+//! flows out of one branch alone counts once there; a record one branch
+//! uses whole and another field by field, each once, is one use. A
+//! branch whose end is never reached joins as nothing (`diverges`): one
+//! no value reaches, one that binds a value of a type none of which can
+//! be built (rule 5 of Rules), and a call that gives one.
+//!
+//! **Where a term stands** (`Standing`) is part of its question: where
+//! its code runs, where it is tracked (the body of a tracked function,
+//! whose binders hold as the fields of a value held `tracked`), or where
+//! nothing is counted (a type, an argument for a binder marked `ghost`
+//! or of an erased function, a `ghost` or `constant` binding, the body
+//! of an erased function, the value of a definition the checker
+//! computes). A binder closed in a body reads it, so it cannot be the
+//! rule's that places the body. A term asked where nothing is counted
+//! answers nothing.
+//!
+//! **Placing a part** is its rule's: it adds the part's uses, and counts
+//! what flows out of it by where it stands (`Place`): at a binder, by
+//! how the binder holds a value of its type (`Hold`), nothing where it
+//! holds it `ghost`; as the result of a function, once; as the function
+//! of a call or a value taken apart, once. What a call gives flows
+//! nothing: its arguments were counted at its binders. The fields of a
+//! value built (a tuple, a constructor applied) flow out with how the
+//! value holds each (`Flow::slot`), and count where the value is placed
+//! as that place holds its fields; a field of the tuple a function ends
+//! in counts once. A mention or a call of an erased function flows too,
+//! and where a value must exist it is LUS4002.
+//!
+//! **A binder closes** where it is bound (`close`): a function's by the
+//! function, a binding's by the sequence, a branch's fields by the
+//! branch, a statement that takes a value apart by the end of the
+//! sequence, its rest the branch of its constructor. Its hold is read
+//! off the class of its type (a question of `properties`), its mark and
+//! where it stands; a path below it is held by the table of taking a
+//! value apart, field by field. A `free` path takes any count, a
+//! `linear` or `tracked` one exactly one, and no `ghost` one stands
+//! where a value must exist (LUS4001). A path used once that flows into
+//! a binder held `free` is copied, and a token stands nowhere a value of
+//! the program runs. A path used once that no use reaches is never
+//! used, unless the end is never reached; a record used field by field
+//! is read for the fields it holds once. The fields a pattern opens of a
+//! path are that path's fields (`Alias`); in the branch of a `match` on
+//! a path, the fields below it are the branch's fields, and the
+//! scrutinee given back to a default branch is used where the branch
+//! uses it. What flows out of a scope from a binder of it counts once.
+//!
+//! **Captures.** What a function that runs, written inside another, uses
+//! of the variables around it stands where a value runs: a variable held
+//! otherwise than `ghost` is LUS4004. The function of a join point is
+//! code of the one around, and reads all but what is used once, which is
+//! LUS4004 too. Every variable around a tracked lambda is erased there.
+//!
+//! Not here: which calls are no term and which bindings are opaque (the
+//! feature of actions, rule 6 of Rules); a `match` that runs on a value
+//! out of the program (LUS4003, rule 5); what a lambda captures of a fact
+//! of a thread (LUS4028), which reads mentions in erased positions as
+//! well, where this count keeps none; a field read of a value with no
+//! name whose other fields are used once; the cells of memory and a
+//! local with an address.
+//!
+//! Time: adding a part's uses is O(its paths × log the paths of the
+//! rule), placing O(its flows); a binder closes in O(the paths of its
+//! scope) and, for the paths below it, O(their fields) class questions,
+//! each kept by the engine. Space: one interned node for each answer
+//! that uses something, one for each path.
+
+use std::collections::BTreeMap;
+
+use luminus_rules::{Refusal, ask, rule};
+use luminus_structures::Id;
+use luminus_terms::{Class, Read, Term};
+
+use crate::World;
+use crate::evaluate::Budget;
+use crate::features::Here;
+use crate::features::properties::class::{Answer, TypeClass};
+use crate::features::properties::{Property, binders_of};
+use crate::features::tuples::record_binders;
+use crate::values::{Node, Value};
+use crate::world::{Asked, Context, Typed, Wrong};
+
+/// Where a term stands: where its code runs, where it is tracked (the
+/// body of a tracked function, whose binders are held as the fields of
+/// a value held `tracked`), or where nothing is counted.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Standing {
+    Runs,
+    Tracked,
+    Erased,
+}
+
+/// How a binder holds a value (`language/theory.md`, Classes).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Hold {
+    Free,
+    Linear,
+    Tracked,
+    Ghost,
+}
+
+impl Hold {
+    /// How a binder of a type of `class`, written with `mark`, holds a
+    /// value where it stands. A class not known counts as used once and
+    /// in the program.
+    pub(crate) fn of(class: TypeClass, mark: Option<Class>, standing: Standing) -> Hold {
+        let class = class.marked(mark);
+        let own = match (class.proposition, class.in_program, class.used_once) {
+            (true, ..) => Hold::Ghost,
+            (false, Answer::No, Answer::No) => Hold::Ghost,
+            (false, Answer::No, _) => Hold::Tracked,
+            (false, _, Answer::No) => Hold::Free,
+            (false, ..) => Hold::Linear,
+        };
+        match standing {
+            Standing::Runs => own,
+            Standing::Tracked => Hold::Tracked.field(own),
+            Standing::Erased => Hold::Ghost,
+        }
+    }
+
+    /// How a field held `own` by its class is held in a value held so
+    /// (`language/syntax.md`, Inductive types, the table).
+    pub(crate) fn field(self, own: Hold) -> Hold {
+        match (self, own) {
+            (Hold::Ghost, _) => Hold::Ghost,
+            (Hold::Tracked, Hold::Free | Hold::Ghost) => Hold::Ghost,
+            (Hold::Tracked, _) => Hold::Tracked,
+            (Hold::Free | Hold::Linear, own) => own,
+        }
+    }
+
+    fn once(self) -> bool {
+        matches!(self, Hold::Linear | Hold::Tracked)
+    }
+}
+
+/// A variable, by its level, and the fields taken of it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Path(Id<PathNode>);
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct PathNode {
+    pub(crate) level: u32,
+    pub(crate) fields: Box<[u32]>,
+}
+
+/// How often a path was used.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Times {
+    One,
+    Many,
+    /// Two branches used it differently.
+    Disagree,
+}
+
+/// What a path was used: how often, where first and second, and the
+/// first place of each position a class may refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Count {
+    times: Times,
+    first: Term,
+    second: Option<Term>,
+    /// Where it flowed into a binder held `free`.
+    copied: Option<Term>,
+    /// Where it stood where a value of the program runs.
+    runs: Option<Term>,
+    /// Where it stood where a value must exist.
+    valued: Option<Term>,
+}
+
+impl Count {
+    fn once(site: Term) -> Count {
+        Count {
+            times: Times::One,
+            first: site,
+            second: None,
+            copied: None,
+            runs: None,
+            valued: None,
+        }
+    }
+
+    /// Two uses, `self` first.
+    fn sum(self, other: Count) -> Count {
+        Count {
+            times: match (self.times, other.times) {
+                (Times::Disagree, _) | (_, Times::Disagree) => Times::Disagree,
+                _ => Times::Many,
+            },
+            first: self.first,
+            second: self.second.or(Some(other.first)),
+            copied: self.copied.or(other.copied),
+            runs: self.runs.or(other.runs),
+            valued: self.valued.or(other.valued),
+        }
+    }
+
+    /// What two branches used.
+    fn join(self, other: Count) -> Count {
+        Count {
+            times: match self.times == other.times {
+                true => self.times,
+                false => Times::Disagree,
+            },
+            ..self.sum(other)
+        }
+    }
+
+    /// What a branch used that another did not.
+    fn alone(self) -> Count {
+        Count {
+            times: Times::Disagree,
+            ..self
+        }
+    }
+}
+
+/// What flows out of a term.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Flow {
+    what: Flowing,
+    site: Term,
+    /// How the value built around it holds it, where it is a field of
+    /// one, and whether that value is a tuple.
+    slot: Option<Hold>,
+    tuple: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Flowing {
+    Path(Path),
+    /// A mention or a call of an erased function.
+    ErasedFunction,
+}
+
+/// What a term used and what flows out of it: nothing, or a node.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Uses(Option<Id<UsesNode>>);
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct UsesNode {
+    counts: Box<[(Path, Count)]>,
+    flows: Box<[Flow]>,
+    /// The end of the term is never reached.
+    diverges: bool,
+}
+
+/// Where a part stands, which counts what flows out of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// At a binder that holds it so; at one held `ghost`, nothing is
+    /// counted.
+    Binder(Hold),
+    /// The result of a function, held so.
+    Result(Hold),
+    /// The function of a call, or a value taken apart.
+    Once,
+}
+
+/// The fields a name stands for: the uses of the variable of `level`
+/// are uses of `path`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Alias {
+    pub(crate) level: u32,
+    pub(crate) path: Path,
+}
+
+/// A binder to close: its level, how it holds its value, its type, read
+/// in `context`, and where it is written, which a fault names where no
+/// use stands.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Binder {
+    pub(crate) level: u32,
+    pub(crate) hold: Hold,
+    pub(crate) type_: Value,
+    pub(crate) context: Context,
+    pub(crate) site: Term,
+}
+
+impl World<'_> {
+    pub(crate) fn use_path(&self, level: u32, fields: &[u32]) -> Path {
+        Path(self.paths.intern(PathNode {
+            level,
+            fields: fields.into(),
+        }))
+    }
+
+    pub(crate) fn path_node(&self, path: Path) -> &PathNode {
+        self.paths.get(path.0)
+    }
+
+    fn uses_node(&self, uses: Uses) -> Option<&UsesNode> {
+        uses.0.map(|id| self.uses.get(id))
+    }
+
+    /// What flows out of a variable of `level`, written at `site`.
+    pub(crate) fn variable_uses(&self, level: u32, site: Term) -> Uses {
+        let path = self.use_path(level, &[]);
+        self.flowing(Flow {
+            what: Flowing::Path(path),
+            site,
+            slot: None,
+            tuple: false,
+        })
+    }
+
+    /// What flows out of a mention or a call of an erased function.
+    pub(crate) fn erased_function_uses(&self, site: Term) -> Uses {
+        self.flowing(Flow {
+            what: Flowing::ErasedFunction,
+            site,
+            slot: None,
+            tuple: false,
+        })
+    }
+
+    fn flowing(&self, flow: Flow) -> Uses {
+        Uses(Some(self.uses.intern(UsesNode {
+            counts: Box::default(),
+            flows: Box::new([flow]),
+            diverges: false,
+        })))
+    }
+
+    /// What flows out of `typed`.
+    pub(crate) fn flows(&self, typed: Typed) -> Vec<Flow> {
+        self.uses_node(self.answer(typed).uses)
+            .map_or_else(Vec::new, |node| node.flows.to_vec())
+    }
+
+    /// The one path that flows out of `typed`, where exactly one does.
+    pub(crate) fn flowing_path(&self, typed: Typed) -> Option<Path> {
+        match self.flows(typed).as_slice() {
+            [
+                Flow {
+                    what: Flowing::Path(path),
+                    ..
+                },
+            ] => Some(*path),
+            _ => None,
+        }
+    }
+
+    /// The path `path` with `fields` after it.
+    pub(crate) fn path_below(&self, path: Path, fields: &[u32]) -> Path {
+        let node = self.path_node(path);
+        let mut all = node.fields.to_vec();
+        all.extend_from_slice(fields);
+        self.use_path(node.level, &all)
+    }
+}
+
+/// What the parts of a rule used, as a rule adds and places them.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Counting {
+    counts: BTreeMap<Path, Count>,
+    flows: Vec<Flow>,
+    diverges: bool,
+}
+
+impl Counting {
+    /// Adds what `typed` used, and gives back what flows out of it.
+    pub(crate) fn add(&mut self, world: &World<'_>, typed: Typed) -> Vec<Flow> {
+        self.add_uses(world, world.answer(typed).uses)
+    }
+
+    /// Adds what `uses` used, and gives back what flows out of it.
+    pub(crate) fn add_uses(&mut self, world: &World<'_>, uses: Uses) -> Vec<Flow> {
+        let Some(node) = world.uses_node(uses) else {
+            return Vec::new();
+        };
+        for &(path, count) in &node.counts {
+            self.count(path, count);
+        }
+        self.diverges |= node.diverges;
+        node.flows.to_vec()
+    }
+
+    /// Adds what `typed` used, and what flows out of it flows out of the
+    /// rule too.
+    pub(crate) fn pass(&mut self, world: &World<'_>, typed: Typed) {
+        let flows = self.add(world, typed);
+        self.flow(flows);
+    }
+
+    /// What flows out of the rule.
+    pub(crate) fn flow(&mut self, flows: Vec<Flow>) {
+        for flow in flows {
+            if !self.flows.iter().any(|kept| kept.what == flow.what) {
+                self.flows.push(flow);
+            }
+        }
+    }
+
+    /// The rule never ends.
+    pub(crate) fn diverge(&mut self) {
+        self.diverges = true;
+    }
+
+    fn count(&mut self, path: Path, count: Count) {
+        self.counts
+            .entry(path)
+            .and_modify(|kept| *kept = kept.sum(count))
+            .or_insert(count);
+    }
+
+    /// Counts `flows` where they stand.
+    pub(crate) fn place(
+        &mut self,
+        here: Here<'_, '_>,
+        flows: Vec<Flow>,
+        place: Place,
+    ) -> Result<(), Refusal> {
+        for flow in flows {
+            // A field of a value built is held as the value holds its
+            // fields, but a field of the tuple a function ends in, which
+            // counts once.
+            let place = match (place, flow.slot) {
+                (Place::Binder(hold), Some(slot)) => Place::Binder(hold.field(slot)),
+                (Place::Result(hold), Some(slot)) if flow.tuple => match hold.field(slot) {
+                    Hold::Ghost => Place::Binder(Hold::Ghost),
+                    _ => Place::Result(hold),
+                },
+                (Place::Result(hold), Some(slot)) => Place::Binder(hold.field(slot)),
+                (Place::Result(Hold::Ghost), None) => Place::Binder(Hold::Ghost),
+                (place, _) => place,
+            };
+            let site = flow.site;
+            let count = match place {
+                Place::Binder(Hold::Ghost) => continue,
+                Place::Binder(Hold::Free) => Count {
+                    times: Times::Many,
+                    copied: Some(site),
+                    runs: Some(site),
+                    valued: Some(site),
+                    ..Count::once(site)
+                },
+                Place::Binder(Hold::Linear) => Count {
+                    runs: Some(site),
+                    valued: Some(site),
+                    ..Count::once(site)
+                },
+                Place::Binder(Hold::Tracked) | Place::Result(_) => Count {
+                    valued: Some(site),
+                    ..Count::once(site)
+                },
+                Place::Once => Count::once(site),
+            };
+            match flow.what {
+                Flowing::Path(path) => self.count(path, count),
+                Flowing::ErasedFunction if count.valued.is_some() => {
+                    return Err(here.world.fault(
+                        Asked {
+                            term: site,
+                            ..here.asked
+                        },
+                        Wrong::ErasedRuns,
+                    ));
+                }
+                Flowing::ErasedFunction => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The flows of a field held `hold` of a value built, a tuple where
+    /// `tuple` says: they flow out with it.
+    pub(crate) fn slotted(flows: Vec<Flow>, hold: Hold, tuple: bool) -> Vec<Flow> {
+        flows
+            .into_iter()
+            .map(|flow| Flow {
+                slot: Some(flow.slot.map_or(hold, |slot| hold.field(slot))),
+                tuple,
+                ..flow
+            })
+            .collect()
+    }
+
+    /// The flows of a field `field` of a value whose flows are `flows`.
+    pub(crate) fn projected(world: &World<'_>, flows: Vec<Flow>, field: u32) -> Vec<Flow> {
+        flows
+            .into_iter()
+            .filter_map(|flow| match flow.what {
+                Flowing::Path(path) => Some(Flow {
+                    what: Flowing::Path(world.path_below(path, &[field])),
+                    slot: None,
+                    tuple: false,
+                    ..flow
+                }),
+                Flowing::ErasedFunction => None,
+            })
+            .collect()
+    }
+
+    /// What two branches used: `other` after `self`.
+    pub(crate) fn join(&mut self, world: &World<'_>, other: Counting) {
+        match (self.diverges, other.diverges) {
+            (true, false) => {
+                *self = other;
+                return;
+            }
+            (false, true) => return,
+            _ => {}
+        }
+        let mut other = other;
+        // A path that flows out of one branch alone is used there, once.
+        self.flows_alone(&other.flows);
+        other.flows_alone(&self.flows);
+        let mut theirs = other.counts;
+        lift(world, &self.counts, &mut theirs);
+        lift(world, &theirs, &mut self.counts);
+        let mut joined = BTreeMap::new();
+        for (path, count) in std::mem::take(&mut self.counts) {
+            let count = match theirs.remove(&path) {
+                Some(their) => count.join(their),
+                None => count.alone(),
+            };
+            joined.insert(path, count);
+        }
+        for (path, count) in theirs {
+            joined.insert(path, count.alone());
+        }
+        self.counts = joined;
+        self.flow(other.flows);
+    }
+
+    /// Counts once each path that flows out of this branch and not out
+    /// of the other, whose flows are `others`.
+    fn flows_alone(&mut self, others: &[Flow]) {
+        let alone: Vec<Flow> = self
+            .flows
+            .iter()
+            .filter(|flow| {
+                matches!(flow.what, Flowing::Path(_))
+                    && !others.iter().any(|other| other.what == flow.what)
+            })
+            .copied()
+            .collect();
+        for flow in alone {
+            if let Flowing::Path(path) = flow.what {
+                self.count(path, Count::once(flow.site));
+            }
+            self.flows.retain(|kept| kept.what != flow.what);
+        }
+    }
+
+    /// Gives the uses of each variable `aliases` names to the path it
+    /// stands for.
+    pub(crate) fn alias(&mut self, world: &World<'_>, aliases: &[Alias]) {
+        if aliases.is_empty() {
+            return;
+        }
+        let moved: Vec<(Path, Count)> = self
+            .counts
+            .iter()
+            .filter(|(path, _)| {
+                let level = world.path_node(**path).level;
+                aliases.iter().any(|alias| alias.level == level)
+            })
+            .map(|(path, count)| (*path, *count))
+            .collect();
+        for (path, count) in moved {
+            self.counts.remove(&path);
+            let node = world.path_node(path);
+            let alias = aliases
+                .iter()
+                .find(|alias| alias.level == node.level)
+                .expect("an alias of the level");
+            self.count(world.path_below(alias.path, &node.fields), count);
+        }
+        self.flows = std::mem::take(&mut self.flows)
+            .into_iter()
+            .map(|flow| match flow.what {
+                Flowing::Path(path) => {
+                    let node = world.path_node(path);
+                    match aliases.iter().find(|alias| alias.level == node.level) {
+                        Some(alias) => Flow {
+                            what: Flowing::Path(world.path_below(alias.path, &node.fields)),
+                            ..flow
+                        },
+                        None => flow,
+                    }
+                }
+                Flowing::ErasedFunction => flow,
+            })
+            .collect();
+    }
+
+    /// In the branch of a `match` on `scrutinee` that binds `fields`, a
+    /// path below the scrutinee is a path below the field it goes
+    /// through, and the scrutinee whole is each field.
+    pub(crate) fn through(&mut self, world: &World<'_>, scrutinee: Path, fields: &[u32]) {
+        let root = world.path_node(scrutinee).clone();
+        let moved: Vec<(Path, Count)> = self
+            .counts
+            .iter()
+            .filter(|(path, _)| {
+                let node = world.path_node(**path);
+                node.level == root.level && node.fields.starts_with(&root.fields)
+            })
+            .map(|(path, count)| (*path, *count))
+            .collect();
+        for (path, count) in moved {
+            self.counts.remove(&path);
+            let node = world.path_node(path).clone();
+            match node.fields.get(root.fields.len()) {
+                Some(&field) => match fields.get(field as usize) {
+                    Some(&level) => {
+                        let rest = &node.fields[root.fields.len() + 1..];
+                        self.count(world.use_path(level, rest), count);
+                    }
+                    None => self.count(path, count),
+                },
+                None => {
+                    for &level in fields {
+                        self.count(world.use_path(level, &[]), count);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether a use of `path` itself was counted.
+    pub(crate) fn uses_path(&self, path: Path) -> bool {
+        self.counts.contains_key(&path)
+    }
+
+    /// The answer of what the rule used.
+    pub(crate) fn uses(self, world: &World<'_>) -> Uses {
+        if self.counts.is_empty() && self.flows.is_empty() && !self.diverges {
+            return Uses::default();
+        }
+        Uses(Some(world.uses.intern(UsesNode {
+            counts: self.counts.into_iter().collect(),
+            flows: self.flows.into_boxed_slice(),
+            diverges: self.diverges,
+        })))
+    }
+}
+
+/// A record one branch used whole and another field by field, each
+/// field once, is one use there: the fields `theirs` used of a path
+/// `mine` used whole are a use of that path.
+fn lift(world: &World<'_>, mine: &BTreeMap<Path, Count>, theirs: &mut BTreeMap<Path, Count>) {
+    for path in mine.keys() {
+        if theirs.contains_key(path) {
+            continue;
+        }
+        let whole = world.path_node(*path);
+        let below: Vec<Path> = theirs
+            .keys()
+            .filter(|part| {
+                let node = world.path_node(**part);
+                node.level == whole.level
+                    && node.fields.len() > whole.fields.len()
+                    && node.fields.starts_with(&whole.fields)
+            })
+            .copied()
+            .collect();
+        if below.is_empty() || below.iter().any(|part| theirs[part].times != Times::One) {
+            continue;
+        }
+        let mut counts = below.iter().map(|part| theirs[part]);
+        let first = counts.next().expect("a field used");
+        let count = counts.fold(first, |kept, count| Count {
+            times: Times::One,
+            ..kept.sum(count)
+        });
+        for part in below {
+            theirs.remove(&part);
+        }
+        theirs.insert(*path, count);
+    }
+}
+
+impl Here<'_, '_> {
+    /// The question about `term`, a part that stands where nothing is
+    /// counted, in `context`.
+    pub(crate) fn erased(self, term: Term, context: Context) -> Asked {
+        Asked {
+            standing: Standing::Erased,
+            ..self.part(term, context, None)
+        }
+    }
+
+    /// Whether this question stands where nothing is counted.
+    pub(crate) fn uncounted(self) -> bool {
+        self.asked.standing == Standing::Erased
+    }
+}
+
+/// How a binder of `type_`, read in `context`, written with `mark`,
+/// holds a value where `standing` says.
+#[rule]
+pub(crate) fn hold_of<'b>(
+    asked: Asked,
+    (type_, context, mark, standing): (Value, Context, Option<Class>, Standing),
+    world: &World<'b>,
+) -> Result<Hold, Refusal> {
+    if standing == Standing::Erased || mark == Some(Class::Ghost) {
+        return Ok(Hold::Ghost);
+    }
+    // Inside a value held `tracked`, a `ghost type` is read by its
+    // fields.
+    let property = match mark == Some(Class::Tracked) || standing == Standing::Tracked {
+        true => Property::Fields,
+        false => Property::Class,
+    };
+    let class = ask(world.property(property, type_, context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(Hold::of(TypeClass::of_word(class.0), mark, standing))
+}
+
+/// Where the fields of a value held `hold` are read: inside a value
+/// held `tracked`, by the fields of a `ghost type`.
+pub(crate) fn under(hold: Hold) -> Standing {
+    match hold {
+        Hold::Tracked => Standing::Tracked,
+        _ => Standing::Runs,
+    }
+}
+
+/// A field of a value: its type, its value and the mark of its binder.
+#[derive(Clone, Copy, Debug)]
+struct Field {
+    type_: Value,
+    whole: Value,
+    mark: Option<Class>,
+}
+
+/// The fields of `whole`, of `type_`, a tuple type or a record; none
+/// for another type.
+fn fields_of(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    (type_, whole): (Value, Value),
+) -> Result<Option<Vec<Field>>, Refusal> {
+    let world = here.world;
+    let head = here.read_type(budget, type_)?;
+    let (closure, mut values, skip) = match world.store.node(head) {
+        Node::TupleType(closure) => (closure, Vec::new(), 0),
+        Node::Rigid {
+            global,
+            instance,
+            arguments,
+        } if world
+            .source(global.source)
+            .constructors(global.member)
+            .len()
+            == 1 =>
+        {
+            let (closure, parameters) = record_binders(here, budget, global, instance, arguments)?;
+            let skip = parameters.len();
+            (closure, parameters, skip)
+        }
+        _ => return Ok(None),
+    };
+    let reader = here.reader();
+    let marks = binders_of(world, closure);
+    let count = reader.binders(closure).saturating_sub(skip);
+    let mut fields = Vec::with_capacity(count);
+    for field in 0..count {
+        let type_ = reader
+            .binder_type(&mut budget.work(), closure, &values)
+            .map_err(|wrong| here.refuse(wrong))?;
+        let value = reader
+            .project(&mut budget.work(), whole, field as u32)
+            .map_err(|wrong| here.refuse(wrong))?;
+        fields.push(Field {
+            type_,
+            whole: value,
+            mark: marks.get(skip + field).copied().flatten(),
+        });
+        values.push(value);
+    }
+    Ok(Some(fields))
+}
+
+/// Each step of `fields` below a variable of `type_` whose value is
+/// `whole`; none where a step is no field of a tuple or a record.
+fn at_path(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    (type_, whole): (Value, Value),
+    fields: &[u32],
+) -> Result<Option<Vec<Field>>, Refusal> {
+    let mut steps: Vec<Field> = Vec::with_capacity(fields.len());
+    for &field in fields {
+        let (type_, whole) = steps
+            .last()
+            .map_or((type_, whole), |step| (step.type_, step.whole));
+        let Some(all) = fields_of(here, budget, (type_, whole))? else {
+            return Ok(None);
+        };
+        let Some(&step) = all.get(field as usize) else {
+            return Ok(None);
+        };
+        steps.push(step);
+    }
+    Ok(Some(steps))
+}
+
+/// Closes `binders`, the last bound in `counting`'s scope: the uses of
+/// each are judged against how it holds its value, and leave. What flows
+/// out of the scope from a binder counts once there.
+#[rule]
+pub(crate) fn close<'b>(
+    asked: Asked,
+    (mut counting, binders): (Counting, Vec<Binder>),
+    world: &World<'b>,
+) -> Result<Counting, Refusal> {
+    if binders.is_empty() {
+        return Ok(counting);
+    }
+    let levels = |level: u32| binders.iter().any(|binder| binder.level == level);
+    let mut flows = Vec::new();
+    for flow in std::mem::take(&mut counting.flows) {
+        match flow.what {
+            Flowing::Path(path) if levels(world.path_node(path).level) => {
+                counting.count(path, Count::once(flow.site));
+            }
+            _ => flows.push(flow),
+        }
+    }
+    counting.flows = flows;
+    let mut budget = Budget::new();
+    for binder in binders {
+        let mut used: Vec<(Box<[u32]>, Count)> = Vec::new();
+        let paths: Vec<Path> = counting
+            .counts
+            .keys()
+            .filter(|path| world.path_node(**path).level == binder.level)
+            .copied()
+            .collect();
+        for path in paths {
+            let count = counting.counts.remove(&path).expect("a path counted");
+            used.push((world.path_node(path).fields.clone(), count));
+        }
+        if used.is_empty() && !binder.hold.once() {
+            continue;
+        }
+        used.sort_by(|left, right| left.0.cmp(&right.0));
+        let inside = Here::new(
+            world,
+            Asked {
+                term: binder.site,
+                context: binder.context,
+                expected: None,
+                ..asked
+            },
+        );
+        let variable = world.store.variable(binder.level);
+        let fault = move |usage, fields: &[u32], site: Term, other: Option<Term>| {
+            world.fault(
+                Asked {
+                    term: site,
+                    ..asked
+                },
+                Wrong::Usage {
+                    usage,
+                    path: world.use_path(binder.level, fields),
+                    other,
+                },
+            )
+        };
+        // Each path used, with what the paths above it used.
+        for index in 0..used.len() {
+            let (fields, own) = used[index].clone();
+            let mut count = own;
+            for (above, their) in &used[..index] {
+                if fields.starts_with(above) && above.len() < fields.len() {
+                    count = their.sum(count);
+                }
+            }
+            let mut hold = binder.hold;
+            if !fields.is_empty() {
+                let Some(steps) = at_path(inside, &mut budget, (binder.type_, variable), &fields)?
+                else {
+                    continue;
+                };
+                for step in steps {
+                    let own = hold_of(
+                        inside.asked,
+                        (step.type_, binder.context, step.mark, under(hold)),
+                        world,
+                    )
+                    .await?;
+                    hold = hold.field(own);
+                }
+            }
+            match hold {
+                Hold::Free => {}
+                Hold::Ghost => {
+                    if let Some(site) = count.valued {
+                        return Err(fault(Usage::ErasedUsed, &fields, site, None));
+                    }
+                }
+                Hold::Linear | Hold::Tracked => {
+                    if let (Hold::Linear, Some(site)) = (hold, count.copied) {
+                        return Err(fault(Usage::Copied, &fields, site, None));
+                    }
+                    if let (Hold::Tracked, Some(site)) = (hold, count.runs) {
+                        return Err(fault(Usage::TokenWhereValueRuns, &fields, site, None));
+                    }
+                    match count.times {
+                        Times::One => {}
+                        Times::Many => {
+                            let site = count.second.unwrap_or(count.first);
+                            return Err(fault(Usage::UsedTwice, &fields, site, Some(count.first)));
+                        }
+                        Times::Disagree => {
+                            return Err(fault(Usage::BranchesDisagree, &fields, count.first, None));
+                        }
+                    }
+                }
+            }
+        }
+        if counting.diverges {
+            continue;
+        }
+        // Each part held once that no use reaches: a part some use is
+        // below is read for its fields.
+        let mut parts: Vec<(Vec<u32>, Hold)> = vec![(Vec::new(), binder.hold)];
+        while let Some((fields, hold)) = parts.pop() {
+            if used.iter().any(|(above, _)| fields.starts_with(above)) {
+                continue;
+            }
+            let below = used
+                .iter()
+                .any(|(path, _)| path.starts_with(&fields) && path.len() > fields.len());
+            if !below {
+                if hold.once() {
+                    return Err(fault(Usage::NeverUsed, &fields, binder.site, None));
+                }
+                continue;
+            }
+            let Some(steps) = at_path(inside, &mut budget, (binder.type_, variable), &fields)?
+            else {
+                continue;
+            };
+            let (type_, whole) = steps
+                .last()
+                .map_or((binder.type_, variable), |step| (step.type_, step.whole));
+            let Some(all) = fields_of(inside, &mut budget, (type_, whole))? else {
+                continue;
+            };
+            for (field, step) in all.into_iter().enumerate() {
+                let own = hold_of(
+                    inside.asked,
+                    (step.type_, binder.context, step.mark, under(hold)),
+                    world,
+                )
+                .await?;
+                let mut path = fields.clone();
+                path.push(field as u32);
+                parts.push((path, hold.field(own)));
+            }
+        }
+    }
+    Ok(counting)
+}
+
+/// Refuses what a function written inside another uses of the
+/// variables around it, where it runs (`language/syntax.md`, Functions,
+/// LUS4004): each of them held otherwise than `ghost`, or, for the
+/// function of a join point, held once.
+#[rule]
+pub(crate) fn captures<'b>(
+    asked: Asked,
+    (counting, join): (Counting, bool),
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let depth = world.depth(asked.context);
+    let mut seen: Vec<u32> = Vec::new();
+    let counts: Vec<(Path, Count)> = counting.counts.into_iter().collect();
+    for (path, count) in counts {
+        let level = world.path_node(path).level;
+        if level >= depth || seen.contains(&level) {
+            continue;
+        }
+        seen.push(level);
+        let index = depth - 1 - level;
+        let Some(type_) = world.type_of(asked.context, index) else {
+            continue;
+        };
+        let mark = world.mark_of(asked.context, index);
+        let hold = hold_of(asked, (type_, asked.context, mark, Standing::Runs), world).await?;
+        let refused = match join {
+            true => hold.once(),
+            false => hold != Hold::Ghost,
+        };
+        if refused {
+            return Err(world.fault(
+                Asked {
+                    term: count.first,
+                    ..asked
+                },
+                Wrong::Captured { path, join },
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Why a count is refused (LUS4001).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Usage {
+    /// A path used once is used again; the fault's other place is the
+    /// first use.
+    UsedTwice,
+    /// A path used once is not used on a path of the code.
+    NeverUsed,
+    /// A path used once is used by one branch and not by another.
+    BranchesDisagree,
+    /// A path used once flows into a binder held `free`.
+    Copied,
+    /// An erased path stands where a value must exist.
+    ErasedUsed,
+    /// A token stands where a value of the program runs.
+    TokenWhereValueRuns,
+}
+
+/// Adds what `typed` used to `counting`, and counts what flows out of
+/// it at a binder of `type_` with no mark, read where `asked` stands.
+#[rule]
+pub(crate) fn placed<'b>(
+    asked: Asked,
+    (mut counting, typed, type_): (Counting, Typed, Value),
+    world: &World<'b>,
+) -> Result<Counting, Refusal> {
+    let flows = counting.add(world, typed);
+    if flows.is_empty() {
+        return Ok(counting);
+    }
+    let standing = match asked.standing {
+        Standing::Tracked => Standing::Tracked,
+        _ => Standing::Runs,
+    };
+    let hold = hold_of(asked, (type_, asked.context, None, standing), world).await?;
+    counting.place(Here::new(world, asked), flows, Place::Binder(hold))?;
+    Ok(counting)
+}
+
+/// Whether no value of `type_`, read in `context`, can be built (rule 5
+/// of Rules): a path that holds one has ended, and owes nothing it
+/// leaves unused.
+#[rule]
+pub(crate) fn never_built<'b>(
+    asked: Asked,
+    (type_, context): (Value, Context),
+    world: &World<'b>,
+) -> Result<bool, Refusal> {
+    let built = ask(world.property(Property::Built, type_, context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(built.0 == 0)
+}

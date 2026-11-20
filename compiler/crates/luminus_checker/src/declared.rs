@@ -22,9 +22,11 @@
 //!
 //! A proposition holds on closed values alone where it computes to the
 //! `Unit`, is an `Equal` of two closed numbers that are one, a tuple of
-//! such, or the negation of one that fails: it computes to the `Empty`,
-//! is an `Equal` of two closed numbers that differ, or a tuple with such
-//! a field.
+//! such, or a function of one binder whose binder fails or whose result
+//! holds; it fails where it computes to the `Empty`, is an `Equal` of two
+//! closed numbers that differ, a tuple with such a field, or a function
+//! of one binder whose binder holds and whose result fails. The negation
+//! `Not(P)` is the function from `P` to the `Empty`.
 //!
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
@@ -472,21 +474,23 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 Ok(wanted)
             }
-            // `Not(P)`: a function of one binder to the `Empty`.
+            // `P -> Q`: it holds where `P` fails or `Q` holds, and fails
+            // where `P` holds and `Q` fails; `Not(P)` is `P -> Empty`.
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let negated = self.binder_type(work, closure, &[])?;
+                let premise = self.binder_type(work, closure, &[])?;
                 let proof = store.value(Node::Proof {
-                    proposition: negated,
+                    proposition: premise,
                 });
-                let result = self.result(work, closure, &[proof])?;
-                let result = self.weak_head(work, result)?;
-                let empty = self
-                    .rigid_parts(result)
-                    .is_some_and(|(global, _, _)| self.known(global) == Some(Known::Empty));
-                if !empty {
+                let conclusion = self.result(work, closure, &[proof])?;
+                let premise_settles =
+                    work.nested(|work| self.holds_closed(work, premise, !wanted))?;
+                if wanted && premise_settles {
+                    return Ok(true);
+                }
+                if !wanted && !premise_settles {
                     return Ok(false);
                 }
-                work.nested(|work| self.holds_closed(work, negated, !wanted))
+                work.nested(|work| self.holds_closed(work, conclusion, wanted))
             }
             _ => Ok(false),
         }

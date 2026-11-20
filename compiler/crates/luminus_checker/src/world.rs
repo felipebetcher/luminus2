@@ -15,6 +15,7 @@ use crate::convert::AtMost;
 use crate::features::actions::Bound;
 use crate::features::held::{Held, HeldNode};
 use crate::features::termination::{Reached, ReachedNode};
+use crate::features::uses::{Path, PathNode, Standing, Usage, Uses, UsesNode};
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
 /// The block in work, and what the rules share.
@@ -29,6 +30,10 @@ pub struct World<'b> {
     pub(crate) reached: Interned<ReachedNode>,
     /// What values hold that may not end (`features/held.rs`).
     pub(crate) held: Interned<HeldNode>,
+    /// What answers used and what flows out of them
+    /// (`features/uses.rs`).
+    pub(crate) uses: Interned<UsesNode>,
+    pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
@@ -48,6 +53,8 @@ impl<'b> World<'b> {
             typed: Interned::new(),
             reached: Interned::new(),
             held: Interned::new(),
+            uses: Interned::new(),
+            paths: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
             properties: crate::features::properties::Tables::new(),
@@ -107,7 +114,32 @@ impl<'b> World<'b> {
             refinements: self.refinements(context),
             held,
             bound,
+            mark: None,
         })))
+    }
+
+    /// The context whose last variable's binder is written with `mark`.
+    pub(crate) fn with_mark(
+        &self,
+        context: Context,
+        mark: Option<luminus_terms::Class>,
+    ) -> Context {
+        match (self.context(context), mark) {
+            (Some(node), Some(_)) => {
+                Context(Some(self.contexts.intern(ContextNode { mark, ..*node })))
+            }
+            _ => context,
+        }
+    }
+
+    /// The mark written on the binder of the variable `index`, counted
+    /// from the innermost.
+    pub(crate) fn mark_of(&self, context: Context, index: u32) -> Option<luminus_terms::Class> {
+        let mut at = context;
+        for _ in 0..index {
+            at = self.context(at)?.parent;
+        }
+        self.context(at).and_then(|node| node.mark)
     }
 
     /// The context with `refinements` in force in place of its own. A
@@ -248,6 +280,8 @@ pub struct ContextNode {
     pub(crate) held: Held,
     /// What the variable is to rule 6 (`features/actions.rs`).
     pub(crate) bound: Bound,
+    /// The mark written on its binder.
+    pub(crate) mark: Option<luminus_terms::Class>,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -257,6 +291,14 @@ pub struct ContextNode {
 pub struct Clock {
     pub(crate) declared: u32,
     pub(crate) position: u32,
+}
+
+impl Clock {
+    /// The clock of what reads nothing of the block in work.
+    pub const FINISHED: Clock = Clock {
+        declared: 0,
+        position: 0,
+    };
 }
 
 /// A question about a term of the block in work.
@@ -269,6 +311,9 @@ pub struct Asked {
     /// The member whose terms it reads, which a fault names.
     pub(crate) member: Member,
     pub(crate) clock: Clock,
+    /// Where it stands, which says what is counted in it
+    /// (`features/uses.rs`).
+    pub(crate) standing: Standing,
 }
 
 /// What a term was found to be.
@@ -283,6 +328,8 @@ pub struct TypedNode {
     pub(crate) reached: Reached,
     /// What its value holds that may not end (`features/held.rs`).
     pub(crate) held: Held,
+    /// What it used, and what flows out of it (`features/uses.rs`).
+    pub(crate) uses: Uses,
 }
 
 impl luminus_rules::Value for Typed {
@@ -431,6 +478,22 @@ pub enum Wrong {
     /// A call that is no term inside an expression, not bound in front
     /// of its statement (`language/syntax.md`, Blocks).
     NewValueInside,
+    /// A value used otherwise than how its binder holds it (LUS4001,
+    /// `language/theory.md`, Classes): the path, the place of the use
+    /// (the fault's term), and the other place the message names, the
+    /// first use of one used twice.
+    Usage {
+        usage: Usage,
+        path: Path,
+        other: Option<Term>,
+    },
+    /// A function that runs, written inside another, uses a variable of
+    /// the program around it; or the function of a join point one used
+    /// once (LUS4004, `language/syntax.md`, Functions).
+    Captured { path: Path, join: bool },
+    /// An erased function stands where a value must exist (LUS4002,
+    /// `language/theory.md`, Three kinds of function).
+    ErasedRuns,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads

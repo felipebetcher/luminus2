@@ -9,16 +9,24 @@
 //! block admitted before always unfolds, where its kind of declaration
 //! lets it.
 //!
+//! What evaluating a closure gives, and what opening a value to its weak
+//! head gives, is kept in the store by all it read (`values.rs`,
+//! `ReadUnder`), for every rule: a rule that reads again what any rule
+//! read reads it in one lookup. A value kept saves the steps that made it,
+//! and never changes what a computation gives: only one that ends keeps
+//! its value, the one every rule computes.
+//!
 //! Time: O(the steps of the computation), each bounded by the budget the
-//! rule gives. Space: the values made, in the store.
+//! rule gives, and expected O(1) for each closure or value kept. Space:
+//! the values made, in the store, and one entry for each kept.
 
-use luminus_structures::{GrowingStack, Map, Stacks, deeper};
+use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
 use crate::values::{
-    Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine,
-    Statement, StatementClosure, Store, Value,
+    Closure, Elimination, Environment, Global, Head, Instance, Node, ReadUnder, Refinements,
+    Source, Spine, Statement, StatementClosure, Store, Value,
 };
 use crate::world::{Clock, Context, Missing, Wrong};
 
@@ -45,7 +53,6 @@ impl Budget {
         Work {
             budget: self,
             stack: GrowingStack::new(STACK, Stacks::default()),
-            heads: Map::default(),
         }
     }
 }
@@ -54,10 +61,6 @@ impl Budget {
 pub struct Work<'a> {
     budget: &'a mut Budget,
     stack: GrowingStack,
-    /// The weak head each value read in this computation came to, by what
-    /// it was read under: a value that waits is opened once however often
-    /// it is read.
-    heads: Map<(Value, Clock, Refinements, Context, u32), Value>,
 }
 
 impl Work<'_> {
@@ -112,26 +115,68 @@ impl<'w, 'b> Reader<'w, 'b> {
         environment: Environment,
         term: Term,
     ) -> Result<Value, Wrong> {
-        work.nested(|work| self.evaluate_form(work, source, instance, environment, term))
-    }
-
-    fn evaluate_form(
-        self,
-        work: &mut Work<'_>,
-        source: Source,
-        instance: Instance,
-        environment: Environment,
-        term: Term,
-    ) -> Result<Value, Wrong> {
-        work.step()?;
-        let block = self.world.source(source);
-        let store = self.store();
         let closure = Closure {
             source,
             instance,
             term,
             environment,
         };
+        let Some(key) = self.kept(closure) else {
+            return work.nested(|work| self.evaluate_form(work, closure));
+        };
+        let evaluations = &self.store().evaluations;
+        if let Some(value) = evaluations.get(&key) {
+            return Ok(value);
+        }
+        let value = work.nested(|work| self.evaluate_form(work, closure))?;
+        evaluations.fill(key, value);
+        Ok(value)
+    }
+
+    /// What the value of `closure` is kept by, where it is kept: the
+    /// closure with what evaluating it reads. A term of the block in work
+    /// reads the clock, and under variables what this reader holds of
+    /// them; a term of a finished block under no variable reads nothing
+    /// but itself. A term of a finished block under variables is read by
+    /// a computation, which makes its environments new: it is not kept,
+    /// nor a form whose value is its closure or a lookup, made again for
+    /// less than keeping it costs.
+    fn kept(self, closure: Closure) -> Option<ReadUnder<Closure>> {
+        if let Form::Variable(_)
+        | Form::Mention(..)
+        | Form::Sort(..)
+        | Form::FunctionType { .. }
+        | Form::Function { .. }
+        | Form::TupleType { .. } = self.world.source(closure.source).form(closure.term)
+        {
+            return None;
+        }
+        let closed = closure.environment == Environment::EMPTY;
+        let work = closure.source == Source::Work;
+        if !closed && !work {
+            return None;
+        }
+        let under = self.under(closure);
+        Some(ReadUnder {
+            clock: if work { under.clock } else { Clock::FINISHED },
+            ..if closed {
+                ReadUnder::closed(closure)
+            } else {
+                under
+            }
+        })
+    }
+
+    fn evaluate_form(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
+        let Closure {
+            source,
+            instance,
+            term,
+            environment,
+        } = closure;
+        work.step()?;
+        let block = self.world.source(source);
+        let store = self.store();
         Ok(match block.form(term) {
             Form::Variable(index) => store.lookup(environment, index).ok_or(Wrong::Malformed)?,
             Form::Mention(target, site) => {
@@ -566,7 +611,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `closure`'s environment with the last `fields` of `arguments`, then
     /// a proof of what each of `hypotheses` states, read under the names
     /// before it.
-    fn fields_and_proofs(
+    pub(crate) fn fields_and_proofs(
         self,
         work: &mut Work<'_>,
         closure: Closure,
@@ -772,6 +817,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.eliminated(work, called, rest).map(Some)
     }
 
+    /// `subject` with all this reader reads it under.
+    fn under<T>(self, subject: T) -> ReadUnder<T> {
+        ReadUnder {
+            subject,
+            clock: self.clock,
+            refinements: self.refinements,
+            context: self.context,
+            depth: self.depth,
+        }
+    }
+
     /// `value` with what waits at its head opened: each definition
     /// unfolded, as far as the clock lets it, and each variable a branch
     /// solved read as its solution.
@@ -779,30 +835,23 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(self.store().node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        let key = |value| {
-            (
-                value,
-                self.clock,
-                self.refinements,
-                self.context,
-                self.depth,
-            )
-        };
-        if let Some(head) = work.heads.get(&key(value)) {
-            return Ok(*head);
+        let heads = &self.store().heads;
+        let reading = |value| self.under(value);
+        if let Some(head) = heads.get(&reading(value)) {
+            return Ok(head);
         }
         let mut read = vec![value];
         let mut at = value;
         while let Some(opened) = self.open(work, at)? {
             at = opened;
-            if let Some(head) = work.heads.get(&key(at)) {
-                at = *head;
+            if let Some(head) = heads.get(&reading(at)) {
+                at = head;
                 break;
             }
             read.push(at);
         }
         for value in read {
-            work.heads.insert(key(value), at);
+            heads.fill(reading(value), at);
         }
         Ok(at)
     }

@@ -736,6 +736,7 @@ impl Converting<'_, '_> {
                 SequenceStatement::Take {
                     constructor: left_constructor,
                     names: left_names,
+                    hypotheses: left_hypotheses,
                     others: left_others,
                     default: left_default,
                     ..
@@ -746,6 +747,7 @@ impl Converting<'_, '_> {
                 SequenceStatement::Take {
                     constructor: right_constructor,
                     names: right_names,
+                    hypotheses: right_hypotheses,
                     others: right_others,
                     default: right_default,
                     ..
@@ -768,8 +770,13 @@ impl Converting<'_, '_> {
         };
         let left_arms = arms(left_others, left_default);
         let right_arms = arms(right_others, right_default);
+        // A statement binds its fields, then a proof of each hypothesis.
+        let fields = |names: usize, hypotheses: luminus_terms::Terms<'_>| {
+            names.checked_sub(hypotheses.len()).ok_or(Wrong::Malformed)
+        };
+        let left_fields = fields(left_names.len(), left_hypotheses)?;
         if left_constructor != right_constructor
-            || left_names.len() != right_names.len()
+            || left_fields != fields(right_names.len(), right_hypotheses)?
             || left_arms.len() != right_arms.len()
         {
             return Ok(false);
@@ -777,55 +784,55 @@ impl Converting<'_, '_> {
         for ((left_number, left_arm), (right_number, right_arm)) in
             left_arms.into_iter().zip(right_arms)
         {
-            let left_form = left_block.branch_form(left_arm);
-            let right_form = right_block.branch_form(right_arm);
-            if left_number != right_number || left_form.names.len() != right_form.names.len() {
-                return Ok(false);
-            }
-            let names = left_form.names.len() as u32;
-            let variables: Vec<Value> = (0..names)
-                .map(|index| store.variable(depth + index))
-                .collect();
-            let one = self.reader.evaluate(
-                work,
-                left.closure.source,
-                left.closure.instance,
-                self.reader.extended(left.closure.environment, &variables),
-                left_form.body,
-            )?;
-            let other = self.reader.evaluate(
-                work,
-                right.closure.source,
-                right.closure.instance,
-                self.reader.extended(right.closure.environment, &variables),
-                right_form.body,
-            )?;
-            if !self.compare(work, depth + names, one, other, Comparison::Same)? {
+            if left_number != right_number
+                || !self.branches_same(
+                    work,
+                    depth,
+                    (left.closure, left_block.branch_form(left_arm)),
+                    (right.closure, right_block.branch_form(right_arm)),
+                )?
+            {
                 return Ok(false);
             }
         }
-        let names = left_names.len() as u32;
-        let variables: Vec<Value> = (0..names)
+        let variables: Vec<Value> = (0..left_fields as u32)
             .map(|index| store.variable(depth + index))
             .collect();
         let rest = |statement: crate::values::StatementClosure,
+                    (hypotheses, names): (luminus_terms::Terms<'_>, usize),
                     next: luminus_terms::StatementCursor,
                     work: &mut Work<'_>| {
+            let environment = self.reader.fields_and_proofs(
+                work,
+                statement.closure,
+                &variables,
+                left_fields,
+                hypotheses,
+            )?;
             self.reader.sequence_from(
                 work,
                 Closure {
-                    environment: self
-                        .reader
-                        .extended(statement.closure.environment, &variables),
+                    environment,
                     ..statement.closure
                 },
-                (next.word(), statement.before + names),
+                (next.word(), statement.before + names as u32),
                 None,
             )
         };
-        let one = rest(left, left_next, work)?;
-        let other = rest(right, right_next, work)?;
-        self.compare(work, depth + names, one, other, Comparison::Same)
+        let one = rest(left, (left_hypotheses, left_names.len()), left_next, work)?;
+        let other = rest(
+            right,
+            (right_hypotheses, right_names.len()),
+            right_next,
+            work,
+        )?;
+        self.compare(
+            work,
+            depth + left_fields as u32,
+            one,
+            other,
+            Comparison::Same,
+        )
     }
 
     /// Two `match`es that wait on one value (`language/theory.md`,
@@ -833,7 +840,7 @@ impl Converting<'_, '_> {
     /// the same of their scope: each variable its branches read, and a
     /// variable read only through fields at those fields. Of two terms,
     /// where they have branches for the same constructors and each pair of
-    /// branches gives one value over the same new variables.
+    /// branches gives one value over the same new variables (`branches_same`).
     fn matches_same(
         &mut self,
         work: &mut Work<'_>,
@@ -862,6 +869,45 @@ impl Converting<'_, '_> {
             return Ok(true);
         }
         self.arms_same(work, depth, left, right)
+    }
+
+    /// Two branches, each read as evaluation reads a branch taken: its
+    /// fields new variables, one for one, and each hypothesis a proof of
+    /// what it states, which no rule reads.
+    fn branches_same(
+        &mut self,
+        work: &mut Work<'_>,
+        depth: u32,
+        (left, left_form): (Closure, luminus_terms::BranchForm<'_>),
+        (right, right_form): (Closure, luminus_terms::BranchForm<'_>),
+    ) -> Result<bool, Wrong> {
+        let fields = left_form.fields();
+        if fields != right_form.fields() {
+            return Ok(false);
+        }
+        let store = self.reader.store();
+        let variables: Vec<Value> = (0..fields as u32)
+            .map(|index| store.variable(depth + index))
+            .collect();
+        let read = |closure: Closure, form: luminus_terms::BranchForm<'_>, work: &mut Work<'_>| {
+            let environment = self.reader.fields_and_proofs(
+                work,
+                closure,
+                &variables,
+                fields,
+                form.hypotheses,
+            )?;
+            self.reader.evaluate(
+                work,
+                closure.source,
+                closure.instance,
+                environment,
+                form.body,
+            )
+        };
+        let one = read(left, left_form, work)?;
+        let other = read(right, right_form, work)?;
+        self.compare(work, depth + fields as u32, one, other, Comparison::Same)
     }
 
     /// Two `match`es of two terms, branch by branch.
@@ -902,34 +948,17 @@ impl Converting<'_, '_> {
         if left_arms.len() != right_arms.len() {
             return Ok(false);
         }
-        let store = self.reader.store();
         for ((left_number, left_arm), (right_number, right_arm)) in
             left_arms.into_iter().zip(right_arms)
         {
-            let left_form = left_block.branch_form(left_arm);
-            let right_form = right_block.branch_form(right_arm);
-            if left_number != right_number || left_form.names.len() != right_form.names.len() {
-                return Ok(false);
-            }
-            let names = left_form.names.len() as u32;
-            let variables: Vec<Value> = (0..names)
-                .map(|index| store.variable(depth + index))
-                .collect();
-            let one = self.reader.evaluate(
-                work,
-                left.source,
-                left.instance,
-                self.reader.extended(left.environment, &variables),
-                left_form.body,
-            )?;
-            let other = self.reader.evaluate(
-                work,
-                right.source,
-                right.instance,
-                self.reader.extended(right.environment, &variables),
-                right_form.body,
-            )?;
-            if !self.compare(work, depth + names, one, other, Comparison::Same)? {
+            if left_number != right_number
+                || !self.branches_same(
+                    work,
+                    depth,
+                    (left, left_block.branch_form(left_arm)),
+                    (right, right_block.branch_form(right_arm)),
+                )?
+            {
                 return Ok(false);
             }
         }

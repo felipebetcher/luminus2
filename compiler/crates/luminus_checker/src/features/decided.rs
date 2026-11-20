@@ -60,7 +60,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         return Err(here.refuse(Wrong::Malformed));
     };
     let certificate = certificate.to_vec();
-    let typed = ask(world.infer(here.part(goal, Context::EMPTY, None))).await?;
+    let typed = ask(world.infer(here.erased(goal, Context::EMPTY))).await?;
     let mut budget = Budget::new();
     here.type_level(&mut budget, typed)?;
     let goal = here.evaluate(&mut budget, Context::EMPTY, goal)?;

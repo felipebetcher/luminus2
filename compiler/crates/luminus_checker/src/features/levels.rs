@@ -162,6 +162,7 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         expected: None,
         member,
         clock,
+        standing: crate::features::uses::Standing::Erased,
     };
     let mut budget = Budget::new();
     let sort = {
