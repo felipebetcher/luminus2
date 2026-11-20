@@ -22,7 +22,7 @@ use crate::features::Here;
 use crate::features::termination::Reaching;
 use crate::questions::Infer;
 use crate::values::{Node, Value};
-use crate::world::{Context, Typed, Wrong};
+use crate::world::{Asked, Context, Typed, Wrong};
 
 pub struct Casts;
 impl Feature for Casts {}
@@ -45,12 +45,12 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let mut reaching = Reaching::default();
     let mut sides = Vec::with_capacity(2);
     for side in [from, to] {
-        let typed = ask(world.infer(here.part(side, context, None))).await?;
+        let typed = ask(world.infer(here.erased(side, context))).await?;
         reaching.add(world, typed);
         here.type_level(&mut budget, typed)?;
         sides.push(here.evaluate(&mut budget, context, side)?);
     }
-    let typed = ask(world.infer(here.part(proof, context, None))).await?;
+    let typed = ask(world.infer(here.erased(proof, context))).await?;
     reaching.add(world, typed);
     // A proof has to end.
     here.ends_here(world.standing(typed))?;
@@ -63,7 +63,9 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     )?;
     let typed = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
     let held = reaching.add_passing(world, typed);
-    Ok(here.typed_holding(sides[1], reaching, held))
+    // A cast is the value it casts.
+    let uses = world.answer(typed).uses;
+    Ok(here.typed_counted(sides[1], reaching, held, uses))
 }
 
 #[rule]
@@ -83,7 +85,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let reader = here.reader();
     let mut budget = Budget::new();
     let mut reaching = Reaching::default();
-    let typed = ask(world.infer(here.part(family, context, None))).await?;
+    let typed = ask(world.infer(here.erased(family, context))).await?;
     reaching.add(world, typed);
     let family_type = reader
         .read_type(&mut budget.work(), world.answer(typed).type_)
@@ -99,7 +101,11 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         .map_err(|wrong| here.refuse(wrong))?;
     let mut sides = Vec::with_capacity(2);
     for side in [left, right] {
-        let typed = ask(world.check(here.part(side, context, Some(binder)))).await?;
+        let typed = ask(world.check(Asked {
+            expected: Some(binder),
+            ..here.erased(side, context)
+        }))
+        .await?;
         reaching.add(world, typed);
         sides.push(here.evaluate(&mut budget, context, side)?);
     }
@@ -107,7 +113,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         .result(&mut budget.work(), closure, &sides[..1])
         .map_err(|wrong| here.refuse(wrong))?;
     here.sort_level(&mut budget, sort)?;
-    let typed = ask(world.infer(here.part(proof, context, None))).await?;
+    let typed = ask(world.infer(here.erased(proof, context))).await?;
     reaching.add(world, typed);
     // What `ap` gives is a proof, which has to end.
     here.ends_here(reaching.reached())?;

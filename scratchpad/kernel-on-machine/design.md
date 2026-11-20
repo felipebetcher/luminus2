@@ -132,17 +132,21 @@ twice, and nothing is logged in an order.
   disagreement stays one) and multiply by the position (`0 x` is 0, `1 x`
   is `x`, many by many is many). A count keeps the sites of its first two
   uses, for the fault.
-- **What a term answers**: its uses, a map from path to count, as if the
-  term stood where a use counts once; and what flows out of it, the paths
+- **Where a term stands** (runs, tracked, erased) is part of its
+  question: a binder bound inside a tracked body is held by the table of
+  a value held `tracked`, and one inside an erased part `ghost`, and the
+  sequences and branches that close them cannot see the function around.
+  A type is asked erased, and counts nothing.
+- **What a term answers**: its uses, a map from path to count; and what
+  flows out of it, the paths
   its value is (a variable, a path, what a block or each branch ends in),
   which the rule that places it counts at the class of the binder it
   flows into. A call's value flows nothing: its arguments were counted
   at the callee's binders.
-- **Placing a part** is the rule's: it multiplies the part's uses by
-  where the part stands (0 in a type, an erased argument or a `ghost`
-  binding; the count of the binder for an argument, many for a `free`
-  one), adds what flows at the binder's class, and adds the parts' uses
-  together.
+- **Placing a part** is the rule's: an argument's uses count as they
+  are, since the call runs once, and what flows out of it is counted at
+  the class of the binder it flows into (many for a `free` one); the
+  parts' uses add.
 - **Branches** join path by path: equal counts stay, others disagree. A
   path of the scrutinee is counted in a branch through the fields the
   branch binds.

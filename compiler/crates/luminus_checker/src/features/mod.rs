@@ -20,6 +20,7 @@ pub mod sorts;
 pub mod termination;
 pub mod tuples;
 pub mod typing;
+pub mod uses;
 pub mod variables;
 
 use luminus_rules::Refusal;
@@ -31,6 +32,7 @@ use crate::evaluate::{Budget, Reader};
 use crate::features::held::Held;
 use crate::features::levels::Needed;
 use crate::features::termination::Reaching;
+use crate::features::uses::Uses;
 use crate::values::{Instance, Level, Node, Source, Value};
 use crate::world::{Asked, Context, TypedNode, Wrong};
 
@@ -179,10 +181,23 @@ impl<'w, 'b> Here<'w, 'b> {
         reaching: Reaching,
         held: Held,
     ) -> crate::world::Typed {
+        self.typed_counted(type_, reaching, held, Uses::default())
+    }
+
+    /// The answer of type `type_` that carries what its parts reached,
+    /// whose value holds `held`, and what it used (`uses.rs`).
+    pub(crate) fn typed_counted(
+        self,
+        type_: Value,
+        reaching: Reaching,
+        held: Held,
+        uses: Uses,
+    ) -> crate::world::Typed {
         self.world.typed(TypedNode {
             type_,
             reached: reaching.reached(),
             held,
+            uses,
         })
     }
 
