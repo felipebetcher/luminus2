@@ -18,8 +18,13 @@ it is, and says where it replaces a scan of the machine by a structure
   around it or fails (`ending.rs`).
 - A space takes a step of its own only where nothing inside it can move
   (`choosing.rs`): it opens a trial for its least choice, restarts a
-  round from what it answered, or refuses what is stuck, logging what
-  each task waited on.
+  round from what it answered, freezes a fact read whole, or refuses
+  what is stuck, logging what each task waited on.
+- A fact can be declared read whole (`luminus_rules::Fact::whole`). A
+  settled space with no choice left freezes it at what it holds, and
+  answers the tasks inside it that wait to read it. A write that moves
+  it after is a fault of the rules: the run ends there, naming the
+  fact and the two spaces (`freezing.rs`).
 - A trial gives its frame back by a trail (`trail.rs`), and the memory
   takes an answer again where what its run read still holds
   (`memory.rs`).
@@ -77,10 +82,8 @@ memory hit and the opening of attempts at depths up to 9000.
 
 ## What is proved and what is assumed
 
-Machine.v can declare a fact read whole and freeze it at the last step
-of a settled group, with a fault where a write moves it after
-(`scratchpad/proof/README.md`, "The machine"). This crate does not
-freeze yet.
+This crate freezes facts read whole as Machine.v does. Where it
+differs, `scratchpad/proof/README.md` ("The machine") says why.
 
 Proved over Machine.v (`scratchpad/proof/rules/`):
 - an answer taken from the memory is the answer the run would give
@@ -107,8 +110,12 @@ compares each ending with Machine.v's: the verdict, the facts owned in
 Root, and the failures logged. The file is written by
 `scratchpad/proof/machine/dump.sh` from the search's quick check, and
 holds only systems whose every order ends alike on the machine, so a
-difference is a fault of the Rust. The other tests are languages written
-for one point each: the memory and attempts (`rules.rs`), patterns,
+difference is a fault of the Rust. The corpus runs again in three orders drawn
+one step at a time (`Machine::draw_order`). `tests/freezing.rs` runs
+the search's programs of facts read whole, each in 201 orders: the runs
+that end without the fault end alike, and the fault comes in every
+order, in none, or in some, as Machine.v says. The other tests are
+languages written for one point each: the memory and attempts (`rules.rs`), patterns,
 guards and contributions (`features.rs`), levels (`levels.rs`) and the
 count of uses (`count.rs`).
 

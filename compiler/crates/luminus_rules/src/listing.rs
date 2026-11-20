@@ -283,6 +283,8 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     /// A block's fact of kind `fact`, told `old` and then `new`.
     fn improve(&self, fact: TypeId, form: ValueId, old: ValueId, new: ValueId) -> Option<ValueId>;
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool;
+    /// Whether a block's fact of kind `fact` is read whole (`Fact::whole`).
+    fn whole(&self, fact: TypeId, form: ValueId) -> bool;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
     /// The language with a rule of a question no feature owns, for any
@@ -657,6 +659,9 @@ impl<'w> Rules<'w, ()> for Nothing {
     fn is_final(&self, _: TypeId, _: ValueId, _: ValueId) -> bool {
         false
     }
+    fn whole(&self, _: TypeId, _: ValueId) -> bool {
+        false
+    }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
     }
@@ -692,6 +697,9 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
         None
     }
     fn is_final(&self, _: TypeId, _: ValueId, _: ValueId) -> bool {
+        false
+    }
+    fn whole(&self, _: TypeId, _: ValueId) -> bool {
         false
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
@@ -1001,6 +1009,9 @@ impl<
     fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId) -> bool {
         self.rest.is_final(fact, form, value)
     }
+    fn whole(&self, fact: TypeId, form: ValueId) -> bool {
+        self.rest.whole(fact, form)
+    }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         self.rest.holds_a_hole(fact, value)
     }
@@ -1081,6 +1092,12 @@ impl<'w, W: Shareable + 'w, F: Fact, Rest: Rules<'w, W>> Rules<'w, W> for FactOf
             return self.rest.is_final(fact, form, value);
         }
         F::of(form).is_final(F::Holds::of(value))
+    }
+    fn whole(&self, fact: TypeId, form: ValueId) -> bool {
+        if !Self::mine(fact) {
+            return self.rest.whole(fact, form);
+        }
+        F::of(form).whole()
     }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         if !Self::mine(fact) {

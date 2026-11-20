@@ -16,12 +16,14 @@
 
 mod choosing;
 mod ending;
+mod freezing;
 mod memory;
 mod names;
 mod spaces;
 mod task;
 mod trail;
 
+pub use freezing::Fault;
 pub use names::{Binding, CellName, Context, Key, KeyName, NamedPlace, Open, Place};
 pub use spaces::{Fact, Failure, SpaceKind, Start};
 
@@ -50,6 +52,12 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     order: OrderList,
     /// The spaces whose layer holds each fact: what a read joins.
     holders: Map<Fact, Vec<SpaceId>>,
+    /// The spaces that froze each fact read whole, and the facts whose
+    /// layer a step changed where one did: what is checked after the step.
+    freezers: Map<Fact, Vec<SpaceId>>,
+    written: Vec<Fact>,
+    /// The fault the run ended at: a write moved a frozen fact.
+    fault: Option<Fault>,
     /// Where the tasks that may step are taken in a drawn order, the state
     /// of the draw.
     drawn: Option<u64>,
@@ -105,6 +113,9 @@ pub enum Ending {
     Done,
     /// The limit of steps was reached: nothing is answered for it.
     Stopped,
+    /// A write moved a fact read whole after a space froze it: a fault of
+    /// the rules (`Machine::fault`).
+    Faulted,
 }
 
 impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
@@ -164,6 +175,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             spaces,
             order,
             holders: Map::new(),
+            freezers: Map::new(),
+            written: Vec::new(),
+            fault: None,
             drawn: None,
             root,
             verdicts: Vec::new(),
@@ -221,6 +235,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         check: impl Fn(&Self) -> Result<(), String>,
     ) -> Result<Ending, String> {
         loop {
+            if self.fault.is_some() {
+                return Ok(Ending::Faulted);
+            }
             if self.steps >= limit {
                 return Ok(Ending::Stopped);
             }
@@ -272,11 +289,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let mut taken = 0;
         loop {
             match self.waits(id) {
-                None if taken == quantum => break,
+                None if taken == quantum || self.fault.is_some() => break,
                 None => {
                     self.steps += 1;
                     taken += 1;
                     self.step(id);
+                    self.check_frozen();
                     match self.tasks.get(id) {
                         None => return true,
                         Some(task) if matches!(task.state, State::Waiting(_)) => break,
@@ -368,6 +386,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             if self.step_space(id, lowest_blocking) {
                 self.steps += 1;
+                self.check_frozen();
                 return true;
             }
             if self.spaces.get(id).is_some() && !self.deferring(id) {
@@ -532,7 +551,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 return Err(format!("task {id:?} can step and is not on the queue"));
             }
         }
-        Ok(())
+        self.audit_freezing()
     }
 
     // ------------------------------------------------------------ what a test reads

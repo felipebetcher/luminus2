@@ -71,6 +71,13 @@ pub trait Fact: Value {
     /// The fact told `old`, then `new`; `None` refuses.
     fn join(self, old: Self::Holds, new: Self::Holds) -> Option<Self::Holds>;
     fn is_final(self, value: Self::Holds) -> bool;
+    /// Whether it is read whole: a set many rules add to. A `Final` read
+    /// of it that its value does not answer waits until the space that
+    /// owns it has settled with no choice left, and gets what the space
+    /// holds then; a write after that moves it is a fault of the rules.
+    fn whole(self) -> bool {
+        false
+    }
 }
 
 /// What the engine reads of a question's declaration.

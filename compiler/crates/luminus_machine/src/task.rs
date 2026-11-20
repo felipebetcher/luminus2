@@ -293,7 +293,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// A fact as read: a block's fact is known by its block's key, which
     /// is made when the block is conducted.
-    fn fact_seen(&self, fact: FactRef) -> Fact {
+    pub(crate) fn fact_seen(&self, fact: FactRef) -> Fact {
         match fact {
             FactRef::Owned { kind, block, form } => Fact::Owned {
                 kind,

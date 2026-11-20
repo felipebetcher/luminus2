@@ -198,6 +198,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 }
             }
         }
+        // A round kept shows what was told inside it of a fact made outside
+        // it: a fact a space froze may move without a tell.
+        if matches!(self.space(space).kind, SpaceKind::Round { .. }) {
+            for inner in self.subtree(space) {
+                for (fact, _) in self.space(inner).layer.entries() {
+                    self.note_written(fact);
+                }
+            }
+        }
         let inner_spaces = self.children_of(space);
         for inner in inner_spaces.iter().copied() {
             self.move_space(inner, around);

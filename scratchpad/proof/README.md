@@ -405,8 +405,40 @@ refused in another. So the theorem for freezing is quasi-confluence:
 two runs that end without taking the fault end alike. It is proved by
 tiling the steps of tasks and groups with the fault check left out
 (`does`): two of them from a reached machine meet again within one step
-each, and a run that never takes the fault is a run of them. The Rust
-engine does not freeze yet.
+each, and a run that never takes the fault is a run of them.
+
+The Rust engine (`compiler/crates/luminus_machine`, `freezing.rs`)
+freezes as Machine.v does, and differs where its structure makes a
+condition hold by itself or a scan cost the size of a space:
+- Only a block's fact can be read whole. The engine holds a hole final
+  at any value it holds, so a `Final` read of a hole steps as soon as
+  the hole is filled, and no freeze is left for it to wait on.
+- Of several facts one space may freeze, it freezes the least by kind,
+  then by the word of the form; Machine.v the greatest code. Any order
+  the facts fix serves the proof. A form that interns itself has the
+  word of its interning, which can follow the order of the run: two
+  facts of one kind, with such forms, read whole in one space at once,
+  may then be frozen in either order.
+- The fault ends the run where it stands: `run` gives `Faulted`, and
+  `Machine::fault` names the fact, the space that froze it and the space
+  whose layer moved it, each by its place. Machine.v leaves Root alone
+  and puts `FedBack` in the log. No step reads either.
+- `moved_frozen` is not a scan of every frozen fact at every state. Each
+  fact keeps the spaces that froze it, and the engine checks, after each
+  step, the facts whose layer the step changed, and at a round kept,
+  those told inside it. What a space sees of a fact changes only so: a
+  layer it sees changes, or a round kept shows what it held back. As in
+  Machine.v, a kept space whose later join conflicts moves nothing,
+  since the check comes after the whole step.
+- A task waiting to read a fact whole is listed, as it is counted, on
+  each space that may freeze the fact for it: from its own space out to
+  the fact's maker, those that are told it on their line to their frame,
+  but rounds. A space reads its list, not every task inside it.
+  `Machine::audit` holds the list to the scan at every quiet state.
+- A run that read a fact whole is not kept by the memory: the value
+  depended on the space having settled, which no record can check where
+  it is taken. Machine.v's `replays` holds with freezing in, but a
+  freeze is a group's step, not a step of the run's task.
 
 `machine/quick.sh` checks it in about a minute: every case of the
 catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and

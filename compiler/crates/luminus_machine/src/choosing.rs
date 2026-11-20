@@ -7,7 +7,8 @@
 //! is stable and no space inside it is, but a round that defers; only then
 //! it takes a step of its own: it opens the trial a task of it waits to
 //! open, gives its body's refusal, keeps a trial, starts a round again,
-//! chooses its least choice, commits, or refuses one stuck space.
+//! chooses its least choice, commits, freezes a fact read whole
+//! (`freezing.rs`), or refuses one stuck space.
 //!
 //! A trial takes what is inside its frame; how it gives it back where it
 //! fails is its trail (`trail.rs`).
@@ -99,6 +100,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let task = self.task_mut(id);
         task.counted = active;
         task.counted_for = Some(now);
+        self.list_whole_reader(id);
     }
 
     /// The task counted again whatever it was counted for: the spaces
@@ -253,7 +255,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             (_, SpaceKind::Round { .. }) => return false,
             (_, SpaceKind::Trial) | (None, SpaceKind::Block(_)) => {
                 if !self.choose(space) {
-                    self.refuse_stuck(space);
+                    self.freeze_or_refuse(space);
                 }
             }
             (Some(Ok(value)), _) => {
@@ -261,13 +263,21 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     if !blocked && !open {
                         self.keep(space, value)
                     } else {
-                        self.refuse_stuck(space)
+                        self.freeze_or_refuse(space)
                     }
                 }
             }
-            _ => self.refuse_stuck(space),
+            _ => self.freeze_or_refuse(space),
         }
         true
+    }
+
+    /// The last step of a settled space but a refusal is to freeze a fact
+    /// read whole; else it refuses one stuck space.
+    fn freeze_or_refuse(&mut self, space: SpaceId) {
+        if !self.freeze(space) {
+            self.refuse_stuck(space);
+        }
     }
 
     /// The least task of the attempt waiting to open a trial: the earliest
@@ -294,17 +304,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// earliest place in the text. Its choices are its own and those of
     /// the rounds in it. False where it has none.
     fn choose(&mut self, space: SpaceId) -> bool {
-        let mut holders = vec![space];
-        let mut at = 0;
-        while at < holders.len() {
-            for child in self.children_of(holders[at]) {
-                if matches!(self.space(child).kind, SpaceKind::Round { .. }) {
-                    holders.push(child);
-                }
-            }
-            at += 1;
-        }
-        let Some(holder) = holders
+        let Some(holder) = self
+            .choice_holders(space)
             .into_iter()
             .filter(|holder| !self.space(*holder).choices.is_empty())
             .min_by(|a, b| {
@@ -331,6 +332,29 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let task = self.add_task(task);
         self.ready(task);
         true
+    }
+
+    /// The spaces whose choices the attempt `space` chooses: its own and
+    /// the rounds in it.
+    fn choice_holders(&self, space: SpaceId) -> Vec<SpaceId> {
+        let mut holders = vec![space];
+        let mut at = 0;
+        while at < holders.len() {
+            for child in self.children_of(holders[at]) {
+                if matches!(self.space(child).kind, SpaceKind::Round { .. }) {
+                    holders.push(child);
+                }
+            }
+            at += 1;
+        }
+        holders
+    }
+
+    /// Whether a choice of the attempt `space` is left.
+    pub(crate) fn has_choices(&self, space: SpaceId) -> bool {
+        self.choice_holders(space)
+            .into_iter()
+            .any(|holder| !self.space(holder).choices.is_empty())
     }
 
     /// A requirement of a later stage made in `space`: a choice.

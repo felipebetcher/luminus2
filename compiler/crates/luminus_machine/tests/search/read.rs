@@ -360,7 +360,7 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
 
 /// A program: a nesting as deep as the program, which the search keeps
 /// to a handful of nodes.
-fn program_of(expression: &Expression) -> Result<Program, String> {
+pub fn program_of(expression: &Expression) -> Result<Program, String> {
     let boxed = |expression: &Expression| program_of(expression).map(Box::new);
     if let Expression::Word(word) = expression {
         return match word.as_str() {

@@ -191,6 +191,12 @@ pub struct Space {
     /// fact something outside its frame can still tell. It is stable where
     /// none is.
     pub active: u32,
+    /// Each fact read whole it froze, with the value it held.
+    pub frozen: Vec<(Fact, ValueId)>,
+    /// The tasks that may wait inside it to read a fact it can freeze, as
+    /// they were listed: one that has moved on since is passed over where
+    /// they are read (`freezing.rs`).
+    pub whole_readers: luminus_structures::Set<TaskId>,
 }
 
 impl Space {
@@ -217,6 +223,8 @@ impl Space {
             members: Vec::new(),
             children: Vec::new(),
             choices: std::collections::BinaryHeap::new(),
+            frozen: Vec::new(),
+            whole_readers: luminus_structures::Set::new(),
         }
     }
 }
@@ -720,6 +728,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.space_mut(id).layer.set(fact, value);
                 self.holders.entry(fact).or_default().push(id);
                 self.wake(fact);
+                self.note_written(fact);
                 true
             }
             Some(old) => match self.improve(fact, old, value) {
@@ -727,6 +736,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     if joined != old {
                         self.space_mut(id).layer.set(fact, joined);
                         self.wake(fact);
+                        self.note_written(fact);
                     }
                     true
                 }
@@ -788,6 +798,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 holders.push(id);
             }
         }
+        for (fact, _) in self.space(id).frozen.clone() {
+            let freezers = self.freezers.entry(fact).or_default();
+            if !freezers.contains(&id) {
+                freezers.push(id);
+            }
+        }
         let made = self.space(id).made.clone();
         for cell in made {
             self.makers.insert(cell, id);
@@ -817,6 +833,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for (fact, _) in self.space(id).layer.entries() {
             if let Some(holders) = self.holders.get_mut(&fact) {
                 holders.retain(|holder| *holder != id);
+            }
+        }
+        for (fact, _) in self.space(id).frozen.clone() {
+            if let Some(freezers) = self.freezers.get_mut(&fact) {
+                freezers.retain(|freezer| *freezer != id);
+                if freezers.is_empty() {
+                    self.freezers.remove(&fact);
+                }
             }
         }
         let made = self.space(id).made.clone();

@@ -162,7 +162,9 @@ pub fn asked(kind: u32) -> Asked {
 }
 
 /// A block's fact 0 joins by the greatest, final at 2; its fact 1 by the
-/// union of bits, final at 3.
+/// union of bits, final at 3. Fact 2 joins by the union and is read whole,
+/// and fact 3 joins where equal, as `wide.ml`'s facts 0 and 1 of "facts
+/// read whole"; neither is ever final.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Numbered(pub u32);
 
@@ -178,13 +180,19 @@ impl Value for Numbered {
 impl luminus_rules::Fact for Numbered {
     type Holds = Code;
     fn join(self, old: Code, new: Code) -> Option<Code> {
-        Some(if self.0 == 1 {
-            old.union(new)
-        } else {
-            old.max(new)
-        })
+        match self.0 {
+            1 | 2 => Some(old.union(new)),
+            3 => (old == new).then_some(old),
+            _ => Some(old.max(new)),
+        }
+    }
+    fn whole(self) -> bool {
+        self.0 == 2
     }
     fn is_final(self, value: Code) -> bool {
+        if self.0 >= 2 {
+            return false;
+        }
         match value.tree() {
             Tree::Number(n) => {
                 if self.0 == 1 {
