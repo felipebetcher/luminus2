@@ -13,11 +13,15 @@
 //!   is renamed as the one made before at that field was, and the chain
 //!   of the fields made before it is no part of the key.
 //!
-//! A closure keeps of its environment what its term can see, so two
-//! closures that read the same values are one.
+//! Each value of a key is read at its weak head: a key holds what an
+//! argument is, not how it is written, so a `type` met again inside its
+//! own fields at an argument equal to its own by conversion (`same(n)`
+//! for `n`) is the same `type`. A closure keeps of its environment what
+//! its term can see, so two closures that read the same values are one;
+//! under its binders it is read as written.
 //!
 //! Time: one visit of each part of the arguments, the facts and the
-//! types of the variables they mention. Space: the values renamed.
+//! types of the variables they mention, each at its weak head. Space: the values renamed.
 
 use luminus_terms::{Declaration, Form, Read, Target, Term};
 
@@ -64,12 +68,22 @@ pub(super) trait Visitor {
     fn global(&mut self, _: Global) {}
     /// The term of a closure, read under the values the visit gives it.
     fn term(&mut self, _: Source, _: Term) {}
+    /// Whether each value is read at its weak head: a key reads what an
+    /// argument is, not how it is written, so a `type` met again at an
+    /// argument equal to its own by conversion is the same `type`.
+    fn heads(&self) -> bool {
+        false
+    }
 }
 
 /// The variables a visit meets, their levels kept.
 struct Collected(Vec<u32>);
 
 impl Visitor for Collected {
+    fn heads(&self) -> bool {
+        true
+    }
+
     fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
         if !self.0.contains(&level) {
             self.0.push(level);
@@ -82,6 +96,10 @@ impl Visitor for Collected {
 struct Renamed<'a>(&'a [(u32, u32)]);
 
 impl Visitor for Renamed<'_> {
+    fn heads(&self) -> bool {
+        true
+    }
+
     fn variable(&mut self, level: u32) -> Result<u32, Wrong> {
         self.0
             .iter()
@@ -122,6 +140,10 @@ impl Walk<'_, '_> {
         visitor: &mut dyn Visitor,
     ) -> Result<Value, Wrong> {
         work.step()?;
+        let value = match visitor.heads() {
+            true => self.reader.weak_head(work, value)?,
+            false => value,
+        };
         let store = self.store();
         let node = match store.node(value) {
             Node::Sort { .. } | Node::Natural { .. } => return Ok(value),
@@ -650,5 +672,121 @@ impl Visitor for Declared<'_, '_, '_> {
                 stack.push(part)
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use luminus_terms::{Binder, Block, Default, Kind, Member, Target, Term, TermBuilder};
+
+    use crate::{Verdict, admit};
+
+    fn binder(type_: Term) -> Binder {
+        Binder {
+            type_,
+            name: None,
+            mark: None,
+            constant: false,
+            default: Default::Written,
+        }
+    }
+
+    /// A block of `Natural` and `same = function (n: Natural) -> Natural
+    /// { n }`, which the block that declares `Tree` imports.
+    fn natural() -> (Arc<Block>, [Member; 3]) {
+        let mut builder = TermBuilder::new();
+        let [natural, zero, successor, same] = std::array::from_fn(|_| builder.reserve());
+        let site = builder.site();
+        let sort = builder.sort(None, Some(site));
+        builder.former(natural, sort, 0, None);
+        let natural_type = builder.mention(Target::Own(natural), None);
+        builder.constructor(zero, natural, natural_type);
+        let predecessor = builder.bind();
+        let type_ = builder.function_type(
+            Kind::Erased,
+            &[(predecessor, binder(natural_type))],
+            natural_type,
+        );
+        builder.constructor(successor, natural, type_);
+        let n = builder.bind();
+        let type_ = builder.function_type(Kind::Runs, &[(n, binder(natural_type))], natural_type);
+        let n = builder.bind();
+        let body = builder.variable(n);
+        let function = builder.function(Kind::Runs, &[(n, binder(natural_type))], body);
+        builder.define(same, type_, function);
+        builder.close_cycle(&[(same, &[], Box::default())]);
+        (Arc::new(builder.freeze().unwrap()), [natural, zero, same])
+    }
+
+    /// `Tree(n: Natural) { Leaf, Node(left: Self(N), right: Self(n)) }`
+    /// with `N` written `same(n)` where `convertible`, `n` otherwise; and
+    /// `leaf: Tree(.Zero) = .Leaf`.
+    fn tree(convertible: bool) -> Block {
+        let (imported, [natural, zero, same]) = natural();
+        let mut builder = TermBuilder::new();
+        let [natural, zero, same] =
+            [natural, zero, same].map(|member| builder.import(&imported, member));
+        let [tree, leaf, node, value] = std::array::from_fn(|_| builder.reserve());
+        let natural_type = builder.mention(natural, None);
+        let site = builder.site();
+        let sort = builder.sort(None, Some(site));
+        let n = builder.bind();
+        let type_ = builder.function_type(Kind::Erased, &[(n, binder(natural_type))], sort);
+        builder.former(tree, type_, 1, None);
+        let tree_at = |builder: &mut TermBuilder, argument: Term| {
+            let former = builder.mention(Target::Own(tree), None);
+            builder.application(former, &[argument])
+        };
+        let n = builder.bind();
+        let argument = builder.variable(n);
+        let result = tree_at(&mut builder, argument);
+        let type_ = builder.function_type(Kind::Erased, &[(n, binder(natural_type))], result);
+        builder.constructor(leaf, tree, type_);
+        let n = builder.bind();
+        let argument = match convertible {
+            true => {
+                let same = builder.mention(same, None);
+                let n = builder.variable(n);
+                builder.application(same, &[n])
+            }
+            false => builder.variable(n),
+        };
+        let left_type = tree_at(&mut builder, argument);
+        let left = builder.bind();
+        let argument = builder.variable(n);
+        let right_type = tree_at(&mut builder, argument);
+        let right = builder.bind();
+        let argument = builder.variable(n);
+        let result = tree_at(&mut builder, argument);
+        let type_ = builder.function_type(
+            Kind::Erased,
+            &[
+                (n, binder(natural_type)),
+                (left, binder(left_type)),
+                (right, binder(right_type)),
+            ],
+            result,
+        );
+        builder.constructor(node, tree, type_);
+
+        let zero_value = builder.mention(zero, None);
+        let type_ = tree_at(&mut builder, zero_value);
+        let leaf_function = builder.mention(Target::Own(leaf), None);
+        let zero_value = builder.mention(zero, None);
+        let body = builder.application(leaf_function, &[zero_value]);
+        builder.define(value, type_, body);
+        builder.close_cycle(&[(value, &[], Box::default())]);
+        builder.freeze().unwrap()
+    }
+
+    /// A `type` met again inside its own fields at an argument equal by
+    /// conversion to its own is the same `type`: its key reads what the
+    /// argument is, not how it is written.
+    #[test]
+    fn a_type_met_again_at_an_argument_equal_by_conversion_is_itself() {
+        assert_eq!(admit(&tree(false)), Verdict::Admitted);
+        assert_eq!(admit(&tree(true)), Verdict::Admitted);
     }
 }
