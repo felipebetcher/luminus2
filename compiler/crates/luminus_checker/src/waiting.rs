@@ -8,11 +8,13 @@
 //! its answer here, the one every asker is given (`World::keep_answer`).
 //! A computation reads it (`Reader::answered`).
 //!
-//! **Not answered yet.** A computation that reads a question with no
-//! answer goes on as if the value waits there, and notes the question
-//! in its work (`Work::want`); nothing it makes past that read is kept
-//! (`evaluate.rs`). Whoever ran it and is a rule asks each question noted,
-//! keeps the answers, and runs it again. A comparison that fails so is
+//! **Not answered yet.** A step of evaluation that reads a question with
+//! no answer stops there: its value waits on the question
+//! (`Head::Unanswered`, `evaluate.rs`), and the question is noted in the
+//! computation's work (`Work::want`). Whoever ran it and is a rule asks
+//! each question noted, keeps the answers, and runs it again; what
+//! evaluation made is kept, and a value that waits is read on from where
+//! it stopped. A comparison that fails so is
 //! asked again once its questions are answered (`features/levels.rs`,
 //! `Holds`); a rule that does not ask them refuses
 //! (`Missing::Asked`). So no answer depends on whether a question was asked

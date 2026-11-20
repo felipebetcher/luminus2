@@ -18,7 +18,7 @@ use crate::features::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Standing, Usage, Uses, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Head, Node, Refinements, Source, Store, Value,
+    Closure, Elimination, Environment, Head, Node, Refinements, Resume, Source, Store, Value,
 };
 
 /// The block in work, and what the rules share.
@@ -731,6 +731,10 @@ impl World<'_> {
                         Head::Repeated(closure) | Head::Moved(closure) => {
                             in_closure(closure, 0, &mut stack)?;
                         }
+                        Head::Unanswered(id) => match store.waiting_of(id).resume {
+                            Resume::Value(stands) => stack.push(stands),
+                            Resume::Closure(closure) => in_closure(closure, 0, &mut stack)?,
+                        },
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

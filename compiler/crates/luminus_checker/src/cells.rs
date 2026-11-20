@@ -29,7 +29,7 @@ use luminus_structures::natural;
 use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Stating, Table};
 
 use crate::evaluate::{Reader, Work};
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
+use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Resume, Value};
 use crate::world::Wrong;
 
 /// A binder of a frame: its type under the binders before it, its mark,
@@ -542,6 +542,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                         closures.push(store.statement_closure(statement).closure);
                     }
                     Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
+                    Head::Unanswered(id) => match store.waiting_of(id).resume {
+                        Resume::Value(stands) => parts.push(stands),
+                        Resume::Closure(closure) => closures.push(closure),
+                    },
                 }
                 for elimination in store.eliminations(spine) {
                     match elimination {

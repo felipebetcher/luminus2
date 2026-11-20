@@ -25,8 +25,8 @@ use super::class::TypeClass;
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
 use crate::evaluate::Work;
 use crate::values::{
-    Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Source, Spine,
-    StatementClosure, Value, Values,
+    Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Resume, Source, Spine,
+    StatementClosure, Value, Values, Waiting,
 };
 use crate::world::{Context, Wrong};
 
@@ -249,6 +249,18 @@ impl Walk<'_, '_> {
                     }
                     Head::Repeated(closure) => {
                         Head::Repeated(self.visit_closure(work, closure, 0, visitor)?)
+                    }
+                    Head::Unanswered(id) => {
+                        let waiting = store.waiting_of(id);
+                        let resume = match waiting.resume {
+                            Resume::Value(stands) => {
+                                Resume::Value(self.visit(work, stands, visitor)?)
+                            }
+                            Resume::Closure(closure) => {
+                                Resume::Closure(self.visit_closure(work, closure, 0, visitor)?)
+                            }
+                        };
+                        Head::Unanswered(store.waitings.intern(Waiting { resume, ..waiting }))
                     }
                 };
                 let mut rebuilt = Spine::NONE;
