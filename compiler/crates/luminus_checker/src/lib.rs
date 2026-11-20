@@ -47,8 +47,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, casts, decided, functions, levels, matches, memory, mentions, numbers, sequences, sorts,
-    tuples, typing, variables,
+    block, casts, decided, declarations, functions, known, levels, matches, memory, mentions,
+    numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -92,6 +92,8 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule(levels::fields_fit)
                 .rule(levels::stated_levels)
         })
+        .feature::<known::KnownNames, _>(|feature| feature.rule(known::stated_known))
+        .feature::<declarations::Declarations, _>(|feature| feature.rule(declarations::shape))
         .feature::<variables::Variables, _>(|feature| {
             feature.rule_for::<VariableForm, _, _, _>(variables::infer_variable)
         })
@@ -123,6 +125,14 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
         })
         .feature::<decided::Decided, _>(|feature| {
             feature.rule_for::<DecidedForm, _, _, _>(decided::infer_decided)
+        })
+        .feature::<properties::Properties, _>(|feature| {
+            feature
+                .rule(properties::of_type)
+                .rule(properties::fits)
+                .rule(properties::positivity::constructed)
+                .rule(properties::proofs::reads_proof)
+                .rule(properties::stated::stated)
         })
         .feature::<casts::Casts, _>(|feature| {
             feature

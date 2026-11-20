@@ -12,6 +12,8 @@ use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::AtMost;
+use crate::features::held::{Held, HeldNode};
+use crate::features::termination::{Reached, ReachedNode};
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
 /// The block in work, and what the rules share.
@@ -21,9 +23,16 @@ pub struct World<'b> {
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     pub(crate) typed: Interned<TypedNode>,
+    /// What answers carry of the cycles around them
+    /// (`features/termination.rs`).
+    pub(crate) reached: Interned<ReachedNode>,
+    /// What values hold that may not end (`features/held.rs`).
+    pub(crate) held: Interned<HeldNode>,
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
+    /// The properties of types asked (`features/properties`).
+    pub(crate) properties: crate::features::properties::Tables,
     /// The rules of computation the block states (`computation.rs`).
     pub(crate) rules: Result<Rules, Wrong>,
 }
@@ -36,8 +45,11 @@ impl<'b> World<'b> {
             contexts: Interned::new(),
             asked: Interned::new(),
             typed: Interned::new(),
+            reached: Interned::new(),
+            held: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
+            properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
         };
         world.rules = Rules::read(&world);
@@ -60,6 +72,18 @@ impl<'b> World<'b> {
     /// `value` where a binding gives one and the variable itself
     /// otherwise.
     pub(crate) fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
+        self.bind_holding(context, type_, value, Held::default())
+    }
+
+    /// The context with one more variable, as `bind`, whose mention
+    /// holds `held` (`features/held.rs`).
+    pub(crate) fn bind_holding(
+        &self,
+        context: Context,
+        type_: Value,
+        value: Option<Value>,
+        held: Held,
+    ) -> Context {
         let depth = self.depth(context);
         let value = value.unwrap_or_else(|| self.store.variable(depth));
         let environment = self.store.push(self.environment(context), value);
@@ -68,6 +92,7 @@ impl<'b> World<'b> {
             parent: context,
             environment,
             refinements: self.refinements(context),
+            held,
         })))
     }
 
@@ -96,6 +121,19 @@ impl<'b> World<'b> {
     pub(crate) fn environment(&self, context: Context) -> Environment {
         self.context(context)
             .map_or(Environment::EMPTY, |node| node.environment)
+    }
+
+    /// What a mention of the variable `index`, counted from the
+    /// innermost, holds.
+    pub(crate) fn held_in(&self, context: Context, index: u32) -> Held {
+        let mut at = context;
+        for _ in 0..index {
+            match self.context(at) {
+                Some(node) => at = node.parent,
+                None => return Held::default(),
+            }
+        }
+        self.context(at).map_or(Held::default(), |node| node.held)
     }
 
     /// The type of the variable `index`, counted from the innermost.
@@ -179,6 +217,8 @@ pub struct ContextNode {
     /// What the branches around it learned of the variables, all of
     /// them: the innermost node holds the whole list.
     pub(crate) refinements: Refinements,
+    /// What a mention of the variable holds that may not end.
+    pub(crate) held: Held,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -217,6 +257,11 @@ pub struct Typed(pub(crate) Id<TypedNode>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TypedNode {
     pub(crate) type_: Value,
+    /// What the term reaches of the cycles of calls around it and what
+    /// may not end (`features/termination.rs`).
+    pub(crate) reached: Reached,
+    /// What its value holds that may not end (`features/held.rs`).
+    pub(crate) held: Held,
 }
 
 impl luminus_rules::Value for Typed {
@@ -231,6 +276,17 @@ impl luminus_rules::Value for Typed {
 /// Why a block is refused.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Wrong {
+    /// A former whose type is not its parameters, then binders, then a
+    /// sort (`language/syntax.md`, Inductive types).
+    FormerType,
+    /// A constructor whose type does not start with the parameters of its
+    /// former, of the same types, or whose result is not its former at
+    /// those parameters and at an index for each other binder
+    /// (`language/syntax.md`, Inductive types).
+    ConstructorResult,
+    /// An attribute of a declaration where its entry does not let it
+    /// stand (`language/syntax.md`, Attributes; LUS1015).
+    Attribute,
     /// A term no typed term reduces to: a variable with no binder, a call
     /// of what is no function.
     Malformed,
@@ -278,6 +334,9 @@ pub enum Wrong {
     /// type is no function to `Computes` of a call on patterns, or that
     /// has a condition (`language/theory.md`, Rules of computation).
     NoRule,
+    /// A member stated a name the rules know that has not the shape its
+    /// rules read (`features/known.rs`).
+    KnownShape(luminus_terms::KnownKind),
     /// A member stated to give a proof whose type is no proposition
     /// (`luminus_terms`, `Stated::gives_proof`).
     ProofNotShown,
@@ -286,6 +345,52 @@ pub enum Wrong {
     /// that the ranks the block states break. The site is where the level
     /// the fact rises to stands in the block, where it has one.
     Level(Option<luminus_terms::Site>),
+    /// A mark a binder writes on a type that cannot have it, or a `type`
+    /// that states `free` with a field used once (LUS2018,
+    /// `language/theory.md`, Where marks are written).
+    MarkDoesNotFit,
+    /// A binder of a function whose mark holds a value of its type
+    /// otherwise than the mark its type asks (`language/theory.md`, The
+    /// class).
+    MarksDiffer,
+    /// A declared type or former whose type ends in a bare `Type`, which
+    /// states no class (`language/theory.md`, The class).
+    BareType,
+    /// A declared value or a definition of a type used once, which
+    /// nothing gives, or a declared value in the program that is no
+    /// address (`language/syntax.md`, Declared values).
+    NothingGives,
+    /// A field of a constructor of a `proposition type` that is no
+    /// proposition, no value the indices of its result fix and of no
+    /// parameter whose `Objective` another parameter is (LUS2047,
+    /// `language/theory.md`, rule 4 of Rules).
+    NotHeldByProof,
+    /// Data read out of a proof: a `match` on a proof whose type is no
+    /// proposition, where the proposition is not one that gives what it
+    /// holds, or a field of a proof that is no proposition (LUS2045,
+    /// `language/theory.md`, rule 4 of Rules).
+    DataOutOfProof,
+    /// A type given for a marked sort whose class the sort does not
+    /// select (LUS2019, `language/theory.md`, The class).
+    NotOfSort,
+    /// A `type` being declared that stands in a field where it may not
+    /// (LUS5004, `language/syntax.md`, Inductive types, Positivity).
+    NotPositive,
+    /// A mention of a member of its own cycle that is no call smaller
+    /// by the lists the block states, or of a member whose cycle closes
+    /// after its own; a call of a join point inside its function that is
+    /// not smaller by its order, or of a label inside its body
+    /// (`language/syntax.md`, Termination; LUS5001, LUS5005).
+    Recursion,
+    /// A definition whose body is written after the position its cycle
+    /// is stated to close at, or that states no termination.
+    Position,
+    /// What may not end, an `unbounded` loop or a mention of a definition
+    /// that may not end, stands where code has to end: in a type, an
+    /// erased position, or a function that is erased or tracked; or a
+    /// definition stated to end holds one (`language/syntax.md`,
+    /// Termination, May not end; LUS5003).
+    MayNotEnd,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads
@@ -304,10 +409,13 @@ pub enum Missing {
     /// (`language/theory.md`, Indexed types): the feature of
     /// propositions.
     ProofMatched,
-    /// A judgment read off a type by its walk (`language/proofs.md`,
-    /// `Objective`, `Splits`, `Capturable`, No size, `Plain`, `NoMask`),
-    /// or the `depth` or the `nodes` of a type: the feature of type
-    /// properties.
+    /// `nodes(T, value)` read by decided arithmetic, the count of the
+    /// constructors a value is made of (`language/values.md`, How it
+    /// ends): the feature of termination.
+    Nodes,
+    /// The class of a type read where memory lays it out or cuts an
+    /// access to it: the properties of types answer it as a question
+    /// (`features/properties`), which memory does not ask yet.
     Judgment,
     /// A number of a fraction type, `Part`, `Rational` or one a block
     /// declares, read by decided arithmetic (`language/proofs.md`, Decided

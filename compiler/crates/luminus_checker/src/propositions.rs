@@ -8,8 +8,9 @@
 //! the context, by a comparison under binders, has none known. A member
 //! has its declared type, a `cast` the type it is cast to. A call has
 //! the result of the type of what it calls, a field the type of its
-//! binder at the fields before it. A `match` and a statement that takes
-//! a value apart have no type known here.
+//! binder at the fields before it, a `match` its motive at its
+//! scrutinee. A statement that takes a value apart has no type known
+//! here.
 //!
 //! A proof is known as such where it is a proof the checker is not
 //! shown, an `ap`, what a member stated to give a proof gives, or a
@@ -98,7 +99,21 @@ impl Reader<'_, '_> {
                     None => return Ok(None),
                 },
                 Elimination::Field { type_: stated, .. } => stated,
-                Elimination::Match(_) | Elimination::Take(_) => return Ok(None),
+                Elimination::Match(closure) => {
+                    let block = self.world.source(closure.source);
+                    let luminus_terms::Form::Match { motive, .. } = block.form(closure.term) else {
+                        return Err(Wrong::Malformed);
+                    };
+                    let environment = store.push(closure.environment, at);
+                    self.evaluate(
+                        work,
+                        closure.source,
+                        closure.instance,
+                        environment,
+                        block.branch_form(motive).body,
+                    )?
+                }
+                Elimination::Take(_) => return Ok(None),
             };
             at = self.eliminate(work, at, &[elimination])?;
         }

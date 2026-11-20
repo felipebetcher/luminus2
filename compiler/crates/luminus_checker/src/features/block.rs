@@ -1,11 +1,14 @@
 //! A block (`language/theory.md`, Universes): each member declared, in
 //! the order of the text, then each defined. A member's declared type is
-//! a type, read where the members before it are declared; its body has
-//! that type, read where the clock stands at its definition.
+//! a type, read where the members before it are declared, of the shape
+//! its declaration asks (`declarations.rs`); its body has
+//! that type, read where the clock stands at its definition; and what
+//! both reach of its cycle ends as the block states (`termination.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
-//! the first in it, whichever member was checked first; then that what it
-//! states of its levels holds together (`universes.rs`).
+//! the first in it, whichever member was checked first; then that each
+//! member stated a name the rules know has its shape (`known.rs`), and
+//! that what it states of its levels holds together (`universes.rs`).
 
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
 use luminus_terms::{Declaration, Member, Read};
@@ -13,7 +16,12 @@ use luminus_terms::{Declaration, Member, Read};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
+use crate::features::declarations::Shape;
+use crate::features::known::StatedKnown;
 use crate::features::levels::{FieldsFit, StatedLevels};
+use crate::features::properties::positivity::Constructed;
+use crate::features::properties::stated::Stated;
+use crate::features::termination;
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -99,6 +107,12 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
     for index in 0..count {
         ask(Define(Member::of_index(index))).await?;
     }
+    for index in 0..count {
+        let member = Member::of_index(index);
+        if world.block.known(member).is_some() {
+            ask(StatedKnown(member)).await?;
+        }
+    }
     ask(StatedLevels).await?;
     Ok(())
 }
@@ -133,30 +147,16 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
     let typed = ask(world.infer(type_)).await?;
     let mut budget = Budget::new();
     let here = Here::new(world, type_);
-    here.sort_level(&mut budget, world.answer(typed).type_)?;
-    // What a member stated to give a proof gives is of a proposition.
-    if world.block.gives_proof(member) {
-        let reader = here.reader();
-        let declared = here.evaluate(&mut budget, Context::EMPTY, declaration.type_())?;
-        if !reader
-            .is_proposition(&mut budget.work(), declared)
-            .map_err(|wrong| here.refuse(wrong))?
-        {
-            // A type that waits on a feature the checker does not have is
-            // refused as that feature.
-            let (inside, result) = reader
-                .ends_in(&mut budget.work(), declared)
-                .map_err(|wrong| here.refuse(wrong))?;
-            let missing = crate::convert::Converting::new(inside)
-                .waits_on_missing(&mut budget.work(), result)
-                .map_err(|wrong| here.refuse(wrong))?;
-            return Err(
-                world.member_fault(member, missing.map_or(Wrong::ProofNotShown, Wrong::Missing))
-            );
+    here.type_level(&mut budget, typed)?;
+    ask(Stated(member)).await?;
+    match declaration {
+        Declaration::Former { .. } | Declaration::External { .. } => ask(Shape(member)).await?,
+        Declaration::Constructor { .. } => {
+            ask(Shape(member)).await?;
+            ask(FieldsFit(member)).await?;
+            ask(Constructed(member)).await?;
         }
-    }
-    if let Declaration::Constructor { .. } = declaration {
-        ask(FieldsFit(member)).await?;
+        _ => {}
     }
     Ok(())
 }
@@ -192,8 +192,18 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
             type_,
         )
         .map_err(|wrong| world.member_fault(member, wrong))?;
-    let mut body = asked(member, body, clock);
-    body.expected = Some(type_value);
-    ask(world.check(body)).await?;
-    Ok(())
+    let mut body_asked = asked(member, body, clock);
+    body_asked.expected = Some(type_value);
+    let body_typed = ask(world.check(body_asked)).await?;
+    // What its declared type reached is its question's answer again.
+    let declared = asked(
+        member,
+        type_,
+        Clock {
+            declared: member.index() as u32,
+            position: written.declared,
+        },
+    );
+    let declared_typed = ask(world.infer(declared)).await?;
+    termination::member_ends(world, member, (type_, declared_typed), (body, body_typed))
 }

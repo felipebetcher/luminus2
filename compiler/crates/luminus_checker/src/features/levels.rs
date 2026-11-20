@@ -4,9 +4,10 @@
 //!
 //! A rule that needs facts `lower <= upper` (a comparison's, the fields of
 //! a constructor's) asks that they hold (`Holds`), named by the term that
-//! needs them: whoever proposes the block states its ranks, and each fact
-//! is required of them, with no search. The block asks at its end that
-//! what it states of its levels holds together (`StatedLevels`).
+//! needs them: each is found among the edges the block states, which a
+//! block that mentions this one reads (`World::holds`), with no search.
+//! The block asks at its end that what it states of its levels holds
+//! together (`StatedLevels`).
 //!
 //! A `type` stands at the `max` of the levels of the fields of its
 //! constructors, its parameters not counting (`FieldsFit`): each field's
