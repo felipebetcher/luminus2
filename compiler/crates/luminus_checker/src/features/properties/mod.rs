@@ -37,11 +37,15 @@
 //! until the answer is stable. A chain of keys that grows, as `V(n)`
 //! holding `V(.Successor(n))`, is read until a budget refuses.
 //!
+//! Whether a type holds a function type with something chosen at
+//! compile time is one too (`chooses.rs`).
+//!
 //! Time: one question for each part of each type asked, each kept by the
 //! engine's memory, and a `type` reads its fields once for each key.
 //! Space: the questions asked.
 
 mod canonical;
+pub(crate) mod chooses;
 pub(crate) mod class;
 pub(crate) mod depth;
 pub(crate) mod judgments;
@@ -88,6 +92,9 @@ pub(crate) enum Property {
     /// runs, in a part not held `ghost` (`language/values.md`, Constants
     /// and keys; rule 6 of Rules reads it, `features/actions.rs`).
     Code,
+    /// Whether it holds a function type with something chosen at
+    /// compile time (`chooses.rs`).
+    Chooses,
 }
 
 impl Property {
@@ -99,7 +106,8 @@ impl Property {
             Property::Positive => 3,
             Property::Depth => 4,
             Property::Code => 5,
-            Property::Judgment(judgment) => 6 + judgments::code(judgment),
+            Property::Chooses => 6,
+            Property::Judgment(judgment) => 7 + judgments::code(judgment),
         }
     }
 
@@ -111,7 +119,8 @@ impl Property {
             3 => Property::Positive,
             4 => Property::Depth,
             5 => Property::Code,
-            code => Property::Judgment(judgments::of_code(code - 6)),
+            6 => Property::Chooses,
+            code => Property::Judgment(judgments::of_code(code - 7)),
         }
     }
 
@@ -123,6 +132,7 @@ impl Property {
             Property::Built | Property::Code => 0,
             Property::Positive => 1,
             Property::Depth => depth::NOTHING,
+            Property::Chooses => 0,
         }
     }
 
@@ -154,6 +164,7 @@ impl Property {
             Property::Judgment(_) => Judged::of_word(whole).and(Judged::of_word(part)).word(),
             Property::Built | Property::Positive => whole & part,
             Property::Code => whole | part,
+            Property::Chooses => whole | part,
             // The walk joins bounds in the world (`Walk::join`).
             Property::Depth => whole,
         }
@@ -196,6 +207,8 @@ impl Property {
             Property::Class | Property::Fields => TypeClass::of_word(answer).marked(mark).word(),
             // A part held `ghost` is not in the program.
             Property::Code if mark == Some(Class::Ghost) => 0,
+            // A field held `ghost` is no value of the program.
+            Property::Chooses if mark == Some(Class::Ghost) => 0,
             _ => answer,
         }
     }
@@ -650,6 +663,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 Property::Positive => self.positive_leaf(work, type_, shape),
                 Property::Depth => self.depth_leaf(work, type_, shape),
                 Property::Code => self.code_leaf(work, shape),
+                Property::Chooses => self.chooses_leaf(work, shape),
             },
         }
     }
@@ -1189,6 +1203,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             Property::Positive => self.positive_leaf(work, type_, shape),
             Property::Depth => self.depth_leaf(work, type_, shape),
             Property::Code => self.code_leaf(work, shape),
+            Property::Chooses => self.chooses_leaf(work, shape),
         }
     }
 

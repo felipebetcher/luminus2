@@ -7,7 +7,8 @@
 //! it is an action as the block states (`actions.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
-//! the first in it, whichever member was checked first; then that each
+//! the first in it, whichever member was checked first; then that no
+//! instance binder grows around a cycle (`instances.rs`), that each
 //! member stated a name the rules know has its shape (`known.rs`), and
 //! that what it states of its levels holds together (`universes.rs`).
 
@@ -23,7 +24,7 @@ use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::uses::{Hold, Standing, hold_of};
-use crate::features::{actions, termination};
+use crate::features::{actions, constants, instances, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -109,6 +110,16 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
     for index in 0..count {
         ask(Define(Member::of_index(index))).await?;
     }
+    // No instance binder grows around a cycle (`instances.rs`).
+    let mut bodies = Vec::new();
+    for index in 0..count {
+        let member = Member::of_index(index);
+        if let Some(body) = body_asked(member, world).await? {
+            let typed = ask(world.check(body)).await?;
+            bodies.push((member, body.term, typed));
+        }
+    }
+    instances::grows(world, &bodies)?;
     for index in 0..count {
         let member = Member::of_index(index);
         if world.block.known(member).is_some() {
@@ -164,15 +175,17 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
     Ok(())
 }
 
+/// The question of the body of `member`, a definition, against its
+/// declared type, at the clock of its definition; none for a member that
+/// is no definition.
 #[rule]
-pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refusal> {
-    let member = question.0;
+fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Refusal> {
     let written = world
         .block
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     let Some(Declaration::Definition { type_, body }) = world.block.declaration(member) else {
-        return Ok(());
+        return Ok(None);
     };
     let clock = Clock {
         declared: world.block.members().count() as u32,
@@ -210,7 +223,33 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
     if !computed {
         body_asked.standing = Standing::Runs;
     }
+    Ok(Some(body_asked))
+}
+
+#[rule]
+pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refusal> {
+    let member = question.0;
+    let Some(body_asked) = body_asked(member, world).await? else {
+        return Ok(());
+    };
     let body_typed = ask(world.check(body_asked)).await?;
+    // The value the checker computes is a value form (`constants.rs`).
+    if body_asked.standing == Standing::Erased {
+        let here = Here::new(world, body_asked);
+        let mut budget = Budget::new();
+        let value = here.evaluate(&mut budget, Context::EMPTY, body_asked.term)?;
+        constants::value_form(here, &mut budget, value, body_asked.expected)?;
+    }
+    let body = body_asked.term;
+    let type_ = world
+        .block
+        .declaration(member)
+        .map(Declaration::type_)
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    let written = world
+        .block
+        .written(member)
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     // What its declared type reached is its question's answer again.
     let declared = asked(
         member,
@@ -222,5 +261,8 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
     );
     let declared_typed = ask(world.infer(declared)).await?;
     termination::member_ends(world, member, (type_, declared_typed), (body, body_typed))?;
+    let type_value = body_asked
+        .expected
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
     actions::member_acts(body_asked, (member, type_value, body_typed), world).await
 }

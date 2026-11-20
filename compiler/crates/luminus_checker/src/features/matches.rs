@@ -31,11 +31,12 @@ use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::actions::{self, Bound};
+use crate::features::constants;
 use crate::features::held::Held;
 use crate::features::properties::proofs::Reading;
 use crate::features::termination::{Reached, Reaching};
 use crate::features::uses::{
-    Binder, Counting, Flow, Hold, Path, Place, close, hold_of, never_built, under,
+    Binder, Counting, Flow, Hold, Path, Place, Standing, close, hold_of, never_built, under,
 };
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
@@ -147,6 +148,18 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::NotAType));
     };
     let scrutinee_value = here.evaluate(&mut budget, asked.context, scrutinee)?;
+    // A branch on a subject the checker does not compute is a path it
+    // does not decide (`constants.rs`).
+    let asked = match asked.standing == Standing::Runs
+        && !constants::decided(here, &mut budget, scrutinee_value)?
+    {
+        true => Asked {
+            context: world.branching(asked.context),
+            ..asked
+        },
+        false => asked,
+    };
+    let here = Here::new(world, asked);
     let motive_value = here.evaluate(&mut budget, motive_context, motive)?;
     let reading = Reading {
         whole: scrutinee_type,

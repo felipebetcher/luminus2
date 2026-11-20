@@ -33,7 +33,8 @@
 //!   rest has the result of its type at them. Each call of a join point
 //!   with an order inside its function goes down by it, one `unbounded`
 //!   may not end, and the body of a label never calls it
-//!   (`termination.rs`). A `ghost` binding holds nothing that may not
+//!   (`termination.rs`). A join point that calls itself has no key
+//!   (`constants.rs`). A `ghost` binding holds nothing that may not
 //!   end.
 //!
 //! A sequence inferred has the type of its result while every name it
@@ -59,6 +60,8 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::actions::{self, Bound};
+use crate::features::constants;
+use crate::features::functions::in_program;
 use crate::features::held::Held;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
@@ -172,10 +175,19 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     ..inside.part(value, context, Some(declared))
                 }))
                 .await?;
+                // The checker computes a constant where code runs
+                // (`constants.rs`).
+                if constant && standing == Standing::Runs {
+                    constants::computed(inside.part(value, context, Some(declared)), world).await?;
+                }
                 let hold = match standing {
                     Standing::Erased => Hold::Ghost,
                     _ => hold_of(inside.asked, (declared, context, mark, standing), world).await?,
                 };
+                if standing == Standing::Runs && hold != Hold::Ghost && !constant {
+                    let at = inside.part(type_, context, None);
+                    in_program(at, (declared, context), world).await?;
+                }
                 let flows = counting.add(world, typed);
                 counting.place(inside, flows, Place::Binder(hold))?;
                 let answer = world.answer(typed);
@@ -228,6 +240,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let level = world.depth(context);
                 context = world.bind_bound(context, (declared, evaluated), local, bound);
                 context = world.with_mark(context, mark);
+                if constant {
+                    context = world.with_closed(context);
+                }
                 binders.push(Binder {
                     level,
                     hold,
@@ -335,6 +350,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         if order.iter().any(|&position| position as usize >= count) {
                             return Err(inside.refuse(Wrong::Malformed));
                         }
+                        if !order.is_empty() {
+                            constants::loop_without_key(inside, closure)?;
+                        }
                         let typed =
                             ask(world.check(inside.part(value, named, Some(declared)))).await?;
                         labels.none_called(inside, world.answer(typed).reached)?;
@@ -344,6 +362,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         context = join_named(world, context, (declared, name), typed);
                     }
                     Ends::Unbounded => {
+                        constants::loop_without_key(inside, closure)?;
                         let typed =
                             ask(world.check(inside.part(value, named, Some(declared)))).await?;
                         labels.none_called(inside, world.answer(typed).reached)?;
@@ -439,6 +458,11 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let taken_hold =
                     scrutinee_hold(inside.asked, (taken_path, value_type), world).await?;
                 let whole = inside.evaluate(&mut budget, context, value)?;
+                // The rest is a branch on a path the checker may not decide
+                // (`constants.rs`).
+                if standing == Standing::Runs && !constants::decided(inside, &mut budget, whole)? {
+                    context = world.branching(context);
+                }
                 let (motive, reached) = a_type(inside.asked, type_, world).await?;
                 labels.none_called(inside, reached)?;
                 reaching.add_reached(world, reached);

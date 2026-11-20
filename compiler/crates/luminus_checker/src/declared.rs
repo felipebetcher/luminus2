@@ -28,6 +28,26 @@
 //! of one binder whose binder holds and whose result fails. The negation
 //! `Not(P)` is the function from `P` to the `Empty`.
 //!
+//! **A value a constructor names.** Where the result is a tuple whose
+//! first field `r` the second names by an equation `C(r) == e`, or its
+//! mirror, of a constructor `C` of one field, and `e` computes to `C(v)`,
+//! the call is `(v, p, q...)`, each other field a proof of its type: so a
+//! read gives what the access to its cell says the cell holds
+//! (`.Initialized(got) == content`), and a write leaves that in the type
+//! of the access, which needs no store of cells beside it.
+//!
+//! **The checker's memory** (`language/values.md`, The checker's
+//! memory). An allocator (`Known::Allocates`) whose call names no
+//! variable, as one at the checker's heap or at a state an allocation of
+//! the checker gave, never fails: it gives the second constructor of its
+//! last field, and each other part it makes, the state after it, the
+//! address, its access and its allocation, is a value of its own made of
+//! the call (`Node::Allocated`). Two allocations are two calls, the state
+//! of the second made of the first, so they give two addresses. Such an
+//! address is no value form, and no part the checker computes gives one
+//! (`features/constants.rs`). An allocator in code that runs is called at
+//! a variable, its heap, and does not compute.
+//!
 //! Time: the binders of the declared type, and the steps that read the
 //! equation. Space: the values those make.
 
@@ -36,7 +56,9 @@ use luminus_terms::{Declaration, Known, NumberOf, Operation, Read as _, Stating,
 
 use crate::evaluate::{Reader, Work};
 use crate::number_values::{NumberType, fits};
-use crate::values::{Closure, Elimination, Environment, Global, Instance, Node, Value};
+use crate::values::{
+    Closure, Elimination, Environment, Global, Head, Instance, Node, Spine, Value,
+};
 use crate::world::Wrong;
 
 /// How one side of an equation reads the number of the value it names.
@@ -99,6 +121,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         fields: Closure,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
+        if let Some(value) = self.named_by_constructor(work, fields)? {
+            return Ok(Some(value));
+        }
         if self.binders(fields) != 2 {
             return Ok(None);
         }
@@ -152,6 +177,134 @@ impl<'w, 'b> Reader<'w, 'b> {
         let proposition = self.binder_type(work, fields, &[word])?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
+    }
+
+    /// The value of a result type `(r: T, same: C(r) == e, ...)` whose
+    /// equation names `r` as the field of `e`, a value of the constructor
+    /// `C` of one field: the field, then a proof of each other field.
+    fn named_by_constructor(
+        self,
+        work: &mut Work<'_>,
+        fields: Closure,
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let count = self.binders(fields);
+        if count < 2 {
+            return Ok(None);
+        }
+        // A variable no context holds: the value the equation is read at.
+        let named = store.variable(u32::MAX);
+        let equation = self.binder_type(work, fields, &[named])?;
+        let Some([_, left, right]) = self.equality(work, equation)? else {
+            return Ok(None);
+        };
+        let mut found = None;
+        for (one, other) in [(left, right), (right, left)] {
+            let one = self.weak_head(work, one)?;
+            let Some((constructor, _, arguments)) = self.rigid_parts(one) else {
+                continue;
+            };
+            let Ok(parameters) = self.parameters_of_constructor(constructor) else {
+                continue;
+            };
+            if arguments[parameters as usize..] != [named] {
+                continue;
+            }
+            let other = self.weak_head(work, other)?;
+            if let Some((given, _, arguments)) = self.rigid_parts(other)
+                && given == constructor
+                && let [field] = arguments[parameters as usize..]
+            {
+                found = Some(field);
+                break;
+            }
+        }
+        let Some(field) = found else {
+            return Ok(None);
+        };
+        let mut values = vec![field];
+        for _ in 1..count {
+            let proposition = self.binder_type(work, fields, &values)?;
+            values.push(store.value(Node::Proof { proposition }));
+        }
+        Ok(Some(store.value(Node::Tuple(store.values(&values)))))
+    }
+
+    /// What a call of an allocator at every argument computes to in the
+    /// checker's memory, where the call names no variable: the second
+    /// constructor of its last field, at a new address.
+    pub fn allocated(
+        self,
+        work: &mut Work<'_>,
+        global: Global,
+        instance: Instance,
+        arguments: &[Value],
+    ) -> Result<Option<Value>, Wrong> {
+        let store = self.store();
+        let call = store.value(Node::Waits {
+            head: Head::Global(global, instance),
+            spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
+        });
+        if !self.world.named(work, call)?.is_empty() {
+            return Ok(None);
+        }
+        let Some(declaration) = self.declaration(global) else {
+            return Ok(None);
+        };
+        let declared = self.evaluate(
+            work,
+            global.source,
+            instance,
+            Environment::EMPTY,
+            declaration.type_(),
+        )?;
+        let Node::FunctionType { closure, .. } = store.node(self.weak_head(work, declared)?) else {
+            return Ok(None);
+        };
+        let result = self.result(work, closure, arguments)?;
+        let Node::TupleType(fields) = store.node(self.weak_head(work, result)?) else {
+            return Ok(None);
+        };
+        let count = self.binders(fields);
+        let mut part = 0;
+        let mut made = |store: &crate::values::Store| {
+            part += 1;
+            store.value(Node::Allocated {
+                call,
+                part: part - 1,
+            })
+        };
+        let mut values = Vec::with_capacity(count);
+        for _ in 1..count {
+            values.push(made(store));
+        }
+        let last = self.binder_type(work, fields, &values)?;
+        let last = self.weak_head(work, last)?;
+        let Some((former, former_instance, parameters)) = self.rigid_parts(last) else {
+            return Ok(None);
+        };
+        let block = self.world.source(former.source);
+        let Some(&some) = block.constructors(former.member).get(1) else {
+            return Ok(None);
+        };
+        let Some(&payload_type) = parameters.last() else {
+            return Ok(None);
+        };
+        let payload = match store.node(self.weak_head(work, payload_type)?) {
+            Node::TupleType(inner) => {
+                let parts: Vec<Value> = (0..self.binders(inner)).map(|_| made(store)).collect();
+                store.value(Node::Tuple(store.values(&parts)))
+            }
+            _ => made(store),
+        };
+        let mut given = parameters.clone();
+        given.push(payload);
+        let some = Global {
+            source: former.source,
+            member: some,
+        };
+        values.push(self.constructed(some, former_instance, &given));
+        Ok(Some(store.value(Node::Tuple(store.values(&values)))))
     }
 
     /// The value of a result type `(r: Float(p), same: P(r))` whose
