@@ -125,13 +125,13 @@
      blocks read its facts from then on.
    - A fact can be declared read whole (`whole`): a set that many rules
      add to, read once it is complete. A `Final` read of it that waits is
-     answered by a step of a settled group: the group freezes the fact
-     that the earliest such reader inside it waits on, at what the group
-     holds of it, and gives the reader that value. It does so where the
-     fact is told on the group's line to its frame (`made_here`), holds a
-     value, and no item of the group is left to choose. A reader that
-     comes later waits for the group to settle again, and gets the same
-     value. Then nothing inside the group can move and
+     answered by a step of a settled group: the group freezes, at what it
+     holds, one fact that tasks inside it wait to read whole, and gives
+     each of them that value. It does so where the fact is told on the
+     group's line to its frame (`made_here`), the group holds a value of
+     it, and no item of the group is left to choose; of several such
+     facts, the greatest code first. A reader that comes later waits for
+     the group to settle again, and gets the same value. Then nothing inside the group can move and
      no choice is left in it, and, the group being
      stable, nothing outside it can wake a task inside it or tell the
      fact: what it holds of the fact is what every order holds there
@@ -854,26 +854,38 @@ Definition stuck_inside (m : machine) g : list (list nat) :=
 Definition waited (m : machine) g : list (nat * met) :=
   map (fun t => (block_of t, Waited (waits_on t))) (filter (fun t => within m (group_of t) g) (tasks m)).
 
-(* A task inside [g] that waits to read whole a fact [g] can freeze: one
-   told on [g]'s line to its frame, of which the task sees a value. *)
-Definition reads_whole (m : machine) g (t : task) : bool :=
+(* The fact read whole that [t], inside [g], waits to read, where [g] can
+   freeze it: it is told on [g]'s line to its frame, and [g] holds a value
+   of it. *)
+Definition reads_whole (m : machine) g (t : task) : option nat :=
   match prog_of t with
   | Ask (Final f) _ => let c := fact_code f in
-                       whole c && made_here m g c && match held m g c with Some _ => true | None => false end
-  | _ => false
+                       if within m (group_of t) g && whole c && made_here m g c
+                          && match held m g c with Some _ => true | None => false end
+                       then Some c else None
+  | _ => None
   end.
 
-(* [g] freezes what it holds of the fact [t], at [i], reads whole, and
-   [t] reads it. *)
-Definition freeze (m : machine) g (i : nat) (t : task) :=
-  match prog_of t, find_group m g with
-  | Ask (Final f) k, Some h =>
-      match held m g (fact_code f) with
-      | Some v => replace (set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h)
-                                             ((fact_code f, v) :: frozen h)))
-                          i [stays t (k (Ok v))]
-      | None => m
-      end
+(* Of the facts read whole that tasks inside [g] wait to read, the one [g]
+   freezes first: the greatest code, an order the facts fix. *)
+Definition to_freeze (m : machine) g : option nat :=
+  match flat_map (fun t => match reads_whole m g t with Some c => [c] | None => [] end) (tasks m) with
+  | [] => None
+  | cs => Some (list_max cs)
+  end.
+
+(* [g] freezes [c] at what it holds of it, and every task inside [g] that
+   waits to read [c] reads that value. *)
+Definition answered (m : machine) g (c v : nat) (t : task) : task :=
+  match prog_of t with
+  | Ask (Final f) k => if within m (group_of t) g && Nat.eqb (fact_code f) c then stays t (k (Ok v)) else t
+  | _ => t
+  end.
+Definition freeze (m : machine) g (c : nat) :=
+  match find_group m g, held m g c with
+  | Some h, Some v =>
+      let m1 := set_group m (Group (gid h) (up h) (kind h) (layer h) (made h) (main h) (ends h) ((c, v) :: frozen h)) in
+      with_tasks m1 (map (answered m g c v) (tasks m1))
   | _, _ => m
   end.
 
@@ -898,11 +910,7 @@ Definition group_step (m : machine) g : option machine :=
           (* the last step but a refusal: nothing inside can move, and no
              choice is left *)
           let freezing :=
-            if existsb mine (items m) then None else
-            match least_at (fun t => within m (group_of t) g && reads_whole m g t) before_opener (tasks m) with
-            | Some i => match nth_error (tasks m) i with Some t => Some (freeze m g i t) | None => None end
-            | None => None
-            end in
+            if existsb mine (items m) then None else option_map (freeze m g) (to_freeze m g) in
           let refuse :=
             or_else freezing
               (match least (fun a b => earlier a b) (stuck_inside m g) with
