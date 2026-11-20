@@ -36,7 +36,7 @@ use luminus_structures::{Map, Set};
 use luminus_terms::{Block, Declaration, Form, Known, Read, Stating, Target, Term};
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
@@ -446,7 +446,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         one: Value,
         other: Value,
     ) -> Result<bool, Wrong> {
-        let mut converting = Converting::shapes(self);
+        let mut converting = Converting::new(self, Levels::Aside);
         match converting.compare(work, self.depth, one, other, Comparison::Same) {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,

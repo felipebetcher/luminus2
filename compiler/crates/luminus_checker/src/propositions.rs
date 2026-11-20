@@ -5,12 +5,14 @@
 //! so that two proofs of one proposition convert.
 //!
 //! A variable has the type its context gives it; a variable bound past
-//! the context, by a comparison under binders, has none known. A member
-//! has its declared type, a `cast` the type it is cast to. A call has
-//! the result of the type of what it calls, a field the type of its
-//! binder at the fields before it, a `match` its motive at its
-//! scrutinee. A statement that takes a value apart has no type known
-//! here.
+//! the context has none known. Whoever goes under binders binds each
+//! with its type (`bound`), and under the fields of a branch with their
+//! types at the parameters of the type taken apart, where that type is
+//! found (`under_fields`). A member has its declared type, a `cast` the
+//! type it is cast to. A call has the result of the type of what it
+//! calls, a field the type of its binder at the fields before it, a
+//! `match` its motive at its scrutinee. A statement that takes a value
+//! apart has no type known here.
 //!
 //! A proof is known as such where it is a proof the checker is not
 //! shown, an `ap`, what a member stated to give a proof gives, or a
@@ -19,7 +21,8 @@
 //!
 //! Time: O(the eliminations of the value), each the cost of a weak head
 //! and of reading a binder; a variable's type O(its distance in the
-//! context).
+//! context); the fields of a branch, the type of what it takes apart and
+//! a binder read for each field.
 
 use luminus_terms::{Class, Declaration, Judgment, Read};
 
@@ -301,6 +304,91 @@ impl Reader<'_, '_> {
             variables.push(variable);
         }
         Ok((reader, variables))
+    }
+
+    /// This reader under the fields of the constructor `number` of the
+    /// `type` that `taken` is of, as a branch that takes it apart binds
+    /// them, and a variable for each. Where the context is in step with
+    /// the depth and the type of `taken` is found, each field is bound
+    /// with its type at the type's parameters; elsewhere the variables
+    /// are past the context, which no longer reaches the depth.
+    pub(crate) fn under_fields(
+        self,
+        work: &mut Work<'_>,
+        taken: Value,
+        number: Option<u32>,
+        fields: usize,
+    ) -> Result<(Self, Vec<Value>), Wrong> {
+        let store = self.store();
+        let variables: Vec<Value> = (0..fields as u32)
+            .map(|index| store.variable(self.depth + index))
+            .collect();
+        let past = Reader {
+            depth: self.depth + fields as u32,
+            ..self
+        };
+        let types = match number {
+            Some(number) if fields > 0 && self.world.depth(self.context) == self.depth => {
+                self.field_types(work, taken, number, &variables)?
+            }
+            _ => None,
+        };
+        let Some(types) = types else {
+            return Ok((past, variables));
+        };
+        let mut reader = self;
+        for type_ in types {
+            reader = reader.bound(type_).0;
+        }
+        Ok((reader, variables))
+    }
+
+    /// The types of the fields of the constructor `number` of the `type`
+    /// that `taken` is of, at its parameters and over `variables` for
+    /// the fields: none where the type is not found.
+    fn field_types(
+        self,
+        work: &mut Work<'_>,
+        taken: Value,
+        number: u32,
+        variables: &[Value],
+    ) -> Result<Option<Vec<Value>>, Wrong> {
+        let Some(type_) = self.type_of(work, taken)? else {
+            return Ok(None);
+        };
+        let type_ = self.weak_head(work, type_)?;
+        let Some((former, instance, arguments)) = self.rigid_parts(type_) else {
+            return Ok(None);
+        };
+        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
+            return Ok(None);
+        };
+        let block = self.world.source(former.source);
+        let (Some(member), Some(parameters)) = (
+            block.constructors(former.member).get(number as usize),
+            arguments.get(..parameters as usize),
+        ) else {
+            return Ok(None);
+        };
+        let constructor = Global {
+            source: former.source,
+            member: *member,
+        };
+        let declared = self.declared_type(work, constructor, instance)?;
+        let declared = self.weak_head(work, declared)?;
+        let Node::FunctionType { closure, .. } = self.store().node(declared) else {
+            return Ok(None);
+        };
+        if self.binders(closure) != parameters.len() + variables.len() {
+            return Ok(None);
+        }
+        let mut values = parameters.to_vec();
+        let mut types = Vec::with_capacity(variables.len());
+        for variable in variables {
+            types.push(self.binder_type(work, closure, &values)?);
+            values.push(*variable);
+        }
+        Ok(Some(types))
     }
 
     /// Whether a value is known to be a proof, with no type inferred.

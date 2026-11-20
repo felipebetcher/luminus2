@@ -34,6 +34,8 @@ mod describe;
 mod equality;
 mod evaluate;
 mod features;
+#[cfg(test)]
+mod known_blocks;
 mod layout;
 mod number_values;
 mod propositions;

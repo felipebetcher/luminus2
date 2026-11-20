@@ -34,9 +34,10 @@
 use luminus_terms::{Class, Declaration, Kind};
 
 use super::{Next, Shape, Walk};
+use crate::evaluate::Reader;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
-use crate::waiting::Work;
+use crate::waiting::{Wanted, Work};
 use crate::world::{Context, Wrong};
 
 /// One answer of a class.
@@ -208,6 +209,38 @@ impl TypeClass {
             Class::Proposition => self.proposition,
             Class::Tracked | Class::Ghost => true,
         }
+    }
+}
+
+impl Reader<'_, '_> {
+    /// The class of `type_` read here, as its question answered; none
+    /// where it is not given yet, which `work` then wants.
+    pub(crate) fn class_answer(
+        self,
+        work: &mut Work<'_>,
+        type_: Value,
+    ) -> Result<Option<TypeClass>, Wrong> {
+        let question = self
+            .world
+            .property(super::Property::Class, type_, self.context, self.clock);
+        Ok(self
+            .answered(work, Wanted::Property(question))
+            .map(TypeClass::of_word))
+    }
+
+    /// The class of `type_` read at this reader's depth, as `class_answer`
+    /// gives it; none also where the context does not reach the depth:
+    /// the variables past it have no type known, and a question that
+    /// reads one cannot be asked.
+    pub(crate) fn class_at_depth(
+        self,
+        work: &mut Work<'_>,
+        type_: Value,
+    ) -> Result<Option<TypeClass>, Wrong> {
+        if self.world.depth(self.context) != self.depth {
+            return Ok(None);
+        }
+        self.class_answer(work, type_)
     }
 }
 

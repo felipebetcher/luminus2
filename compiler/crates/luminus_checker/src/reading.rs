@@ -69,7 +69,7 @@ pub(crate) use self::fractions::stated_law;
 
 use crate::arithmetic::System;
 use crate::certificate::Read;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::features::properties::depth::{Bound, Reach};
 use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
@@ -787,7 +787,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             let read = match bound {
                 Bound::Number(number) => self.read_number(work, number, Sort::Natural)?,
                 Bound::Part(part) => {
-                    let mut converting = Converting::shapes(self.reader);
+                    let mut converting = Converting::new(self.reader, Levels::Aside);
                     if converting.compare(work, self.depth, whole, part, Comparison::Same)? {
                         return Ok(None);
                     }
@@ -1008,7 +1008,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// its sort it converts with.
     fn atom(&mut self, work: &mut Work<'_>, met: Value, sort: Sort) -> Result<Polynomial, Wrong> {
         let mut found = None;
-        let mut converting = Converting::shapes(self.reader);
+        let mut converting = Converting::new(self.reader, Levels::Aside);
         for &(atom, of, unknown) in &self.atoms {
             if of == sort && converting.compare(work, self.depth, atom, met, Comparison::Same)? {
                 found = Some(unknown);

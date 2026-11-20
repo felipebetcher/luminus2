@@ -36,7 +36,7 @@ use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Oper
 
 use super::cell_stands;
 use crate::World;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::features::answers::{At, Event, Parts, Stands, answer, event, place};
 use crate::features::conversion::fits;
@@ -692,7 +692,13 @@ fn as_it_stands(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::shapes(reader).compare(work, reader.depth, left, right, Comparison::Same)
+    Converting::new(reader, Levels::Aside).compare(
+        work,
+        reader.depth,
+        left,
+        right,
+        Comparison::Same,
+    )
 }
 
 /// The place of the part among the arguments of a token type: the first

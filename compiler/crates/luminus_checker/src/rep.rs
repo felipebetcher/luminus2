@@ -29,7 +29,7 @@
 
 use luminus_terms::{Known, Read as _, RepWord, Stating, Table, Target};
 
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
@@ -357,7 +357,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         let gives = self.result(work, closure, arguments)?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
-        if !Converting::shapes(self).compare(work, self.depth, gives, result, Comparison::Same)? {
+        if !Converting::new(self, Levels::Aside).compare(
+            work,
+            self.depth,
+            gives,
+            result,
+            Comparison::Same,
+        )? {
             return Ok(None);
         }
         self.apply(work, self.mention(read, instance)?, arguments)

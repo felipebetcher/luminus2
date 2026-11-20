@@ -29,7 +29,7 @@
 //! steps. Space: the equations.
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
 use crate::waiting::Work;
@@ -131,7 +131,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// fit leaves the equation, which a branch then states. Their levels
     /// are aside: an equation is at every level.
     pub fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        let mut converting = Converting::shapes(self.reader);
+        let mut converting = Converting::new(self.reader, Levels::Aside);
         let depth = self.world().depth(self.context);
         match converting.compare(work, depth, left, right, Comparison::Same) {
             Err(Wrong::Missing(_)) => Ok(false),

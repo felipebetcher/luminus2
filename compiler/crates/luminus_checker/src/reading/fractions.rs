@@ -37,7 +37,7 @@ use luminus_terms::{FractionLaw, FractionLawKind, Known, Operation, Stating};
 use super::{
     EXACT_QUOTIENT, Hole, Polynomial, Said, Sort, add, constant, facts_of, multiplied, single,
 };
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::values::{Environment, Global, Instance, Node, Value};
 use crate::waiting::Work;
@@ -295,7 +295,7 @@ impl Hole<'_, '_> {
         met: Value,
         sort: u32,
     ) -> Result<Polynomial, Wrong> {
-        let mut converting = Converting::shapes(self.reader);
+        let mut converting = Converting::new(self.reader, Levels::Aside);
         for &(atom, of, unknown) in &self.atoms {
             if of == Sort::Fraction(sort)
                 && converting.compare(work, self.depth, atom, met, Comparison::Same)?
@@ -466,7 +466,7 @@ pub(crate) fn stated_law(
     let mut hole = Hole::new(reader, reader.depth, luminus_structures::Map::default());
     let (types, values) = hole.opened(work, closure)?;
     let result = reader.result(work, closure, &values)?;
-    let mut converting = Converting::shapes(reader);
+    let mut converting = Converting::new(reader, Levels::Aside);
     let mut same = |work: &mut Work<'_>, depth, left, right| {
         converting.compare(work, depth, left, right, Comparison::Same)
     };
