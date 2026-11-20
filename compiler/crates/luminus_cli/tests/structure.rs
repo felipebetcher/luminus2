@@ -119,6 +119,16 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each level of a treap: its height, O(log n) expected, as its priorities are hashes of its labels",
     ),
     (
+        "luminus_structures/src/sets.rs union",
+        "one level for each level of the two treaps: their height, O(log n) expected, as \
+         their priorities are hashes of their items",
+    ),
+    (
+        "luminus_structures/src/sets.rs split",
+        "one level for each level of a treap: its height, O(log n) expected, as its \
+         priorities are hashes of its items",
+    ),
+    (
         "luminus_rule/src/lib.rs awaits",
         "one level for each group of tokens nested in the body of a rule, as written",
     ),

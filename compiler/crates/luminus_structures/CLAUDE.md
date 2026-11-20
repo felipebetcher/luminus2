@@ -26,6 +26,9 @@ uses it. Nothing here knows a term or a rule.
 - `Interner<T>`: values made one id each, held in a table and found by
   an `InternTable`.
 - `Queue<T>`: first in, first out.
+- `InternedSets<T>`: sets that only grow, through `&`, each an
+  `InternedSet` handle of a word that is one for equal items: a treap
+  whose nodes are interned, so a union reads only what the two differ in.
 - `Shareable`: what rules that run interleaved may share, an auto trait
   that nothing holding an `UnsafeCell` has; `Arena<T>`, the shared thing
   that changes: values pushed through `&`, each read back by the handle
