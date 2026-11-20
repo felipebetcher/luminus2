@@ -57,8 +57,14 @@ takes the round whole.
   type in place where two marks differ. A feature talks to another by its
   questions alone, which the CLI's structure test holds
   (`features/mod.rs`). It reads nothing the old kernel writes: the
-  table of the block's levels is its own, settled once its rules end
-  (`table.rs`). What it trusts of a block: of the names it states it
+  table of the block's levels is its own (`table.rs`). What the rules
+  need of levels are facts of the engine, told in the block's try; the
+  table is found in one rule once the members are checked, and the
+  block, its table or its fault, is a fact read once the machine has run
+  (`features/block.rs`). Two mentions whose levels a comparison relates
+  are one by the block's choice, in a trial: every pair one at once
+  first, then each in turn where that refuses, and two calls not one
+  unfold (`features/levels.rs`). What it trusts of a block: of the names it states it
   knows, the laws of arithmetic and fractions and some properties of
   types (`features/known.rs`); that a rule of computation it states ends
   and joins (below).
@@ -81,6 +87,10 @@ takes the round whole.
     checker's refusals are measured by the mutants alone.
   - The checker adds about 29 seconds of processor to the suite's run of
     134.
+  - On the programs, every block opens one trial for its levels and
+    none needs another but the 60 refused; 6 of those are refused for a
+    mismatch where the kernel says LUS2006: two mentions of a `type` whose
+    levels would close a cycle are not one.
 - **Waiting** (`luminus_checker/src/waiting.rs`). Evaluation, conversion
   and layout are plain functions, and read an answer only as a reply
   their rule received. Each runs inside a step of its rule (`settled`),
@@ -177,10 +187,13 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   (`writer/rule_stands.rs`).
 - Keys on join points: the checker allows them where the language does,
   the kernel refuses them all.
-- Two calls of one definition whose levels cannot be equal unfold
-  (`language/theory.md`, Universes); the checker takes them as one and
-  refuses the cycle. The old kernel never unfolded one in the suite. The
-  choice is a search, the elaborator's: it will tell the kernel the
-  pairs it unfolded.
+- Whether two mentions are one is chosen in the order of the places
+  that wait on it, with the facts told by the time each trial settles:
+  a fact told later that closes a cycle through a pair made one refuses
+  the block. The language says a block's levels are the least that
+  refuse no program, which reads as the facts of the whole block.
+- The set of what was told of the levels is read where it is closed
+  (`table.rs`), and is final there because nothing of the block tells
+  after: the engine checks no such thing.
 - Whether the elaborator needs a priority key before it writes default
   instances.

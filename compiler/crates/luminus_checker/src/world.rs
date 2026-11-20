@@ -11,7 +11,7 @@ use luminus_structures::{Id, Interned, Set};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
 use crate::computation::Rules;
-use crate::convert::Need;
+use crate::convert::Pair;
 use crate::features::actions::{Acting, Reason};
 use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
@@ -38,11 +38,11 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// What comparisons need (`features/conversion.rs`).
-    pub(crate) needs: Interned<Box<[Need]>>,
-    /// What the rules tell of the block's levels, read once they end
-    /// (`table.rs`).
-    pub(crate) told: Interned<crate::table::Told>,
+    /// Two mentions whose being one is the block's choice
+    /// (`features/levels.rs`).
+    pub(crate) pairs: Interned<Pair>,
+    /// The tables of the block's levels found (`table.rs`).
+    pub(crate) tables: Interned<crate::table::Table>,
     /// The layouts asked and found (`layout.rs`).
     pub(crate) layouts: crate::layout::Tables,
     /// The properties of types asked (`features/properties`).
@@ -64,8 +64,8 @@ impl<'b> World<'b> {
             uses: Interned::new(),
             paths: Interned::new(),
             faults: Interned::new(),
-            needs: Interned::new(),
-            told: Interned::new(),
+            pairs: Interned::new(),
+            tables: Interned::new(),
             layouts: crate::layout::Tables::new(),
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),

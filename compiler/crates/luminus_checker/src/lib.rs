@@ -13,7 +13,8 @@
 //! chosen at compile time and the normal form a computed part comes to
 //! (`compile_time.rs`); the levels
 //! of the blocks read (`universes.rs`), and the table of the block's own,
-//! settled from what the rules told once they end (`table.rs`); what an `Equal` stands for and
+//! found from what the rules told as facts of the engine (`table.rs`,
+//! `features/levels.rs`); what an `Equal` stands for and
 //! how a `cast` computes (`equality.rs`); what is known of a value with no
 //! type inferred, which the irrelevance of proofs reads
 //! (`propositions.rs`); and the rules of computation a block states
@@ -53,10 +54,12 @@ use luminus_machine::{Ending, Machine};
 use luminus_rules::{NothingIn, Rules as _, asked};
 use luminus_terms::Block;
 
+use crate::features::block::Came;
 use crate::features::block::{AdmitBlock, Blocks};
+use crate::features::levels::Settled;
 use crate::features::{
-    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
-    matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
+    block, casts, constants, copies, decided, declarations, functions, known, levels, matches,
+    memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -94,20 +97,34 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
 /// of its levels where it stands, for `Table::state` to write into it.
 #[must_use]
 pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
+    let _sets = table::Sets::begin();
     let mut world = World::new(block);
     let language = NothingIn::new()
+        .fact::<table::LevelsTold>()
+        .fact::<levels::HowChosen>()
+        .fact::<levels::Joined>()
+        .fact::<block::Outcome>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {
             blocks
                 .rule(block::admit_block)
+                .rule(block::members)
+                .rule(block::walk)
                 .rule(block::declare)
                 .rule(block::define)
         })
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))
         .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
-        .feature::<conversion::Conversion, _>(|feature| feature.rule(conversion::holds))
-        .feature::<levels::Levels, _>(|feature| feature.rule(levels::fields_fit))
+        .feature::<levels::Levels, _>(|feature| {
+            feature
+                .rule(levels::fields_fit)
+                .rule(levels::settle)
+                .rule(levels::is_one)
+                .rule(levels::together)
+                .rule(levels::joining)
+                .rule(levels::holding)
+        })
         .feature::<known::KnownNames, _>(|feature| feature.rule(known::stated_known))
         .feature::<declarations::Declarations, _>(|feature| feature.rule(declarations::shape))
         .feature::<variables::Variables, _>(|feature| {
@@ -173,31 +190,36 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
                 .rule_for::<TupleForm, _, _, _>(tuples::check_tuple)
                 .rule_for::<ProjectionForm, _, _, _>(tuples::infer_projection)
         });
-    let verdict = {
+    let came = {
         let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
         let ending = machine.run(u64::MAX);
         match (ending, machine.verdict(asked(AdmitBlock))) {
-            (Ending::Done, Some(Ok(_))) => Ok(()),
+            // What the block came to, told where it stood.
+            (Ending::Done, Some(Ok(_))) => machine
+                .root_facts()
+                .into_iter()
+                .find_map(|(fact, came)| match fact {
+                    luminus_machine::Fact::Owned { kind, .. }
+                        if kind == std::any::TypeId::of::<block::Outcome>() =>
+                    {
+                        Some(<Came as luminus_rules::Value>::of(came).0.map_err(Some))
+                    }
+                    _ => None,
+                })
+                .unwrap_or(Err(None)),
             (_, Some(Err(refusal))) => Err(Some(refusal)),
             _ => Err(None),
         }
     };
-    // The rules have ended: what they told of the levels is read whole.
-    let told = std::mem::take(&mut world.told).into_values();
-    let verdict = verdict.map(|()| table::settle(&world, told));
-    let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
-    match verdict {
-        Ok(Ok(table)) => (Verdict::Admitted, String::new(), Some(table)),
-        Ok(Err((at, wrong))) => refused(match at {
-            Some(at) => world.fault_at(world.asked.get(at), wrong),
-            None => Fault {
-                member: None,
-                term: None,
-                wrong,
-            },
-        }),
+    match came {
+        Ok(Settled(table)) => {
+            let table = std::mem::take(&mut world.tables)
+                .into_values()
+                .swap_remove(table.index());
+            (Verdict::Admitted, String::new(), Some(table))
+        }
         Err(Some(refusal)) => match world.fault_of(refusal) {
-            Some(fault) => refused(fault),
+            Some(fault) => (Verdict::Refused(fault), world.describe(fault), None),
             None => (Verdict::Stopped, format!("{refusal:?}"), None),
         },
         Err(None) => (Verdict::Stopped, String::new(), None),

@@ -1,16 +1,23 @@
 //! The table of levels a block states (`luminus_terms`, `Levels`;
-//! `language/theory.md`, Universes), settled from what its rules told.
+//! `language/theory.md`, Universes), from what its rules told.
 //!
 //! **What the rules tell** (`Told`): a fact `lower <= upper` that the
 //! atoms of `upper` do not show as written (`features/conversion.rs`);
 //! two mentions of one member that are one (`convert.rs`), whose levels
 //! are then equal, or the left ones at most the right ones, by variance;
 //! and the level of each field of a constructor (`features/levels.rs`).
-//! They are kept in the world, which no rule walks: the table is read off
-//! them once the machine has run and the world is whole again
-//! (`luminus_structures`, `Interned`), so it follows no order of the
-//! rules. Nothing is searched: each fact is what a rule needed, and a
-//! level is the least that holds them.
+//! Each is a fact of the engine: the block's set of what was told
+//! (`LevelsTold`), which only grows, its join the union, so a fact told
+//! in a trial that fails is gone with it. The set is read whole once it is
+//! closed, where nothing of the block tells any more: at the end of the
+//! block, and in a check of a trial, in a trial of its own that leaves
+//! nothing (`features/levels.rs`). It follows no order of the rules.
+//! Nothing is searched: each fact is what a rule needed, and a level is
+//! the least that holds them.
+//!
+//! The sets are held in a table of the thread, as the engine's own model
+//! of levels holds its lists (`luminus_machine/tests/levels.rs`): a join
+//! is given no world. Each admission makes the table anew (`Sets`).
 //!
 //! **The sort of a `type`** of the block is the `max` of the levels of its
 //! fields, and no level of its own: a fact names it as that `max`. A sort
@@ -22,7 +29,8 @@
 //! other atom is an edge to the upper level, which is then one level, or
 //! the lowest: the kernel tries no part of a `max` against the atom.
 //!
-//! **The ranks** are the least that hold every edge. A level of the block
+//! **The ranks** are the least that hold every edge, found inside one rule
+//! (`features/levels.rs`, `settle`). A level of the block
 //! starts at zero, a path under a mention at the rank the blocks it reads
 //! give it (`universes::rank_at`), and each edge raises its upper end to
 //! its lower end's rank and its steps, until nothing moves: the longest
@@ -37,19 +45,22 @@
 //! cycle that goes up a level: LUS2006.
 //!
 //! Time: O(V E) for V levels and E edges at worst, an edge relaxed each
-//! time its lower end rises, each rise bounded by the budget of steps.
-//! Space: the levels named and the edges.
+//! time its lower end rises, each rise bounded by the budget of steps. A
+//! tell joins its set in O(the set). Space: the levels named and the
+//! edges; each set told once.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use luminus_structures::{Id, Map, Set};
+use luminus_rules::{Fact, Value, ValueId};
+use luminus_structures::{Id, Interner, Map, Set};
 use luminus_terms::{
     Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
     Site, Target, Term, Variance,
 };
 
 use crate::World;
-use crate::convert::AtMost;
+use crate::convert::{AtMost, Need};
 use crate::universes::{
     Relation, block_at, leaving_below, raised_under, rank_at, relation, variance,
 };
@@ -87,49 +98,185 @@ pub(crate) enum Told {
     },
 }
 
+/// The sets told, and their items, of the admission in work.
+#[derive(Default)]
+struct Tables {
+    items: Interner<Told>,
+    sets: Interner<Box<[Id<Told>]>>,
+}
+
+thread_local! {
+    static TABLES: RefCell<Tables> = RefCell::new(Tables::default());
+}
+
+/// The sets of one admission: made anew where it begins, and those of the
+/// admission around given back where it ends.
+pub(crate) struct Sets(Option<Tables>);
+
+impl Sets {
+    pub(crate) fn begin() -> Sets {
+        Sets(Some(TABLES.with_borrow_mut(std::mem::take)))
+    }
+}
+
+impl Drop for Sets {
+    fn drop(&mut self) {
+        if let Some(around) = self.0.take() {
+            TABLES.with_borrow_mut(|tables| *tables = around);
+        }
+    }
+}
+
+/// A set of what was told of the block's levels, and whether it is
+/// closed: read whole.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct ToldSet {
+    items: Id<Box<[Id<Told>]>>,
+    closed: bool,
+}
+
+impl ToldSet {
+    /// The set of `told`, open.
+    pub(crate) fn of(told: impl IntoIterator<Item = Told>) -> ToldSet {
+        TABLES.with_borrow_mut(|tables| {
+            let mut items: Vec<Id<Told>> = told
+                .into_iter()
+                .map(|told| tables.items.intern(told))
+                .collect();
+            items.sort_unstable();
+            items.dedup();
+            ToldSet {
+                items: tables.sets.intern(items.into()),
+                closed: false,
+            }
+        })
+    }
+
+    /// What closes a set: nothing told, closed.
+    pub(crate) fn closing() -> ToldSet {
+        ToldSet {
+            closed: true,
+            ..ToldSet::of([])
+        }
+    }
+
+    /// What the set holds, in the order first told.
+    pub(crate) fn items(self) -> Vec<Told> {
+        TABLES.with_borrow(|tables| {
+            tables
+                .sets
+                .get(self.items)
+                .iter()
+                .map(|item| *tables.items.get(*item))
+                .collect()
+        })
+    }
+}
+
+impl Value for ToldSet {
+    fn id(self) -> ValueId {
+        ValueId(u64::from(self.items.word()) << 1 | u64::from(self.closed))
+    }
+    fn of(id: ValueId) -> ToldSet {
+        ToldSet {
+            items: Id::from_word((id.0 >> 1) as u32).expect("a set"),
+            closed: id.0 & 1 == 1,
+        }
+    }
+}
+
+/// What the rules told of the block's levels: one fact of the block.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct LevelsTold;
+
+impl Value for LevelsTold {
+    fn id(self) -> ValueId {
+        ValueId(0)
+    }
+    fn of(_: ValueId) -> LevelsTold {
+        LevelsTold
+    }
+}
+
+impl Fact for LevelsTold {
+    type Holds = ToldSet;
+    /// The union, closed where either is.
+    fn join(self, old: ToldSet, new: ToldSet) -> Option<ToldSet> {
+        if old == new {
+            return Some(old);
+        }
+        let items = TABLES.with_borrow_mut(|tables| {
+            let (first, second) = (tables.sets.get(old.items), tables.sets.get(new.items));
+            if second.iter().all(|item| first.binary_search(item).is_ok()) {
+                return old.items;
+            }
+            if first.iter().all(|item| second.binary_search(item).is_ok()) {
+                return new.items;
+            }
+            let mut items: Vec<Id<Told>> = first.iter().chain(second.iter()).copied().collect();
+            items.sort_unstable();
+            items.dedup();
+            tables.sets.intern(items.into())
+        });
+        Some(ToldSet {
+            items,
+            closed: old.closed || new.closed,
+        })
+    }
+    fn is_final(self, set: ToldSet) -> bool {
+        set.closed
+    }
+}
+
 impl World<'_> {
-    /// Tells that `fact` holds, as `asked` needs: nothing where each atom of
-    /// its lower level is named as high by the upper one.
-    pub(crate) fn tell_at_most(&self, asked: Asked, fact: AtMost) {
+    /// What the needs of a comparison `asked` made tell: nothing of a fact
+    /// whose lower level's atoms are each named as high by the upper one.
+    pub(crate) fn told_of(&self, asked: Asked, needs: &[Need]) -> Vec<Told> {
+        let at = || self.asked.intern(asked);
+        needs
+            .iter()
+            .filter_map(|need| match *need {
+                Need::Level(fact) => (!self.shown(fact)).then(|| Told::AtMost {
+                    lower: fact.lower,
+                    upper: fact.upper,
+                    at: at(),
+                }),
+                Need::One {
+                    global,
+                    left,
+                    right,
+                    kind,
+                } => Some(Told::One {
+                    global,
+                    left,
+                    right,
+                    kind,
+                    at: at(),
+                }),
+            })
+            .collect()
+    }
+
+    /// Whether each atom of the lower level of `fact` is named as high by
+    /// the upper one.
+    fn shown(&self, fact: AtMost) -> bool {
         let upper = self.store.atoms(fact.upper);
-        let shown = self.store.atoms(fact.lower).iter().all(|lower| {
+        self.store.atoms(fact.lower).iter().all(|lower| {
             (lower.at.is_none() && lower.steps == 0)
                 || upper.iter().any(|atom| {
                     atom.steps >= lower.steps && (atom.at == lower.at || lower.at.is_none())
                 })
-        });
-        if !shown {
-            self.told.intern(Told::AtMost {
-                lower: fact.lower,
-                upper: fact.upper,
-                at: self.asked.intern(asked),
-            });
-        }
+        })
     }
 
-    /// Tells that two mentions of `global` are one as `kind` asks.
-    pub(crate) fn tell_one(
-        &self,
-        asked: Asked,
-        (global, left, right, kind): (Global, Instance, Instance, OneKind),
-    ) {
-        self.told.intern(Told::One {
-            global,
-            left,
-            right,
-            kind,
-            at: self.asked.intern(asked),
-        });
-    }
-
-    /// Tells that a field of a constructor of the `type` whose sort is
-    /// `sort` stands at `lower`.
-    pub(crate) fn tell_field(&self, asked: Asked, sort: Level, lower: Level) {
-        self.told.intern(Told::Field {
+    /// What tells that a field of a constructor of the `type` whose sort
+    /// is `sort` stands at `lower`.
+    pub(crate) fn told_field(&self, asked: Asked, sort: Level, lower: Level) -> Told {
+        Told::Field {
             sort,
             lower,
             at: self.asked.intern(asked),
-        });
+        }
     }
 }
 
@@ -138,7 +285,7 @@ impl World<'_> {
 type Path = Vec<Site>;
 
 /// The table a block states, by paths, for `Table::state` to name.
-#[derive(Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Table {
     edges: Vec<(Option<Path>, u32, Option<Path>)>,
     ranks: Vec<(Path, u32)>,

@@ -1,6 +1,7 @@
 //! The answers of questions that evaluation and conversion read: the
-//! layout of a type (`layout.rs`) and a property of a type
-//! (`features/properties`). Each is a question of the engine, which a rule
+//! layout of a type (`layout.rs`), a property of a type
+//! (`features/properties`), and whether two mentions are one
+//! (`features/levels.rs`). Each is a question of the engine, which a rule
 //! answers by asking what it needs. A computation is a plain function and
 //! asks nothing: it reads an answer only as a reply its rule received.
 //!
@@ -35,7 +36,9 @@ use luminus_rules::{Reason, Refusal, ask, rule};
 use luminus_structures::{GrowingStack, Id, Map, Stacks, deeper};
 
 use crate::World;
+use crate::convert::Pair;
 use crate::evaluate::Reader;
+use crate::features::levels::IsOne;
 use crate::features::properties::OfType;
 use crate::layout::Laying;
 use crate::values::{ReadUnder, Value};
@@ -46,6 +49,8 @@ use crate::world::{Asked, Wrong};
 pub(crate) enum Wanted {
     Layout(Laying),
     Property(OfType),
+    /// Whether two mentions are one (`features/levels.rs`).
+    One(Id<Pair>),
 }
 
 /// The answers a kept value read, in the order it read them, each once.
@@ -285,6 +290,7 @@ pub(crate) fn answer_of<'b>(
             Err(Refusal::Reason(Reason::AsksItself)) => 0,
             Err(refusal) => return Err(refusal),
         },
+        Wanted::One(pair) => u64::from(ask(IsOne(pair)).await?),
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

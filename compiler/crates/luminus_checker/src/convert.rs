@@ -11,10 +11,14 @@
 //! **Levels.** A comparison meets facts about levels: `lower <= upper`,
 //! which makes two sorts one, and two mentions of one member that are
 //! one where their levels are. It says them as needs (`Need`), which the
-//! rule that asked tells the block's table (`features/conversion.rs`,
-//! `table.rs`), or, for what is at every level, holds them all
-//! (`Levels::Aside`; `language/theory.md`, Universes). A comparison that
-//! fails needs nothing. That is the one way two comparisons differ.
+//! rule that asked tells the block (`features/conversion.rs`, `table.rs`),
+//! or, for what is at every level, holds them all (`Levels::Aside`;
+//! `language/theory.md`, Universes). A comparison that fails needs
+//! nothing. That is the one way two comparisons differ. Whether two
+//! mentions whose levels it relates are one is the block's choice, an
+//! answer it reads (`Wanted::One`, `features/levels.rs`): where they are
+//! not, two calls unfold, so the ways after the calls as written wait
+//! behind it.
 //!
 //! **Properties.** What a comparison reads of a type it reads as the
 //! reply its rule received (`waiting.rs`): two values are one where
@@ -88,6 +92,16 @@ pub enum Need {
         right: Instance,
         kind: OneKind,
     },
+}
+
+/// Two mentions of `global`, under two instances, compared as `kind`
+/// asks: whether they are one is the block's choice (`features/levels.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Pair {
+    pub global: Global,
+    pub left: Instance,
+    pub right: Instance,
+    pub kind: OneKind,
 }
 
 /// What a comparison does with the facts about levels it meets.
@@ -381,7 +395,18 @@ impl Converting<'_, '_> {
                     break;
                 }
                 Same::No => {}
-                Same::Waits(residual) => waits.push(residual),
+                // Two calls unfold only where they are not one: the ways
+                // after wait behind whether they are.
+                Same::Waits(residual) => {
+                    let on_one = stage == Stage::Written
+                        && matches!(&residual, Residual::Stopped(stopped)
+                            if matches!(stopped.question, Wanted::One(_)));
+                    waits.push(residual);
+                    if on_one {
+                        self.forget(kept);
+                        break;
+                    }
+                }
             }
             self.forget(kept);
         }
@@ -636,6 +661,7 @@ impl Converting<'_, '_> {
         };
         if left_global != right_global
             || !self.mentions_one(
+                work,
                 left_global,
                 (left_instance, left_spine),
                 (right_instance, right_spine),
@@ -661,6 +687,7 @@ impl Converting<'_, '_> {
     /// called, binder levels aside.
     fn mentions_one(
         &mut self,
+        work: &mut Work<'_>,
         global: Global,
         (left, left_spine): (Instance, Spine),
         (right, right_spine): (Instance, Spine),
@@ -677,15 +704,17 @@ impl Converting<'_, '_> {
         } else {
             OneKind::Mentions
         };
-        self.one(global, left, right, kind)
+        self.one(work, global, left, right, kind)
     }
 
     /// Whether two mentions of `global`, under `left` and `right`, are one
     /// as `kind` asks, and what that needs: a pair whose levels the
-    /// comparison relates is one where the block's levels make it so, which
-    /// the block's table settles once its rules end (`table.rs`).
+    /// comparison relates is one where the block chose it so
+    /// (`Wanted::One`, `features/levels.rs`), and then needs its levels to
+    /// be as the kind asks.
     fn one(
         &mut self,
+        work: &mut Work<'_>,
         global: Global,
         left: Instance,
         right: Instance,
@@ -698,13 +727,25 @@ impl Converting<'_, '_> {
             match self.reader.world.mentions_one(global, left, right, kind)? {
                 Pairing::Free => true,
                 Pairing::Named => {
-                    self.needs.push(Need::One {
+                    let pair = self.reader.world.pairs.intern(Pair {
                         global,
                         left,
                         right,
                         kind,
                     });
-                    true
+                    match self.reader.answered(work, Wanted::One(pair)) {
+                        None => return Err(Wrong::Missing(Missing::Asked)),
+                        Some(0) => false,
+                        Some(_) => {
+                            self.needs.push(Need::One {
+                                global,
+                                left,
+                                right,
+                                kind,
+                            });
+                            true
+                        }
+                    }
                 }
                 Pairing::Unnamed => false,
             },
@@ -904,7 +945,7 @@ impl Converting<'_, '_> {
                 } else {
                     OneKind::Mentions
                 };
-                if !self.one(left_global, left_instance, right_instance, kind)? {
+                if !self.one(work, left_global, left_instance, right_instance, kind)? {
                     return Ok(Same::No);
                 }
                 self.all_same(work, depth, &left_arguments, &right_arguments)
@@ -928,6 +969,7 @@ impl Converting<'_, '_> {
                     ) => {
                         left_global == right_global
                             && self.mentions_one(
+                                work,
                                 left_global,
                                 (left_instance, left_spine),
                                 (right_instance, right_spine),

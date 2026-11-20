@@ -1,8 +1,8 @@
 //! Universe levels (`language/theory.md`, Universes), as the checker reads
 //! them: in the block in work, as its rules meet its sorts, and in the
 //! blocks it reads, as their tables state them (`luminus_terms`,
-//! `levels.rs`). What the block in work states is settled from what its
-//! rules told once they end (`table.rs`); its own table is never read.
+//! `levels.rs`). What the block in work states is found from what its
+//! rules told (`table.rs`); its own table is never read.
 //!
 //! **A level** is a sort of a block read under an instance. An instance is
 //! the mentions from the block in work down to a block, so a level is a
@@ -21,8 +21,9 @@
 //!
 //! **Two mentions** of one member under two instances are one whatever
 //! the levels where the member's block has none the comparison relates;
-//! otherwise where the levels under them are as the kind of comparison
-//! asks, which the block in work's table settles (`World::mentions_one`).
+//! otherwise where the block in work chooses them one, which needs the
+//! levels under them to be as the kind of comparison asks
+//! (`World::mentions_one`, `features/levels.rs`).
 //!
 //! **Variance** is read from the places a block read states: that of a
 //! path is the place of its first site joined with the variance below it.
@@ -61,7 +62,8 @@ impl Reader<'_, '_> {
             let last = sites.pop().ok_or(Wrong::Malformed)?;
             let (source, instance) = self.read_under(source, instance, &sites)?;
             // The block in work states no table: the `max` its sorts of
-            // `type`s stand at is settled once its rules end (`table.rs`).
+            // `type`s stand at is found from what its rules told
+            // (`table.rs`).
             let defined = match source {
                 Source::Work => None,
                 Source::Imported(_) => self.world.source(source).defined(last),
@@ -197,8 +199,8 @@ impl World<'_> {
 pub(crate) enum Pairing {
     /// One, whatever the levels.
     Free,
-    /// One where the levels under the two are as the kind asks, which the
-    /// block's table settles (`table.rs`).
+    /// One where the block chooses so, and then the levels under the two
+    /// are as the kind asks (`features/levels.rs`).
     Named,
     /// Not one: the levels under one of them have no name.
     Unnamed,
