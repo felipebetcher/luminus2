@@ -34,7 +34,8 @@ use crate::features::held::Held;
 use crate::features::properties::proofs::Reading;
 use crate::features::termination::{Reached, Reaching};
 use crate::features::uses::{
-    Binder, Counting, Flow, Hold, Path, Place, close, hold_of, never_built, under,
+    Binder, Counting, Flow, Hold, Path, Place, Standing, Uses, close, hold_of, never_built,
+    runs_something, under,
 };
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
@@ -200,7 +201,15 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     }
     match branched {
         Some(branched) => {
+            let looks = looks_at(
+                asked,
+                (taken.clone(), taken_hold, taken_path, branched.clone()),
+                world,
+            )
+            .await?;
             let flows = counting.add_uses(world, branched.uses(world));
+            counting.flow(flows);
+            let flows = counting.add_uses(world, looks);
             counting.flow(flows);
         }
         // A `match` with no branch never ends.
@@ -273,6 +282,68 @@ pub(crate) fn scrutinee_hold<'b>(
     hold_of(asked, (type_, asked.context, mark, asked.standing), world).await
 }
 
+/// What a `match` on a value held `hold`, the path `path` where it is
+/// one, whose branches used `branches`, says of what it looks at (rule 5
+/// of Rules): where it runs, on a value out of the program that is no
+/// constant, and more than one constructor that can be built fits the
+/// type taken apart, it is refused where its branches run something,
+/// and its value flows as one that looks at nothing. A `match` on a
+/// constant is decided in each copy of the definition.
+#[rule]
+pub(crate) fn looks_at<'b>(
+    asked: Asked,
+    (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
+    world: &World<'b>,
+) -> Result<Uses, Refusal> {
+    let constant = path.is_some_and(|path| world.path_constant(asked.context, path));
+    if asked.standing != Standing::Runs
+        || constant
+        || !matches!(hold, Hold::Ghost | Hold::Tracked)
+        || taken.constructors.len() < 2
+        || fitting_built(asked, taken, world).await? < 2
+    {
+        return Ok(Uses::default());
+    }
+    if runs_something(asked, branches, world).await? {
+        return Err(world.fault(asked, Wrong::NothingToLookAt));
+    }
+    Ok(world.looks_at_nothing(asked.term))
+}
+
+/// How many constructors of the type taken apart fit it, by the
+/// unification of its indices, and can be built (rule 5 of Rules),
+/// counted up to two. O(the constructors), each one unification and a
+/// question of each field.
+#[rule]
+fn fitting_built<'b>(asked: Asked, taken: TakenApart, world: &World<'b>) -> Result<u32, Refusal> {
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    let mut fitting = 0;
+    for number in 0..taken.constructors.len() as u32 {
+        let constructed = constructed(here, &mut budget, &taken, number, asked.context)?;
+        let indices = index_equations(here, &mut budget, &taken, constructed.type_)?;
+        let mut unifying = Unifying::new(here.reader(), constructed.context);
+        let fits = unifying
+            .unify(&mut budget.work(), indices)
+            .map_err(|wrong| here.refuse(wrong))?;
+        if fits.is_none() {
+            continue;
+        }
+        let mut built = true;
+        for type_ in constructed.fields {
+            if never_built(asked, (type_, constructed.context), world).await? {
+                built = false;
+                break;
+            }
+        }
+        fitting += u32::from(built);
+        if fitting > 1 {
+            break;
+        }
+    }
+    Ok(fitting)
+}
+
 /// The binders a branch closes: the fields it binds, each held as a
 /// field of the value taken apart, and the hypotheses after them, which
 /// are proofs.
@@ -308,7 +379,8 @@ pub(crate) fn branch_binders<'b>(
             continue;
         };
         let field = (level - start) as usize;
-        ended = ended || never_built(asked, (type_, context), world).await?;
+        let ends = !ended && never_built(asked, (type_, context), world).await?;
+        ended |= ends;
         let hold = match field < fields {
             true => {
                 let mark = marks.get(parameters + field).copied().flatten();
@@ -323,6 +395,7 @@ pub(crate) fn branch_binders<'b>(
             type_,
             context,
             site: asked.term,
+            ends,
         });
     }
     Ok((binders, ended))
@@ -375,12 +448,29 @@ pub(crate) fn constructor_branches<'b>(
         if form.fields() != entered.fields {
             return Err(here.refuse(Wrong::Hypothesis));
         }
-        let (context, reached) = hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
+        let (mut context, reached) =
+            hypotheses(asked, entered.clone(), form.hypotheses, world).await?;
+        // A field a pattern takes out of a constant is one.
+        if taken_path.is_some_and(|path| world.path_constant(asked.context, path)) {
+            let fields = (start, start + entered.fields as u32);
+            context = world.as_constant_from(context, fields);
+        }
         reaching.add_reached(world, reached);
         let expected = motive_at(here, &mut budget, motive, entered.at)?;
         let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
         held = world.held_both(held, reaching.add_passing(world, typed));
+        // Where nothing is counted, a branch only mentions.
         if here.uncounted() {
+            let mut counting = Counting::default();
+            counting.add(world, typed);
+            let counting = counting.mentioned(start);
+            joined = Some(match joined {
+                Some(mut joined) => {
+                    joined.join(world, counting);
+                    joined
+                }
+                None => counting,
+            });
             continue;
         }
         // The scrutinee is taken apart, once, where a branch of a
@@ -393,7 +483,7 @@ pub(crate) fn constructor_branches<'b>(
         }
         counting.place(here, taken_flows.clone(), Place::Once)?;
         let constructor = taken.constructors.get(number as usize).copied();
-        let (binders, ended) = branch_binders(
+        let (mut binders, ended) = branch_binders(
             asked,
             (
                 constructor,
@@ -404,7 +494,12 @@ pub(crate) fn constructor_branches<'b>(
             world,
         )
         .await?;
-        // A branch no value reaches never returns.
+        // A branch no value reaches never returns, and owes nothing.
+        if !fits {
+            for binder in &mut binders {
+                binder.ends = false;
+            }
+        }
         if ended || !fits {
             counting.diverge();
         }
@@ -519,6 +614,9 @@ pub(crate) fn default_branch<'b>(
             counting.diverge();
         }
         counting = close(asked, (counting, binders), world).await?;
+    } else {
+        counting.add(world, typed);
+        counting = counting.mentioned(world.depth(asked.context));
     }
     Ok((reaching.reached(), held, counting))
 }

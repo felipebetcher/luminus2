@@ -86,13 +86,16 @@ use std::collections::BTreeMap;
 
 use luminus_rules::{Refusal, ask, rule};
 use luminus_structures::Id;
-use luminus_terms::{Class, Read, Term};
+use luminus_terms::{Class, Judgment, Kind, Read, Term};
 
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::properties::class::{Answer, TypeClass};
-use crate::features::properties::{Property, binders_of};
+use crate::features::properties::judgments::{Judged, judgment_goal};
+use crate::features::properties::{
+    Matching, Property, PropertyAsked, Standing as Standings, binders_of,
+};
 use crate::features::tuples::record_binders;
 use crate::values::{Node, Value};
 use crate::world::{Asked, Context, Typed, Wrong};
@@ -249,6 +252,10 @@ enum Flowing {
     Path(Path),
     /// A mention or a call of an erased function.
     ErasedFunction,
+    /// A `match` that runs on a value out of the program, where several
+    /// constructors fit, whose branches run nothing: it stands only
+    /// where nothing keeps its value (rule 5 of Rules).
+    LooksAtNothing,
 }
 
 /// What a term used and what flows out of it: nothing, or a node.
@@ -261,6 +268,10 @@ pub struct UsesNode {
     flows: Box<[Flow]>,
     /// The end of the term is never reached.
     diverges: bool,
+    /// The variables it mentions outside a type, erased or not, each by
+    /// its level with where it is first mentioned, sorted: what a
+    /// function written around it captures (LUS4028).
+    mentions: Box<[(u32, Term)]>,
 }
 
 /// Where a part stands, which counts what flows out of it.
@@ -284,8 +295,9 @@ pub(crate) struct Alias {
 }
 
 /// A binder to close: its level, how it holds its value, its type, read
-/// in `context`, and where it is written, which a fault names where no
-/// use stands.
+/// in `context`, where it is written, which a fault names where no use
+/// stands, and whether it ends the path it is bound on: it holds a value
+/// of a type none of which can be built, and the path had not ended.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Binder {
     pub(crate) level: u32,
@@ -293,6 +305,7 @@ pub(crate) struct Binder {
     pub(crate) type_: Value,
     pub(crate) context: Context,
     pub(crate) site: Term,
+    pub(crate) ends: bool,
 }
 
 impl World<'_> {
@@ -311,15 +324,25 @@ impl World<'_> {
         uses.0.map(|id| self.uses.get(id))
     }
 
-    /// What flows out of a variable of `level`, written at `site`.
-    pub(crate) fn variable_uses(&self, level: u32, site: Term) -> Uses {
+    /// What flows out of a variable of `level`, written at `site`, where
+    /// something is counted, and its mention.
+    pub(crate) fn variable_uses(&self, level: u32, site: Term, counted: bool) -> Uses {
         let path = self.use_path(level, &[]);
-        self.flowing(Flow {
-            what: Flowing::Path(path),
-            site,
-            slot: None,
-            tuple: false,
-        })
+        let flows: Box<[Flow]> = match counted {
+            true => Box::new([Flow {
+                what: Flowing::Path(path),
+                site,
+                slot: None,
+                tuple: false,
+            }]),
+            false => Box::default(),
+        };
+        Uses(Some(self.uses.intern(UsesNode {
+            counts: Box::default(),
+            flows,
+            diverges: false,
+            mentions: Box::new([(level, site)]),
+        })))
     }
 
     /// What flows out of a mention or a call of an erased function.
@@ -332,11 +355,22 @@ impl World<'_> {
         })
     }
 
+    /// What flows out of a `match` at `site` that looks at nothing.
+    pub(crate) fn looks_at_nothing(&self, site: Term) -> Uses {
+        self.flowing(Flow {
+            what: Flowing::LooksAtNothing,
+            site,
+            slot: None,
+            tuple: false,
+        })
+    }
+
     fn flowing(&self, flow: Flow) -> Uses {
         Uses(Some(self.uses.intern(UsesNode {
             counts: Box::default(),
             flows: Box::new([flow]),
             diverges: false,
+            mentions: Box::default(),
         })))
     }
 
@@ -344,6 +378,13 @@ impl World<'_> {
     pub(crate) fn flows(&self, typed: Typed) -> Vec<Flow> {
         self.uses_node(self.answer(typed).uses)
             .map_or_else(Vec::new, |node| node.flows.to_vec())
+    }
+
+    /// The variables `uses` mentions, each by its level with where it is
+    /// first mentioned.
+    pub(crate) fn mentions(&self, uses: Uses) -> Vec<(u32, Term)> {
+        self.uses_node(uses)
+            .map_or_else(Vec::new, |node| node.mentions.to_vec())
     }
 
     /// The one path that flows out of `typed`, where exactly one does.
@@ -374,6 +415,7 @@ pub(crate) struct Counting {
     counts: BTreeMap<Path, Count>,
     flows: Vec<Flow>,
     diverges: bool,
+    mentions: BTreeMap<u32, Term>,
 }
 
 impl Counting {
@@ -389,6 +431,9 @@ impl Counting {
         };
         for &(path, count) in &node.counts {
             self.count(path, count);
+        }
+        for &(level, site) in &node.mentions {
+            self.mentions.entry(level).or_insert(site);
         }
         self.diverges |= node.diverges;
         node.flows.to_vec()
@@ -413,6 +458,11 @@ impl Counting {
     /// The rule never ends.
     pub(crate) fn diverge(&mut self) {
         self.diverges = true;
+    }
+
+    /// Whether the rule's end is never reached.
+    pub(crate) fn diverges(&self) -> bool {
+        self.diverges
     }
 
     fn count(&mut self, path: Path, count: Count) {
@@ -476,6 +526,17 @@ impl Counting {
                     ));
                 }
                 Flowing::ErasedFunction => {}
+                // Something keeps the value of a `match` that has
+                // nothing to look at.
+                Flowing::LooksAtNothing => {
+                    return Err(here.world.fault(
+                        Asked {
+                            term: site,
+                            ..here.asked
+                        },
+                        Wrong::NothingToLookAt,
+                    ));
+                }
             }
         }
         Ok(())
@@ -506,12 +567,21 @@ impl Counting {
                     ..flow
                 }),
                 Flowing::ErasedFunction => None,
+                Flowing::LooksAtNothing => Some(flow),
             })
             .collect()
     }
 
     /// What two branches used: `other` after `self`.
-    pub(crate) fn join(&mut self, world: &World<'_>, other: Counting) {
+    pub(crate) fn join(&mut self, world: &World<'_>, mut other: Counting) {
+        // What either mentions is mentioned, whether its end is reached
+        // or not.
+        let mut mentions = std::mem::take(&mut self.mentions);
+        for (level, site) in std::mem::take(&mut other.mentions) {
+            mentions.entry(level).or_insert(site);
+        }
+        other.mentions.clone_from(&mentions);
+        self.mentions = mentions;
         match (self.diverges, other.diverges) {
             (true, false) => {
                 *self = other;
@@ -599,7 +669,7 @@ impl Counting {
                         None => flow,
                     }
                 }
-                Flowing::ErasedFunction => flow,
+                Flowing::ErasedFunction | Flowing::LooksAtNothing => flow,
             })
             .collect();
     }
@@ -643,15 +713,34 @@ impl Counting {
         self.counts.contains_key(&path)
     }
 
+    /// What the rule mentions, with nothing counted: the answer of a
+    /// part where nothing is counted. The variables of `depth` and above,
+    /// bound inside it, are none of the scope's.
+    pub(crate) fn mentioned(self, depth: u32) -> Counting {
+        Counting {
+            mentions: self
+                .mentions
+                .into_iter()
+                .filter(|(level, _)| *level < depth)
+                .collect(),
+            ..Counting::default()
+        }
+    }
+
     /// The answer of what the rule used.
     pub(crate) fn uses(self, world: &World<'_>) -> Uses {
-        if self.counts.is_empty() && self.flows.is_empty() && !self.diverges {
+        if self.counts.is_empty()
+            && self.flows.is_empty()
+            && !self.diverges
+            && self.mentions.is_empty()
+        {
             return Uses::default();
         }
         Uses(Some(world.uses.intern(UsesNode {
             counts: self.counts.into_iter().collect(),
             flows: self.flows.into_boxed_slice(),
             diverges: self.diverges,
+            mentions: self.mentions.into_iter().collect(),
         })))
     }
 }
@@ -832,6 +921,7 @@ pub(crate) fn close<'b>(
         return Ok(counting);
     }
     let levels = |level: u32| binders.iter().any(|binder| binder.level == level);
+    counting.mentions.retain(|level, _| !levels(*level));
     let mut flows = Vec::new();
     for flow in std::mem::take(&mut counting.flows) {
         match flow.what {
@@ -934,7 +1024,9 @@ pub(crate) fn close<'b>(
                 }
             }
         }
-        if counting.diverges {
+        // An end never reached owes nothing it leaves unused, but the
+        // value that ended the path.
+        if counting.diverges && !binder.ends {
             continue;
         }
         // Each part held once that no use reaches: a part some use is
@@ -989,8 +1081,49 @@ pub(crate) fn captures<'b>(
     (counting, join): (Counting, bool),
     world: &World<'b>,
 ) -> Result<(), Refusal> {
+    for (path, site, hold) in around(asked, counting, world).await? {
+        let refused = match join {
+            true => hold.once(),
+            false => hold != Hold::Ghost,
+        };
+        if refused {
+            return Err(world.fault(
+                Asked {
+                    term: site,
+                    ..asked
+                },
+                Wrong::Captured { path, join },
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether what `counting` used of the variables around `asked` runs
+/// something: a use of one held once (rule 5 of Rules, a `match` whose
+/// value nothing keeps).
+#[rule]
+pub(crate) fn runs_something<'b>(
+    asked: Asked,
+    counting: Counting,
+    world: &World<'b>,
+) -> Result<bool, Refusal> {
+    let around = around(asked, counting, world).await?;
+    Ok(around.iter().any(|(_, _, hold)| hold.once()))
+}
+
+/// Each variable bound in `asked`'s context that `counting` used: a path
+/// of it, where it was first used, and how its binder holds it where
+/// code runs.
+#[rule]
+fn around<'b>(
+    asked: Asked,
+    counting: Counting,
+    world: &World<'b>,
+) -> Result<Vec<(Path, Term, Hold)>, Refusal> {
     let depth = world.depth(asked.context);
     let mut seen: Vec<u32> = Vec::new();
+    let mut around = Vec::new();
     let counts: Vec<(Path, Count)> = counting.counts.into_iter().collect();
     for (path, count) in counts {
         let level = world.path_node(path).level;
@@ -1004,21 +1137,106 @@ pub(crate) fn captures<'b>(
         };
         let mark = world.mark_of(asked.context, index);
         let hold = hold_of(asked, (type_, asked.context, mark, Standing::Runs), world).await?;
-        let refused = match join {
-            true => hold.once(),
-            false => hold != Hold::Ghost,
+        around.push((path, count.first, hold));
+    }
+    Ok(around)
+}
+
+/// Refuses what a function written inside another captures that is not
+/// objective (`language/syntax.md`, What no lambda captures, LUS4028):
+/// each variable bound below `outer` that `uses` mentions outside a type,
+/// whose type `Capturable` does not hold of, read with no fact and then
+/// with the facts of `asked`'s context. An erased function whose
+/// `result` is objective under its binders captures anything.
+#[rule]
+pub(crate) fn objective_captures<'b>(
+    asked: Asked,
+    (uses, outer, kind, result): (Uses, u32, Kind, Value),
+    world: &World<'b>,
+) -> Result<(), Refusal> {
+    let captured: Vec<(u32, Term)> = world
+        .mentions(uses)
+        .into_iter()
+        .filter(|(level, _)| *level < outer)
+        .collect();
+    if captured.is_empty()
+        || (kind == Kind::Erased && judged(asked, (Judgment::Objective, result), world).await?)
+    {
+        return Ok(());
+    }
+    let depth = world.depth(asked.context);
+    for (level, site) in captured {
+        let Some(type_) = world.type_of(asked.context, depth - 1 - level) else {
+            continue;
         };
-        if refused {
+        if !judged(asked, (Judgment::Capturable, type_), world).await? {
             return Err(world.fault(
                 Asked {
-                    term: count.first,
+                    term: site,
                     ..asked
                 },
-                Wrong::Captured { path, join },
+                Wrong::CapturedFact {
+                    path: world.use_path(level, &[]),
+                },
             ));
         }
     }
     Ok(())
+}
+
+/// Whether `judgment` holds of `type_` in `asked`'s context: with no
+/// fact, or where that fails, with its variables of a proposition or a
+/// judgment as the facts. O(the variables of the context) where the
+/// first fails.
+#[rule]
+fn judged<'b>(
+    asked: Asked,
+    (judgment, type_): (Judgment, Value),
+    world: &World<'b>,
+) -> Result<bool, Refusal> {
+    let property = Property::Judgment(judgment);
+    let alone = ask(world.property(property, type_, asked.context, world.whole_clock()))
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    if Judged::of_word(alone.0).holds() {
+        return Ok(true);
+    }
+    let here = Here::new(world, asked);
+    let reader = here.reader();
+    let mut budget = Budget::new();
+    let mut facts = Vec::new();
+    for index in 0..world.depth(asked.context) {
+        let Some(fact) = world.type_of(asked.context, index) else {
+            continue;
+        };
+        let mut work = budget.work();
+        let of_judgment = judgment_goal(reader, &mut work, fact)
+            .map_err(|wrong| here.refuse(wrong))?
+            .is_some();
+        if of_judgment
+            || reader
+                .is_proposition(&mut work, fact)
+                .map_err(|wrong| here.refuse(wrong))?
+        {
+            facts.push(fact);
+        }
+    }
+    if facts.is_empty() {
+        return Ok(false);
+    }
+    let with_facts = ask(world.property_asked(PropertyAsked {
+        property,
+        type_,
+        context: asked.context,
+        clock: world.whole_clock(),
+        facts: world.store.values(&facts),
+        standing: Standings::NONE,
+        inside: None,
+        matching: Matching::NONE,
+    }))
+    .await
+    .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(Judged::of_word(with_facts.0).holds())
 }
 
 /// Why a count is refused (LUS4001).

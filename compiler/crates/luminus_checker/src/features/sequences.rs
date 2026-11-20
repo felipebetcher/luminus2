@@ -61,14 +61,14 @@ use crate::features::held::Held;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
 };
-use crate::features::matches::{TakenUse, branch_binders, scrutinee_hold};
+use crate::features::matches::{TakenApart, TakenUse, branch_binders, looks_at, scrutinee_hold};
 use crate::features::properties::Fit;
 use crate::features::properties::binders_of;
 use crate::features::properties::proofs::Reading;
 use crate::features::termination::{self, Labels, Reached, Reaching};
 use crate::features::tuples::record_binders;
 use crate::features::uses::{
-    Alias, Binder, Counting, Hold, Path, Place, Standing, Uses, close, hold_of, never_built,
+    Alias, Binder, Counting, Hold, Path, Place, Standing, close, hold_of, never_built,
 };
 use crate::questions::{Check, Infer};
 use crate::values::{
@@ -196,21 +196,30 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         local
                     }
                 };
-                if standing != Standing::Erased
-                    && never_built(inside.asked, (declared, context), world).await?
-                {
+                let ends = standing != Standing::Erased
+                    && never_built(inside.asked, (declared, context), world).await?;
+                let ends = ends && !counting.diverges();
+                if ends {
                     counting.diverge();
                 }
                 let level = world.depth(context);
                 let evaluated = inside.evaluate(&mut budget, context, value)?;
                 context = world.bind_holding(context, declared, Some(evaluated), local);
                 context = world.with_mark(context, mark);
+                // A name bound to a constant is one.
+                let bound_constant = world
+                    .flowing_path(typed)
+                    .is_some_and(|path| world.path_constant(inside.asked.context, path));
+                if constant || bound_constant {
+                    context = world.as_constant(context);
+                }
                 binders.push(Binder {
                     level,
                     hold,
                     type_: declared,
                     context,
                     site: value,
+                    ends,
                 });
             }
             SequenceStatement::Open { value, names } => {
@@ -253,18 +262,28 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     names.len(),
                     matches!(ending, Ending::Checked { .. }),
                 )?;
+                // A field a pattern takes out of a constant is one.
+                if path.is_some_and(|path| world.path_constant(inside.asked.context, path)) {
+                    let fields = (start, start + names.len() as u32);
+                    context = world.as_constant_from(context, fields);
+                }
                 if let Some(hold) = fresh {
                     let (constructor, parameters) =
                         match record_constructor(world, inside, &mut budget, value_type)? {
                             Some((constructor, parameters)) => (Some(constructor), parameters),
                             None => (None, 0),
                         };
-                    let (opened_binders, ended) = branch_binders(
+                    let (mut opened_binders, ended) = branch_binders(
                         inside.asked,
                         (constructor, parameters, (start, names.len(), context), hold),
                         world,
                     )
                     .await?;
+                    if counting.diverges() {
+                        for binder in &mut opened_binders {
+                            binder.ends = false;
+                        }
+                    }
                     binders.extend(opened_binders);
                     if ended {
                         counting.diverge();
@@ -375,6 +394,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                                 type_,
                                 context,
                                 site: value,
+                                ends: false,
                             });
                         }
                         binders.append(&mut label_binders);
@@ -503,13 +523,16 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     return Err(inside.refuse(Wrong::Hypothesis));
                 }
                 let fields = entered.fields;
-                let (entered, reached) =
+                let (mut entered, reached) =
                     hypotheses(statement_asked, entered, stated, world).await?;
+                let start = world.depth(context);
+                if taken_path.is_some_and(|path| world.path_constant(context, path)) {
+                    entered = world.as_constant_from(entered, (start, start + fields as u32));
+                }
                 labels.none_called(inside, reached)?;
                 reaching.add_reached(world, reached);
                 // The rest of the sequence is the branch of the
                 // constructor: a frame of its own.
-                let start = world.depth(context);
                 let (fields_bound, ended) = branch_binders(
                     statement_asked,
                     (
@@ -527,6 +550,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     aliases: std::mem::take(&mut aliases),
                     through: through.take(),
                     others: others_counted,
+                    looks: (statement_asked, taken.clone(), taken_hold, taken_path),
                 });
                 if ended {
                     counting.diverge();
@@ -566,7 +590,17 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
     }
     held = world.held_both(held, reaching.add_passing(world, typed));
     let uses = match standing {
-        Standing::Erased => Uses::default(),
+        // Where nothing is counted, the sequence only mentions.
+        Standing::Erased => {
+            counting.add(world, typed);
+            for frame in frames.drain(..).rev() {
+                counting.add_uses(world, frame.outer.uses(world));
+                if let Some(others) = frame.others {
+                    counting.add_uses(world, others.uses(world));
+                }
+            }
+            counting.mentioned(world.depth(asked.context)).uses(world)
+        }
         _ => {
             counting.pass(world, typed);
             loop {
@@ -585,8 +619,17 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 if let Some(others) = frame.others {
                     counting.join(world, others);
                 }
+                let (statement_asked, taken, taken_hold, taken_path) = frame.looks;
+                let looks = looks_at(
+                    statement_asked,
+                    (taken, taken_hold, taken_path, counting.clone()),
+                    world,
+                )
+                .await?;
                 let rest = std::mem::replace(&mut counting, frame.outer);
                 let flows = counting.add_uses(world, rest.uses(world));
+                counting.flow(flows);
+                let flows = counting.add_uses(world, looks);
                 counting.flow(flows);
                 binders = frame.binders;
                 aliases = frame.aliases;
@@ -608,6 +651,9 @@ struct Frame {
     aliases: Vec<Alias>,
     through: Option<Through>,
     others: Option<Counting>,
+    /// The statement, the type it takes apart and how it holds the
+    /// value, which say what it looks at (`matches::looks_at`).
+    looks: (Asked, TakenApart, Hold, Option<Path>),
 }
 
 /// The rest of a statement that takes a value apart: the path taken

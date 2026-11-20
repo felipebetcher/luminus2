@@ -24,7 +24,7 @@ use crate::features::properties::{Fit, binders_of};
 use crate::features::sequences::join_point;
 use crate::features::termination::{self, Reached, Reaching};
 use crate::features::uses::{
-    Binder, Counting, Hold, Place, Standing, Uses, captures, close, hold_of, never_built,
+    self, Binder, Counting, Hold, Place, Standing, captures, close, hold_of, never_built,
 };
 use crate::questions::{Check, Infer};
 use crate::values::{Head, Level, Node, Source, Spine, Value};
@@ -173,17 +173,22 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         };
         // A binder of a type no value of which can be built ends every
         // path of the body.
-        if standing != Standing::Erased && never_built(here.asked, (type_, context), world).await? {
-            ended = true;
-        }
+        let ends = !ended
+            && standing != Standing::Erased
+            && never_built(here.asked, (type_, context), world).await?;
+        ended |= ends;
         variables.push(world.store.variable(depth));
         context = world.bind_marked(context, type_, None, binder.mark);
+        if binder.constant {
+            context = world.as_constant(context);
+        }
         bound.push(Binder {
             level: depth,
             hold,
             type_,
             context,
             site: binder.type_,
+            ends,
         });
     }
     let result = reader
@@ -197,8 +202,15 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
     // The body's value is the result, which counts once; the binders
     // close here, and what is left of a function written inside another
     // is what it captures.
+    let outer = world.depth(asked.context);
     let uses = match standing {
-        Standing::Erased => Uses::default(),
+        // An erased function counts nothing, and mentions what its body
+        // does.
+        Standing::Erased => {
+            let mut counting = Counting::default();
+            counting.add(world, typed);
+            counting.mentioned(outer).uses(world)
+        }
         _ => {
             let mut counting = Counting::default();
             if ended {
@@ -216,7 +228,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
                 (true, _) => counting.uses(world),
                 // Every outer variable a tracked lambda mentions is erased
                 // there.
-                (false, Standing::Tracked) => Uses::default(),
+                (false, Standing::Tracked) => counting.mentioned(outer).uses(world),
                 (false, _) => {
                     let join = of_join(world, asked);
                     captures(here.asked, (counting.clone(), join), world).await?;
@@ -225,6 +237,16 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             }
         }
     };
+    // What a function written inside another captures is objective
+    // (LUS4028), but for that of a join point, which is code of the one
+    // around.
+    if asked.context != crate::world::Context::EMPTY && !of_join(world, asked) {
+        let at = Asked {
+            context,
+            ..here.asked
+        };
+        uses::objective_captures(at, (uses, outer, expected_kind, result), world).await?;
+    }
     // The body of a function that is erased or tracked has to end, and
     // takes what it holds there. The result of the function a definition
     // that runs is holds what the definition holds; any other function's

@@ -101,6 +101,7 @@ impl<'b> World<'b> {
             refinements: self.refinements(context),
             held,
             mark: None,
+            constant: false,
         })))
     }
 
@@ -128,6 +129,66 @@ impl<'b> World<'b> {
             }
             _ => context,
         }
+    }
+
+    /// The context whose last variable is a key or a binding the
+    /// checker computes.
+    pub(crate) fn as_constant(&self, context: Context) -> Context {
+        match self.context(context) {
+            Some(node) => Context(Some(self.contexts.intern(ContextNode {
+                constant: true,
+                ..*node
+            }))),
+            None => context,
+        }
+    }
+
+    /// The context with each variable from level `from` to `to` known in
+    /// each copy, as `as_constant`. O(the variables from `from` on).
+    pub(crate) fn as_constant_from(&self, context: Context, (from, to): (u32, u32)) -> Context {
+        let mut nodes = Vec::new();
+        let mut at = context;
+        while self.depth(at) > from {
+            let Some(node) = self.context(at) else {
+                break;
+            };
+            nodes.push((self.depth(at) - 1, *node));
+            at = node.parent;
+        }
+        for (level, node) in nodes.into_iter().rev() {
+            at = Context(Some(self.contexts.intern(ContextNode {
+                parent: at,
+                constant: node.constant || level < to,
+                ..node
+            })));
+        }
+        at
+    }
+
+    /// Whether `path` is known in each copy of the definition: its
+    /// variable is a key or a binding the checker computes, or a field a
+    /// pattern took out of one, or a name bound to one.
+    pub(crate) fn path_constant(
+        &self,
+        context: Context,
+        path: crate::features::uses::Path,
+    ) -> bool {
+        let depth = self.depth(context);
+        let level = self.path_node(path).level;
+        level < depth && self.is_constant(context, depth - 1 - level)
+    }
+
+    /// Whether the variable `index`, counted from the innermost, is a key
+    /// or a binding the checker computes.
+    pub(crate) fn is_constant(&self, context: Context, index: u32) -> bool {
+        let mut at = context;
+        for _ in 0..index {
+            match self.context(at) {
+                Some(node) => at = node.parent,
+                None => return false,
+            }
+        }
+        self.context(at).is_some_and(|node| node.constant)
     }
 
     /// The mark written on the binder of the variable `index`, counted
@@ -265,6 +326,10 @@ pub struct ContextNode {
     pub(crate) held: Held,
     /// The mark written on its binder.
     pub(crate) mark: Option<luminus_terms::Class>,
+    /// Whether its binder is a key or a binding the checker computes:
+    /// its value is known in each copy of the definition
+    /// (`language/values.md`, Constants and keys).
+    pub(crate) constant: bool,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -455,9 +520,18 @@ pub enum Wrong {
     /// the program around it; or the function of a join point one used
     /// once (LUS4004, `language/syntax.md`, Functions).
     Captured { path: Path, join: bool },
+    /// A function written inside another captures a variable whose type
+    /// is not objective held at `ghost`, a fact of one thread (LUS4028,
+    /// `language/syntax.md`, What no lambda captures).
+    CapturedFact { path: Path },
     /// An erased function stands where a value must exist (LUS4002,
     /// `language/theory.md`, Three kinds of function).
     ErasedRuns,
+    /// A `match` that runs on a value out of the program, where more
+    /// than one constructor that can be built fits its type, whose value
+    /// something keeps or whose branches run (LUS4003,
+    /// `language/theory.md`, rule 5 of Rules).
+    NothingToLookAt,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads
