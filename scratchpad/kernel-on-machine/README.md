@@ -59,7 +59,9 @@ takes the round whole.
   conversion by linear forms; `Equal` computed from the head of its
   type, `cast` and `ap`, the irrelevance of proofs, lemmas that never
   unfold, and the rules of computation a block states; decided holes, the goal read into a
-  problem its certificate refutes; the block, each member declared then
+  problem its certificate refutes; memory (fields, arrays, layouts,
+  reps, floats); termination and what may not end, carried up in
+  answers, through the fields of records too; the block, each member declared then
   defined; levels, each fact a comparison needs asked of the ranks the
   block states, and the table checked at its end. Every binding is
   transparent until the feature of actions says which name a call that
@@ -70,11 +72,9 @@ takes the round whole.
   which a block that mentions this one reads.
 - The measure: `LUMINUS_MEASURE=<file> cargo test -p luminus_cli --test
   programs -- net=programs` writes a line for each block admitted, what
-  the kernel and the checker said. Of 29012 blocks of the suite, 26487
-  are admitted by both. The rest wait on judgments and fractions in
-  decided holes, memory
-  (fields, arrays, layouts), floats (`Missing`, or `Unread` of a
-  form), on the names of actions and on refinements read through nested
+  the kernel and the checker said. Of 29012 blocks of the suite, 27371
+  are admitted by both. The rest wait on judgments (in decided holes,
+  cut and mend) and fractions (`Missing`), on the names of actions and on refinements read through nested
   `match`es (a `Mismatch` or a `Hypothesis`), and
   on 12 blocks of `tests/equality/casts_open.lus` the kernel admits by
   fitting a function's written binder into the binder asked, where the
