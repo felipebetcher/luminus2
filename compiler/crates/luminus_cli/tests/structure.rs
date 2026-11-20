@@ -28,6 +28,12 @@
 //!   constant of the sources, with whether it is a bound and what it
 //!   refuses, or why it changes no answer. A constant that would stand
 //!   for a bound fails here until it is said which.
+//! - A feature of the checker talks to another by its questions
+//!   (`luminus_checker`, `features/mod.rs`): it names no function of
+//!   another, but of the modules made to be shared.
+//! - The checker is written again, not built on the kernel of today:
+//!   `CHECKER_DEPENDS_ON` lists the crates it reads, and the old kernel
+//!   is frozen by its fingerprint (`OLD_KERNEL`) until it is deleted.
 //!
 //! The scan works by name within a file: a function is a `fn` and the
 //! braces of its body, a method one inside an `impl`. A call is its name
@@ -2259,6 +2265,77 @@ fn features_reached((files, modules): &Features) -> Vec<String> {
         }
     }
     found.into_iter().collect()
+}
+
+/// The crates the checker depends on, each with why. The kernel of today
+/// is not among them, nor anything that reaches it: the checker is
+/// written again from the language, and the old kernel is only its
+/// measure (`scratchpad/kernel-on-machine/README.md`).
+const CHECKER_DEPENDS_ON: &[(&str, &str)] = &[
+    ("luminus_terms", "the terms it checks"),
+    ("luminus_structures", "the shared structures of the engine"),
+    ("luminus_rules", "the rules it is written as"),
+    ("luminus_machine", "the engine that runs them"),
+];
+
+#[test]
+fn the_checker_depends_on_the_crates_listed() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../luminus_checker/Cargo.toml");
+    let text = std::fs::read_to_string(manifest).expect("the checker's manifest is read");
+    let mut depends = BTreeSet::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            inside = line.ends_with("dependencies]");
+            continue;
+        }
+        if inside && let Some((name, _)) = line.split_once('=') {
+            depends.insert(name.trim().to_owned());
+        }
+    }
+    let listed: BTreeSet<String> = CHECKER_DEPENDS_ON
+        .iter()
+        .map(|(name, _)| (*name).to_owned())
+        .collect();
+    assert_eq!(depends, listed, "the crates the checker depends on");
+}
+
+/// The fingerprint of the kernel of today, its manifest and its sources:
+/// it is frozen until it is deleted. The checker replaces it and the
+/// elaborator moves onto the checker, so nothing is built on it. A change
+/// made only to keep it compiling against a crate it reads writes the new
+/// fingerprint here, and its commit says so.
+const OLD_KERNEL: u64 = 0x9275_baf2_209d_66cb;
+
+#[test]
+fn the_old_kernel_does_not_change() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../luminus_kernel");
+    if !root.exists() {
+        return;
+    }
+    let mut files = vec![root.join("Cargo.toml")];
+    files.extend(
+        sources()
+            .into_iter()
+            .filter(|file| name_of(file).starts_with("luminus_kernel/")),
+    );
+    // FNV-1a over each file's name and bytes, in order: a hash that
+    // stays the same from one build of the compiler to the next.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for file in files {
+        let name = file
+            .strip_prefix(&root)
+            .expect("a file of the kernel")
+            .to_string_lossy()
+            .into_owned();
+        let bytes = std::fs::read(&file).expect("a source is read");
+        for byte in name.bytes().chain([0]).chain(bytes) {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    assert_eq!(hash, OLD_KERNEL, "the old kernel changed: {hash:#x}");
 }
 
 /// The `.rs` files under the `src` of every crate, in order.
