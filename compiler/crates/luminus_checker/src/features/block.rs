@@ -5,8 +5,9 @@
 //! both reach of its cycle ends as the block states (`termination.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
-//! the first in it, whichever member was checked first; then that what it
-//! states of its levels holds together (`universes.rs`).
+//! the first in it, whichever member was checked first; then that each
+//! member stated a name the rules know has its shape (`known.rs`), and
+//! that what it states of its levels holds together (`universes.rs`).
 
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
 use luminus_terms::{Declaration, Member, Read};
@@ -14,6 +15,7 @@ use luminus_terms::{Declaration, Member, Read};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
+use crate::features::known::StatedKnown;
 use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::termination;
 use crate::values::{Environment, Instance, Refinements, Source};
@@ -100,6 +102,12 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
     }
     for index in 0..count {
         ask(Define(Member::of_index(index))).await?;
+    }
+    for index in 0..count {
+        let member = Member::of_index(index);
+        if world.block.known(member).is_some() {
+            ask(StatedKnown(member)).await?;
+        }
     }
     ask(StatedLevels).await?;
     Ok(())

@@ -312,6 +312,9 @@ pub enum Wrong {
     /// type is no function to `Computes` of a call on patterns, or that
     /// has a condition (`language/theory.md`, Rules of computation).
     NoRule,
+    /// A member stated a name the rules know that has not the shape its
+    /// rules read (`features/known.rs`).
+    KnownShape(luminus_terms::KnownKind),
     /// A member stated to give a proof whose type is no proposition
     /// (`luminus_terms`, `Stated::gives_proof`).
     ProofNotShown,

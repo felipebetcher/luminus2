@@ -47,8 +47,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, casts, decided, functions, levels, matches, memory, mentions, numbers, sequences, sorts,
-    tuples, typing, variables,
+    block, casts, decided, functions, known, levels, matches, memory, mentions, numbers, sequences,
+    sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -92,6 +92,7 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
                 .rule(levels::fields_fit)
                 .rule(levels::stated_levels)
         })
+        .feature::<known::KnownNames, _>(|feature| feature.rule(known::stated_known))
         .feature::<variables::Variables, _>(|feature| {
             feature.rule_for::<VariableForm, _, _, _>(variables::infer_variable)
         })
