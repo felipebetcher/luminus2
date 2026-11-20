@@ -26,6 +26,7 @@ open Lang
 type lang = {
   improve : int -> int -> int -> int option;
   final : int -> int -> bool;
+  whole : int -> bool;              (* the facts read whole *)
   rule : int -> prog;
   declare : int -> declared;
 }
@@ -383,7 +384,7 @@ end
 module M = struct
   let conduct ?(pick = fun _ -> 0) (l : lang) cells_of blocks order start : ended =
     let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-    let m = Engine.run l.improve l.final cells_of l.rule l.declare 100000 pick m0 in
+    let m = Engine.run l.improve l.final l.whole cells_of l.rule l.declare 100000 pick m0 in
     { verdicts = List.map (fun b -> (b, match List.assoc_opt (block_kind b) m.verdicts with
                                        | Some (Ok v) -> Decided v | Some (Refused _) -> Decided (-1) | None -> Undecided)) blocks;
       owned = owned_only (match List.find_opt (fun g -> g.gid = []) m.groups with Some g -> g.layer | None -> []);

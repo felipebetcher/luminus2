@@ -52,7 +52,7 @@ let rule_of (sys : system) k = match List.assoc_opt k sys with
   | Some w when k >= 10 -> Attempt (prog [] w, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
   | Some w -> prog [] w
   | None -> if k = 3 then every else Ret (Ok 0)
-let lang sys = { improve; final; rule = rule_of sys; declare }
+let lang sys = { improve; final; whole = (fun _ -> false); rule = rule_of sys; declare }
 
 type said = Answer of int | Refusal | Open
 let show_said = function Answer v -> Printf.sprintf "answer %d" v | Refusal -> "refused" | Open -> "undecided"
@@ -64,8 +64,13 @@ let show_sys sys = String.concat "; " (List.map (fun (k, w) -> Printf.sprintf "%
     (if k = 99 then "bare" else if k >= 10 then Printf.sprintf "block%d" (k - 10) else Printf.sprintf "q%d" k) (show w)) sys)
 
 (* How a run ended: each block's verdict, the blocks' facts, and the log. *)
-type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list }
+type ending = { verdicts : (int * said) list; owned : (int * int) list; waited : string list; clashes : string list;
+                fault : bool }
+(* A run that ended at a fault of the rules: a write moved a fact a group
+   froze (Machine.v, `faulted`). *)
+let is_faulted (m : machine) = List.exists (fun (_, w) -> match w with FedBack _ -> true | _ -> false) m.said
 let show_ending e =
+  if e.fault then "fault: a write moved a fact read whole" else
   Printf.sprintf "%s; facts %s%s%s" (String.concat ", " (List.map (fun (b, v) -> Printf.sprintf "block%d %s" b (show_said v)) e.verdicts))
     (show_facts e.owned)
     (if e.waited = [] then "" else "; waited " ^ String.concat ", " e.waited)
@@ -96,7 +101,7 @@ let run_a sys blocks order start : ending option =
           (* a conflict stops the block, which ends refused *)
           | Some (Stops (Conflict _), _) -> Refusal
           | _ -> Open in
-      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = [] }
+      Some { verdicts = List.map (fun b -> (b, verdict b)) blocks; owned = owned_only e.facts; waited = []; clashes = []; fault = false }
 
 (* ------------------------------------------------------------ M, every order *)
 
@@ -110,7 +115,8 @@ let ending_of blocks (m : machine) =
     owned = owned_only (match List.find_opt (fun g -> g.gid = []) m.groups with Some g -> g.layer | None -> []);
     waited = log (function Waited f -> Some (show_fact f) | _ -> None);
     clashes = log (function Clash (f, v) -> Some (Printf.sprintf "clash %s %d" (show_fact f) v)
-                          | Unmet (q, a) -> Some (Printf.sprintf "check q%d %d" q a) | Gave d -> Some (Printf.sprintf "gave %d" d) | Waited _ -> None) }
+                          | Unmet (q, a) -> Some (Printf.sprintf "check q%d %d" q a) | Gave d -> Some (Printf.sprintf "gave %d" d) | Waited _ | FedBack _ -> None);
+    fault = is_faulted m }
 
 (* A state's fingerprint: its parts as bytes, closures with what they
    hold, each list sorted and each layer read as the facts it holds. *)
@@ -128,8 +134,8 @@ let fingerprint ?(log = true) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final cells_of l.rule l.declare m g in
-  let group_step m g = Engine.group_step l.improve l.final cells_of l.rule l.declare m g in
+  let settled m g = Engine.settled0 l.improve l.final l.whole cells_of l.rule l.declare m g in
+  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
       let g = g.gid in
@@ -142,7 +148,7 @@ let check_settled l sys (m : machine) =
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
         List.iteri (fun i t ->
             if not (Engine.within m t.group_of g) then
-              match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with Some m' -> after m' | None -> ())
+              match Engine.step_task l.improve l.final l.whole cells_of l.rule l.declare m i t with Some m' -> after m' | None -> ())
           m.tasks;
         List.iter (fun h ->
             let h = h.gid in
@@ -190,10 +196,10 @@ let group_step_kind (m : machine) (h : group) (m' : machine) =
     | _ -> "refuse a stuck group"
 let labelled l (m : machine) =
   let ts = List.concat (List.mapi (fun i t ->
-      match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with
+      match Engine.step_task l.improve l.final l.whole cells_of l.rule l.declare m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
-      match Engine.group_step l.improve l.final cells_of l.rule l.declare m h.gid with
+      match Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m h.gid with
       | Some m' -> [ ("group: " ^ group_step_kind m h m', h.gid, m') ] | None -> []) m.groups in
   ts @ gs
 
@@ -203,7 +209,7 @@ let labelled l (m : machine) =
 let classes : (string * string * string, (int array * string option array)) Hashtbl.t = Hashtbl.create 64
 let classify l sys (m : machine) =
   let steps = labelled l m in
-  let next m' = Engine.enabled l.improve l.final cells_of l.rule l.declare m' in
+  let next m' = Engine.enabled l.improve l.final l.whole cells_of l.rule l.declare m' in
   let fp = fingerprint ~log:false in
   let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
   let arr = Array.of_list (List.combine steps here) in
@@ -223,9 +229,10 @@ let classify l sys (m : machine) =
 (* Pairs that do not meet in one step each: within how many steps each
    they do meet, up to 12. *)
 let farther = Array.make 14 0
+let faulted_pairs = ref 0
 let check_confluence l sys m es =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
-  let next m = Engine.enabled l.improve l.final cells_of l.rule l.declare m in
+  let next m = Engine.enabled l.improve l.final l.whole cells_of l.rule l.declare m in
   let reach m' = fingerprint ~log:false m' :: List.map (fingerprint ~log:false) (next m') in
   let reached = List.map reach es in
   (* every machine within [k] steps of [m'], by fingerprint *)
@@ -240,6 +247,8 @@ let check_confluence l sys m es =
   List.iteri (fun i a -> List.iteri (fun j b ->
       if i < j then begin
         let pairs, fails, first = !confluence in
+        (* a fault ends the run: a pair with one is quasi-confluent only *)
+        if is_faulted es_a.(i) || is_faulted es_a.(j) then incr faulted_pairs else begin
         let meet = List.exists (fun x -> List.mem x b) a in
         if not meet then begin
           let rec find k = if k > 12 then 13 else
@@ -249,6 +258,7 @@ let check_confluence l sys m es =
         end;
         confluence := (pairs + 1, (if meet then fails else fails + 1),
                        (if meet || first <> None then first else Some (show_sys sys)))
+        end
       end) reached) reached;
   ignore m
 
@@ -626,9 +636,9 @@ let rec checks_of ?l (m : machine) =
           (let f = Engine.frame_of m h.gid in
            let beside g = within_ g f n_ && not (within_ g h.up n_) in
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
-               not (beside t.group_of) || Engine.step_task l.improve l.final cells_of l.rule l.declare m i t = None) m.tasks)
+               not (beside t.group_of) || Engine.step_task l.improve l.final l.whole cells_of l.rule l.declare m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
-                Engine.group_step l.improve l.final cells_of l.rule l.declare m x.gid = None) m.groups)) m.groups in
+                Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with
     | None -> true
     | Some l ->
@@ -675,7 +685,7 @@ let rec checks_of ?l (m : machine) =
   checks @ restored @ [ ("what a trial gives back lands in its frame", back_inside) ]
 
 let check_invariants ?l name (m : machine) =
-  let checks = checks_of ?l m in
+  let checks = if is_faulted m then [] else checks_of ?l m in
   let ok = List.for_all snd checks in
   List.iter (fun (k, v) -> if not v && not (Hashtbl.mem broken_why k) then Hashtbl.add broken_why k (Lazy.force name)) checks;
   let runs, fails, first = !broken in
@@ -737,7 +747,8 @@ let dump_ending blocks (m : machine) =
   let met = said (function
       | Clash (f, v) -> Some (Printf.sprintf "clash %s %s" (dump_fact f) (tree v))
       | Unmet (q, a) -> Some (Printf.sprintf "unmet %d %s" q (tree a))
-      | Gave d -> Some (Printf.sprintf "gave %s" (tree d)) | Waited _ -> None) in
+      | Gave d -> Some (Printf.sprintf "gave %s" (tree d)) | Waited _ -> None
+      | FedBack (f, _, _) -> Some (Printf.sprintf "fed-back %s" (dump_fact f))) in
   let list name items = "(" ^ String.concat " " (name :: items) ^ ")" in
   (list "verdicts" (List.map verdict blocks) ^ " " ^ list "owned" (List.sort compare owned), list "waited" waited, list "met" met)
 let dumped : (string * string * string) list ref = ref []
@@ -773,7 +784,7 @@ and explore_with l name sys blocks order start =
       if not (Hashtbl.mem seen k) then begin
         Hashtbl.add seen k ();
         check_invariants ~l name m;
-        match Engine.enabled l.improve l.final cells_of l.rule l.declare m with
+        match Engine.enabled l.improve l.final l.whole cells_of l.rule l.declare m with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                 let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped
         | es ->
@@ -788,13 +799,14 @@ and explore_with l name sys blocks order start =
 let run_m sys blocks order start =
   let l = lang sys in
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-  ending_of blocks (Engine.run l.improve l.final cells_of l.rule l.declare 100000 (fun _ -> 0) m0)
+  ending_of blocks (Engine.run l.improve l.final l.whole cells_of l.rule l.declare 100000 (fun _ -> 0) m0)
 
 (* ------------------------------------------------------------ the criteria *)
 
 type tally = { mutable runs : int; mutable fails : int; mutable first : string option }
 let tally () = { runs = 0; fails = 0; first = None }
 let note t ok m = t.runs <- t.runs + 1; if not ok then begin t.fails <- t.fails + 1; if t.first = None then t.first <- Some (Lazy.force m) end
+let cf = tally ()
 let c3 = tally () and c7w = tally () and c7c = tally () and c4 = tally () and c5 = tally () and c5a = tally ()
 let cut = ref 0 and states = ref 0 and most = ref 0
 let both = ref 0 and differ = ref 0 and first_diff = ref None and decides_open = ref 0 and leaves_open = ref 0
@@ -1041,13 +1053,13 @@ let reach : (string * lang * int list) list =
   let declare q = if q = block_kind 0 then decl ~assumed:0 0 else { (decl 0) with join_of = (fun _ _ -> None) } in
   let tried = Attempt (Ask (Final (Made 0), fun r -> Ret r), fun r -> Ret r) in
   [ "a question that asks itself makes a check (run_twice)",
-    { improve = join_eq; final = (fun _ _ -> false); declare;
+    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> false); declare;
       rule = (fun q -> if q = block_kind 0 then Check (2, [], 0, Ret (Ok 1)) else tried) }, [0];
     "a block's question asks itself, and its try makes a hole (made_twice)",
-    { improve = join_eq; final = (fun _ _ -> false); declare;
+    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> false); declare;
       rule = (fun _ -> Attempt (Ask (NewCell Hole, fun _ -> Ret (Ok 0)), fun _ -> Ret (Ok 1))) }, [0];
     "one block asked twice (two_tries)",
-    { improve = join_eq; final = (fun _ _ -> false); declare = (fun _ -> { (decl 0) with join_of = (fun _ _ -> None) });
+    { improve = join_eq; final = (fun _ _ -> false); whole = (fun _ -> false); declare = (fun _ -> { (decl 0) with join_of = (fun _ _ -> None) });
       rule = (fun _ -> tried) }, [0; 0] ]
 
 (* #1039's witnesses over Machine.v (rules/Reach6.v, Reach7.v) and the
@@ -1059,7 +1071,7 @@ let witnesses : (string * lang * bool) list =
   let round = { plain with join_of = (fun a b -> note_codes ~bits:false a b; Some (max a b)); assumed = Some 0 } in
   let k = [ key_of (block_kind 0) [] ] in
   let in_try = cell_name Hole k [ 1; 0 ] and bare_hole = cell_name Hole k [ 0; 0 ] in
-  let make rule = { improve = flat; final = (fun _ _ -> false); rule; declare = (fun q -> if q = 3 then round else plain) } in
+  let make rule = { improve = flat; final = (fun _ _ -> false); whole = (fun _ -> false); rule; declare = (fun q -> if q = 3 then round else plain) } in
   let body = Ask (NewCell Hole, fun _ -> Check (2, [], 0, Ask (Ruled (3, []), fun r -> Ret r))) in
   [ "Reach6: a round's check waits on its frame's hole, which a check beside tells",
     make (fun q -> match q with
@@ -1090,6 +1102,63 @@ let witnesses : (string * lang * bool) list =
           | 5 -> Attempt (Ret (Ok 1), fun r -> Ret r)
           | _ -> Ret (Ok 0)))
       with declare = (fun q -> if q = 5 then { round with stage = 1 } else plain) }, false ]
+
+(* Facts read whole (Machine.v): block 0's fact 0 is a set of bits that
+   many rules add to, read whole; its fact 1 is told once. Block 0's rule
+   is its try. Each program is run in every order. *)
+type expected = Ends | Faults | Quasi
+let freezing : (string * lang * expected) list =
+  let b = block_key 0 in
+  let set = fact_code (Owned (b, 0)) in
+  let join f x y = if f = set then Some (x lor y) else if x = y then Some x else None in
+  let base = decl 0 in
+  let make ?(later = []) rule = { improve = join; final = (fun _ _ -> false); whole = (fun f -> f = set); rule;
+                                  declare = (fun q -> if List.mem q later then decl 1 else base) } in
+  let tell n v k = Tell (Owned (b, n), v, k) in
+  let adds k = Check (2, [], 0, Check (3, [], 0, Check (4, [], 0, k))) in
+  let whole k = Ask (Final (Owned (b, 0)), k) in
+  let writers q = match q with 2 -> tell 0 1 (Ret (Ok 0)) | 3 -> tell 0 2 (Ret (Ok 0)) | 4 -> tell 0 4 (Ret (Ok 0)) | _ -> Ret (Ok 0) in
+  let try_ body = Attempt (body, fun r -> Ret r) in
+  [ "a total read after three writers",
+    make (fun q -> if q = 10 then try_ (adds (whole (fun r -> Ret r))) else writers q), Ends;
+    "a write after the freeze that changes nothing",
+    make (fun q -> if q = 10 then try_ (adds (whole (fun r -> tell 0 1 (Ret r)))) else writers q), Ends;
+    "a write after the freeze that moves the total",
+    make (fun q -> if q = 10 then try_ (adds (whole (fun r -> tell 0 8 (Ret r)))) else writers q), Faults;
+    "a write after the freeze, from a check the total wakes",
+    make (fun q -> match q with
+        | 10 -> try_ (adds (Check (5, [], 0, whole (fun r -> tell 1 1 (Ret r)))))
+        | 5 -> Ask (AtLeast (Owned (b, 1), 1), fun _ -> tell 0 8 (Ret (Ok 0)))
+        | q -> writers q), Faults;
+    "a write after the freeze beside a conflict: faults where it goes first",
+    make (fun q -> match q with
+        | 10 -> try_ (adds (whole (fun r -> Check (5, [], 0, tell 0 8 (Ret r)))))
+        | 5 -> tell 1 1 (tell 1 2 (Ret (Ok 0)))
+        | q -> writers q), Quasi;
+    "a trial reads whole the total of its frame and its own",
+    make ~later:[ 6 ] (fun q -> match q with
+        | 10 -> try_ (Check (2, [], 0, Check (6, [], 0, Ret (Ok 1))))
+        | 6 -> Attempt (tell 0 2 (whole (fun r -> match r with Ok v -> tell 1 v (Ret r) | _ -> Ret r)), fun r -> Ret r)
+        | q -> writers q), Ends;
+    "a total read before a choice of its space, which waits for it: stuck",
+    make ~later:[ 6 ] (fun q -> match q with
+        | 10 -> try_ (Check (2, [], 0, Check (6, [], 0, whole (fun r -> Ret r))))
+        | 6 -> tell 0 2 (Ret (Ok 0))
+        | q -> writers q), Ends ]
+
+let check_freezing (name, l, expected) =
+  let ends, was_cut, n = explore_with l (lazy name) [] [0] [0] [] in
+  states := !states + n; if was_cut then incr cut;
+  let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
+  if Sys.getenv_opt "SHOW" <> None then Printf.printf "%s\n%!" (Lazy.force all);
+  let faults, clean = List.partition (fun e -> e.fault) ends in
+  let alike = match clean with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts && e'.owned = e.owned) rest | [] -> true in
+  note c3 alike all;
+  note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) clean) all;
+  note cf (match expected with
+      | Ends -> faults = [] && clean <> []
+      | Faults -> clean = [] && faults <> []
+      | Quasi -> clean <> [] && faults <> []) all
 
 (* One program in its own language, in every order: one ending, no block
    undecided, and Design.v's answer, or its answer by the text where
@@ -1222,11 +1291,11 @@ let rec product = function
 let failures () =
   let f (_, x, _) = x in
   [ ("3 every order", c3.fails); ("4 more facts", c4.fails); ("5 undecided", c5.fails); ("7 stuck log", c7w.fails);
-    ("invariants", f !broken); ("local confluence", f !confluence); ("settled stays", f !stays);
+    ("freezing as expected", cf.fails); ("invariants", f !broken); ("local confluence", f !confluence); ("settled stays", f !stays);
     ("A and M differ", !differ); ("cut short", !cut) ]
 let firsts () =
   let f (_, _, x) = x in
-  List.filter_map Fun.id [ c3.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !stays; !first_diff ]
+  List.filter_map Fun.id [ c3.first; cf.first; c4.first; c5.first; c7w.first; f !broken; f !confluence; f !stays; !first_diff ]
 
 (* One part of the quick check: what it ran, what failed, how long. *)
 let part name (run : unit -> int) =
@@ -1336,6 +1405,7 @@ let quick () =
       List.iter (fun (name, l, order) -> check_custom name l order false) reach;
       List.iter (fun (name, l, by_text) -> check_custom name l [0] by_text) witnesses;
       List.length reach + List.length witnesses);
+  part "facts read whole" (fun () -> List.iter check_freezing freezing; List.length freezing);
   List.iter (fun (name, confluent, roles) ->
       checking := confluent;
       part ("family " ^ name) (fun () -> let systems = product (defaults (roles ())) in List.iter check_system systems; List.length systems))
