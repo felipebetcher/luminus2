@@ -344,7 +344,7 @@ Qed.
    the reads after it see. *)
 Theorem takes m P es (X A R : list task) :
   sound_base b1 -> sound_base b2 -> bopen b2 <> [] -> group_of asker = bgroup b2 -> open_of asker = bopen b2 ->
-  reached (with_tasks m X) -> Forall sound_local P -> went improve final whole cells_of rule declare b1 P es -> holds_at m es ->
+  reached (with_tasks m X) -> Forall sound_local P -> went improve final cells_of rule declare b1 P es -> holds_at m es ->
   Permutation X (map (task_in b2) P ++ A ++ R) ->
   match take improve cells_of asker m es with
   | Took m1 rs => exists X1, reaches (with_tasks m X) (with_tasks m1 X1) /\
@@ -361,7 +361,7 @@ Proof.
     + destruct W as ((n & Hn & W) & Mk & Hi0 & S0 & K & Sls). destruct H as [Lk H]. simpl (take _ _ _ _ _).
       destruct (in_tasks_at b2 X P A R n l Pm Hn) as [i Hi].
       assert (Sl : sound_local l) by exact (forall_nth _ n P l SP Hn).
-      destruct (step_moves improve final whole cells_of rule declare m0 i0 b1 l _ (with_tasks m X) i b2 Sb1 Sb2 Sl K Hi0 Hi
+      destruct (step_moves improve final cells_of rule declare m0 i0 b1 l _ (with_tasks m X) i b2 Sb1 Sb2 Sl K Hi0 Hi
                   (looks_tasks improve final _ _ _ _ _ _ Lk) S0)
         as [(ls' & E1 & S1 & Sls') | [(f & v & k & Pt & _) | [(r & Pr & Ps & Pmn & _) | (q & a & r & rest & Pr & Ps & Ag & _)]]].
       * apply replace_inj in E1. apply (map_task_in_inj b1) in E1; [| exact Sb1 | exact Sls | exact Sls']. subst ls'.
@@ -379,7 +379,7 @@ Proof.
     + destruct W as ((n & Hn & W) & Pt). destruct H as [Wt H]. simpl.
       destruct (in_tasks_at b2 X P A R n l Pm Hn) as [i Hi].
       assert (Sl : sound_local l) by exact (forall_nth _ n P l SP Hn).
-      pose proof (tell_step improve final whole cells_of rule declare (with_tasks m X) i (task_in b2 l) f v k Pt) as St.
+      pose proof (tell_step improve final cells_of rule declare (with_tasks m X) i (task_in b2 l) f v k Pt) as St.
       rewrite tell_on_tasks, (tell_on_in improve cells_of m b2 l asker f v On2 Ga Oa) in St.
       destruct (tell_on m asker f v) as [m1 | |] eqn:T; simpl in St; [| | contradiction].
       * assert (Pm' : Permutation (task_in b2 (with_prog l k) :: without i X)
@@ -398,7 +398,7 @@ Proof.
       * exists X. eapply reaches_one; [exact Hi | exact St].
     + destruct W as ((n & Hn & W) & Pr & Ps & Pmn). simpl in H.
       destruct (in_tasks_at b2 X P A R n l Pm Hn) as [i Hi].
-      pose proof (answer_step improve final whole cells_of rule declare b2 asker (with_tasks m X) i l r Sb2 Pr Ps Pmn) as St.
+      pose proof (answer_step improve final cells_of rule declare b2 asker (with_tasks m X) i l r Sb2 Pr Ps Pmn) as St.
       assert (Pm' : Permutation (answer_of declare asker b2 r :: without i X)
                                 (map (task_in b2) (without n P) ++ (answer_of declare asker b2 r :: A) ++ R)).
       { eapply Permutation_trans; [apply perm_skip; eapply without_map_perm; eassumption |].
