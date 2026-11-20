@@ -66,7 +66,7 @@ use crate::evaluate::{Budget, Reader, Work};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value, Values,
 };
-use crate::waiting::ask_wanted;
+use crate::waiting::settled;
 use crate::world::{Asked, Clock, Context, Fault, Missing, Wrong};
 
 use self::class::TypeClass;
@@ -731,6 +731,11 @@ impl<'w, 'b> Walk<'w, 'b> {
     fn shape(&self, work: &mut Work<'_>, type_: Value) -> Result<(Value, Shape), Wrong> {
         let mut type_ = self.reader.weak_head(work, type_)?;
         let store = self.store();
+        // A type that waits on an answer not given yet stops the step,
+        // which reads on from it once the answer is given (`waiting.rs`).
+        if store.unanswered(type_).is_some() {
+            return Err(Wrong::Missing(Missing::Asked));
+        }
         if let Node::Waits { head, spine } = store.node(type_)
             && !matches!(head, Head::Join(_))
             && let Some((Elimination::Match(closure), before)) =
@@ -1705,29 +1710,20 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
         asked.inside
     };
     // A step that read an answer not given yet asks it and is taken
-    // again (`waiting.rs`): what it found may have opened further.
-    let mut next = loop {
-        let (started, wanted) = {
-            let walk = Walk {
-                within,
-                ..Walk::new(world, asked)
-            };
-            let mut work = budget.work();
-            let started = if question.1 {
-                walk.former_start(&mut work)
-            } else {
-                walk.start(&mut work)
-            };
-            (started, work.wanted().to_vec())
-        };
-        match started {
-            started if !wanted.is_empty() && !matches!(started, Err(Wrong::Bound)) => {
-                let _ = started;
-                ask_wanted(None, wanted, world).await?;
-            }
-            started => break started.map_err(|wrong| world.block_fault(None, wrong))?,
+    // again (`waiting.rs`, `settled`).
+    let walk = Walk {
+        within,
+        ..Walk::new(world, asked)
+    };
+    let fault = move |wrong| world.block_fault(None, wrong);
+    let start = move |work: &mut Work<'_>| {
+        if question.1 {
+            walk.former_start(work)
+        } else {
+            walk.start(work)
         }
     };
+    let mut next = settled(None, start, world).await?.map_err(fault)?;
     loop {
         match next {
             Next::Answer(answer) if asked.property == Property::Depth => {
@@ -1748,26 +1744,8 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
                     let answer = ask(OfType::new(world, asked, former)).await?;
                     answers.push(answer.0);
                 }
-                next = loop {
-                    let (stepped, wanted) = {
-                        let mut work = budget.work();
-                        let stepped = Walk {
-                            within,
-                            ..Walk::new(world, asked)
-                        }
-                        .then(&mut work, then.clone(), &answers);
-                        (stepped, work.wanted().to_vec())
-                    };
-                    match stepped {
-                        stepped if !wanted.is_empty() && !matches!(stepped, Err(Wrong::Bound)) => {
-                            let _ = stepped;
-                            ask_wanted(None, wanted, world).await?;
-                        }
-                        stepped => {
-                            break stepped.map_err(|wrong| world.block_fault(None, wrong))?;
-                        }
-                    }
-                };
+                let then = move |work: &mut Work<'_>| walk.then(work, then.clone(), &answers);
+                next = settled(None, then, world).await?.map_err(fault)?;
             }
         }
     }

@@ -34,9 +34,9 @@ use luminus_rules::{Refusal, rule};
 use luminus_terms::Term;
 
 use crate::World;
-use crate::evaluate::{Budget, Reader};
+use crate::evaluate::{Budget, Reader, Work};
 use crate::values::{Instance, Level, Node, Source, Value};
-use crate::waiting::{ask_wanted, head_answered};
+use crate::waiting::{head_answered, settled};
 use crate::world::{Asked, Context, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
@@ -149,21 +149,12 @@ pub(crate) fn head_of<'b>(
             .await?
             .map_err(|wrong| here.refuse(wrong));
     }
-    let mut budget = Budget::new();
-    let mut value = value;
-    loop {
-        let (read, wanted) = {
-            let mut work = budget.work();
-            let read = here.reader().read_type(&mut work, value);
-            (read, work.wanted().to_vec())
-        };
-        if wanted.is_empty() || read == Err(Wrong::Bound) {
-            return read.map_err(|wrong| here.refuse(wrong));
-        }
-        // A type read is read again from where it stopped.
-        if let Ok(read) = read {
-            value = read;
-        }
-        ask_wanted(Some(asked), wanted, world).await?;
-    }
+    let reader = here.reader();
+    settled(
+        Some(asked),
+        move |work: &mut Work<'_>| reader.read_type(work, value),
+        world,
+    )
+    .await?
+    .map_err(|wrong| here.refuse(wrong))
 }

@@ -200,9 +200,13 @@ the call turns around.
 - **The terms are in a store that grows** while the rules run, read by
   the checker as it reads a block today; a frozen block is the store of a
   check that ended.
-- **A value may wait on a hole** (`Head::Hole`): a computation that meets
-  one stops and says so, and the rule waits on the hole's fill and asks
-  again. A shared memo keeps nothing whose value went through a hole.
+- **A value may wait on a hole**, as it waits today on an answer no
+  rule gave yet (`Head::Unanswered`, `luminus_checker/src/waiting.rs`):
+  a step of evaluation that meets one stops in its value, which stands
+  for what it is once the hole is filled; a comparison that meets one
+  stops, kept where it stopped. The rule waits on the fill and takes up
+  each from where it stopped. Every memo keeps what went through a
+  hole: a value that waits is read on, never read as final.
 - **Conversion that meets a hole fills it**: it answers its fills beside
   what else it needs, and the rule tells them. A hole filled
   twice is one where the two fills convert: the machine's join of a fill

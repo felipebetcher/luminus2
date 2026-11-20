@@ -8,18 +8,20 @@
 //! its answer here, the one every asker is given (`World::keep_answer`).
 //! A computation reads it (`Reader::answered`).
 //!
-//! **Not answered yet.** A step of evaluation that reads a question with
-//! no answer stops there: its value waits on the question
-//! (`Head::Unanswered`, `evaluate.rs`), and the question is noted in the
-//! computation's work (`Work::want`). Whoever ran it and is a rule asks
-//! what it waits on and goes on from where it stopped: a head is read on
-//! from the value that waits (`head_answered`), and a step that decides
-//! by what it read is taken again (`settled`), reading what evaluation
-//! kept. A comparison that fails so is
-//! asked again once its questions are answered (`features/levels.rs`,
-//! `Holds`); a rule that does not ask them refuses
-//! (`Missing::Asked`). So no answer depends on whether a question was asked
-//! before: a computation that finishes read only answers.
+//! **Not answered yet.** A computation that reads a question with no
+//! answer stops where it read it, and notes the question in its work
+//! (`Work::want`). A step of evaluation stops in its value, which waits
+//! on the question (`Head::Unanswered`, `evaluate.rs`); a comparison
+//! stops the way it was trying, kept where it stopped (`convert.rs`,
+//! `Residual`). Whoever ran it and is a rule asks what it waits on, keeps
+//! the answer here, and goes on from where it stopped: a head is read on
+//! from the value that waits (`head_answered`), a comparison is taken up
+//! where it stopped (`features/conversion.rs`, `resolved`), and the
+//! layout of a level asks each answer where it reads it (`layout.rs`). A
+//! step that decided by a value that waits is taken again once the
+//! answer is given (`settled`): what evaluation made is kept, so a step
+//! that stopped at its first read goes on from there. A rule that runs a
+//! computation and does not ask what it noted reads its result as it is.
 //!
 //! Time: one lookup for each read. Space: one entry for each question
 //! answered for a computation.
@@ -155,10 +157,10 @@ pub(crate) fn head_answered<'b>(
     }
 }
 
-/// What `step` gives, a computation that decides by what it reads:
-/// where it read an answer not given yet, the answer is asked and the
-/// step taken again, which reads on from the values it made, all kept
-/// (`evaluate.rs`).
+/// What `step` gives, a computation that decides by what it reads, on a
+/// budget of its own: where it read an answer not given yet, the answer
+/// is asked and the step taken again, which reads on from the values it
+/// made, all kept (`evaluate.rs`).
 #[rule]
 pub(crate) fn settled<'b, T, Step>(
     at: Option<Asked>,
