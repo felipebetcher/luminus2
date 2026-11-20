@@ -138,6 +138,16 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 
 ## Open
 
+- **A `type` met again at an argument equal by conversion to its own.**
+  The key a `type` at its arguments is asked at reads its arguments as
+  written (`features/properties/canonical.rs`), so `Tree(n)` holding
+  `Tree(same(n))`, with `same(n) = n`, makes a new key at each step and
+  its properties are read until the budget refuses. Reading each value
+  of a key at its weak head normalizes the arguments whole, which runs
+  until the budget refuses where a definition unfolds without end, and
+  overflowed the stack of the suite's threads. The cycle is met by
+  conversion of keys, not by their form: the engine's sameness declared
+  for each question.
 - **Steps still taken again.** A step of a rule that read a question
   with no reply is taken again once the reply is added (`waiting.rs`,
   `settled`): what evaluation kept is read again in one lookup, and
