@@ -622,6 +622,11 @@ pub enum Wrong {
     /// something keeps or whose branches run (LUS4003,
     /// `language/theory.md`, rule 5 of Rules).
     NothingToLookAt,
+    /// A value that holds the mark of a cell in the frame, of `path`,
+    /// taken where its cell does not end: anywhere but the binder of a
+    /// `Frame` of the member stated `EndCell` and the statement that
+    /// opens it (LUS4031, `language/memory.md`, A local with an address).
+    FrameMarkOutOfPlace { path: Path },
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads
