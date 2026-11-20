@@ -1067,7 +1067,7 @@ impl Labels {
     /// The body of the label named at `level`, of `parameters`, begins:
     /// what follows reads its parameters as what the calls of `entry`
     /// gave them. What was reached before is kept to close it around.
-    pub(crate) fn label_body(
+    fn label_body(
         &mut self,
         here: Here<'_, '_>,
         (level, parameters): (u32, u32),
@@ -1083,7 +1083,7 @@ impl Labels {
 
     /// What the sequence reached, each label's body closed around what
     /// followed it.
-    pub(crate) fn closed(self, world: &World<'_>, reaching: Reaching) -> Reaching {
+    fn closed(self, world: &World<'_>, reaching: Reaching) -> Reaching {
         let mut inner = reaching;
         for (mut before, stands) in self.bodies.into_iter().rev() {
             if inner.reached().0.is_some() {
