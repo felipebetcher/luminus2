@@ -14,9 +14,8 @@
    (`enabled_does`), and a machine with no step enabled has none of
    `does`. So two runs that end without the fault end alike (`ends_alike`).
    A run that takes the fault is not compared: the fault follows the order
-   of steps. The steps that meet two others need not be clean of it: a
-   write that moves a frozen fact may come before or after a step beside
-   it, which is why the tiling is over `does` and not over the machine's
+   of steps. The diamonds meet by steps of `does`, which may pass a moved
+   frozen fact, so the tiling is over `does` and not over the machine's
    steps.
 
    Where no question assumes anything of itself, no round is ever kept,

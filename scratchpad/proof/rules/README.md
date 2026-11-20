@@ -181,6 +181,8 @@ group and faults where a write moves it after. In the proofs:
 - `Tiling.v`, `Closing.v`: the tiling is over `does`. A run that never
   takes the fault (`goes`) is a run of `does`, and a machine with no step
   enabled has none of `does`, so two runs that end without the fault end
-  alike. A tiling over the machine's own steps would need two steps that
-  reach no fault to meet again by steps that reach none, which fails: a
-  write that moves a frozen fact may follow either of two clean steps.
+  alike. The diamonds meet by steps of `does`, which may pass a moved
+  frozen fact; a tiling over the machine's own steps would need them to
+  meet by steps that reach no fault, which is not proved.
+- `Preserved.v`: the freeze and the fault keep the invariants of a
+  reached machine (`gstep_freeze`, `step_fault`).
