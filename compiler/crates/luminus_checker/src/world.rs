@@ -265,6 +265,17 @@ impl luminus_rules::Value for Typed {
 /// Why a block is refused.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Wrong {
+    /// A former whose type is not its parameters, then binders, then a
+    /// sort (`language/syntax.md`, Inductive types).
+    FormerType,
+    /// A constructor whose type does not start with the parameters of its
+    /// former, of the same types, or whose result is not its former at
+    /// those parameters and at an index for each other binder
+    /// (`language/syntax.md`, Inductive types).
+    ConstructorResult,
+    /// An attribute of a declaration where its entry does not let it
+    /// stand (`language/syntax.md`, Attributes; LUS1015).
+    Attribute,
     /// A term no typed term reduces to: a variable with no binder, a call
     /// of what is no function.
     Malformed,

@@ -1,6 +1,7 @@
 //! A block (`language/theory.md`, Universes): each member declared, in
 //! the order of the text, then each defined. A member's declared type is
-//! a type, read where the members before it are declared; its body has
+//! a type, read where the members before it are declared, of the shape
+//! its declaration asks (`declarations.rs`); its body has
 //! that type, read where the clock stands at its definition; and what
 //! both reach of its cycle ends as the block states (`termination.rs`).
 //!
@@ -15,6 +16,7 @@ use luminus_terms::{Declaration, Member, Read};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
+use crate::features::declarations::Shape;
 use crate::features::known::StatedKnown;
 use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::termination;
@@ -165,8 +167,13 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
             );
         }
     }
-    if let Declaration::Constructor { .. } = declaration {
-        ask(FieldsFit(member)).await?;
+    match declaration {
+        Declaration::Former { .. } | Declaration::External { .. } => ask(Shape(member)).await?,
+        Declaration::Constructor { .. } => {
+            ask(Shape(member)).await?;
+            ask(FieldsFit(member)).await?;
+        }
+        _ => {}
     }
     Ok(())
 }
