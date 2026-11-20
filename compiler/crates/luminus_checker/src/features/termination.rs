@@ -45,8 +45,10 @@
 //! stands in no type (`Here::type_level`), no argument of an erased
 //! binder, no `ghost` binding and no function that is erased or tracked
 //! (`Here::ends_here`); a definition that holds it states so. What a
-//! record holds below its fields is refused by name
-//! (`Missing::HeldInRecord`).
+//! value holds below its fields is followed in `held.rs`; the member
+//! reads what its value holds against the places it states, each stated
+//! path through a definition of its block below a path that is not empty
+//! naming one whose cycle was whole before.
 //!
 //! Time: O(1) to join two answers; for a call, O(the variables each
 //! argument is taken out of, times the refinements in force); at a member
@@ -63,8 +65,9 @@ use luminus_terms::{Declaration, Form, Measure, Member, Read, Target, Term};
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
+use crate::features::held::{Below, Held};
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
-use crate::world::{Missing, Typed, Wrong};
+use crate::world::{Typed, Wrong};
 
 /// What a term reaches of the cycles around it: nothing, or a node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -153,10 +156,19 @@ impl Passed {
 pub(crate) struct Reaching(Reached);
 
 impl Reaching {
-    /// Joins what `typed` reached, and gives it back.
+    /// Joins what `typed` reached, with what it holds taken where it
+    /// stands (`held.rs`), and gives it back.
     pub(crate) fn add(&mut self, world: &World<'_>, typed: Typed) -> Typed {
-        self.add_reached(world, world.answer(typed).reached);
+        self.add_reached(world, world.standing(typed));
         typed
+    }
+
+    /// Joins what `typed` reached, and gives what it holds to the rule,
+    /// which passes it on.
+    pub(crate) fn add_passing(&mut self, world: &World<'_>, typed: Typed) -> Held {
+        let answer = world.answer(typed);
+        self.add_reached(world, answer.reached);
+        answer.held
     }
 
     pub(crate) fn add_reached(&mut self, world: &World<'_>, reached: Reached) {
@@ -263,48 +275,21 @@ impl World<'_> {
         Ok(())
     }
 
-    /// The member a target of the block `source` names.
-    fn resolved(&self, source: Source, target: Target) -> Global {
-        match target {
-            Target::Own(member) => Global { source, member },
-            Target::Imported(import) => {
-                let (block, member) = self.source(source).imported(import);
-                Global {
-                    source: self.store.source(block),
-                    member,
-                }
-            }
-        }
+    /// Whether what a definition states it holds reaches its whole value:
+    /// then it may not end (`held.rs`).
+    fn holds_whole(&self, global: Global) -> bool {
+        self.below(global, &[]) == Below::Whole
     }
 
-    /// Whether what a definition states it holds reaches its whole value,
-    /// following each place through the definition it names: then it may
-    /// not end. A loop over the places still to read, each read once.
-    fn holds_whole(&self, global: Global) -> bool {
-        let mut seen: Set<(Global, Box<[u32]>)> = Set::default();
-        let mut questions: Vec<(Global, Box<[u32]>)> = vec![(global, Box::default())];
-        while let Some((global, path)) = questions.pop() {
-            if !seen.insert((global, path.clone())) {
-                continue;
-            }
-            let Some(termination) = self.source(global.source).termination(global.member) else {
-                continue;
-            };
-            for place in &termination.holds {
-                if !path.starts_with(&place.at) {
-                    continue;
-                }
-                match &place.through {
-                    None => return true,
-                    Some((target, from)) => {
-                        let mut asked = from.to_vec();
-                        asked.extend_from_slice(&path[place.at.len()..]);
-                        questions.push((self.resolved(global.source, *target), asked.into()));
-                    }
-                }
-            }
-        }
-        false
+    /// What may not end: an `unbounded` loop, or a mention of it.
+    pub(crate) fn reached_may_not_end(&self) -> Reached {
+        self.reached_leaf(ReachedNode::MayNotEnd)
+    }
+
+    /// What `typed` reached, with what it holds taken where it stands.
+    pub(crate) fn standing(&self, typed: Typed) -> Reached {
+        let answer = self.answer(typed);
+        self.reached_both(answer.reached, self.taken(answer.held))
     }
 }
 
@@ -433,20 +418,27 @@ fn taken_from(world: &World<'_>, refinements: Refinements, level: u32) -> Vec<u3
     wholes
 }
 
-/// What a mention of `global` reaches, where `here` stands: a mention of a
-/// member of the block in work whose cycle is not whole where it stands,
-/// and what may not end where the definition does not.
-pub(crate) fn mentioned(here: Here<'_, '_>, global: Global) -> Result<Reached, Refusal> {
+/// What a mention of `global`, of the type `type_`, reaches where `here`
+/// stands: a mention of a member of the block in work whose cycle is not
+/// whole where it stands; and what it holds where the definition holds
+/// what may not end, which its rule takes or passes on (`held.rs`).
+pub(crate) fn mentioned(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    global: Global,
+    type_: Value,
+) -> Result<(Reached, Held), Refusal> {
     let world = here.world;
     let block = world.source(global.source);
     let mut reaching = Reaching::default();
-    if world.holds_whole(global) {
-        reaching.add_reached(world, world.reached_leaf(ReachedNode::MayNotEnd));
-    } else if block
+    let mut held = Held::default();
+    if block
         .termination(global.member)
         .is_some_and(|termination| !termination.holds.is_empty())
     {
-        return Err(here.refuse(Wrong::Missing(Missing::HeldInRecord)));
+        let head = here.weak_head(budget, type_)?;
+        let function = matches!(world.store.node(head), Node::FunctionType { .. });
+        held = world.mention_held(global, function);
     }
     // A `type` declared ahead reads as declared before its statement,
     // and the block holds it as the former it becomes.
@@ -467,7 +459,7 @@ pub(crate) fn mentioned(here: Here<'_, '_>, global: Global) -> Result<Reached, R
             })),
         );
     }
-    Ok(reaching.reached())
+    Ok((reaching.reached(), held))
 }
 
 /// What a call reaches of its function, which `function` reached: a
@@ -601,13 +593,44 @@ pub(crate) fn member_ends(
         source: Source::Work,
         member,
     };
+    // A stated path through a definition below a path that is not empty
+    // names one whose cycle was whole before, so no reading of the
+    // grammar makes a path longer around a cycle.
+    for place in &own.holds {
+        if let Some((Target::Own(other), from)) = &place.through
+            && !from.is_empty()
+            && block
+                .termination(*other)
+                .is_none_or(|other| other.closed >= own.closed)
+        {
+            return Err(refuse(Wrong::Malformed));
+        }
+    }
     if world.may_not_end(world.answer(body.1).reached) && !world.holds_whole(global) {
-        // Places below its fields hold what the body reached in a
-        // record, which is not followed.
-        return Err(refuse(match own.holds.is_empty() {
-            true => Wrong::MayNotEnd,
-            false => Wrong::Missing(Missing::HeldInRecord),
-        }));
+        return Err(refuse(Wrong::MayNotEnd));
+    }
+    // What its value, or its function's result, holds is stated: a
+    // stated path is a prefix of each place, with everything below it,
+    // or the same path through the same definition.
+    for place in world.places(world.answer(body.1).held) {
+        if !world.place_holds(&place) {
+            continue;
+        }
+        let covered = own.holds.iter().any(|stated| {
+            place.at.starts_with(&stated.at)
+                && match &stated.through {
+                    None => true,
+                    Some((target, from)) => {
+                        place.applied
+                            && stated.at == place.at
+                            && world.resolved(Source::Work, *target) == place.global
+                            && *from == place.path
+                    }
+                }
+        });
+        if !covered {
+            return Err(refuse(Wrong::MayNotEnd));
+        }
     }
     Ok(())
 }
@@ -668,11 +691,6 @@ impl Labels {
             })
             .map_err(|wrong| here.refuse(wrong))
     }
-}
-
-/// What may not end an `unbounded` loop holds.
-pub(crate) fn unbounded(world: &World<'_>) -> Reached {
-    world.reached_leaf(ReachedNode::MayNotEnd)
 }
 
 /// Whether an argument of what may not end stands at an erased binder:

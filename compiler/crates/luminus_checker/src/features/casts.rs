@@ -53,7 +53,7 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let typed = ask(world.infer(here.part(proof, context, None))).await?;
     reaching.add(world, typed);
     // A proof has to end.
-    here.ends_here(world.answer(typed).reached)?;
+    here.ends_here(world.standing(typed))?;
     proves(
         here,
         &mut budget,
@@ -62,8 +62,8 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         (sides[0], sides[1]),
     )?;
     let typed = ask(world.check(here.part(value, context, Some(sides[0])))).await?;
-    reaching.add(world, typed);
-    Ok(here.typed_reaching(sides[1], reaching))
+    let held = reaching.add_passing(world, typed);
+    Ok(here.typed_holding(sides[1], reaching, held))
 }
 
 #[rule]

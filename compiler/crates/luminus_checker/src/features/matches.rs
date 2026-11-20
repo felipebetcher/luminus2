@@ -30,6 +30,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::held::Held;
 use crate::features::termination::{Reached, Reaching};
 use crate::questions::Infer;
 use crate::unify::{Equation, Unifying};
@@ -120,7 +121,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let motive_context = world.bind(asked.context, scrutinee_type, None);
     let motive_typed = ask(world.infer(here.part(motive, motive_context, None))).await?;
     reaching.add(world, motive_typed);
-    here.ends_here(world.answer(motive_typed).reached)?;
+    here.ends_here(world.standing(motive_typed))?;
     let motive_sort = here.weak_head(&mut budget, world.answer(motive_typed).type_)?;
     let Node::Sort {
         class: motive_class,
@@ -139,7 +140,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     } else {
         (0..taken.constructors.len() as u32).collect()
     };
-    let reached = constructor_branches(
+    let (reached, mut held) = constructor_branches(
         asked,
         taken.clone(),
         numbers,
@@ -151,9 +152,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     .await?;
     reaching.add_reached(world, reached);
     if let Some(default) = default {
-        let reached =
+        let (reached, other) =
             default_branch(asked, taken.clone(), own, default, scrutinee, motive, world).await?;
         reaching.add_reached(world, reached);
+        held = world.held_both(held, other);
     }
     // A class of a quotient read where data is asked owes that related
     // values give one value; a proof owes nothing.
@@ -191,7 +193,7 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
     let type_ = motive_at(here, &mut budget, motive, scrutinee_value)?;
-    Ok(here.typed_reaching(type_, reaching))
+    Ok(here.typed_holding(type_, reaching, held))
 }
 
 /// What the branches of a `match` are checked against, at the value of
@@ -216,10 +218,11 @@ pub(crate) fn constructor_branches<'b>(
     scrutinee: (Value, Value),
     motive: Motive,
     world: &World<'b>,
-) -> Result<Reached, Refusal> {
+) -> Result<(Reached, Held), Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
     let mut reaching = Reaching::default();
+    let mut held = Held::default();
     for number in numbers {
         let branch = branches.get(number);
         let entry = enter(here, &mut budget, &taken, number, scrutinee)?;
@@ -236,9 +239,9 @@ pub(crate) fn constructor_branches<'b>(
         reaching.add_reached(world, reached);
         let expected = motive_at(here, &mut budget, motive, entered.at)?;
         let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-        reaching.add(world, typed);
+        held = world.held_both(held, reaching.add_passing(world, typed));
     }
-    Ok(reaching.reached())
+    Ok((reaching.reached(), held))
 }
 
 /// The hypotheses of the branch of a constructor, each the `Equal` of an
@@ -285,7 +288,7 @@ pub(crate) fn default_branch<'b>(
     (scrutinee_value, scrutinee_type): (Value, Value),
     motive: Motive,
     world: &World<'b>,
-) -> Result<Reached, Refusal> {
+) -> Result<(Reached, Held), Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
     let mut reaching = Reaching::default();
@@ -320,8 +323,8 @@ pub(crate) fn default_branch<'b>(
     }
     let expected = motive_at(here, &mut budget, motive, scrutinee_value)?;
     let typed = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
-    reaching.add(world, typed);
-    Ok(reaching.reached())
+    let held = reaching.add_passing(world, typed);
+    Ok((reaching.reached(), held))
 }
 
 /// The question of this rule, read in `context`: its reader holds the

@@ -37,7 +37,8 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
             declaration.type_(),
         )
         .map_err(|wrong| here.refuse(wrong))?;
+    let (reached, held) = termination::mentioned(here, &mut budget, global, type_)?;
     let mut reaching = Reaching::default();
-    reaching.add_reached(world, termination::mentioned(here, global)?);
-    Ok(here.typed_reaching(type_, reaching))
+    reaching.add_reached(world, reached);
+    Ok(here.typed_holding(type_, reaching, held))
 }

@@ -12,6 +12,7 @@ use luminus_terms::{Block, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::AtMost;
+use crate::features::held::{Held, HeldNode};
 use crate::features::termination::{Reached, ReachedNode};
 use crate::values::{Environment, Refinements, Source, Store, Value};
 
@@ -25,6 +26,8 @@ pub struct World<'b> {
     /// What answers carry of the cycles around them
     /// (`features/termination.rs`).
     pub(crate) reached: Interned<ReachedNode>,
+    /// What values hold that may not end (`features/held.rs`).
+    pub(crate) held: Interned<HeldNode>,
     pub(crate) faults: Interned<Fault>,
     /// The facts about levels a rule tells at once (`features/levels.rs`).
     pub(crate) level_facts: Interned<Box<[AtMost]>>,
@@ -41,6 +44,7 @@ impl<'b> World<'b> {
             asked: Interned::new(),
             typed: Interned::new(),
             reached: Interned::new(),
+            held: Interned::new(),
             faults: Interned::new(),
             level_facts: Interned::new(),
             rules: Ok(Rules::default()),
@@ -65,6 +69,18 @@ impl<'b> World<'b> {
     /// `value` where a binding gives one and the variable itself
     /// otherwise.
     pub(crate) fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
+        self.bind_holding(context, type_, value, Held::default())
+    }
+
+    /// The context with one more variable, as `bind`, whose mention
+    /// holds `held` (`features/held.rs`).
+    pub(crate) fn bind_holding(
+        &self,
+        context: Context,
+        type_: Value,
+        value: Option<Value>,
+        held: Held,
+    ) -> Context {
         let depth = self.depth(context);
         let value = value.unwrap_or_else(|| self.store.variable(depth));
         let environment = self.store.push(self.environment(context), value);
@@ -73,6 +89,7 @@ impl<'b> World<'b> {
             parent: context,
             environment,
             refinements: self.refinements(context),
+            held,
         })))
     }
 
@@ -101,6 +118,19 @@ impl<'b> World<'b> {
     pub(crate) fn environment(&self, context: Context) -> Environment {
         self.context(context)
             .map_or(Environment::EMPTY, |node| node.environment)
+    }
+
+    /// What a mention of the variable `index`, counted from the
+    /// innermost, holds.
+    pub(crate) fn held_in(&self, context: Context, index: u32) -> Held {
+        let mut at = context;
+        for _ in 0..index {
+            match self.context(at) {
+                Some(node) => at = node.parent,
+                None => return Held::default(),
+            }
+        }
+        self.context(at).map_or(Held::default(), |node| node.held)
     }
 
     /// The type of the variable `index`, counted from the innermost.
@@ -184,6 +214,8 @@ pub struct ContextNode {
     /// What the branches around it learned of the variables, all of
     /// them: the innermost node holds the whole list.
     pub(crate) refinements: Refinements,
+    /// What a mention of the variable holds that may not end.
+    pub(crate) held: Held,
 }
 
 /// Where in the block a term is read: the members it sees declared and
@@ -217,6 +249,8 @@ pub struct TypedNode {
     /// What the term reaches of the cycles of calls around it and what
     /// may not end (`features/termination.rs`).
     pub(crate) reached: Reached,
+    /// What its value holds that may not end (`features/held.rs`).
+    pub(crate) held: Held,
 }
 
 impl luminus_rules::Value for Typed {
@@ -331,11 +365,6 @@ pub enum Missing {
     /// or the `depth` or the `nodes` of a type: the feature of type
     /// properties.
     Judgment,
-    /// What a record holds that may not end below its fields
-    /// (`language/syntax.md`, Termination, In a record): a mention of a
-    /// definition that states such places, or a definition that states
-    /// them.
-    HeldInRecord,
     /// A number of a fraction type, `Part`, `Rational` or one a block
     /// declares, read by decided arithmetic (`language/proofs.md`, Decided
     /// arithmetic, Terms): the feature of fractions.

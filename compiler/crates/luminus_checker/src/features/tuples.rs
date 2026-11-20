@@ -72,6 +72,7 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
         }));
     }
     let mut reaching = Reaching::default();
+    let mut held = Vec::with_capacity(fields.len());
     let mut values: Vec<Value> = Vec::new();
     for index in 0..fields.len() {
         let field = fields.get(index);
@@ -79,10 +80,11 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
         let typed = ask(world.check(here.part(field, asked.context, Some(type_)))).await?;
-        reaching.add(world, typed);
+        held.push((index as u32, reaching.add_passing(world, typed)));
         values.push(here.evaluate(&mut budget, asked.context, field)?);
     }
-    Ok(here.typed_reaching(expected, reaching))
+    let held = world.built_held(held);
+    Ok(here.typed_holding(expected, reaching, held))
 }
 
 #[rule]
@@ -123,8 +125,9 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         .binder_type(&mut budget.work(), closure, &before)
         .map_err(|wrong| here.refuse(wrong))?;
     let mut reaching = Reaching::default();
-    reaching.add(world, typed);
-    Ok(here.typed_reaching(field_type, reaching))
+    let (held, taken) = world.field_held(reaching.add_passing(world, typed), field);
+    reaching.add_reached(world, taken);
+    Ok(here.typed_holding(field_type, reaching, held))
 }
 
 /// The binders of the constructor of a record's type, a `type` of one

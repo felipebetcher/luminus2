@@ -6,6 +6,7 @@ pub mod block;
 pub mod casts;
 pub mod decided;
 pub mod functions;
+pub mod held;
 pub mod levels;
 pub mod matches;
 pub mod mentions;
@@ -23,6 +24,7 @@ use luminus_terms::Term;
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader};
+use crate::features::held::Held;
 use crate::features::levels::Needed;
 use crate::features::termination::Reaching;
 use crate::values::{Instance, Level, Node, Source, Value};
@@ -162,9 +164,21 @@ impl<'w, 'b> Here<'w, 'b> {
 
     /// The answer of type `type_` that carries what its parts reached.
     pub(crate) fn typed_reaching(self, type_: Value, reaching: Reaching) -> crate::world::Typed {
+        self.typed_holding(type_, reaching, Held::default())
+    }
+
+    /// The answer of type `type_` that carries what its parts reached,
+    /// whose value holds `held`.
+    pub(crate) fn typed_holding(
+        self,
+        type_: Value,
+        reaching: Reaching,
+        held: Held,
+    ) -> crate::world::Typed {
         self.world.typed(TypedNode {
             type_,
             reached: reaching.reached(),
+            held,
         })
     }
 
@@ -175,8 +189,7 @@ impl<'w, 'b> Here<'w, 'b> {
         budget: &mut Budget,
         typed: crate::world::Typed,
     ) -> Result<Level, Refusal> {
-        let answer = self.world.answer(typed);
-        self.ends_here(answer.reached)?;
-        self.sort_level(budget, answer.type_)
+        self.ends_here(self.world.standing(typed))?;
+        self.sort_level(budget, self.world.answer(typed).type_)
     }
 }

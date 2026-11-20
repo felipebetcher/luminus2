@@ -5,6 +5,7 @@ use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::features::Here;
+use crate::features::termination::Reaching;
 use crate::questions::Infer;
 use crate::world::{Typed, Wrong};
 
@@ -24,5 +25,7 @@ pub(crate) fn infer_variable<'b>(question: Infer, world: &World<'b>) -> Result<T
     let type_ = world
         .type_of(asked.context, index)
         .ok_or_else(|| here.refuse(Wrong::Malformed))?;
-    Ok(here.typed(type_))
+    // A binding is transparent: its name holds what its value held.
+    let held = world.held_in(asked.context, index);
+    Ok(here.typed_holding(type_, Reaching::default(), held))
 }
