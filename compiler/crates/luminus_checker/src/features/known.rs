@@ -40,7 +40,7 @@ use luminus_terms::{
 };
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::evaluate::Reader;
 use crate::reading::stated_law;
 use crate::values::{
@@ -1423,17 +1423,22 @@ fn same(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::shapes(reader).compare(work, reader.depth, left, right, Comparison::Same)
+    Converting::new(reader, Levels::Aside).compare(
+        work,
+        reader.depth,
+        left,
+        right,
+        Comparison::Same,
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use luminus_terms::{
-        Binder, Block, Class, Default, Kind, Known, KnownKind, Member, Target, Term, TermBuilder,
+        Binder, Block, Default, Kind, Known, KnownKind, Target, Term, TermBuilder,
     };
 
+    use crate::known_blocks::{equal, proposition};
     use crate::world::Wrong;
     use crate::{Verdict, admit};
 
@@ -1479,22 +1484,6 @@ mod tests {
         assert!(refused_as(&natural(2), KnownKind::Natural));
     }
 
-    /// A proposition of `constructors` constructors of no field, stated
-    /// `known`.
-    fn proposition(constructors: usize, known: Known) -> (Arc<Block>, Member) {
-        let mut builder = TermBuilder::new();
-        let former = builder.reserve();
-        let sort = builder.sort(Some(Class::Proposition), None);
-        builder.former(former, sort, 0, None);
-        for _ in 0..constructors {
-            let constructor = builder.reserve();
-            let itself = builder.mention(Target::Own(former), None);
-            builder.constructor(constructor, former, itself);
-        }
-        builder.state_known(former, Some(known));
-        (Arc::new(builder.freeze().unwrap()), former)
-    }
-
     #[test]
     fn a_unit_and_an_empty_are_read_by_their_constructors() {
         assert_eq!(admit(&proposition(1, Known::Unit).0), Verdict::Admitted);
@@ -1506,55 +1495,12 @@ mod tests {
         assert!(refused_as(&proposition(2, Known::Unit).0, KnownKind::Unit));
     }
 
-    /// `Equal(T: Type, left: T, right: T): proposition Type` with one
-    /// constructor at `(T, left, left)`, naming `unit` and `empty`.
-    fn equal(unit: &(Arc<Block>, Member), empty: &(Arc<Block>, Member)) -> Block {
-        let mut builder = TermBuilder::new();
-        let (equal, reflexivity) = (builder.reserve(), builder.reserve());
-        let site = builder.site();
-        let types = builder.sort(None, Some(site));
-        let of = builder.bind();
-        let left_type = builder.variable(of);
-        let left = builder.bind();
-        let right_type = builder.variable(of);
-        let right = builder.bind();
-        let proposition = builder.sort(Some(Class::Proposition), None);
-        let type_ = builder.function_type(
-            Kind::Erased,
-            &[
-                (of, binder(types)),
-                (left, binder(left_type)),
-                (right, binder(right_type)),
-            ],
-            proposition,
-        );
-        builder.former(equal, type_, 2, None);
-        // One level for the two: the parameter is the former's.
-        let types = builder.sort(None, Some(site));
-        let of = builder.bind();
-        let value_type = builder.variable(of);
-        let value = builder.bind();
-        let itself = builder.mention(Target::Own(equal), None);
-        let (at_of, at_value) = (builder.variable(of), builder.variable(value));
-        let result = builder.application(itself, &[at_of, at_value, at_value]);
-        let type_ = builder.function_type(
-            Kind::Erased,
-            &[(of, binder(types)), (value, binder(value_type))],
-            result,
-        );
-        builder.constructor(reflexivity, equal, type_);
-        let unit = builder.import(&unit.0, unit.1);
-        let empty = builder.import(&empty.0, empty.1);
-        builder.state_known(equal, Some(Known::Equal { unit, empty }));
-        builder.freeze().unwrap()
-    }
-
     #[test]
     fn an_equal_names_a_unit_and_an_empty() {
         let unit = proposition(1, Known::Unit);
         let empty = proposition(0, Known::Empty);
-        assert_eq!(admit(&equal(&unit, &empty)), Verdict::Admitted);
-        assert!(refused_as(&equal(&empty, &unit), KnownKind::Equal));
+        assert_eq!(admit(&equal(&unit, &empty).0), Verdict::Admitted);
+        assert!(refused_as(&equal(&empty, &unit).0, KnownKind::Equal));
     }
 
     /// `function (P: Type) -> Type`, defined as the function of `P` to

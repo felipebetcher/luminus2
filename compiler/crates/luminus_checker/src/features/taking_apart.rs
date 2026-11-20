@@ -29,7 +29,7 @@ use luminus_rules::{Refusal, ask, rule};
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::features::answers::{Event, Fields, Holding, Parts, Stands, event, place};
 use crate::features::{Here, never_built, stepped};
 use crate::unify::{Equation, Unifying};
@@ -604,7 +604,7 @@ fn one_typed(
 /// A comparison read in `context`, its levels aside: what a branch
 /// states is at every level.
 fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b> {
-    Converting::shapes(here.reader_in(context))
+    Converting::new(here.reader_in(context), Levels::Aside)
 }
 
 /// The type, the left and the right side of an `Equal`, where `value`

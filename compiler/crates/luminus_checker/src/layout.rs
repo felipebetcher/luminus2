@@ -921,17 +921,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             .map(|answer| self.world.laid(answer)))
     }
 
-    /// The class of `type_` read here, as its question answered; none
-    /// where it is not given yet.
-    fn class_answer(self, work: &mut Work<'_>, type_: Value) -> Result<Option<TypeClass>, Wrong> {
-        let question = self
-            .world
-            .property(Property::Class, type_, self.context, self.clock);
-        Ok(self
-            .answered(work, Wanted::Property(question))
-            .map(TypeClass::of_word))
-    }
-
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read
     /// off the declared type of `layout` and the fields of `.Scalar`.
     fn layout_words(

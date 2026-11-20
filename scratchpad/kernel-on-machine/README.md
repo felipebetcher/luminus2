@@ -52,8 +52,9 @@ takes the round whole.
 - The design: `design.md`.
 - `luminus_checker` checks every construct of `language/`, one feature to
   a file of `features/`, each answer built through `features/answers.rs`
-  and each comparison's needs (levels, marks) asked through
-  `features/conversion.rs`. A feature talks to another by its
+  and each comparison's facts about levels told through
+  `features/conversion.rs`; one conversion, which reads the class of a
+  type in place where two marks differ. A feature talks to another by its
   questions alone, which the CLI's structure test holds
   (`features/mod.rs`). It reads nothing the old kernel writes: the
   table of the block's levels is its own, settled once its rules end

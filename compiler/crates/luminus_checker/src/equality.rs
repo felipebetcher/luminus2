@@ -17,11 +17,10 @@
 //!
 //! Two function types or two tuple types whose binders write different
 //! marks are `Empty` where a binder holds its values apart by its marks,
-//! both classes known, and their row of parts where none does
-//! (`Opened::ByMarks`). The classes are questions, which a computation
-//! cannot ask: `row` leaves such an equality as written, and conversion
-//! compares it by each row and needs the marks to give the one that
-//! compared (`convert.rs`).
+//! and their row of parts where none does: the classes of the binders'
+//! types say it, each a property read where the row is read
+//! (`waiting.rs`). Where a class is not known, the equality stays as
+//! written.
 //!
 //! A field of a side is equal to the field of the other at the type it
 //! has under the other's fields: the field is cast there, and the cast is
@@ -52,6 +51,7 @@ use luminus_terms::{
 };
 
 use crate::evaluate::Reader;
+use crate::features::properties::class::TypeClass;
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Instance, Node, Spine, Value,
     Values,
@@ -67,29 +67,6 @@ pub(crate) struct Equality {
     pub(crate) of: Value,
     pub(crate) left: Value,
     pub(crate) right: Value,
-}
-
-/// What an `Equal` stands for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Opened {
-    /// Its row.
-    Row(Value),
-    /// One of two rows, by the marks of the binders of two function
-    /// types or two tuple types that write different marks: `apart`
-    /// where the marks hold the values of the binders' types otherwise,
-    /// both classes known, and `alike` where they hold them alike. The
-    /// classes are questions, so a computation leaves such an equality
-    /// as written, and a comparison names the row it takes
-    /// (`convert.rs`, `Need::Apart`).
-    ByMarks { apart: Value, alike: Value },
-    /// None: it stays as written.
-    Stays,
-}
-
-impl From<Option<Value>> for Opened {
-    fn from(row: Option<Value>) -> Opened {
-        row.map_or(Opened::Stays, Opened::Row)
-    }
 }
 
 /// A row no term of a program writes: the shape of a term of the
@@ -173,22 +150,12 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// What an `Equal` stands for, by the head of the type of its sides;
-    /// none where it stays as written, as it does where its row turns on
-    /// marks.
+    /// none where it stays as written.
     pub(crate) fn row(
         self,
         work: &mut Work<'_>,
         equality: Equality,
     ) -> Result<Option<Value>, Wrong> {
-        Ok(match self.opened(work, equality)? {
-            Opened::Row(row) => Some(row),
-            Opened::ByMarks { .. } | Opened::Stays => None,
-        })
-    }
-
-    /// What an `Equal` stands for, by the head of the type of its sides,
-    /// with the two rows of one that turns on marks.
-    pub(crate) fn opened(self, work: &mut Work<'_>, equality: Equality) -> Result<Opened, Wrong> {
         work.step()?;
         let store = self.store();
         let Some(Known::Equal { unit, empty }) = self.known(equality.former.0) else {
@@ -202,9 +169,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let of = self.weak_head(work, equality.of)?;
         match store.node(of) {
             Node::FunctionType { kind, closure } => {
-                return self
-                    .pointwise(work, equality, kind, closure)
-                    .map(Opened::Row);
+                return self.pointwise(work, equality, kind, closure).map(Some);
             }
             Node::Sort { class, .. } => {
                 if class == Some(luminus_terms::Class::Proposition)
@@ -213,47 +178,43 @@ impl<'w, 'b> Reader<'w, 'b> {
                 {
                     return self
                         .shaped(work, Shape::BothWays, &[equality.left, equality.right])
-                        .map(Opened::Row);
+                        .map(Some);
                 }
                 let (left, right) = (
                     self.type_head(work, equality.left)?,
                     self.type_head(work, equality.right)?,
                 );
                 return match (left, right) {
-                    (Some(left), Some(right)) if left != right => known(empty).map(Opened::Row),
+                    (Some(left), Some(right)) if left != right => known(empty).map(Some),
                     (Some(TypeHead::Former(former)), Some(_))
                         if !matches!(
                             self.declaration(former),
                             Some(Declaration::Former { .. })
                         ) =>
                     {
-                        Ok(Opened::Stays)
+                        Ok(None)
                     }
                     (Some(_), Some(_)) => {
                         let Some(alike) = self.of_one_shape(work, equality)? else {
-                            return Ok(Opened::Stays);
+                            return Ok(None);
                         };
                         // Two function types or tuple types whose binders
                         // hold their values apart by their marks are
                         // apart, which the classes of the binders' types
-                        // say (`Opened::ByMarks`).
-                        Ok(
-                            match self.marks_differ(work, equality.left, equality.right)? {
-                                true => Opened::ByMarks {
-                                    apart: known(empty)?,
-                                    alike,
-                                },
-                                false => Opened::Row(alike),
-                            },
-                        )
+                        // say; where one is not known, the equality stays.
+                        match self.marks_apart(work, equality.left, equality.right)? {
+                            Some(true) => known(empty).map(Some),
+                            Some(false) => Ok(Some(alike)),
+                            None => Ok(None),
+                        }
                     }
-                    _ => Ok(Opened::Stays),
+                    _ => Ok(None),
                 };
             }
             _ => {}
         }
         if self.is_proposition(work, of)? {
-            return known(unit).map(Opened::Row);
+            return known(unit).map(Some);
         }
         match store.node(of) {
             Node::TupleType(closure) => {
@@ -265,7 +226,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     count,
                     [equality.left, equality.right],
                 )
-                .map(Opened::Row)
+                .map(Some)
             }
             Node::Rigid {
                 global,
@@ -281,7 +242,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     if let (Node::Natural { .. }, Node::Natural { .. }) =
                         (store.node(left), store.node(right))
                     {
-                        return known(if left == right { unit } else { empty }).map(Opened::Row);
+                        return known(if left == right { unit } else { empty }).map(Some);
                     }
                     // Two numbers that compute to closed ones, read past
                     // the successors each step gives.
@@ -289,7 +250,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         self.closed_number(work, left)?,
                         self.closed_number(work, right)?,
                     ) {
-                        return known(if left == right { unit } else { empty }).map(Opened::Row);
+                        return known(if left == right { unit } else { empty }).map(Some);
                     }
                 }
                 self.row_at_type(
@@ -299,7 +260,6 @@ impl<'w, 'b> Reader<'w, 'b> {
                     &arguments,
                     known(empty)?,
                 )
-                .map(Opened::from)
             }
             Node::Waits {
                 head: Head::Global(global, _),
@@ -317,9 +277,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 match (word(work, equality.left)?, word(work, equality.right)?) {
                     (Some(left), Some(right)) => {
-                        known(if left == right { unit } else { empty }).map(Opened::Row)
+                        known(if left == right { unit } else { empty }).map(Some)
                     }
-                    _ => self.of_numbers(work, equality, of).map(Opened::from),
+                    _ => self.of_numbers(work, equality, of),
                 }
             }
             Node::Waits {
@@ -341,20 +301,30 @@ impl<'w, 'b> Reader<'w, 'b> {
                         (Some(left), Some(right)) => {
                             let left = self.weak_head(work, left)?;
                             let right = self.weak_head(work, right)?;
-                            known(if left == right { unit } else { empty }).map(Opened::Row)
+                            known(if left == right { unit } else { empty }).map(Some)
                         }
-                        _ => Ok(Opened::Stays),
+                        _ => Ok(None),
                     };
                 }
-                self.of_view(work, equality, of).map(Opened::from)
+                self.of_view(work, equality, of)
             }
-            _ => Ok(Opened::Stays),
+            _ => Ok(None),
         }
     }
 
-    /// Whether two function types or two tuple types write different
-    /// marks on a binder.
-    fn marks_differ(self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
+    /// Whether two function types or two tuple types hold the values of
+    /// a binder apart by its two marks (`language/theory.md`, The class),
+    /// each read at the class of its own type under the binders of its
+    /// side before it. Two that write the same marks are not. None where
+    /// no binder is apart and a class is not known: not known whatever
+    /// the type variables stand for, not given yet, or read past the
+    /// context (`class_at_depth`).
+    fn marks_apart(
+        self,
+        work: &mut Work<'_>,
+        left: Value,
+        right: Value,
+    ) -> Result<Option<bool>, Wrong> {
         let store = self.store();
         let (left, right) = (self.weak_head(work, left)?, self.weak_head(work, right)?);
         let (one, other) = match (store.node(left), store.node(right)) {
@@ -363,10 +333,46 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Node::FunctionType { closure: other, .. },
             )
             | (Node::TupleType(one), Node::TupleType(other)) => (one, other),
-            _ => return Ok(false),
+            _ => return Ok(Some(false)),
         };
         let count = self.binders(one).min(self.binders(other));
-        Ok((0..count).any(|index| self.binder_mark(one, index) != self.binder_mark(other, index)))
+        let marks = |index| (self.binder_mark(one, index), self.binder_mark(other, index));
+        let Some(last) = (0..count).rev().find(|index| {
+            let (one, other) = marks(*index);
+            one != other
+        }) else {
+            return Ok(Some(false));
+        };
+        let (mut one_reader, mut other_reader) = (self, self);
+        let mut variables = Vec::with_capacity(last + 1);
+        let mut answer = Some(false);
+        for index in 0..=last {
+            let one_type = self.binder_type(work, one, &variables)?;
+            let other_type = self.binder_type(work, other, &variables)?;
+            let (one_mark, other_mark) = marks(index);
+            if one_mark != other_mark {
+                let classes = (
+                    one_reader.class_at_depth(work, one_type)?,
+                    other_reader.class_at_depth(work, other_type)?,
+                );
+                let apart = match classes {
+                    (Some(one_class), Some(other_class)) => {
+                        TypeClass::apart((one_mark, one_class), (other_mark, other_class))
+                    }
+                    _ => None,
+                };
+                match apart {
+                    Some(true) => return Ok(Some(true)),
+                    Some(false) => {}
+                    None => answer = None,
+                }
+            }
+            let (inside, variable) = one_reader.bound(one_type);
+            one_reader = inside;
+            other_reader = other_reader.bound(other_type).0;
+            variables.push(variable);
+        }
+        Ok(answer)
     }
 
     /// The row of two integers of a fixed type: the equality of their

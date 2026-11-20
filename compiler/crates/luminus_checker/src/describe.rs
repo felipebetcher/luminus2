@@ -70,7 +70,11 @@ impl World<'_> {
                     let Ok(type_) = reader.binder_type(work, closure, &variables) else {
                         return "fn(?)".to_owned();
                     };
-                    binders.push(self.written_in(work, type_, depth + index as u32, fuel - 1));
+                    let mark = reader
+                        .binder_mark(closure, index)
+                        .map_or(String::new(), |mark| format!("{mark:?} "));
+                    let written = self.written_in(work, type_, depth + index as u32, fuel - 1);
+                    binders.push(format!("{mark}{written}"));
                     variables.push(self.store.variable(depth + index as u32));
                 }
                 let result = reader

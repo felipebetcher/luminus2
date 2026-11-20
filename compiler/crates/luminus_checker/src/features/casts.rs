@@ -15,7 +15,7 @@ use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Form, Read};
 
 use crate::World;
-use crate::convert::{Comparison, Converting};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::equality::Equality;
 use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::{Here, computed};
@@ -181,7 +181,7 @@ fn proves(
     };
     let depth = here.world.depth(context);
     for (one, other) in [(left, right), (right, left)] {
-        let mut converting = Converting::shapes(reader);
+        let mut converting = Converting::new(reader, Levels::Aside);
         let mut same = true;
         for (stated, side) in [(equality.left, one), (equality.right, other)] {
             if !converting
