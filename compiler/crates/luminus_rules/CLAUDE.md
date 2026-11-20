@@ -17,7 +17,13 @@ What a feature is written against, and all it sees of the engine:
   rule pushes to and cannot count. So no rule changes what another reads:
   what one rule tells another goes through the engine, as an answer or a
   fact, where the memory records it, a trial undoes it, and no order of
-  the steps changes it. A rule's own state is its own. A rule that names
+  the steps changes it. A rule's own state is its own, and a trial copies
+  it by rustc's clone of the coroutine. That clone is unsound for one
+  shape: a local borrowed once (`v.push(x)`, `v.clone()`) stays in the
+  saved state after it is moved out, and a copy at a later yield in its
+  scope clones the value that moved, whose memory may be freed. So a
+  rule moves no such local while a yield follows in its scope; it takes
+  it (`std::mem::take`), which leaves a value to clone. A rule that names
   no `world` runs in any language. A rule's coroutine holds the
   reference, so the shared state is made first, then the language, then
   the machine.
