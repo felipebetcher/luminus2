@@ -91,7 +91,15 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each five bits of a hash of 64, and one split at each",
     ),
     (
-        "luminus_structures/src/shareable/arrays.rs inserted",
+        "luminus_structures/src/shareable/kept.rs built",
+        "one level for each five bits of a hash of 64, and one past them",
+    ),
+    (
+        "luminus_structures/src/shareable/kept.rs inserted",
+        "one level for each five bits of a hash of 64, and one past them",
+    ),
+    (
+        "luminus_structures/src/shareable/kept.rs removed",
         "one level for each five bits of a hash of 64, and one past them",
     ),
     (
@@ -1125,7 +1133,7 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          the arena holds",
     ),
     (
-        "luminus_structures/src/shareable/arrays.rs",
+        "luminus_structures/src/shareable/kept.rs",
         &["BITS"],
         "the bits of a hash read at each level of a trie: its shape, not what it holds",
     ),

@@ -24,7 +24,7 @@ use std::cell::RefCell;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
-    Array, Arrays, Fact, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked,
+    Array, Fact, Kept, NothingIn, Question, Refusal, Rules, Stage, Value, ValueId, ask, asked,
     attempt, final_value, indices, owned, require, rule, tells,
 };
 use luminus_structures::{Id, Interner};
@@ -371,7 +371,7 @@ impl Fact for RanksOf {
 }
 
 #[rule]
-fn settle(question: Settle, world: &Arrays) -> Result<bool, Refusal> {
+fn settle(question: Settle, world: &Kept) -> Result<bool, Refusal> {
     let block = question.0;
     let mut joined = Array::new();
     for at in indices(0..block.comparisons()) {
@@ -387,14 +387,14 @@ fn settle(question: Settle, world: &Arrays) -> Result<bool, Refusal> {
 /// The block's verdict, and its ranks where it stood.
 fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>> {
     let question = Block::new(program, levels, 0);
-    let language = NothingIn::<Arrays>::new()
+    let language = NothingIn::<Kept>::new()
         .fact::<Joined>()
         .fact::<RanksOf>()
         .rule(least_ranks)
         .rule(one)
         .rule(settle)
         .rule(block);
-    let world = Arrays::new();
+    let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(1_000_000, Machine::audit),
@@ -542,7 +542,7 @@ fn holds(question: Holds) -> Result<bool, Refusal> {
 }
 
 #[rule]
-fn stated(question: Stated, world: &Arrays) -> Result<bool, Refusal> {
+fn stated(question: Stated, world: &Kept) -> Result<bool, Refusal> {
     let facts = {
         let joined: Vec<bool> = LISTS
             .with_borrow(|lists| lists.get(question.joined).clone())
@@ -578,8 +578,8 @@ fn check(
         ranks: Ranks::new(ranks),
         joined: LISTS.with_borrow_mut(|lists| lists.intern(joined)),
     };
-    let language = NothingIn::<Arrays>::new().rule(holds).rule(stated);
-    let world = Arrays::new();
+    let language = NothingIn::<Kept>::new().rule(holds).rule(stated);
+    let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(
         machine.run_checking(100_000, Machine::audit),

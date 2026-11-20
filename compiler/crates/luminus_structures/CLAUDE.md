@@ -27,10 +27,12 @@ uses it. Nothing here knows a term or a rule.
   an `InternTable`.
 - `Queue<T>`: first in, first out.
 - `Shareable`: what rules that run interleaved may share, an auto trait
-  that nothing holding an `UnsafeCell` has; and `Arena<T>`, the one
-  shared thing that changes: values pushed through `&`, each read back by
-  the handle its push gave, with no length while shared. Its module is
-  the one place of the compiler with `unsafe`.
+  that nothing holding an `UnsafeCell` has; `Arena<T>`, the shared thing
+  that changes: values pushed through `&`, each read back by the handle
+  its push gave, with no length while shared; and `Kept`, what a rule
+  keeps of its own across its steps: `Array`, `Dictionary` and `Boxed`,
+  never changed once made, each by a `Copy` handle with no equality.
+  Their module is the one place of the compiler with `unsafe`.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is

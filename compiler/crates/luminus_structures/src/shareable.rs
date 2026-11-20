@@ -35,21 +35,21 @@
 //! `Interned` 13 to 27 bytes of its table for each value, and for
 //! `Filled` each key and value with two to four words of table.
 //!
-//! `Arrays` (`arrays.rs`) is what a rule keeps for itself: arrays and
+//! `Kept` (`kept.rs`) is what a rule keeps for itself: arrays and
 //! dictionaries that are never changed once made, each held by a `Copy`
 //! handle that has no equality.
 //!
-//! This module and `arrays.rs` are the one place of the compiler with
+//! This module and `kept.rs` are the one place of the compiler with
 //! `unsafe`: each use says why it holds.
 
 #![allow(unsafe_code)]
 
-mod arrays;
+mod kept;
 
 use std::cell::UnsafeCell;
 use std::sync::Arc;
 
-pub use arrays::{Array, Arrays, Dictionary};
+pub use kept::{Array, Boxed, Dictionary, Kept};
 
 use std::hash::{BuildHasher, Hash};
 
@@ -304,7 +304,7 @@ mod tests {
         shareable::<Arena<u32>>();
         shareable::<Interned<u32>>();
         shareable::<Filled<u32, u32>>();
-        shareable::<Arrays>();
+        shareable::<Kept>();
     }
 
     #[test]

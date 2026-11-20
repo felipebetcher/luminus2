@@ -14,8 +14,8 @@ use std::pin::Pin;
 
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
-    Answer, Array, Arrays, Asked, Asking, Cell, CellKind, FactRef, NothingIn, Refusal, Reply,
-    Rules, ScopeChange, Stage, Uses, Value, ValueId, Verb,
+    Answer, Array, Asked, Asking, Cell, CellKind, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
+    ScopeChange, Stage, Uses, Value, ValueId, Verb,
 };
 use luminus_structures::{Id, Interner};
 
@@ -276,13 +276,13 @@ enum Work {
 #[derive(Clone, Copy)]
 pub struct Interpreter<'w> {
     /// Where the interpreter keeps its work and its results.
-    arrays: &'w Arrays,
+    kept: &'w Kept,
     work: Array<Work>,
     now: Now,
 }
 
 impl<'w> Interpreter<'w> {
-    pub fn new(system: System, kind: Kind, arrays: &'w Arrays) -> Interpreter<'w> {
+    pub fn new(system: System, kind: Kind, kept: &'w Kept) -> Interpreter<'w> {
         let program = system
             .iter()
             .find(|(key, _)| *key == kind.0)
@@ -302,7 +302,7 @@ impl<'w> Interpreter<'w> {
             None => Now::Give(Ok(Code::number(0).id())),
         };
         Interpreter {
-            arrays,
+            kept,
             work: Array::new(),
             now,
         }
@@ -391,13 +391,13 @@ impl Coroutine<Reply> for Interpreter<'_> {
 impl Interpreter<'_> {
     /// The work on top, taken off.
     fn pop(&mut self) -> Option<Work> {
-        let top = self.work.read(self.arrays).last().copied()?;
+        let top = self.work.read(self.kept).last().copied()?;
         self.work = self.work.prefix(self.work.len() - 1);
         Some(top)
     }
 
     fn push(&mut self, work: Work) {
-        self.work = self.work.with(work, self.arrays);
+        self.work = self.work.with(work, self.kept);
     }
 
     /// Takes the reply to what the interpreter waited on; gives the next
@@ -425,8 +425,8 @@ impl Interpreter<'_> {
                     (_, reply) => unreachable!("an ask is answered as it reads: {reply:?}"),
                 };
                 match read {
-                    Ok(code) => Now::Run(then, results.with(code, self.arrays)),
-                    Err(code) => Now::Run(otherwise, results.with(code, self.arrays)),
+                    Ok(code) => Now::Run(then, results.with(code, self.kept)),
+                    Err(code) => Now::Run(otherwise, results.with(code, self.kept)),
                 }
             }
             Waiting::Then { next, results } => Now::Run(next, results),
@@ -441,8 +441,8 @@ impl Interpreter<'_> {
                     Now::Run(body, results)
                 }
                 Reply::Ended(answer) => match answer_code(answer) {
-                    Ok(code) => Now::Run(then, results.with(code, self.arrays)),
-                    Err(code) => Now::Run(otherwise, results.with(code, self.arrays)),
+                    Ok(code) => Now::Run(then, results.with(code, self.kept)),
+                    Err(code) => Now::Run(otherwise, results.with(code, self.kept)),
                 },
                 other => unreachable!("an attempt is answered `Run` or `Ended`: {other:?}"),
             },
@@ -457,7 +457,7 @@ impl Interpreter<'_> {
                 }
                 Reply::Ended(answer) => Now::Run(
                     next,
-                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.arrays),
+                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.kept),
                 ),
                 other => unreachable!("a put is answered `Run` or `Ended`: {other:?}"),
             },
@@ -468,7 +468,7 @@ impl Interpreter<'_> {
             } => match reply {
                 Reply::Done => Now::Run(
                     next,
-                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.arrays),
+                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.kept),
                 ),
                 other => unreachable!("a put's end is answered `Done`: {other:?}"),
             },
@@ -545,13 +545,13 @@ impl Interpreter<'_> {
             Program::Ask(question, then, otherwise) => {
                 let (asking, reads) = match *question {
                     QuestionName::Final(fact_name) => (
-                        Asking::Final(fact(results.read(self.arrays), fact_name)),
+                        Asking::Final(fact(results.read(self.kept), fact_name)),
                         Reads::Value,
                     ),
                     QuestionName::AtLeast(fact_name, at) => (
                         Asking::AtLeast(
-                            fact(results.read(self.arrays), fact_name),
-                            value(results.read(self.arrays), at).id(),
+                            fact(results.read(self.kept), fact_name),
+                            value(results.read(self.kept), at).id(),
                         ),
                         Reads::Done,
                     ),
@@ -579,8 +579,8 @@ impl Interpreter<'_> {
             }
             Program::Tell(fact_name, told, next) => (
                 Verb::Tell(
-                    fact(results.read(self.arrays), *fact_name),
-                    value(results.read(self.arrays), *told).id(),
+                    fact(results.read(self.kept), *fact_name),
+                    value(results.read(self.kept), *told).id(),
                 ),
                 Waiting::Then { next, results },
             ),
@@ -594,7 +594,7 @@ impl Interpreter<'_> {
                     Verb::Require {
                         question: asked(*kind),
                         uses,
-                        answer: value(results.read(self.arrays), *told).id(),
+                        answer: value(results.read(self.kept), *told).id(),
                     },
                     Waiting::Then { next, results },
                 )
@@ -611,7 +611,7 @@ impl Interpreter<'_> {
             Program::Define(defined, body, next) => {
                 let change = ScopeChange::Define(
                     Code::number(0).id(),
-                    value(results.read(self.arrays), *defined).id(),
+                    value(results.read(self.kept), *defined).id(),
                 );
                 (
                     Verb::Enter(change),
@@ -645,10 +645,10 @@ impl Interpreter<'_> {
 // ------------------------------------------------------------ a case run
 
 /// The language of a system.
-pub fn language<'w>(system: System) -> impl Rules<'w, Arrays> {
-    NothingIn::<Arrays>::new()
+pub fn language<'w>(system: System) -> impl Rules<'w, Kept> {
+    NothingIn::<Kept>::new()
         .fact::<Numbered>()
-        .rule(move |kind: Kind, arrays: &'w Arrays| Interpreter::new(system, kind, arrays))
+        .rule(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
 }
 
 /// How the machine ends a system, written as the corpus writes it.

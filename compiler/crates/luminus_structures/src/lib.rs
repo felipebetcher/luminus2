@@ -41,6 +41,6 @@ pub use order::{Element, Label, LabelSet, OrderList, SetNode};
 pub use persistent::PersistentMap;
 pub use persistent_maps::{MapNode, MapRoot, PersistentMaps};
 pub use queue::Queue;
-pub use shareable::{Arena, Array, Arrays, Dictionary, Filled, Interned, Shareable};
+pub use shareable::{Arena, Array, Boxed, Dictionary, Filled, Interned, Kept, Shareable};
 pub use slots::Slots;
 pub use stack::{GrowingStack, Stacks, deeper};

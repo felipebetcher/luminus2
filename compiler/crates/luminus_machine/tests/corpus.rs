@@ -76,7 +76,7 @@ fn compare(chosen: impl Fn(&Case) -> bool, remembers: bool) -> (usize, Vec<Strin
         }
         ran += 1;
         let system: &'static [(u32, Program)] = Box::leak(case.rules.clone().into_boxed_slice());
-        let world = luminus_rules::Arrays::new();
+        let world = luminus_rules::Kept::new();
         let mut machine = Machine::conduct(
             language::language(system),
             &world,
