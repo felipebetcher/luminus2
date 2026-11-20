@@ -175,6 +175,44 @@ by path, and adding two is a merge.
     stated by whoever proposes the block, and the kernel requires each
     fact of them, with no search.
 
+## The elaborator on the checker
+
+Today the elaborator is the `Run` the kernel's rules run over: the rules
+drive, and call it back through a closure for each part. On the machine
+the call turns around.
+
+- **A part not written yet is a hole.** The elaborator writes `f(?a,
+  ?b)`, each hole standing for a node of the source, and asks the
+  checker's question of the whole. The rule of the call asks `Check { ?a,
+  context, the binder's type }`; the elaborator answers a question about
+  a hole by a rule of its own: it reads the node against the type asked,
+  writes its term, and fills the hole. So the elaborator computes no
+  expected type of its own, and no rule of typing is written twice.
+- **The terms are in a store that grows** while the rules run, read by
+  the checker as it reads a block today; a frozen block is the store of a
+  check that ended.
+- **A value may wait on a hole** (`Head::Hole`): a computation that meets
+  one stops and says so, and the rule waits on the hole's fill and asks
+  again. A shared memo keeps nothing whose value went through a hole.
+- **Conversion that meets a hole fills it**: it answers its fills beside
+  the facts about levels it needs, and the rule tells them. A hole filled
+  twice is one where the two fills convert: the machine's join of a fill
+  is by conversion, so the verdict does not follow the order of the
+  producers.
+- **The searches** are the machine's: implicit arguments and defaults
+  are holes with stages at the end of a statement (tokens, one value, the
+  table of instances, hypotheses, deciders, defaults); instances and
+  overloads are attempts in order; the actions and the least ranks of
+  levels are rounds or a last stage. The deciders and the search for
+  tokens stay one rule each, local algorithms over values.
+- **What goes** with the kernel: `walk.rs`, `Step`, `waits_on`, the
+  checkpoints and the trail of unknowns (a rule that cannot go on waits
+  where it stands), and the count's log and replay.
+- **A fault names a place of the source**, with the data its message
+  names: the elaborator maps a term to the node it wrote it for, and
+  each member is asked in an attempt of its own, so one fault does not
+  hide the faults of the members after it.
+
 ## The measure
 
 `Kernel::admit`, under a switch of the tests, admits each block by both
@@ -198,4 +236,12 @@ kernel of today:
 5. Memory: cells, paths, arrays, addresses.
 6. Actions, termination, what may not end, copies, positivity.
 7. Judgments, decided holes, certificates; rules of computation.
-8. The elaborator on the checker; the kernel of today deleted.
+8. The elaborator on the checker (above), in this order: the checker
+   at parity with the kernel on the suite and on the oracle's mutants;
+   in the checker, the store of terms that grows, holes in values,
+   conversion that fills, quote; the machine's join of a fill by
+   conversion; the admission of a block and `luminus_decide` moved to
+   the checker; the elaborator's core on the machine, all at once (its
+   1044 functions over the kernel's `Check` change together); its
+   searches, deciders, printer and diagnostics ported on that core in
+   parallel; the kernel of today deleted.
