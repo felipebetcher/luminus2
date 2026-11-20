@@ -141,6 +141,6 @@ forms! {
     Array => ArrayForm of crate::features::memory::Memory,
     Sized => SizedForm of crate::features::memory::Memory,
     Field => FieldForm of crate::features::memory::Memory,
-    Cut => CutForm of crate::features::cut::Cut,
-    Mend => MendForm of crate::features::cut::Cut,
+    Cut => CutForm of crate::features::memory::cut::Cut,
+    Mend => MendForm of crate::features::memory::cut::Cut,
 }

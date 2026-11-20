@@ -60,16 +60,20 @@
 //! is walked for calls of it where it calls a join point at all. Space: one leaf for each mention and call, one node for each
 //! join of two answers that both reach something.
 
+pub(crate) mod held;
+pub(crate) mod instances;
+
 use luminus_rules::{Refusal, rule};
 use luminus_structures::{Id, Set};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Read, Target, Term};
 
+use self::held::{Below, Held};
+use self::instances::Handed;
 use crate::World;
 use crate::evaluate::{Budget, Reader};
 use crate::features::Here;
 use crate::features::answers::{Builds, Event, Role, Stands};
-use crate::features::held::{Below, Held};
-use crate::features::instances::{self, Handed};
+use crate::propositions::erased_binder;
 use crate::values::{Elimination, Global, Head, Node, Refinements, Source, Value};
 use crate::world::{Asked, Typed, Wrong};
 
@@ -79,6 +83,14 @@ use crate::world::{Asked, Typed, Wrong};
 pub struct Ends {
     pub(crate) reached: Reached,
     pub(crate) held: Held,
+}
+
+impl Ends {
+    /// Whether what a term reaches, with what its value holds taken
+    /// where it stands, may not end.
+    pub(crate) fn may_not_end_standing(self, world: &World<'_>) -> bool {
+        world.may_not_end(world.reached_both(self.reached, world.taken(self.held)))
+    }
 }
 
 /// What a term reaches of the cycles around it: nothing, or a node.
@@ -298,7 +310,8 @@ pub(crate) fn place<'b>(
                 Role::Given => world.standing(typed),
             };
             if world.may_not_end(world.standing(typed))
-                && erased_binder(here, &mut budget, at.mark, at.type_)?
+                && erased_binder(here.reader(), &mut budget.work(), at.mark, at.type_)
+                    .map_err(|wrong| here.refuse(wrong))?
             {
                 let reached = match role {
                     Role::Given => here.standing_where_ends(&mut budget, typed, at.type_)?,
@@ -618,54 +631,12 @@ impl Here<'_, '_> {
                     piece: strict,
                 });
             }
-            for whole in taken_from(world, refinements, level) {
+            for whole in world.taken_from(refinements, level) {
                 stack.push((whole, true, false));
             }
         }
         Ok(Passed(reads.into()))
     }
-}
-
-/// Each variable whose solution in `refinements` holds the variable of
-/// `level` as a field: a constructor's past the parameters of its type, a
-/// tuple's, or the rest of a number above zero. O(the refinements).
-pub(crate) fn taken_from(world: &World<'_>, refinements: Refinements, level: u32) -> Vec<u32> {
-    let store = &world.store;
-    let field = store.variable(level);
-    let mut wholes = Vec::new();
-    let mut at = refinements;
-    while let Some(id) = at.0 {
-        let node = *store.refinements.get(id);
-        at = node.rest;
-        let holds = match store.node(node.value) {
-            Node::Rigid {
-                global, arguments, ..
-            } => {
-                let block = world.source(global.source);
-                let parameters = match block.declaration(global.member) {
-                    Some(Declaration::Constructor { former, .. }) => {
-                        match block.declaration(former) {
-                            Some(Declaration::Former { parameters, .. }) => parameters as usize,
-                            _ => continue,
-                        }
-                    }
-                    _ => continue,
-                };
-                store
-                    .list(arguments)
-                    .iter()
-                    .skip(parameters)
-                    .any(|&argument| argument == field)
-            }
-            Node::Tuple(fields) => store.list(fields).contains(&field),
-            Node::Offset { rest, .. } => rest == field,
-            _ => false,
-        };
-        if holds {
-            wholes.push(node.level);
-        }
-    }
-    wholes
 }
 
 /// What a mention of `global`, of the type `type_`, reaches where `here`
@@ -958,27 +929,6 @@ impl Labels {
             })
             .map_err(|wrong| here.refuse(wrong))
     }
-}
-
-/// Whether an argument of what may not end stands at an erased binder:
-/// one marked `ghost`, or whose type is a proposition or a sort.
-pub(crate) fn erased_binder(
-    here: Here<'_, '_>,
-    budget: &mut Budget,
-    mark: Option<luminus_terms::Class>,
-    type_: Value,
-) -> Result<bool, Refusal> {
-    use luminus_terms::Class;
-    if matches!(mark, Some(Class::Ghost | Class::Proposition)) {
-        return Ok(true);
-    }
-    let head = here.weak_head(budget, type_)?;
-    if matches!(here.world.store.node(head), Node::Sort { .. }) {
-        return Ok(true);
-    }
-    here.reader()
-        .is_proposition(&mut budget.work(), type_)
-        .map_err(|wrong| here.refuse(wrong))
 }
 
 /// What an argument is read through the labels whose bodies hold it,

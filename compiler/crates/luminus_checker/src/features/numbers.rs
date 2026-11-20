@@ -22,7 +22,6 @@ use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::answers::{At, Part, Parts, Stands, answer, place};
-use crate::features::uses::Standing;
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
@@ -75,7 +74,7 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
             let answered = ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
             parts.part(answered)
         };
-        let at = item(asked, type_);
+        let at = At::item(asked, type_);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
     answer(asked, (parts, type_), world).await
@@ -121,24 +120,10 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
                 ask(world.check(here.part(term, asked.context, Some(item_type)))).await?;
             parts.part(answered)
         };
-        let at = item(asked, item_type);
+        let at = At::item(asked, item_type);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
     answer(asked, (parts, type_), world).await
-}
-
-/// Where an item of a literal of `type_` stands: at a binder of the
-/// type, with no mark.
-pub(crate) fn item(asked: Asked, type_: Value) -> At {
-    let standing = match asked.standing {
-        Standing::Tracked => Standing::Tracked,
-        _ => Standing::Runs,
-    };
-    At {
-        type_,
-        mark: None,
-        standing,
-    }
 }
 
 /// The type a literal states, `typed` as `typed` says, checked to be a

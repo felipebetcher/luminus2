@@ -2,7 +2,7 @@
 //! Instances; `language/values.md`, Constants and keys): a definition
 //! that runs is compiled once for each value of its instance binders
 //! (its keys, its binders of a sort or of a family of types:
-//! `constants::chosen`), and each copy the compiled code reaches has a
+//! `compile_time::chosen_type`), and each copy the compiled code reaches has a
 //! layout for each binder it holds in the program, and computes what the
 //! checker computes.
 //!
@@ -17,7 +17,7 @@
 //! answer, so a copy reached on many paths is read once, and a copy met
 //! again inside its own reading is answered by its assumption, that it
 //! stands: the cycles of the block in work were checked not to grow
-//! first (`instances.rs`), and each block below was admitted.
+//! first (`termination/instances.rs`), and each block below was admitted.
 //!
 //! **Its own reading.** Each definition of the block in work that runs
 //! is asked at its own binders, each instance binder a variable no
@@ -38,7 +38,7 @@
 //!   or at a call through one (`NoLayout`, LUS6002);
 //! - at a copy, the argument of an instance binder at a call that runs,
 //!   a `constant` binding and a call of a function the checker runs come
-//!   to value forms (`constants::value_form`);
+//!   to value forms (`compile_time::value_form`);
 //! - a call of a definition that runs whose instance arguments are
 //!   value forms naming no variable asks that copy;
 //! - a call of a declared function erases at the copy no binder that is
@@ -67,13 +67,13 @@ use luminus_terms::{
 };
 
 use crate::World;
+use crate::compile_time::{chosen_type, value_form};
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::constants::{chosen_type, value_form};
-use crate::features::uses::{Hold, Standing, hold_of};
+use crate::features::answers::{Hold, hold_of};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Source, Spine, Value};
 use crate::waiting::ask_wanted;
-use crate::world::{Asked, Context, Variable, Wrong};
+use crate::world::{Asked, Context, Standing, Variable, Wrong};
 
 pub struct Copies;
 impl Feature for Copies {}
@@ -133,23 +133,6 @@ fn runs(world: &World<'_>, global: Global) -> Option<Term> {
         }
     )
     .then_some(body)
-}
-
-/// The own reading of `member` of the block in work, where it is a
-/// definition that runs.
-pub(crate) fn own(world: &World<'_>, member: Member) -> Option<Copied> {
-    let global = Global {
-        source: Source::Work,
-        member,
-    };
-    let body = runs(world, global)?;
-    let Form::Function { binders, .. } = world.block.form(body) else {
-        return None;
-    };
-    let arguments: Vec<Value> = (0..binders.len() as u32)
-        .map(|level| world.store.variable(level))
-        .collect();
-    Some(Copied(copy_of(world, (global, Instance::OWN), &arguments)))
 }
 
 /// Whether a binder of a function type or a function is written a key,
@@ -507,7 +490,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     Kind::Checked => {
                         if !own {
                             let call = reading.evaluate(here, &mut budget, context, term)?;
-                            value_form(here, &mut budget, call, None)?;
+                            value_form(here.reader(), &mut budget, call, None)
+                                .map_err(|wrong| here.refuse(wrong))?;
                         }
                         continue;
                     }
@@ -533,7 +517,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             .map_err(|wrong| here.refuse(wrong))?;
                     if chosen {
                         if !own {
-                            value_form(here, &mut budget, values[index], Some(type_))?;
+                            value_form(here.reader(), &mut budget, values[index], Some(type_))
+                                .map_err(|wrong| here.refuse(wrong))?;
                         }
                         instances.push(Some(values[index]));
                         continue;
@@ -690,7 +675,8 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             if constant {
                                 if !own {
                                     let at = Here::new(world, reading.at(world, value, inner));
-                                    value_form(at, &mut budget, bound, Some(declared))?;
+                                    value_form(at.reader(), &mut budget, bound, Some(declared))
+                                        .map_err(|wrong| at.refuse(wrong))?;
                                 }
                                 inner = world.bind_variable(
                                     inner,
@@ -849,4 +835,23 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
         }
     }
     Ok(())
+}
+
+impl World<'_> {
+    /// The own reading of `member` of the block in work, where it is a
+    /// definition that runs.
+    pub(crate) fn own_copy(&self, member: Member) -> Option<Copied> {
+        let global = Global {
+            source: Source::Work,
+            member,
+        };
+        let body = runs(self, global)?;
+        let Form::Function { binders, .. } = self.block.form(body) else {
+            return None;
+        };
+        let arguments: Vec<Value> = (0..binders.len() as u32)
+            .map(|level| self.store.variable(level))
+            .collect();
+        Some(Copied(copy_of(self, (global, Instance::OWN), &arguments)))
+    }
 }

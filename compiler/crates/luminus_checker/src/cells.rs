@@ -359,7 +359,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         // A some-type cell a record: its parameters, then the record.
         if let Node::TupleType(closure) = self.store().node(cell) {
             let count = self.binders(closure);
-            let marks = binder_marks(self, closure);
+            let marks = self.world.binder_marks(closure);
             if count >= 2
                 && marks[..count - 1]
                     .iter()
@@ -401,7 +401,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let marks = binder_marks(self, closure);
+        let marks = self.world.binder_marks(closure);
         let first = values.len();
         for (index, mark) in marks.iter().enumerate().skip(first) {
             let given = match record_value {
@@ -636,11 +636,4 @@ impl Frame<'_, '_> {
         }
         Ok(whole.pop().unwrap_or_default())
     }
-}
-
-/// The mark of each binder of the form of a closure.
-fn binder_marks(reader: Reader<'_, '_>, closure: Closure) -> Vec<Option<Class>> {
-    (0..reader.binders(closure))
-        .map(|index| reader.binder_mark(closure, index))
-        .collect()
 }

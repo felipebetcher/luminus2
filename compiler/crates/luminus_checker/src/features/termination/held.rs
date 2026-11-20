@@ -27,7 +27,7 @@
 //! where it stands (`taken`): a mention of all it holds, so what reaches
 //! it may not end, and where code has to end it is refused (LUS5003).
 //! What the value of a definition holds is what the definition holds: the
-//! member reads it against the places it states (`termination.rs`).
+//! member reads it against the places it states (`termination/`).
 //! Where code has to end, a field of the record taken declared of a
 //! function type that runs and takes or gives a value used once is never
 //! called, and what is held through it counts for nothing there

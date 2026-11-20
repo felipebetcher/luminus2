@@ -31,9 +31,9 @@
 //! weak head, and one evaluation of the right side. Space: the rules,
 //! one entry each.
 
-use luminus_structures::Map;
+use luminus_structures::{Map, Set};
 
-use luminus_terms::{Declaration, Form, Known, Read, Stating, Target, Term};
+use luminus_terms::{Block, Declaration, Form, Known, Read, Stating, Target, Term};
 
 use crate::World;
 use crate::convert::{Comparison, Converting};
@@ -477,4 +477,45 @@ pub(crate) fn parameters_named(
         }
     }
     named
+}
+
+/// The binders of the function type `term`, written in `block`, that a
+/// later binder's type or the result calls through, by their positions:
+/// a call whose callee is the binder. One loop over the parts still to
+/// read, each with the binders of the type before it and its own binders
+/// opened around it.
+pub(crate) fn calls_through(block: &Block, term: Term) -> Vec<u32> {
+    let Form::FunctionType {
+        binders, result, ..
+    } = block.form(term)
+    else {
+        return Vec::new();
+    };
+    let mut called = Vec::new();
+    let mut work: Vec<(Term, u32, u32)> = Vec::new();
+    for position in 1..binders.len() {
+        work.push((binders.get(position).type_, position as u32, 0));
+    }
+    work.push((result, binders.len() as u32, 0));
+    let mut seen = Set::default();
+    while let Some((term, before, inside)) = work.pop() {
+        // A term that sees no binder of the type calls through none.
+        if block.free_range(term) <= inside || !seen.insert((term, before, inside)) {
+            continue;
+        }
+        let form = block.form(term);
+        if let Form::Application { function, .. } = form
+            && let Form::Variable(index) = block.form(function)
+            && let Some(out) = index.checked_sub(inside)
+            && out < before
+        {
+            called.push(before - 1 - out);
+        }
+        form.parts(|branch| block.branch_form(branch), &mut |part, more| {
+            work.push((part, before, inside + more))
+        });
+    }
+    called.sort_unstable();
+    called.dedup();
+    called
 }

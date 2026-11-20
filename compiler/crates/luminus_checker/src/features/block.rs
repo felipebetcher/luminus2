@@ -3,12 +3,12 @@
 //! a type, read where the members before it are declared, of the shape
 //! its declaration asks (`declarations.rs`); its body has
 //! that type, read where the clock stands at its definition; what both
-//! reach of its cycle ends as the block states (`termination.rs`); and
+//! reach of its cycle ends as the block states (`termination/`); and
 //! it is an action as the block states (`actions.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
 //! the first in it, whichever member was checked first; then that no
-//! instance binder grows around a cycle (`instances.rs`), that each
+//! instance binder grows around a cycle (`termination/instances.rs`), that each
 //! member stated a name the rules know has its shape (`known.rs`), and
 //! that what it states of its levels holds together (`universes.rs`).
 
@@ -16,18 +16,17 @@ use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, rule};
 use luminus_terms::{Declaration, Member, Read};
 
 use crate::World;
+use crate::compile_time::value_form;
 use crate::evaluate::{Budget, Reader};
-use crate::features::Here;
-use crate::features::answers::{Parts, Stands, place};
+use crate::features::answers::{Hold, Parts, Stands, hold_of, place};
 use crate::features::declarations::Shape;
 use crate::features::known::StatedKnown;
 use crate::features::levels::FieldsFit;
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
-use crate::features::uses::{Hold, Standing, hold_of};
-use crate::features::{actions, constants, copies, instances, termination};
+use crate::features::{Here, actions, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
-use crate::world::{Asked, Clock, Context, Wrong};
+use crate::world::{Asked, Clock, Context, Standing, Wrong};
 
 pub struct Blocks;
 impl Feature for Blocks {}
@@ -111,7 +110,7 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
     for index in 0..count {
         ask(Define(Member::of_index(index))).await?;
     }
-    // No instance binder grows around a cycle (`instances.rs`).
+    // No instance binder grows around a cycle (`termination/instances.rs`).
     let mut bodies = Vec::new();
     for index in 0..count {
         let member = Member::of_index(index);
@@ -120,10 +119,10 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
             bodies.push((member, body.term, typed));
         }
     }
-    instances::grows(world, &bodies)?;
+    termination::instances::grows(world, &bodies)?;
     // Each copy the block reaches stands (`copies.rs`).
     for index in 0..count {
-        if let Some(copy) = copies::own(world, Member::of_index(index)) {
+        if let Some(copy) = world.own_copy(Member::of_index(index)) {
             ask(copy).await?;
         }
     }
@@ -251,7 +250,8 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         let here = Here::new(world, body_asked);
         let mut budget = Budget::new();
         let value = here.evaluate(&mut budget, Context::EMPTY, body_asked.term)?;
-        constants::value_form(here, &mut budget, value, body_asked.expected)?;
+        value_form(here.reader(), &mut budget, value, body_asked.expected)
+            .map_err(|wrong| here.refuse(wrong))?;
     }
     let body = body_asked.term;
     let type_ = world

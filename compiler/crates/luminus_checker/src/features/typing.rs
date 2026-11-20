@@ -47,7 +47,7 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     } = world.store.node(here.weak_head(&mut budget, expected)?)
     {
         let type_ = here.evaluate(&mut budget, asked.context, asked.term)?;
-        ask(world.fits_class(asked, type_, asked.context, Fit::Sort(sort))).await?;
+        ask(world.fits(asked, type_, asked.context, Fit::Sort(sort))).await?;
     }
     let parts = place(asked, (parts, found, Stands::Value), world).await?;
     answer(asked, (parts, expected), world).await

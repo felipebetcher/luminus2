@@ -10,34 +10,43 @@
 //! argument of its type, read under the arguments before it, and has the
 //! result's type at the arguments. What may not end is given to no
 //! erased binder, and stands in no function that is erased or tracked
-//! (`termination.rs`). A function closes its binders and counts its body
+//! (`termination/`). A function closes its binders and counts its body
 //! as its result, and a call counts each argument at its binder
-//! (`uses.rs`). What is chosen at compile time stands where a definition
-//! is compiled (`constants.rs`), and a call of the cycle in work carries
-//! what it hands on to instance binders (`instances.rs`).
-//! What a call runs, and whether it is a term, is rule 6 (`actions.rs`).
+//! (`uses.rs`). A call of the cycle in work carries what it hands on to
+//! instance binders (`termination/instances.rs`). What a call runs, and
+//! whether it is a term, is rule 6 (`actions.rs`); which parameters are
+//! variables of the program to it is read off the function type here
+//! (`parameters`).
+//!
+//! **Keys** (`constants.rs` states the rule): a key of a function type
+//! names no binder before it that runs (`Running`); a function's binder
+//! is a key where its type's is, and it, a binder chosen at compile time
+//! and a function the checker runs stand only on the whole value of a
+//! definition or on a join point (`function_binder`, `function_kind`).
+//! The argument of a key at a compiled call, and a call of a function the
+//! checker runs, are asked to be computed (`Computed`); the argument of a
+//! join point's key is not given on a path the checker does not decide
+//! (`decided_since`). A call of the member stated `outer` has the type
+//! memory answers (`OuterResult`).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
-use luminus_terms::{Declaration, Default, Form, Kind, Read, SequenceStatement};
+use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, SequenceStatement};
 
 use crate::World;
+use crate::compile_time::{chosen_type, value_form};
+use crate::computation::{calls_through, parameters_named};
 use crate::evaluate::Budget;
-use crate::features::Here;
-use crate::features::actions;
 use crate::features::answers::{
-    At, Body, Builds, Call, Event, Parts, Role, Stands, answer, event, place,
+    At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
 };
-use crate::features::constants::{self, Running};
 use crate::features::conversion::same;
-use crate::features::memory;
 use crate::features::properties::class::TypeClass;
-use crate::features::properties::{Fit, Property, binders_of};
-use crate::features::sequences::join_point;
-use crate::features::termination;
-use crate::features::uses::{Binder, Hold, Standing, hold_of, never_built};
+use crate::features::properties::{Fit, Property};
+use crate::features::{Here, never_built};
+use crate::propositions::erased_binder;
 use crate::questions::{Check, Infer};
-use crate::values::{Head, Level, Node, Source, Spine, Value};
-use crate::world::{Asked, Bound, Context, Typed, Variable, Wrong};
+use crate::values::{Closure, Head, Level, Node, Source, Spine, Value};
+use crate::world::{Asked, Bound, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Functions;
 impl Feature for Functions {}
@@ -77,17 +86,18 @@ pub(crate) fn infer_function_type<'b>(
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
+            ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
         if keyed && binder.constant {
             running.key(here, (binders, index))?;
             running.note(false);
         } else if keyed {
-            let mut runs = !constants::chosen(here, &mut budget, context, type_)?;
+            let mut runs = !chosen_type(here.reader_in(context), &mut budget.work(), type_)
+                .map_err(|wrong| here.refuse(wrong))?;
             if runs {
                 let class = world.property(Property::Class, type_, context, world.whole_clock());
                 let class = TypeClass::of_word(ask(class).await?.0);
-                runs = constants::runs(class, binder.mark);
+                runs = class.marked(binder.mark) != TypeClass::GHOST;
             }
             running.note(runs);
         }
@@ -220,14 +230,14 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             expected,
         }));
     }
-    let asked_marks = binders_of(world, closure);
-    let bounds = actions::parameters(world, closure);
+    let asked_marks = world.binder_marks(closure);
+    let bounds = parameters(world, closure);
     let of_member = asked.context == crate::world::Context::EMPTY
         && matches!(
             world.block.declaration(asked.member),
             Some(luminus_terms::Declaration::Definition { body: whole, .. }) if whole == asked.term
         );
-    constants::function_kind(here, expected_kind, of_member)?;
+    function_kind(here, expected_kind, of_member)?;
     // A join point is code of the definition around it, compiled in its
     // copies: its keys are that definition's (`constants.rs`).
     let joins = of_join(world, asked);
@@ -254,7 +264,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         here.sort_level(&mut budget, type_type)?;
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
         let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
-        let closed = constants::function_binder(
+        let closed = function_binder(
             here,
             &mut budget,
             (binder.constant, asked_key),
@@ -264,7 +274,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         )?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
+            ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
         }
         let asked_type = reader
             .binder_type(&mut budget.work(), closure, &variables)
@@ -275,7 +285,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
             let alike = Fit::Alike(binder.mark, asked_mark);
-            ask(world.fits_class(at, type_, context, alike)).await?;
+            ask(world.fits(at, type_, context, alike)).await?;
         }
         let hold = match standing {
             Standing::Erased => Hold::Ghost,
@@ -284,12 +294,8 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         // A binder in the program holds nothing chosen at compile time
         // (`properties/chooses.rs`).
         if standing == Standing::Runs && hold != Hold::Ghost && !closed {
-            in_program(
-                here.part(binder.type_, context, None),
-                (type_, context),
-                world,
-            )
-            .await?;
+            let at = here.part(binder.type_, context, None);
+            ask(world.fits(at, type_, context, Fit::InProgram)).await?;
         }
         // A binder of a type no value of which can be built ends every
         // path of the body.
@@ -323,7 +329,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         .result(&mut budget.work(), closure, &variables)
         .map_err(|wrong| here.refuse(wrong))?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
-        in_program(here.asked, (result, context), world).await?;
+        ask(world.fits(here.asked, result, context, Fit::InProgram)).await?;
     }
     let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
     let typed = {
@@ -389,7 +395,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     };
     // A join point's name is no value: its type is read only here.
     let mut parts = Parts::default();
-    let (function_type, join) = match join_point(world, asked.context, function) {
+    let (function_type, join) = match world.join_point(asked.context, function) {
         Some(type_) => (type_, true),
         None => {
             let typed = {
@@ -416,7 +422,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     if reader.binders(closure) != arguments.len() {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let marks = binders_of(world, closure);
+    let marks = world.binder_marks(closure);
     // How the binders of a tracked function hold what they are given.
     let held_where = match (kind, asked.standing) {
         (Kind::Tracked, _) | (_, Standing::Tracked) => Standing::Tracked,
@@ -438,14 +444,15 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         let computed = asked.standing == Standing::Runs
             && match kind {
                 Kind::Runs => key,
-                Kind::Checked => !termination::erased_binder(here, &mut budget, mark, type_)?,
+                Kind::Checked => !erased_binder(here.reader(), &mut budget.work(), mark, type_)
+                    .map_err(|wrong| here.refuse(wrong))?,
                 Kind::Erased | Kind::Tracked => false,
             };
         if computed {
             let part = here.part(argument, asked.context, Some(type_));
-            constants::computed(part, world).await?;
+            ask(world.computed(part)).await?;
             if key && let Some(level) = join_level {
-                constants::decided_since(here, level)?;
+                decided_since(here, level)?;
             }
         }
         let role = builds.role(index as u32);
@@ -453,7 +460,8 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             || key
             || matches!(kind, Kind::Erased | Kind::Checked)
             || matches!(role, Role::Former | Role::Parameter)
-            || termination::erased_binder(here, &mut budget, mark, type_)?
+            || erased_binder(here.reader(), &mut budget.work(), mark, type_)
+                    .map_err(|wrong| here.refuse(wrong))?
             // A binder that holds its value `ghost` by its class, as one
             // of a `ghost type` (`language/theory.md`, Counting).
             || (asked.standing != Standing::Erased
@@ -488,8 +496,11 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         true => world.store.variable(0),
         false => here.evaluate(&mut budget, asked.context, function)?,
     };
-    let result = match memory::outer_result(here, &mut budget, value, &values)? {
-        Some(record) => record,
+    let outer = world
+        .outer_result(reader, &mut budget.work(), asked, (value, &values))
+        .map_err(|wrong| here.refuse(wrong))?;
+    let result = match outer {
+        Some(question) => ask(question).await?.0,
         None => reader
             .result(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?,
@@ -512,25 +523,10 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     // runs (`constants.rs`).
     if kind == Kind::Checked && asked.standing == Standing::Runs {
         let value = here.evaluate(&mut budget, asked.context, asked.term)?;
-        constants::value_form(here, &mut budget, value, Some(result))?;
+        value_form(here.reader(), &mut budget, value, Some(result))
+            .map_err(|wrong| here.refuse(wrong))?;
     }
     answer(asked, (parts, result), world).await
-}
-
-/// Refuses a value in the program, of `type_` read in `context`, whose
-/// type holds a function type with something chosen at compile time
-/// (`properties/chooses.rs`): a value of it is held `ghost`, or is a key.
-#[rule]
-pub(crate) fn in_program<'b>(
-    asked: Asked,
-    (type_, context): (Value, Context),
-    world: &World<'b>,
-) -> Result<(), Refusal> {
-    let chooses = world.property(Property::Chooses, type_, context, world.whole_clock());
-    match ask(chooses).await?.0 {
-        0 => Ok(()),
-        _ => Err(world.fault(asked, Wrong::ChosenInProgram)),
-    }
 }
 
 /// What a call of `function` builds.
@@ -572,4 +568,107 @@ fn type_binder(
         Form::FunctionType { binders, .. } if index < binders.len() => Some(binders.get(index)),
         _ => None,
     }
+}
+
+/// What a function type's binders before the one in work are: whether
+/// each runs, which the type of a key may not name.
+#[derive(Clone, Default)]
+struct Running(Vec<bool>);
+
+impl Running {
+    /// Notes whether the next binder runs.
+    fn note(&mut self, runs: bool) {
+        self.0.push(runs);
+    }
+
+    /// Refuses the binder `index` of `binders`, a key, where its type
+    /// names a binder before it that runs.
+    fn key(
+        &self,
+        here: Here<'_, '_>,
+        (binders, index): (Binders<'_>, usize),
+    ) -> Result<(), Refusal> {
+        let named = parameters_named(here.world.block, binders.get(index).type_, index as u32);
+        match named
+            .iter()
+            .zip(&self.0)
+            .any(|(named, runs)| *named && *runs)
+        {
+            true => Err(here.refuse(Wrong::KeyOutOfPlace)),
+            false => Ok(()),
+        }
+    }
+}
+
+/// Refuses a function the checker runs, of `kind`, that is not the
+/// whole value of a definition (`whole`): its result `constant U` is
+/// chosen where a definition is compiled.
+fn function_kind(here: Here<'_, '_>, kind: Kind, whole: bool) -> Result<(), Refusal> {
+    match kind == Kind::Checked && !whole {
+        true => Err(here.refuse(Wrong::KeyOutOfPlace)),
+        false => Ok(()),
+    }
+}
+
+/// Checks a binder of a function, written a key where `written`, against
+/// the binder of its type, a key where `asked`, of `type_` read in
+/// `context`: the two agree, and what is chosen at compile time stands
+/// only on the whole value of a definition (`whole`), of `kind`. Says
+/// whether the binder is closed: a key, a binder chosen at compile time,
+/// or one of a function the checker runs.
+fn function_binder(
+    here: Here<'_, '_>,
+    budget: &mut Budget,
+    (written, asked): (bool, bool),
+    (kind, whole): (Kind, bool),
+    context: Context,
+    type_: Value,
+) -> Result<bool, Refusal> {
+    if written != asked {
+        return Err(here.refuse(Wrong::KeyOutOfPlace));
+    }
+    let chosen = kind == Kind::Runs
+        && chosen_type(here.reader_in(context), &mut budget.work(), type_)
+            .map_err(|wrong| here.refuse(wrong))?;
+    if !whole && (written || chosen) {
+        return Err(here.refuse(Wrong::KeyOutOfPlace));
+    }
+    Ok(written || chosen || kind == Kind::Checked)
+}
+
+/// Refuses the argument of a key of the join point named at `level`,
+/// given where this question stands, inside a branch on a subject the
+/// checker does not compute that starts after the join point.
+fn decided_since(here: Here<'_, '_>, level: u32) -> Result<(), Refusal> {
+    match here.world.undecided(here.asked.context) {
+        Some(depth) if depth > level => Err(here.refuse(Wrong::UndecidedPath)),
+        _ => Ok(()),
+    }
+}
+
+/// Whether each parameter of a function checked against the function
+/// type of `closure` is a variable of the program to rule 6: each is,
+/// but for a key, a binder held `ghost`, one the type calls through, and
+/// any of a function that gives a type.
+fn parameters(world: &World<'_>, closure: Closure) -> Vec<bool> {
+    let block = world.source(closure.source);
+    let Form::FunctionType {
+        binders, result, ..
+    } = block.form(closure.term)
+    else {
+        return Vec::new();
+    };
+    // The body of a function that gives a type is a type, where nothing
+    // runs (rule 3 of Rules).
+    let gives_type = matches!(block.form(result), Form::Sort(..));
+    let through = calls_through(block, closure.term);
+    (0..binders.len())
+        .map(|position| {
+            let binder = binders.get(position);
+            !gives_type
+                && binder.mark != Some(Class::Ghost)
+                && !binder.constant
+                && !through.contains(&(position as u32))
+        })
+        .collect()
 }

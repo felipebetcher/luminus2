@@ -65,17 +65,17 @@
 //! value for each answer.
 
 use luminus_rules::{Refusal, ask, rule};
-use luminus_terms::{Block, Class, Declaration, Form, Kind, Member, Read, Term};
+use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::World;
+use crate::computation::calls_through;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::answers::{Builds, Event, Stands};
+use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
-use crate::features::properties::{Property, binders_of};
-use crate::values::{Closure, Elimination, Global, Head, Node, Source, Value};
+use crate::values::{Elimination, Global, Head, Node, Source, Value};
 use crate::world::{Asked, Bound, Context, Typed, Wrong};
-use luminus_structures::Set;
 
 /// A reason for the member around to be an action: one of its own, below
 /// every rank, or a mention of an action of the block in work at a rank.
@@ -438,7 +438,7 @@ pub(crate) fn takes_or_gives<'b>(
         return Ok(false);
     }
     let reader = here.reader_in(context);
-    let marks = binders_of(world, closure);
+    let marks = world.binder_marks(closure);
     let mut values = Vec::new();
     let mut inner = context;
     for index in 0..reader.binders(closure) {
@@ -509,74 +509,6 @@ fn holding<'b>(
         ghost: false,
         code: code.0 != 0,
     })
-}
-
-/// The binders of the function type `term`, written in `block`, that a
-/// later binder's type or the result calls through, by their positions:
-/// a call whose callee is the binder. One loop over the parts still to
-/// read, each with the binders of the type before it and its own binders
-/// opened around it.
-pub(crate) fn calls_through(block: &Block, term: Term) -> Vec<u32> {
-    let Form::FunctionType {
-        binders, result, ..
-    } = block.form(term)
-    else {
-        return Vec::new();
-    };
-    let mut called = Vec::new();
-    let mut work: Vec<(Term, u32, u32)> = Vec::new();
-    for position in 1..binders.len() {
-        work.push((binders.get(position).type_, position as u32, 0));
-    }
-    work.push((result, binders.len() as u32, 0));
-    let mut seen = Set::default();
-    while let Some((term, before, inside)) = work.pop() {
-        // A term that sees no binder of the type calls through none.
-        if block.free_range(term) <= inside || !seen.insert((term, before, inside)) {
-            continue;
-        }
-        let form = block.form(term);
-        if let Form::Application { function, .. } = form
-            && let Form::Variable(index) = block.form(function)
-            && let Some(out) = index.checked_sub(inside)
-            && out < before
-        {
-            called.push(before - 1 - out);
-        }
-        form.parts(|branch| block.branch_form(branch), &mut |part, more| {
-            work.push((part, before, inside + more))
-        });
-    }
-    called.sort_unstable();
-    called.dedup();
-    called
-}
-
-/// Whether each parameter of a function checked against the function
-/// type of `closure` is a variable of the program to rule 6: each is,
-/// but for a key, a binder held `ghost`, one the type calls through, and
-/// any of a function that gives a type.
-pub(crate) fn parameters(world: &World<'_>, closure: Closure) -> Vec<bool> {
-    let block = world.source(closure.source);
-    let Form::FunctionType {
-        binders, result, ..
-    } = block.form(closure.term)
-    else {
-        return Vec::new();
-    };
-    // The body of a function that gives a type is a type, where nothing
-    // runs (rule 3 of Rules).
-    let gives_type = matches!(block.form(result), Form::Sort(..));
-    let through = calls_through(block, closure.term);
-    (0..binders.len())
-        .map(|position| {
-            let binder = binders.get(position);
-            !gives_type
-                && binder.mark != Some(Class::Ghost)
-                && !binder.constant
-                && !through.contains(&(position as u32))
-        })
-        .collect()
 }
 
 /// What a binding gives its name: the reason its value holds, and
@@ -713,7 +645,9 @@ fn called<'b>(
             if !known {
                 return Err(here.refuse(Wrong::CalledThroughNotKnown));
             }
-            here.ends_here(world.standing(given.typed))?;
+            if world.answer(given.typed).ends.may_not_end_standing(world) {
+                return Err(here.refuse(Wrong::MayNotEnd));
+            }
         } else if !known {
             term = false;
         }

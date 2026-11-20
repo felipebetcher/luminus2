@@ -67,7 +67,7 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Source, Spine, Value, Values,
 };
 use crate::waiting::ask_wanted;
-use crate::world::{Asked, Clock, Context, Fault, Missing, Wrong};
+use crate::world::{Asked, Clock, Context, Missing, Wrong};
 
 use self::class::TypeClass;
 use self::judgments::Judged;
@@ -125,39 +125,51 @@ impl Sought {
     }
 }
 
+/// Lists every property once, in the order that numbers it in a question
+/// (`OfType`): the number is its place in the list, so no number is
+/// written and two properties cannot share one. The match the macro
+/// writes names each, so a property not listed does not compile.
+macro_rules! numbered {
+    ($($variant:ident $(($($inner:tt)*))?),* $(,)?) => {
+        const NUMBERED: &[Property] = &[$(Property::$variant $(($($inner)*))?),*];
+
+        impl Property {
+            fn code(self) -> u8 {
+                match self {
+                    $(Property::$variant $(($($inner)*))? => {})*
+                }
+                let place = NUMBERED.iter().position(|listed| *listed == self);
+                place.expect("the match above lists every property") as u8
+            }
+
+            fn of_code(code: u8) -> Property {
+                NUMBERED[usize::from(code)]
+            }
+        }
+    };
+}
+
+numbered! {
+    Class,
+    Fields,
+    Built,
+    Positive,
+    Depth,
+    Code,
+    Chooses,
+    OneValue,
+    Holds(Sought::Frame),
+    Holds(Sought::Opened),
+    Judgment(Judgment::Objective),
+    Judgment(Judgment::Splits),
+    Judgment(Judgment::Capturable),
+    Judgment(Judgment::NoSize),
+    Judgment(Judgment::Plain),
+    Judgment(Judgment::NoMask),
+    Judgment(Judgment::Depth),
+}
+
 impl Property {
-    fn code(self) -> u8 {
-        match self {
-            Property::Class => 0,
-            Property::Fields => 1,
-            Property::Built => 2,
-            Property::Positive => 3,
-            Property::Depth => 4,
-            Property::Code => 5,
-            Property::Chooses => 6,
-            Property::OneValue => 7,
-            Property::Holds(Sought::Frame) => 8,
-            Property::Holds(Sought::Opened) => 9,
-            Property::Judgment(judgment) => 10 + judgments::code(judgment),
-        }
-    }
-
-    fn of_code(code: u8) -> Property {
-        match code {
-            0 => Property::Class,
-            1 => Property::Fields,
-            2 => Property::Built,
-            3 => Property::Positive,
-            4 => Property::Depth,
-            5 => Property::Code,
-            6 => Property::Chooses,
-            7 => Property::OneValue,
-            8 => Property::Holds(Sought::Frame),
-            9 => Property::Holds(Sought::Opened),
-            code => Property::Judgment(judgments::of_code(code - 10)),
-        }
-    }
-
     /// The answer of a cycle, and of a `type` of no constructor.
     fn assumed(self) -> u64 {
         match self {
@@ -302,17 +314,31 @@ pub(crate) struct Stand {
     pub(crate) answer: u64,
 }
 
-/// What a class is asked to fit: the mark of a binder, a marked sort a
-/// type is given for, or two marks of one binder, written and asked,
-/// which must hold a value of the type alike.
+/// What a type is asked to fit: by its class, the mark of a binder, a
+/// marked sort the type is given for, or two marks of one binder, written
+/// and asked, which must hold a value of the type alike; or, as the type
+/// of a value in the program, that it holds no function type with
+/// something chosen at compile time (`chooses.rs`): such a value is held
+/// `ghost`, or is a key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Fit {
     Mark(Class),
     Sort(Class),
     Alike(Option<Class>, Option<Class>),
+    InProgram,
 }
 
-/// That the class of a type fits, where a term asks it.
+impl Fit {
+    /// The property of the type that says whether it fits.
+    fn property(self) -> Property {
+        match self {
+            Fit::Mark(_) | Fit::Sort(_) | Fit::Alike(..) => Property::Class,
+            Fit::InProgram => Property::Chooses,
+        }
+    }
+}
+
+/// That a type fits, where a term asks it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Fitting {
     at: Id<Asked>,
@@ -450,34 +476,14 @@ impl World<'_> {
         OfType::new(self, asked, false)
     }
 
-    /// That the class of `type_`, read where `at` is, fits `fit`.
-    pub(crate) fn fits_class(&self, at: Asked, type_: Value, context: Context, fit: Fit) -> Fits {
-        let type_ = self.property(Property::Class, type_, context, self.whole_clock());
+    /// That `type_`, read where `at` is, fits `fit`.
+    pub(crate) fn fits(&self, at: Asked, type_: Value, context: Context, fit: Fit) -> Fits {
+        let type_ = self.property(fit.property(), type_, context, self.whole_clock());
         Fits(self.properties.fitting.intern(Fitting {
             at: self.asked.intern(at),
             type_,
             fit,
         }))
-    }
-
-    /// The clock where the block is whole: a class is judged where every
-    /// `type` has its constructors and every definition its body.
-    pub(crate) fn whole_clock(&self) -> Clock {
-        Clock {
-            declared: self.block.members().count() as u32,
-            position: u32::MAX,
-        }
-    }
-
-    /// A refusal of a property, placed at the term that asked it where
-    /// it names no term.
-    pub(crate) fn placed(&self, at: Asked, refusal: Refusal) -> Refusal {
-        match self.fault_of(refusal) {
-            Some(Fault {
-                term: None, wrong, ..
-            }) => self.fault(at, wrong),
-            _ => refusal,
-        }
     }
 
     fn stands(&self, standing: Standing) -> &[Stand] {
@@ -835,7 +841,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut next = Parts::new(vec![property.identity()]);
         let mut context = self.asked.context;
         let mut values = Vec::new();
-        let binders = binders_of(self.world, closure);
+        let binders = self.world.binder_marks(closure);
         for index in 0..self.reader.binders(closure) {
             let mark = binders.get(index).and_then(|mark| *mark);
             let type_ = self.reader.binder_type(work, closure, &values)?;
@@ -1548,7 +1554,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             next.groups.push(property.whole());
             let mut count = 0;
             if let Some(closure) = self.constructor_closure(work, constructor, instance)? {
-                let marks = binders_of(self.world, closure);
+                let marks = self.world.binder_marks(closure);
                 let mut values = parameters.to_vec();
                 let mut context = self.asked.context;
                 for index in parameters.len()..self.reader.binders(closure) {
@@ -1681,18 +1687,6 @@ impl Parts {
     }
 }
 
-/// The mark of each binder of the form of a closure.
-pub(crate) fn binders_of(world: &World<'_>, closure: Closure) -> Vec<Option<Class>> {
-    match world.source(closure.source).form(closure.term) {
-        luminus_terms::Form::FunctionType { binders, .. }
-        | luminus_terms::Form::Function { binders, .. }
-        | luminus_terms::Form::TupleType { binders } => (0..binders.len())
-            .map(|index| binders.get(index).mark)
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// The steps of the rule of a property: each question of a step asked in
 /// turn and the answers handed back, until the walk answers.
 #[rule]
@@ -1773,43 +1767,23 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
     }
 }
 
-/// The class of `type_`, read in `context`, where the question `asked`
-/// needs it.
-#[rule]
-pub(crate) fn class_of<'b>(
-    asked: Asked,
-    (type_, context): (Value, Context),
-    world: &World<'b>,
-) -> Result<TypeClass, Refusal> {
-    let class = ask(world.property(Property::Class, type_, context, world.whole_clock()))
-        .await
-        .map_err(|refusal| world.placed(asked, refusal))?;
-    Ok(TypeClass::of_word(class.0))
-}
-
 #[rule]
 pub(crate) fn fits<'b>(question: Fits, world: &World<'b>) -> Result<(), Refusal> {
     let fitting = *world.properties.fitting.get(question.0);
     let at = world.asked(fitting.at);
-    let class = ask(fitting.type_)
+    let answer = ask(fitting.type_)
         .await
-        .map_err(|refusal| world.placed(at, refusal))?;
-    let class = TypeClass::of_word(class.0);
-    let fits = match fitting.fit {
-        Fit::Mark(mark) => class.takes(mark),
-        Fit::Sort(sort) => class.belongs(sort),
-        Fit::Alike(written, asked) => class.alike(written, asked),
+        .map_err(|refusal| world.placed(at, refusal))?
+        .0;
+    let class = TypeClass::of_word(answer);
+    let (fits, wrong) = match fitting.fit {
+        Fit::Mark(mark) => (class.takes(mark), Wrong::MarkDoesNotFit),
+        Fit::Sort(sort) => (class.belongs(sort), Wrong::NotOfSort),
+        Fit::Alike(written, asked) => (class.alike(written, asked), Wrong::MarksDiffer),
+        Fit::InProgram => (answer == 0, Wrong::ChosenInProgram),
     };
-    if fits {
-        Ok(())
-    } else {
-        Err(world.fault(
-            at,
-            match fitting.fit {
-                Fit::Mark(_) => Wrong::MarkDoesNotFit,
-                Fit::Sort(_) => Wrong::NotOfSort,
-                Fit::Alike(..) => Wrong::MarksDiffer,
-            },
-        ))
+    match fits {
+        true => Ok(()),
+        false => Err(world.fault(at, wrong)),
     }
 }

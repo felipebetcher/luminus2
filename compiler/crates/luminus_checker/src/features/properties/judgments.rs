@@ -34,34 +34,10 @@ use luminus_terms::{AtDeclared, Class, Form, Judgment, Known, Read, Target};
 
 use super::{Next, Property, Shape, Then, Walk};
 use crate::convert::{Comparison, Converting};
-use crate::evaluate::{Reader, Work};
+use crate::evaluate::Work;
+use crate::propositions::judgment_goal;
 use crate::values::{Environment, Global, Instance, Node, Source, Value, Values};
 use crate::world::Wrong;
-
-/// The number of a judgment among the properties.
-pub(super) fn code(judgment: Judgment) -> u8 {
-    match judgment {
-        Judgment::Objective => 0,
-        Judgment::Splits => 1,
-        Judgment::Capturable => 2,
-        Judgment::NoSize => 3,
-        Judgment::Plain => 4,
-        Judgment::NoMask => 5,
-        Judgment::Depth => 6,
-    }
-}
-
-pub(super) fn of_code(code: u8) -> Judgment {
-    match code {
-        0 => Judgment::Objective,
-        1 => Judgment::Splits,
-        2 => Judgment::Capturable,
-        3 => Judgment::NoSize,
-        4 => Judgment::Plain,
-        5 => Judgment::NoMask,
-        _ => Judgment::Depth,
-    }
-}
 
 /// Whether a judgment holds, and the facts it read: bit 0 says whether
 /// it holds, and bit `1 + n` that it read the fact `n`.
@@ -110,29 +86,6 @@ impl Judged {
         (1..u64::BITS)
             .filter(move |bit| self.0 >> bit & 1 == 1)
             .map(|bit| bit as usize - 1)
-    }
-}
-
-/// The judgment a goal is at its one argument, at its head or opened to
-/// it a step at a time: a call of a definition stated a judgment
-/// (`NoSize`, `Plain`) is its goal before it unfolds to what it states.
-pub(crate) fn judgment_goal(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
-    goal: Value,
-) -> Result<Option<(Judgment, Value)>, Wrong> {
-    let mut value = goal;
-    loop {
-        if let Some((global, _, arguments)) = reader.applied(value)
-            && let [argument] = arguments[..]
-            && let Some(judgment) = reader.known(global).and_then(Judgment::of)
-        {
-            return Ok(Some((judgment, argument)));
-        }
-        match reader.open(work, value)? {
-            Some(next) => value = next,
-            None => return Ok(None),
-        }
     }
 }
 

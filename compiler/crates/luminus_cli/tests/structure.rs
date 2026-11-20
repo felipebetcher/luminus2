@@ -1836,6 +1836,425 @@ fn the_driver_names_every_part_of_a_form() {
     );
 }
 
+/// The modules of the checker's features (`luminus_checker/src/features/`)
+/// that every feature may name, each with why: a module made to be
+/// shared.
+const SHARED_FEATURES: &[(&str, &str)] = &[
+    (
+        "mod",
+        "what a rule reads of its question, and the head of a value read where every \
+         answer it reads was asked",
+    ),
+    (
+        "answers",
+        "what an answer carries and the joint of the analyses: a rule places each part \
+         where it stands and tells its events there",
+    ),
+    (
+        "conversion",
+        "how a rule compares two values: what the comparison needs is asked of `Holds`",
+    ),
+    (
+        "taking_apart",
+        "taking a value apart into the branches of its constructors, and a record into \
+         its fields, which a `match`, a statement of a sequence, a projection and the \
+         count of uses all do",
+    ),
+];
+
+/// The analyses of the checker (`features/answers.rs`): each takes its
+/// share of every part and event. Its share is a word of the answer, so
+/// its types are read by any feature; its functions run in the joints
+/// alone.
+const ANALYSES: &[&str] = &["actions", "constants", "termination", "uses"];
+
+/// The joints of the analyses: `answers.rs`, which hands each analysis
+/// its share of every part, and `block.rs`, which checks each member
+/// against what the analyses carried up from its body.
+const JOINTS: &[&str] = &["answers", "block"];
+
+/// A feature of the checker talks to another by asking its questions
+/// (`luminus_checker`, `features/`): from another feature it names its
+/// types, the questions and the words they are written in, and the
+/// methods of the world that make one of its questions; never one of its
+/// functions, which would run its rule inside the asker, unshared and
+/// unseen by the engine. The shared modules are named freely, and the
+/// functions of an analysis by the joints alone.
+#[test]
+fn a_feature_asks_another_and_runs_none_of_its_functions() {
+    let found = features_reached(&checker_features());
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// What a module of the features defines.
+#[derive(Default)]
+struct FeatureModule {
+    /// The modules inside it, by name.
+    modules: BTreeSet<String>,
+    types: BTreeSet<String>,
+    questions: BTreeSet<String>,
+    functions: BTreeSet<String>,
+    /// The methods it writes on a type of another module (`World`,
+    /// `Reader`), each with the type it returns.
+    foreign_methods: BTreeMap<String, String>,
+}
+
+/// The files of the features, each by its name, its module and its text
+/// stripped, and what each module defines.
+type Features = (
+    Vec<(String, String, String)>,
+    BTreeMap<String, FeatureModule>,
+);
+
+/// The files of the features, each with its module, and what each module
+/// defines.
+fn checker_features() -> Features {
+    const ROOT: &str = "luminus_checker/src/features/";
+    let mut files = Vec::new();
+    let mut modules: BTreeMap<String, FeatureModule> = BTreeMap::new();
+    for source in sources() {
+        let name = name_of(&source);
+        let Some(inside) = name.strip_prefix(ROOT) else {
+            continue;
+        };
+        let path: Vec<&str> = inside.trim_end_matches(".rs").split('/').collect();
+        let module = path[0].to_owned();
+        let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+        let defined = modules.entry(module.clone()).or_default();
+        defined
+            .modules
+            .extend(path[1..].iter().map(|part| (*part).to_owned()));
+        let words = |keyword: &str| -> Vec<String> {
+            let mut names = Vec::new();
+            let mut from = 0;
+            while let Some(at) = text[from..].find(keyword) {
+                let start = from + at;
+                from = start + keyword.len();
+                if start > 0 && is_word(text.as_bytes()[start - 1]) {
+                    continue;
+                }
+                let name: String = text[from..]
+                    .chars()
+                    .take_while(|character| character.is_alphanumeric() || *character == '_')
+                    .collect();
+                if !name.is_empty() {
+                    names.push(name);
+                }
+            }
+            names
+        };
+        for keyword in ["struct ", "enum ", "type ", "trait "] {
+            defined.types.extend(words(keyword));
+        }
+        defined.questions.extend(words("impl Question for "));
+        let headers: Vec<(usize, usize, String)> = impls(&text)
+            .into_iter()
+            .map(|(open, close)| {
+                let start = text[..open].rfind("impl").expect("an impl is written so");
+                (open, close, impl_type(&text[start + 4..open]))
+            })
+            .collect();
+        for (function, open, _) in functions(&text) {
+            let (kind, name) = function.split_once(' ').expect("a kind and a name");
+            if kind == "free" {
+                defined.functions.insert(name.to_owned());
+                continue;
+            }
+            // The innermost `impl` around the method.
+            let Some((_, _, type_)) = headers
+                .iter()
+                .rfind(|(left, right, _)| *left < open && open < *right)
+            else {
+                continue;
+            };
+            if defined.types.contains(type_) {
+                continue;
+            }
+            let signature = &text[..open];
+            let signature = &signature[signature.rfind("fn ").expect("a function")..];
+            let returns = signature
+                .rsplit_once("->")
+                .map_or("", |(_, returns)| returns.trim());
+            defined
+                .foreign_methods
+                .insert(name.to_owned(), returns.to_owned());
+        }
+        files.push((name, module, text));
+    }
+    (files, modules)
+}
+
+/// The type an `impl` header writes methods on: the one after `for`, or
+/// the one named, with no path and no generics.
+fn impl_type(header: &str) -> String {
+    let header = header.trim();
+    let header = header.strip_prefix('<').map_or(header, |rest| {
+        let mut depth = 1;
+        let end = rest
+            .char_indices()
+            .find(|(_, character)| {
+                match character {
+                    '<' => depth += 1,
+                    '>' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map_or(rest.len(), |(at, _)| at + 1);
+        &rest[end..]
+    });
+    let named = header
+        .rsplit_once(" for ")
+        .map_or(header, |(_, type_)| type_);
+    let named = named.split('<').next().unwrap_or(named).trim();
+    named.rsplit("::").next().unwrap_or(named).to_owned()
+}
+
+/// Each path a `use` declaration names, its trees written out.
+fn use_paths(tree: &str) -> Vec<Vec<String>> {
+    // A name taken `as` another is read by the name it takes.
+    let tree = tree.replace(" as ", "@");
+    let tree: String = tree.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut paths = Vec::new();
+    expand_use(&mut Vec::new(), &tree, &mut paths);
+    paths
+}
+
+fn expand_use(prefix: &mut Vec<String>, tree: &str, paths: &mut Vec<Vec<String>>) {
+    if let Some(open) = tree.find('{') {
+        let head = &tree[..open];
+        let inner = &tree[open + 1..tree.len() - 1];
+        let pushed: Vec<String> = head
+            .split("::")
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let count = pushed.len();
+        prefix.extend(pushed);
+        let mut depth = 0;
+        let mut start = 0;
+        for (at, character) in inner.char_indices() {
+            match character {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    if at > start {
+                        expand_use(prefix, &inner[start..at], paths);
+                    }
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+        if inner.len() > start {
+            expand_use(prefix, &inner[start..], paths);
+        }
+        prefix.truncate(prefix.len() - count);
+    } else {
+        let tree = tree.split('@').next().unwrap_or(tree);
+        let mut path = prefix.clone();
+        path.extend(
+            tree.split("::")
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned),
+        );
+        paths.push(path);
+    }
+}
+
+/// Each name a file of one feature takes of another past what it may:
+/// written `file names module::name`.
+fn features_reached((files, modules): &Features) -> Vec<String> {
+    let mut found = BTreeSet::new();
+    for listed in ANALYSES.iter().chain(JOINTS) {
+        if !modules.contains_key(*listed) {
+            found.insert(format!(
+                "{listed} is listed and is no module of the features"
+            ));
+        }
+    }
+    for (listed, _) in SHARED_FEATURES {
+        if !modules.contains_key(*listed) {
+            found.insert(format!(
+                "{listed} is listed and is no module of the features"
+            ));
+        }
+    }
+    // A method another module writes on a shared type is read by its
+    // name, where no other file of the checker defines one so named.
+    let mut defined_by: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (module, defined) in modules {
+        for name in defined
+            .functions
+            .iter()
+            .chain(defined.foreign_methods.keys())
+        {
+            defined_by
+                .entry(name.clone())
+                .or_default()
+                .insert(module.clone());
+        }
+    }
+    for source in sources() {
+        let name = name_of(&source);
+        if name.starts_with("luminus_checker/src/")
+            && !name.starts_with("luminus_checker/src/features/")
+        {
+            let text = strip(&std::fs::read_to_string(&source).expect("a source is read"));
+            for (function, _, _) in functions(&text) {
+                let function = function.split_once(' ').expect("a kind and a name").1;
+                defined_by
+                    .entry(function.to_owned())
+                    .or_default()
+                    .insert(String::from("outside"));
+            }
+        }
+    }
+    for (file, module, text) in files {
+        let mut reached: Vec<(String, String)> = Vec::new();
+        // The modules of features the file names by a short name.
+        let mut aliases: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+        let mut from = 0;
+        while let Some(at) = text[from..].find("use ") {
+            let start = from + at;
+            from = start + 4;
+            if start > 0 && is_word(text.as_bytes()[start - 1]) {
+                continue;
+            }
+            let end = start + text[start..].find(';').expect("a use ends");
+            for path in use_paths(&text[start + 4..end]) {
+                let rest: Vec<String> = match path.first().map(String::as_str) {
+                    Some("crate") if path.get(1).is_some_and(|part| part == "features") => {
+                        path[2..].to_vec()
+                    }
+                    Some("super")
+                        if !file.contains("/features/properties/")
+                            || path.get(1).is_some_and(|part| part == "super") =>
+                    {
+                        path.iter()
+                            .skip_while(|part| *part == "super")
+                            .cloned()
+                            .collect()
+                    }
+                    _ => continue,
+                };
+                let Some(first) = rest.first() else {
+                    continue;
+                };
+                let (target, inner) = if modules.contains_key(first) {
+                    (first.clone(), rest[1..].to_vec())
+                } else {
+                    (String::from("mod"), rest.clone())
+                };
+                let last = inner.last().cloned();
+                match last.as_deref() {
+                    None | Some("self") => {
+                        let alias = if target == "mod" {
+                            continue;
+                        } else {
+                            target.clone()
+                        };
+                        let within = inner
+                            .iter()
+                            .filter(|part| *part != "self")
+                            .cloned()
+                            .collect();
+                        aliases.insert(alias, (target, within));
+                    }
+                    Some(item) if modules[&target].modules.contains(item) => {
+                        aliases.insert(item.to_owned(), (target, inner.clone()));
+                    }
+                    Some(item) => reached.push((target, item.to_owned())),
+                }
+            }
+        }
+        for (alias, (target, _)) in &aliases {
+            let mut from = 0;
+            let pattern = format!("{alias}::");
+            while let Some(at) = text[from..].find(&pattern) {
+                let start = from + at;
+                from = start + pattern.len();
+                if start > 0
+                    && (is_word(text.as_bytes()[start - 1]) || text.as_bytes()[start - 1] == b':')
+                {
+                    continue;
+                }
+                // The item is the first part of the path that is no module.
+                let mut after = from;
+                loop {
+                    let item: String = text[after..]
+                        .chars()
+                        .take_while(|character| character.is_alphanumeric() || *character == '_')
+                        .collect();
+                    if modules[target].modules.contains(&item)
+                        && text[after + item.len()..].starts_with("::")
+                    {
+                        after += item.len() + 2;
+                        continue;
+                    }
+                    if !item.is_empty() {
+                        reached.push((target.clone(), item));
+                    }
+                    break;
+                }
+            }
+        }
+        let mut from = 0;
+        while let Some(at) = text[from..].find('.') {
+            from += at + 1;
+            let name: String = text[from..]
+                .chars()
+                .take_while(|character| character.is_alphanumeric() || *character == '_')
+                .collect();
+            if !text[from + name.len()..].starts_with('(') {
+                continue;
+            }
+            let Some(owners) = defined_by.get(&name) else {
+                continue;
+            };
+            if owners.len() != 1 || owners.contains(module) {
+                continue;
+            }
+            let owner = owners.iter().next().expect("one owner");
+            if modules
+                .get(owner)
+                .is_some_and(|defined| defined.foreign_methods.contains_key(&name))
+            {
+                reached.push((owner.clone(), name));
+            }
+        }
+        for (target, item) in reached {
+            if target == *module || SHARED_FEATURES.iter().any(|(shared, _)| *shared == target) {
+                continue;
+            }
+            let defined = &modules[&target];
+            let analysis = ANALYSES.contains(&target.as_str());
+            if defined.types.contains(&item) || analysis && JOINTS.contains(&module.as_str()) {
+                continue;
+            }
+            let wrong = if let Some(returns) = defined.foreign_methods.get(&item) {
+                // The question may be wrapped, as one that is made only
+                // where it is asked: `Option<Q>`, `Result<Option<Q>, _>`.
+                let question = defined.questions.iter().any(|question| {
+                    returns
+                        .split(|character: char| !character.is_alphanumeric() && character != '_')
+                        .any(|word| word == question)
+                });
+                if question && !analysis {
+                    continue;
+                }
+                "a method that makes none of its questions"
+            } else if defined.functions.contains(&item) {
+                "a function"
+            } else {
+                continue;
+            };
+            found.insert(format!("{file} names {target}::{item}, {wrong}"));
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// The `.rs` files under the `src` of every crate, in order.
 fn sources() -> Vec<PathBuf> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

@@ -34,14 +34,13 @@
 use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Operation, Read};
 
+use super::cell_stands;
 use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
-use crate::features::answers::{Event, Parts, Stands, answer, event, place};
+use crate::features::answers::{At, Event, Parts, Stands, answer, event, place};
 use crate::features::conversion::fits;
-use crate::features::memory::cell_stands;
-use crate::features::numbers::item;
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::questions::Infer;
@@ -149,7 +148,7 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
         fits(asked, (context, found, expected), world).await?;
     }
     let parts = event(asked, (parts, Event::Moves), world).await?;
-    let taken = Stands::Taken(item(asked, stated));
+    let taken = Stands::Taken(At::item(asked, stated));
     let parts = place(asked, (parts, access_typed, taken), world).await?;
     answer(asked, (parts, stated), world).await
 }
@@ -244,7 +243,7 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     for (context, found, expected) in needed {
         fits(asked, (context, found, expected), world).await?;
     }
-    let taken = Stands::Taken(item(asked, access));
+    let taken = Stands::Taken(At::item(asked, access));
     parts = place(asked, (parts, shell_typed, taken.clone()), world).await?;
     parts = event(asked, (parts, Event::Moves), world).await?;
     for (position, expected) in derived.into_iter().enumerate() {

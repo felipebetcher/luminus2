@@ -166,7 +166,7 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         expected: None,
         member,
         clock,
-        standing: crate::features::uses::Standing::Erased,
+        standing: crate::world::Standing::Erased,
     };
     let reader = Reader {
         world,
@@ -363,7 +363,7 @@ impl Walk<'_, '_> {
         }
         for parameter in parameters {
             if let Some((Judgment::Objective, of)) =
-                super::judgments::judgment_goal(self.reader, work, parameter.type_)?
+                crate::propositions::judgment_goal(self.reader, work, parameter.type_)?
                 && self.reader.weak_head(work, of)? == type_
             {
                 return Ok(true);

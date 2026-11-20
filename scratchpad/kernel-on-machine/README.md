@@ -53,7 +53,9 @@ takes the round whole.
 - `luminus_checker` checks every construct of `language/`, one feature to
   a file of `features/`, each answer built through `features/answers.rs`
   and each comparison's needs (levels, marks) asked through
-  `features/conversion.rs`. It reads nothing the old kernel writes: the
+  `features/conversion.rs`. A feature talks to another by its
+  questions alone, which the CLI's structure test holds
+  (`features/mod.rs`). It reads nothing the old kernel writes: the
   table of the block's levels is its own, settled once its rules end
   (`table.rs`). What it trusts of a block: of the names it states it
   knows, the laws of arithmetic and fractions and some properties of
@@ -129,7 +131,6 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
 - "Where nothing runs" is two facts: the count's `Standing` and the
   actions' share, which differ at a key's argument (counted nothing, yet
   rule 6 reads what it mentions).
-- The numbers of the properties are written by hand in two tables.
 - Whether a rule of computation fires in evaluation: the language says
   it does not, the checker reads it wherever a head is read, which gives
   equal values.

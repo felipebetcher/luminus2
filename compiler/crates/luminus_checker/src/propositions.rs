@@ -21,7 +21,7 @@
 //! and of reading a binder; a variable's type O(its distance in the
 //! context).
 
-use luminus_terms::{Class, Declaration, Read};
+use luminus_terms::{Class, Declaration, Judgment, Read};
 
 use crate::evaluate::{Reader, Work};
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
@@ -340,4 +340,46 @@ impl Reader<'_, '_> {
     pub(crate) fn gives_proof(self, global: Global) -> bool {
         self.world.source(global.source).gives_proof(global.member)
     }
+}
+
+/// The judgment a goal is at its one argument, at its head or opened to
+/// it a step at a time: a call of a definition stated a judgment
+/// (`NoSize`, `Plain`) is its goal before it unfolds to what it states.
+pub(crate) fn judgment_goal(
+    reader: Reader<'_, '_>,
+    work: &mut Work<'_>,
+    goal: Value,
+) -> Result<Option<(Judgment, Value)>, Wrong> {
+    let mut value = goal;
+    loop {
+        if let Some((global, _, arguments)) = reader.applied(value)
+            && let [argument] = arguments[..]
+            && let Some(judgment) = reader.known(global).and_then(Judgment::of)
+        {
+            return Ok(Some((judgment, argument)));
+        }
+        match reader.open(work, value)? {
+            Some(next) => value = next,
+            None => return Ok(None),
+        }
+    }
+}
+
+/// Whether an argument of what may not end stands at an erased binder,
+/// of `type_` written with `mark`: one marked `ghost`, or whose type is a
+/// proposition or a sort.
+pub(crate) fn erased_binder(
+    reader: Reader<'_, '_>,
+    work: &mut Work<'_>,
+    mark: Option<Class>,
+    type_: Value,
+) -> Result<bool, Wrong> {
+    if matches!(mark, Some(Class::Ghost | Class::Proposition)) {
+        return Ok(true);
+    }
+    let head = reader.weak_head(work, type_)?;
+    if matches!(reader.world.store.node(head), Node::Sort { .. }) {
+        return Ok(true);
+    }
+    reader.is_proposition(work, type_)
 }

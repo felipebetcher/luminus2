@@ -8,17 +8,17 @@
 
 use luminus_rules::{Refusal, ValueId};
 use luminus_structures::{Id, Interned, Set};
-use luminus_terms::{Block, Member, Read, Term};
+use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
 use crate::computation::Rules;
 use crate::convert::Need;
 use crate::evaluate::Work;
 use crate::features::actions::{Acting, Reason};
-use crate::features::held::{Held, HeldNode};
+use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
-use crate::features::uses::{Path, PathNode, Standing, Usage, Uses, UsesNode};
+use crate::features::uses::{Path, PathNode, Usage, Uses, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Head, Node, Refinements, Source, Store, Value,
+    Closure, Elimination, Environment, Head, Node, Refinements, Source, Spine, Store, Value,
 };
 
 /// The block in work, and what the rules share.
@@ -29,9 +29,9 @@ pub struct World<'b> {
     pub(crate) asked: Interned<Asked>,
     pub(crate) typed: Interned<TypedNode>,
     /// What answers carry of the cycles around them
-    /// (`features/termination.rs`).
+    /// (`features/termination/`).
     pub(crate) reached: Interned<ReachedNode>,
-    /// What values hold that may not end (`features/held.rs`).
+    /// What values hold that may not end (`features/termination/held.rs`).
     pub(crate) held: Interned<HeldNode>,
     /// What answers used and what flows out of them
     /// (`features/uses.rs`).
@@ -289,7 +289,7 @@ impl Context {
 }
 
 /// What a variable is to the analyses: what a mention of it holds that
-/// may not end (`features/held.rs`), the least reason its value holds to
+/// may not end (`features/termination/held.rs`), the least reason its value holds to
 /// be an action (`features/actions.rs`), and how it is bound (`Bound`).
 /// It is said once, where the variable is bound.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -382,6 +382,16 @@ impl Clock {
     };
 }
 
+/// Where a term stands: where its code runs, where it is tracked (the
+/// body of a tracked function, whose binders are held as the fields of
+/// a value held `tracked`), or where nothing is counted.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Standing {
+    Runs,
+    Tracked,
+    Erased,
+}
+
 /// A question about a term of the block in work.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Asked {
@@ -408,7 +418,7 @@ pub struct TypedNode {
     /// What it used, and what flows out of it (`features/uses.rs`).
     pub(crate) uses: Uses,
     /// What it reaches of the cycles of calls around it, and what its
-    /// value holds that may not end (`features/termination.rs`).
+    /// value holds that may not end (`features/termination/`).
     pub(crate) ends: Ends,
     /// What it runs that rule 6 reads (`features/actions.rs`).
     pub(crate) acting: Acting,
@@ -452,10 +462,10 @@ pub enum Wrong {
     NotAType,
     /// A cut of an access whose content is no constructor of `Content`,
     /// below part 1 at a token with no part, or whose pieces or shell are
-    /// stated otherwise than the cut gives them (`features/cut.rs`).
+    /// stated otherwise than the cut gives them (`features/memory/cut.rs`).
     Cut,
     /// A mend whose pieces are not those the cut of its content gives, or
-    /// that changes the content below part 1 (`features/cut.rs`).
+    /// that changes the content below part 1 (`features/memory/cut.rs`).
     Mend,
     /// A form the checker has no rule for yet.
     Unread(luminus_terms::Tag),
@@ -607,7 +617,7 @@ pub enum Wrong {
     ChosenInProgram,
     /// An instance binder of a definition of a cycle whose argument at a
     /// call of the cycle grows from a binder it reaches again
-    /// (`features/instances.rs`; LUS6004).
+    /// (`features/termination/instances.rs`; LUS6004).
     InstanceGrows,
     /// A binder in the program whose type has no layout once the
     /// instance binders are known (`features/copies.rs`; LUS6002).
@@ -757,5 +767,98 @@ impl World<'_> {
             }
         }
         Ok(levels)
+    }
+}
+
+impl World<'_> {
+    /// Each variable whose solution in `refinements` holds the variable of
+    /// `level` as a field: a constructor's past the parameters of its type, a
+    /// tuple's, or the rest of a number above zero. O(the refinements).
+    pub(crate) fn taken_from(&self, refinements: Refinements, level: u32) -> Vec<u32> {
+        let store = &self.store;
+        let field = store.variable(level);
+        let mut wholes = Vec::new();
+        let mut at = refinements;
+        while let Some(id) = at.0 {
+            let node = *store.refinements.get(id);
+            at = node.rest;
+            let holds = match store.node(node.value) {
+                Node::Rigid {
+                    global, arguments, ..
+                } => {
+                    let block = self.source(global.source);
+                    let parameters = match block.declaration(global.member) {
+                        Some(Declaration::Constructor { former, .. }) => {
+                            match block.declaration(former) {
+                                Some(Declaration::Former { parameters, .. }) => parameters as usize,
+                                _ => continue,
+                            }
+                        }
+                        _ => continue,
+                    };
+                    store
+                        .list(arguments)
+                        .iter()
+                        .skip(parameters)
+                        .any(|&argument| argument == field)
+                }
+                Node::Tuple(fields) => store.list(fields).contains(&field),
+                Node::Offset { rest, .. } => rest == field,
+                _ => false,
+            };
+            if holds {
+                wholes.push(node.level);
+            }
+        }
+        wholes
+    }
+
+    /// The type of a join point's name where `term` is one, read in
+    /// `context`: a variable whose value is a join point. Its name stands only
+    /// as the function of a call, which asks this in place of its type.
+    pub(crate) fn join_point(&self, context: Context, term: Term) -> Option<Value> {
+        let Form::Variable(index) = self.block.form(term) else {
+            return None;
+        };
+        let value = self.store.lookup(self.environment(context), index)?;
+        match self.store.node(value) {
+            Node::Waits {
+                head: Head::Join(_),
+                spine: Spine::NONE,
+            } => self.type_of(context, index),
+            _ => None,
+        }
+    }
+
+    /// The mark written on each binder of the form of a closure.
+    pub(crate) fn binder_marks(&self, closure: Closure) -> Vec<Option<Class>> {
+        match self.source(closure.source).form(closure.term) {
+            luminus_terms::Form::FunctionType { binders, .. }
+            | luminus_terms::Form::Function { binders, .. }
+            | luminus_terms::Form::TupleType { binders } => (0..binders.len())
+                .map(|index| binders.get(index).mark)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The clock where the block is whole: a class is judged where every
+    /// `type` has its constructors and every definition its body.
+    pub(crate) fn whole_clock(&self) -> Clock {
+        Clock {
+            declared: self.block.members().count() as u32,
+            position: u32::MAX,
+        }
+    }
+
+    /// A refusal of a property, placed at the term that asked it where
+    /// it names no term.
+    pub(crate) fn placed(&self, at: Asked, refusal: Refusal) -> Refusal {
+        match self.fault_of(refusal) {
+            Some(Fault {
+                term: None, wrong, ..
+            }) => self.fault(at, wrong),
+            _ => refusal,
+        }
     }
 }

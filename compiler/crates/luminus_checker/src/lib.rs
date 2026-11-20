@@ -9,7 +9,9 @@
 //! which only grows (`values.rs`). Evaluation and conversion are plain
 //! functions of it (`evaluate.rs`, `convert.rs`): numbers as values and
 //! the calls computed on them (`number_values.rs`, `declared.rs`), and
-//! the conversion of numbers by linear forms (`arithmetic.rs`); the levels
+//! the conversion of numbers by linear forms (`arithmetic.rs`); what is
+//! chosen at compile time and the normal form a computed part comes to
+//! (`compile_time.rs`); the levels
 //! of the blocks read (`universes.rs`), and the table of the block's own,
 //! settled from what the rules told once they end (`table.rs`); what an `Equal` stands for and
 //! how a `cast` computes (`equality.rs`); what is known of a value with no
@@ -24,6 +26,7 @@
 mod arithmetic;
 mod cells;
 pub mod certificate;
+mod compile_time;
 mod computation;
 mod convert;
 mod declared;
@@ -50,7 +53,7 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks};
 use crate::features::{
-    block, casts, conversion, copies, cut, decided, declarations, functions, known, levels,
+    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
     matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
@@ -99,6 +102,7 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
                 .rule(block::define)
         })
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
+        .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))
         .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
         .feature::<conversion::Conversion, _>(|feature| feature.rule(conversion::holds))
         .feature::<levels::Levels, _>(|feature| feature.rule(levels::fields_fit))
@@ -151,14 +155,15 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
         })
         .feature::<memory::Memory, _>(|feature| {
             feature
+                .rule(memory::outer_type)
                 .rule_for::<FieldForm, _, _, _>(memory::infer_field)
                 .rule_for::<ArrayForm, _, _, _>(memory::infer_array)
                 .rule_for::<SizedForm, _, _, _>(memory::infer_sized)
         })
-        .feature::<cut::Cut, _>(|feature| {
+        .feature::<memory::cut::Cut, _>(|feature| {
             feature
-                .rule_for::<CutForm, _, _, _>(cut::infer_cut)
-                .rule_for::<MendForm, _, _, _>(cut::infer_mend)
+                .rule_for::<CutForm, _, _, _>(memory::cut::infer_cut)
+                .rule_for::<MendForm, _, _, _>(memory::cut::infer_mend)
         })
         .feature::<tuples::Tuples, _>(|feature| {
             feature

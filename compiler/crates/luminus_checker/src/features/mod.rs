@@ -1,6 +1,22 @@
 //! The features: each construct of the language, with its rules for the
-//! forms it owns. A rule asks the questions of its parts (`parts`), reads
-//! values through evaluation, and answers what its term is.
+//! forms it owns. A rule asks the questions of its parts, reads values
+//! through evaluation, and answers what its term is.
+//!
+//! **A feature talks to another by asking its questions.** From another
+//! feature it names its types, the questions and the words they are
+//! written in, and the methods of the world that make one of its
+//! questions; never one of its functions, which would run that feature's
+//! rule inside its own, unshared and unseen by the engine. What reads
+//! values and contexts alone is the crate's, beside evaluation
+//! (`compile_time.rs`, `propositions.rs`, `world.rs`). The modules made
+//! to be shared are named freely: this one (what a rule reads of its
+//! question, a property asked where a term needs it), `answers.rs` (what
+//! an answer carries, and the joint of the analyses), `conversion.rs`
+//! (how a rule compares) and `taking_apart.rs` (taking a value apart).
+//! The analyses (`uses.rs`, `termination/`, `actions.rs`) take their share
+//! of every part through `answers.rs`, and `block.rs` checks each member
+//! against what they carried up: their functions run there alone. The
+//! structure test of the CLI holds this (`a_feature_asks_another_and_runs_none_of_its_functions`).
 
 pub mod actions;
 pub mod answers;
@@ -9,12 +25,9 @@ pub mod casts;
 pub mod constants;
 pub mod conversion;
 pub mod copies;
-pub mod cut;
 pub mod decided;
 pub mod declarations;
 pub mod functions;
-pub mod held;
-pub mod instances;
 pub mod known;
 pub mod levels;
 pub mod matches;
@@ -24,20 +37,22 @@ pub mod numbers;
 pub mod properties;
 pub mod sequences;
 pub mod sorts;
+pub mod taking_apart;
 pub mod termination;
 pub mod tuples;
 pub mod typing;
 pub mod uses;
 pub mod variables;
 
-use luminus_rules::{Refusal, rule};
+use luminus_rules::{Refusal, ask, rule};
 use luminus_terms::Term;
 
 use crate::World;
 use crate::evaluate::{Budget, Reader};
+use crate::features::properties::Property;
 use crate::values::{Instance, Level, Node, Source, Value};
 use crate::waiting::ask_wanted;
-use crate::world::{Asked, Context, Wrong};
+use crate::world::{Asked, Context, Standing, Wrong};
 
 /// What a rule reads of its question: the world, and the question.
 #[derive(Clone, Copy)]
@@ -157,4 +172,48 @@ pub(crate) fn head_of<'b>(
         }
         ask_wanted(Some(asked), wanted, world).await?;
     }
+}
+
+impl Here<'_, '_> {
+    /// The question about `term`, a part that stands where nothing is
+    /// counted, in `context`.
+    pub(crate) fn erased(self, term: Term, context: Context) -> Asked {
+        Asked {
+            standing: Standing::Erased,
+            ..self.part(term, context, None)
+        }
+    }
+
+    /// Whether this question stands where nothing is counted.
+    pub(crate) fn uncounted(self) -> bool {
+        self.asked.standing == Standing::Erased
+    }
+}
+
+/// The answer of `property` of `type_`, read in `context` where the
+/// whole block is read, which the question `asked` needs: a refusal that
+/// names no term is placed at `asked`.
+#[rule]
+pub(crate) fn property_at<'b>(
+    asked: Asked,
+    (property, type_, context): (Property, Value, Context),
+    world: &World<'b>,
+) -> Result<u64, Refusal> {
+    let question = world.property(property, type_, context, world.whole_clock());
+    let answer = ask(question)
+        .await
+        .map_err(|refusal| world.placed(asked, refusal))?;
+    Ok(answer.0)
+}
+
+/// Whether no value of `type_`, read in `context`, can be built (rule 5
+/// of Rules): a path that holds one has ended, and owes nothing it
+/// leaves unused.
+#[rule]
+pub(crate) fn never_built<'b>(
+    asked: Asked,
+    (type_, context): (Value, Context),
+    world: &World<'b>,
+) -> Result<bool, Refusal> {
+    Ok(property_at(asked, (Property::Built, type_, context), world).await? == 0)
 }

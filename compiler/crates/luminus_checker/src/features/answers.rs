@@ -2,7 +2,7 @@
 //! Answers): beside its type, the share of each analysis.
 //!
 //! **The analyses.** `uses` (`uses.rs`: what a term used and what flows
-//! out of it), `ends` (`termination.rs` and `held.rs`: what it reaches of
+//! out of it), `ends` (`termination/`, with `held.rs`: what it reaches of
 //! the cycles around it and what its value holds that may not end) and
 //! `acting` (`actions.rs`: what it runs that rule 6 reads). Each is a
 //! module with an accumulator (`Using`, `Ending`, `Acts`) and four
@@ -36,11 +36,14 @@ use luminus_terms::{Class, Kind, Term};
 
 use crate::World;
 use crate::features::actions::{self, Acts};
-use crate::features::matches::TakenApart;
+use crate::features::properties::Property;
+use crate::features::properties::class::{Answer, TypeClass};
+use crate::features::property_at;
+use crate::features::taking_apart::TakenApart;
 use crate::features::termination::{self, Ending};
-use crate::features::uses::{self, Binder, Hold, Standing, Using};
+use crate::features::uses::{self, Using};
 use crate::values::{Global, Value};
-use crate::world::{Asked, Context, Typed, TypedNode, Variable};
+use crate::world::{Asked, Context, Standing, Typed, TypedNode, Variable};
 
 /// The binder a part flows into: its type, the mark written on it, and
 /// where the value it holds stands (`Standing::Runs` or
@@ -50,6 +53,22 @@ pub(crate) struct At {
     pub(crate) type_: Value,
     pub(crate) mark: Option<Class>,
     pub(crate) standing: Standing,
+}
+
+impl At {
+    /// Where an item of a literal of `type_` stands, the literal asked
+    /// by `asked`: at a binder of the type, with no mark.
+    pub(crate) fn item(asked: Asked, type_: Value) -> At {
+        let standing = match asked.standing {
+            Standing::Tracked => Standing::Tracked,
+            _ => Standing::Runs,
+        };
+        At {
+            type_,
+            mark: None,
+            standing,
+        }
+    }
 }
 
 /// What an argument of a call is to the value the call builds.
@@ -412,4 +431,93 @@ pub(crate) fn answer<'b>(
         ends: ends.answer(world),
         acting: acting.answer(world, type_),
     }))
+}
+
+/// How a binder holds a value (`language/theory.md`, Classes).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Hold {
+    Free,
+    Linear,
+    Tracked,
+    Ghost,
+}
+
+impl Hold {
+    /// Where the fields of a value held so are read: inside a value
+    /// held `tracked`, by the fields of a `ghost type`.
+    pub(crate) fn under(self) -> Standing {
+        match self {
+            Hold::Tracked => Standing::Tracked,
+            _ => Standing::Runs,
+        }
+    }
+
+    /// How a binder of a type of `class`, written with `mark`, holds a
+    /// value where it stands. A class not known counts as used once and
+    /// in the program.
+    pub(crate) fn of(class: TypeClass, mark: Option<Class>, standing: Standing) -> Hold {
+        let class = class.marked(mark);
+        let own = match (class.proposition, class.in_program, class.used_once) {
+            (true, ..) => Hold::Ghost,
+            (false, Answer::No, Answer::No) => Hold::Ghost,
+            (false, Answer::No, _) => Hold::Tracked,
+            (false, _, Answer::No) => Hold::Free,
+            (false, ..) => Hold::Linear,
+        };
+        match standing {
+            Standing::Runs => own,
+            Standing::Tracked => Hold::Tracked.field(own),
+            Standing::Erased => Hold::Ghost,
+        }
+    }
+
+    /// How a field held `own` by its class is held in a value held so
+    /// (`language/syntax.md`, Inductive types, the table).
+    pub(crate) fn field(self, own: Hold) -> Hold {
+        match (self, own) {
+            (Hold::Ghost, _) => Hold::Ghost,
+            (Hold::Tracked, Hold::Free | Hold::Ghost) => Hold::Ghost,
+            (Hold::Tracked, _) => Hold::Tracked,
+            (Hold::Free | Hold::Linear, own) => own,
+        }
+    }
+
+    pub(crate) fn once(self) -> bool {
+        matches!(self, Hold::Linear | Hold::Tracked)
+    }
+}
+
+/// A binder to close: its level, how it holds its value, its type, read
+/// in `context`, where it is written, which a fault names where no use
+/// stands, and whether it ends the path it is bound on: it holds a value
+/// of a type none of which can be built, and the path had not ended.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Binder {
+    pub(crate) level: u32,
+    pub(crate) hold: Hold,
+    pub(crate) type_: Value,
+    pub(crate) context: Context,
+    pub(crate) site: Term,
+    pub(crate) ends: bool,
+}
+
+/// How a binder of `type_`, read in `context`, written with `mark`,
+/// holds a value where `standing` says.
+#[rule]
+pub(crate) fn hold_of<'b>(
+    asked: Asked,
+    (type_, context, mark, standing): (Value, Context, Option<Class>, Standing),
+    world: &World<'b>,
+) -> Result<Hold, Refusal> {
+    if standing == Standing::Erased || mark == Some(Class::Ghost) {
+        return Ok(Hold::Ghost);
+    }
+    // Inside a value held `tracked`, a `ghost type` is read by its
+    // fields.
+    let property = match mark == Some(Class::Tracked) || standing == Standing::Tracked {
+        true => Property::Fields,
+        false => Property::Class,
+    };
+    let class = property_at(asked, (property, type_, context), world).await?;
+    Ok(Hold::of(TypeClass::of_word(class), mark, standing))
 }

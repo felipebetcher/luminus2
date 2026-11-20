@@ -1,7 +1,7 @@
 //! Whether a type holds a function type with something chosen at compile
 //! time (`language/values.md`, Constants and keys): a function type that
 //! runs with a key or a binder of a sort or a family of types
-//! (`constants::chosen_type`) has no value in the program, and a type
+//! (`compile_time::chosen_type`) has no value in the program, and a type
 //! holds one where one of its parts does, at any depth, but in a field
 //! held `ghost`. The walk is that of every property (`mod.rs`); a leaf
 //! answers 1 where it is such a function type, and the parts join by
@@ -13,8 +13,8 @@
 use luminus_terms::{Form, Kind, Read};
 
 use super::{Next, Shape, Walk};
+use crate::compile_time::chosen_type;
 use crate::evaluate::Work;
-use crate::features::constants::chosen_type;
 use crate::world::Wrong;
 
 impl Walk<'_, '_> {

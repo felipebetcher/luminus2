@@ -18,7 +18,7 @@
 //! - A statement that takes a value apart is a `match` whose branch for
 //!   its constructor is the rest of the sequence
 //!   (`language/syntax.md`, Patterns in a binding): its other branches
-//!   are those of `matches.rs`, and the rest is checked as that branch
+//!   are those of `taking_apart.rs`, and the rest is checked as that branch
 //!   is, under its fields and hypotheses. Its motive is the type it
 //!   states, which the rest has and which fits the type of the sequence.
 //!   The constructor it names must fit the type of the value.
@@ -27,14 +27,14 @@
 //!   function is checked against it under the names before it and its
 //!   own name, so it may call itself. Its name is bound with the join
 //!   point as its value (`evaluate.rs`, `Head::Join`), and stands only as
-//!   the function of a call (`join_point`). A label is a join point whose
+//!   the function of a call (`World::join_point`). A label is a join point whose
 //!   body is the rest of the sequence: its entry is the value of the
 //!   sequence, under its name; its parameters are new variables, and the
 //!   rest has the result of its type at them. Each call of a join point
 //!   with an order inside its function goes down by it, one `unbounded`
 //!   may not end, and the body of a label never calls it
-//!   (`termination.rs`). A join point that calls itself has no key
-//!   (`constants.rs`). A `ghost` binding holds nothing that may not
+//!   (`termination/`). A join point that calls itself has no key
+//!   (`constants.rs`, `loop_without_key`). A `ghost` binding holds nothing that may not
 //!   end.
 //!
 //! A sequence inferred has the type of its result while every name it
@@ -57,27 +57,24 @@ use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 
 use crate::World;
+use crate::compile_time::decided;
 use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::answers::{
-    Event, Fields, Holding, Parts, Stands, absorb, answer, event, place,
+    Binder, Event, Fields, Hold, Holding, Parts, Stands, absorb, answer, event, hold_of, place,
 };
-use crate::features::constants;
 use crate::features::conversion::fits;
-use crate::features::functions::in_program;
-use crate::features::matches::{
-    Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
-};
 use crate::features::properties::Fit;
-use crate::features::properties::binders_of;
 use crate::features::properties::proofs::Reading;
-use crate::features::tuples::record_binders;
-use crate::features::uses::{Binder, Hold, Standing, hold_of, never_built};
+use crate::features::taking_apart::{
+    Entry, Motive, constructor_branches, default_branch, enter, hypotheses, record_binders,
+    taken_apart,
+};
+use crate::features::{Here, never_built};
 use crate::questions::{Check, Infer};
 use crate::values::{
     Closure, Global, Head, Instance, Node, Source, Spine, StatementClosure, Value,
 };
-use crate::world::{Asked, Context, Typed, Variable, Wrong};
+use crate::world::{Asked, Context, Standing, Typed, Variable, Wrong};
 
 pub struct Sequences;
 impl Feature for Sequences {}
@@ -152,7 +149,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 parts = placed;
                 if let Some(mark) = mark {
                     let at = inside.part(type_, context, None);
-                    ask(world.fits_class(at, declared, context, Fit::Mark(mark))).await?;
+                    ask(world.fits(at, declared, context, Fit::Mark(mark))).await?;
                 }
                 // A `ghost` binding is erased, and the checker computes a
                 // constant: nothing is counted in either.
@@ -168,7 +165,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 // The checker computes a constant where code runs
                 // (`constants.rs`).
                 if constant && standing == Standing::Runs {
-                    constants::computed(inside.part(value, context, Some(declared)), world).await?;
+                    ask(world.computed(inside.part(value, context, Some(declared)))).await?;
                 }
                 let hold = match standing {
                     Standing::Erased => Hold::Ghost,
@@ -176,7 +173,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 };
                 if standing == Standing::Runs && hold != Hold::Ghost && !constant {
                     let at = inside.part(type_, context, None);
-                    in_program(at, (declared, context), world).await?;
+                    ask(world.fits(at, declared, context, Fit::InProgram)).await?;
                 }
                 let ghost = mark == Some(luminus_terms::Class::Ghost);
                 let stands = Stands::Bound {
@@ -289,12 +286,12 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                                     return Err(inside.refuse(Wrong::Malformed));
                                 }
                                 if !order.is_empty() {
-                                    constants::loop_without_key(inside, closure)?;
+                                    loop_without_key(inside, closure)?;
                                 }
                                 Some(order.into())
                             }
                             _ => {
-                                constants::loop_without_key(inside, closure)?;
+                                loop_without_key(inside, closure)?;
                                 None
                             }
                         };
@@ -339,7 +336,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         parts = place(inside.asked, (parts, typed, stands), world).await?;
                         let mut variables = Vec::with_capacity(count);
                         let mut label_binders = Vec::new();
-                        let marks = binders_of(world, closure);
+                        let marks = world.binder_marks(closure);
                         context = named;
                         for index in 0..count {
                             let type_ = reader
@@ -395,7 +392,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let whole = inside.evaluate(&mut budget, context, value)?;
                 // The rest is a branch on a path the checker may not decide
                 // (`constants.rs`).
-                if standing == Standing::Runs && !constants::decided(inside, &mut budget, whole)? {
+                if standing == Standing::Runs
+                    && !decided(inside.reader(), &mut budget, whole)
+                        .map_err(|wrong| inside.refuse(wrong))?
+                {
                     context = world.branching(context);
                 }
                 let (motive, placed) = a_type(inside.asked, (parts, type_), world).await?;
@@ -692,19 +692,18 @@ fn opened(
     Ok(world.refine(context, refinements))
 }
 
-/// The type of a join point's name where `term` is one, read in
-/// `context`: a variable whose value is a join point. Its name stands only
-/// as the function of a call, which asks this in place of its type.
-pub(crate) fn join_point(world: &World<'_>, context: Context, term: Term) -> Option<Value> {
-    let Form::Variable(index) = world.block.form(term) else {
-        return None;
+/// Refuses a key of the join point whose type's closure is `closure`,
+/// which calls itself.
+fn loop_without_key(here: Here<'_, '_>, closure: Closure) -> Result<(), Refusal> {
+    let world = here.world;
+    let keyed = match world.source(closure.source).form(closure.term) {
+        Form::FunctionType { binders, .. } => {
+            (0..binders.len()).any(|index| binders.get(index).constant)
+        }
+        _ => false,
     };
-    let value = world.store.lookup(world.environment(context), index)?;
-    match world.store.node(value) {
-        Node::Waits {
-            head: Head::Join(_),
-            spine: Spine::NONE,
-        } => world.type_of(context, index),
-        _ => None,
+    match keyed {
+        true => Err(here.refuse(Wrong::UndecidedPath)),
+        false => Ok(()),
     }
 }

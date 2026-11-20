@@ -80,7 +80,7 @@
 //! kind, captures none whose type `Capturable` does not hold of (LUS4028),
 //! but an erased one whose result is objective.
 //!
-//! **What a `match` looks at** (rule 5 of Rules, `matches::looks_at`):
+//! **What a `match` looks at** (rule 5 of Rules, `looks_at`):
 //! one that runs on a value out of the program that is no constant, where
 //! more than one constructor that can be built fits, is refused where its
 //! branches use a value held once (LUS4003), and otherwise flows out as
@@ -121,72 +121,16 @@ use luminus_terms::{Class, Form, Judgment, Kind, Known, Read, Term};
 
 use crate::World;
 use crate::evaluate::Budget;
-use crate::features::Here;
-use crate::features::answers::{Body, Builds, Event, Holding, Role, Stands};
-use crate::features::matches::{TakenApart, branch_binders, looks_at, scrutinee_hold};
-use crate::features::properties::class::{Answer, TypeClass};
-use crate::features::properties::judgments::{Judged, judgment_goal};
+use crate::features::answers::{Binder, Body, Builds, Event, Hold, Holding, Role, Stands, hold_of};
+use crate::features::properties::judgments::Judged;
 use crate::features::properties::{
-    Matching, Property, PropertyAsked, Sought, Standing as Standings, binders_of,
+    Matching, Property, PropertyAsked, Sought, Standing as Standings,
 };
-use crate::features::tuples::record_binders;
-use crate::values::{Instance, Node, Source, Value};
-use crate::world::{Asked, Context, Typed, Wrong};
-
-/// Where a term stands: where its code runs, where it is tracked (the
-/// body of a tracked function, whose binders are held as the fields of
-/// a value held `tracked`), or where nothing is counted.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Standing {
-    Runs,
-    Tracked,
-    Erased,
-}
-
-/// How a binder holds a value (`language/theory.md`, Classes).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Hold {
-    Free,
-    Linear,
-    Tracked,
-    Ghost,
-}
-
-impl Hold {
-    /// How a binder of a type of `class`, written with `mark`, holds a
-    /// value where it stands. A class not known counts as used once and
-    /// in the program.
-    pub(crate) fn of(class: TypeClass, mark: Option<Class>, standing: Standing) -> Hold {
-        let class = class.marked(mark);
-        let own = match (class.proposition, class.in_program, class.used_once) {
-            (true, ..) => Hold::Ghost,
-            (false, Answer::No, Answer::No) => Hold::Ghost,
-            (false, Answer::No, _) => Hold::Tracked,
-            (false, _, Answer::No) => Hold::Free,
-            (false, ..) => Hold::Linear,
-        };
-        match standing {
-            Standing::Runs => own,
-            Standing::Tracked => Hold::Tracked.field(own),
-            Standing::Erased => Hold::Ghost,
-        }
-    }
-
-    /// How a field held `own` by its class is held in a value held so
-    /// (`language/syntax.md`, Inductive types, the table).
-    pub(crate) fn field(self, own: Hold) -> Hold {
-        match (self, own) {
-            (Hold::Ghost, _) => Hold::Ghost,
-            (Hold::Tracked, Hold::Free | Hold::Ghost) => Hold::Ghost,
-            (Hold::Tracked, _) => Hold::Tracked,
-            (Hold::Free | Hold::Linear, own) => own,
-        }
-    }
-
-    fn once(self) -> bool {
-        matches!(self, Hold::Linear | Hold::Tracked)
-    }
-}
+use crate::features::taking_apart::{TakenApart, fitting_built, record_binders};
+use crate::features::{Here, never_built};
+use crate::propositions::judgment_goal;
+use crate::values::{Global, Instance, Node, Source, Value};
+use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
 /// A variable, by its level, and the fields taken of it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -323,6 +267,28 @@ enum Flowing {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub struct Uses(Option<Id<UsesNode>>);
 
+impl Uses {
+    /// Each variable a term used or whose value flows out of it, by its
+    /// level, with where it was first written: what a part the checker
+    /// computes mentions (`constants.rs`).
+    pub(crate) fn variables(self, world: &World<'_>) -> Vec<(u32, Term)> {
+        let Some(node) = world.uses_node(self) else {
+            return Vec::new();
+        };
+        let counted = node
+            .counts
+            .iter()
+            .map(|(path, count)| (world.path_node(*path).level, count.first));
+        let flowing = node.flows.iter().filter_map(|flow| match &flow.what {
+            Flowing::Path(path) | Flowing::Counted(path) => {
+                Some((world.path_node(*path).level, flow.site))
+            }
+            _ => None,
+        });
+        counted.chain(flowing).collect()
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct UsesNode {
     counts: Box<[(Path, Count)]>,
@@ -359,20 +325,6 @@ pub(crate) struct Alias {
     pub(crate) path: Path,
 }
 
-/// A binder to close: its level, how it holds its value, its type, read
-/// in `context`, where it is written, which a fault names where no use
-/// stands, and whether it ends the path it is bound on: it holds a value
-/// of a type none of which can be built, and the path had not ended.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Binder {
-    pub(crate) level: u32,
-    pub(crate) hold: Hold,
-    pub(crate) type_: Value,
-    pub(crate) context: Context,
-    pub(crate) site: Term,
-    pub(crate) ends: bool,
-}
-
 impl World<'_> {
     pub(crate) fn use_path(&self, level: u32, fields: &[u32]) -> Path {
         Path(self.paths.intern(PathNode {
@@ -387,26 +339,6 @@ impl World<'_> {
 
     fn uses_node(&self, uses: Uses) -> Option<&UsesNode> {
         uses.0.map(|id| self.uses.get(id))
-    }
-
-    /// Each variable a term used or whose value flows out of it, by its
-    /// level, with where it was first written: what a part the checker
-    /// computes mentions (`constants.rs`).
-    pub(crate) fn used_variables(&self, uses: Uses) -> Vec<(u32, Term)> {
-        let Some(node) = self.uses_node(uses) else {
-            return Vec::new();
-        };
-        let counted = node
-            .counts
-            .iter()
-            .map(|(path, count)| (self.path_node(*path).level, count.first));
-        let flowing = node.flows.iter().filter_map(|flow| match &flow.what {
-            Flowing::Path(path) | Flowing::Counted(path) => {
-                Some((self.path_node(*path).level, flow.site))
-            }
-            _ => None,
-        });
-        counted.chain(flowing).collect()
     }
 
     /// What flows out of a variable of `level`, written at `site`, where
@@ -1385,54 +1317,6 @@ fn lift(world: &World<'_>, mine: &BTreeMap<Path, Count>, theirs: &mut BTreeMap<P
     }
 }
 
-impl Here<'_, '_> {
-    /// The question about `term`, a part that stands where nothing is
-    /// counted, in `context`.
-    pub(crate) fn erased(self, term: Term, context: Context) -> Asked {
-        Asked {
-            standing: Standing::Erased,
-            ..self.part(term, context, None)
-        }
-    }
-
-    /// Whether this question stands where nothing is counted.
-    pub(crate) fn uncounted(self) -> bool {
-        self.asked.standing == Standing::Erased
-    }
-}
-
-/// How a binder of `type_`, read in `context`, written with `mark`,
-/// holds a value where `standing` says.
-#[rule]
-pub(crate) fn hold_of<'b>(
-    asked: Asked,
-    (type_, context, mark, standing): (Value, Context, Option<Class>, Standing),
-    world: &World<'b>,
-) -> Result<Hold, Refusal> {
-    if standing == Standing::Erased || mark == Some(Class::Ghost) {
-        return Ok(Hold::Ghost);
-    }
-    // Inside a value held `tracked`, a `ghost type` is read by its
-    // fields.
-    let property = match mark == Some(Class::Tracked) || standing == Standing::Tracked {
-        true => Property::Fields,
-        false => Property::Class,
-    };
-    let class = ask(world.property(property, type_, context, world.whole_clock()))
-        .await
-        .map_err(|refusal| world.placed(asked, refusal))?;
-    Ok(Hold::of(TypeClass::of_word(class.0), mark, standing))
-}
-
-/// Where the fields of a value held `hold` are read: inside a value
-/// held `tracked`, by the fields of a `ghost type`.
-pub(crate) fn under(hold: Hold) -> Standing {
-    match hold {
-        Hold::Tracked => Standing::Tracked,
-        _ => Standing::Runs,
-    }
-}
-
 /// A field of a value: its type, its value and the mark of its binder.
 #[derive(Clone, Copy, Debug)]
 struct Field {
@@ -1469,7 +1353,7 @@ fn fields_of(
         _ => return Ok(None),
     };
     let reader = here.reader();
-    let marks = binders_of(world, closure);
+    let marks = world.binder_marks(closure);
     let count = reader.binders(closure).saturating_sub(skip);
     let mut fields = Vec::with_capacity(count);
     for field in 0..count {
@@ -1603,7 +1487,7 @@ pub(crate) fn close<'b>(
                 for step in steps {
                     let own = hold_of(
                         inside.asked,
-                        (step.type_, binder.context, step.mark, under(hold)),
+                        (step.type_, binder.context, step.mark, hold.under()),
                         world,
                     )
                     .await?;
@@ -1695,7 +1579,7 @@ pub(crate) fn close<'b>(
             for (field, step) in all.into_iter().enumerate() {
                 let own = hold_of(
                     inside.asked,
-                    (step.type_, binder.context, step.mark, under(hold)),
+                    (step.type_, binder.context, step.mark, hold.under()),
                     world,
                 )
                 .await?;
@@ -1913,19 +1797,121 @@ pub enum Usage {
     TokenWhereValueRuns,
 }
 
-/// Whether no value of `type_`, read in `context`, can be built (rule 5
-/// of Rules): a path that holds one has ended, and owes nothing it
-/// leaves unused.
+/// How the value a `match` takes apart is held: by the class of its
+/// type, and the mark of its binder where it is a variable.
 #[rule]
-pub(crate) fn never_built<'b>(
+pub(crate) fn scrutinee_hold<'b>(
     asked: Asked,
-    (type_, context): (Value, Context),
+    (path, type_): (Option<Path>, Value),
     world: &World<'b>,
-) -> Result<bool, Refusal> {
-    let built = ask(world.property(Property::Built, type_, context, world.whole_clock()))
-        .await
-        .map_err(|refusal| world.placed(asked, refusal))?;
-    Ok(built.0 == 0)
+) -> Result<Hold, Refusal> {
+    let depth = world.depth(asked.context);
+    let mark = path.and_then(|path| {
+        let node = world.path_node(path);
+        match node.fields.is_empty() && node.level < depth {
+            true => world.mark_of(asked.context, depth - 1 - node.level),
+            false => None,
+        }
+    });
+    hold_of(asked, (type_, asked.context, mark, asked.standing), world).await
+}
+
+/// What a `match` on a value held `hold`, the path `path` where it is
+/// one, whose branches used `branches`, says of what it looks at (rule 5
+/// of Rules): where it runs, on a value out of the program that is no
+/// constant, and more than one constructor that can be built fits the
+/// type taken apart, it is refused where its branches run something,
+/// and its value flows as one that looks at nothing. A `match` on a
+/// value that is no variable of the program, a key, a constant or what
+/// is taken out of one (`constants.rs`), is decided in each copy of the
+/// definition.
+#[rule]
+pub(crate) fn looks_at<'b>(
+    asked: Asked,
+    (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
+    world: &World<'b>,
+) -> Result<Uses, Refusal> {
+    let here = Here::new(world, asked);
+    let mut budget = Budget::new();
+    let constant = match path {
+        Some(path) => world
+            .closed_variable(
+                &mut budget.work(),
+                asked.context,
+                world.path_node(path).level,
+            )
+            .map_err(|wrong| here.refuse(wrong))?,
+        None => false,
+    };
+    if asked.standing != Standing::Runs
+        || constant
+        || !matches!(hold, Hold::Ghost | Hold::Tracked)
+        || taken.constructors.len() < 2
+        || fitting_built(asked, taken, world).await? < 2
+    {
+        return Ok(Uses::default());
+    }
+    if runs_something(asked, branches, world).await? {
+        return Err(world.fault(asked, Wrong::NothingToLookAt));
+    }
+    Ok(world.looks_at_nothing(asked.term))
+}
+
+/// The binders a branch closes: the fields it binds, each held as a
+/// field of the value taken apart, and the hypotheses after them, which
+/// are proofs.
+#[rule]
+pub(crate) fn branch_binders<'b>(
+    asked: Asked,
+    (constructor, parameters, (start, fields, context), hold): (
+        Option<Global>,
+        usize,
+        (u32, usize, Context),
+        Hold,
+    ),
+    world: &World<'b>,
+) -> Result<(Vec<Binder>, bool), Refusal> {
+    let depth = world.depth(context);
+    let mut ended = false;
+    let marks = constructor.map_or_else(Vec::new, |constructor| {
+        let block = world.source(constructor.source);
+        match block
+            .declaration(constructor.member)
+            .map(|declared| block.form(declared.type_()))
+        {
+            Some(Form::FunctionType { binders, .. }) => (0..binders.len())
+                .map(|index| binders.get(index).mark)
+                .collect(),
+            _ => Vec::new(),
+        }
+    });
+    let mut binders = Vec::new();
+    for level in start..depth {
+        let index = depth - 1 - level;
+        let Some(type_) = world.type_of(context, index) else {
+            continue;
+        };
+        let field = (level - start) as usize;
+        let ends = !ended && never_built(asked, (type_, context), world).await?;
+        ended |= ends;
+        let hold = match field < fields {
+            true => {
+                let mark = marks.get(parameters + field).copied().flatten();
+                let own = hold_of(asked, (type_, context, mark, hold.under()), world).await?;
+                hold.field(own)
+            }
+            false => Hold::Ghost,
+        };
+        binders.push(Binder {
+            level,
+            hold,
+            type_,
+            context,
+            site: asked.term,
+            ends,
+        });
+    }
+    Ok((binders, ended))
 }
 
 #[cfg(test)]

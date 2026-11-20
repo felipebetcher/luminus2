@@ -30,9 +30,9 @@ use luminus_structures::Id;
 use crate::World;
 use crate::convert::{Comparison, Converting, Need};
 use crate::evaluate::Budget;
-use crate::features::Here;
 use crate::features::properties::class::TypeClass;
-use crate::features::properties::{Fit, class_of};
+use crate::features::properties::{Fit, Property};
+use crate::features::{Here, property_at};
 use crate::values::{Node, Value as Valued};
 use crate::waiting::ask_wanted;
 use crate::world::{Asked, Context, Wrong};
@@ -152,7 +152,7 @@ pub(crate) fn holds<'b>(question: Holds, world: &World<'b>) -> Result<(), Refusa
                 type_,
                 context,
                 marks,
-            } => ask(world.fits_class(asked, type_, context, Fit::Alike(marks.0, marks.1))).await?,
+            } => ask(world.fits(asked, type_, context, Fit::Alike(marks.0, marks.1))).await?,
             Need::Apart {
                 left,
                 right,
@@ -209,8 +209,12 @@ fn apart_by_marks<'b>(
             reader.binder_mark(other, index),
         );
         if marks.0 != marks.1 {
-            let one_class = class_of(asked, (one_type, one_context), world).await?;
-            let other_class = class_of(asked, (other_type, other_context), world).await?;
+            let one_class = TypeClass::of_word(
+                property_at(asked, (Property::Class, one_type, one_context), world).await?,
+            );
+            let other_class = TypeClass::of_word(
+                property_at(asked, (Property::Class, other_type, other_context), world).await?,
+            );
             match TypeClass::apart((marks.0, one_class), (marks.1, other_class)) {
                 Some(true) => return Ok(Some(true)),
                 Some(false) => {}

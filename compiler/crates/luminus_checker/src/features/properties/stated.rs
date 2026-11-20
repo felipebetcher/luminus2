@@ -66,7 +66,7 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
             declared: member.index() as u32,
             position: written.declared,
         },
-        standing: crate::features::uses::Standing::Erased,
+        standing: crate::world::Standing::Erased,
     };
     let refuse = move |wrong| world.fault(at, wrong);
     let reader = Reader {
@@ -101,7 +101,7 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
         _ => return Ok(()),
     };
     if let Some(mark) = mark {
-        ask(world.fits_class(at, type_, Context::EMPTY, Fit::Mark(mark))).await?;
+        ask(world.fits(at, type_, Context::EMPTY, Fit::Mark(mark))).await?;
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.

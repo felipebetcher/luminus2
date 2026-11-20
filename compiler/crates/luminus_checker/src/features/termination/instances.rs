@@ -1,13 +1,13 @@
 //! Instances (`language/compilation.md`, Instances; `language/values.md`,
 //! Constants and keys): a definition that runs has one body for each
 //! value of its instance binders, its keys and its binders of a sort or a
-//! family of types (`constants::chosen`), so the instances a cycle makes
+//! family of types (`compile_time::chosen_type`), so the instances a cycle makes
 //! have to be finitely many.
 //!
 //! **What a call hands on** (`Handed`): at a call of a function that
 //! runs, the argument of each instance binder is read for the variables
 //! it names. One that is a variable, or a piece of one (what
-//! `termination.rs` reads as `Passed`), hands that variable on as it is:
+//! `mod.rs` reads as `Passed`), hands that variable on as it is:
 //! a piece is smaller, and makes as many copies as the value has levels.
 //! Any other variable it names, it grows from. A call of the cycle in
 //! work carries what it hands on up in its answer, beside its arguments.
@@ -32,9 +32,9 @@ use luminus_structures::{Map, strongly_connected};
 use luminus_terms::{Form, Kind, Kinded, Member, Read, Term};
 
 use crate::World;
+use crate::compile_time::chosen_type;
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::constants;
 use crate::features::termination::{Callee, Passed};
 use crate::values::{Closure, Node, Value};
 use crate::world::{Typed, Wrong};
@@ -75,7 +75,8 @@ pub(crate) fn handed(
             let type_ = reader
                 .binder_type(&mut budget.work(), closure, &arguments[..index])
                 .map_err(refuse)?;
-            constants::chosen(here, budget, here.asked.context, type_)?
+            chosen_type(here.reader(), &mut budget.work(), type_)
+                .map_err(|wrong| here.refuse(wrong))?
         };
         if !instance {
             continue;

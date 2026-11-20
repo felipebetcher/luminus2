@@ -123,7 +123,7 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
         expected: None,
         member,
         clock,
-        standing: crate::features::uses::Standing::Erased,
+        standing: crate::world::Standing::Erased,
     };
     let reader = Reader {
         world,

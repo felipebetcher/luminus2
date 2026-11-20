@@ -22,17 +22,19 @@
 //! Time: O(the frame up to the field) for an address; one question for
 //! each item of an array.
 
-use luminus_rules::{Feature, Refusal, ask, rule};
+pub(crate) mod cut;
+
+use luminus_rules::{Feature, Question, Refusal, ValueId, ask, rule};
+use luminus_structures::Id;
 use luminus_terms::{Class, Form, Known, Read};
 
 use crate::World;
-use crate::evaluate::Budget;
+use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
-use crate::features::answers::{Parts, Stands, answer, place};
+use crate::features::answers::{At, Parts, Stands, answer, place};
 use crate::features::conversion::fits;
-use crate::features::numbers::item;
 use crate::questions::Infer;
-use crate::values::{Head, Node, Spine, Value};
+use crate::values::{Head, Node, Spine, Value, Values};
 use crate::world::{Asked, Context, Missing, Typed, Wrong};
 
 pub struct Memory;
@@ -74,7 +76,7 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
     for (context, found, expected) in cell_stands(here, &mut budget, of, field, cell)? {
         fits(asked, (context, found, expected), world).await?;
     }
-    let at = item(asked, address_type);
+    let at = At::item(asked, address_type);
     let parts = place(asked, (parts, address, Stands::Binder(at)), world).await?;
     answer(asked, (parts, pointer), world).await
 }
@@ -226,7 +228,7 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
             let answered = ask(world.check(here.part(term, asked.context, Some(held)))).await?;
             parts.part(answered)
         };
-        let at = item(asked, held);
+        let at = At::item(asked, held);
         parts = place(asked, (parts, typed, Stands::Binder(at)), world).await?;
     }
     answer(asked, (parts, array), world).await
@@ -311,42 +313,96 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     answer(asked, (parts, array), world).await
 }
 
-/// The type of a call of `function`, given `values`, where it is the
-/// member stated `outer` (`language/memory.md`, The record of a field):
-/// the type of the address whose field its `field` is, in normal form, a
-/// `Pointer` of the record (LUS2011 where it is no address of a field);
-/// none for a call of any other function.
-pub(crate) fn outer_result(
-    here: Here<'_, '_>,
-    budget: &mut Budget,
-    function: Value,
-    values: &[Value],
-) -> Result<Option<Value>, Refusal> {
-    let reader = here.reader();
-    let function = here.weak_head(budget, function)?;
-    let Node::Waits {
-        head: Head::Global(global, _),
-        spine: Spine::NONE,
-    } = here.world.store.node(function)
-    else {
-        return Ok(None);
-    };
-    if reader.known(global) != Some(Known::Outer) {
-        return Ok(None);
+/// The type of a call of the member stated `outer` (`language/memory.md`,
+/// The record of a field), its arguments `values`, which the question of
+/// the call asks: the type of the address whose field its `field` is, in
+/// normal form, a `Pointer` of the record.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct OuterResult(Id<Asked>, Values);
+
+/// The type of a value, as a question answers it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct TypeAnswer(pub(crate) Value);
+
+impl luminus_rules::Value for OuterResult {
+    fn id(self) -> ValueId {
+        let values = self.1.0.map_or(0, Id::word);
+        ValueId(u64::from(self.0.word()) | u64::from(values) << 32)
     }
-    let [_, _, field, _] = *values else {
-        return Err(here.refuse(Wrong::Malformed));
+    fn of(id: ValueId) -> OuterResult {
+        OuterResult(
+            Id::from_word(id.0 as u32).expect("a question"),
+            Values(Id::from_word((id.0 >> 32) as u32)),
+        )
+    }
+}
+
+impl luminus_rules::Value for TypeAnswer {
+    fn id(self) -> ValueId {
+        ValueId(u64::from(self.0.0.word()))
+    }
+    fn of(id: ValueId) -> TypeAnswer {
+        TypeAnswer(Value(Id::from_word(id.0 as u32).expect("a value")))
+    }
+}
+
+impl Question for OuterResult {
+    type Answer = TypeAnswer;
+    type Owner = Memory;
+    fn join(self, first: TypeAnswer, second: TypeAnswer) -> Option<TypeAnswer> {
+        (first == second).then_some(first)
+    }
+}
+
+impl World<'_> {
+    /// The question of the type of a call of `function`, given `values`,
+    /// asked by `asked`, where `function` is the member stated `outer`;
+    /// none for a call of any other function.
+    pub(crate) fn outer_result(
+        &self,
+        reader: Reader<'_, '_>,
+        work: &mut Work<'_>,
+        asked: Asked,
+        (function, values): (Value, &[Value]),
+    ) -> Result<Option<OuterResult>, Wrong> {
+        let function = reader.weak_head(work, function)?;
+        let Node::Waits {
+            head: Head::Global(global, _),
+            spine: Spine::NONE,
+        } = self.store.node(function)
+        else {
+            return Ok(None);
+        };
+        if reader.known(global) != Some(Known::Outer) {
+            return Ok(None);
+        }
+        Ok(Some(OuterResult(
+            self.asked.intern(asked),
+            self.store.values(values),
+        )))
+    }
+}
+
+/// The type of a call of the member stated `outer`: LUS2011 where its
+/// `field` is no address of a field.
+#[rule]
+pub(crate) fn outer_type<'b>(
+    question: OuterResult,
+    world: &World<'b>,
+) -> Result<TypeAnswer, Refusal> {
+    let here = Here::new(world, world.asked(question.0));
+    let reader = here.reader();
+    let refuse = |wrong| here.refuse(wrong);
+    let mut budget = Budget::new();
+    let [_, _, field, _] = *world.store.list(question.1) else {
+        return Err(refuse(Wrong::Malformed));
     };
-    let record = reader
-        .field_of(&mut budget.work(), field)
-        .map_err(|wrong| here.refuse(wrong))?;
+    let record = reader.field_of(&mut budget.work(), field).map_err(refuse)?;
     let type_ = match record {
-        Some((record, _)) => reader
-            .type_of(&mut budget.work(), record)
-            .map_err(|wrong| here.refuse(wrong))?,
+        Some((record, _)) => reader.type_of(&mut budget.work(), record).map_err(refuse)?,
         None => None,
     };
     type_
-        .map(Some)
-        .ok_or_else(|| here.refuse(Wrong::NotAFieldAddress))
+        .map(TypeAnswer)
+        .ok_or_else(|| refuse(Wrong::NotAFieldAddress))
 }
