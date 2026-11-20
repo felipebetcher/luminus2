@@ -38,6 +38,7 @@ use crate::World;
 use crate::convert::{Comparison, Converting};
 use crate::evaluate::{Budget, Reader, Work};
 use crate::features::Here;
+use crate::features::actions::Acting;
 use crate::features::held::Held;
 use crate::features::memory::cell_stands;
 use crate::features::properties::Property;
@@ -144,12 +145,9 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
         ask(holds).await?;
     }
     let counting = placed(asked, (Counting::default(), access_typed, stated), world).await?;
-    Ok(here.typed_counted(
-        stated,
-        Reaching::default(),
-        Held::default(),
-        counting.uses(world),
-    ))
+    let mut reaching = moved(world);
+    token_taken(here, &mut reaching, access_typed)?;
+    Ok(here.typed_counted(stated, reaching, Held::default(), counting.uses(world)))
 }
 
 /// The mend.
@@ -240,6 +238,8 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         ask(holds).await?;
     }
     let mut counting = placed(asked, (Counting::default(), shell_typed, access), world).await?;
+    let mut reaching = moved(world);
+    token_taken(here, &mut reaching, shell_typed)?;
     for (position, expected) in derived.into_iter().enumerate() {
         let term = pieces[position];
         let given = ask(world.infer(here.part(term, context, None))).await?;
@@ -275,13 +275,33 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
             }
         }
         counting = placed(asked, (counting, given, access), world).await?;
+        token_taken(here, &mut reaching, given)?;
     }
-    Ok(here.typed_counted(
-        access,
-        Reaching::default(),
-        Held::default(),
-        counting.uses(world),
-    ))
+    Ok(here.typed_counted(access, reaching, Held::default(), counting.uses(world)))
+}
+
+/// What a move runs itself: a call that is no term, as a call of a
+/// tracked function is (rule 6 of Rules).
+fn moved(world: &World<'_>) -> Reaching {
+    let mut reaching = Reaching::default();
+    reaching.add_reached(
+        world,
+        world.reached_acting(Acting {
+            new_value: true,
+            ..Acting::NOTHING
+        }),
+    );
+    reaching
+}
+
+/// A token a move takes: it runs nothing, as an argument of a tracked
+/// function does not.
+fn token_taken(here: Here<'_, '_>, reaching: &mut Reaching, typed: Typed) -> Result<(), Refusal> {
+    let world = here.world;
+    let reached = world.standing(typed);
+    here.runs_nothing(reached)?;
+    reaching.add_reached(world, world.erased(reached));
+    Ok(())
 }
 
 /// What the cut of an access to a cell of type `of`, holding `value`
