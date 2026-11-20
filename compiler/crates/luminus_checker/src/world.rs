@@ -391,6 +391,22 @@ pub enum Wrong {
     /// definition stated to end holds one (`language/syntax.md`,
     /// Termination, May not end; LUS5003).
     MayNotEnd,
+    /// What is chosen at compile time where no definition is compiled
+    /// (`features/constants.rs`; LUS2018): a key on a binder of a tuple
+    /// type; a key, or a binder of a sort or a family of types of a
+    /// function that runs, on a function that is not the whole value of
+    /// a definition; a binder of a function written a key where its type
+    /// has none, or the other way; or a key whose type names a binder
+    /// before it that runs.
+    KeyOutOfPlace,
+    /// A constant written on a path the checker does not decide: a key
+    /// of a join point that calls itself (`features/constants.rs`;
+    /// LUS2034).
+    UndecidedPath,
+    /// An instance binder of a definition of a cycle whose argument at a
+    /// call of the cycle grows from a binder it reaches again
+    /// (`features/instances.rs`; LUS6004).
+    InstanceGrows,
     /// A decided hole whose goal is no goal its procedure reads, whose
     /// certificate does not refute what its goal and hypotheses read, or
     /// that holds a hypothesis no step of the certificate reads

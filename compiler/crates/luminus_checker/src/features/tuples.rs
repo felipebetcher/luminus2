@@ -36,6 +36,10 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
     let mut context = asked.context;
     for index in 0..binders.len() {
         let binder = binders.get(index);
+        // A key is a binder of a function (`constants.rs`).
+        if binder.constant {
+            return Err(here.refuse(Wrong::KeyOutOfPlace));
+        }
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
         reaching.add(world, typed);
         levels.push(here.type_level(&mut budget, typed)?);

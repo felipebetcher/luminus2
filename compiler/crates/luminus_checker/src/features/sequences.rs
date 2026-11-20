@@ -32,7 +32,8 @@
 //!   rest has the result of its type at them. Each call of a join point
 //!   with an order inside its function goes down by it, one `unbounded`
 //!   may not end, and the body of a label never calls it
-//!   (`termination.rs`). A `ghost` binding holds nothing that may not
+//!   (`termination.rs`). A join point that is no label has no key
+//!   (`constants.rs`). A `ghost` binding holds nothing that may not
 //!   end.
 //!
 //! A sequence inferred has the type of its result while every name it
@@ -57,6 +58,7 @@ use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::constants;
 use crate::features::held::Held;
 use crate::features::matches::{
     Entry, Motive, constructor_branches, default_branch, enter, hypotheses, taken_apart,
@@ -217,6 +219,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         if order.iter().any(|&position| position as usize >= binders) {
                             return Err(inside.refuse(Wrong::Malformed));
                         }
+                        constants::meets_without_key(inside, closure)?;
                         let typed =
                             ask(world.check(inside.part(value, named, Some(declared)))).await?;
                         labels.none_called(inside, world.answer(typed).reached)?;
@@ -225,6 +228,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         context = named;
                     }
                     Ends::Unbounded => {
+                        constants::meets_without_key(inside, closure)?;
                         let typed =
                             ask(world.check(inside.part(value, named, Some(declared)))).await?;
                         labels.none_called(inside, world.answer(typed).reached)?;

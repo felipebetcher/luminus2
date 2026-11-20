@@ -9,7 +9,9 @@
 //! argument of its type, read under the arguments before it, and has the
 //! result's type at the arguments. What may not end is given to no
 //! erased binder, and stands in no function that is erased or tracked
-//! (`termination.rs`).
+//! (`termination.rs`). What is chosen at compile time stands where a
+//! definition is compiled (`constants.rs`), and a call of the cycle in
+//! work carries what it hands on to instance binders (`instances.rs`).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Declaration, Default, Form, Read};
@@ -17,8 +19,10 @@ use luminus_terms::{Declaration, Default, Form, Read};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::constants::{self, Running};
 use crate::features::held::Held;
-use crate::features::properties::{Fit, binders_of};
+use crate::features::properties::class::TypeClass;
+use crate::features::properties::{Fit, Property, binders_of};
 use crate::features::sequences::join_point;
 use crate::features::termination::{self, Reached, Reaching};
 use crate::questions::{Check, Infer};
@@ -44,6 +48,9 @@ pub(crate) fn infer_function_type<'b>(
     let mut budget = Budget::new();
     let mut reaching = Reaching::default();
     let mut levels: Vec<Level> = Vec::new();
+    // The binders a key's type may not name (`constants.rs`).
+    let keyed = (0..binders.len()).any(|index| binders.get(index).constant);
+    let mut running = Running::default();
     let mut context = asked.context;
     for index in 0..binders.len() {
         let binder = binders.get(index);
@@ -54,6 +61,18 @@ pub(crate) fn infer_function_type<'b>(
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
+        }
+        if keyed && binder.constant {
+            running.key(here, (binders, index))?;
+            running.note(false);
+        } else if keyed {
+            let mut runs = !constants::chosen(here, &mut budget, context, type_)?;
+            if runs {
+                let class = world.property(Property::Class, type_, context, world.whole_clock());
+                let class = TypeClass::of_word(ask(class).await?.0);
+                runs = constants::runs(class, binder.mark);
+            }
+            running.note(runs);
         }
         if let Default::Given(default) = binder.default {
             let typed = ask(world.check(here.part(default, context, Some(type_)))).await?;
@@ -113,24 +132,30 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         }));
     }
     let asked_marks = binders_of(world, closure);
+    let of_member = asked.context == crate::world::Context::EMPTY
+        && matches!(
+            world.block.declaration(asked.member),
+            Some(luminus_terms::Declaration::Definition { body: whole, .. }) if whole == asked.term
+        );
+    constants::function_kind(here, expected_kind, of_member)?;
     let mut reaching = Reaching::default();
     let mut context = asked.context;
     let mut variables: Vec<Value> = Vec::new();
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        // A key is a binder of its function's type: one is written where
-        // the type has one, and none elsewhere (`language/values.md`,
-        // Constants and keys).
-        if type_binder(world, closure, index).map(|asked| asked.constant) != Some(binder.constant) {
-            return Err(here.refuse(Wrong::Mismatch {
-                found: None,
-                expected,
-            }));
-        }
         let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
         reaching.add(world, typed);
         here.type_level(&mut budget, typed)?;
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
+        let asked_key = type_binder(world, closure, index).is_some_and(|asked| asked.constant);
+        constants::function_binder(
+            here,
+            &mut budget,
+            (binder.constant, asked_key),
+            (expected_kind, of_member),
+            context,
+            type_,
+        )?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
             ask(world.fits_class(at, type_, context, Fit::Mark(mark))).await?;
@@ -164,11 +189,6 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         expected_kind,
         luminus_terms::Kind::Runs | luminus_terms::Kind::Checked
     );
-    let of_member = asked.context == crate::world::Context::EMPTY
-        && matches!(
-            world.block.declaration(asked.member),
-            Some(luminus_terms::Declaration::Definition { body: whole, .. }) if whole == asked.term
-        );
     let held = match (runs, of_member) {
         (false, _) => {
             let reached = here.standing_where_ends(&mut budget, typed, result)?;
@@ -262,7 +282,13 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
     let mut reaching = Reaching::default();
     reaching.add_reached(
         world,
-        termination::called(here, &mut budget, (function, reached, join), &values)?,
+        termination::called(
+            here,
+            &mut budget,
+            (function, reached, join),
+            function_type,
+            &values,
+        )?,
     );
     reaching.add_reached(world, given.reached());
     let held = match builds {
