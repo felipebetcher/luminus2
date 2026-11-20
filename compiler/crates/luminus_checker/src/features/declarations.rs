@@ -116,12 +116,14 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
         declared: member.index() as u32,
         position: written.declared,
     };
+    // A declared type is read where nothing runs.
     let at = move |context| Asked {
         term: declaration.type_(),
         context,
         expected: None,
         member,
         clock,
+        standing: crate::features::uses::Standing::Erased,
     };
     let reader = Reader {
         world,

@@ -53,5 +53,6 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     }
     let mut reaching = Reaching::default();
     let held = reaching.add_passing(world, found);
-    Ok(here.typed_holding(expected, reaching, held))
+    let uses = world.answer(found).uses;
+    Ok(here.typed_counted(expected, reaching, held, uses))
 }

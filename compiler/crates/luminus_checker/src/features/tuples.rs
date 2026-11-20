@@ -8,17 +8,18 @@
 //! (`language/memory.md`, Records).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
-use luminus_terms::{Declaration, Form, Read};
+use luminus_terms::{Class, Declaration, Form, Read};
 
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
-use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
+use crate::features::properties::{Fit, binders_of};
 use crate::features::termination::Reaching;
+use crate::features::uses::{Counting, Standing, hold_of};
 use crate::questions::{Check, Infer};
 use crate::values::{Closure, Environment, Global, Instance, Level, Node, Value};
-use crate::world::{Typed, Wrong};
+use crate::world::{Asked, Typed, Wrong};
 
 pub struct Tuples;
 impl Feature for Tuples {}
@@ -40,7 +41,7 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         if binder.constant {
             return Err(here.refuse(Wrong::KeyOutOfPlace));
         }
-        let typed = ask(world.infer(here.part(binder.type_, context, None))).await?;
+        let typed = ask(world.infer(here.erased(binder.type_, context))).await?;
         reaching.add(world, typed);
         levels.push(here.type_level(&mut budget, typed)?);
         let type_ = here.evaluate(&mut budget, context, binder.type_)?;
@@ -86,17 +87,40 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     let mut reaching = Reaching::default();
     let mut held = Vec::with_capacity(fields.len());
     let mut values: Vec<Value> = Vec::new();
+    let marks = binders_of(world, closure);
+    // What flows out of each field flows out of the tuple, with how its
+    // field holds it (`uses.rs`).
+    let mut counting = Counting::default();
+    let standing = match asked.standing {
+        Standing::Tracked => Standing::Tracked,
+        _ => Standing::Runs,
+    };
     for index in 0..fields.len() {
         let field = fields.get(index);
         let type_ = reader
             .binder_type(&mut budget.work(), closure, &values)
             .map_err(|wrong| here.refuse(wrong))?;
-        let typed = ask(world.check(here.part(field, asked.context, Some(type_)))).await?;
+        let mark = marks.get(index).copied().flatten();
+        let erased = here.uncounted() || mark == Some(Class::Ghost);
+        let typed = ask(world.check(Asked {
+            standing: if erased {
+                Standing::Erased
+            } else {
+                asked.standing
+            },
+            ..here.part(field, asked.context, Some(type_))
+        }))
+        .await?;
         held.push((index as u32, reaching.add_passing(world, typed)));
+        let flows = counting.add(world, typed);
+        if !flows.is_empty() {
+            let hold = hold_of(here.asked, (type_, asked.context, mark, standing), world).await?;
+            counting.flow(Counting::slotted(flows, hold, true));
+        }
         values.push(here.evaluate(&mut budget, asked.context, field)?);
     }
     let held = world.built_held(held);
-    Ok(here.typed_holding(expected, reaching, held))
+    Ok(here.typed_counted(expected, reaching, held, counting.uses(world)))
 }
 
 #[rule]
@@ -155,7 +179,11 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     let mut reaching = Reaching::default();
     let (held, taken) = world.field_held(reaching.add_passing(world, typed), field);
     reaching.add_reached(world, taken);
-    Ok(here.typed_holding(field_type, reaching, held))
+    // What flows out is the field of what the value is.
+    let mut counting = Counting::default();
+    let flows = counting.add(world, typed);
+    counting.flow(Counting::projected(world, flows, field));
+    Ok(here.typed_counted(field_type, reaching, held, counting.uses(world)))
 }
 
 /// The binders of the constructor of a record's type, a `type` of one

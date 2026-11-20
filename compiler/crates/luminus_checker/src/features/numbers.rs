@@ -21,7 +21,9 @@ use luminus_terms::{Form, Known, Read, Term};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::held::Held;
 use crate::features::termination::Reaching;
+use crate::features::uses::{Counting, placed};
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
@@ -47,7 +49,7 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     if magnitude.last() == Some(&0) || (negative && magnitude.is_empty()) {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let typed = ask(world.infer(here.part(stated, asked.context, None))).await?;
+    let typed = ask(world.infer(here.erased(stated, asked.context))).await?;
     let type_ = stated_type(here, typed, stated)?;
     let mut budget = Budget::new();
     let number_type = here
@@ -66,11 +68,13 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     }
     let mut reaching = Reaching::default();
     reaching.add(world, typed);
+    let mut counting = Counting::default();
     if let Some(rest) = rest {
         let typed = ask(world.check(here.part(rest, asked.context, Some(type_)))).await?;
         reaching.add(world, typed);
+        counting = placed(here.asked, (counting, typed, type_), world).await?;
     }
-    Ok(here.typed_reaching(type_, reaching))
+    Ok(here.typed_counted(type_, reaching, Held::default(), counting.uses(world)))
 }
 
 /// A list.
@@ -86,7 +90,7 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         return Err(here.refuse(Wrong::Malformed));
     };
     let items: Vec<Term> = items.iter().collect();
-    let typed = ask(world.infer(here.part(stated, asked.context, None))).await?;
+    let typed = ask(world.infer(here.erased(stated, asked.context))).await?;
     let type_ = stated_type(here, typed, stated)?;
     let reader = here.reader();
     let item_type = match reader.rigid_parts(type_) {
@@ -105,11 +109,13 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     };
     let mut reaching = Reaching::default();
     reaching.add(world, typed);
+    let mut counting = Counting::default();
     for item in items {
         let typed = ask(world.check(here.part(item, asked.context, Some(item_type)))).await?;
         reaching.add(world, typed);
+        counting = placed(here.asked, (counting, typed, item_type), world).await?;
     }
-    Ok(here.typed_reaching(type_, reaching))
+    Ok(here.typed_counted(type_, reaching, Held::default(), counting.uses(world)))
 }
 
 /// The type a literal states, `typed` as `typed` says, checked to be a

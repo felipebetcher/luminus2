@@ -2,14 +2,15 @@
 //! declaration states, read under the mention's instance.
 
 use luminus_rules::{Feature, Refusal, rule};
-use luminus_terms::{Form, Read};
+use luminus_terms::{Form, Kind, Read};
 
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
 use crate::features::termination::{self, Reaching};
+use crate::features::uses::Uses;
 use crate::questions::Infer;
-use crate::values::{Environment, Instance, Source};
+use crate::values::{Environment, Instance, Node, Source};
 use crate::world::{Typed, Wrong};
 
 pub struct Mentions;
@@ -40,5 +41,19 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let (reached, held) = termination::mentioned(here, &mut budget, global, type_)?;
     let mut reaching = Reaching::default();
     reaching.add_reached(world, reached);
-    Ok(here.typed_holding(type_, reaching, held))
+    // A mention of an erased function stands only where no value must
+    // exist (`uses.rs`).
+    let erased = !here.uncounted()
+        && matches!(
+            world.store.node(here.weak_head(&mut budget, type_)?),
+            Node::FunctionType {
+                kind: Kind::Erased,
+                ..
+            }
+        );
+    let uses = match erased {
+        true => world.erased_function_uses(asked.term),
+        false => Uses::default(),
+    };
+    Ok(here.typed_counted(type_, reaching, held, uses))
 }

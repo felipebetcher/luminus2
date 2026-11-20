@@ -22,6 +22,7 @@ use crate::features::known::StatedKnown;
 use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
+use crate::features::uses::{Hold, Standing, hold_of};
 use crate::features::{instances, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
@@ -112,7 +113,7 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
     let mut bodies = Vec::new();
     for index in 0..count {
         let member = Member::of_index(index);
-        if let Some(body) = body_asked(world, member)? {
+        if let Some(body) = body_asked(member, world).await? {
             let typed = ask(world.check(body)).await?;
             bodies.push((member, body.term, typed));
         }
@@ -136,6 +137,7 @@ fn asked(member: Member, term: luminus_terms::Term, clock: Clock) -> Asked {
         expected: None,
         member,
         clock,
+        standing: Standing::Erased,
     }
 }
 
@@ -175,7 +177,8 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
 /// The question of the body of `member`, a definition, against its
 /// declared type, at the clock of its definition; none for a member that
 /// is no definition.
-fn body_asked(world: &World<'_>, member: Member) -> Result<Option<Asked>, Refusal> {
+#[rule]
+fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Refusal> {
     let written = world
         .block
         .written(member)
@@ -206,13 +209,26 @@ fn body_asked(world: &World<'_>, member: Member) -> Result<Option<Asked>, Refusa
         .map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, body, clock);
     body_asked.expected = Some(type_value);
+    // The checker computes the value of a definition of a `free` type
+    // that is no function: nothing is counted in it (`uses.rs`).
+    let computed = !matches!(world.block.form(body), luminus_terms::Form::Function { .. })
+        && hold_of(
+            body_asked,
+            (type_value, Context::EMPTY, None, Standing::Runs),
+            world,
+        )
+        .await?
+            == Hold::Free;
+    if !computed {
+        body_asked.standing = Standing::Runs;
+    }
     Ok(Some(body_asked))
 }
 
 #[rule]
 pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refusal> {
     let member = question.0;
-    let Some(body_asked) = body_asked(world, member)? else {
+    let Some(body_asked) = body_asked(member, world).await? else {
         return Ok(());
     };
     let body_typed = ask(world.check(body_asked)).await?;

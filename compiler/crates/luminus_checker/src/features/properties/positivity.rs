@@ -166,6 +166,7 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
         expected: None,
         member,
         clock,
+        standing: crate::features::uses::Standing::Erased,
     };
     let reader = Reader {
         world,
