@@ -24,7 +24,7 @@ use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::uses::{Hold, Standing, hold_of};
-use crate::features::{actions, constants, instances, termination};
+use crate::features::{actions, constants, copies, instances, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -120,6 +120,12 @@ pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<(), Re
         }
     }
     instances::grows(world, &bodies)?;
+    // Each copy the block reaches stands (`copies.rs`).
+    for index in 0..count {
+        if let Some(copy) = copies::own(world, Member::of_index(index)) {
+            ask(copy).await?;
+        }
+    }
     for index in 0..count {
         let member = Member::of_index(index);
         if world.block.known(member).is_some() {

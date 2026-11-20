@@ -6,6 +6,7 @@ pub mod actions;
 pub mod block;
 pub mod casts;
 pub mod constants;
+pub mod copies;
 pub mod decided;
 pub mod declarations;
 pub mod functions;
