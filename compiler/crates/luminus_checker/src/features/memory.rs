@@ -15,8 +15,7 @@
 //!   member stated `array_length`, and its proof of what that member
 //!   states at `T`, `n` and the list (The length of a content).
 //!
-//! The cut and the mend move tokens whose classes and parts the
-//! properties of types read: they wait on that feature.
+//! The cut and the mend of an access are `cut.rs`.
 //!
 //! Time: O(the frame up to the field) for an address; one question for
 //! each item of an array.
@@ -76,7 +75,7 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
 
 /// That `cell` is the cell of the field `field` of the frame of `of`,
 /// and the questions that the facts about levels it needs hold.
-fn cell_stands(
+pub(crate) fn cell_stands(
     here: Here<'_, '_>,
     budget: &mut Budget,
     of: Value,
@@ -294,12 +293,4 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     }))
     .await?;
     Ok(here.typed(array))
-}
-
-/// The cut and the mend of an access: the classes of the fields and the
-/// parts of the tokens they move are the properties of types.
-#[rule]
-pub(crate) fn infer_moved<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
-    let asked = world.asked(question.0);
-    Err(world.fault(asked, Wrong::Missing(Missing::Judgment)))
 }

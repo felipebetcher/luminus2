@@ -437,7 +437,12 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
                 Builds::Constructor { parameters } => (index as u32) < parameters,
                 Builds::Nothing => false,
             }
-            || termination::erased_binder(here, &mut budget, mark, type_)?;
+            || termination::erased_binder(here, &mut budget, mark, type_)?
+            // A binder that holds its value `ghost` by its class, as one
+            // of a `ghost type` (`language/theory.md`, Counting).
+            || (asked.standing != Standing::Erased
+                && hold_of(here.asked, (type_, asked.context, mark, held_where), world).await?
+                    == Hold::Ghost);
         let standing = match erased {
             true => Standing::Erased,
             false => asked.standing,

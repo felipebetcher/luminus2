@@ -1404,6 +1404,15 @@ impl<'w, 'b> Walk<'w, 'b> {
                     return Ok(Next::Answer(TypeClass::stated(class).word()));
                 }
             }
+            // Inside a value held `tracked` only a `ghost type` is read by
+            // its fields: one that states another class has that class.
+            Property::Fields => {
+                if let Some(class) = stated
+                    && class != Class::Ghost
+                {
+                    return Ok(Next::Answer(TypeClass::stated(class).word()));
+                }
+            }
             Property::Judgment(judgment @ (Judgment::NoSize | Judgment::Plain)) => {
                 let mut built = Parts::new(Vec::new());
                 let fields = self.each_field(

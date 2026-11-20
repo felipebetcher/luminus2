@@ -658,7 +658,7 @@ fn callee_known(here: Here<'_, '_>, budget: &mut Budget, callee: Callee) -> Resu
                             .is_some_and(|index| !world.bound_in(here.asked.context, index).program)
                 }
                 Head::Join(_) => true,
-                Head::Cast(_) | Head::Repeated(_) => false,
+                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) => false,
             }
         }
         _ => false,

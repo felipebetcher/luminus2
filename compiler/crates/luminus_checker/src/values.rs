@@ -180,6 +180,9 @@ pub enum Head {
     /// An array of one item repeated as many times as a count that is no
     /// closed number says, a key: nothing opens it (`cells.rs`).
     Repeated(Closure),
+    /// A cut or a mend (`features/cut.rs`): it gives new tokens, which
+    /// nothing opens, of the type its term states.
+    Moved(Closure),
 }
 
 /// A value of the type `from` seen at the type `to`. The proof that the
