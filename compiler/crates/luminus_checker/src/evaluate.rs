@@ -96,7 +96,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         // (`waiting.rs`).
         let store = self.store();
         let (mark, waited) = (work.read_mark(), work.waited());
-        let kept = store.evaluations.get_or_compute(key, || {
+        let kept = store.evaluations.get_or_compute(key, work, |work| {
             let value = work.nested(|work| self.evaluate_form(work, closure));
             match value {
                 Ok(value) if work.waited() == waited => Ok(Kept {
@@ -924,7 +924,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         // and for each it opened to, each with the answers its own
         // opening read (`waiting.rs`).
         let (mark, waited) = (work.read_mark(), work.waited());
-        let kept = store.heads.get_or_compute(self.under(value), || {
+        let kept = store.heads.get_or_compute(self.under(value), work, |work| {
             let mut opened = vec![(value, mark)];
             let mut at = value;
             loop {
@@ -942,9 +942,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             for &(each, from) in &opened[1..] {
                 let reads = work.reads_since(store, from);
-                let _ = store
-                    .heads
-                    .get_or_compute(self.under(each), || Ok::<_, ()>(Kept { value: at, reads }));
+                let _ = store.heads.get_or_compute(self.under(each), &mut (), |_| {
+                    Ok::<_, ()>(Kept { value: at, reads })
+                });
             }
             Ok(Kept {
                 value: at,

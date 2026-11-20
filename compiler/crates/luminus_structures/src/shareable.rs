@@ -220,15 +220,29 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
 
     /// The value of `key`: the one kept, or what `compute` gives where
     /// none is, kept where it is one (`Ok`). What `compute` gives that is
-    /// no value of the key (`Err`) is handed back and not kept.
+    /// no value of the key (`Err`) is handed back and not kept. `compute`
+    /// is given `context`, the one thing it may change, and changes
+    /// nothing of the reader's own: a closure that set a flag of the
+    /// reader's where it runs does not compile, so the reader cannot learn
+    /// whether the key was kept.
+    ///
+    /// ```compile_fail,E0594
+    /// let filled = luminus_structures::Filled::<u32, u32>::new();
+    /// let mut kept = true;
+    /// let _ = filled.get_or_compute(1, &mut (), |_| {
+    ///     kept = false;
+    ///     Ok::<_, ()>(2)
+    /// });
+    /// ```
     ///
     /// # Errors
     ///
     /// What `compute` gives that is not kept.
-    pub fn get_or_compute<E>(
+    pub fn get_or_compute<C, E>(
         &self,
         key: K,
-        compute: impl FnOnce() -> Result<V, E>,
+        context: &mut C,
+        compute: impl Fn(&mut C) -> Result<V, E>,
     ) -> Result<V, E> {
         // SAFETY: a `Filled` is not `Sync`, and no reference into the map
         // outlives the lookup. Hashing and comparing a key runs `K`'s
@@ -236,7 +250,7 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Filled<K, V> {
         if let Some(value) = unsafe { &*self.values.get() }.get(&key) {
             return Ok(*value);
         }
-        let value = compute()?;
+        let value = compute(context)?;
         // SAFETY: as above; `compute`, which may read this map, has
         // returned, and no reference into it is out while it grows.
         let values = unsafe { &mut *self.values.get() };
@@ -287,14 +301,19 @@ mod tests {
     #[test]
     fn a_key_reads_what_it_was_first_computed_as() {
         let filled = Filled::new();
-        assert_eq!(filled.get_or_compute(3, || Ok::<_, ()>(9)), Ok(9));
-        assert_eq!(filled.get_or_compute(3, || Err(())), Ok(9));
-        assert_eq!(filled.get_or_compute(4, || Err::<u32, _>(1)), Err(1));
+        assert_eq!(filled.get_or_compute(3, &mut (), |_| Ok::<_, ()>(9)), Ok(9));
+        assert_eq!(filled.get_or_compute(3, &mut (), |_| Err(())), Ok(9));
+        assert_eq!(
+            filled.get_or_compute(4, &mut (), |_| Err::<u32, _>(1)),
+            Err(1)
+        );
         for n in 10..10 * BLOCK as u32 {
-            filled.get_or_compute(n, || Ok::<_, ()>(n + 1)).ok();
+            filled
+                .get_or_compute(n, &mut (), |_| Ok::<_, ()>(n + 1))
+                .ok();
         }
-        assert_eq!(filled.get_or_compute(11, || Err(())), Ok(12));
-        assert_eq!(filled.get_or_compute(4, || Ok::<_, ()>(5)), Ok(5));
+        assert_eq!(filled.get_or_compute(11, &mut (), |_| Err(())), Ok(12));
+        assert_eq!(filled.get_or_compute(4, &mut (), |_| Ok::<_, ()>(5)), Ok(5));
     }
 
     #[test]
