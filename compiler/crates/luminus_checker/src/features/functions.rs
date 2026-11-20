@@ -14,6 +14,7 @@
 //! (`uses.rs`). What is chosen at compile time stands where a definition
 //! is compiled (`constants.rs`), and a call of the cycle in work carries
 //! what it hands on to instance binders (`instances.rs`).
+//! What a call runs, and whether it is a term, is rule 6 (`actions.rs`).
 
 use luminus_rules::{Feature, Refusal, ask, rule};
 use luminus_terms::{Declaration, Default, Form, Kind, Read, SequenceStatement};
@@ -21,6 +22,7 @@ use luminus_terms::{Declaration, Default, Form, Kind, Read, SequenceStatement};
 use crate::World;
 use crate::evaluate::Budget;
 use crate::features::Here;
+use crate::features::actions::{self, Bound};
 use crate::features::constants::{self, Running};
 use crate::features::held::Held;
 use crate::features::properties::class::TypeClass;
@@ -141,6 +143,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         }));
     }
     let asked_marks = binders_of(world, closure);
+    let bounds = actions::parameters(world, closure);
     let of_member = asked.context == crate::world::Context::EMPTY
         && matches!(
             world.block.declaration(asked.member),
@@ -216,7 +219,11 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
             && never_built(here.asked, (type_, context), world).await?;
         ended |= ends;
         variables.push(world.store.variable(depth));
-        context = world.bind_marked(context, type_, None, binder.mark);
+        let rule6 = bounds.get(index).copied().unwrap_or(Bound::CLOSED);
+        context = world.with_mark(
+            world.bind_bound(context, (type_, None), Held::default(), rule6),
+            binder.mark,
+        );
         if closed {
             context = world.with_closed(context);
         }
@@ -240,6 +247,11 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         ..here.part(body, context, Some(result))
     }))
     .await?;
+    // Nothing runs in an erased function; what the body of any other
+    // runs is bound in it (`actions.rs`).
+    if expected_kind == luminus_terms::Kind::Erased {
+        here.runs_nothing(world.answer(typed).reached)?;
+    }
     // The body's value is the result, which counts once; the binders
     // close here, and what is left of a function written inside another
     // is what it captures.
@@ -296,16 +308,21 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         expected_kind,
         luminus_terms::Kind::Runs | luminus_terms::Kind::Checked
     );
+    let body_of = |reached| world.body_of(expected_kind, reached);
     let held = match (runs, of_member) {
         (false, _) => {
             let reached = here.standing_where_ends(&mut budget, typed, result)?;
             here.ends_here(reached)?;
-            reaching.add_reached(world, reached);
+            reaching.add_reached(world, body_of(reached));
             Held::default()
         }
-        (true, true) => reaching.add_passing(world, typed),
+        (true, true) => {
+            let answer = world.answer(typed);
+            reaching.add_reached(world, body_of(answer.reached));
+            answer.held
+        }
         (true, false) => {
-            reaching.add(world, typed);
+            reaching.add_reached(world, body_of(world.standing(typed)));
             Held::default()
         }
     };
@@ -385,7 +402,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         _ => Standing::Runs,
     };
     let mut values: Vec<Value> = Vec::new();
-    let mut given = Reaching::default();
+    let mut given = Vec::with_capacity(arguments.len());
     let mut fields = Vec::new();
     for index in 0..arguments.len() {
         let argument = arguments.get(index);
@@ -456,7 +473,6 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             }
             Builds::Nothing => world.standing(typed),
         };
-        given.add_reached(world, reached);
         // What may not end is given to no erased binder.
         if world.may_not_end(world.standing(typed))
             && termination::erased_binder(
@@ -472,11 +488,34 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             };
             here.ends_here(reached)?;
         }
-        values.push(here.evaluate(&mut budget, asked.context, argument)?);
+        let value = here.evaluate(&mut budget, asked.context, argument)?;
+        values.push(value);
+        given.push(actions::Given {
+            term: argument,
+            typed,
+            reached,
+            type_,
+            mark: binder_mark(world, closure, index),
+            value,
+        });
     }
     let result = reader
         .result(&mut budget.work(), closure, &values)
         .map_err(|wrong| here.refuse(wrong))?;
+    let callee = actions::Callee {
+        value: match join {
+            true => world.store.variable(0),
+            false => here.evaluate(&mut budget, asked.context, function)?,
+        },
+        type_: function_type,
+        reached,
+        join: match (join, world.block.form(function)) {
+            (true, Form::Variable(index)) => Some(index),
+            _ => None,
+        },
+        builds: !matches!(builds, Builds::Nothing),
+    };
+    let calling = actions::called(asked, (callee, given), world).await?;
     let mut reaching = Reaching::default();
     reaching.add_reached(
         world,
@@ -488,7 +527,10 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             &values,
         )?,
     );
-    reaching.add_reached(world, given.reached());
+    reaching.add_reached(world, calling.own);
+    for reached in calling.arguments {
+        reaching.add_reached(world, reached);
+    }
     let held = match builds {
         Builds::Former => Held::default(),
         Builds::Constructor { .. } => world.built_held(fields),

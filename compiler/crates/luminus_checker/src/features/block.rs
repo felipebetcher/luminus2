@@ -2,8 +2,9 @@
 //! the order of the text, then each defined. A member's declared type is
 //! a type, read where the members before it are declared, of the shape
 //! its declaration asks (`declarations.rs`); its body has
-//! that type, read where the clock stands at its definition; and what
-//! both reach of its cycle ends as the block states (`termination.rs`).
+//! that type, read where the clock stands at its definition; what both
+//! reach of its cycle ends as the block states (`termination.rs`); and
+//! it is an action as the block states (`actions.rs`).
 //!
 //! The block awaits its members in that order, so the fault it reports is
 //! the first in it, whichever member was checked first; then that no
@@ -23,7 +24,7 @@ use crate::features::levels::{FieldsFit, StatedLevels};
 use crate::features::properties::positivity::Constructed;
 use crate::features::properties::stated::Stated;
 use crate::features::uses::{Hold, Standing, hold_of};
-use crate::features::{constants, instances, termination};
+use crate::features::{actions, constants, instances, termination};
 use crate::values::{Environment, Instance, Refinements, Source};
 use crate::world::{Asked, Clock, Context, Wrong};
 
@@ -259,5 +260,9 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
         },
     );
     let declared_typed = ask(world.infer(declared)).await?;
-    termination::member_ends(world, member, (type_, declared_typed), (body, body_typed))
+    termination::member_ends(world, member, (type_, declared_typed), (body, body_typed))?;
+    let type_value = body_asked
+        .expected
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    actions::member_acts(body_asked, (member, type_value, body_typed), world).await
 }
