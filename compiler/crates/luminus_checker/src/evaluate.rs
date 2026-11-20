@@ -120,6 +120,11 @@ impl Work<'_> {
         self.waited
     }
 
+    /// The question the computation read last with no answer given.
+    pub(crate) fn last_wanted(&self) -> Option<Wanted> {
+        self.last
+    }
+
     /// The question the computation read last with no answer given,
     /// where it read one since `waited` counted `since`.
     fn stopped_since(&self, since: u64) -> Option<Wanted> {
