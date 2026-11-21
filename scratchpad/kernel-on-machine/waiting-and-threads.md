@@ -448,9 +448,10 @@ many.
 ## What to expect on many cores
 
 - **Blocks alone**, with the contention removed: by Brent's bound,
-  between W/(W/P + S) and min(P, W/S). On 10 equal cores that is 5.5 to
-  10 times (about 5.4 at this span); the work/span of 12 to 13 caps it on any number of cores.
-  Measured today, with the contention: 4.4 times on this Mac.
+  between W/(W/P + S) and min(P, W/S). On 10 equal cores that is 5.4
+  to 10 times; the work/span of 12 to 13 caps it on any number of
+  cores. Measured today, with the contention: 4.2 to 4.6 times on this
+  Mac, whose cores are not equal.
 - **With `Asks` inside blocks**: the span falls to about a third (33 ms
   against 93 ms) under the assumption above, so the cap rises to about
   34. On this Mac that buys little: the workers are already busy. It buys
