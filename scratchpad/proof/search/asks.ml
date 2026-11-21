@@ -180,21 +180,60 @@ let fill (m : machine) i (t : task0) r =
       if List.length filled = n then Engine.replace m j [ { u with prog_of = kont (Ok (enc_list (List.map snd filled))) } ]
       else Engine.replace m j [ { u with prog_of = Ask (Final (Made (park_code p n filled)), kont) } ]
 
+(* The step of the task at [i], if it can take one. *)
+let step mode (l : lang) (m : machine) i (t : task0) =
+  match mode, site_of t, t.prog_of, t.stack with
+  | Primitive, Some k, _, _ -> Some (primitive_step m i t k)
+  | Primitive, None, Ret r, [] -> Some (fill m i t r)
+  | _ -> Engine.step_task l.improve l.final cells_of l.rule l.declare m i t
+
+let fault (l : lang) (m : machine) = match Engine.moved_frozen l.improve l.whole m with
+  | Some ((y, f), x) -> Some (Engine.faulted m (FedBack (f, y, x)))
+  | None -> None
+
+(* Every step enabled, as Machine.v's `enabled`, with the primitive's. *)
 let enabled mode (l : lang) (m : machine) =
-  match mode with
-  | Derived -> Engine.enabled l.improve l.final l.whole cells_of l.rule l.declare m
-  | Primitive ->
-      match Engine.moved_frozen l.improve l.whole m with
-      | Some ((y, f), x) -> [ Engine.faulted m (FedBack (f, y, x)) ]
-      | None ->
-          List.concat (List.mapi (fun i (t : task0) ->
-              match site_of t, t.prog_of, t.stack with
-              | Some k, _, _ -> [ primitive_step m i t k ]
-              | None, Ret r, [] -> [ fill m i t r ]
-              | _ -> (match Engine.step_task l.improve l.final cells_of l.rule l.declare m i t with Some m' -> [ m' ] | None -> [])) m.tasks)
-          @ List.concat_map (fun (h : group) -> if h.gid = [] then [] else
-                                match Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m h.gid with
-                                | Some m' -> [ m' ] | None -> []) m.groups
+  match fault l m with
+  | Some m' -> [ m' ]
+  | None ->
+      List.concat (List.mapi (fun i t -> Option.to_list (step mode l m i t)) m.tasks)
+      @ List.concat_map (fun (h : group) -> if h.gid = [] then [] else
+                            Option.to_list (Engine.group_step l.improve l.final l.whole cells_of l.rule l.declare m h.gid)) m.groups
+
+(* A step of one task that no other step can see or touch: the order of
+   steps is then reduced to taking it first (`explore`).
+   The kinds: a reading of the scope or the contexts, a name made, a put,
+   a question entered or answered by the asker's own open questions, a
+   return to an asker, a check of stage 0 made, a check that agrees. Each
+   is enabled in every machine that holds the task, and what it gives is
+   a function of the task alone: it reads no layer, no group and no other
+   task. A kind that opens a round, fails a check, or reads or tells a
+   fact reaches outside the task; so the step is taken as local only
+   where it is seen to have changed nothing but the task, replaced by
+   tasks in its group. Every other step reads a task only through its
+   group (to move it with a group kept, or drop it with a group that
+   ends), or where a group that holds it steps, which no such group can
+   do while the task can step: only a settled group freezes a fact for
+   the tasks inside it, sets them aside for a trial, or reads what they
+   wait on. *)
+let local_kind (t : task0) = match t.prog_of, t.stack with
+  | Ask ((Depth | TypeAt _ | ValueAt _ | KnownAt _ | InForce _ | NewCell Name), _), _ -> true
+  | Ask (Ruled _, _), _ -> site_of t = None
+  | Put _, _ | Check _, _ | Ret _, (Back _ :: _ | CheckOf _ :: _) -> true
+  | _ -> false
+let only_the_task (m : machine) (t : task0) (m' : machine) =
+  m'.groups == m.groups && m'.awaiting == m.awaiting && m'.items == m.items && m'.aside == m.aside
+  && m'.verdicts == m.verdicts && m'.said == m.said
+  && List.for_all (fun (u : task0) -> u.group_of = t.group_of)
+       (List.filteri (fun j _ -> j < List.length m'.tasks - List.length m.tasks + 1) m'.tasks)
+let local_step mode (l : lang) (m : machine) =
+  let rec first i = function
+    | [] -> None
+    | t :: rest ->
+        match if local_kind t then step mode l m i t else None with
+        | Some m' when only_the_task m t m' -> Some m'
+        | _ -> first (i + 1) rest in
+  first 0 m.tasks
 
 (* ------------------------------------------------------------ endings *)
 
@@ -225,13 +264,27 @@ let show_ending e =
     (if e.waited = [] then "" else "; waited " ^ String.concat ", " e.waited)
     (if e.clashes = [] then "" else "; met " ^ String.concat ", " e.clashes)
 
-let fingerprint (m : machine) =
-  let s x = Marshal.to_string x [ Marshal.Closures; Marshal.No_sharing ] in
-  let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
-  let group (g : group) = { g with layer = List.sort compare (List.sort_uniq compare (List.map fst g.layer) |> List.map (fun f -> (f, List.assoc f g.layer)));
-                                   made = List.sort compare g.made } in
-  Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
-                    sorted Fun.id m.aside, List.sort compare m.verdicts, sorted Fun.id m.said))
+(* A state's fingerprint: the digest of each part as bytes (closures with
+   what they hold), each list sorted, a layer read as the facts it holds.
+   Two machines share it where their parts are equal as bytes. A part a
+   step left alone is the same value in the next machine, so its digest
+   is taken from the machine before, found by physical equality. *)
+type parts = { p_tasks : (task0 * Digest.t) list; p_groups : (group * Digest.t) list; p_awaiting : (waiter * Digest.t) list;
+               p_items : (item * Digest.t) list; p_aside : (set_aside * Digest.t) list }
+let no_parts = { p_tasks = []; p_groups = []; p_awaiting = []; p_items = []; p_aside = [] }
+let bytes x = Marshal.to_string x [ Marshal.Closures; Marshal.No_sharing ]
+let digests before f l = List.map (fun x -> (x, match List.assq_opt x before with Some d -> d | None -> Digest.string (bytes (f x)))) l
+let normal_group (g : group) =
+  { g with layer = List.sort compare (List.sort_uniq compare (List.map fst g.layer) |> List.map (fun f -> (f, List.assoc f g.layer)));
+           made = List.sort compare g.made }
+let fingerprint before (m : machine) =
+  let parts = { p_tasks = digests before.p_tasks Fun.id m.tasks; p_groups = digests before.p_groups normal_group m.groups;
+                p_awaiting = digests before.p_awaiting Fun.id m.awaiting; p_items = digests before.p_items Fun.id m.items;
+                p_aside = digests before.p_aside Fun.id m.aside } in
+  let sorted l = List.sort compare (List.map snd l) in
+  (Digest.string (bytes (sorted parts.p_tasks, sorted parts.p_groups, sorted parts.p_awaiting, sorted parts.p_items,
+                         sorted parts.p_aside, List.sort compare m.verdicts, List.sort compare (List.map bytes m.said))),
+   parts)
 
 (* No hole made by two groups, or twice by one. *)
 let holes_once (m : machine) =
@@ -240,22 +293,52 @@ let holes_once (m : machine) =
 
 let cap = ref 400_000
 exception Cut
-(* Every ending of every order; whether a hole was made twice. *)
+
+(* With REDUCE=0 every enabled step is taken in every machine. *)
+let reduce = ref (Sys.getenv_opt "REDUCE" <> Some "0")
+
+(* Every ending of every order; whether a hole was made twice.
+
+   Each machine reached is kept by its fingerprint, and one seen already
+   is not explored again. Where a task can take a local step
+   (`local_step`), that step alone is taken: a persistent set of one step
+   (Godefroid, "Partial-Order Methods for the Verification of Concurrent
+   Systems", 1996, chapter 4). Why that loses nothing: let t be the local
+   step at s, and π a path from s that does not take it. The same steps
+   run from s.t, with t's result in place of t, give the same machine but
+   for that task, step by step, since no step of π reads it; once a step
+   of π drops the task, the two paths meet. If π ends where nothing can
+   step, the task is gone by then, as it could still step (a fault would
+   be a step too). If π takes t,
+   t moves to its front. So every ending reached from s is reached from
+   s.t, and every set of groups, which is all that `holes_once` reads.
+   Where t leads back to a machine on the path being explored, every step
+   is taken, so that no step is put off around a cycle. The cost of a
+   machine is its fingerprint and, where no task has a local step, one
+   step of each task and group. *)
 let explore mode sys =
   let l = lang mode sys in
   let m0 = Engine.conductor [ block_kind 0; block_kind 1 ] [] [] in
-  let seen = Hashtbl.create 1024 and ends = ref [] and twice = ref false in
-  let rec go m depth =
+  let seen = Hashtbl.create 1024 and path = Hashtbl.create 64 and ends = ref [] and twice = ref false in
+  let rec go m (k, parts) depth =
     if depth > 3000 || Hashtbl.length seen >= !cap then raise Cut;
-    let k = fingerprint m in
     if not (Hashtbl.mem seen k) then begin
       Hashtbl.add seen k ();
+      Hashtbl.add path k ();
       if not (holes_once m) then twice := true;
-      match enabled mode l m with
-      | [] -> let e = ending_of [ 0; 1 ] m in if not (List.mem e !ends) then ends := e :: !ends
-      | ms -> List.iter (fun m' -> go m' (depth + 1)) ms
+      let next m' = (m', fingerprint parts m') in
+      let every () = List.map next (enabled mode l m) in
+      let steps =
+        if not !reduce || fault l m <> None then every ()
+        else match local_step mode l m with
+          | Some m' -> let (_, (k', _)) as n = next m' in if Hashtbl.mem path k' then every () else [ n ]
+          | None -> every () in
+      (match steps with
+       | [] -> let e = ending_of [ 0; 1 ] m in if not (List.mem e !ends) then ends := e :: !ends
+       | _ -> List.iter (fun (m', f) -> go m' f (depth + 1)) steps);
+      Hashtbl.remove path k
     end in
-  go m0 0;
+  go m0 (fingerprint no_parts m0) 0;
   (!ends, !twice, Hashtbl.length seen)
 
 (* ------------------------------------------------------------ checking *)
