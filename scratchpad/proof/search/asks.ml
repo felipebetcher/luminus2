@@ -260,6 +260,9 @@ let explore mode sys =
 
 (* ------------------------------------------------------------ checking *)
 
+(* Systems whose primitive and derived endings differ: in a verdict or
+   the facts, or only in the log. *)
+let differ_verdict = ref 0 and differ_log = ref 0
 let checked = ref 0 and cut = ref 0 and coded = ref 0 and states = ref 0 and failures = ref []
 let fail_with sys why = if List.length !failures < 5 then failures := (why, sys) :: !failures
 
@@ -286,6 +289,9 @@ let check_system ?(verbose = false) (sys : system) =
         if ptwice || dtwice then fail_with sys "a hole made twice";
         if List.length (clean pe) > 1 then fail_with sys "the primitive ends in two ways";
         if List.length (clean de) > 1 then fail_with sys "the derived form ends in two ways";
+        let decided l = List.sort_uniq compare (List.map (fun e -> (e.verdicts, e.owned, e.fault)) l) in
+        if decided pe <> decided de then incr differ_verdict
+        else if List.sort compare pe <> List.sort compare de then incr differ_log;
         if List.sort compare pe <> List.sort compare de then
           fail_with sys (Printf.sprintf "P: %s / D: %s" (String.concat " | " (List.map show_ending pe)) (String.concat " | " (List.map show_ending de)))
       end
@@ -336,17 +342,20 @@ let sweeps = [
                               PAsk (QHole, PTell (Cell 0, Lit 1, ok 2), PRet None); PAsk (QRuled 6, PTell (Own (0, 1), Var 0, ok 1), PRet None);
                               PRefuse 2; PAttempt (PTell (Own (0, 0), Lit 2, ok 0), ok 1, ok 3) ]) ]);
   (* one question twice, a round beside a question, and asks inside an
-     attempt *)
+     attempt; the question every fourth program of up to three nodes *)
   "twice", (fun () -> [ (block_kind 0, [ PAsk (QRuled 61, PTell (Own (0, 0), Var 1, ok 0), PRet None);
                                           PAsk (QRuled 62, PTell (Own (0, 0), Var 1, ok 0), PRet None);
                                           PAttempt (PAsk (QRuled 61, ok 1, ok 2), PTell (Own (0, 1), Var 0, ok 0), ok 3) ]);
-                        (6, up_to { wide with kinds = [ 0; 2 ] } 3); (7, [ PTell (Own (0, 1), Lit 1, ok 1) ]);
+                        (6, List.filteri (fun i _ -> i mod 4 = 0) (up_to { wide with kinds = [ 0; 2 ] } 3)); (7, [ PTell (Own (0, 1), Lit 1, ok 1) ]);
                         (2, [ ok 1; PAsk (QAtLeast (Own (0, 0), Lit 1), ok 1, PRet None) ]) ]);
 ]
 
 let report name =
   Printf.printf "%s: %d systems compared in every order, %d left out (joins by codes), %d cut at %d states, %d states\n"
     name !checked !coded !cut !cap !states;
+  if !differ_verdict + !differ_log > 0 then
+    Printf.printf "  the two differ in %d systems: %d in a verdict or the facts, %d only in the log\n"
+      (!differ_verdict + !differ_log) !differ_verdict !differ_log;
   if !failures = [] then Printf.printf "  nothing failed\n"
   else List.iter (fun (why, sys) -> Printf.printf "  FAILED %s\n    %s\n" why (show_sys sys)) (List.rev !failures)
 

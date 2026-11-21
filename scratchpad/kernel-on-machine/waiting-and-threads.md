@@ -117,23 +117,46 @@ the one door to parallelism for rules and computations alike.
 ### 1. The semantics: Machine.v does not change
 
 - `Ask` stays a call.
-- `Asks [q1, …, qn]` is new in `luminus_rules`. Its meaning is the
-  program of point 2 above: each question runs as a task beside the asker,
-  in the asker's space, and the asker goes on once every answer is in.
-  It is a derived form, so `ends_alike` covers it with no new proof.
+- `Asks [q1, …, qn]` is new in `luminus_rules`. Its meaning is a program
+  of Machine.v, its derived form: for each question in turn, a hole is
+  made and put in a new slot of the scope, and a wrapper question is
+  checked on that slot and the question's view; the wrapper's rule asks
+  the question and tells the hole a code of the answer. Then the asker
+  reads each hole final, in order, and goes on outside the slots. It is
+  a program, so `ends_alike` covers it with no new proof.
+- The engine runs `Asks` as a primitive. Question i is a task beside the
+  asker, in its group, at the place the i-th of n asks in turn would be
+  asked at. The asker is parked at the place after the n-th, and the task
+  that fills the last slot puts it back. A place is advanced past an ask
+  whatever the ask did (Machine.v, `back_to`), so every place is fixed
+  before anything runs. L1 (section 7) is that the primitive ends as the
+  derived form does. *Searched*: `../proof/search/asks.ml` runs both in
+  every order over the extracted Machine.v, on the sweeps and programs
+  given in section 7.
+- The derived form checks every question, the first too, in the order
+  of the list. A form that asks the first question itself after checking
+  the others runs it at a place after theirs, while the primitive runs it
+  first, and Machine.v chooses items and refuses stuck groups by place.
+  *Searched* (`VARIANT=first_asked`): see section 7.
 - The answers come back **in the order of the questions**, whatever order
   they were found in. A rule that stops at the first refusal stops at the
   first in its list. So the fault a block reports does not follow the
-  schedule. *Argued* (by construction).
-- Question i runs at the place the i-th of n asks in turn would run at.
-  A place is advanced past an ask whatever the ask did (Machine.v,
-  `back_to`), so this place is fixed before anything runs, and the names
-  a question makes are the same in every schedule. *Argued.*
+  schedule. *Argued* by construction; the search above compares the
+  derived form, whose reads are in order.
+- The names a question of `Asks` makes are the same in every schedule:
+  *searched* above (the primitive ends alike in every order). Two runs
+  of one question at once never make one hole, and none makes a hole
+  made already: *proved*, `holes_made_once`
+  (`../proof/rules/HolesMadeOnce.v`), from the place discipline of every
+  reached machine (`places_fresh`, `reached_full` in
+  `../proof/rules/Preserved.v`, which rests on seven step lemmas
+  admitted there, as `ends_alike` does).
 - `Asks` means "asked whatever the others answer". It may answer a
   program that asking in turn leaves stuck: one question reads a fact the
   other tells. *Searched*: "Asks: two questions in flight, the first
-  reads what the second tells" answers in every order; "the same two
-  asked in turn" is refused as stuck.
+  reads what the second tells" answers in every order, in `asks.ml` and
+  in `wide.ml`; "the same two asked in turn" is refused as stuck
+  (`wide.ml`).
 - A rule may use `Asks` only where it would ask every question whatever
   the others answer. Asking the argument of a call before the function
   is known to have that type is not that: it checks a term against a
@@ -199,7 +222,9 @@ every block are its work.
   runs, so what is left of the asker after q1 is exactly the other
   questions. *Argued.*
 - **The join.** The asker keeps a count and a slot for each answer. The
-  worker that fills the last slot pushes the asker on its own deque.
+  worker that fills the last slot pushes the asker on its own deque,
+  counting the asker before it uncounts the task it ran (as a tell
+  counts what it wakes, below).
 - **Waking.** A tell that wakes a task pushes it on the teller's deque:
   the task will read what the teller just wrote.
 - **A worker with nothing to do** steals from a deque chosen at random.
@@ -215,81 +240,143 @@ every block are its work.
 task running it, if any. Where a task asks a question:
 1. a question open on the asker's own frames answers at once, as today;
 2. a record that holds where it is asked is taken, as today;
-3. else, where another task runs the question and is **stepping** (not
-   waiting on a fact, not itself waiting on a run), the asker waits for
-   that run, and asks again when it ends;
+3. else, where another task runs the question and **can step now** (it
+   is ready or running: not blocked on a fact or waiting on a run, nor
+   waiting for its attempt, to open a trial, on its `Asks` or to answer
+   its group, nor in a failed attempt), the asker waits for that run;
 4. else the asker runs the question itself, beside any other run of it.
 
-A task that stops stepping lets its waiters go, and each asks again. So
-a wait always points at a task that is stepping, and a stepping task
-ends, waits on a fact or waits on a run in finitely many steps (each run
-ends: the budget refuses where one would not). So no wait lasts for
-ever. When a run ends, its waiters take its record only where it holds
-for them: what the questions open said of each question the run asked
-must be what they say for the waiter. Otherwise the waiter runs the
-question itself. This is the memory's rule today, and Memory.v's
+A task lets the tasks waiting on its runs go whenever it can no longer
+step, for whatever reason, when it leaves a failed attempt, and when the
+run ends; each asks again. A task waiting on a run is counted as a task
+that can step, in every space around it. So a wait always points at a
+task that can step, and such a task ends its run, stops being able to
+step or leaves in finitely many steps (each run ends: the budget refuses
+where one would not). So no wait lasts for ever. When a run ends, its
+waiters take its record only where it holds for them: each fact it read,
+each question it asked (and what the questions open said of it) and each
+tell it made, checked where the waiter asks. Otherwise the waiter runs
+the question itself. This is the memory's rule today, and Memory.v's
 `replays` proves a record taken where it holds gives the run's answer.
-*Searched*: `threads/once.py` runs every interleaving of 34,398 systems
-of two tasks and two questions (each rule up to two steps of asks, reads
-and tells), and every ending is the ending of the machine with no memory,
-with no task left waiting on a run and no cycle of steps. Waiting on a
-run whose task is not stepping deadlocks, and taking a record without
-checking what is open gives another answer: each variant fails the
-search. This is the rustc and Salsa question with one difference: their
+
+Two runs of one question at once are two runs of Machine.v, where every
+ask runs its rule: each makes its own holes, named by its place, and
+fills only them (`holes_made_once`, section 1). A run that made a hole
+leaves no record, so no waiter takes another run's holes.
+
+This is the rustc and Salsa question with one difference: their
 fall-back on a cycle is an error, ours is "run it yourself", which is
 always correct. So we need neither rustc's deadlock handler nor Salsa's
 graph of who waits on whom: a waiter is let go as soon as the task it
-waits on stops stepping.
+waits on cannot step.
+
+Why "can step now", and not "not waiting on a fact or on a run": under
+the second, an asker may wait on a run whose task waits to open a trial,
+while the asker is counted in the space that must settle for the trial
+to open. Neither ever moves (`VARIANT=text_stepping` below deadlocks).
+*Searched* with the rest of the scheduler, below.
 
 **Settling without a global lock on every step.** The engine counts,
-for each space, the tasks active in it (`choosing.rs`, `recount`): a
-running task in every space around it, a task blocked on a fact only in
-the spaces strictly inside the one that made the fact. A space with a
-count of 0 may be stable. On many threads:
+for each space, the tasks active in it (`choosing.rs`, `active_in`):
+- a task that can step, or that waits on a run, in every space around
+  it;
+- a task blocked on a fact, in the spaces from its own out to the first
+  whose frame made the fact (a trial and a round are seen through, so a
+  task inside a trial waiting on a fact of the trial's frame counts in
+  no space);
+- a task waiting for its attempt, to open a trial, on its `Asks` or to
+  answer its group, in none.
+
+A space with a count of 0 is stable. On many threads:
 - a tell takes the fact's lock, joins, and wakes under it each task
   whose threshold now holds, counting the woken task before it lets go;
 - a read takes no lock where the value already meets its threshold;
   otherwise it takes the lock, reads again, and registers as a waiter;
+- every other write takes the lock of each fact it writes and wakes as a
+  tell does: a record told again where it is taken, and the join of a
+  kept space's layer into the space around. A round kept as its rule
+  answers is a step of its rule's task, taken while its frame runs on
+  other workers, and its join wakes tasks of the frame that wait on what
+  the round told;
+- a task that opens an attempt or a round counts the body in the new
+  space before any other thread can see the space;
+- a task that puts another back (a woken reader, the asker of `Asks`, a
+  waiter) counts it before it uncounts itself;
 - a count is an atomic word, changed in place;
 - a step of a space takes the machine's settle lock: one at a time, the
   innermost first, as today, and only of a space whose count is 0.
 
-A task step takes no lock but a fact's. A space whose count is 0 has no
-task in it that can step, and no task outside it can tell a fact its
-tasks wait on, since a tell stands on a fact made in its frame (Machine.v,
-C1). So the settle step acts on a part of the machine no other thread
-touches. A teller stands inside the space that made the fact it tells, so
-it is counted wherever the task it wakes is to be counted, until its step
-ends: no count reaches 0 while a woken task is on its way to a deque.
-*Searched*: `threads/quiescence.py` runs every interleaving of 39,529
-systems on two worker threads and one settler (a frame and an attempt
-inside it; tasks of up to two steps of tells, reads and conflicts),
-19,604,920 states. Wherever a space steps, Machine.v's `settled` holds of
-it; where nothing can move, no wake was lost and every count is what a
-scan finds. A reader that registers without the lock, or a teller that
-uncounts itself before it counts the task it woke, fails the search.
+Nothing inside a space whose count is 0 can step, and no task outside it
+can tell a fact its tasks wait on, since a tell stands on a fact made in
+its frame (Machine.v, C1). So its inside moves only by the settler. What
+a step of it writes outside it, the layer joined into the space around
+and the waiter put back, it writes as a task step does: under the facts'
+locks, counting each task it puts back before it lets go. A teller
+stands inside the space that made the fact it tells, so it is counted
+wherever the task it wakes is to be counted, until its step ends: no
+count reaches 0 while a woken task is on its way to a deque.
 
-What the search does not cover: the steps of a space other than refusing
-a stuck attempt and failing one by a conflict (keeping a group, freezing
-a fact, opening a trial, a round run again). Each acts only on a part
-whose count is 0, by the argument above. *Argued.*
+*Searched*: `threads/protocol.ml` runs a small Machine.v (a block's frame,
+attempts, trials, rounds, checks, `Asks`, facts read whole, conflicts,
+stuck spaces refused, and the memory) under two schedulers: every order
+of atomic steps with every ask running its rule (the reference), and
+three worker threads with a settler, each count change, push and unlock
+a step of its own. It checks that every space the settler steps is
+settled by a scan; that no ending leaves a task that can step, waits on
+a run or has lost a wake; that every count is what a scan finds; that no
+cycle of steps exists; and that every ending of the threads is an ending
+of the reference. Nothing failed, every interleaving of each system
+explored (`threads/run.sh`):
+
+| Systems drawn | Workers | Systems | States | Cut at 2M states |
+|---|---|---|---|---|
+| seed 3 | 3 | 2,990 | 17.5M | 7 |
+| seed 13, each with an attempt inside a trial inside the block | 3 | 4,986 | 42.1M | 13 |
+| seed 7 | 4 | 597 | 8.3M | 3 |
+
+Of the 7,976 systems on three workers, each kind of step was met in this
+many: a trial opened 4,819, kept 1,444; an attempt opened
+inside a trial 3,215; an attempt kept 771; a round kept as its rule
+answers 1,136, run again 1,136; a fact read whole frozen 1,812; a
+conflict failing an attempt 453, a trial 339; a stuck attempt or block
+refused 3,717, a stuck trial 3,220; a record taken 1,109; a task
+waiting on another's run 974; a fault 175; three threads busy at once
+4,906. Nine variants each fail, on systems written by hand and on drawn
+ones: a reader that registers without the lock, a teller that uncounts
+itself before it counts the task it woke, waiting on a run whose task
+cannot step, taking a record without checking what it read, "stepping"
+as not waiting on a fact or a run, a task waiting on a run counted
+nowhere, a failed attempt's waiting tasks left counted, a join of a kept
+space that wakes nothing, and a new space's count set after it can be
+seen.
 
 **Conflicts, refusals and faults.**
 - A conflict fails its attempt at once: an atomic mark on the attempt,
-  the first one wins, and the attempt's waiter goes on at once with the
-  fixed refusal. Tasks of the attempt on other workers see the mark at
-  their next step and leave, uncounting themselves. Until then they can
-  write only inside the attempt (C1) and into the memory, whose records
-  hold for whoever their reads hold for. *Searched* for the counts
-  (`quiescence.py`, programs with `fail`); *argued* for the rest.
+  the first one wins. The thread that wins counts the attempt's waiter,
+  pushes it with the fixed refusal, and then drops every task of the
+  attempt that cannot step (blocked, waiting for its attempt, to open a
+  trial, on its `Asks` or to answer), each under its fact's lock,
+  uncounting it. A trial given back gives its frame fresh copies of what
+  it took, counted before anything else sees them. Tasks of the attempt
+  running on other workers see the mark at their next step and leave,
+  uncounting themselves. Until then they can write only inside the
+  attempt (C1) and into the memory, whose records are checked where they
+  are taken. *Searched* by `protocol.ml`, above.
+- Why the failing thread drops what cannot step: a blocked task is
+  counted in the spaces between it and the frame that made its fact,
+  which may include the space around the failed attempt. Left there
+  until it steps, which it never does, it keeps that space from
+  settling, and the settler steps the space around that one first, out
+  of order (`VARIANT=leave_blocked` fails).
 - The log (`said`) is written in whatever order things were met.
   Machine.v already says which conflict comes first follows the order.
   On many threads it differs from run to run, so it is read sorted by
   place. The verdict and its data do not depend on it.
 - A fault (a fact read whole moved after its freeze) ends the run. It is
   a defect of the rules, not of the program, and whether it happens may
-  follow the order (rules/Closing.v says so). On many threads it may
-  appear in one run and not the next. The tests below are what find it.
+  follow the order (rules/Closing.v says so): a conflict that drops the
+  writer first hides it. On many threads it may appear in one run and
+  not the next. Test 6 below finds it in every run.
 
 ### 4. Blocks are tasks of the same pool
 
@@ -351,38 +438,79 @@ With `Asks`, several tasks are ready, so orders differ for real.
    atomics and locks in `luminus_checker` and the rules, but in files it
    lists, with what each stands on. Today one exists:
    `equality.rs`, `own_term`, a memo of a pure function under a lock.
-5. **The protocols.** `threads/quiescence.py` and `threads/once.py` are
-   the reference for the two protocols. The Rust is tested against them
-   by running the engine's own atomic sections in every order on small
-   programs, a scheduler that test builds put in place of the threads.
+5. **The protocols.** `threads/protocol.ml` is the reference for the
+   protocols of section 3. The Rust is tested against it by running the
+   engine's own atomic sections in every order on small programs, a
+   scheduler that test builds put in place of the threads.
+6. **Faults, by conflicts last.** Tests 1 and 2 sample orders, so a
+   fault that only some orders reach is found by chance. A fault follows
+   the order only where a conflict may drop the writer first (Machine.v);
+   so test builds run each block once more with a schedule that takes a
+   step that fails an attempt only where nothing else can step. *Searched*
+   (`threads/protocol.ml`, `faults`): of 20,000 systems aimed at the
+   race (tasks of an attempt that read a fact whole, write it and fail,
+   beside each other, alone, nested or in a trial), 922 fault in some
+   order and 81 of those only in some orders; every order that takes
+   conflicts last faults in all 922, and taking conflicts first misses
+   77. Every thread schedule is a Machine.v order (L2), so, as far as
+   the search reaches, this one schedule finds every fault threads can
+   reach. A conflict met by a join that refuses is left out of the
+   search (its model has none): for it, this is *argued*.
 
 ### 7. The proofs
 
 Machine.v does not change, so `ends_alike` and Memory.v's `replays`
-stand as they are. What is not proved, with the reason to believe each:
+stand as they are. Of the four lemmas the design adds:
 
-- **L1, `asks_simulates`**: a run of the engine with the primitive
-  `Asks` is a run of Machine.v with the derived form, with the hole, the
-  slot and the wrapper's steps left out. Reason: the derived form's extra
-  steps read and tell only a hole made in the asker's frame, which no
-  other program names. The corpus of the engine (`tests/corpus.rs`)
-  compares the Rust with the model's endings, and the four programs
-  above join it.
+- **L1, `asks_simulates`**: the engine's primitive `Asks` ends as its
+  derived form does. *Searched*, not proved: `../proof/search/asks.ml`
+  writes the primitive as one more step over the extracted Machine.v and
+  runs it and the derived form in every order. On {ASKS} systems (every
+  block of up to three nodes asking at once, with two questions of up to
+  two; two questions asked at once, the first every rule of up to three
+  nodes over asks, holes, attempts, later stages and rounds; one question
+  asked twice, and a round beside a question) and seven programs by hand,
+  the primitive ends alike in every order, its endings are the derived
+  form's (verdicts, facts, what a stuck block waited on, what a refused
+  one met, cells compared as cells), and no hole is made twice.
+  {FIRSTASKED}
+  To prove it, Machine.v would need the primitive: a verb and a frame
+  for the slots, and a simulation over every step, its diamonds again.
+  The corpus of the engine (`tests/corpus.rs`) compares the Rust with
+  the model's endings, and the programs of `asks.ml` join it.
 - **L2, `steps_linearize`**: on many threads, every run of the engine
-  is a run of the machine in some order of its steps. Reason: a task's
-  step reads and writes facts under their locks, its frames are its own,
-  and a space step acts only where nothing else can move.
-  `quiescence.py` covers the counts.
-- **L3, `waits_end`**: no wait on a run lasts for ever, and a record taken
-  after one is a record that holds. Reason: the argument and the search
-  above, and `replays`.
+  ends as a run of the machine in some order of its steps. *Searched*:
+  `threads/protocol.ml` (section 3) compares every interleaving of three
+  workers and a settler with every order of the reference, and checks
+  that each space step is taken where Machine.v's `settled` holds.
+  Not proved: the model of threads is in OCaml. Its steps under a lock
+  are atomic, as the Rust's critical sections are; a lock-free read of
+  several layers is one step in it, which a Rust reader of a value that
+  only grows may split.
+- **L3, `waits_end`**: no wait on a run lasts for ever, and a record
+  taken after one is a record that holds. *Searched*: no ending of
+  `protocol.ml` leaves a task waiting on a run, and no cycle of steps
+  exists; a record is taken only where each read, question and tell it
+  holds is checked, and `replays` gives its answer.
 - **L4, `leavers_unseen`**: what a task of a failed attempt does between
-  the failure and its leaving is seen by no other run. Reason: C1 and
-  the memory's rule for records.
+  the failure and its leaving is seen by no other run. *Searched* by the
+  same comparison of endings: the tasks of a failed attempt or trial go
+  on to their next step, and records they leave are taken elsewhere only
+  where they hold.
+- **Holes run twice**: two runs of one question at once make holes
+  apart, and neither makes a hole made already. *Proved*:
+  `holes_made_once` (`../proof/rules/HolesMadeOnce.v`), over every
+  reached machine, from
+  `places_fresh`. It rests, as `ends_alike` does, on the invariants of a
+  reached machine, whose preservation has seven step lemmas admitted in
+  `Preserved.v` (a group cleared, kept or resumed, and a trial opened or
+  given back), which the searches check on every state.
 
-Each is about the engine, not the semantics, and each has a search or a
-test beside it. Writing them in the model would mean a machine with
-threads and locks in Machine.v, which this round does not propose.
+What remains argued: that the Rust's atomic sections are those of
+`protocol.ml` (test 5 checks it), the parts `protocol.ml` leaves out
+(items chosen by place, other blocks, a join that refuses, names of
+holes), and L1 for rules that join two codes by their order, which the
+search leaves out.
 
 ## Costs
 

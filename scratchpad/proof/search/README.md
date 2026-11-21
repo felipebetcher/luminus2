@@ -365,3 +365,26 @@ The orders of items are where B3 shows. M takes items by the text, so
 the first and second B3 programs differ only by the text: answer, then
 refused. Under B3 the order would be the order the checks were kept. In
 the third program that follows the schedule, so the verdict would too.
+
+## `Asks` against its derived form (`asks.ml`)
+
+`./run.sh asks SWEEP` runs `Asks [q1, …, qn]` as the engine would, a
+step added to the extracted Machine.v, against its derived form, a
+program of Machine.v (`../../kernel-on-machine/waiting-and-threads.md`,
+section 1 and L1). `./run.sh asks named` runs seven programs by hand.
+Both are run in every order. A system passes where the primitive ends
+alike in every order (verdicts and facts, but where a fault follows the
+order), its endings are the derived form's (verdicts, facts, what a
+stuck block waited on, what a refused one met; a cell compared as a
+cell, since the derived form names its cells one level deeper), and no
+hole is made twice in any machine reached.
+
+| Sweep | What varies | Systems | States | Failed |
+|---|---|---|---|---|
+| blocks | block 0 every program of up to 3 nodes that asks at once; q6 up to 2; q7 one of two | 16,000 | 13.7M | 0 |
+| rules | two questions asked at once: q6 every rule of up to 3 nodes over asks, holes, attempts, later stages and rounds; q7 one of six | 17,490 | 31.5M | 0 |
+| twice | one question asked twice, a round beside a question, asks inside an attempt; q6 every fourth rule of up to 3 nodes | 3,438 | {TWICESTATES} | {TWICEFAILED} |
+
+With `VARIANT=first_asked` the derived form asks the first question
+itself after checking the others, so it runs at a place after theirs.
+{FIRSTASKED}
