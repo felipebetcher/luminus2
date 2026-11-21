@@ -2,8 +2,12 @@
 """Turns the functions of evaluation (`evaluate.rs`) that take the work
 into coroutines of the frame stack (`pausable.rs`): each keeps its plain
 signature, which drives its coroutine, and the coroutines call each other
-by `call!`. Calls out of evaluate.rs stay plain. Run once on the file as
-the branch's parent commit has it."""
+by `call!`. Calls out of evaluate.rs stay plain. It reads evaluate.rs as
+the commit before the conversion has it:
+
+    git checkout 701f8dd2 -- compiler/crates/luminus_checker/src/evaluate.rs
+    python3 convert_evaluate.py [--nest results/evaluate-stacked-edges.txt]
+"""
 import os, re
 
 HERE = os.path.dirname(os.path.abspath(__file__))

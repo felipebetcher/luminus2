@@ -1,0 +1,9 @@
+# The checker over the programs net, release profile, 6 threads; two runs each.
+rel-base-a	cycles=59797467390	instructions=189454021955	microseconds=15916158	
+rel-base-b	cycles=61507141408	instructions=189604118584	microseconds=16460213	
+rel-inplace-a	cycles=65271159314	instructions=203007674088	microseconds=17183942	
+rel-inplace-b	cycles=62951984628	instructions=202683900920	microseconds=16672720	
+
+# opt-level 0 (profile.dev with opt-level=0, debug=0): the net aborts on a stack overflow, the baseline as the prototype; each folder alone aborts too.
+o0-base-a (aborted)	blocks=13255	instructions=1035393500152	
+o0-inplace-a (aborted)	blocks=7892	instructions=490888019729	
