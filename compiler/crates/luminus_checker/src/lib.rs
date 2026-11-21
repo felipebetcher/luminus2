@@ -115,6 +115,7 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
 
 fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     let start = std::time::Instant::now();
+    let counted = luminus_structures::thread_counts();
     let mut world = World::new(block);
     let language = NothingIn::new()
         .fact::<LevelsTold>()
@@ -214,6 +215,8 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     };
     let (counts, steps) = (machine.counts(), machine.steps_taken());
     drop(machine);
-    measure::measure(counts, steps, &mut world, start.elapsed());
+    let ended = luminus_structures::thread_counts();
+    let spent = (ended.0 - counted.0, ended.1 - counted.1);
+    measure::measure(counts, steps, &mut world, start.elapsed(), spent);
     said
 }

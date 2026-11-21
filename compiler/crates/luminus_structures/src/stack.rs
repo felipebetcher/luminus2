@@ -518,6 +518,47 @@ pub fn deeper<Context, T>(
     cross(context, stack, level)
 }
 
+std::thread_local! {
+    /// The instructions and cycles levels this thread handed to a stack
+    /// grown retired there.
+    static CROSSED: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The instructions and cycles this thread has retired, as the processor
+/// counts them, with those of the levels it handed to a stack grown: the
+/// checker's measure. macOS gives a thread's own by the call
+/// `thread_selfcounts` (number 186, kind 1 for the pair); elsewhere, and
+/// where the call fails, they are zero.
+#[must_use]
+pub fn thread_counts() -> (u64, u64) {
+    let own = own_counts();
+    let crossed = CROSSED.with(std::cell::Cell::get);
+    (own.0 + crossed.0, own.1 + crossed.1)
+}
+
+#[cfg(target_os = "macos")]
+fn own_counts() -> (u64, u64) {
+    unsafe extern "C" {
+        fn syscall(number: i32, ...) -> i32;
+    }
+    let mut counts = [0_u64; 2];
+    // SAFETY: the call writes at most the 16 bytes it is given.
+    let failed = unsafe { syscall(186, 1_i32, counts.as_mut_ptr(), 16_usize) };
+    if failed != 0 {
+        return (0, 0);
+    }
+    (counts[0], counts[1])
+}
+
+#[cfg(not(target_os = "macos"))]
+fn own_counts() -> (u64, u64) {
+    (0, 0)
+}
+
+/// How many times a level crossed to another stack, over the process:
+/// read by the checker's measure.
+pub static CROSSINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[inline(never)]
 fn cross<Context, T>(
     context: &mut Context,
@@ -525,8 +566,20 @@ fn cross<Context, T>(
     level: impl FnOnce(&mut Context) -> T,
 ) -> Option<T> {
     let grown = stack(context).grow()?;
+    CROSSINGS.fetch_add(1, Ordering::Relaxed);
     let draw = Draw::of_this_thread();
-    let result = grown.run(|| draw.run(|| level(context)));
+    let (result, spent) = grown.run(|| {
+        draw.run(|| {
+            let before = thread_counts();
+            let result = level(context);
+            let after = thread_counts();
+            (result, (after.0 - before.0, after.1 - before.1))
+        })
+    });
+    CROSSED.with(|crossed| {
+        let (instructions, cycles) = crossed.get();
+        crossed.set((instructions + spent.0, cycles + spent.1));
+    });
     stack(context).shrink();
     Some(result)
 }

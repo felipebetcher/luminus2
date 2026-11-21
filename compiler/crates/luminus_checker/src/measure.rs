@@ -14,7 +14,12 @@
 //!   run that takes up a stop runs before it is back where it stopped
 //!   (`waiting.rs`, `Computed`);
 //! - `microseconds`: the check's time, from the world made to the
-//!   verdict.
+//!   verdict;
+//! - `instructions`, `cycles`: what the thread retired over the check
+//!   (`luminus_structures::thread_counts`), with the levels it ran on a
+//!   stack grown (`deeper`);
+//! - `crossings_so_far`: the levels that crossed to a stack grown, over
+//!   the process, when the line was written.
 //!
 //! The totals of a run, with the programs net as the example:
 //!
@@ -32,7 +37,13 @@ use luminus_machine::Counts;
 use crate::World;
 
 /// Writes what the check of a block cost, where a file is named.
-pub(crate) fn measure(counts: Counts, steps: u64, world: &mut World<'_>, time: Duration) {
+pub(crate) fn measure(
+    counts: Counts,
+    steps: u64,
+    world: &mut World<'_>,
+    time: Duration,
+    (instructions, cycles): (u64, u64),
+) {
     let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
         return;
     };
@@ -48,12 +59,13 @@ pub(crate) fn measure(counts: Counts, steps: u64, world: &mut World<'_>, time: D
         "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
          steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tsteps_again={}\t\
-         microseconds={}\n",
+         microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\n",
         computed.computations.total(),
         computed.stopped.total(),
         computed.taken_again.total(),
         computed.steps_again.total(),
         time.as_micros(),
+        luminus_structures::CROSSINGS.load(std::sync::atomic::Ordering::Relaxed),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
