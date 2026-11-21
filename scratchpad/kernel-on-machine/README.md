@@ -67,7 +67,8 @@ takes the round whole.
   for each block admitted, what the kernel and the checker said. With
   `LUMINUS_MEASURE_TABLE` set, a block the checker admits keeps the
   checker's table of levels, so the blocks after it, in both, read the
-  checker's.
+  checker's. The checker writes a line of its own for each block it
+  checks, what its work cost (`luminus_checker/src/measure.rs`).
   - Programs, 29012 blocks (a few fewer in some runs, as the harness
     shares the library): 28952 admitted by both, 60 refused by both,
     none apart, with either table kept.

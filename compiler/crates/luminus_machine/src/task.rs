@@ -799,9 +799,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.note(id, Event::Open(key, assumed));
         match assumed {
             Some(Some(assumed)) => {
+                self.counts.answered_at_once += 1;
                 return self.goes_on(id, Reply::Answer(Ok(assumed)));
             }
             Some(None) => {
+                self.counts.answered_at_once += 1;
                 return self.goes_on(id, Reply::Answer(Self::refused(Reason::AsksItself)));
             }
             None => {}
@@ -830,6 +832,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 },
             );
             self.space_mut(round).waiter = Some(id);
+            self.counts.rounds += 1;
             let task = self.task_mut(id);
             task.openings.push(Opening::Round {
                 space: round,
@@ -848,6 +851,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         else {
             return self.goes_on(id, Reply::Answer(Self::refused(Reason::NoEntry)));
         };
+        self.counts.rules_run += 1;
         let open = self.names.open(context.open, key, None);
         let recording = Some(self.start_recording());
         let task = self.task_mut(id);

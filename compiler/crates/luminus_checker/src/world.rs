@@ -54,6 +54,8 @@ pub struct World<'b> {
     pub(crate) rules: Result<Rules, Wrong>,
     /// What each rule keeps of its own across its steps.
     pub(crate) kept: Kept,
+    /// What the computations did, for the measure.
+    pub(crate) computed: crate::waiting::Computed,
 }
 
 // The rules share the world by `&`, so all it holds is `Shareable`: what
@@ -91,6 +93,7 @@ impl<'b> World<'b> {
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
             kept: Kept::new(),
+            computed: crate::waiting::Computed::default(),
         };
         world.rules = Rules::read(&world);
         world

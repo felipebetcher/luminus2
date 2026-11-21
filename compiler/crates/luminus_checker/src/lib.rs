@@ -37,6 +37,7 @@ mod features;
 #[cfg(test)]
 mod known_blocks;
 mod layout;
+mod measure;
 mod number_values;
 mod propositions;
 mod questions;
@@ -95,7 +96,8 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
 /// of its levels where it stands, for `Table::state` to write into it.
 #[must_use]
 pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
-    let world = World::new(block);
+    let start = std::time::Instant::now();
+    let mut world = World::new(block);
     let language = NothingIn::new()
         .fact::<LevelsTold>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
@@ -177,7 +179,7 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
     let mut machine = Machine::conduct(language, &world, &[asked(AdmitBlock)]);
     let ending = machine.run(u64::MAX);
     let refused = |fault: Fault| (Verdict::Refused(fault), world.describe(fault), None);
-    match (ending, machine.verdict(asked(AdmitBlock))) {
+    let said = match (ending, machine.verdict(asked(AdmitBlock))) {
         // A rule told the set of the levels after the block read it whole:
         // a defect of the checker, not of the block.
         (Ending::Faulted, _) => (Verdict::Stopped, format!("{:?}", machine.fault()), None),
@@ -191,5 +193,9 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
             None => (Verdict::Stopped, format!("{refusal:?}"), None),
         },
         _ => (Verdict::Stopped, String::new(), None),
-    }
+    };
+    let (counts, steps) = (machine.counts(), machine.steps_taken());
+    drop(machine);
+    measure::measure(counts, steps, &mut world, start.elapsed());
+    said
 }

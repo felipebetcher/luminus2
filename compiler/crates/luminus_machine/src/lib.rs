@@ -40,6 +40,23 @@ pub type SpaceId = Id<Space>;
 const QUANTUM: u32 = 256;
 pub type TaskId = Id<Task>;
 
+/// What a run did, counted where it is done: what the checker's measure
+/// writes (`luminus_checker`, `measure.rs`). No step reads it.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Counts {
+    /// Questions asked whose rule ran.
+    pub rules_run: u64,
+    /// Questions asked and answered by a record of the memory.
+    pub taken_from_memory: u64,
+    /// Questions asked that ran their rule in a round.
+    pub rounds: u64,
+    /// Rounds started again from what the last one answered.
+    pub rounds_again: u64,
+    /// Questions asked and answered at once, by a question open on the
+    /// asker.
+    pub answered_at_once: u64,
+}
+
 pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     rules: R,
     /// What the rules share.
@@ -104,6 +121,7 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     /// How many spaces were made: each is born with the count.
     born: u64,
     steps: u64,
+    counts: Counts,
 }
 
 /// How a run ended.
@@ -200,6 +218,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             block_spaces: Map::new(),
             born: 0,
             steps: 0,
+            counts: Counts::default(),
         };
         let ids: Vec<TaskId> = machine.tasks.ids().collect();
         for id in ids {
@@ -559,6 +578,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// How many steps were taken.
     pub fn steps_taken(&self) -> u64 {
         self.steps
+    }
+
+    /// What the run did, counted.
+    pub fn counts(&self) -> Counts {
+        self.counts
     }
 
     /// The block's verdict, where it has left.

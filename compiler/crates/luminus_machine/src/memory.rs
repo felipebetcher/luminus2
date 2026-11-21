@@ -162,7 +162,6 @@ pub struct Memory {
     segments: Table<Vec<Noted>>,
     recordings: Slots<Recording>,
     made: u64,
-    pub taken: u64,
 }
 
 impl Memory {
@@ -173,7 +172,6 @@ impl Memory {
             segments: Table::new(),
             recordings: Slots::new(),
             made: 0,
-            taken: 0,
         }
     }
 
@@ -415,7 +413,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             .expect("records of the key")
             .all()[at];
         let (answer, noted) = (record.answer, record.noted);
-        self.memory.taken += 1;
+        self.counts.taken_from_memory += 1;
         let tells: Vec<(Fact, ValueId)> = self
             .memory
             .events(noted)
@@ -466,7 +464,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// How many answers were taken from the memory.
     pub fn answers_taken(&self) -> u64 {
-        self.memory.taken
+        self.counts.taken_from_memory
     }
 
     /// Whether answers are kept and taken again.

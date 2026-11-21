@@ -32,7 +32,7 @@
 //! rule, and the answers each kept value read.
 
 use luminus_rules::{Reason, Refusal, Value as _, ValueId, ask, rule};
-use luminus_structures::{Dictionary, GrowingStack, Handle, Kept, Stacks, deeper};
+use luminus_structures::{Dictionary, GrowingStack, Handle, Kept, Stacks, Tally, deeper};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -40,6 +40,18 @@ use crate::features::properties::OfType;
 use crate::layout::{LaidOut, Laying};
 use crate::values::{ReadUnder, Value};
 use crate::world::{Asked, Wrong};
+
+/// What the computations of a block did, counted for the measure
+/// (`measure.rs`): no rule reads it.
+#[derive(Default)]
+pub(crate) struct Computed {
+    /// Computations run (`settled`).
+    pub(crate) computations: Tally,
+    /// Computations that stopped at a question at least once.
+    pub(crate) stopped: Tally,
+    /// Steps given back and taken again, one for each question asked.
+    pub(crate) taken_again: Tally,
+}
 
 /// A question a computation reads the answer of.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -235,6 +247,8 @@ where
 {
     let mut step = step;
     let mut budget = budget;
+    world.computed.computations.add(1);
+    let mut stopped = false;
     loop {
         let (result, first) = {
             let mut work = budget.work(&world.kept);
@@ -246,6 +260,11 @@ where
             _ => return Ok((budget, result)),
         };
         drop(result);
+        if !stopped {
+            world.computed.stopped.add(1);
+            stopped = true;
+        }
+        world.computed.taken_again.add(1);
         let answer = answer_of(at, wanted, world).await?;
         budget.replies = budget.replies.insert(wanted, answer, world);
     }

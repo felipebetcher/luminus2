@@ -1,0 +1,61 @@
+//! What a check of a block cost, written where the variable
+//! `LUMINUS_MEASURE` names a file: a line for each block the checker
+//! checks, beside the line the kernel writes of each block it admits
+//! (`luminus_kernel`, `oracle/measure.rs`). The line is `measure`, then
+//! a field for each count, `name=number`, by tabs:
+//!
+//! - `rules_run`, `taken_from_memory`, `rounds`, `rounds_again`,
+//!   `answered_at_once`: questions asked, as the machine counts them
+//!   (`luminus_machine::Counts`);
+//! - `steps`: the machine's steps;
+//! - `computations`, `stopped`, `taken_again`: computations run, those
+//!   that stopped at a question, and the steps given back and taken
+//!   again (`waiting.rs`, `Computed`);
+//! - `microseconds`: the check's time, from the world made to the
+//!   verdict.
+//!
+//! The totals of a run, with the programs net as the example:
+//!
+//! ```text
+//! LUMINUS_MEASURE=/tmp/measure cargo test -p luminus_cli --test programs -- net=programs
+//! awk -F'\t' '$1 == "measure" { blocks++; for (i = 2; i <= NF; i++) { split($i, f, "="); total[f[1]] += f[2] } }
+//!   END { print "blocks", blocks; for (n in total) print n, total[n] }' /tmp/measure
+//! ```
+
+use std::io::Write as _;
+use std::time::Duration;
+
+use luminus_machine::Counts;
+
+use crate::World;
+
+/// Writes what the check of a block cost, where a file is named.
+pub(crate) fn measure(counts: Counts, steps: u64, world: &mut World<'_>, time: Duration) {
+    let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
+        return;
+    };
+    let Counts {
+        rules_run,
+        taken_from_memory,
+        rounds,
+        rounds_again,
+        answered_at_once,
+    } = counts;
+    let computed = &mut world.computed;
+    let line = format!(
+        "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
+         rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
+         steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tmicroseconds={}\n",
+        computed.computations.total(),
+        computed.stopped.total(),
+        computed.taken_again.total(),
+        time.as_micros(),
+    );
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
+}

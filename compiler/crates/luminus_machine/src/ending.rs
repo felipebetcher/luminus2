@@ -137,6 +137,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             },
         );
         self.space_mut(restarted).waiter = waiter;
+        self.counts.rounds_again += 1;
         if let Some(waiter) = waiter {
             let task = self.task_mut(waiter);
             task.state = State::Waiting(restarted);

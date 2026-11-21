@@ -41,6 +41,10 @@
 //! filled one failed. That each filler writes the same value is the
 //! caller's promise, which a fill checks where assertions run.
 //!
+//! `Tally` is a count rules add to and none reads: what a measure
+//! counts. It is read only once nothing shares it (`&mut`), so no answer
+//! can follow it.
+//!
 //! Time: O(1) to push and to read, expected O(1) to intern, to fill and
 //! to look a key up. Space: the values, one block not yet full, for
 //! `Interned` 13 to 27 bytes of its table for each value, and for
@@ -350,6 +354,51 @@ impl<K: Eq + Hash, V: Copy + Eq + std::fmt::Debug> Default for Filled<K, V> {
     }
 }
 
+/// A count rules add to through a shared reference, read once nothing
+/// shares it.
+///
+/// ```compile_fail,E0596
+/// let tally = luminus_structures::Tally::new();
+/// let shared = &tally;
+/// let _ = shared.total();
+/// ```
+pub struct Tally {
+    count: UnsafeCell<u64>,
+}
+
+// SAFETY: a shared reference only adds to the count (`add`); it is read
+// through `&mut` alone (`total`), when no rule holds the tally.
+unsafe impl Shareable for Tally {}
+
+impl Tally {
+    #[must_use]
+    pub fn new() -> Tally {
+        Tally {
+            count: UnsafeCell::new(0),
+        }
+    }
+
+    /// Adds `count`.
+    pub fn add(&self, count: u64) {
+        // SAFETY: a `Tally` is not `Sync`, and no reference into the count
+        // outlives this call.
+        let total = unsafe { &mut *self.count.get() };
+        *total = total.saturating_add(count);
+    }
+
+    /// What was added.
+    #[must_use]
+    pub fn total(&mut self) -> u64 {
+        *self.count.get_mut()
+    }
+}
+
+impl Default for Tally {
+    fn default() -> Self {
+        Tally::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,6 +426,7 @@ mod tests {
         shareable::<Interned<u32>>();
         shareable::<Filled<u32, u32>>();
         shareable::<Kept>();
+        shareable::<Tally>();
     }
 
     #[test]
