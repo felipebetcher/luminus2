@@ -245,6 +245,31 @@ impl Reader<'_, '_> {
         }
         class.map(Some)
     }
+
+    /// `class_at_depth` in start form: a frame that reads the class waits
+    /// in place for it where its run may wait (`answered_start`).
+    pub(crate) fn class_at_depth_start(
+        self,
+        resume: crate::pausable::Resume,
+        type_: Value,
+    ) -> crate::pausable::Start<Result<Option<TypeClass>, Wrong>> {
+        if self.world.depth(self.context) != self.depth {
+            return crate::pausable::Start::Done(Ok(None));
+        }
+        let question = self
+            .world
+            .property(super::Property::Class, type_, self.context, self.clock);
+        crate::pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: crate::pausable::Resume| -> Result<Option<TypeClass>, Wrong> {
+                let answer = crate::pausable::wait!(
+                    resume,
+                    self.answered_start(resume, Wanted::Property(question), 3)
+                )?;
+                Ok(Some(TypeClass::of_word(Answered::of(answer).0)))
+            }
+        })
+    }
 }
 
 impl TypeClass {

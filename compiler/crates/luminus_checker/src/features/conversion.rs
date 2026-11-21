@@ -68,6 +68,31 @@ fn compared<'b>(
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
+    if crate::waiting::WAIT {
+        let (_, result) = crate::waiting::waited(
+            Some(asked),
+            Budget::new(),
+            move |resume| {
+                crate::convert::needs_start(
+                    resume,
+                    (reader, Levels::Told),
+                    depth,
+                    (found, expected),
+                    comparison,
+                )
+            },
+            world,
+        )
+        .await?;
+        let holds = result.map_err(|wrong| world.fault(asked, wrong))?;
+        let needs = holds.ok_or_else(|| {
+            here.refuse(Wrong::Mismatch {
+                found: Some(found),
+                expected,
+            })
+        })?;
+        return Ok(world.told_of(asked, needs.read(world)));
+    }
     let step = move |work: &mut Work<'_>| {
         let mut converting = Converting::new(reader, Levels::Told);
         let same = converting.compare(work, depth, found, expected, comparison)?;

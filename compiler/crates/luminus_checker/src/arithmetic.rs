@@ -23,7 +23,7 @@
 use luminus_structures::{Integer, Rational};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
 
-use crate::convert::{Comparison, Converting};
+use crate::convert::Comparing;
 use crate::evaluate::Reader;
 use crate::values::{Global, Head, Node, Value};
 use crate::waiting::Work;
@@ -279,12 +279,14 @@ impl Reader<'_, '_> {
     }
 }
 
-impl Converting<'_, '_> {
+impl Comparing<'_, '_> {
     /// Whether two values that do not compare as they stand are one
     /// linear form: not where neither is a number by its head, as it
-    /// stands or at its weak head.
-    pub fn linear_same(
-        &mut self,
+    /// stands or at its weak head. Plain code: its atoms own numbers,
+    /// which no frame holds, so each comparison of two atoms is a run of
+    /// its own (`Comparing::compare`).
+    pub(crate) fn linear_same(
+        self,
         work: &mut Work<'_>,
         depth: u32,
         left: Value,
@@ -316,7 +318,7 @@ impl Converting<'_, '_> {
                 // is being compared: they were found not one as they
                 // stand.
                 let asked = pair == (left, right) || pair == (right, left);
-                if !asked && self.same(work, depth, pair.0, pair.1, Comparison::Same)? {
+                if !asked && self.compare(work, depth, pair.0, pair.1)? {
                     let (_, coefficient) = atoms.remove(other);
                     atoms[at].1 = atoms[at].1.plus(&coefficient);
                 } else {

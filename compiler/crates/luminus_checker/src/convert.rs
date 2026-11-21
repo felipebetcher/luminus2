@@ -39,6 +39,18 @@
 //! that stopped is tried once that one failed, and a part after one that
 //! stopped once that one held, as when nothing stops.
 //!
+//! **Frames.** Each function of the comparison is in start form
+//! (`pausable.rs`): plain code up to its first call that may wait, a
+//! coroutine from there, whose frame is `Copy`. What the comparison
+//! reads under is a value each frame holds (`Comparing`): the reader, the
+//! levels, and the rows on the value stack; a call under binders, at
+//! every level or inside a row is made with another. The needs it makes
+//! are its run's (`Work::make`), a stack a frame holds a mark of. So a
+//! rule whose step is a comparison drives its frames itself, and a read
+//! of the type of one value waits in place (`features/conversion.rs`).
+//! Plain code calls it through `Converting`. The linear stage stays
+//! plain: its atoms own numbers.
+//!
 //! Time: O(the parts compared), with the computation each weak head
 //! costs; a question of a class for each binder whose two marks differ,
 //! and the type of the value two branches take apart, each read once.
@@ -46,11 +58,12 @@
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::{Answered, Property};
+use crate::pausable::{self, Resume, Start, done_try, wait};
 use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement, Value,
 };
-use crate::waiting::{Call, Given, Mark, Wanted, Work, caught};
+use crate::waiting::{Call, Given, Mark, RECORDS, Wanted, Work, caught};
 use crate::world::Wrong;
 use luminus_rules::Value as _;
 use luminus_structures::{Array, Kept};
@@ -100,13 +113,17 @@ pub(crate) struct Under {
 }
 
 impl Under {
-    /// A comparison that reads under this, with no needs yet.
-    fn converting<'w, 'b>(self, world: &'w World<'b>, kept: &Kept) -> Converting<'w, 'b> {
-        Converting {
+    /// A comparison that reads under this, its rows on the value stack.
+    fn comparing<'w, 'b>(
+        self,
+        world: &'w World<'b>,
+        resume: Resume,
+        kept: &Kept,
+    ) -> Comparing<'w, 'b> {
+        Comparing {
             reader: Reader::of(world, self.read),
-            needs: Vec::new(),
             levels: self.levels,
-            rows: self.rows.read(kept).to_vec(),
+            rows: pausable::push(resume, self.rows.read(kept)),
         }
     }
 }
@@ -169,31 +186,39 @@ impl ComparisonCall {
         work: &mut Work<'_>,
     ) -> Result<(bool, Vec<Need>), Wrong> {
         let kept = work.kept();
+        let from = work.made();
         let (ComparisonCall::Values { under, .. }
         | ComparisonCall::Way { under, .. }
         | ComparisonCall::Parts { under, .. }) = self;
-        let mut converting = under.converting(world, kept);
-        let same = match self {
-            ComparisonCall::Values {
-                left,
-                right,
-                depth,
-                comparison,
-                ..
-            } => converting.compared(work, depth, (left, right), comparison)?,
-            ComparisonCall::Way {
-                stage,
-                left,
-                right,
-                depth,
-                comparison,
-                ..
-            } => converting.stage(work, stage, depth, (left, right), comparison)?,
-            ComparisonCall::Parts { parts, depth, .. } => {
-                converting.all_hold(work, depth, parts.read(kept))?
-            }
-        };
-        Ok((same, converting.needs))
+        let same = work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                let comparing = under.comparing(world, resume, kept);
+                match self {
+                    ComparisonCall::Values {
+                        left,
+                        right,
+                        depth,
+                        comparison,
+                        ..
+                    } => comparing.compared_start(resume, depth, (left, right), comparison),
+                    ComparisonCall::Way {
+                        stage,
+                        left,
+                        right,
+                        depth,
+                        comparison,
+                        ..
+                    } => comparing.stage_start(resume, stage, depth, (left, right), comparison),
+                    ComparisonCall::Parts { parts, depth, .. } => comparing.all_hold_start(
+                        resume,
+                        depth,
+                        pausable::push(resume, parts.read(kept)),
+                    ),
+                }
+            })
+        });
+        let needs = work.take_made(from).collect();
+        Ok((same?, needs))
     }
 }
 
@@ -229,14 +254,12 @@ pub enum Comparison {
     Fits,
 }
 
-/// A comparison in work: what it reads, what it needs, and the pairs of
-/// equalities it is comparing by their rows.
+/// A comparison called from plain code: what it reads, what it does with
+/// the facts about levels it meets, and the needs its comparisons made.
 pub struct Converting<'w, 'b> {
     pub reader: Reader<'w, 'b>,
-    /// What the comparisons made need.
-    needs: Vec<Need>,
     levels: Levels,
-    rows: Vec<(Value, Value)>,
+    needs: Vec<Need>,
 }
 
 impl<'w, 'b> Converting<'w, 'b> {
@@ -245,9 +268,8 @@ impl<'w, 'b> Converting<'w, 'b> {
     pub fn new(reader: Reader<'w, 'b>, levels: Levels) -> Self {
         Converting {
             reader,
-            needs: Vec::new(),
             levels,
-            rows: Vec::new(),
+            needs: Vec::new(),
         }
     }
 
@@ -255,9 +277,7 @@ impl<'w, 'b> Converting<'w, 'b> {
     pub fn needs(self) -> Vec<Need> {
         self.needs
     }
-}
 
-impl Converting<'_, '_> {
     /// Whether `left` and `right`, read at `depth` variables, compare as
     /// `comparison` asks.
     pub fn compare(
@@ -268,227 +288,450 @@ impl Converting<'_, '_> {
         right: Value,
         comparison: Comparison,
     ) -> Result<bool, Wrong> {
-        self.same(work, depth, left, right, comparison)
+        if left == right {
+            return Ok(true);
+        }
+        let (reader, levels) = (self.reader, self.levels);
+        let from = work.made();
+        let same = work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                Comparing::new(resume, reader, levels)
+                    .same_start(resume, depth, left, right, comparison)
+            })
+        });
+        self.needs.extend(work.take_made(from));
+        same
+    }
+}
+
+/// The comparison of `left` with `right` as the root of a run its rule
+/// drives (`waiting::waited`): whether they compare, and where they do,
+/// the needs it made, frozen in the run's store.
+pub(crate) fn needs_start(
+    resume: Resume,
+    (reader, levels): (Reader<'_, '_>, Levels),
+    depth: u32,
+    (left, right): (Value, Value),
+    comparison: Comparison,
+) -> Start<Result<Option<Array<Need>>, Wrong>> {
+    if left == right {
+        return Start::Done(Ok(Some(Array::new())));
+    }
+    let from = resume.work().made();
+    let comparing = Comparing::new(resume, reader, levels);
+    pausable::begin_made(resume, move || {
+        #[coroutine]
+        move |mut resume: Resume| -> Result<Option<Array<Need>>, Wrong> {
+            let same = wait!(
+                resume,
+                comparing.same_start(resume, depth, left, right, comparison)
+            )?;
+            let kept = resume.work().kept();
+            Ok(same.then(|| Array::of(resume.work().take_made(from), kept)))
+        }
+    })
+}
+
+/// A comparison in work, as each of its frames holds it: what it reads,
+/// what it does with the facts about levels it meets, and the pairs of
+/// equalities it is comparing by their rows, a list on the value stack.
+/// A comparison that reads otherwise, under binders or at every level,
+/// calls with another. The needs it makes are its run's (`Work::make`):
+/// a frame holds only how many there were.
+#[derive(Clone, Copy)]
+pub(crate) struct Comparing<'w, 'b> {
+    pub(crate) reader: Reader<'w, 'b>,
+    levels: Levels,
+    rows: pausable::Values<(Value, Value)>,
+}
+
+/// A way that fails having met a fault does not show two values one.
+fn halted(same: Result<bool, Wrong>) -> Result<bool, Wrong> {
+    Ok(caught(same)?.unwrap_or(false))
+}
+
+/// Where the lists a call leaves on the value stack start: freed to it
+/// once the call is done with.
+fn floor(resume: Resume) -> pausable::Values<()> {
+    pausable::alloc(resume, 0)
+}
+
+impl<'w, 'b> Comparing<'w, 'b> {
+    /// A comparison read by `reader`, with no rows.
+    fn new(resume: Resume, reader: Reader<'w, 'b>, levels: Levels) -> Self {
+        Comparing {
+            reader,
+            levels,
+            rows: pausable::alloc(resume, 0),
+        }
     }
 
-    /// Whether `left` and `right`, read at `depth` variables, compare as
-    /// `comparison` asks: a resume point.
-    pub(crate) fn same(
-        &mut self,
+    /// This comparison, read by `reader`.
+    fn read_by(self, reader: Reader<'w, 'b>) -> Self {
+        Comparing { reader, ..self }
+    }
+
+    /// Whether `left` and `right` are one, from plain code in the run of
+    /// `work`.
+    pub(crate) fn compare(
+        self,
         work: &mut Work<'_>,
         depth: u32,
         left: Value,
         right: Value,
-        comparison: Comparison,
     ) -> Result<bool, Wrong> {
         if left == right {
             return Ok(true);
         }
-        if let Some(handed) = work.handed_back() {
-            return self.taken(handed);
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.same_start(resume, depth, left, right, Comparison::Same)
+            })
+        })
+    }
+
+    /// Whether `left` and `right`, read at `depth` variables, compare as
+    /// `comparison` asks: a resume point.
+    pub(crate) fn same_start(
+        self,
+        resume: Resume,
+        depth: u32,
+        left: Value,
+        right: Value,
+        comparison: Comparison,
+    ) -> Start<Result<bool, Wrong>> {
+        if left == right {
+            return Start::Done(Ok(true));
         }
-        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
-        let same = self.compared(work, depth, (left, right), comparison);
-        self.left(work, (mark, around, read), same, |under| {
-            ComparisonCall::Values {
-                left,
-                right,
-                depth,
-                comparison,
-                under,
+        if !RECORDS {
+            return self.compared_start(resume, depth, (left, right), comparison);
+        }
+        if let Some(handed) = resume.work().handed_back() {
+            return Start::Done(self.taken(resume, handed));
+        }
+        let point = (resume.work().mark(), resume.work().made());
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let same = wait!(
+                    resume,
+                    self.compared_start(resume, depth, (left, right), comparison)
+                );
+                self.left(resume, point, same, |under| ComparisonCall::Values {
+                    left,
+                    right,
+                    depth,
+                    comparison,
+                    under,
+                })
             }
         })
     }
 
     /// What a comparison handed back gave: whether it holds, with the
-    /// needs it made added to these.
-    fn taken(&mut self, (gave, needs): (Result<Given, Wrong>, &[Need])) -> Result<bool, Wrong> {
+    /// needs it made made again.
+    fn taken(
+        self,
+        resume: Resume,
+        (gave, needs): (Result<Given, Wrong>, &[Need]),
+    ) -> Result<bool, Wrong> {
         let same = gave?.same();
-        self.needs.extend_from_slice(needs);
+        resume.work().made_again(needs);
         Ok(same)
     }
 
     /// The end of the call of a resume point of a comparison, made at
-    /// `mark` with `around` needs before it, by `read`: what it gave
-    /// recorded, or, where it stopped, its frame noted, of the call `call`
-    /// makes of all it reads under.
+    /// `mark` with `around` needs made before it: what it gave recorded,
+    /// or, where it stopped, its frame noted, of the call `call` makes of
+    /// all it reads under.
     fn left(
-        &mut self,
-        work: &mut Work<'_>,
-        (mark, around, read): (Mark, usize, Reader<'_, '_>),
+        self,
+        resume: Resume,
+        (mark, around): (Mark, usize),
         same: Result<bool, Wrong>,
         call: impl FnOnce(Under) -> ComparisonCall,
     ) -> Result<bool, Wrong> {
         match same {
             Err(Wrong::Stopped) => {
-                let call = call(self.under(read, work.kept()));
-                work.stopped_in(mark, Call::Comparison(call));
+                let call = call(self.under(resume));
+                resume.work().stopped_in(mark, Call::Comparison(call));
             }
-            same => work.ended(mark, same.map(Given::Same), &self.needs[around..]),
+            same => resume
+                .work()
+                .ended_made(mark, same.map(Given::Same), around),
         }
         same
     }
 
+    /// All this comparison reads under.
+    fn under(self, resume: Resume) -> Under {
+        let kept = resume.work().kept();
+        Under {
+            read: self.reader.under(()),
+            levels: self.levels,
+            rows: Array::of(pausable::read(resume, self.rows).iter().copied(), kept),
+        }
+    }
+
     /// The comparison of two values by each way, in order, until one
     /// shows them one.
-    fn compared(
-        &mut self,
-        work: &mut Work<'_>,
+    fn compared_start(
+        self,
+        resume: Resume,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
-        let kept = self.kept();
-        for stage in STAGES {
-            self.reader.depth = depth;
-            if self.way(work, stage, depth, (left, right), comparison)? {
-                return Ok(true);
+    ) -> Start<Result<bool, Wrong>> {
+        let this = self.read_by(Reader {
+            depth,
+            ..self.reader
+        });
+        let kept = resume.work().made();
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let mut index = 0;
+                while index < STAGES.len() {
+                    let stage = STAGES[index];
+                    if wait!(
+                        resume,
+                        this.way_start(resume, stage, depth, (left, right), comparison)
+                    )? {
+                        return Ok(true);
+                    }
+                    resume.work().forget_made(kept);
+                    index += 1;
+                }
+                Ok(false)
             }
-            self.forget(kept);
-        }
-        Ok(false)
+        })
     }
 
     /// One way two values may be shown one: a resume point.
-    fn way(
-        &mut self,
-        work: &mut Work<'_>,
+    fn way_start(
+        self,
+        resume: Resume,
         stage: Stage,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
-        if let Some(handed) = work.handed_back() {
-            return self.taken(handed);
+    ) -> Start<Result<bool, Wrong>> {
+        if !RECORDS {
+            return self.stage_start(resume, stage, depth, (left, right), comparison);
         }
-        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
-        let same = self.stage(work, stage, depth, (left, right), comparison);
-        self.left(work, (mark, around, read), same, |under| {
-            ComparisonCall::Way {
-                stage,
-                left,
-                right,
-                depth,
-                comparison,
-                under,
+        if let Some(handed) = resume.work().handed_back() {
+            return Start::Done(self.taken(resume, handed));
+        }
+        let point = (resume.work().mark(), resume.work().made());
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let same = wait!(
+                    resume,
+                    self.stage_start(resume, stage, depth, (left, right), comparison)
+                );
+                self.left(resume, point, same, |under| ComparisonCall::Way {
+                    stage,
+                    left,
+                    right,
+                    depth,
+                    comparison,
+                    under,
+                })
             }
         })
     }
 
     /// One way two values may be shown one; a way that fails having
     /// met a fault does not show them one.
-    fn stage(
-        &mut self,
-        work: &mut Work<'_>,
+    fn stage_start(
+        self,
+        resume: Resume,
         stage: Stage,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
-        let same = match stage {
-            Stage::Written => work.nested(|work| self.written_same(work, depth, left, right)),
-            Stage::Heads => work.nested(|work| self.heads(work, depth, left, right, comparison)),
-            Stage::Linear => work.nested(|work| self.linear_same(work, depth, left, right)),
-            Stage::Equalities => work.nested(|work| self.equalities(work, depth, left, right)),
+    ) -> Start<Result<bool, Wrong>> {
+        match stage {
+            Stage::Written => pausable::begin_made(resume, move || {
+                #[coroutine]
+                move |mut resume: Resume| -> Result<bool, Wrong> {
+                    halted(wait!(
+                        resume,
+                        self.written_same_start(resume, depth, left, right)
+                    ))
+                }
+            }),
+            Stage::Heads => pausable::begin_made(resume, move || {
+                #[coroutine]
+                move |mut resume: Resume| -> Result<bool, Wrong> {
+                    halted(wait!(
+                        resume,
+                        self.heads_start(resume, depth, left, right, comparison)
+                    ))
+                }
+            }),
+            Stage::Linear => Start::Done(halted(
+                resume
+                    .work()
+                    .nested(|work| self.linear_same(work, depth, left, right)),
+            )),
+            Stage::Equalities => pausable::begin_made(resume, move || {
+                #[coroutine]
+                move |mut resume: Resume| -> Result<bool, Wrong> {
+                    halted(wait!(
+                        resume,
+                        self.equalities_start(resume, depth, left, right)
+                    ))
+                }
+            }),
             // Two proofs of one proposition.
-            Stage::Proofs => self
-                .known_proof(work, left)
-                .and_then(|left| Ok(left && self.known_proof(work, right)?)),
+            Stage::Proofs => {
+                let work = resume.work();
+                Start::Done(halted(
+                    self.known_proof(work, left)
+                        .and_then(|left| Ok(left && self.known_proof(work, right)?)),
+                ))
+            }
             // Two values of a type of one value.
-            Stage::OneValue => self.one_value(work, left, right),
-        };
-        Ok(caught(same)?.unwrap_or(false))
-    }
-
-    /// All this comparison reads under, read by `reader`.
-    fn under(&self, reader: Reader<'_, '_>, kept: &Kept) -> Under {
-        Under {
-            read: reader.under(()),
-            levels: self.levels,
-            rows: Array::of(self.rows.iter().copied(), kept),
+            Stage::OneValue => pausable::begin_made(resume, move || {
+                #[coroutine]
+                move |mut resume: Resume| -> Result<bool, Wrong> {
+                    halted(wait!(resume, self.one_value_start(resume, left, right)))
+                }
+            }),
         }
     }
 
-    /// Whether every part holds, in order: a resume point.
-    fn parts_same(
-        &mut self,
-        work: &mut Work<'_>,
+    /// Whether every part holds, in order: a resume point. The parts are
+    /// freed once they are compared.
+    fn parts_same_start(
+        self,
+        resume: Resume,
         depth: u32,
-        parts: &[Part],
-    ) -> Result<bool, Wrong> {
-        if let Some(handed) = work.handed_back() {
-            return self.taken(handed);
+        parts: pausable::Values<Part>,
+    ) -> Start<Result<bool, Wrong>> {
+        if !RECORDS {
+            return self.all_hold_start(resume, depth, parts);
         }
-        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
-        let same = self.all_hold(work, depth, parts);
-        let kept = work.kept();
-        self.left(work, (mark, around, read), same, |under| {
-            ComparisonCall::Parts {
-                parts: Array::of(parts.iter().copied(), kept),
-                depth,
-                under,
+        if let Some(handed) = resume.work().handed_back() {
+            pausable::free(resume, parts);
+            return Start::Done(self.taken(resume, handed));
+        }
+        let point = (resume.work().mark(), resume.work().made());
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let same = wait!(resume, self.all_hold_start(resume, depth, parts));
+                self.left(resume, point, same, |under| ComparisonCall::Parts {
+                    parts: Array::of(
+                        pausable::read(resume, parts).iter().copied(),
+                        resume.work().kept(),
+                    ),
+                    depth,
+                    under,
+                })
             }
         })
     }
 
-    /// Whether every part holds, in order.
-    fn all_hold(&mut self, work: &mut Work<'_>, depth: u32, parts: &[Part]) -> Result<bool, Wrong> {
-        for part in parts {
-            let same = match *part {
-                Part::Values(left, right) => {
-                    self.same(work, depth, left, right, Comparison::Same)?
-                }
-                Part::Matches(taken, left, right) => {
-                    work.nested(|work| self.matches_same(work, depth, taken, left, right))?
-                }
-                Part::Takes(taken, left, right) => {
-                    work.nested(|work| self.takes_same(work, depth, taken, left, right))?
-                }
-                Part::Branches(arm, left, right) => work.nested(|work| {
-                    let (left_block, right_block) = (
-                        self.reader.world.source(left.0.source),
-                        self.reader.world.source(right.0.source),
-                    );
-                    self.branches_same(
-                        work,
-                        depth,
-                        arm,
-                        (left.0, left_block.branch_form(left.1)),
-                        (right.0, right_block.branch_form(right.1)),
-                    )
-                })?,
-            };
-            if !same {
-                return Ok(false);
-            }
+    /// Whether every part holds, in order; the parts are freed once they
+    /// are compared.
+    fn all_hold_start(
+        self,
+        resume: Resume,
+        depth: u32,
+        parts: pausable::Values<Part>,
+    ) -> Start<Result<bool, Wrong>> {
+        if parts.len() == 0 {
+            pausable::free(resume, parts);
+            return Start::Done(Ok(true));
         }
-        Ok(true)
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let mut index = 0;
+                while index < parts.len() {
+                    let same = match pausable::read(resume, parts)[index] {
+                        Part::Values(left, right) => wait!(
+                            resume,
+                            self.same_start(resume, depth, left, right, Comparison::Same)
+                        )?,
+                        Part::Matches(taken, left, right) => wait!(
+                            resume,
+                            self.matches_same_start(resume, depth, taken, left, right)
+                        )?,
+                        Part::Takes(taken, left, right) => wait!(
+                            resume,
+                            self.takes_same_start(resume, depth, taken, left, right)
+                        )?,
+                        Part::Branches(arm, left, right) => {
+                            let (left_block, right_block) = (
+                                self.reader.world.source(left.0.source),
+                                self.reader.world.source(right.0.source),
+                            );
+                            wait!(
+                                resume,
+                                self.branches_same_start(
+                                    resume,
+                                    depth,
+                                    arm,
+                                    (left.0, left_block.branch_form(left.1)),
+                                    (right.0, right_block.branch_form(right.1)),
+                                )
+                            )?
+                        }
+                    };
+                    if !same {
+                        pausable::free(resume, parts);
+                        return Ok(false);
+                    }
+                    index += 1;
+                }
+                pausable::free(resume, parts);
+                Ok(true)
+            }
+        })
     }
 
     /// Whether two values are of a type of one value (`language/theory.md`,
     /// Eta and Tokens): the type of either, where it is found, as the
     /// property answered (`waiting.rs`). A type not found has more.
-    fn one_value(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        for side in [left, right] {
-            let Ok(Some(type_)) = caught(self.reader.type_of(work, side))? else {
-                continue;
-            };
-            let question = self.reader.world.property(
-                Property::OneValue,
-                type_,
-                self.reader.context,
-                self.reader.clock,
-            );
-            let answer = self.reader.answered(work, Wanted::Property(question));
-            if matches!(answer, Err(Wrong::Stopped)) {
-                self.reader.world.computed.stops_at[2].add(1);
+    fn one_value_start(
+        self,
+        resume: Resume,
+        left: Value,
+        right: Value,
+    ) -> Start<Result<bool, Wrong>> {
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let sides = [left, right];
+                let mut index = 0;
+                while index < sides.len() {
+                    let side = sides[index];
+                    index += 1;
+                    let Ok(Some(type_)) = caught(self.reader.type_of(resume.work(), side))? else {
+                        continue;
+                    };
+                    let question = self.reader.world.property(
+                        Property::OneValue,
+                        type_,
+                        self.reader.context,
+                        self.reader.clock,
+                    );
+                    let answer = wait!(
+                        resume,
+                        self.reader
+                            .answered_start(resume, Wanted::Property(question), 2)
+                    )?;
+                    if Answered::of(answer).0 == 1 {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
             }
-            let answer = answer?;
-            if Answered::of(answer).0 == 1 {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        })
     }
 
     /// Two values of which one at least is an `Equal`, by what each
@@ -496,67 +739,80 @@ impl Converting<'_, '_> {
     /// written by their rows, and an equality and any other value by its
     /// row. Two equalities met again inside their own rows are one: the
     /// rows are unfoldings, and no finite depth tells them apart.
-    fn equalities(
-        &mut self,
-        work: &mut Work<'_>,
+    fn equalities_start(
+        self,
+        resume: Resume,
         depth: u32,
         left: Value,
         right: Value,
-    ) -> Result<bool, Wrong> {
-        let left = self.reader.weak_head(work, left)?;
-        let right = self.reader.weak_head(work, right)?;
-        let (one, other) = (
-            self.reader.as_equality(left),
-            self.reader.as_equality(right),
-        );
-        if one.is_none() && other.is_none() {
-            return Ok(false);
+    ) -> Start<Result<bool, Wrong>> {
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let left = wait!(resume, self.reader.weak_head_start(resume, left, true))?;
+                let right = wait!(resume, self.reader.weak_head_start(resume, right, true))?;
+                let (one, other) = (
+                    self.reader.as_equality(left),
+                    self.reader.as_equality(right),
+                );
+                if one.is_none() && other.is_none() {
+                    return Ok(false);
+                }
+                if pausable::read(resume, self.rows).contains(&(left, right)) {
+                    return Ok(true);
+                }
+                // What a side stands for: a side that is no equality, or
+                // whose row does not open, as it is.
+                let row = |side, equality| match equality {
+                    Some(equality) => Ok(self.reader.row(resume.work(), equality)?.unwrap_or(side)),
+                    None => Ok::<_, Wrong>(side),
+                };
+                let (left_row, right_row) = (row(left, one)?, row(right, other)?);
+                if (left_row, right_row) == (left, right) {
+                    return Ok(false);
+                }
+                let inside = self.with_row(resume, (left, right));
+                let same = wait!(
+                    resume,
+                    inside.same_start(resume, depth, left_row, right_row, Comparison::Same)
+                );
+                pausable::free(resume, inside.rows);
+                same
+            }
+        })
+    }
+
+    /// This comparison with `row` after its rows, a list of its own on
+    /// top of the value stack.
+    fn with_row(self, resume: Resume, row: (Value, Value)) -> Self {
+        let rows = pausable::read(resume, self.rows);
+        let grown = pausable::alloc(resume, rows.len() + 1);
+        for (index, each) in rows.iter().enumerate() {
+            pausable::set(resume, grown, index, *each);
         }
-        if self.rows.contains(&(left, right)) {
-            return Ok(true);
+        pausable::set(resume, grown, rows.len(), row);
+        Comparing {
+            rows: grown,
+            ..self
         }
-        // What a side stands for: a side that is no equality, or whose
-        // row does not open, as it is.
-        let mut row = |side, equality| match equality {
-            Some(equality) => Ok(self.reader.row(work, equality)?.unwrap_or(side)),
-            None => Ok::<_, Wrong>(side),
-        };
-        let (left_row, right_row) = (row(left, one)?, row(right, other)?);
-        if (left_row, right_row) == (left, right) {
-            return Ok(false);
-        }
-        self.rows.push((left, right));
-        let same = self.same(work, depth, left_row, right_row, Comparison::Same);
-        self.rows.pop();
-        same
     }
 
     /// Whether a value is known to be a proof; a value whose type is not
     /// found is not.
-    fn known_proof(&self, work: &mut Work<'_>, value: Value) -> Result<bool, Wrong> {
+    fn known_proof(self, work: &mut Work<'_>, value: Value) -> Result<bool, Wrong> {
         Ok(caught(self.reader.is_proof(work, value))?.unwrap_or(false))
-    }
-
-    /// How many needs the comparisons so far made.
-    fn kept(&self) -> usize {
-        self.needs.len()
-    }
-
-    /// Drops the needs a comparison that failed made past `kept`.
-    fn forget(&mut self, kept: usize) {
-        self.needs.truncate(kept);
     }
 
     /// Two calls of one definition, as written: one where their
     /// arguments are one and their two mentions are one. A comparison
     /// that does not show it leaves them to be unfolded.
-    fn written_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn written_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         left: Value,
         right: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         let store = self.reader.store();
         let (
             Node::Waits {
@@ -569,32 +825,41 @@ impl Converting<'_, '_> {
             },
         ) = (store.node(left), store.node(right))
         else {
-            return Ok(false);
+            return Start::Done(Ok(false));
         };
         if left_global != right_global
-            || !self.mentions_one(
+            || !done_try!(self.mentions_one(
+                resume.work(),
                 left_global,
                 (left_instance, left_spine),
                 (right_instance, right_spine),
-            )?
+            ))
         {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
-        let same = self.spines_same(
-            work,
-            depth,
-            Head::Global(left_global, left_instance),
-            left_spine,
-            right_spine,
-        );
-        Ok(caught(same)?.unwrap_or(false))
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                halted(wait!(
+                    resume,
+                    self.spines_same_start(
+                        resume,
+                        depth,
+                        Head::Global(left_global, left_instance),
+                        left_spine,
+                        right_spine,
+                    )
+                ))
+            }
+        })
     }
 
     /// Whether two mentions of a definition, under two instances and each
     /// with what eliminates it, are one: as two calls where both are
     /// called, binder levels aside.
     fn mentions_one(
-        &mut self,
+        self,
+        work: &mut Work<'_>,
         global: Global,
         (left, left_spine): (Instance, Spine),
         (right, right_spine): (Instance, Spine),
@@ -611,7 +876,7 @@ impl Converting<'_, '_> {
         } else {
             OneKind::Mentions
         };
-        self.one(global, left, right, kind)
+        self.one(work, global, left, right, kind)
     }
 
     /// Whether two mentions of `global`, under `left` and `right`, are one
@@ -619,7 +884,8 @@ impl Converting<'_, '_> {
     /// comparison relates is one where the block's levels make it so, which
     /// the block's table holds or refuses (`table.rs`).
     fn one(
-        &mut self,
+        self,
+        work: &mut Work<'_>,
         global: Global,
         left: Instance,
         right: Instance,
@@ -632,7 +898,7 @@ impl Converting<'_, '_> {
             match self.reader.world.mentions_one(global, left, right, kind)? {
                 Pairing::Free => true,
                 Pairing::Named => {
-                    self.needs.push(Need::One {
+                    work.make(Need::One {
                         global,
                         left,
                         right,
@@ -646,379 +912,553 @@ impl Converting<'_, '_> {
     }
 
     /// `compare`, one level down: the two values at their weak heads.
-    fn heads(
-        &mut self,
-        work: &mut Work<'_>,
+    fn heads_start(
+        self,
+        resume: Resume,
         depth: u32,
         left: Value,
         right: Value,
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
-        let left = self.reader.weak_head(work, left)?;
-        let right = self.reader.weak_head(work, right)?;
-        if left == right {
-            return Ok(true);
-        }
-        // An array fits the list of its cells (`language/memory.md`,
-        // Arrays).
-        if comparison == Comparison::Fits
-            && let Some((array, instance, [held, _])) = self.reader.array_parts(work, left)?
-            && self.reader.array_parts(work, right)?.is_none()
-            && let Some(cells) = self.reader.cells_type(work, array, instance, held)?
-        {
-            return self.same(work, depth, cells, right, Comparison::Same);
-        }
-        let store = self.reader.store();
-        match (store.node(left), store.node(right)) {
-            (
-                Node::Sort {
-                    class: left_class,
-                    level: left_level,
-                },
-                Node::Sort {
-                    class: right_class,
-                    level: right_level,
-                },
-            ) => {
-                // A type belongs to a marked sort by its class, which the
-                // rule that places it asks (`language/theory.md`, The
-                // class): where a type is asked, a sort fits by its level.
-                if comparison == Comparison::Same && left_class != right_class {
-                    return Ok(false);
+    ) -> Start<Result<bool, Wrong>> {
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let left = wait!(resume, self.reader.weak_head_start(resume, left, true))?;
+                let right = wait!(resume, self.reader.weak_head_start(resume, right, true))?;
+                if left == right {
+                    return Ok(true);
                 }
-                if self.levels == Levels::Told {
-                    self.needs.push(Need::Level(AtMost {
-                        lower: left_level,
-                        upper: right_level,
-                    }));
-                    if comparison == Comparison::Same {
-                        self.needs.push(Need::Level(AtMost {
-                            lower: right_level,
-                            upper: left_level,
-                        }));
-                    }
-                }
-                Ok(true)
-            }
-            (
-                Node::FunctionType {
-                    kind: left_kind,
-                    closure: left_closure,
-                },
-                Node::FunctionType {
-                    kind: right_kind,
-                    closure: right_closure,
-                },
-            ) => {
-                if left_kind != right_kind {
-                    return Ok(false);
-                }
-                let kept = self.reader;
-                let (binders, variables) =
-                    self.binders_same(work, depth, left_closure, right_closure)?;
-                let same = if binders {
-                    let left_result = self.reader.result(work, left_closure, &variables)?;
-                    let right_result = self.reader.result(work, right_closure, &variables)?;
-                    self.same(
-                        work,
-                        depth + variables.len() as u32,
-                        left_result,
-                        right_result,
-                        comparison,
-                    )?
-                } else {
-                    false
-                };
-                self.reader = kept;
-                Ok(same)
-            }
-            (Node::TupleType(left_closure), Node::TupleType(right_closure)) => {
-                let kept = self.reader;
-                let (same, _) = self.binders_same(work, depth, left_closure, right_closure)?;
-                self.reader = kept;
-                Ok(same)
-            }
-            (Node::Function { closure, .. }, _) => {
-                self.eta(work, depth, closure, left, right, false)
-            }
-            (_, Node::Function { closure, .. }) => {
-                self.eta(work, depth, closure, right, left, true)
-            }
-            (Node::Tuple(left_fields), Node::Tuple(right_fields)) => {
-                let left_fields = store.list(left_fields).to_vec();
-                let right_fields = store.list(right_fields).to_vec();
-                self.all_same(work, depth, &left_fields, &right_fields)
-            }
-            (Node::Tuple(fields), Node::Waits { .. }) => {
-                self.tuple_eta(work, depth, store.list(fields).to_vec(), right)
-            }
-            (Node::Waits { .. }, Node::Tuple(fields)) => {
-                self.tuple_eta(work, depth, store.list(fields).to_vec(), left)
-            }
-            (
-                Node::Rigid {
-                    global, arguments, ..
-                },
-                Node::Waits { .. },
-            ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), right),
-            (
-                Node::Waits { .. },
-                Node::Rigid {
-                    global, arguments, ..
-                },
-            ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), left),
-            (
-                Node::Word {
-                    type_: left_type,
-                    negative: left_negative,
-                    magnitude: left_magnitude,
-                },
-                Node::Word {
-                    type_: right_type,
-                    negative: right_negative,
-                    magnitude: right_magnitude,
-                },
-            ) => {
-                if left_negative != right_negative || left_magnitude != right_magnitude {
-                    return Ok(false);
-                }
-                self.same(work, depth, left_type, right_type, Comparison::Same)
-            }
-            (
-                Node::Proof {
-                    proposition: left_proposition,
-                },
-                Node::Proof {
-                    proposition: right_proposition,
-                },
-            ) => self.same(
-                work,
-                depth,
-                left_proposition,
-                right_proposition,
-                Comparison::Same,
-            ),
-            (
-                Node::Rigid {
-                    global: left_global,
-                    instance: left_instance,
-                    arguments: left_arguments,
-                },
-                Node::Rigid {
-                    global: right_global,
-                    instance: right_instance,
-                    arguments: right_arguments,
-                },
-            ) => {
-                if left_global != right_global {
-                    return Ok(false);
-                }
-                let left_arguments = store.list(left_arguments).to_vec();
-                let right_arguments = store.list(right_arguments).to_vec();
-                // An equality is at every level (`language/theory.md`,
-                // Universes): two are one at any levels.
-                if self.reader.as_equality(left).is_some() {
-                    let kept = std::mem::replace(&mut self.levels, Levels::Aside);
-                    let same = self.all_same(work, depth, &left_arguments, &right_arguments);
-                    self.levels = kept;
-                    return same;
-                }
-                // A `type` fits another where its covariant levels are at
-                // most the other's; a constructor is one with another.
-                let former = matches!(
-                    self.reader
-                        .world
-                        .source(left_global.source)
-                        .declaration(left_global.member),
-                    Some(Declaration::Former { .. })
-                );
-                let kind = if comparison == Comparison::Fits && former {
-                    OneKind::Fits
-                } else {
-                    OneKind::Mentions
-                };
-                if !self.one(left_global, left_instance, right_instance, kind)? {
-                    return Ok(false);
-                }
-                self.all_same(work, depth, &left_arguments, &right_arguments)
-            }
-            (
-                Node::Waits {
-                    head: left_head,
-                    spine: left_spine,
-                },
-                Node::Waits {
-                    head: right_head,
-                    spine: right_spine,
-                },
-            ) => {
-                // Two mentions of one member are one where their levels
-                // are (`language/theory.md`, Universes).
-                let same_head = match (left_head, right_head) {
-                    (
-                        Head::Global(left_global, left_instance),
-                        Head::Global(right_global, right_instance),
-                    ) => {
-                        left_global == right_global
-                            && self.mentions_one(
-                                left_global,
-                                (left_instance, left_spine),
-                                (right_instance, right_spine),
-                            )?
-                    }
-                    (Head::Join(left), Head::Join(right)) => {
-                        self.statements_same(work, depth, left, right)?
-                    }
-                    // Two casts that wait, by their types and their
-                    // values: no rule reads the proof.
-                    (Head::Cast(left), Head::Cast(right)) => {
-                        self.same(work, depth, left.from, right.from, Comparison::Same)?
-                            && self.same(work, depth, left.to, right.to, Comparison::Same)?
-                            && self.same(work, depth, left.value, right.value, Comparison::Same)?
-                    }
-                    (left, right) => left == right,
-                };
-                if !same_head {
-                    return self.proofs_matched(
-                        work,
-                        depth,
-                        (left_head, left_spine),
-                        (right_head, right_spine),
+                // An array fits the list of its cells (`language/memory.md`,
+                // Arrays).
+                if comparison == Comparison::Fits
+                    && let Some((array, instance, [held, _])) =
+                        self.reader.array_parts(resume.work(), left)?
+                    && self.reader.array_parts(resume.work(), right)?.is_none()
+                    && let Some(cells) =
+                        self.reader
+                            .cells_type(resume.work(), array, instance, held)?
+                {
+                    return wait!(
+                        resume,
+                        self.same_start(resume, depth, cells, right, Comparison::Same)
                     );
                 }
-                self.spines_same(work, depth, left_head, left_spine, right_spine)
+                let store = self.reader.store();
+                match (store.node(left), store.node(right)) {
+                    (
+                        Node::Sort {
+                            class: left_class,
+                            level: left_level,
+                        },
+                        Node::Sort {
+                            class: right_class,
+                            level: right_level,
+                        },
+                    ) => {
+                        // A type belongs to a marked sort by its class, which
+                        // the rule that places it asks (`language/theory.md`,
+                        // The class): where a type is asked, a sort fits by
+                        // its level.
+                        if comparison == Comparison::Same && left_class != right_class {
+                            return Ok(false);
+                        }
+                        if self.levels == Levels::Told {
+                            resume.work().make(Need::Level(AtMost {
+                                lower: left_level,
+                                upper: right_level,
+                            }));
+                            if comparison == Comparison::Same {
+                                resume.work().make(Need::Level(AtMost {
+                                    lower: right_level,
+                                    upper: left_level,
+                                }));
+                            }
+                        }
+                        Ok(true)
+                    }
+                    (
+                        Node::FunctionType {
+                            kind: left_kind,
+                            closure: left_closure,
+                        },
+                        Node::FunctionType {
+                            kind: right_kind,
+                            closure: right_closure,
+                        },
+                    ) => {
+                        if left_kind != right_kind {
+                            return Ok(false);
+                        }
+                        let lists = floor(resume);
+                        let (binders, inside, variables) = wait!(
+                            resume,
+                            self.binders_same_start(resume, depth, left_closure, right_closure)
+                        )?;
+                        let same = if binders {
+                            let left_result = wait!(
+                                resume,
+                                inside.result_start(resume, left_closure, variables)
+                            )?;
+                            let right_result = wait!(
+                                resume,
+                                inside.result_start(resume, right_closure, variables)
+                            )?;
+                            wait!(
+                                resume,
+                                self.read_by(inside).same_start(
+                                    resume,
+                                    depth + variables.len() as u32,
+                                    left_result,
+                                    right_result,
+                                    comparison,
+                                )
+                            )?
+                        } else {
+                            false
+                        };
+                        pausable::free(resume, lists);
+                        Ok(same)
+                    }
+                    (Node::TupleType(left_closure), Node::TupleType(right_closure)) => {
+                        let lists = floor(resume);
+                        let (same, _, _) = wait!(
+                            resume,
+                            self.binders_same_start(resume, depth, left_closure, right_closure)
+                        )?;
+                        pausable::free(resume, lists);
+                        Ok(same)
+                    }
+                    (Node::Function { closure, .. }, _) => wait!(
+                        resume,
+                        self.eta_start(resume, depth, closure, (left, right), false)
+                    ),
+                    (_, Node::Function { closure, .. }) => wait!(
+                        resume,
+                        self.eta_start(resume, depth, closure, (right, left), true)
+                    ),
+                    (Node::Tuple(left_fields), Node::Tuple(right_fields)) => wait!(
+                        resume,
+                        self.all_same_start(
+                            resume,
+                            depth,
+                            store.list(left_fields),
+                            store.list(right_fields),
+                        )
+                    ),
+                    (Node::Tuple(fields), Node::Waits { .. }) => {
+                        wait!(resume, self.tuple_eta_start(resume, depth, fields, right))
+                    }
+                    (Node::Waits { .. }, Node::Tuple(fields)) => {
+                        wait!(resume, self.tuple_eta_start(resume, depth, fields, left))
+                    }
+                    (
+                        Node::Rigid {
+                            global, arguments, ..
+                        },
+                        Node::Waits { .. },
+                    ) => wait!(
+                        resume,
+                        self.record_eta_start(resume, depth, global, arguments, right)
+                    ),
+                    (
+                        Node::Waits { .. },
+                        Node::Rigid {
+                            global, arguments, ..
+                        },
+                    ) => wait!(
+                        resume,
+                        self.record_eta_start(resume, depth, global, arguments, left)
+                    ),
+                    (
+                        Node::Word {
+                            type_: left_type,
+                            negative: left_negative,
+                            magnitude: left_magnitude,
+                        },
+                        Node::Word {
+                            type_: right_type,
+                            negative: right_negative,
+                            magnitude: right_magnitude,
+                        },
+                    ) => {
+                        if left_negative != right_negative || left_magnitude != right_magnitude {
+                            return Ok(false);
+                        }
+                        wait!(
+                            resume,
+                            self.same_start(resume, depth, left_type, right_type, Comparison::Same)
+                        )
+                    }
+                    (
+                        Node::Proof {
+                            proposition: left_proposition,
+                        },
+                        Node::Proof {
+                            proposition: right_proposition,
+                        },
+                    ) => wait!(
+                        resume,
+                        self.same_start(
+                            resume,
+                            depth,
+                            left_proposition,
+                            right_proposition,
+                            Comparison::Same,
+                        )
+                    ),
+                    (
+                        Node::Rigid {
+                            global: left_global,
+                            instance: left_instance,
+                            arguments: left_arguments,
+                        },
+                        Node::Rigid {
+                            global: right_global,
+                            instance: right_instance,
+                            arguments: right_arguments,
+                        },
+                    ) => {
+                        if left_global != right_global {
+                            return Ok(false);
+                        }
+                        // An equality is at every level (`language/theory.md`,
+                        // Universes): two are one at any levels.
+                        if self.reader.as_equality(left).is_some() {
+                            let aside = Comparing {
+                                levels: Levels::Aside,
+                                ..self
+                            };
+                            return wait!(
+                                resume,
+                                aside.all_same_start(
+                                    resume,
+                                    depth,
+                                    store.list(left_arguments),
+                                    store.list(right_arguments),
+                                )
+                            );
+                        }
+                        // A `type` fits another where its covariant levels are
+                        // at most the other's; a constructor is one with
+                        // another.
+                        let former = matches!(
+                            self.reader
+                                .world
+                                .source(left_global.source)
+                                .declaration(left_global.member),
+                            Some(Declaration::Former { .. })
+                        );
+                        let kind = if comparison == Comparison::Fits && former {
+                            OneKind::Fits
+                        } else {
+                            OneKind::Mentions
+                        };
+                        if !self.one(
+                            resume.work(),
+                            left_global,
+                            left_instance,
+                            right_instance,
+                            kind,
+                        )? {
+                            return Ok(false);
+                        }
+                        wait!(
+                            resume,
+                            self.all_same_start(
+                                resume,
+                                depth,
+                                store.list(left_arguments),
+                                store.list(right_arguments),
+                            )
+                        )
+                    }
+                    (
+                        Node::Waits {
+                            head: left_head,
+                            spine: left_spine,
+                        },
+                        Node::Waits {
+                            head: right_head,
+                            spine: right_spine,
+                        },
+                    ) => {
+                        // Two mentions of one member are one where their
+                        // levels are (`language/theory.md`, Universes).
+                        let same_head = match (left_head, right_head) {
+                            (
+                                Head::Global(left_global, left_instance),
+                                Head::Global(right_global, right_instance),
+                            ) => {
+                                left_global == right_global
+                                    && self.mentions_one(
+                                        resume.work(),
+                                        left_global,
+                                        (left_instance, left_spine),
+                                        (right_instance, right_spine),
+                                    )?
+                            }
+                            (Head::Join(left), Head::Join(right)) => wait!(
+                                resume,
+                                self.statements_same_start(resume, depth, left, right)
+                            )?,
+                            // Two casts that wait, by their types and their
+                            // values: no rule reads the proof.
+                            (Head::Cast(left), Head::Cast(right)) => {
+                                wait!(
+                                    resume,
+                                    self.same_start(
+                                        resume,
+                                        depth,
+                                        left.from,
+                                        right.from,
+                                        Comparison::Same
+                                    )
+                                )? && wait!(
+                                    resume,
+                                    self.same_start(
+                                        resume,
+                                        depth,
+                                        left.to,
+                                        right.to,
+                                        Comparison::Same
+                                    )
+                                )? && wait!(
+                                    resume,
+                                    self.same_start(
+                                        resume,
+                                        depth,
+                                        left.value,
+                                        right.value,
+                                        Comparison::Same
+                                    )
+                                )?
+                            }
+                            (left, right) => left == right,
+                        };
+                        if !same_head {
+                            return wait!(
+                                resume,
+                                self.proofs_matched_start(
+                                    resume,
+                                    depth,
+                                    (left_head, left_spine),
+                                    (right_head, right_spine),
+                                )
+                            );
+                        }
+                        wait!(
+                            resume,
+                            self.spines_same_start(
+                                resume,
+                                depth,
+                                left_head,
+                                left_spine,
+                                right_spine
+                            )
+                        )
+                    }
+                    _ => Ok(false),
+                }
             }
-            _ => Ok(false),
-        }
+        })
     }
 
     /// The binders of two function or tuple types compared one by one,
     /// each under a variable for those before it, by its type and its
-    /// mark, and the variables.
-    fn binders_same(
-        &mut self,
-        work: &mut Work<'_>,
+    /// mark; the reader under those compared, and their variables, a list
+    /// left on the value stack.
+    #[allow(clippy::type_complexity)]
+    fn binders_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         left: Closure,
         right: Closure,
-    ) -> Result<(bool, Vec<Value>), Wrong> {
+    ) -> Start<Result<(bool, Reader<'w, 'b>, pausable::Values<Value>), Wrong>> {
         let count = self.reader.binders(left);
+        let variables = pausable::alloc::<Value>(resume, 0);
         if count != self.reader.binders(right) {
-            return Ok((false, Vec::new()));
+            return Start::Done(Ok((false, self.reader, variables)));
         }
-        let mut variables = Vec::with_capacity(count);
-        for index in 0..count {
-            let left_type = self.reader.binder_type(work, left, &variables)?;
-            let right_type = self.reader.binder_type(work, right, &variables)?;
-            let at = depth + index as u32;
-            let same = self.same(work, at, left_type, right_type, Comparison::Same)?;
-            if !same {
-                return Ok((false, variables));
-            }
-            self.reader.depth = at;
-            let marks = (
-                self.reader.binder_mark(left, index),
-                self.reader.binder_mark(right, index),
-            );
-            // Two marks are one where they hold a value of the type
-            // alike, which the class of the type says.
-            if marks.0 != marks.1
-                && !self
-                    .reader
-                    .class_at_depth(work, left_type)?
-                    .is_some_and(|class| class.alike(marks.0, marks.1))
-            {
-                return Ok((false, variables));
-            }
-            let (inside, variable) = self.reader.bound(left_type);
-            self.reader = inside;
-            variables.push(variable);
+        if count == 0 {
+            return Start::Done(Ok((true, self.reader, variables)));
         }
-        Ok((true, variables))
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<(bool, Reader<'w, 'b>, pausable::Values<Value>), Wrong> {
+                let mut reader = self.reader;
+                let mut variables = variables;
+                let mut index = 0;
+                while index < count {
+                    let left_type =
+                        wait!(resume, reader.binder_type_start(resume, left, variables))?;
+                    let right_type =
+                        wait!(resume, reader.binder_type_start(resume, right, variables))?;
+                    let at = depth + index as u32;
+                    let same = wait!(
+                        resume,
+                        self.read_by(reader).same_start(
+                            resume,
+                            at,
+                            left_type,
+                            right_type,
+                            Comparison::Same
+                        )
+                    )?;
+                    if !same {
+                        return Ok((false, reader, variables));
+                    }
+                    reader.depth = at;
+                    let marks = (
+                        reader.binder_mark(left, index),
+                        reader.binder_mark(right, index),
+                    );
+                    // Two marks are one where they hold a value of the type
+                    // alike, which the class of the type says.
+                    if marks.0 != marks.1
+                        && !wait!(resume, reader.class_at_depth_start(resume, left_type))?
+                            .is_some_and(|class| class.alike(marks.0, marks.1))
+                    {
+                        return Ok((false, reader, variables));
+                    }
+                    let (inside, variable) = reader.bound(left_type);
+                    reader = inside;
+                    variables = pausable::grow(resume, variables, variable);
+                    index += 1;
+                }
+                Ok((true, reader, variables))
+            }
+        })
     }
 
     /// A function compared with a value by eta: both applied to new
-    /// variables.
-    fn eta(
-        &mut self,
-        work: &mut Work<'_>,
+    /// variables; `swapped` where the function is the right one.
+    fn eta_start(
+        self,
+        resume: Resume,
         depth: u32,
         closure: Closure,
-        function: Value,
-        other: Value,
+        (function, other): (Value, Value),
         swapped: bool,
-    ) -> Result<bool, Wrong> {
-        let kept = self.reader;
-        self.reader.depth = depth;
-        let (inside, variables) = self.reader.under_binders(work, closure)?;
-        self.reader = inside;
+    ) -> Start<Result<bool, Wrong>> {
+        let (inside, variables) = done_try!(
+            Reader {
+                depth,
+                ..self.reader
+            }
+            .under_binders(resume.work(), closure)
+        );
         let count = variables.len() as u32;
-        let applied = self.reader.apply(work, function, &variables)?;
-        let other = self.reader.apply(work, other, &variables)?;
-        let (left, right) = if swapped {
-            (other, applied)
-        } else {
-            (applied, other)
-        };
-        let same = self.same(work, depth + count, left, right, Comparison::Same);
-        self.reader = kept;
-        same
+        let variables = pausable::push_vec(resume, variables);
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let applied = wait!(resume, inside.apply_start(resume, function, variables))?;
+                let other = wait!(resume, inside.apply_start(resume, other, variables))?;
+                let (left, right) = if swapped {
+                    (other, applied)
+                } else {
+                    (applied, other)
+                };
+                let same = wait!(
+                    resume,
+                    self.read_by(inside).same_start(
+                        resume,
+                        depth + count,
+                        left,
+                        right,
+                        Comparison::Same
+                    )
+                );
+                pausable::free(resume, variables);
+                same
+            }
+        })
     }
 
-    fn tuple_eta(
-        &mut self,
-        work: &mut Work<'_>,
+    /// A tuple compared with a value that waits: field by field with its
+    /// projections.
+    fn tuple_eta_start(
+        self,
+        resume: Resume,
         depth: u32,
-        fields: Vec<Value>,
+        fields: crate::values::Values,
         other: Value,
-    ) -> Result<bool, Wrong> {
-        let mut parts = Vec::with_capacity(fields.len());
-        for (index, field) in fields.into_iter().enumerate() {
-            let projected = self.reader.project(work, other, index as u32)?;
-            parts.push(Part::Values(field, projected));
+    ) -> Start<Result<bool, Wrong>> {
+        let count = self.reader.store().list(fields).len();
+        let parts = pausable::alloc::<Part>(resume, count);
+        if count == 0 {
+            return self.parts_same_start(resume, depth, parts);
         }
-        self.parts_same(work, depth, &parts)
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let mut index = 0;
+                while index < count {
+                    let projected = wait!(
+                        resume,
+                        self.reader.project_start(resume, other, index as u32)
+                    )?;
+                    let field = self.reader.store().list(fields)[index];
+                    pausable::set(resume, parts, index, Part::Values(field, projected));
+                    index += 1;
+                }
+                wait!(resume, self.parts_same_start(resume, depth, parts))
+            }
+        })
     }
 
     /// A value of a record compared with a value that waits: field by
     /// field with its projections. A constructor of any other `type` is
     /// no value that waits.
-    fn record_eta(
-        &mut self,
-        work: &mut Work<'_>,
+    fn record_eta_start(
+        self,
+        resume: Resume,
         depth: u32,
-        constructor: crate::values::Global,
-        arguments: Vec<Value>,
+        constructor: Global,
+        arguments: crate::values::Values,
         other: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         let Some(fields) = self.reader.record_fields(constructor) else {
-            return Ok(false);
+            return Start::Done(Ok(false));
         };
-        if fields == 0 || fields > arguments.len() {
-            return Ok(false);
+        let length = self.reader.store().list(arguments).len();
+        if fields == 0 || fields > length {
+            return Start::Done(Ok(false));
         }
-        let first = arguments.len() - fields;
-        let mut parts = Vec::with_capacity(fields);
-        for (index, field) in arguments[first..].iter().enumerate() {
-            let projected = self.reader.project(work, other, index as u32)?;
-            parts.push(Part::Values(*field, projected));
-        }
-        self.parts_same(work, depth, &parts)
+        let first = length - fields;
+        let parts = pausable::alloc::<Part>(resume, fields);
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let mut index = 0;
+                while index < fields {
+                    let projected = wait!(
+                        resume,
+                        self.reader.project_start(resume, other, index as u32)
+                    )?;
+                    let field = self.reader.store().list(arguments)[first + index];
+                    pausable::set(resume, parts, index, Part::Values(field, projected));
+                    index += 1;
+                }
+                wait!(resume, self.parts_same_start(resume, depth, parts))
+            }
+        })
     }
 
     /// Two statements of sequences, each under the names before it: one
     /// where they are the same statement of one term and the values of
     /// what the term can read of its scope are one. A join point or the
     /// rest of a sequence of two terms is another.
-    fn statements_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn statements_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         left: Statement,
         right: Statement,
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         if left == right {
-            return Ok(true);
+            return Start::Done(Ok(true));
         }
         let store = self.reader.store();
         let (left, right) = (
@@ -1030,21 +1470,21 @@ impl Converting<'_, '_> {
             || left.cursor != right.cursor
             || left.before != right.before
         {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
         let block = self.reader.world.source(left.closure.source);
         let range = block.free_range(left.closure.term) + left.before;
-        let mut parts = Vec::with_capacity(range as usize);
+        let parts = pausable::alloc::<Part>(resume, range as usize);
         for index in 0..range {
             let (Some(one), Some(other)) = (
                 store.lookup(left.closure.environment, index),
                 store.lookup(right.closure.environment, index),
             ) else {
-                return Err(Wrong::Malformed);
+                return Start::Done(Err(Wrong::Malformed));
             };
-            parts.push(Part::Values(one, other));
+            pausable::set(resume, parts, index as usize, Part::Values(one, other));
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same_start(resume, depth, parts)
     }
 
     /// Two sequences stopped at a statement that takes apart one value.
@@ -1053,156 +1493,199 @@ impl Converting<'_, '_> {
     /// for the same constructor and have branches for the same others,
     /// and each pair of branches, and the two rests, give one value over
     /// the same new variables.
-    fn takes_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn takes_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         taken: Value,
         left: Statement,
         right: Statement,
-    ) -> Result<bool, Wrong> {
-        if self.statements_same(work, depth, left, right)? {
-            return Ok(true);
-        }
-        let store = self.reader.store();
-        let (left, right) = (
-            store.statement_closure(left),
-            store.statement_closure(right),
-        );
-        let (left_block, right_block) = (
-            self.reader.world.source(left.closure.source),
-            self.reader.world.source(right.closure.source),
-        );
-        let (
-            Form::Sequence {
-                statements: left_statements,
-                ..
-            },
-            Form::Sequence {
-                statements: right_statements,
-                ..
-            },
-        ) = (
-            left_block.form(left.closure.term),
-            right_block.form(right.closure.term),
-        )
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let (
-            Some((
-                SequenceStatement::Take {
-                    constructor: left_constructor,
-                    names: left_names,
-                    hypotheses: left_hypotheses,
-                    others: left_others,
-                    default: left_default,
-                    ..
-                },
-                left_next,
-            )),
-            Some((
-                SequenceStatement::Take {
-                    constructor: right_constructor,
-                    names: right_names,
-                    hypotheses: right_hypotheses,
-                    others: right_others,
-                    default: right_default,
-                    ..
-                },
-                right_next,
-            )),
-        ) = (
-            left_statements.read(left_statements.at(left.cursor)),
-            right_statements.read(right_statements.at(right.cursor)),
-        )
-        else {
-            return Err(Wrong::Malformed);
-        };
-        let arms = |others: luminus_terms::Branches<'_>, default: Option<luminus_terms::Branch>| {
-            others
-                .iter()
-                .map(|(number, branch)| (Some(number), branch))
-                .chain(default.map(|branch| (None, branch)))
-                .collect::<Vec<_>>()
-        };
-        let left_arms = arms(left_others, left_default);
-        let right_arms = arms(right_others, right_default);
-        // A statement binds its fields, then a proof of each hypothesis.
-        let fields = |names: usize, hypotheses: luminus_terms::Terms<'_>| {
-            names.checked_sub(hypotheses.len()).ok_or(Wrong::Malformed)
-        };
-        let left_fields = fields(left_names.len(), left_hypotheses)?;
-        if left_constructor != right_constructor
-            || left_fields != fields(right_names.len(), right_hypotheses)?
-            || left_arms.len() != right_arms.len()
-        {
-            return Ok(false);
-        }
-        for ((left_number, left_arm), (right_number, right_arm)) in
-            left_arms.into_iter().zip(right_arms)
-        {
-            if left_number != right_number {
-                return Ok(false);
+    ) -> Start<Result<bool, Wrong>> {
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                if wait!(
+                    resume,
+                    self.statements_same_start(resume, depth, left, right)
+                )? {
+                    return Ok(true);
+                }
+                let store = self.reader.store();
+                let (left, right) = (
+                    store.statement_closure(left),
+                    store.statement_closure(right),
+                );
+                let (left_block, right_block) = (
+                    self.reader.world.source(left.closure.source),
+                    self.reader.world.source(right.closure.source),
+                );
+                let (
+                    Form::Sequence {
+                        statements: left_statements,
+                        ..
+                    },
+                    Form::Sequence {
+                        statements: right_statements,
+                        ..
+                    },
+                ) = (
+                    left_block.form(left.closure.term),
+                    right_block.form(right.closure.term),
+                )
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let (
+                    Some((
+                        SequenceStatement::Take {
+                            constructor: left_constructor,
+                            names: left_names,
+                            hypotheses: left_hypotheses,
+                            others: left_others,
+                            default: left_default,
+                            ..
+                        },
+                        left_next,
+                    )),
+                    Some((
+                        SequenceStatement::Take {
+                            constructor: right_constructor,
+                            names: right_names,
+                            hypotheses: right_hypotheses,
+                            others: right_others,
+                            default: right_default,
+                            ..
+                        },
+                        right_next,
+                    )),
+                ) = (
+                    left_statements.read(left_statements.at(left.cursor)),
+                    right_statements.read(right_statements.at(right.cursor)),
+                )
+                else {
+                    return Err(Wrong::Malformed);
+                };
+                let arms = |others: luminus_terms::Branches<'_>, default: Option<Branch>| {
+                    let arms = others
+                        .iter()
+                        .map(|(number, branch)| (Some(number), branch))
+                        .chain(default.map(|branch| (None, branch)))
+                        .collect::<Vec<_>>();
+                    pausable::push_vec(resume, arms)
+                };
+                let left_arms = arms(left_others, left_default);
+                let right_arms = arms(right_others, right_default);
+                // A statement binds its fields, then a proof of each
+                // hypothesis.
+                let fields = |names: usize, hypotheses: luminus_terms::Terms<'_>| {
+                    names.checked_sub(hypotheses.len()).ok_or(Wrong::Malformed)
+                };
+                let left_fields = fields(left_names.len(), left_hypotheses)?;
+                if left_constructor != right_constructor
+                    || left_fields != fields(right_names.len(), right_hypotheses)?
+                    || left_arms.len() != right_arms.len()
+                {
+                    pausable::free(resume, left_arms);
+                    return Ok(false);
+                }
+                let mut index = 0;
+                while index < left_arms.len() {
+                    let (left_number, left_arm) = pausable::read(resume, left_arms)[index];
+                    let (right_number, right_arm) = pausable::read(resume, right_arms)[index];
+                    if left_number != right_number {
+                        pausable::free(resume, left_arms);
+                        return Ok(false);
+                    }
+                    let arm = Arm {
+                        taken,
+                        constructor: left_number,
+                    };
+                    let same = wait!(
+                        resume,
+                        self.branches_same_start(
+                            resume,
+                            depth,
+                            arm,
+                            (left.closure, left_block.branch_form(left_arm)),
+                            (right.closure, right_block.branch_form(right_arm)),
+                        )
+                    )?;
+                    if !same {
+                        pausable::free(resume, left_arms);
+                        return Ok(false);
+                    }
+                    index += 1;
+                }
+                pausable::free(resume, left_arms);
+                let (inside, variables) = Reader {
+                    depth,
+                    ..self.reader
+                }
+                .under_fields(
+                    resume.work(),
+                    taken,
+                    Some(left_constructor),
+                    left_fields,
+                )?;
+                let variables = pausable::push_vec(resume, variables);
+                let left_environment = wait!(
+                    resume,
+                    self.reader.fields_and_proofs_start(
+                        resume,
+                        left.closure,
+                        variables,
+                        left_fields,
+                        left_hypotheses,
+                    )
+                )?;
+                let one = wait!(
+                    resume,
+                    self.reader.sequence_from_start(
+                        resume,
+                        Closure {
+                            environment: left_environment,
+                            ..left.closure
+                        },
+                        (left_next.word(), left.before + left_names.len() as u32),
+                        None,
+                    )
+                )?;
+                let right_environment = wait!(
+                    resume,
+                    self.reader.fields_and_proofs_start(
+                        resume,
+                        right.closure,
+                        variables,
+                        left_fields,
+                        right_hypotheses,
+                    )
+                )?;
+                let other = wait!(
+                    resume,
+                    self.reader.sequence_from_start(
+                        resume,
+                        Closure {
+                            environment: right_environment,
+                            ..right.closure
+                        },
+                        (right_next.word(), right.before + right_names.len() as u32),
+                        None,
+                    )
+                )?;
+                let same = wait!(
+                    resume,
+                    self.read_by(inside).same_start(
+                        resume,
+                        depth + left_fields as u32,
+                        one,
+                        other,
+                        Comparison::Same,
+                    )
+                );
+                pausable::free(resume, variables);
+                same
             }
-            let arm = Arm {
-                taken,
-                constructor: left_number,
-            };
-            let same = self.branches_same(
-                work,
-                depth,
-                arm,
-                (left.closure, left_block.branch_form(left_arm)),
-                (right.closure, right_block.branch_form(right_arm)),
-            )?;
-            if !same {
-                return Ok(false);
-            }
-        }
-        let (inside, variables) = Reader {
-            depth,
-            ..self.reader
-        }
-        .under_fields(work, taken, Some(left_constructor), left_fields)?;
-        let rest = |statement: crate::values::StatementClosure,
-                    (hypotheses, names): (luminus_terms::Terms<'_>, usize),
-                    next: luminus_terms::StatementCursor,
-                    work: &mut Work<'_>| {
-            let environment = self.reader.fields_and_proofs(
-                work,
-                statement.closure,
-                &variables,
-                left_fields,
-                hypotheses,
-            )?;
-            self.reader.sequence_from(
-                work,
-                Closure {
-                    environment,
-                    ..statement.closure
-                },
-                (next.word(), statement.before + names as u32),
-                None,
-            )
-        };
-        let one = rest(left, (left_hypotheses, left_names.len()), left_next, work)?;
-        let other = rest(
-            right,
-            (right_hypotheses, right_names.len()),
-            right_next,
-            work,
-        )?;
-        let kept = std::mem::replace(&mut self.reader, inside);
-        let same = self.same(
-            work,
-            depth + left_fields as u32,
-            one,
-            other,
-            Comparison::Same,
-        );
-        self.reader = kept;
-        same
+        })
     }
 
     /// Two `match`es that wait on one value (`language/theory.md`,
@@ -1211,90 +1694,145 @@ impl Converting<'_, '_> {
     /// variable read only through fields at those fields. Of two terms,
     /// where they have branches for the same constructors and each pair of
     /// branches gives one value over the same new variables (`branches_same`).
-    fn matches_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn matches_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         taken: Value,
         left: Closure,
         right: Closure,
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         if left.source == right.source && left.term.structure() == right.term.structure() {
             let block = self.reader.world.source(left.source);
-            let store = self.reader.store();
-            let mut parts = Vec::new();
-            for (index, field) in branches_read(block, left.term) {
-                let (Some(mut one), Some(mut other)) = (
-                    store.lookup(left.environment, index),
-                    store.lookup(right.environment, index),
-                ) else {
-                    return Err(Wrong::Malformed);
-                };
-                if let Some(field) = field {
-                    one = self.reader.project(work, one, field)?;
-                    other = self.reader.project(work, other, field)?;
-                }
-                parts.push(Part::Values(one, other));
+            let read = branches_read(block, left.term);
+            let parts = pausable::alloc::<Part>(resume, read.len());
+            if read.is_empty() {
+                return self.parts_same_start(resume, depth, parts);
             }
-            return self.parts_same(work, depth, &parts);
+            let read = pausable::push_vec(resume, read);
+            return pausable::begin_made(resume, move || {
+                #[coroutine]
+                move |mut resume: Resume| -> Result<bool, Wrong> {
+                    let store = self.reader.store();
+                    let mut index = 0;
+                    while index < read.len() {
+                        let (variable, field) = pausable::read(resume, read)[index];
+                        let (Some(mut one), Some(mut other)) = (
+                            store.lookup(left.environment, variable),
+                            store.lookup(right.environment, variable),
+                        ) else {
+                            return Err(Wrong::Malformed);
+                        };
+                        if let Some(field) = field {
+                            one = wait!(resume, self.reader.project_start(resume, one, field))?;
+                            other = wait!(resume, self.reader.project_start(resume, other, field))?;
+                        }
+                        pausable::set(resume, parts, index, Part::Values(one, other));
+                        index += 1;
+                    }
+                    wait!(resume, self.parts_same_start(resume, depth, parts))
+                }
+            });
         }
-        self.arms_same(work, depth, taken, left, right)
+        self.arms_same_start(resume, depth, taken, left, right)
     }
 
     /// Two branches, each read as evaluation reads a branch taken: its
     /// fields new variables, one for one, bound with their types where
     /// those are found (`Reader::under_fields`), and each hypothesis a
     /// proof of what it states, which no rule reads.
-    fn branches_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn branches_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         arm: Arm,
-        (left, left_form): (Closure, luminus_terms::BranchForm<'_>),
-        (right, right_form): (Closure, luminus_terms::BranchForm<'_>),
-    ) -> Result<bool, Wrong> {
+        (left, left_form): (Closure, luminus_terms::BranchForm<'w>),
+        (right, right_form): (Closure, luminus_terms::BranchForm<'w>),
+    ) -> Start<Result<bool, Wrong>> {
         let fields = left_form.fields();
         if fields != right_form.fields() {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
-        let (inside, variables) = Reader {
-            depth,
-            ..self.reader
-        }
-        .under_fields(work, arm.taken, arm.constructor, fields)?;
-        let read = |closure: Closure, form: luminus_terms::BranchForm<'_>, work: &mut Work<'_>| {
-            let environment = self.reader.fields_and_proofs(
-                work,
-                closure,
-                &variables,
-                fields,
-                form.hypotheses,
-            )?;
-            self.reader.evaluate(
-                work,
-                closure.source,
-                closure.instance,
-                environment,
-                form.body,
-            )
-        };
-        let one = read(left, left_form, work)?;
-        let other = read(right, right_form, work)?;
-        let kept = std::mem::replace(&mut self.reader, inside);
-        let same = self.same(work, depth + fields as u32, one, other, Comparison::Same);
-        self.reader = kept;
-        same
+        let (inside, variables) = done_try!(
+            Reader {
+                depth,
+                ..self.reader
+            }
+            .under_fields(resume.work(), arm.taken, arm.constructor, fields)
+        );
+        let variables = pausable::push_vec(resume, variables);
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<bool, Wrong> {
+                let left_environment = wait!(
+                    resume,
+                    self.reader.fields_and_proofs_start(
+                        resume,
+                        left,
+                        variables,
+                        fields,
+                        left_form.hypotheses,
+                    )
+                )?;
+                let one = wait!(
+                    resume,
+                    self.reader.evaluate_start(
+                        resume,
+                        Closure {
+                            environment: left_environment,
+                            term: left_form.body,
+                            ..left
+                        },
+                        true,
+                    )
+                )?;
+                let right_environment = wait!(
+                    resume,
+                    self.reader.fields_and_proofs_start(
+                        resume,
+                        right,
+                        variables,
+                        fields,
+                        right_form.hypotheses,
+                    )
+                )?;
+                let other = wait!(
+                    resume,
+                    self.reader.evaluate_start(
+                        resume,
+                        Closure {
+                            environment: right_environment,
+                            term: right_form.body,
+                            ..right
+                        },
+                        true,
+                    )
+                )?;
+                let same = wait!(
+                    resume,
+                    self.read_by(inside).same_start(
+                        resume,
+                        depth + fields as u32,
+                        one,
+                        other,
+                        Comparison::Same
+                    )
+                );
+                pausable::free(resume, variables);
+                same
+            }
+        })
     }
 
     /// Two `match`es of two terms, branch by branch.
-    fn arms_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn arms_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         taken: Value,
         left: Closure,
         right: Closure,
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         let left_block = self.reader.world.source(left.source);
         let right_block = self.reader.world.source(right.source);
         let (
@@ -1310,27 +1848,27 @@ impl Converting<'_, '_> {
             },
         ) = (left_block.form(left.term), right_block.form(right.term))
         else {
-            return Err(Wrong::Malformed);
+            return Start::Done(Err(Wrong::Malformed));
         };
-        let left_arms: Vec<(Option<u32>, luminus_terms::Branch)> = left_branches
+        let left_arms: Vec<(Option<u32>, Branch)> = left_branches
             .iter()
             .map(|(number, branch)| (Some(number), branch))
             .chain(left_default.map(|branch| (None, branch)))
             .collect();
-        let right_arms: Vec<(Option<u32>, luminus_terms::Branch)> = right_branches
+        let right_arms: Vec<(Option<u32>, Branch)> = right_branches
             .iter()
             .map(|(number, branch)| (Some(number), branch))
             .chain(right_default.map(|branch| (None, branch)))
             .collect();
         if left_arms.len() != right_arms.len() {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
         let mut parts = Vec::with_capacity(left_arms.len());
         for ((left_number, left_arm), (right_number, right_arm)) in
             left_arms.into_iter().zip(right_arms)
         {
             if left_number != right_number {
-                return Ok(false);
+                return Start::Done(Ok(false));
             }
             let arm = Arm {
                 taken,
@@ -1338,37 +1876,36 @@ impl Converting<'_, '_> {
             };
             parts.push(Part::Branches(arm, (left, left_arm), (right, right_arm)));
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same_start(resume, depth, pausable::push_vec(resume, parts))
     }
 
-    fn all_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn all_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         left: &[Value],
         right: &[Value],
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         if left.len() != right.len() {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
-        let parts: Vec<Part> = left
-            .iter()
-            .zip(right)
-            .map(|(left, right)| Part::Values(*left, *right))
-            .collect();
-        self.parts_same(work, depth, &parts)
+        let parts = pausable::alloc::<Part>(resume, left.len());
+        for (index, (left, right)) in left.iter().zip(right).enumerate() {
+            pausable::set(resume, parts, index, Part::Values(*left, *right));
+        }
+        self.parts_same_start(resume, depth, parts)
     }
 
     /// Two `match`es on proofs of one proposition, by their motives and
     /// branches only: each value that waits at its first `match` on a
     /// proof, and what is done to each after it.
-    fn proofs_matched(
-        &mut self,
-        work: &mut Work<'_>,
+    fn proofs_matched_start(
+        self,
+        resume: Resume,
         depth: u32,
         (left_head, left_spine): (Head, Spine),
         (right_head, right_spine): (Head, Spine),
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         let store = self.reader.store();
         let left = store.eliminations(left_spine);
         let right = store.eliminations(right_spine);
@@ -1378,7 +1915,7 @@ impl Converting<'_, '_> {
                 .position(|elimination| matches!(elimination, Elimination::Match(_)))
         };
         let (Some(left_at), Some(right_at)) = (first(&left), first(&right)) else {
-            return Ok(false);
+            return Start::Done(Ok(false));
         };
         let before = |eliminations: &[Elimination]| {
             eliminations.iter().fold(Spine::NONE, |spine, elimination| {
@@ -1387,13 +1924,14 @@ impl Converting<'_, '_> {
         };
         let (left_before, right_before) = (before(&left[..left_at]), before(&right[..right_at]));
         let scrutinee = |head, spine| store.value(Node::Waits { head, spine });
-        if !self.known_proof(work, scrutinee(left_head, left_before))?
-            || !self.known_proof(work, scrutinee(right_head, right_before))?
+        let work = resume.work();
+        if !done_try!(self.known_proof(work, scrutinee(left_head, left_before)))
+            || !done_try!(self.known_proof(work, scrutinee(right_head, right_before)))
         {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
-        self.eliminations_same(
-            work,
+        self.eliminations_same_start(
+            resume,
             depth,
             (left_head, left_before),
             &left[left_at..],
@@ -1402,35 +1940,36 @@ impl Converting<'_, '_> {
     }
 
     /// Two spines of two values that wait, the left on `head`.
-    fn spines_same(
-        &mut self,
-        work: &mut Work<'_>,
+    fn spines_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         head: Head,
         left: Spine,
         right: Spine,
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         let store = self.reader.store();
         let left = store.eliminations(left);
         let right = store.eliminations(right);
-        self.eliminations_same(work, depth, (head, Spine::NONE), &left, &right)
+        self.eliminations_same_start(resume, depth, (head, Spine::NONE), &left, &right)
     }
 
     /// Two lists of eliminations, one for one; the left one done to the
     /// value that waits on `head` with `spine` done to it, which each
     /// `match` and each statement that takes a value apart takes apart
-    /// as it stands there.
-    fn eliminations_same(
-        &mut self,
-        work: &mut Work<'_>,
+    /// as it stands there. The lists are read before any part is
+    /// compared.
+    fn eliminations_same_start(
+        self,
+        resume: Resume,
         depth: u32,
         (head, mut spine): (Head, Spine),
         left: &[Elimination],
         right: &[Elimination],
-    ) -> Result<bool, Wrong> {
+    ) -> Start<Result<bool, Wrong>> {
         let store = self.reader.store();
         if left.len() != right.len() {
-            return Ok(false);
+            return Start::Done(Ok(false));
         }
         let eliminations = left;
         let mut parts = Vec::new();
@@ -1471,11 +2010,17 @@ impl Converting<'_, '_> {
             // The parts before two that differ are compared, and then
             // the two are not one.
             if !one {
-                self.parts_same(work, depth, &parts)?;
-                return Ok(false);
+                let parts = pausable::push_vec(resume, parts);
+                return pausable::begin_made(resume, move || {
+                    #[coroutine]
+                    move |mut resume: Resume| -> Result<bool, Wrong> {
+                        wait!(resume, self.parts_same_start(resume, depth, parts))?;
+                        Ok(false)
+                    }
+                });
             }
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same_start(resume, depth, pausable::push_vec(resume, parts))
     }
 }
 

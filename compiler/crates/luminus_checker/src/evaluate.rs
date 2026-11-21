@@ -652,7 +652,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn apply_start(
+    pub(crate) fn apply_start(
         self,
         resume: Resume,
         function: Value,
@@ -735,7 +735,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn project_start(
+    pub(crate) fn project_start(
         self,
         resume: Resume,
         value: Value,
@@ -1057,6 +1057,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `closure`'s environment with the last `fields` of `arguments`, then
     /// a proof of what each of `hypotheses` states, read under the names
     /// before it.
+    #[allow(dead_code)]
     pub(crate) fn fields_and_proofs(
         self,
         work: &mut Work<'_>,
@@ -1078,7 +1079,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn fields_and_proofs_start(
+    pub(crate) fn fields_and_proofs_start(
         self,
         resume: Resume,
         closure: Closure,
@@ -1136,6 +1137,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// of a body read elsewhere, of a definition that is no action, whose
     /// calls through its function values are terms once those are known
     /// (`language/theory.md`, rule 6 of Rules).
+    #[allow(dead_code)]
     pub fn sequence_from(
         self,
         work: &mut Work<'_>,
@@ -1150,7 +1152,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn sequence_from_start(
+    pub(crate) fn sequence_from_start(
         self,
         resume: Resume,
         closure: Closure,
@@ -1890,7 +1892,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn binder_type_start(
+    pub(crate) fn binder_type_start(
         self,
         resume: Resume,
         closure: Closure,
@@ -1932,7 +1934,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn result_start(
+    pub(crate) fn result_start(
         self,
         resume: Resume,
         closure: Closure,

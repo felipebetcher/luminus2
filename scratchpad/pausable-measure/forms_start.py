@@ -359,7 +359,7 @@ FORMS["apply"] = '''
         })
     }
 
-    fn apply_start(
+    pub(crate) fn apply_start(
         self,
         resume: Resume,
         function: Value,
@@ -436,7 +436,7 @@ FORMS["project"] = '''
         work.nested(|work| pausable::run_start(work, |resume| self.project_start(resume, value, field)))
     }
 
-    fn project_start(self, resume: Resume, value: Value, field: u32) -> Start<Result<Value, Wrong>> {
+    pub(crate) fn project_start(self, resume: Resume, value: Value, field: u32) -> Start<Result<Value, Wrong>> {
         done_try!(resume.work().step());
         pausable::begin(
             resume,
@@ -670,6 +670,7 @@ FORMS["fields_and_proofs"] = '''
     /// `closure`'s environment with the last `fields` of `arguments`, then
     /// a proof of what each of `hypotheses` states, read under the names
     /// before it.
+    #[allow(dead_code)]
     pub(crate) fn fields_and_proofs(
         self,
         work: &mut Work<'_>,
@@ -685,7 +686,7 @@ FORMS["fields_and_proofs"] = '''
         })
     }
 
-    fn fields_and_proofs_start(
+    pub(crate) fn fields_and_proofs_start(
         self,
         resume: Resume,
         closure: Closure,
@@ -744,6 +745,7 @@ FORMS["sequence_from"] = '''
     /// of a body read elsewhere, of a definition that is no action, whose
     /// calls through its function values are terms once those are known
     /// (`language/theory.md`, rule 6 of Rules).
+    #[allow(dead_code)]
     pub fn sequence_from(
         self,
         work: &mut Work<'_>,
@@ -758,7 +760,7 @@ FORMS["sequence_from"] = '''
         })
     }
 
-    fn sequence_from_start(
+    pub(crate) fn sequence_from_start(
         self,
         resume: Resume,
         closure: Closure,
@@ -1388,7 +1390,7 @@ FORMS["binder_type"] = '''
         })
     }
 
-    fn binder_type_start(
+    pub(crate) fn binder_type_start(
         self,
         resume: Resume,
         closure: Closure,
@@ -1427,7 +1429,7 @@ FORMS["result"] = '''
         })
     }
 
-    fn result_start(
+    pub(crate) fn result_start(
         self,
         resume: Resume,
         closure: Closure,

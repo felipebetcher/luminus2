@@ -307,6 +307,7 @@ impl Budget {
             records: Vec::new(),
             gave,
             needs: Vec::new(),
+            made: Vec::new(),
             handed: 0,
             again,
             steps_again: 0,
@@ -343,6 +344,10 @@ pub struct Work<'a> {
     /// The needs of levels the calls recorded made, in the ranges of
     /// their records.
     needs: Vec<Need>,
+    /// What the comparisons of this run need, in the order made
+    /// (`convert.rs`): a comparison that fails drops what it made past
+    /// its mark, so this is a stack, and a frame holds only its mark.
+    made: Vec<Need>,
     handed: usize,
     again: Option<Again>,
     steps_again: u64,
@@ -485,6 +490,41 @@ impl<'a> Work<'a> {
         Array::of(handed, kept)
     }
 
+    /// How many needs the comparisons of this run made so far.
+    pub(crate) fn made(&self) -> usize {
+        self.made.len()
+    }
+
+    /// A comparison needs `need`.
+    pub(crate) fn make(&mut self, need: Need) {
+        self.made.push(need);
+    }
+
+    /// The needs made before, handed back with a comparison.
+    pub(crate) fn made_again(&mut self, needs: &[Need]) {
+        self.made.extend_from_slice(needs);
+    }
+
+    /// The needs made past `from` dropped: the comparison that made them
+    /// failed.
+    pub(crate) fn forget_made(&mut self, from: usize) {
+        self.made.truncate(from);
+    }
+
+    /// The needs made past `from`, taken out of the run.
+    pub(crate) fn take_made(&mut self, from: usize) -> std::vec::Drain<'_, Need> {
+        self.made.drain(from..)
+    }
+
+    /// `ended`, the needs those the call made past `from`.
+    pub(crate) fn ended_made(&mut self, mark: Mark, gave: Result<Given, Wrong>, from: usize) {
+        if !RECORDS {
+            return;
+        }
+        let needs = self.made[from..].to_vec();
+        self.ended(mark, gave, &needs);
+    }
+
     /// The store the frames of this run keep their arrays in.
     pub(crate) fn kept(&self) -> &'a Kept {
         self.kept
@@ -563,6 +603,36 @@ impl Reader<'_, '_> {
                 Err(Wrong::Stopped)
             }
         }
+    }
+
+    /// `answered` in start form: where the rule holds no reply and the run
+    /// may wait (`pausable::may_wait`), the frame asks and waits in place
+    /// for the reply, then reads it. A stop is counted at `site`
+    /// (`Computed::stops_at`).
+    pub(crate) fn answered_start(
+        self,
+        resume: crate::pausable::Resume,
+        wanted: Wanted,
+        site: usize,
+    ) -> crate::pausable::Start<Result<ValueId, Wrong>> {
+        let mark = resume.work().read_mark();
+        let answer = self.answered(resume.work(), wanted);
+        if !matches!(answer, Err(Wrong::Stopped)) {
+            return crate::pausable::Start::Done(answer);
+        }
+        self.world.computed.stops_at[site].add(1);
+        if !crate::pausable::may_wait(resume) {
+            return crate::pausable::Start::Done(answer);
+        }
+        resume.work().unstop(mark);
+        crate::pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: crate::pausable::Resume| -> Result<ValueId, Wrong> {
+                crate::pausable::ask(resume, wanted);
+                resume = yield crate::pausable::Signal::Pushed;
+                self.answered(resume.work(), wanted)
+            }
+        })
     }
 
     /// Reads again the answers a kept value read: the first the rule
@@ -830,13 +900,15 @@ where
     let mut budget = budget;
     let mut paused: Option<crate::pausable::Paused> = None;
     let mut reads: Array<Wanted> = Array::new();
+    let mut made: Array<Need> = Array::new();
     let mut stopped = false;
     world.computed.computations.add(1);
     loop {
         let counted = stopped.then(luminus_structures::thread_counts);
-        let (driven, stop, kept_reads) = {
+        let (driven, stop, kept_reads, kept_made) = {
             let mut work = budget.work(&world.kept, Array::new(), None);
             work.reads.extend_from_slice(reads.read(world));
+            work.made.extend_from_slice(made.read(world));
             let driven = crate::pausable::drive_waiting(
                 &mut work,
                 &world.kept,
@@ -845,7 +917,8 @@ where
             );
             let stop = work.stopped;
             let kept_reads = Array::of(work.reads.iter().copied(), world);
-            (driven, stop, kept_reads)
+            let kept_made = Array::of(work.made.iter().copied(), world);
+            (driven, stop, kept_reads, kept_made)
         };
         if let Some(before) = counted {
             let after = luminus_structures::thread_counts();
@@ -868,10 +941,10 @@ where
             None => world.computed.waited_taken_again.add(1),
         }
         paused = waits;
-        reads = if waits.is_some() {
-            kept_reads
+        (reads, made) = if waits.is_some() {
+            (kept_reads, kept_made)
         } else {
-            Array::new()
+            (Array::new(), Array::new())
         };
         let answer = answer_of(at, wanted, world).await?;
         budget.replies = budget.replies.insert(wanted, answer, world);
@@ -890,6 +963,7 @@ where
                 let mut copy = budget;
                 let mut work = copy.work(&world.kept, Array::new(), None);
                 work.reads.extend_from_slice(reads.read(world));
+                work.made.extend_from_slice(made.read(world));
                 let driven = crate::pausable::drive_waiting(
                     &mut work,
                     &world.kept,
