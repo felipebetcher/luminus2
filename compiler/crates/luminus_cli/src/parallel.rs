@@ -20,6 +20,12 @@ use std::thread::Scope;
 /// The threads this machine runs at once.
 #[must_use]
 pub fn available_threads() -> usize {
+    if let Some(threads) = std::env::var("LUMINUS_THREADS")
+        .ok()
+        .and_then(|threads| threads.parse().ok())
+    {
+        return threads;
+    }
     std::thread::available_parallelism().map_or(1, usize::from)
 }
 
