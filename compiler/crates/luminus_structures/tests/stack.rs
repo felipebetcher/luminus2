@@ -1,11 +1,13 @@
 //! The growing stack through its public interface: a recursion deeper
 //! than any thread's stack, the limit, a panic passed on, work that is
-//! not `Send` handed over, and a boundary crossed at every turn of a
-//! loop.
+//! not `Send` handed over, a boundary crossed at every turn of a loop,
+//! a walk made where its thread has little room left, walks made one
+//! after another that cross to one stack kept, and the draw that numbers
+//! the stores carried across.
 
 use std::rc::Rc;
 
-use luminus_structures::{GrowingStack, Stacks, deeper};
+use luminus_structures::{GrowingStack, Numbering, Stacks, deeper, numbered};
 
 struct Walk {
     stack: GrowingStack,
@@ -139,4 +141,94 @@ fn a_loop_at_a_boundary_crosses_it_at_every_turn() {
     let started = std::time::Instant::now();
     assert_eq!(to_the_boundary(&mut walk, 100_000, false), 100_000);
     eprintln!("a crossing: {:?}", started.elapsed() / 100_000);
+}
+
+/// The address of a local of the caller, which is where its stack is.
+#[inline(always)]
+fn here() -> usize {
+    let marker = 0_u8;
+    std::hint::black_box(&raw const marker) as usize
+}
+
+/// Nests with no guard until the stack is `bytes` below `from`, then
+/// runs `then`.
+fn below(from: usize, bytes: usize, then: &mut dyn FnMut()) {
+    let block = std::hint::black_box([0_u8; 1024]);
+    if from - here() >= bytes {
+        then();
+    } else {
+        below(from, bytes, then);
+    }
+    std::hint::black_box(block);
+}
+
+/// Runs `work` on a thread of the smallest stack a walk runs on, where
+/// it has `room` bytes left: what the guard knows of it is read, and no
+/// caller says it.
+fn on_a_small_thread(room: usize, mut work: impl FnMut() + Send) {
+    let size = Stacks::SMALLEST.first;
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(size)
+            .spawn_scoped(scope, || below(here(), size - room, &mut work))
+            .expect("a thread starts")
+            .join()
+            .expect("the walk ends");
+    });
+}
+
+#[test]
+fn a_walk_made_where_its_thread_has_little_room_left_goes_deeper() {
+    on_a_small_thread(16 << 10, || {
+        let mut walk = Walk {
+            stack: GrowingStack::new(1 << 30, Stacks::default()),
+            visited: 0,
+        };
+        assert_eq!(descend(&mut walk, 20_000), Some(20_000));
+    });
+}
+
+#[test]
+fn walks_made_one_after_another_cross_to_one_stack_kept() {
+    on_a_small_thread(16 << 10, || {
+        let walked_on = std::thread::current().id();
+        let mut threads = Vec::new();
+        for _ in 0..1000 {
+            let mut stack = GrowingStack::new(1 << 30, Stacks::default());
+            let ran_on = deeper(&mut stack, |stack| stack, |_| std::thread::current().id());
+            let ran_on = ran_on.expect("within the limit");
+            if !threads.contains(&ran_on) {
+                threads.push(ran_on);
+            }
+        }
+        assert!(
+            !threads.contains(&walked_on),
+            "a level ran where there is no room"
+        );
+        assert_eq!(threads.len(), 1, "each walk started a thread of its own");
+    });
+}
+
+#[test]
+fn a_crossing_carries_the_draw_that_numbers_the_stores() {
+    let number = |numbering: Numbering| {
+        (0..64)
+            .map(|index| numbering.number(index))
+            .collect::<Vec<_>>()
+    };
+    let drawn = numbered(7, || number(Numbering::drawn()));
+    on_a_small_thread(16 << 10, || {
+        let walked_on = std::thread::current().id();
+        let mut stack = GrowingStack::new(1 << 30, Stacks::default());
+        let (ran_on, crossed) = numbered(7, || {
+            deeper(
+                &mut stack,
+                |stack| stack,
+                |_| (std::thread::current().id(), number(Numbering::drawn())),
+            )
+        })
+        .expect("within the limit");
+        assert_ne!(ran_on, walked_on, "the level crossed");
+        assert_eq!(crossed, drawn);
+    });
 }

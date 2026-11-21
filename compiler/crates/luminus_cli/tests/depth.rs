@@ -19,8 +19,8 @@
 //!
 //! The sizes are what a build that is not optimized checks in seconds;
 //! none fits the stack of the thread it starts on. Each is checked again
-//! on the smallest stacks, on a thread of the room they are said to have,
-//! so a walk that nests with no guard overflows it.
+//! on the smallest stacks, on a thread of the size they give
+//! (`Stacks::thread`), so a walk that nests with no guard overflows it.
 
 use std::fmt::Write;
 
@@ -55,8 +55,8 @@ fn diagnostics(name: &str, text: &str) -> usize {
     let roots = vec![(runner::LIBRARY.to_owned(), runner::library())];
     let sources = Sources::load(&roots, &[main], &Map::default(), 4).expect("the files are read");
     let report = runner::base(Limits::default()).check(&sources);
-    // Again on the smallest stacks, on a thread of the room they are said
-    // to have: a walk that nests with no guard overflows it.
+    // Again on the smallest stacks, on a thread of the size they give: a
+    // walk that nests with no guard overflows it.
     let limits = Limits {
         tuning: Tuning {
             stacks: Stacks::SMALLEST,
@@ -67,7 +67,7 @@ fn diagnostics(name: &str, text: &str) -> usize {
     let small = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name(name.to_owned())
-            .stack_size(Stacks::SMALLEST.room)
+            .stack_size(Stacks::SMALLEST.thread())
             .spawn_scoped(scope, || runner::base(limits).check(&sources))
             .expect("a thread starts")
             .join()

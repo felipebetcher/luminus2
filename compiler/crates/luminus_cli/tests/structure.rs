@@ -1287,9 +1287,10 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_structures/src/stack.rs",
-        &["RED_ZONE", "LARGEST", "SPINS"],
-        "tuning: what a stack keeps free, the size a stack grows to, and how long a side \
-         spins before it parks; the bound is Limits::stack, the bytes all stacks sum to",
+        &["RED_ZONE", "LARGEST", "KEPT", "SPINS"],
+        "tuning: what a stack keeps free, the size a stack grows to, the largest kept for \
+         the next walk, and how long a side spins before it parks; the bound is \
+         Limits::stack, the bytes all stacks sum to",
     ),
     (
         "luminus_structures/src/stack.rs",

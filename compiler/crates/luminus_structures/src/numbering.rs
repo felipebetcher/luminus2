@@ -14,7 +14,8 @@
 //! held: it costs nothing.
 //!
 //! The draw of a run is `LUMINUS_NUMBERING`, a number, and 1 where it is
-//! not set; `numbered` gives another to what one thread runs inside it.
+//! not set; `numbered` gives another to what one thread runs inside it,
+//! and to what a stack it grows runs for it (`stack.rs`).
 //! Draw 0 numbers by the index.
 //!
 //! Time: O(1) to number and to read back, five operations on a word.
@@ -172,6 +173,36 @@ pub fn numbered<T>(draw: u64, run: impl FnOnce() -> T) -> T {
     #[cfg(not(debug_assertions))]
     {
         let _ = draw;
+        run()
+    }
+}
+
+/// The draw `numbered` gave the calling thread, for a thread that runs a
+/// part of its work to run it under the same (`stack.rs`).
+#[derive(Clone, Copy)]
+pub(crate) struct Draw {
+    #[cfg(debug_assertions)]
+    draw: Option<u64>,
+}
+
+impl Draw {
+    pub(crate) fn of_this_thread() -> Draw {
+        Draw {
+            #[cfg(debug_assertions)]
+            draw: DRAW.get(),
+        }
+    }
+
+    /// `run`, on this thread, under the draw.
+    pub(crate) fn run<T>(self, run: impl FnOnce() -> T) -> T {
+        #[cfg(debug_assertions)]
+        {
+            let outer = DRAW.replace(self.draw);
+            let result = run();
+            DRAW.set(outer);
+            result
+        }
+        #[cfg(not(debug_assertions))]
         run()
     }
 }

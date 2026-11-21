@@ -353,8 +353,8 @@ pub fn write(sources: &Sources, diagnostic: &Diagnostic<Location>, how: &mut Str
     }
 }
 
-/// Checks a program again under one tuning, on a thread of the room its
-/// stacks are said to have, against the report of its check as written:
+/// Checks a program again under one tuning, on a thread of the size its
+/// stacks give (`Stacks::thread`), against the report of its check as written:
 /// no answer depends on how a check runs, so the report is the same.
 /// Where the tuning runs within a smaller bound, a budget passed may
 /// stand for an answer: a bound only refuses.
@@ -377,7 +377,7 @@ pub fn tuning_holds(
     let tuned = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name(program.name.clone())
-            .stack_size(limits.tuning.stacks.room)
+            .stack_size(limits.tuning.stacks.thread())
             .spawn_scoped(scope, || base(limits).check(sources))
             .expect("a thread starts")
             .join()

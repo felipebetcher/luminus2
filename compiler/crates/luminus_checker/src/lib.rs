@@ -52,6 +52,7 @@ mod world;
 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{NothingIn, Rules as _, Value as _, asked};
+use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks, Settled};
@@ -94,8 +95,25 @@ pub fn admit_described(block: &Block) -> (Verdict, String) {
 
 /// Whether `block` stands, what its fault says written out, and the table
 /// of its levels where it stands, for `Table::state` to write into it.
+///
+/// The check is one level of a walk: it runs in place where its thread
+/// has room, and on a stack of its own where it has none, so that each
+/// computation, which nests on a walk of its own (`waiting.rs`), does
+/// not cross to another stack at each of its levels.
 #[must_use]
 pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
+    let stacks = Stacks::default();
+    let mut stack = GrowingStack::new(stacks.first, stacks);
+    deeper(&mut stack, |stack| stack, |_| admit_with_room(block)).unwrap_or_else(|| {
+        (
+            Verdict::Stopped,
+            "no stack could be started".to_owned(),
+            None,
+        )
+    })
+}
+
+fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     let start = std::time::Instant::now();
     let mut world = World::new(block);
     let language = NothingIn::new()
