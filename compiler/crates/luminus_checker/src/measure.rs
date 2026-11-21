@@ -19,7 +19,9 @@
 //!   (`luminus_structures::thread_counts`), with the levels it ran on a
 //!   stack grown (`deeper`);
 //! - `crossings_so_far`: the levels that crossed to a stack grown, over
-//!   the process, when the line was written.
+//!   the process, when the line was written;
+//! - `again_runs`, `again_instructions`: the runs of computations after
+//!   their first stop, and the instructions they took (`waiting.rs`).
 //!
 //! The totals of a run, with the programs net as the example:
 //!
@@ -60,13 +62,21 @@ pub(crate) fn measure(
         "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
          steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tsteps_again={}\t\
-         microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\n",
+         microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
+         again_runs={}\tagain_instructions={}\tstops_layout={}\tstops_property={}\tstops_read_again={}\twaited_in_place={}\twaited_taken_again={}\n",
         computed.computations.total(),
         computed.stopped.total(),
         computed.taken_again.total(),
         computed.steps_again.total(),
         time.as_micros(),
         luminus_structures::CROSSINGS.load(std::sync::atomic::Ordering::Relaxed),
+        computed.again_runs.total(),
+        computed.again_instructions.total(),
+        computed.stops_layout.total(),
+        computed.stops_property.total(),
+        computed.stops_read_again.total(),
+        computed.waited_in_place.total(),
+        computed.waited_taken_again.total(),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

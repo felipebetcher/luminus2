@@ -76,7 +76,31 @@ pub(crate) struct Computed {
     /// Steps of computation run again: those a run that takes up a
     /// stop runs before it is back where it stopped.
     pub(crate) steps_again: Tally,
+    /// Runs of a computation after it first stopped, and the
+    /// instructions they took (`luminus_structures::thread_counts`).
+    pub(crate) again_runs: Tally,
+    pub(crate) again_instructions: Tally,
+    /// Stops by where they read: a layout, a property, and an answer a
+    /// kept value read again (`read_again`), of either.
+    pub(crate) stops_layout: Tally,
+    pub(crate) stops_property: Tally,
+    pub(crate) stops_read_again: Tally,
+    /// Stops a run waited for in place, its frames kept, and runs of
+    /// `head_waited` taken again from their start for a stop in plain code.
+    pub(crate) waited_in_place: Tally,
+    pub(crate) waited_taken_again: Tally,
 }
+
+/// Whether `head_answered` drives its run itself, so that a frame waits
+/// in place for an answer (`head_waited`; `LUMINUS_WAIT` set at compile
+/// time, with no records).
+pub(crate) const WAIT: bool = option_env!("LUMINUS_WAIT").is_some() && !RECORDS;
+
+/// Whether a resume point records what its call gave (`true`), so that
+/// a stop takes up its frames; or records nothing (`LUMINUS_NO_RECORDS`
+/// set at compile time), so that a stop takes the rule's step again from
+/// its start. The measure of what the records cost.
+pub(crate) const RECORDS: bool = option_env!("LUMINUS_NO_RECORDS").is_none();
 
 /// A question a computation reads the answer of.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -352,6 +376,9 @@ impl<'a> Work<'a> {
         call: impl FnOnce() -> Call,
         level: impl FnOnce(&mut Self) -> Result<T, Wrong>,
     ) -> Result<T, Wrong> {
+        if !RECORDS {
+            return level(self);
+        }
         if let Some((gave, _)) = self.handed_back() {
             return gave.map(T::taken);
         }
@@ -369,7 +396,7 @@ impl<'a> Work<'a> {
     /// stopped: the answers it read are read again, and it is recorded
     /// again for the level around it.
     pub(crate) fn handed_back(&mut self) -> Option<(Result<Given, Wrong>, &'a [Need])> {
-        if self.handed == self.gave.len() {
+        if !RECORDS || self.handed == self.gave.len() {
             return None;
         }
         let Handed { gave, reads, needs } = self.gave.read(self.kept)[self.handed];
@@ -392,6 +419,13 @@ impl<'a> Work<'a> {
     /// Where the records, the reads and the needs of a call of a resume
     /// point start.
     pub(crate) fn mark(&self) -> Mark {
+        if !RECORDS {
+            return Mark {
+                records: 0,
+                reads: 0,
+                needs: 0,
+            };
+        }
         Mark {
             records: self.records.len(),
             reads: self.reads.len(),
@@ -403,6 +437,9 @@ impl<'a> Work<'a> {
     /// `needs`: what its own calls gave is dropped, and what it gave
     /// recorded.
     pub(crate) fn ended(&mut self, mark: Mark, gave: Result<Given, Wrong>, needs: &[Need]) {
+        if !RECORDS {
+            return;
+        }
         self.records.truncate(mark.records);
         self.needs.truncate(mark.needs);
         self.needs.extend_from_slice(needs);
@@ -417,6 +454,9 @@ impl<'a> Work<'a> {
     /// is noted, with what its own calls gave. The innermost is noted
     /// first.
     pub(crate) fn stopped_in(&mut self, mark: Mark, call: Call) {
+        if !RECORDS {
+            return;
+        }
         debug_assert!(
             self.stopped.is_some(),
             "a frame noted where nothing stopped"
@@ -440,6 +480,24 @@ impl<'a> Work<'a> {
     /// The store the frames of this run keep their arrays in.
     pub(crate) fn kept(&self) -> &'a Kept {
         self.kept
+    }
+
+    /// Reads the answer of `wanted` where the rule holds a reply to it,
+    /// as `Reader::answered` reads it; where it holds none, reads nothing
+    /// and does not stop.
+    pub(crate) fn read_now(&mut self, wanted: Wanted) -> bool {
+        if self.budget.replies.get(&wanted, self.kept).is_none() {
+            return false;
+        }
+        self.reads.push(wanted);
+        true
+    }
+
+    /// The stop of a read undone, and what it read from `mark` on: the read
+    /// is made again by a frame that waits (`evaluate.rs`).
+    pub(crate) fn unstop(&mut self, mark: usize) {
+        self.stopped = None;
+        self.reads.truncate(mark);
     }
 
     /// Where the answers read from here on start.
@@ -490,6 +548,10 @@ impl Reader<'_, '_> {
             }
             None => {
                 work.stopped = Some(wanted);
+                match wanted {
+                    Wanted::Layout(_) => self.world.computed.stops_layout.add(1),
+                    Wanted::Property(_) => self.world.computed.stops_property.add(1),
+                }
                 Err(Wrong::Stopped)
             }
         }
@@ -499,7 +561,10 @@ impl Reader<'_, '_> {
     /// holds no reply to stops the computation.
     pub(crate) fn read_again(self, work: &mut Work<'_>, reads: Reads) -> Result<(), Wrong> {
         for wanted in self.store().reads_of(reads) {
-            self.answered(work, *wanted)?;
+            if let Err(wrong) = self.answered(work, *wanted) {
+                self.world.computed.stops_read_again.add(1);
+                return Err(wrong);
+            }
         }
         Ok(())
     }
@@ -587,6 +652,7 @@ where
             if let Some(handed) = handed {
                 gave = gave.with(handed, world);
             }
+            let counted = stopped.then(luminus_structures::thread_counts);
             let run = run(
                 &mut budget,
                 &world.kept,
@@ -599,6 +665,11 @@ where
                     None => Ran::Step(step(work)),
                 },
             );
+            if let Some(before) = counted {
+                let after = luminus_structures::thread_counts();
+                world.computed.again_runs.add(1);
+                world.computed.again_instructions.add(after.0 - before.0);
+            }
             world.computed.steps_again.add(run.steps_again);
             // The frame taken up is done with; a stop notes its new frame,
             // then puts the new frames in front of those left.
@@ -711,6 +782,15 @@ pub(crate) fn head_answered<'b>(
 ) -> Result<(Budget, Result<Value, Wrong>), Refusal> {
     let reader = Reader::of(world, read);
     let value = read.subject;
+    if WAIT {
+        return waited(
+            at,
+            budget,
+            move |resume| reader.weak_head_start(resume, value, true),
+            world,
+        )
+        .await;
+    }
     settled(
         at,
         budget,
@@ -718,6 +798,76 @@ pub(crate) fn head_answered<'b>(
         world,
     )
     .await
+}
+
+/// What `start` gives, a computation of a rule, its run driven by the
+/// rule itself, so that a frame that reads an answer the rule holds no
+/// reply to waits in place: the rule asks, adds the reply, and takes the
+/// frames up where they stood, as bytes the world kept meanwhile. A stop
+/// in plain code under the frames takes the step again from its start,
+/// as `settled` does. `start` is a call in start form with nothing plain
+/// between it and the rule.
+#[rule]
+pub(crate) fn waited<'b, T, Begin>(
+    at: Option<Asked>,
+    budget: Budget,
+    start: Begin,
+    world: &World<'b>,
+) -> Result<(Budget, Result<T, Wrong>), Refusal>
+where
+    Begin: FnMut(crate::pausable::Resume) -> crate::pausable::Start<Result<T, Wrong>> + Copy,
+    T: Copy,
+{
+    let mut start = start;
+    let mut budget = budget;
+    let mut paused: Option<crate::pausable::Paused> = None;
+    let mut reads: Array<Wanted> = Array::new();
+    let mut stopped = false;
+    world.computed.computations.add(1);
+    loop {
+        let counted = stopped.then(luminus_structures::thread_counts);
+        let (driven, stop, kept_reads) = {
+            let mut work = budget.work(&world.kept, Array::new(), None);
+            work.reads.extend_from_slice(reads.read(world));
+            let driven = crate::pausable::drive_waiting(
+                &mut work,
+                &world.kept,
+                paused.map(|paused| (paused, std::marker::PhantomData)),
+                &mut start,
+            );
+            let stop = work.stopped;
+            let kept_reads = Array::of(work.reads.iter().copied(), world);
+            (driven, stop, kept_reads)
+        };
+        if let Some(before) = counted {
+            let after = luminus_structures::thread_counts();
+            world.computed.again_runs.add(1);
+            world.computed.again_instructions.add(after.0 - before.0);
+        }
+        let (wanted, waits) = match driven {
+            crate::pausable::Driven::Done(Err(Wrong::Stopped)) => {
+                (stop.expect("a stop names its question"), None)
+            }
+            crate::pausable::Driven::Done(result) => return Ok((budget, result)),
+            crate::pausable::Driven::Waits(wanted, waits, _) => (wanted, Some(waits)),
+        };
+        if !stopped {
+            world.computed.stopped.add(1);
+            stopped = true;
+        }
+        match waits {
+            Some(_) => world.computed.waited_in_place.add(1),
+            None => world.computed.waited_taken_again.add(1),
+        }
+        paused = waits;
+        reads = if waits.is_some() {
+            kept_reads
+        } else {
+            Array::new()
+        };
+        let answer = answer_of(at, wanted, world).await?;
+        budget.replies = budget.replies.insert(wanted, answer, world);
+    }
 }
 
 /// The answer of `wanted`, asked; a refusal of a property that names no

@@ -174,6 +174,23 @@ pub(crate) fn evaluated<'b>(
     world: &World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
     let here = Here::new(world, asked);
+    if crate::waiting::WAIT {
+        let reader = here.reader_in(context);
+        let closure = crate::values::Closure {
+            source: crate::values::Source::Work,
+            instance: crate::values::Instance::OWN,
+            term,
+            environment: world.environment(context),
+        };
+        let (budget, result) = crate::waiting::waited(
+            Some(asked),
+            budget,
+            move |resume| reader.evaluate_start(resume, closure, true),
+            world,
+        )
+        .await?;
+        return Ok((budget, result.map_err(|wrong| world.fault(asked, wrong))?));
+    }
     computed(
         asked,
         budget,
@@ -192,6 +209,17 @@ pub(crate) fn weak_head<'b>(
     world: &World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
     let here = Here::new(world, asked);
+    if crate::waiting::WAIT {
+        let reader = here.reader();
+        let (budget, result) = crate::waiting::waited(
+            Some(asked),
+            budget,
+            move |resume| reader.weak_head_start(resume, value, true),
+            world,
+        )
+        .await?;
+        return Ok((budget, result.map_err(|wrong| world.fault(asked, wrong))?));
+    }
     computed(
         asked,
         budget,

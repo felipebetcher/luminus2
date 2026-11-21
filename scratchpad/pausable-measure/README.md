@@ -52,3 +52,38 @@ measure, sorted, compared whole). The forms:
 
 `results/real-test-profile.txt` and
 `results/real-release-and-unoptimized.txt` hold the totals.
+
+## The reductions (`forms_*.py`, `tools/`)
+
+`tools/form.sh ARGUMENTS` writes evaluate.rs from commit 701f8dd2
+through `convert_evaluate.py ARGUMENTS`; `tools/net.sh NAME PROFILE
+[VARIABLE=VALUE...]` builds the programs test with the variables set at
+compile time, runs the net twice, and compares what each block was
+said and the counts that no form may move with the first run of the
+session; `tools/summary.py DIRECTORY` makes the table of
+`results/reductions.txt`; `results/reductions-runs.tsv` holds every
+run. The measure counts the instructions of every run after a
+computation's first stop (`again_instructions`), each count a pair of
+calls that costs 3502 instructions, which `summary.py` takes off.
+
+- Replay's records off: built with `LUMINUS_NO_RECORDS=1`
+  (`waiting.rs`, `RECORDS`); a stop takes the rule's step again from
+  its start.
+- Start form: `--forms forms_start.py`. A call runs as plain code
+  until the first statement that awaits, and pushes a frame only from
+  there; a tail await forwards the callee's start.
+- Fewer levels: `--forms forms_merged.py` (coroutine form), and
+  `forms_start.py forms_merged_start.py` (start form).
+- Copy frames: then `forms_copy.py`. Lists go on the frame stack's
+  value stack (`pausable::Values`); `begin_copy` proves every frame
+  `Copy`. `forms_outlined.py` then makes and runs each coroutine in a
+  frame of its own, so a plain part holds no coroutine's state.
+- Waiting in place: then `forms_wait.py`, built with
+  `LUMINUS_NO_RECORDS=1 LUMINUS_WAIT=1`. The rules of a computation that
+  is evaluation alone (`features::evaluated`, `features::weak_head`,
+  `head_answered`) drive their frames (`waiting::waited`); a kept
+  value's answer read again that the rule has no reply to waits in
+  place, its frames kept as bytes in the world's `Kept` until the reply.
+  The checker as committed is this form. `features/mod.rs` and
+  `waiting.rs` call the merged starts, so the forms before
+  `forms_merged_start.py` build only without their `WAIT` branches.

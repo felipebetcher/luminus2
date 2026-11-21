@@ -35,18 +35,22 @@ use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Tar
 
 use crate::World;
 #[allow(unused_imports)]
-use crate::pausable::{self, Pausable, Resume, Slice, call, nest};
+use crate::pausable::{
+    self, Pausable, Resume, Slice, Start, Values, call, done_try, nest, tri, wait,
+};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::waiting::{Call, Recorded, Work, caught};
+#[allow(unused_imports)]
+use crate::waiting::{Call, Mark, RECORDS, Recorded, Work, caught};
 use crate::world::{Clock, Context, Wrong};
 
 /// A call of a resume point in a coroutine (`waiting.rs`,
 /// `Work::resume_point`): what the frame being taken up hands back, or
 /// `LEVEL` called, its result recorded, or the frame of `CALL` noted
 /// where it stopped.
+#[allow(unused_macros)]
 macro_rules! resume_point {
     ($resume:ident, $how:ident, $call:expr, $level:expr, $type:ty) => {{
         if let Some((gave, _)) = $resume.work().handed_back() {
@@ -60,6 +64,38 @@ macro_rules! resume_point {
         }
         result
     }};
+}
+
+/// The start of a resume point (`waiting.rs`) where `record`: what the
+/// frame taken up hands back (`Err`), or the mark of the call.
+fn point_start<T: Recorded>(
+    resume: Resume,
+    record: bool,
+) -> Result<Option<Mark>, Result<T, Wrong>> {
+    if !record || !RECORDS {
+        return Ok(None);
+    }
+    if let Some((gave, _)) = resume.work().handed_back() {
+        return Err(gave.map(T::taken));
+    }
+    Ok(Some(resume.work().mark()))
+}
+
+/// The end of a resume point started at `mark`: what the call gave
+/// recorded, or its frame noted where it stopped.
+fn point_end<T: Recorded>(
+    resume: Resume,
+    mark: Option<Mark>,
+    call: impl FnOnce() -> Call,
+    result: Result<T, Wrong>,
+) -> Result<T, Wrong> {
+    if let Some(mark) = mark {
+        match result {
+            Err(Wrong::Stopped) => resume.work().stopped_in(mark, call()),
+            result => resume.work().ended(mark, result.map(Recorded::given), &[]),
+        }
+    }
+    result
 }
 
 /// Where a computation reads: the world, the clock of the block in
@@ -109,72 +145,381 @@ impl<'w, 'b> Reader<'w, 'b> {
         environment: Environment,
         term: Term,
     ) -> Result<Value, Wrong> {
+        let closure = Closure {
+            source,
+            instance,
+            term,
+            environment,
+        };
         work.nested(|work| {
-            pausable::run(work, self.evaluate_c(source, instance, environment, term))
+            pausable::run_start(work, |resume| self.evaluate_start(resume, closure, true))
         })
     }
 
-    /// `evaluate`: a resume point (`waiting.rs`).
-    fn evaluate_c(
+    /// The value of `closure`: a resume point where `record`
+    /// (`waiting.rs`), kept by all it read where it is kept, and the
+    /// value of its form.
+    pub(crate) fn evaluate_start(
         self,
-        source: Source,
-        instance: Instance,
-        environment: Environment,
-        term: Term,
-    ) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let closure = Closure {
-                source,
-                instance,
-                term,
-                environment,
+        resume: Resume,
+        closure: Closure,
+        record: bool,
+    ) -> Start<Result<Value, Wrong>> {
+        let mark = match point_start::<Value>(resume, record) {
+            Ok(mark) => mark,
+            Err(gave) => return Start::Done(gave),
+        };
+        // A value is kept where computing it ended, with the answers it
+        // read; read from where it is kept, it reads them again
+        // (`waiting.rs`).
+        let key = self.kept(closure);
+        let store = self.store();
+        let read_mark = resume.work().read_mark();
+        // The end of the level, on each of its exits.
+        let end = move |resume: Resume, value: Result<Value, Wrong>| {
+            let result = match (value, key) {
+                (Ok(value), Some(key)) => {
+                    let kept = Kept {
+                        value,
+                        reads: resume.work().reads_since(store, read_mark),
+                    };
+                    store.evaluations.fill(key, kept);
+                    self.read_again(resume.work(), kept.reads).map(|()| value)
+                }
+                (value, _) => value,
             };
-            resume_point!(
+            point_end(
                 resume,
-                call,
-                Call::Evaluated {
+                mark,
+                || Call::Evaluated {
                     closure,
                     read: self.under(()),
                 },
-                self.evaluated_c(closure),
-                Value
+                result,
             )
+        };
+        if let Some(key) = key
+            && let Some(kept) = store.evaluations.get(&key)
+        {
+            let reads_mark = resume.work().read_mark();
+            let result = self
+                .read_again(resume.work(), kept.reads)
+                .map(|()| kept.value);
+            if matches!(result, Err(Wrong::Stopped)) && pausable::may_wait(resume) {
+                resume.work().unstop(reads_mark);
+                return pausable::begin_made(resume, move || {
+                    #[coroutine]
+                    move |mut resume: Resume| -> Result<Value, Wrong> {
+                        let mut index = 0;
+                        loop {
+                            let reads = self.store().reads_of(kept.reads);
+                            if index == reads.len() {
+                                break;
+                            }
+                            let wanted = reads[index];
+                            if resume.work().read_now(wanted) {
+                                index += 1;
+                                continue;
+                            }
+                            pausable::ask(resume, wanted);
+                            resume = yield pausable::Signal::Pushed;
+                        }
+                        point_end(
+                            resume,
+                            mark,
+                            || Call::Evaluated {
+                                closure,
+                                read: self.under(()),
+                            },
+                            Ok(kept.value),
+                        )
+                    }
+                });
+            }
+            return Start::Done(point_end(
+                resume,
+                mark,
+                || Call::Evaluated {
+                    closure,
+                    read: self.under(()),
+                },
+                result,
+            ));
         }
-    }
-
-    /// The value of `closure`: the level of a closure evaluated, a resume
-    /// point (`waiting.rs`).
-    pub(crate) fn evaluated(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.evaluated_c(closure)))
-    }
-
-    fn evaluated_c(self, closure: Closure) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let Some(key) = self.kept(closure) else {
-                return call!(resume, self.evaluate_form_c(closure));
-            };
-            // A value is kept where computing it ended, with the answers it
-            // read; read from where it is kept, it reads them again
-            // (`waiting.rs`).
-            let store = self.store();
-            let mark = resume.work().read_mark();
-            let kept = match store.evaluations.get(&key) {
-                Some(kept) => kept,
-                None => {
-                    let value = call!(resume, self.evaluate_form_c(closure))?;
-                    let kept = Kept {
-                        value,
-                        reads: resume.work().reads_since(store, mark),
-                    };
-                    store.evaluations.fill(key, kept);
-                    kept
+        let Closure {
+            source,
+            instance,
+            term,
+            environment,
+        } = closure;
+        let block = self.world.source(source);
+        let value: Result<Value, Wrong> = 'level: {
+            tri!('level, resume.work().step());
+            Ok(match block.form(term) {
+                Form::Variable(index) => {
+                    tri!('level, store.lookup(environment, index).ok_or(Wrong::Malformed))
                 }
-            };
-            self.read_again(resume.work(), kept.reads)?;
-            Ok(kept.value)
-        }
+                Form::Mention(target, site) => {
+                    let (global, instance) = self.global(source, instance, target, site);
+                    tri!('level, self.mention(global, instance))
+                }
+                Form::Sort(class, site) => {
+                    let level = match site {
+                        None => store.lowest(),
+                        Some(site) => {
+                            tri!('level, self.sort_level(resume.work(), source, instance, site))
+                        }
+                    };
+                    store.value(Node::Sort { class, level })
+                }
+                Form::FunctionType { kind, .. } => store.value(Node::FunctionType {
+                    kind: tri!('level, known_kind(kind)),
+                    closure,
+                }),
+                Form::Function { kind, .. } => store.value(Node::Function {
+                    kind: tri!('level, known_kind(kind)),
+                    closure,
+                }),
+                Form::Application {
+                    function,
+                    arguments,
+                } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let function = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: function, ..closure }, true))
+                                );
+                                let values = pausable::alloc::<Value>(resume, arguments.len());
+                                let mut index = 0;
+                                while index < arguments.len() {
+                                    let argument = arguments.get(index);
+                                    let value = tri!(
+                                        'arm,
+                                        wait!(resume, self.evaluate_start(resume, Closure { term: argument, ..closure }, true))
+                                    );
+                                    pausable::set(resume, values, index, value);
+                                    index += 1;
+                                }
+                                let value =
+                                    wait!(resume, self.apply_start(resume, function, values));
+                                pausable::free(resume, values);
+                                value
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::TupleType { .. } => store.value(Node::TupleType(closure)),
+                Form::Tuple { fields } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let values = pausable::alloc::<Value>(resume, fields.len());
+                                let mut index = 0;
+                                while index < fields.len() {
+                                    let field = fields.get(index);
+                                    let value = tri!(
+                                        'arm,
+                                        wait!(resume, self.evaluate_start(resume, Closure { term: field, ..closure }, true))
+                                    );
+                                    pausable::set(resume, values, index, value);
+                                    index += 1;
+                                }
+                                let tuple = store.value(Node::Tuple(
+                                    store.values(pausable::read(resume, values)),
+                                ));
+                                pausable::free(resume, values);
+                                Ok(tuple)
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Projection { value, field } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let value = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: value, ..closure }, true))
+                                );
+                                wait!(resume, self.project_start(resume, value, field))
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Match { scrutinee, .. } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let scrutinee = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: scrutinee, ..closure }, true))
+                                );
+                                wait!(resume, self.match_value_start(resume, scrutinee, closure))
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Sequence { statements, .. } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value = wait!(
+                                resume,
+                                self.sequence_from_start(
+                                    resume,
+                                    closure,
+                                    (statements.start().word(), 0),
+                                    None
+                                )
+                            );
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
+                    tri!('level, self.literal(resume.work(), closure))
+                }
+                // A proof nothing opens, of its goal, which is closed
+                // (`features/decided.rs`).
+                Form::Decided { goal, .. } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let goal = Closure {
+                                term: goal,
+                                environment: Environment::EMPTY,
+                                ..closure
+                            };
+                            let value = wait!(resume, self.evaluate_start(resume, goal, true))
+                                .map(|proposition| store.value(Node::Proof { proposition }));
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Cast {
+                    from, to, value, ..
+                } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let from = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: from, ..closure }, true))
+                                );
+                                let to = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: to, ..closure }, true))
+                                );
+                                let value = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: value, ..closure }, true))
+                                );
+                                Ok(self.cast(from, to, value))
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Ap {
+                    family,
+                    left,
+                    right,
+                    ..
+                } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let family = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: family, ..closure }, true))
+                                );
+                                let left = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: left, ..closure }, true))
+                                );
+                                let right = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: right, ..closure }, true))
+                                );
+                                Ok(store.value(Node::Ap {
+                                    family,
+                                    left,
+                                    right,
+                                }))
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Field { at, type_, field } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value: Result<Value, Wrong> = 'arm: {
+                                let at = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: at, ..closure }, true))
+                                );
+                                let type_ = tri!(
+                                    'arm,
+                                    wait!(resume, self.evaluate_start(resume, Closure { term: type_, ..closure }, true))
+                                );
+                                wait!(resume, self.field_address_start(resume, at, type_, field))
+                            };
+                            end(resume, value)
+                        }
+                    });
+                }
+                Form::Array { .. } => tri!('level, self.array_value(resume.work(), closure)),
+                // A list of cells seen as an array is the list.
+                Form::Sized { cells, .. } => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Value, Wrong> {
+                            let value = wait!(
+                                resume,
+                                self.evaluate_start(
+                                    resume,
+                                    Closure {
+                                        term: cells,
+                                        ..closure
+                                    },
+                                    true
+                                )
+                            );
+                            end(resume, value)
+                        }
+                    });
+                }
+                // A move gives new tokens, which nothing opens.
+                Form::Cut { .. } | Form::Mend { .. } => store.value(Node::Waits {
+                    head: Head::Moved(closure),
+                    spine: Spine::NONE,
+                }),
+                Form::Unknown { .. } => break 'level Err(Wrong::Unread(block.tag(term))),
+            })
+        };
+        Start::Done(end(resume, value))
+    }
+
+    /// The value of `closure`: the level of a closure evaluated, as
+    /// replay takes it up.
+    pub(crate) fn evaluated(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
+        work.nested(|work| {
+            pausable::run_start(work, |resume| self.evaluate_start(resume, closure, false))
+        })
     }
 
     /// What the value of `closure` is kept by, where it is kept: the
@@ -209,159 +554,6 @@ impl<'w, 'b> Reader<'w, 'b> {
                 under
             }
         })
-    }
-
-    fn evaluate_form_c(self, closure: Closure) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let Closure {
-                source,
-                instance,
-                term,
-                environment,
-            } = closure;
-            resume.work().step()?;
-            let block = self.world.source(source);
-            let store = self.store();
-            Ok(match block.form(term) {
-                Form::Variable(index) => {
-                    store.lookup(environment, index).ok_or(Wrong::Malformed)?
-                }
-                Form::Mention(target, site) => {
-                    let (global, instance) = self.global(source, instance, target, site);
-                    self.mention(global, instance)?
-                }
-                Form::Sort(class, site) => {
-                    let level = match site {
-                        None => store.lowest(),
-                        Some(site) => self.sort_level(resume.work(), source, instance, site)?,
-                    };
-                    store.value(Node::Sort { class, level })
-                }
-                Form::FunctionType { kind, .. } => store.value(Node::FunctionType {
-                    kind: known_kind(kind)?,
-                    closure,
-                }),
-                Form::Function { kind, .. } => store.value(Node::Function {
-                    kind: known_kind(kind)?,
-                    closure,
-                }),
-                Form::Application {
-                    function,
-                    arguments,
-                } => {
-                    let function = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, function)
-                    )?;
-                    let mut values = Vec::with_capacity(arguments.len());
-                    for argument in arguments.iter() {
-                        let value = call!(
-                            resume,
-                            self.evaluate_c(source, instance, environment, argument)
-                        )?;
-                        values.push(value);
-                    }
-                    call!(resume, self.apply_c(function, Slice::of(&values)))?
-                }
-                Form::TupleType { .. } => store.value(Node::TupleType(closure)),
-                Form::Tuple { fields } => {
-                    let mut values = Vec::with_capacity(fields.len());
-                    for field in fields.iter() {
-                        let value = call!(
-                            resume,
-                            self.evaluate_c(source, instance, environment, field)
-                        )?;
-                        values.push(value);
-                    }
-                    store.value(Node::Tuple(store.values(&values)))
-                }
-                Form::Projection { value, field } => {
-                    let value = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, value)
-                    )?;
-                    call!(resume, self.project_c(value, field))?
-                }
-                Form::Match { scrutinee, .. } => {
-                    let scrutinee = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, scrutinee)
-                    )?;
-                    call!(resume, self.match_value_c(scrutinee, closure))?
-                }
-                Form::Sequence { statements, .. } => call!(
-                    resume,
-                    self.sequence_from_c(closure, (statements.start().word(), 0), None)
-                )?,
-                Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
-                    self.literal(resume.work(), closure)?
-                }
-                // A proof nothing opens, of its goal, which is closed
-                // (`features/decided.rs`).
-                Form::Decided { goal, .. } => {
-                    let proposition = call!(
-                        resume,
-                        self.evaluate_c(source, instance, Environment::EMPTY, goal)
-                    )?;
-                    store.value(Node::Proof { proposition })
-                }
-                Form::Cast {
-                    from, to, value, ..
-                } => {
-                    let from = call!(resume, self.evaluate_c(source, instance, environment, from))?;
-                    let to = call!(resume, self.evaluate_c(source, instance, environment, to))?;
-                    let value = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, value)
-                    )?;
-                    self.cast(from, to, value)
-                }
-                Form::Ap {
-                    family,
-                    left,
-                    right,
-                    ..
-                } => {
-                    let family = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, family)
-                    )?;
-                    let left = call!(resume, self.evaluate_c(source, instance, environment, left))?;
-                    let right = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, right)
-                    )?;
-                    store.value(Node::Ap {
-                        family,
-                        left,
-                        right,
-                    })
-                }
-                Form::Field { at, type_, field } => {
-                    let at = call!(resume, self.evaluate_c(source, instance, environment, at))?;
-                    let type_ = call!(
-                        resume,
-                        self.evaluate_c(source, instance, environment, type_)
-                    )?;
-                    call!(resume, self.field_address_c(at, type_, field))?
-                }
-                Form::Array { .. } => self.array_value(resume.work(), closure)?,
-                // A list of cells seen as an array is the list.
-                Form::Sized { cells, .. } => call!(
-                    resume,
-                    self.evaluate_c(source, instance, environment, cells)
-                )?,
-                // A move gives new tokens, which nothing opens.
-                Form::Cut { .. } | Form::Mend { .. } => self.store().value(Node::Waits {
-                    head: Head::Moved(closure),
-                    spine: Spine::NONE,
-                }),
-                Form::Unknown { .. } => {
-                    return Err(Wrong::Unread(block.tag(term)));
-                }
-            })
-        }
     }
 
     /// The member a mention names, and the instance it is read under: a
@@ -453,100 +645,131 @@ impl<'w, 'b> Reader<'w, 'b> {
         function: Value,
         arguments: &[Value],
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.apply_c(function, Slice::of(arguments))))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.apply_start(resume, function, pausable::push(resume, arguments))
+            })
+        })
     }
 
-    fn apply_c(self, function: Value, arguments: Slice<Value>) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let arguments = arguments.read();
-            resume.work().step()?;
-            let store = self.store();
-            Ok(match store.node(function) {
-                Node::Function { closure, .. } => {
-                    let block = self.world.source(closure.source);
-                    let Form::Function { binders, body, .. } = block.form(closure.term) else {
-                        return Err(Wrong::Malformed);
-                    };
-                    if binders.len() != arguments.len() {
-                        return Err(Wrong::Malformed);
-                    }
-                    let mut environment = closure.environment;
-                    for argument in arguments {
-                        environment = store.push(environment, *argument);
-                    }
-                    call!(
-                        resume,
-                        self.evaluate_c(closure.source, closure.instance, environment, body)
-                    )?
+    fn apply_start(
+        self,
+        resume: Resume,
+        function: Value,
+        arguments: Values<Value>,
+    ) -> Start<Result<Value, Wrong>> {
+        let values = pausable::read(resume, arguments);
+        done_try!(resume.work().step());
+        let store = self.store();
+        let value = match store.node(function) {
+            Node::Function { closure, .. } => {
+                let block = self.world.source(closure.source);
+                let Form::Function { binders, body, .. } = block.form(closure.term) else {
+                    return Start::Done(Err(Wrong::Malformed));
+                };
+                if binders.len() != values.len() {
+                    return Start::Done(Err(Wrong::Malformed));
                 }
-                Node::Rigid {
-                    global,
-                    instance,
-                    arguments: given,
-                } => {
-                    let mut all = store.list(given).to_vec();
-                    all.extend_from_slice(arguments);
-                    self.constructed(global, instance, &all)
+                let mut environment = closure.environment;
+                for argument in values {
+                    environment = store.push(environment, *argument);
                 }
-                Node::Waits { head, spine } => store.value(Node::Waits {
-                    head,
-                    spine: store.extend(spine, Elimination::Apply(store.values(arguments))),
-                }),
-                // A proof of a function type given its binders is a proof of
-                // its result there.
-                Node::Proof { proposition } => {
-                    let proposition = call!(resume, self.weak_head_c(proposition))?;
-                    let Node::FunctionType { closure, .. } = store.node(proposition) else {
-                        return Err(Wrong::Malformed);
-                    };
-                    if self.binders(closure) != arguments.len() {
-                        return Err(Wrong::Malformed);
+                return self.evaluate_start(
+                    resume,
+                    Closure {
+                        source: closure.source,
+                        instance: closure.instance,
+                        environment: environment,
+                        term: body,
+                    },
+                    true,
+                );
+            }
+            Node::Rigid {
+                global,
+                instance,
+                arguments: given,
+            } => {
+                let mut all = store.list(given).to_vec();
+                all.extend_from_slice(values);
+                self.constructed(global, instance, &all)
+            }
+            Node::Waits { head, spine } => store.value(Node::Waits {
+                head,
+                spine: store.extend(spine, Elimination::Apply(store.values(values))),
+            }),
+            // A proof of a function type given its binders is a proof of
+            // its result there.
+            Node::Proof { proposition } => {
+                return pausable::begin_made(resume, move || {
+                    #[coroutine]
+                    move |mut resume: Resume| -> Result<Value, Wrong> {
+                        let proposition =
+                            wait!(resume, self.weak_head_start(resume, proposition, true))?;
+                        let Node::FunctionType { closure, .. } = store.node(proposition) else {
+                            return Err(Wrong::Malformed);
+                        };
+                        if self.binders(closure) != arguments.len() {
+                            return Err(Wrong::Malformed);
+                        }
+                        let proposition =
+                            wait!(resume, self.result_start(resume, closure, arguments))?;
+                        Ok(store.value(Node::Proof { proposition }))
                     }
-                    let proposition = call!(resume, self.result_c(closure, Slice::of(arguments)))?;
-                    store.value(Node::Proof { proposition })
-                }
-                Node::Family(family) => resume
+                });
+            }
+            Node::Family(family) => done_try!(
+                resume
                     .work()
-                    .nested(|work| self.family_applied(work, store.family_of(family), arguments))?,
-                _ => return Err(Wrong::Malformed),
-            })
-        }
+                    .nested(|work| { self.family_applied(work, store.family_of(family), values) })
+            ),
+            _ => return Start::Done(Err(Wrong::Malformed)),
+        };
+        Start::Done(Ok(value))
     }
 
     /// The field `field` of `value`.
     pub fn project(self, work: &mut Work<'_>, value: Value, field: u32) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.project_c(value, field)))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| self.project_start(resume, value, field))
+        })
     }
 
-    fn project_c(self, value: Value, field: u32) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            resume.work().step()?;
-            let store = self.store();
-            let value = call!(resume, self.weak_head_c(value))?;
-            Ok(match store.node(value) {
-                Node::Tuple(fields) => *store
-                    .list(fields)
-                    .get(field as usize)
-                    .ok_or(Wrong::Malformed)?,
-                // A record: its fields stand after the parameters of its type.
-                Node::Rigid {
-                    global, arguments, ..
-                } => {
-                    let parameters = self.parameters_of_constructor(global)?;
-                    *store
-                        .list(arguments)
-                        .get(parameters as usize + field as usize)
-                        .ok_or(Wrong::Malformed)?
-                }
-                Node::Waits { head, spine } => store.value(Node::Waits {
-                    head,
-                    spine: store.extend(spine, Elimination::Project(field)),
-                }),
-                _ => return Err(Wrong::Malformed),
-            })
-        }
+    fn project_start(
+        self,
+        resume: Resume,
+        value: Value,
+        field: u32,
+    ) -> Start<Result<Value, Wrong>> {
+        done_try!(resume.work().step());
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let store = self.store();
+                let value = wait!(resume, self.weak_head_start(resume, value, true))?;
+                Ok(match store.node(value) {
+                    Node::Tuple(fields) => *store
+                        .list(fields)
+                        .get(field as usize)
+                        .ok_or(Wrong::Malformed)?,
+                    // A record: its fields stand after the parameters of its type.
+                    Node::Rigid {
+                        global, arguments, ..
+                    } => {
+                        let parameters = self.parameters_of_constructor(global)?;
+                        *store
+                            .list(arguments)
+                            .get(parameters as usize + field as usize)
+                            .ok_or(Wrong::Malformed)?
+                    }
+                    Node::Waits { head, spine } => store.value(Node::Waits {
+                        head,
+                        spine: store.extend(spine, Elimination::Project(field)),
+                    }),
+                    _ => return Err(Wrong::Malformed),
+                })
+            }
+        })
     }
 
     /// The address of the field `field` of the record in the cell at
@@ -560,23 +783,35 @@ impl<'w, 'b> Reader<'w, 'b> {
         type_: Value,
         field: u32,
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.field_address_c(at, type_, field)))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.field_address_start(resume, at, type_, field)
+            })
+        })
     }
 
-    fn field_address_c(self, at: Value, type_: Value, field: u32) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            resume.work().step()?;
-            let store = self.store();
-            let at = call!(resume, self.weak_head_c(at))?;
-            match store.node(at) {
-                Node::Waits { head, spine } => Ok(store.value(Node::Waits {
-                    head,
-                    spine: store.extend(spine, Elimination::Field { type_, field }),
-                })),
-                _ => Err(Wrong::Malformed),
+    fn field_address_start(
+        self,
+        resume: Resume,
+        at: Value,
+        type_: Value,
+        field: u32,
+    ) -> Start<Result<Value, Wrong>> {
+        done_try!(resume.work().step());
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let store = self.store();
+                let at = wait!(resume, self.weak_head_start(resume, at, true))?;
+                match store.node(at) {
+                    Node::Waits { head, spine } => Ok(store.value(Node::Waits {
+                        head,
+                        spine: store.extend(spine, Elimination::Field { type_, field }),
+                    })),
+                    _ => Err(Wrong::Malformed),
+                }
             }
-        }
+        })
     }
 
     /// The address a field address is of, and the number of its field;
@@ -664,111 +899,159 @@ impl<'w, 'b> Reader<'w, 'b> {
         scrutinee: Value,
         closure: Closure,
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.match_value_c(scrutinee, closure)))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.match_value_start(resume, scrutinee, closure)
+            })
+        })
     }
 
-    fn match_value_c(self, scrutinee: Value, closure: Closure) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            resume.work().step()?;
-            let store = self.store();
-            let scrutinee = call!(resume, self.weak_head_c(scrutinee))?;
-            if let Some((global, _, arguments)) = self.rigid_parts(scrutinee) {
-                let block = self.world.source(global.source);
-                let Some(Declaration::Constructor { number, .. }) =
-                    block.declaration(global.member)
-                else {
-                    return Err(Wrong::Malformed);
-                };
-                return call!(
-                    resume,
-                    self.branch_value_c(closure, number, Slice::of(&arguments))
-                );
-            }
-            // A proof the checker is not shown takes the branch its type
-            // takes; a value that waits is read so where its head is.
-            if let Node::Proof { .. } = store.node(scrutinee)
-                && let Ok(Some(arguments)) = caught(
-                    resume
-                        .work()
-                        .nested(|work| self.taken_by_its_type(work, scrutinee)),
-                )?
-            {
-                return call!(
-                    resume,
-                    self.branch_value_c(closure, 0, Slice::of(&arguments))
-                );
-            }
-            match store.node(scrutinee) {
-                Node::Waits { head, spine } => Ok(store.value(Node::Waits {
-                    head,
-                    spine: store.extend(spine, Elimination::Match(closure)),
-                })),
-                // A proof whose type takes no one branch gives a proof of the
-                // motive at it: a `match` on a proof gives no data but where
-                // its type has one constructor (rule 4 of Rules).
-                Node::Proof { .. } | Node::Ap { .. } => {
-                    let block = self.world.source(closure.source);
-                    let Form::Match { motive, .. } = block.form(closure.term) else {
+    fn match_value_start(
+        self,
+        resume: Resume,
+        scrutinee: Value,
+        closure: Closure,
+    ) -> Start<Result<Value, Wrong>> {
+        done_try!(resume.work().step());
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let store = self.store();
+                let scrutinee = wait!(resume, self.weak_head_start(resume, scrutinee, true))?;
+                let rigid = self
+                    .rigid_parts(scrutinee)
+                    .map(|(global, _, arguments)| (global, pausable::push_vec(resume, arguments)));
+                if let Some((global, arguments)) = rigid {
+                    let block = self.world.source(global.source);
+                    let Some(Declaration::Constructor { number, .. }) =
+                        block.declaration(global.member)
+                    else {
                         return Err(Wrong::Malformed);
                     };
-                    let motive = block.branch_form(motive).body;
-                    let environment = store.push(closure.environment, scrutinee);
-                    let proposition = call!(
+                    let value = wait!(
                         resume,
-                        self.evaluate_c(closure.source, closure.instance, environment, motive)
-                    )?;
-                    Ok(store.value(Node::Proof { proposition }))
+                        self.branch_value_start(resume, closure, number, arguments)
+                    );
+                    pausable::free(resume, arguments);
+                    return value;
                 }
-                _ => Err(Wrong::Malformed),
+                // A proof the checker is not shown takes the branch its type
+                // takes; a value that waits is read so where its head is.
+                let by_type = match store.node(scrutinee) {
+                    Node::Proof { .. } => match caught(
+                        resume
+                            .work()
+                            .nested(|work| self.taken_by_its_type(work, scrutinee)),
+                    )? {
+                        Ok(Some(arguments)) => Some(pausable::push_vec(resume, arguments)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(arguments) = by_type {
+                    let value = wait!(
+                        resume,
+                        self.branch_value_start(resume, closure, 0, arguments)
+                    );
+                    pausable::free(resume, arguments);
+                    return value;
+                }
+                match store.node(scrutinee) {
+                    Node::Waits { head, spine } => Ok(store.value(Node::Waits {
+                        head,
+                        spine: store.extend(spine, Elimination::Match(closure)),
+                    })),
+                    // A proof whose type takes no one branch gives a proof of the
+                    // motive at it: a `match` on a proof gives no data but where
+                    // its type has one constructor (rule 4 of Rules).
+                    Node::Proof { .. } | Node::Ap { .. } => {
+                        let block = self.world.source(closure.source);
+                        let Form::Match { motive, .. } = block.form(closure.term) else {
+                            return Err(Wrong::Malformed);
+                        };
+                        let motive = block.branch_form(motive).body;
+                        let environment = store.push(closure.environment, scrutinee);
+                        let proposition = wait!(
+                            resume,
+                            self.evaluate_start(
+                                resume,
+                                Closure {
+                                    source: closure.source,
+                                    instance: closure.instance,
+                                    environment: environment,
+                                    term: motive
+                                },
+                                true
+                            )
+                        )?;
+                        Ok(store.value(Node::Proof { proposition }))
+                    }
+                    _ => Err(Wrong::Malformed),
+                }
             }
-        }
+        })
     }
 
     /// The branch a `match` takes for the constructor `number` applied to
     /// `arguments`, its own or the default.
-    fn branch_value_c(
+    fn branch_value_start(
         self,
+        resume: Resume,
         closure: Closure,
         number: u32,
-        arguments: Slice<Value>,
-    ) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let block = self.world.source(closure.source);
-            let Form::Match {
-                branches, default, ..
-            } = block.form(closure.term)
-            else {
-                return Err(Wrong::Malformed);
-            };
-            let branch = branches.get(number).or(default).ok_or(Wrong::Malformed)?;
-            call!(resume, self.branch_under_c(closure, branch, arguments))
-        }
+        arguments: Values<Value>,
+    ) -> Start<Result<Value, Wrong>> {
+        let block = self.world.source(closure.source);
+        let Form::Match {
+            branches, default, ..
+        } = block.form(closure.term)
+        else {
+            return Start::Done(Err(Wrong::Malformed));
+        };
+        let branch = done_try!(branches.get(number).or(default).ok_or(Wrong::Malformed));
+        self.branch_under_start(resume, closure, branch, arguments)
     }
 
     /// A branch read under `closure`'s environment, given a constructor
     /// applied to `arguments`: its fields are the last of the arguments,
     /// and each hypothesis a proof of what it states.
-    fn branch_under_c(
+    fn branch_under_start(
         self,
+        resume: Resume,
         closure: Closure,
         branch: luminus_terms::Branch,
-        arguments: Slice<Value>,
-    ) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let block = self.world.source(closure.source);
-            let form = block.branch_form(branch);
-            let environment = call!(
-                resume,
-                self.fields_and_proofs_c(closure, arguments, form.fields(), form.hypotheses)
-            )?;
-            call!(
-                resume,
-                self.evaluate_c(closure.source, closure.instance, environment, form.body)
-            )
-        }
+        arguments: Values<Value>,
+    ) -> Start<Result<Value, Wrong>> {
+        let block = self.world.source(closure.source);
+        let form = block.branch_form(branch);
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let environment = wait!(
+                    resume,
+                    self.fields_and_proofs_start(
+                        resume,
+                        closure,
+                        arguments,
+                        form.fields(),
+                        form.hypotheses
+                    )
+                )?;
+                wait!(
+                    resume,
+                    self.evaluate_start(
+                        resume,
+                        Closure {
+                            source: closure.source,
+                            instance: closure.instance,
+                            environment: environment,
+                            term: form.body
+                        },
+                        true
+                    )
+                )
+            }
+        })
     }
 
     /// `closure`'s environment with the last `fields` of `arguments`, then
@@ -783,38 +1066,61 @@ impl<'w, 'b> Reader<'w, 'b> {
         hypotheses: luminus_terms::Terms<'_>,
     ) -> Result<Environment, Wrong> {
         work.nested(|work| {
-            pausable::run(
-                work,
-                self.fields_and_proofs_c(closure, Slice::of(arguments), fields, hypotheses),
-            )
+            pausable::run_start(work, |resume| {
+                self.fields_and_proofs_start(
+                    resume,
+                    closure,
+                    pausable::push(resume, arguments),
+                    fields,
+                    hypotheses,
+                )
+            })
         })
     }
 
-    fn fields_and_proofs_c(
+    fn fields_and_proofs_start(
         self,
+        resume: Resume,
         closure: Closure,
-        arguments: Slice<Value>,
+        arguments: Values<Value>,
         fields: usize,
         hypotheses: luminus_terms::Terms<'_>,
-    ) -> impl Pausable<Environment> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let arguments = arguments.read();
-            let skipped = arguments
-                .len()
-                .checked_sub(fields)
-                .ok_or(Wrong::Malformed)?;
-            let store = self.store();
-            let mut environment = self.extended(closure.environment, &arguments[skipped..]);
-            for hypothesis in hypotheses.iter() {
-                let proposition = call!(
-                    resume,
-                    self.evaluate_c(closure.source, closure.instance, environment, hypothesis)
-                )?;
-                environment = store.push(environment, store.value(Node::Proof { proposition }));
-            }
-            Ok(environment)
+    ) -> Start<Result<Environment, Wrong>> {
+        let arguments = pausable::read(resume, arguments);
+        let skipped = done_try!(arguments.len().checked_sub(fields).ok_or(Wrong::Malformed));
+        let environment = self.extended(closure.environment, &arguments[skipped..]);
+        // A loop that waits: where its first turn does not run, the plain
+        // part goes on.
+        if hypotheses.is_empty() {
+            return Start::Done(Ok(environment));
         }
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Environment, Wrong> {
+                let store = self.store();
+                let mut environment = environment;
+                let mut index = 0;
+                while index < hypotheses.len() {
+                    let hypothesis = hypotheses.get(index);
+                    let proposition = wait!(
+                        resume,
+                        self.evaluate_start(
+                            resume,
+                            Closure {
+                                source: closure.source,
+                                instance: closure.instance,
+                                environment: environment,
+                                term: hypothesis
+                            },
+                            true
+                        )
+                    )?;
+                    environment = store.push(environment, store.value(Node::Proof { proposition }));
+                    index += 1;
+                }
+                Ok(environment)
+            }
+        })
     }
 
     /// The value of a sequence from the statement at `cursor` on, `closure`
@@ -838,170 +1144,240 @@ impl<'w, 'b> Reader<'w, 'b> {
         taken: Option<Value>,
     ) -> Result<Value, Wrong> {
         work.nested(|work| {
-            pausable::run(work, self.sequence_from_c(closure, (cursor, before), taken))
+            pausable::run_start(work, |resume| {
+                self.sequence_from_start(resume, closure, (cursor, before), taken)
+            })
         })
     }
 
-    fn sequence_from_c(
+    fn sequence_from_start(
         self,
+        resume: Resume,
         closure: Closure,
         (cursor, before): (u32, u32),
         taken: Option<Value>,
-    ) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let block = self.world.source(closure.source);
-            let Form::Sequence { statements, result } = block.form(closure.term) else {
-                return Err(Wrong::Malformed);
-            };
-            let store = self.store();
-            let (source, instance) = (closure.source, closure.instance);
-            let mut taken = taken;
-            let mut environment = closure.environment;
-            let mut cursor = statements.at(cursor);
-            let mut before = before;
-            while let Some((statement, next)) = statements.read(cursor) {
-                resume.work().step()?;
-                let here = Closure {
-                    environment,
-                    ..closure
-                };
-                let at = move |before| {
-                    store.statement(StatementClosure {
-                        closure: here,
-                        cursor: cursor.word(),
-                        before,
-                    })
-                };
-                match statement {
-                    SequenceStatement::Bind { value, .. } => {
-                        let value = call!(
-                            resume,
-                            self.evaluate_c(source, instance, environment, value)
-                        )?;
-                        environment = store.push(environment, value);
-                    }
-                    SequenceStatement::Open { value, names } => {
-                        let value = call!(
-                            resume,
-                            self.evaluate_c(source, instance, environment, value)
-                        )?;
-                        for field in 0..names.len() as u32 {
-                            let projected = call!(resume, self.project_c(value, field))?;
-                            environment = store.push(environment, projected);
-                        }
-                    }
-                    // A join point is its head; a label's entry is the value
-                    // of the sequence from here.
-                    SequenceStatement::Join { value, ends, .. } => {
-                        let head = store.value(Node::Waits {
-                            head: Head::Join(at(before)),
-                            spine: Spine::NONE,
-                        });
-                        environment = store.push(environment, head);
-                        if let Ends::Rest(_) = ends {
-                            return call!(
+    ) -> Start<Result<Value, Wrong>> {
+        let block = self.world.source(closure.source);
+        let Form::Sequence { statements, result } = block.form(closure.term) else {
+            return Start::Done(Err(Wrong::Malformed));
+        };
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let store = self.store();
+                let (source, instance) = (closure.source, closure.instance);
+                let mut taken = taken;
+                let mut environment = closure.environment;
+                let mut cursor = statements.at(cursor);
+                let mut before = before;
+                while let Some((statement, next)) = statements.read(cursor) {
+                    resume.work().step()?;
+                    let here = Closure {
+                        environment,
+                        ..closure
+                    };
+                    let at = move |before| {
+                        store.statement(StatementClosure {
+                            closure: here,
+                            cursor: cursor.word(),
+                            before,
+                        })
+                    };
+                    match statement {
+                        SequenceStatement::Bind { value, .. } => {
+                            let value = wait!(
                                 resume,
-                                self.evaluate_c(source, instance, environment, value)
-                            );
+                                self.evaluate_start(
+                                    resume,
+                                    Closure {
+                                        source: source,
+                                        instance: instance,
+                                        environment: environment,
+                                        term: value
+                                    },
+                                    true
+                                )
+                            )?;
+                            environment = store.push(environment, value);
                         }
-                    }
-                    SequenceStatement::Take {
-                        value,
-                        type_,
-                        constructor,
-                        names,
-                        hypotheses,
-                        others,
-                        default,
-                    } => {
-                        let scrutinee = match taken.take() {
-                            Some(scrutinee) => scrutinee,
-                            None => call!(
+                        SequenceStatement::Open { value, names } => {
+                            let value = wait!(
                                 resume,
-                                self.evaluate_c(source, instance, environment, value)
-                            )?,
-                        };
-                        let scrutinee = call!(resume, self.weak_head_c(scrutinee))?;
-                        // A proof the checker is not shown is taken apart as
-                        // a `match` takes it: by its type where that takes one
-                        // constructor, and otherwise to a proof of the motive.
-                        let by_type = match store.node(scrutinee) {
-                            Node::Proof { .. } => {
-                                match caught(
-                                    resume
-                                        .work()
-                                        .nested(|work| self.taken_by_its_type(work, scrutinee)),
-                                )? {
-                                    Ok(Some(arguments)) => Some((0, arguments)),
-                                    Ok(None) | Err(_) => None,
-                                }
+                                self.evaluate_start(
+                                    resume,
+                                    Closure {
+                                        source: source,
+                                        instance: instance,
+                                        environment: environment,
+                                        term: value
+                                    },
+                                    true
+                                )
+                            )?;
+                            let mut field = 0;
+                            while field < names.len() as u32 {
+                                let projected =
+                                    wait!(resume, self.project_start(resume, value, field))?;
+                                environment = store.push(environment, projected);
+                                field += 1;
                             }
-                            _ => None,
-                        };
-                        let parts = match by_type {
-                            Some((number, arguments)) => Some((number, arguments)),
-                            None => match self.rigid_parts(scrutinee) {
-                                Some((global, _, arguments)) => {
-                                    let Some(Declaration::Constructor { number, .. }) =
-                                        self.world.source(global.source).declaration(global.member)
-                                    else {
-                                        return Err(Wrong::Malformed);
-                                    };
-                                    Some((number, arguments))
-                                }
-                                None => None,
-                            },
-                        };
-                        match (parts, store.node(scrutinee)) {
-                            (Some((number, arguments)), _) => {
-                                if number != constructor {
-                                    let branch =
-                                        others.get(number).or(default).ok_or(Wrong::Malformed)?;
-                                    return call!(
+                        }
+                        // A join point is its head; a label's entry is the value
+                        // of the sequence from here.
+                        SequenceStatement::Join { value, ends, .. } => {
+                            let head = store.value(Node::Waits {
+                                head: Head::Join(at(before)),
+                                spine: Spine::NONE,
+                            });
+                            environment = store.push(environment, head);
+                            if let Ends::Rest(_) = ends {
+                                return wait!(
+                                    resume,
+                                    self.evaluate_start(
                                         resume,
-                                        self.branch_under_c(here, branch, Slice::of(&arguments))
-                                    );
-                                }
-                                let fields = names
-                                    .len()
-                                    .checked_sub(hypotheses.len())
-                                    .ok_or(Wrong::Malformed)?;
-                                environment = call!(
-                                    resume,
-                                    self.fields_and_proofs_c(
-                                        here,
-                                        Slice::of(&arguments),
-                                        fields,
-                                        hypotheses
+                                        Closure {
+                                            source: source,
+                                            instance: instance,
+                                            environment: environment,
+                                            term: value
+                                        },
+                                        true
                                     )
-                                )?;
+                                );
                             }
-                            (None, Node::Waits { head, spine }) => {
-                                return Ok(store.value(Node::Waits {
-                                    head,
-                                    spine: store.extend(spine, Elimination::Take(at(before))),
-                                }));
-                            }
-                            (None, Node::Proof { .. } | Node::Ap { .. }) => {
-                                let proposition = call!(
+                        }
+                        SequenceStatement::Take {
+                            value,
+                            type_,
+                            constructor,
+                            names,
+                            hypotheses,
+                            others,
+                            default,
+                        } => {
+                            let scrutinee = match taken.take() {
+                                Some(scrutinee) => scrutinee,
+                                None => wait!(
                                     resume,
-                                    self.evaluate_c(source, instance, environment, type_)
-                                )?;
-                                return Ok(store.value(Node::Proof { proposition }));
+                                    self.evaluate_start(
+                                        resume,
+                                        Closure {
+                                            source: source,
+                                            instance: instance,
+                                            environment: environment,
+                                            term: value
+                                        },
+                                        true
+                                    )
+                                )?,
+                            };
+                            let scrutinee =
+                                wait!(resume, self.weak_head_start(resume, scrutinee, true))?;
+                            // A proof the checker is not shown is taken apart as
+                            // a `match` takes it: by its type where that takes one
+                            // constructor, and otherwise to a proof of the motive.
+                            let by_type =
+                                match store.node(scrutinee) {
+                                    Node::Proof { .. } => {
+                                        match caught(resume.work().nested(|work| {
+                                            self.taken_by_its_type(work, scrutinee)
+                                        }))? {
+                                            Ok(Some(arguments)) => {
+                                                Some((0, pausable::push_vec(resume, arguments)))
+                                            }
+                                            Ok(None) | Err(_) => None,
+                                        }
+                                    }
+                                    _ => None,
+                                };
+                            let parts = match by_type {
+                                Some((number, arguments)) => Some((number, arguments)),
+                                None => match self.rigid_parts(scrutinee) {
+                                    Some((global, _, arguments)) => {
+                                        let Some(Declaration::Constructor { number, .. }) = self
+                                            .world
+                                            .source(global.source)
+                                            .declaration(global.member)
+                                        else {
+                                            return Err(Wrong::Malformed);
+                                        };
+                                        Some((number, pausable::push_vec(resume, arguments)))
+                                    }
+                                    None => None,
+                                },
+                            };
+                            match (parts, store.node(scrutinee)) {
+                                (Some((number, arguments)), _) => {
+                                    if number != constructor {
+                                        let branch = others
+                                            .get(number)
+                                            .or(default)
+                                            .ok_or(Wrong::Malformed)?;
+                                        let value = wait!(
+                                            resume,
+                                            self.branch_under_start(
+                                                resume, here, branch, arguments
+                                            )
+                                        );
+                                        pausable::free(resume, arguments);
+                                        return value;
+                                    }
+                                    let fields = names
+                                        .len()
+                                        .checked_sub(hypotheses.len())
+                                        .ok_or(Wrong::Malformed)?;
+                                    environment = wait!(
+                                        resume,
+                                        self.fields_and_proofs_start(
+                                            resume, here, arguments, fields, hypotheses
+                                        )
+                                    )?;
+                                    pausable::free(resume, arguments);
+                                }
+                                (None, Node::Waits { head, spine }) => {
+                                    return Ok(store.value(Node::Waits {
+                                        head,
+                                        spine: store.extend(spine, Elimination::Take(at(before))),
+                                    }));
+                                }
+                                (None, Node::Proof { .. } | Node::Ap { .. }) => {
+                                    let proposition = wait!(
+                                        resume,
+                                        self.evaluate_start(
+                                            resume,
+                                            Closure {
+                                                source: source,
+                                                instance: instance,
+                                                environment: environment,
+                                                term: type_
+                                            },
+                                            true
+                                        )
+                                    )?;
+                                    return Ok(store.value(Node::Proof { proposition }));
+                                }
+                                _ => return Err(Wrong::Malformed),
                             }
-                            _ => return Err(Wrong::Malformed),
                         }
                     }
+                    before += statement.slots();
+                    cursor = next;
                 }
-                before += statement.slots();
-                cursor = next;
+                wait!(
+                    resume,
+                    self.evaluate_start(
+                        resume,
+                        Closure {
+                            source: source,
+                            instance: instance,
+                            environment: environment,
+                            term: result
+                        },
+                        true
+                    )
+                )
             }
-            call!(
-                resume,
-                self.evaluate_c(source, instance, environment, result)
-            )
-        }
+        })
     }
 
     /// A join point given the eliminations of `spine`, where it opens: one
@@ -1009,65 +1385,85 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// own name; a label, called, to the rest of its sequence under its
     /// name and the arguments. A name not called, and an `unbounded` join
     /// point, stay as they are.
-    fn join_opened_c(self, join: Statement, spine: Spine) -> impl Pausable<Option<Value>> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let store = self.store();
-            let statement = store.statement_closure(join);
-            let closure = statement.closure;
-            let block = self.world.source(closure.source);
-            let Form::Sequence { statements, .. } = block.form(closure.term) else {
-                return Err(Wrong::Malformed);
-            };
-            let Some((SequenceStatement::Join { value, ends, .. }, next)) =
-                statements.read(statements.at(statement.cursor))
-            else {
-                return Err(Wrong::Malformed);
-            };
-            let eliminations = store.eliminations(spine);
-            let Some(Elimination::Apply(arguments)) = eliminations.first().copied() else {
-                return Ok(None);
-            };
-            let name = store.value(Node::Waits {
-                head: Head::Join(join),
-                spine: Spine::NONE,
-            });
-            let environment = store.push(closure.environment, name);
-            let called = match ends {
-                Ends::Unbounded => return Ok(None),
-                Ends::Order(_) => {
-                    let function = call!(
-                        resume,
-                        self.evaluate_c(closure.source, closure.instance, environment, value)
-                    )?;
-                    call!(
-                        resume,
-                        self.apply_c(function, Slice::of(store.list(arguments)))
-                    )?
-                }
-                Ends::Rest(parameters) => {
-                    if parameters.len() != store.list(arguments).len() {
-                        return Err(Wrong::Malformed);
-                    }
-                    call!(
-                        resume,
-                        self.sequence_from_c(
-                            Closure {
-                                environment: self.extended(environment, store.list(arguments)),
-                                ..closure
-                            },
-                            (next.word(), statement.before + 1 + parameters.len() as u32),
-                            None,
-                        )
-                    )?
-                }
-            };
-            let mut rest = Spine::NONE;
-            for elimination in &eliminations[1..] {
-                rest = store.extend(rest, *elimination);
-            }
-            call!(resume, self.eliminated_c(called, rest)).map(Some)
+    fn join_opened_start(
+        self,
+        resume: Resume,
+        join: Statement,
+        spine: Spine,
+    ) -> Start<Result<Option<Value>, Wrong>> {
+        let store = self.store();
+        let statement = store.statement_closure(join);
+        let closure = statement.closure;
+        let block = self.world.source(closure.source);
+        let Form::Sequence { statements, .. } = block.form(closure.term) else {
+            return Start::Done(Err(Wrong::Malformed));
+        };
+        let Some((SequenceStatement::Join { value, ends, .. }, next)) =
+            statements.read(statements.at(statement.cursor))
+        else {
+            return Start::Done(Err(Wrong::Malformed));
+        };
+        let eliminations = store.eliminations(spine);
+        let Some(Elimination::Apply(arguments)) = eliminations.first().copied() else {
+            return Start::Done(Ok(None));
+        };
+        let name = store.value(Node::Waits {
+            head: Head::Join(join),
+            spine: Spine::NONE,
+        });
+        let environment = store.push(closure.environment, name);
+        if let Ends::Unbounded = ends {
+            return Start::Done(Ok(None));
         }
+        let mut rest = Spine::NONE;
+        for elimination in &eliminations[1..] {
+            rest = store.extend(rest, *elimination);
+        }
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Option<Value>, Wrong> {
+                let called = match ends {
+                    Ends::Unbounded => return Ok(None),
+                    Ends::Order(_) => {
+                        let function = wait!(
+                            resume,
+                            self.evaluate_start(
+                                resume,
+                                Closure {
+                                    source: closure.source,
+                                    instance: closure.instance,
+                                    environment: environment,
+                                    term: value
+                                },
+                                true
+                            )
+                        )?;
+                        let given = pausable::push(resume, store.list(arguments));
+                        let applied = wait!(resume, self.apply_start(resume, function, given))?;
+                        pausable::free(resume, given);
+                        applied
+                    }
+                    Ends::Rest(parameters) => {
+                        if parameters.len() != store.list(arguments).len() {
+                            return Err(Wrong::Malformed);
+                        }
+                        wait!(
+                            resume,
+                            self.sequence_from_start(
+                                resume,
+                                Closure {
+                                    environment: self.extended(environment, store.list(arguments)),
+                                    ..closure
+                                },
+                                (next.word(), statement.before + 1 + parameters.len() as u32),
+                                None,
+                            )
+                        )?
+                    }
+                };
+                wait!(resume, self.eliminated_start(resume, called, rest)).map(Some)
+            }
+        })
     }
 
     /// `subject` with all this reader reads it under.
@@ -1088,49 +1484,84 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(self.store().node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        work.nested(|work| pausable::run(work, self.weak_head_c(value)))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| self.weak_head_start(resume, value, true))
+        })
     }
 
-    fn weak_head_c(self, value: Value) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            if !matches!(self.store().node(value), Node::Waits { .. }) {
-                return Ok(value);
-            }
-            resume_point!(
-                resume,
-                call,
-                Call::Opened(self.under(value)),
-                self.opened_c(value),
-                Value
-            )
+    /// The weak head of `value`: a resume point where `record`
+    /// (`waiting.rs`), kept for the value and for each it opened to.
+    pub(crate) fn weak_head_start(
+        self,
+        resume: Resume,
+        value: Value,
+        record: bool,
+    ) -> Start<Result<Value, Wrong>> {
+        if !matches!(self.store().node(value), Node::Waits { .. }) {
+            return Start::Done(Ok(value));
         }
-    }
-
-    /// The weak head of `value`, which waits: the level of a head opened,
-    /// a resume point (`waiting.rs`).
-    pub(crate) fn opened(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.opened_c(value)))
-    }
-
-    fn opened_c(self, value: Value) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let store = self.store();
-            // The head is kept, for the value and for each it opened to, each
-            // with the answers its own opening read (`waiting.rs`).
-            let mark = resume.work().read_mark();
-            let key = self.under(value);
-            let kept = match store.heads.get(&key) {
-                Some(kept) => kept,
-                None => {
-                    let mut opened = vec![(value, mark)];
-                    let mut at = value;
-                    while let Some(next) = call!(resume, self.open_c(at))? {
-                        at = next;
-                        opened.push((at, resume.work().read_mark()));
+        let mark = match point_start::<Value>(resume, record) {
+            Ok(mark) => mark,
+            Err(gave) => return Start::Done(gave),
+        };
+        let store = self.store();
+        // The head is kept, for the value and for each it opened to, each
+        // with the answers its own opening read (`waiting.rs`).
+        let read_mark = resume.work().read_mark();
+        let key = self.under(value);
+        if let Some(kept) = store.heads.get(&key) {
+            let reads_mark = resume.work().read_mark();
+            let result = self
+                .read_again(resume.work(), kept.reads)
+                .map(|()| kept.value);
+            if matches!(result, Err(Wrong::Stopped)) && pausable::may_wait(resume) {
+                resume.work().unstop(reads_mark);
+                return pausable::begin_made(resume, move || {
+                    #[coroutine]
+                    move |mut resume: Resume| -> Result<Value, Wrong> {
+                        let mut index = 0;
+                        loop {
+                            let reads = self.store().reads_of(kept.reads);
+                            if index == reads.len() {
+                                break;
+                            }
+                            let wanted = reads[index];
+                            if resume.work().read_now(wanted) {
+                                index += 1;
+                                continue;
+                            }
+                            pausable::ask(resume, wanted);
+                            resume = yield pausable::Signal::Pushed;
+                        }
+                        point_end(
+                            resume,
+                            mark,
+                            || Call::Opened(self.under(value)),
+                            Ok(kept.value),
+                        )
                     }
-                    for &(each, from) in &opened[1..] {
+                });
+            }
+            return Start::Done(point_end(
+                resume,
+                mark,
+                || Call::Opened(self.under(value)),
+                result,
+            ));
+        }
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let result: Result<Value, Wrong> = 'level: {
+                    let mut opened = pausable::push(resume, &[(value, read_mark)]);
+                    let mut at = value;
+                    while let Some(next) =
+                        tri!('level, wait!(resume, self.open_start(resume, at, true)))
+                    {
+                        at = next;
+                        opened = pausable::grow(resume, opened, (at, resume.work().read_mark()));
+                    }
+                    for &(each, from) in &pausable::read(resume, opened)[1..] {
                         let reads = resume.work().reads_since(store, from);
                         let _ = store.heads.get_or_compute(self.under(each), &mut (), |_| {
                             Ok::<_, ()>(Kept { value: at, reads })
@@ -1138,15 +1569,24 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     let kept = Kept {
                         value: at,
-                        reads: resume.work().reads_since(store, mark),
+                        reads: resume.work().reads_since(store, read_mark),
                     };
                     store.heads.fill(key, kept);
-                    kept
-                }
-            };
-            self.read_again(resume.work(), kept.reads)?;
-            Ok(kept.value)
-        }
+                    pausable::free(resume, opened);
+                    self.read_again(resume.work(), kept.reads)
+                        .map(|()| kept.value)
+                };
+                point_end(resume, mark, || Call::Opened(self.under(value)), result)
+            }
+        })
+    }
+
+    /// The weak head of `value`, which waits: the level of a head opened,
+    /// as replay takes it up.
+    pub(crate) fn opened(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
+        work.nested(|work| {
+            pausable::run_start(work, |resume| self.weak_head_start(resume, value, false))
+        })
     }
 
     /// `value` with what waits at its head opened one step: a variable a
@@ -1158,115 +1598,179 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(self.store().node(value), Node::Waits { .. }) {
             return Ok(None);
         }
-        work.nested(|work| pausable::run(work, self.open_c(value)))
+        work.nested(|work| pausable::run_start(work, |resume| self.open_start(resume, value, true)))
     }
 
-    fn open_c(self, value: Value) -> impl Pausable<Option<Value>> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            if !matches!(self.store().node(value), Node::Waits { .. }) {
-                return Ok(None);
-            }
-            resume_point!(
-                resume,
-                call,
-                Call::Stepped(self.under(value)),
-                self.stepped_c(value),
-                Option<Value>
-            )
-        }
-    }
-
-    /// `value`, which waits, opened one step: the level of a head opened
-    /// one step, a resume point (`waiting.rs`).
-    pub(crate) fn stepped(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
-        work.nested(|work| pausable::run(work, self.stepped_c(value)))
-    }
-
-    fn stepped_c(self, value: Value) -> impl Pausable<Option<Value>> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let store = self.store();
-            let Node::Waits { head, spine } = store.node(value) else {
-                return Ok(None);
-            };
+    /// `value` opened one step: a resume point where `record`
+    /// (`waiting.rs`).
+    fn open_start(
+        self,
+        resume: Resume,
+        value: Value,
+        record: bool,
+    ) -> Start<Result<Option<Value>, Wrong>> {
+        let store = self.store();
+        let Node::Waits { head, spine } = store.node(value) else {
+            return Start::Done(Ok(None));
+        };
+        let mark = match point_start::<Option<Value>>(resume, record) {
+            Ok(mark) => mark,
+            Err(gave) => return Start::Done(gave),
+        };
+        // The end of the level, on each of its exits.
+        let end = move |resume: Resume, result: Result<Option<Value>, Wrong>| {
+            point_end(resume, mark, || Call::Stepped(self.under(value)), result)
+        };
+        let result: Result<Option<Value>, Wrong> = 'level: {
             let opened = match head {
                 Head::Variable(level) => match self.store().refined(self.refinements, level) {
                     Some(solution) => {
-                        resume.work().step()?;
-                        return call!(resume, self.eliminated_c(solution, spine)).map(Some);
+                        tri!('level, resume.work().step());
+                        return pausable::begin_made(resume, move || {
+                            #[coroutine]
+                            move |mut resume: Resume| -> Result<Option<Value>, Wrong> {
+                                let result =
+                                    wait!(resume, self.eliminated_start(resume, solution, spine))
+                                        .map(Some);
+                                end(resume, result)
+                            }
+                        });
                     }
                     None => None,
                 },
                 Head::Global(global, instance) => {
-                    match resume
-                        .work()
-                        .nested(|work| self.computed(work, global, instance, spine))?
-                    {
-                        Some(computed) => Some(computed),
-                        None => resume
+                    match tri!(
+                        'level,
+                        resume
                             .work()
-                            .nested(|work| self.call_opened(work, global, instance, spine))?,
+                            .nested(|work| self.computed(work, global, instance, spine))
+                    ) {
+                        Some(computed) => Some(computed),
+                        None => tri!(
+                            'level,
+                            resume
+                                .work()
+                                .nested(|work| self.call_opened(work, global, instance, spine))
+                        ),
                     }
                 }
-                Head::Cast(cast) => resume
-                    .work()
-                    .nested(|work| self.cast_opened(work, cast, spine))?,
-                Head::Join(statement) => call!(resume, self.join_opened_c(statement, spine))?,
+                Head::Cast(cast) => tri!(
+                    'level,
+                    resume.work().nested(|work| self.cast_opened(work, cast, spine))
+                ),
+                Head::Join(statement) => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Option<Value>, Wrong> {
+                            let result: Result<Option<Value>, Wrong> = 'arm: {
+                                let opened = tri!('arm, wait!(resume, self.join_opened_start(resume, statement, spine)));
+                                let opened = match opened {
+                                    Some(opened) => Some(opened),
+                                    None => tri!(
+                                        'arm,
+                                        wait!(resume, self.match_by_type_start(resume, head, spine))
+                                    ),
+                                };
+                                if opened.is_some() {
+                                    tri!('arm, resume.work().step());
+                                }
+                                Ok(opened)
+                            };
+                            end(resume, result)
+                        }
+                    });
+                }
                 Head::Repeated(_) | Head::Moved(_) => None,
             };
-            let opened = match opened {
-                Some(opened) => Some(opened),
-                None => call!(resume, self.match_by_type_c(head, spine))?,
-            };
-            if opened.is_some() {
-                resume.work().step()?;
+            match opened {
+                Some(opened) => {
+                    tri!('level, resume.work().step());
+                    Ok(Some(opened))
+                }
+                None => {
+                    return pausable::begin_made(resume, move || {
+                        #[coroutine]
+                        move |mut resume: Resume| -> Result<Option<Value>, Wrong> {
+                            let result: Result<Option<Value>, Wrong> = 'arm: {
+                                let opened = tri!(
+                                    'arm,
+                                    wait!(resume, self.match_by_type_start(resume, head, spine))
+                                );
+                                if opened.is_some() {
+                                    tri!('arm, resume.work().step());
+                                }
+                                Ok(opened)
+                            };
+                            end(resume, result)
+                        }
+                    });
+                }
             }
-            Ok(opened)
-        }
+        };
+        Start::Done(end(resume, result))
+    }
+
+    /// `value`, which waits, opened one step: the level of a head opened
+    /// one step, as replay takes it up.
+    pub(crate) fn stepped(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
+        work.nested(|work| {
+            pausable::run_start(work, |resume| self.open_start(resume, value, false))
+        })
     }
 
     /// A value that waits, at the first `match` in its spine read as the
     /// branch its scrutinee's type takes (`equality.rs`,
     /// `taken_by_its_type`): none where there is none, or the type takes
     /// none.
-    fn match_by_type_c(self, head: Head, spine: Spine) -> impl Pausable<Option<Value>> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let store = self.store();
-            let eliminations = store.eliminations(spine);
-            let Some(at) = eliminations
-                .iter()
-                .position(|elimination| matches!(elimination, Elimination::Match(_)))
-            else {
-                return Ok(None);
-            };
-            let Elimination::Match(closure) = eliminations[at] else {
-                return Ok(None);
-            };
-            let mut before = Spine::NONE;
-            for elimination in &eliminations[..at] {
-                before = store.extend(before, *elimination);
-            }
-            let scrutinee = store.value(Node::Waits {
-                head,
-                spine: before,
-            });
-            // A type not found takes no branch by its type.
-            let Ok(Some(arguments)) = caught(self.taken_by_its_type(resume.work(), scrutinee))?
-            else {
-                return Ok(None);
-            };
-            let taken = call!(
-                resume,
-                self.branch_value_c(closure, 0, Slice::of(&arguments))
-            )?;
-            call!(
-                resume,
-                self.eliminate_c(taken, Slice::of(&eliminations[at + 1..]))
-            )
-            .map(Some)
+    fn match_by_type_start(
+        self,
+        resume: Resume,
+        head: Head,
+        spine: Spine,
+    ) -> Start<Result<Option<Value>, Wrong>> {
+        let store = self.store();
+        let eliminations = store.eliminations(spine);
+        let Some(at) = eliminations
+            .iter()
+            .position(|elimination| matches!(elimination, Elimination::Match(_)))
+        else {
+            return Start::Done(Ok(None));
+        };
+        let Elimination::Match(closure) = eliminations[at] else {
+            return Start::Done(Ok(None));
+        };
+        let mut before = Spine::NONE;
+        for elimination in &eliminations[..at] {
+            before = store.extend(before, *elimination);
         }
+        let scrutinee = store.value(Node::Waits {
+            head,
+            spine: before,
+        });
+        // A type not found takes no branch by its type.
+        let Ok(Some(arguments)) =
+            done_try!(caught(self.taken_by_its_type(resume.work(), scrutinee)))
+        else {
+            return Start::Done(Ok(None));
+        };
+        let eliminations = pausable::push_vec(resume, eliminations);
+        let arguments = pausable::push_vec(resume, arguments);
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Option<Value>, Wrong> {
+                let taken = wait!(
+                    resume,
+                    self.branch_value_start(resume, closure, 0, arguments)
+                )?;
+                let value = wait!(
+                    resume,
+                    self.eliminate_start(resume, taken, eliminations.from(at + 1))
+                )
+                .map(Some);
+                pausable::free(resume, eliminations);
+                value
+            }
+        })
     }
 
     /// `value` given the eliminations of `spine`, outermost first.
@@ -1277,15 +1781,30 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
         spine: Spine,
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.eliminated_c(value, spine)))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| self.eliminated_start(resume, value, spine))
+        })
     }
 
-    fn eliminated_c(self, value: Value, spine: Spine) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let eliminations = self.store().eliminations(spine);
-            call!(resume, self.eliminate_c(value, Slice::of(&eliminations)))
+    fn eliminated_start(
+        self,
+        resume: Resume,
+        value: Value,
+        spine: Spine,
+    ) -> Start<Result<Value, Wrong>> {
+        let eliminations = self.store().eliminations(spine);
+        if eliminations.is_empty() {
+            return Start::Done(Ok(value));
         }
+        let eliminations = pausable::push_vec(resume, eliminations);
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let value = wait!(resume, self.eliminate_start(resume, value, eliminations));
+                pausable::free(resume, eliminations);
+                value
+            }
+        })
     }
 
     /// `value` given `eliminations`, in order.
@@ -1295,42 +1814,65 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
         eliminations: &[Elimination],
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.eliminate_c(value, Slice::of(eliminations))))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.eliminate_start(resume, value, pausable::push(resume, eliminations))
+            })
+        })
     }
 
-    fn eliminate_c(self, value: Value, eliminations: Slice<Elimination>) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let eliminations = eliminations.read();
-            let mut value = value;
-            for &elimination in eliminations {
-                value = match elimination {
-                    Elimination::Apply(arguments) => {
-                        let arguments = self.store().list(arguments).to_vec();
-                        call!(resume, self.apply_c(value, Slice::of(&arguments)))?
-                    }
-                    Elimination::Project(field) => call!(resume, self.project_c(value, field))?,
-                    Elimination::Field { type_, field } => {
-                        call!(resume, self.field_address_c(value, type_, field))?
-                    }
-                    Elimination::Match(closure) => {
-                        call!(resume, self.match_value_c(value, closure))?
-                    }
-                    Elimination::Take(statement) => {
-                        let statement = self.store().statement_closure(statement);
-                        call!(
-                            resume,
-                            self.sequence_from_c(
-                                statement.closure,
-                                (statement.cursor, statement.before),
-                                Some(value),
-                            )
-                        )?
-                    }
-                };
-            }
-            Ok(value)
+    fn eliminate_start(
+        self,
+        resume: Resume,
+        value: Value,
+        eliminations: Values<Elimination>,
+    ) -> Start<Result<Value, Wrong>> {
+        if eliminations.len() == 0 {
+            return Start::Done(Ok(value));
         }
+        pausable::begin_made(resume, move || {
+            #[coroutine]
+            move |mut resume: Resume| -> Result<Value, Wrong> {
+                let mut value = value;
+                let mut index = 0;
+                while index < eliminations.len() {
+                    let elimination = pausable::read(resume, eliminations)[index];
+                    index += 1;
+                    value = match elimination {
+                        Elimination::Apply(arguments) => {
+                            let arguments = pausable::push(resume, self.store().list(arguments));
+                            let applied =
+                                wait!(resume, self.apply_start(resume, value, arguments))?;
+                            pausable::free(resume, arguments);
+                            applied
+                        }
+                        Elimination::Project(field) => {
+                            wait!(resume, self.project_start(resume, value, field))?
+                        }
+                        Elimination::Field { type_, field } => wait!(
+                            resume,
+                            self.field_address_start(resume, value, type_, field)
+                        )?,
+                        Elimination::Match(closure) => {
+                            wait!(resume, self.match_value_start(resume, value, closure))?
+                        }
+                        Elimination::Take(statement) => {
+                            let statement = self.store().statement_closure(statement);
+                            wait!(
+                                resume,
+                                self.sequence_from_start(
+                                    resume,
+                                    statement.closure,
+                                    (statement.cursor, statement.before),
+                                    Some(value),
+                                )
+                            )?
+                        }
+                    };
+                }
+                Ok(value)
+            }
+        })
     }
 
     /// The type of binder `index` of a function type or a tuple type, with
@@ -1341,27 +1883,39 @@ impl<'w, 'b> Reader<'w, 'b> {
         closure: Closure,
         before: &[Value],
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.binder_type_c(closure, Slice::of(before))))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.binder_type_start(resume, closure, pausable::push(resume, before))
+            })
+        })
     }
 
-    fn binder_type_c(self, closure: Closure, before: Slice<Value>) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let before = before.read();
-            let block = self.world.source(closure.source);
-            let binders = match block.form(closure.term) {
-                Form::FunctionType { binders, .. }
-                | Form::Function { binders, .. }
-                | Form::TupleType { binders } => binders,
-                _ => return Err(Wrong::Malformed),
-            };
-            let binder = binders.get(before.len());
-            let environment = self.extended(closure.environment, before);
-            call!(
-                resume,
-                self.evaluate_c(closure.source, closure.instance, environment, binder.type_)
-            )
-        }
+    fn binder_type_start(
+        self,
+        resume: Resume,
+        closure: Closure,
+        before: Values<Value>,
+    ) -> Start<Result<Value, Wrong>> {
+        let before = pausable::read(resume, before);
+        let block = self.world.source(closure.source);
+        let binders = match block.form(closure.term) {
+            Form::FunctionType { binders, .. }
+            | Form::Function { binders, .. }
+            | Form::TupleType { binders } => binders,
+            _ => return Start::Done(Err(Wrong::Malformed)),
+        };
+        let binder = binders.get(before.len());
+        let environment = self.extended(closure.environment, before);
+        self.evaluate_start(
+            resume,
+            Closure {
+                source: closure.source,
+                instance: closure.instance,
+                environment: environment,
+                term: binder.type_,
+            },
+            true,
+        )
     }
 
     /// The result of a function type, given the value of every binder.
@@ -1371,23 +1925,35 @@ impl<'w, 'b> Reader<'w, 'b> {
         closure: Closure,
         binders: &[Value],
     ) -> Result<Value, Wrong> {
-        work.nested(|work| pausable::run(work, self.result_c(closure, Slice::of(binders))))
+        work.nested(|work| {
+            pausable::run_start(work, |resume| {
+                self.result_start(resume, closure, pausable::push(resume, binders))
+            })
+        })
     }
 
-    fn result_c(self, closure: Closure, binders: Slice<Value>) -> impl Pausable<Value> {
-        #[coroutine]
-        move |mut resume: Resume| {
-            let binders = binders.read();
-            let block = self.world.source(closure.source);
-            let Form::FunctionType { result, .. } = block.form(closure.term) else {
-                return Err(Wrong::Malformed);
-            };
-            let environment = self.extended(closure.environment, binders);
-            call!(
-                resume,
-                self.evaluate_c(closure.source, closure.instance, environment, result)
-            )
-        }
+    fn result_start(
+        self,
+        resume: Resume,
+        closure: Closure,
+        binders: Values<Value>,
+    ) -> Start<Result<Value, Wrong>> {
+        let binders = pausable::read(resume, binders);
+        let block = self.world.source(closure.source);
+        let Form::FunctionType { result, .. } = block.form(closure.term) else {
+            return Start::Done(Err(Wrong::Malformed));
+        };
+        let environment = self.extended(closure.environment, binders);
+        self.evaluate_start(
+            resume,
+            Closure {
+                source: closure.source,
+                instance: closure.instance,
+                environment: environment,
+                term: result,
+            },
+            true,
+        )
     }
 
     /// The mark written on binder `index` of the form of a closure.
@@ -1422,133 +1988,5 @@ fn known_kind<U>(kind: luminus_terms::Kinded<U>) -> Result<luminus_terms::Kind, 
     match kind {
         luminus_terms::Kinded::Is(kind) => Ok(kind),
         luminus_terms::Kinded::Waits(_) => Err(Wrong::Malformed),
-    }
-}
-
-#[cfg(test)]
-mod frame_sizes {
-    use super::*;
-
-    /// The bytes of what `make` gives, never called.
-    fn bytes<A, R>(_: impl FnOnce(A) -> R) -> usize {
-        std::mem::size_of::<R>()
-    }
-
-    /// The bytes of each coroutine of evaluation, as the frame stack
-    /// holds it: `cargo test -p luminus_checker frame_sizes -- --nocapture`.
-    #[test]
-    fn frame_sizes() {
-        let sizes = [
-            (
-                "evaluate",
-                bytes(
-                    |(r, s, i, e, t): (Reader<'_, '_>, Source, Instance, Environment, Term)| {
-                        r.evaluate_c(s, i, e, t)
-                    },
-                ),
-            ),
-            (
-                "evaluated",
-                bytes(|(r, c): (Reader<'_, '_>, Closure)| r.evaluated_c(c)),
-            ),
-            (
-                "evaluate_form",
-                bytes(|(r, c): (Reader<'_, '_>, Closure)| r.evaluate_form_c(c)),
-            ),
-            (
-                "apply",
-                bytes(|(r, v, a): (Reader<'_, '_>, Value, Slice<Value>)| r.apply_c(v, a)),
-            ),
-            (
-                "project",
-                bytes(|(r, v): (Reader<'_, '_>, Value)| r.project_c(v, 0)),
-            ),
-            (
-                "field_address",
-                bytes(|(r, v): (Reader<'_, '_>, Value)| r.field_address_c(v, v, 0)),
-            ),
-            (
-                "match_value",
-                bytes(|(r, v, c): (Reader<'_, '_>, Value, Closure)| r.match_value_c(v, c)),
-            ),
-            (
-                "branch_value",
-                bytes(|(r, c, a): (Reader<'_, '_>, Closure, Slice<Value>)| {
-                    r.branch_value_c(c, 0, a)
-                }),
-            ),
-            (
-                "branch_under",
-                bytes(
-                    |(r, c, b, a): (
-                        Reader<'_, '_>,
-                        Closure,
-                        luminus_terms::Branch,
-                        Slice<Value>,
-                    )| r.branch_under_c(c, b, a),
-                ),
-            ),
-            (
-                "fields_and_proofs",
-                bytes(
-                    |(r, c, a, h): (
-                        Reader<'_, '_>,
-                        Closure,
-                        Slice<Value>,
-                        luminus_terms::Terms<'_>,
-                    )| r.fields_and_proofs_c(c, a, 0, h),
-                ),
-            ),
-            (
-                "sequence_from",
-                bytes(|(r, c): (Reader<'_, '_>, Closure)| r.sequence_from_c(c, (0, 0), None)),
-            ),
-            (
-                "join_opened",
-                bytes(|(r, s, p): (Reader<'_, '_>, Statement, Spine)| r.join_opened_c(s, p)),
-            ),
-            (
-                "weak_head",
-                bytes(|(r, v): (Reader<'_, '_>, Value)| r.weak_head_c(v)),
-            ),
-            (
-                "opened",
-                bytes(|(r, v): (Reader<'_, '_>, Value)| r.opened_c(v)),
-            ),
-            ("open", bytes(|(r, v): (Reader<'_, '_>, Value)| r.open_c(v))),
-            (
-                "stepped",
-                bytes(|(r, v): (Reader<'_, '_>, Value)| r.stepped_c(v)),
-            ),
-            (
-                "match_by_type",
-                bytes(|(r, h, p): (Reader<'_, '_>, Head, Spine)| r.match_by_type_c(h, p)),
-            ),
-            (
-                "eliminated",
-                bytes(|(r, v, p): (Reader<'_, '_>, Value, Spine)| r.eliminated_c(v, p)),
-            ),
-            (
-                "eliminate",
-                bytes(|(r, v, e): (Reader<'_, '_>, Value, Slice<Elimination>)| r.eliminate_c(v, e)),
-            ),
-            (
-                "binder_type",
-                bytes(|(r, c, b): (Reader<'_, '_>, Closure, Slice<Value>)| r.binder_type_c(c, b)),
-            ),
-            (
-                "result",
-                bytes(|(r, c, b): (Reader<'_, '_>, Closure, Slice<Value>)| r.result_c(c, b)),
-            ),
-        ];
-        let reader = std::mem::size_of::<Reader<'_, '_>>();
-        println!(
-            "Reader {reader} B, Closure {} B, Value {} B",
-            std::mem::size_of::<Closure>(),
-            std::mem::size_of::<Value>()
-        );
-        for (name, size) in sizes {
-            println!("frame\t{name}\t{size}");
-        }
     }
 }

@@ -21,7 +21,7 @@
 //! arithmetic (`reading.rs`) that its certificate refutes
 //! (`certificate.rs`).
 
-#![feature(coroutines, coroutine_clone, coroutine_trait)]
+#![feature(coroutines, coroutine_clone, coroutine_trait, stmt_expr_attributes)]
 
 mod arithmetic;
 mod cells;

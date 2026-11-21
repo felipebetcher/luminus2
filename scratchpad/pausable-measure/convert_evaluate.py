@@ -7,6 +7,11 @@ the commit before the conversion has it:
 
     git checkout 701f8dd2 -- compiler/crates/luminus_checker/src/evaluate.rs
     python3 convert_evaluate.py [--nest results/evaluate-stacked-edges.txt]
+    python3 convert_evaluate.py --forms FORMS.py...
+
+`--forms` takes files, each of which defines FORMS, a text for each
+function that replaces this one's (an empty text deletes the function);
+it may change NEW, and set TEST and EXTRA, code put beside the macros.
 """
 import os, re
 
@@ -1125,6 +1130,7 @@ HEADER = '''
 /// `Work::resume_point`): what the frame being taken up hands back, or
 /// `LEVEL` called, its result recorded, or the frame of `CALL` noted
 /// where it stopped.
+#[allow(unused_macros)]
 macro_rules! resume_point {
     ($resume:ident, $how:ident, $call:expr, $level:expr, $type:ty) => {{
         if let Some((gave, _)) = $resume.work().handed_back() {
@@ -1176,6 +1182,15 @@ for name in list(NEW):
         nests = stacked is not None and (caller, callee) not in stacked
         NEW[name] = NEW[name].replace(f"HOW_{caller}_{callee}", "nest" if nests else "call")
 
+EXTRA = ""
+if "--forms" in sys.argv:
+    for path in sys.argv[sys.argv.index("--forms") + 1:]:
+        scope = {"NEW": NEW, "TEST": TEST}
+        exec(open(path).read(), scope)
+        NEW.update(scope["FORMS"])
+        TEST = scope.get("TEST", TEST)
+        EXTRA += scope.get("EXTRA", "")
+
 text = open(PATH).read()
 lines = text.split("\n")
 for name, new in NEW.items():
@@ -1184,10 +1199,10 @@ for name, new in NEW.items():
 text = "\n".join(lines)
 text = text.replace(
     "use crate::waiting::{Call, Work, caught};",
-    "#[allow(unused_imports)]\nuse crate::pausable::{self, Pausable, Resume, Slice, call, nest};\n"
-    "use crate::waiting::{Call, Recorded, Work, caught};",
+    "#[allow(unused_imports)]\nuse crate::pausable::{\n    self, Pausable, Resume, Slice, Start, Values, call, done_try, nest, tri, wait,\n};\n"
+    "#[allow(unused_imports)]\nuse crate::waiting::{Call, Mark, RECORDS, Recorded, Work, caught};",
 )
-text = text.replace("\n/// Where a computation reads:", HEADER + "\n/// Where a computation reads:", 1)
+text = text.replace("\n/// Where a computation reads:", HEADER + EXTRA + "\n/// Where a computation reads:", 1)
 text = text.replace(
     "//! Time: O(the steps of the computation)",
     "//! Each function that takes the work is a coroutine of the frame stack\n"
@@ -1197,5 +1212,7 @@ text = text.replace(
     1,
 )
 text = text.rstrip("\n") + "\n" + TEST
+# A function the forms delete leaves its doc comment's blank line.
+text = re.sub(r"\n\n\n+", "\n\n", text)
 open(PATH, "w").write(text)
 print("converted", len(NEW), "functions")

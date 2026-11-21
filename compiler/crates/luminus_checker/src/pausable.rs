@@ -100,6 +100,51 @@ pub(crate) struct FrameStack {
     slot: [MaybeUninit<u64>; 8],
     /// Frames resumed at once, nested on the native stack.
     pub(crate) direct: u32,
+    /// The value stack: lists the frames hold by `Values`, last in first
+    /// out, each at a multiple of 16 bytes.
+    values: *mut u8,
+    values_top: usize,
+    /// The lowest address of this thread's native stack, with the margin
+    /// a frame resumed in place may use below it.
+    native_floor: usize,
+    /// The question a frame waits for, where a run may wait: the driver
+    /// stops and gives it to the rule (`drive_until`).
+    asked: Option<crate::waiting::Wanted>,
+    /// Whether the run in work may wait: one a rule drives itself, with
+    /// no plain code between it and its frames.
+    pub(crate) may_wait: bool,
+}
+
+/// The native stack a callee resumed in place may use, at most, before
+/// the next check: past it, the callee waits for the driver.
+const NATIVE_MARGIN: usize = 128 << 10;
+
+/// The lowest address of this thread's stack: macOS says where its stack
+/// starts and its size.
+#[cfg(target_os = "macos")]
+fn native_bottom() -> usize {
+    unsafe extern "C" {
+        fn pthread_self() -> usize;
+        fn pthread_get_stackaddr_np(thread: usize) -> usize;
+        fn pthread_get_stacksize_np(thread: usize) -> usize;
+    }
+    // SAFETY: plain reads of this thread's attributes.
+    unsafe {
+        let thread = pthread_self();
+        pthread_get_stackaddr_np(thread) - pthread_get_stacksize_np(thread)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn native_bottom() -> usize {
+    0
+}
+
+/// The address of a local of the caller, which is where its stack is.
+#[inline(always)]
+fn here() -> usize {
+    let marker = 0_u8;
+    std::hint::black_box(&raw const marker) as usize
 }
 
 std::thread_local! {
@@ -112,11 +157,19 @@ impl FrameStack {
         // SAFETY: the layout is not empty.
         let base = unsafe { std::alloc::alloc(layout) };
         assert!(!base.is_null(), "the frame stack is allocated");
+        // SAFETY: the layout is not empty.
+        let values = unsafe { std::alloc::alloc(layout) };
+        assert!(!values.is_null(), "the value stack is allocated");
         FrameStack {
             base,
             top: 0,
             slot: [MaybeUninit::uninit(); 8],
             direct: 0,
+            values,
+            values_top: 0,
+            native_floor: native_bottom() + NATIVE_MARGIN,
+            asked: None,
+            may_wait: false,
         }
     }
 
@@ -246,6 +299,7 @@ unsafe fn drive(resume: Resume, floor: usize) {
 }
 
 /// What `coroutine` gives, run on this thread's frame stack with `work`.
+#[allow(dead_code)]
 pub(crate) fn run<C>(work: &mut Work<'_>, coroutine: C) -> C::Return
 where
     C: Coroutine<Resume, Yield = Signal>,
@@ -287,7 +341,7 @@ where
     // SAFETY: the frame pushed is above every frame in use, and does not
     // move until it is popped.
     unsafe {
-        if IN_PLACE && DIRECT && (*frames).direct < DEPTH {
+        if IN_PLACE && DIRECT && (*frames).direct < DEPTH && here() > (*frames).native_floor {
             let at = (*frames).reserve::<C>();
             (*frames).direct += 1;
             // A coroutine that is not `static` holds no borrow of itself,
@@ -306,7 +360,7 @@ where
             };
         }
         let (at, marker) = (*frames).push(coroutine);
-        if !DIRECT || (*frames).direct >= DEPTH {
+        if !DIRECT || (*frames).direct >= DEPTH || here() <= (*frames).native_floor {
             return Entered::Waits(marker);
         }
         (*frames).direct += 1;
@@ -332,6 +386,7 @@ pub(crate) fn taken<T>(resume: Resume, marker: PhantomData<T>) -> T {
 
 /// `CALL.await` in a coroutine whose resume argument is `RESUME`: the
 /// callee pushed, and run to its end, the caller yielding while it does.
+#[allow(unused_macros)]
 macro_rules! call {
     ($resume:ident, $call:expr) => {{
         match $crate::pausable::enter($resume, $call) {
@@ -344,13 +399,16 @@ macro_rules! call {
     }};
 }
 
+#[allow(unused_imports)]
 pub(crate) use call;
 
 /// A slice handed to a callee as a pointer: a coroutine's argument
 /// cannot borrow its caller's state, which is a frame it yields from.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub(crate) struct Slice<T>(*const T, usize);
 
+#[allow(dead_code)]
 impl<T> Slice<T> {
     pub(crate) fn of(slice: &[T]) -> Slice<T> {
         Slice(slice.as_ptr(), slice.len())
@@ -367,6 +425,7 @@ impl<T> Slice<T> {
 
 /// A computation of evaluation as a coroutine of the frame stack: it
 /// gives what the plain function gives.
+#[allow(dead_code)]
 pub(crate) trait Pausable<T>:
     Coroutine<Resume, Yield = Signal, Return = Result<T, crate::world::Wrong>>
 {
@@ -405,3 +464,404 @@ macro_rules! nest {
 
 #[allow(unused_imports)]
 pub(crate) use nest;
+
+/// How a call in start form went (`begin`): it ended in its plain part
+/// before it reached a call that may wait, or ended in place after it, or
+/// its frame waits on the stack, its result to come in the slot.
+pub(crate) enum Start<T> {
+    Done(T),
+    Waits(PhantomData<T>),
+}
+
+/// The rest of a call from the first call it reached that may wait: the
+/// coroutine `rest`, run at once in place; its frame is reserved, and
+/// written only where it yields.
+#[allow(dead_code)]
+#[inline(always)]
+pub(crate) fn begin<C>(resume: Resume, rest: C) -> Start<C::Return>
+where
+    C: Coroutine<Resume, Yield = Signal>,
+{
+    match enter(resume, rest) {
+        Entered::Ended(value) => Start::Done(value),
+        Entered::Waits(marker) => Start::Waits(marker),
+    }
+}
+
+/// What a call in start form gives, run from plain code on this
+/// thread's frame stack with `work`.
+#[allow(dead_code)]
+pub(crate) fn run_start<T>(work: &mut Work<'_>, start: impl FnOnce(Resume) -> Start<T>) -> T {
+    let resume = Resume(
+        std::ptr::from_mut(work).cast::<Work<'static>>(),
+        FRAMES.with(UnsafeCell::get),
+    );
+    let frames = resume.frames();
+    // SAFETY: as in `run`.
+    unsafe {
+        let floor = (*frames).top;
+        let values_floor = (*frames).values_top;
+        let direct = (*frames).direct;
+        let may_wait = (*frames).may_wait;
+        (*frames).direct = 0;
+        (*frames).may_wait = false;
+        let started = start(resume);
+        let value = match started {
+            Start::Done(value) => value,
+            Start::Waits(marker) => {
+                drive(resume, floor);
+                (*frames).take(marker)
+            }
+        };
+        (*frames).direct = direct;
+        (*frames).may_wait = may_wait;
+        (*frames).values_top = values_floor;
+        value
+    }
+}
+
+/// `START.await` in a coroutine, `START` a call in start form.
+#[allow(unused_macros)]
+macro_rules! wait {
+    ($resume:ident, $start:expr) => {{
+        match $start {
+            $crate::pausable::Start::Done(value) => value,
+            $crate::pausable::Start::Waits(marker) => {
+                $resume = yield $crate::pausable::Signal::Pushed;
+                $crate::pausable::taken($resume, marker)
+            }
+        }
+    }};
+}
+
+#[allow(unused_imports)]
+pub(crate) use wait;
+
+/// `RESULT?` in the plain part of a call in start form.
+#[allow(unused_macros)]
+macro_rules! done_try {
+    ($result:expr) => {
+        match $result {
+            Ok(value) => value,
+            Err(wrong) => return $crate::pausable::Start::Done(Err(wrong)),
+        }
+    };
+}
+
+#[allow(unused_imports)]
+pub(crate) use done_try;
+
+/// `RESULT?` inside a level merged into its caller: the error ends the
+/// block `LABEL`, so that what follows the level still runs.
+#[allow(unused_macros)]
+macro_rules! tri {
+    ($label:lifetime, $result:expr) => {
+        match $result {
+            Ok(value) => value,
+            Err(wrong) => break $label Err(wrong),
+        }
+    };
+}
+
+#[allow(unused_imports)]
+pub(crate) use tri;
+
+/// A list of `T` on the value stack: where it starts, and how many. A
+/// frame holds this in place of a borrow, so it stays `Copy`, and stays
+/// right where the stacks are copied whole.
+pub(crate) struct Values<T> {
+    at: u32,
+    len: u32,
+    of: PhantomData<T>,
+}
+
+impl<T> Clone for Values<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Values<T> {}
+
+#[allow(dead_code)]
+impl<T> Values<T> {
+    /// The list from its item `start` on.
+    pub(crate) fn from(self, start: usize) -> Values<T> {
+        let start = start.min(self.len as usize);
+        Values {
+            at: self.at + (start * size_of::<T>()) as u32,
+            len: self.len - start as u32,
+            of: PhantomData,
+        }
+    }
+
+    pub(crate) fn len(self) -> usize {
+        self.len as usize
+    }
+}
+
+/// A list of `len` values, written later by `set`, on top of the value
+/// stack.
+#[allow(dead_code)]
+pub(crate) fn alloc<T: Copy>(resume: Resume, len: usize) -> Values<T> {
+    const { assert!(std::mem::align_of::<T>() <= ALIGN) };
+    let frames = resume.frames();
+    // SAFETY: the value stack is this thread's, and nothing above its top
+    // is in use.
+    unsafe {
+        let at = (*frames).values_top;
+        let bytes = (len * size_of::<T>() + ALIGN - 1) & !(ALIGN - 1);
+        assert!(at + bytes <= CAPACITY, "the value stack is full");
+        (*frames).values_top = at + bytes;
+        Values {
+            at: at as u32,
+            len: len as u32,
+            of: PhantomData,
+        }
+    }
+}
+
+/// `items`, copied on top of the value stack.
+#[allow(dead_code)]
+pub(crate) fn push<T: Copy>(resume: Resume, items: &[T]) -> Values<T> {
+    let values = alloc::<T>(resume, items.len());
+    // SAFETY: `alloc` gave room for them.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            items.as_ptr(),
+            (*resume.frames())
+                .values
+                .add(values.at as usize)
+                .cast::<T>(),
+            items.len(),
+        );
+    }
+    values
+}
+
+/// `items`, moved on top of the value stack.
+#[allow(dead_code, clippy::needless_pass_by_value)]
+pub(crate) fn push_vec<T: Copy>(resume: Resume, items: Vec<T>) -> Values<T> {
+    push(resume, &items)
+}
+
+/// Item `index` of `values` set to `value`.
+#[allow(dead_code)]
+pub(crate) fn set<T: Copy>(resume: Resume, values: Values<T>, index: usize, value: T) {
+    assert!(index < values.len as usize);
+    // SAFETY: in the list.
+    unsafe {
+        (*resume.frames())
+            .values
+            .add(values.at as usize)
+            .cast::<T>()
+            .add(index)
+            .write(value);
+    }
+}
+
+/// The items of `values`: read where they are needed, held across no
+/// yield.
+#[allow(dead_code, clippy::needless_lifetimes)]
+pub(crate) fn read<'a, T: Copy>(resume: Resume, values: Values<T>) -> &'a [T] {
+    // SAFETY: the list is below the top of the value stack, written, and
+    // the stack does not move.
+    unsafe {
+        std::slice::from_raw_parts(
+            (*resume.frames())
+                .values
+                .add(values.at as usize)
+                .cast::<T>(),
+            values.len as usize,
+        )
+    }
+}
+
+/// `values` with `item` after its last: in place where it is on top of
+/// the value stack, and otherwise copied there first.
+#[allow(dead_code)]
+pub(crate) fn grow<T: Copy>(resume: Resume, values: Values<T>, item: T) -> Values<T> {
+    let frames = resume.frames();
+    // SAFETY: as in `alloc`.
+    unsafe {
+        let end = values.at as usize
+            + ((values.len as usize * size_of::<T>() + ALIGN - 1) & !(ALIGN - 1));
+        let values = if end == (*frames).values_top {
+            values
+        } else {
+            push(resume, read(resume, values))
+        };
+        (*frames).values_top = values.at as usize;
+        let grown = alloc::<T>(resume, values.len as usize + 1);
+        set(resume, grown, values.len as usize, item);
+        grown
+    }
+}
+
+/// The value stack back to where `values` starts: it and every list
+/// above it are freed.
+#[allow(dead_code)]
+pub(crate) fn free<T>(resume: Resume, values: Values<T>) {
+    // SAFETY: the lists above are those of calls that ended.
+    unsafe { (*resume.frames()).values_top = values.at as usize };
+}
+
+/// `begin`, where the coroutine is `Copy`: the compiler's proof that a
+/// frame holds no borrow and no owner.
+#[allow(dead_code)]
+#[inline(always)]
+pub(crate) fn begin_copy<C>(resume: Resume, rest: C) -> Start<C::Return>
+where
+    C: Coroutine<Resume, Yield = Signal> + Copy,
+{
+    begin(resume, rest)
+}
+
+/// `begin_copy` of the coroutine `make` makes, made and run in a frame of
+/// its own: its state takes native stack only where it runs, not in the
+/// frame of every caller that could make it.
+#[allow(dead_code)]
+#[inline(never)]
+pub(crate) fn begin_made<C>(resume: Resume, make: impl FnOnce() -> C) -> Start<C::Return>
+where
+    C: Coroutine<Resume, Yield = Signal> + Copy,
+{
+    begin(resume, make())
+}
+
+/// The frame running waits for the answer of `wanted`: the driver stops
+/// at the next frame it would resume, and gives the question to the rule.
+#[allow(dead_code)]
+pub(crate) fn ask(resume: Resume, wanted: crate::waiting::Wanted) {
+    // SAFETY: the frame stack is this thread's.
+    unsafe { (*resume.frames()).asked = Some(wanted) };
+}
+
+/// Whether the run in work may wait for an answer.
+#[allow(dead_code)]
+pub(crate) fn may_wait(resume: Resume) -> bool {
+    // SAFETY: the frame stack is this thread's.
+    unsafe { (*resume.frames()).may_wait }
+}
+
+/// The frames and the lists of a run that waits, as bytes, and where they
+/// stood: what a rule keeps while it asks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Paused {
+    frames: luminus_structures::Array<u8>,
+    values: luminus_structures::Array<u8>,
+    floor: usize,
+    values_floor: usize,
+}
+
+/// What a run a rule drives came to: its result, or the question it waits
+/// for and what it keeps meanwhile.
+pub(crate) enum Driven<T> {
+    Done(T),
+    Waits(crate::waiting::Wanted, Paused, PhantomData<T>),
+}
+
+/// The run of `start`, or of the frames `paused` kept, on this thread's
+/// stacks, driven until its root ends or a frame asks.
+#[allow(dead_code)]
+pub(crate) fn drive_waiting<T>(
+    work: &mut Work<'_>,
+    kept: &luminus_structures::Kept,
+    paused: Option<(Paused, PhantomData<T>)>,
+    start: &mut impl FnMut(Resume) -> Start<T>,
+) -> Driven<T> {
+    let resume = Resume(
+        std::ptr::from_mut(work).cast::<Work<'static>>(),
+        FRAMES.with(UnsafeCell::get),
+    );
+    let frames = resume.frames();
+    // SAFETY: the run is this thread's, from `floor` up, and nothing above
+    // is in use; frames hold no address of the stacks, so they are taken
+    // up where they stood.
+    unsafe {
+        let floor = (*frames).top;
+        let values_floor = (*frames).values_top;
+        let direct = (*frames).direct;
+        let may_wait = (*frames).may_wait;
+        (*frames).direct = 0;
+        (*frames).may_wait = true;
+        let marker = match paused {
+            Some((paused, marker)) => {
+                assert!(
+                    paused.floor == floor && paused.values_floor == values_floor,
+                    "frames taken up where they stood"
+                );
+                let bytes = paused.frames.read(kept);
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    (*frames).base.add(floor),
+                    bytes.len(),
+                );
+                (*frames).top = floor + bytes.len();
+                let bytes = paused.values.read(kept);
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    (*frames).values.add(values_floor),
+                    bytes.len(),
+                );
+                (*frames).values_top = values_floor + bytes.len();
+                Some(marker)
+            }
+            None => match start(resume) {
+                Start::Done(value) => {
+                    (*frames).direct = direct;
+                    (*frames).may_wait = may_wait;
+                    return Driven::Done(value);
+                }
+                Start::Waits(marker) => Some(marker),
+            },
+        };
+        let marker = marker.expect("a run that waits has a root");
+        let driven = match drive_until(resume, floor) {
+            None => Driven::Done((*frames).take(marker)),
+            Some(wanted) => {
+                let frame_bytes =
+                    std::slice::from_raw_parts((*frames).base.add(floor), (*frames).top - floor);
+                let value_bytes = std::slice::from_raw_parts(
+                    (*frames).values.add(values_floor),
+                    (*frames).values_top - values_floor,
+                );
+                let paused = Paused {
+                    frames: luminus_structures::Array::of(frame_bytes.iter().copied(), kept),
+                    values: luminus_structures::Array::of(value_bytes.iter().copied(), kept),
+                    floor,
+                    values_floor,
+                };
+                Driven::Waits(wanted, paused, marker)
+            }
+        };
+        (*frames).top = floor;
+        (*frames).values_top = values_floor;
+        (*frames).direct = direct;
+        (*frames).may_wait = may_wait;
+        driven
+    }
+}
+
+/// `drive`, which stops where a frame asks: the question.
+unsafe fn drive_until(resume: Resume, floor: usize) -> Option<crate::waiting::Wanted> {
+    let frames = resume.frames();
+    loop {
+        // SAFETY: frames are on the stack above `floor`.
+        unsafe {
+            if let Some(wanted) = (*frames).asked.take() {
+                return Some(wanted);
+            }
+            let header = (*frames).header();
+            let state = (*frames)
+                .base
+                .add((*frames).top - size_of::<Header>() - header.size);
+            if (header.resume)(state, resume) {
+                (*frames).pop();
+                if (*frames).top == floor {
+                    return None;
+                }
+            }
+        }
+    }
+}
