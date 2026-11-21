@@ -206,5 +206,6 @@ widened.
 
 **Commits.** `f393dbbe` feat(structures): every binary allocates
 through a cache of free blocks for each thread. The commit after it is
-the first version of this entry. Then the fix of this section, and this
-entry brought up to date.
+the first version of this entry. `d31a80a7` fix(structures): a small
+block is of exactly the size asked, reached only through the pointer it
+was freed by; the section *Sound* is the commit after it.
