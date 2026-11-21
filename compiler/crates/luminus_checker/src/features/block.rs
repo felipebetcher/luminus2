@@ -19,8 +19,7 @@
 //! from it, or the fault that refuses it, is the block's answer.
 
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value, ValueId, ask, attempt, final_value, indices, owned,
-    rule,
+    Array, Feature, Question, Refusal, Value, ValueId, ask, final_value, indices, owned, rule,
 };
 use luminus_structures::Id;
 use luminus_terms::{Declaration, Member, Read};
@@ -59,6 +58,7 @@ impl Value for AdmitBlock {
 impl Question for AdmitBlock {
     type Answer = Settled;
     type Owner = Blocks;
+    const BLOCK: bool = true;
     fn join(self, first: Settled, second: Settled) -> Option<Settled> {
         (first == second).then_some(first)
     }
@@ -123,14 +123,9 @@ impl Question for Define {
     }
 }
 
-#[rule]
-pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<Settled, Refusal> {
-    attempt(admitted(world)).await
-}
-
 /// The block in its try, the space where its own facts are told.
 #[rule]
-fn admitted<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
+pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<Settled, Refusal> {
     if let Err(wrong) = world.rules {
         return Err(world.block_fault(None, wrong));
     }

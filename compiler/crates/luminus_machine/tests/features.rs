@@ -8,7 +8,7 @@ use std::any::TypeId;
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Fact, Feature, Join, Kind, Law, Question, Refusal, Rules, Uses, Value, ValueId, ask, asked,
-    attempt, by_fact, by_question, rule, tells,
+    by_fact, by_question, rule, tells,
 };
 
 /// A piece of one of two kinds, and its number.
@@ -254,6 +254,7 @@ impl Value for Run {
 
 impl Question for Run {
     type Answer = u32;
+    const BLOCK: bool = true;
     fn join(self, first: u32, second: u32) -> Option<u32> {
         (first == second).then_some(first)
     }
@@ -289,7 +290,7 @@ fn large_size(_: Size) -> Result<u32, Refusal> {
     Ok(1000)
 }
 
-// The block tells its own fact in its try, its first attempt.
+// The block tells its own fact in its try, where its rule runs.
 #[rule]
 fn telling(large: bool) -> Result<u32, Refusal> {
     tells::<Large>().tell(Run, Large, large).await;
@@ -297,11 +298,11 @@ fn telling(large: bool) -> Result<u32, Refusal> {
 }
 #[rule]
 fn large_run(_: Run) -> Result<u32, Refusal> {
-    attempt(telling(true, world)).await
+    telling(true, world).await
 }
 #[rule]
 fn small_run(_: Run) -> Result<u32, Refusal> {
-    attempt(telling(false, world)).await
+    telling(false, world).await
 }
 
 fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
@@ -310,9 +311,9 @@ fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
         .fact::<Large>()
         .guarded(guard, large_size);
     if large {
-        answers(&(), language.rule(large_run), Run)
+        answers(&(), language.block(large_run), Run)
     } else {
-        answers(&(), language.rule(small_run), Run)
+        answers(&(), language.block(small_run), Run)
     }
 }
 

@@ -16,6 +16,16 @@ it is, and says where it replaces a scan of the machine by a structure
   of the store: the root, a block's, a block's try, an attempt's, a
   trial's or a round's (`spaces.rs`). A space commits into the one
   around it or fails (`ending.rs`).
+- A block's facts are told only in its try: the attempt its question's
+  rule opens before it makes any other name (Machine.v, C1). The try is
+  the space whose conflicts the block's rule gets as a refusal, and whose
+  settling makes the block's facts complete for a read whole. Elsewhere
+  in the block a tell of one is a conflict, and the block is refused: one
+  before the try would meet a conflict no attempt catches, one after it
+  would move what the try read whole once the freeze is gone with it, and
+  an ask in its place would wait on a try not yet open or already ended.
+  `luminus_rules` makes such a tell impossible to write (`Rules::block`);
+  only raw verbs, as the search's language writes them, reach it.
 - A space takes a step of its own only where nothing inside it can move
   (`choosing.rs`): it opens a trial for its least choice, restarts a
   round from what it answered, freezes a fact read whole, or refuses

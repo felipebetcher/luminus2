@@ -38,6 +38,7 @@ impl Value for Block {
 
 impl Question for Block {
     type Answer = u32;
+    const BLOCK: bool = true;
     fn join(self, first: u32, second: u32) -> Option<u32> {
         (first == second).then_some(first)
     }
@@ -126,20 +127,15 @@ fn deeper(question: Nest) -> Result<u32, Refusal> {
     .await
 }
 
-/// The block's try: it tells the fact, then nests.
+/// The block, in its try: it tells the fact, then nests.
 #[rule]
-fn tried(block: Block) -> Result<u32, Refusal> {
+fn block(block: Block) -> Result<u32, Refusal> {
     tells::<Count>().tell(block, Count, 1).await;
     ask(Nest {
         block,
         left: block.depth,
     })
     .await
-}
-
-#[rule]
-fn block(block: Block) -> Result<u32, Refusal> {
-    attempt(tried(block, world)).await
 }
 
 fn main() {
@@ -152,7 +148,7 @@ fn main() {
     ASKS.store(asks, std::sync::atomic::Ordering::Relaxed);
     let question = Block { depth, reads };
     let world = ();
-    let language = Nothing.fact::<Count>().rule(nest).rule(block);
+    let language = Nothing.fact::<Count>().rule(nest).block(block);
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     let start = std::time::Instant::now();
     assert_eq!(machine.run(u64::MAX), Ending::Done);

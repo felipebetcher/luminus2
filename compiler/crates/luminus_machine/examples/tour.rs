@@ -8,7 +8,7 @@
 use luminus_machine::{Ending, Fact as Held, Machine};
 use luminus_rules::{
     Arena, Fact, Feature, Join, NothingIn, Question, Refusal, Rules, Value, ValueId, ask, asked,
-    attempt, rule,
+    rule,
 };
 
 // ------------------------------------------------------------ values
@@ -156,24 +156,22 @@ impl Value for Program {
 
 impl Question for Program {
     type Answer = u32;
+    const BLOCK: bool = true;
     fn join(self, first: u32, second: u32) -> Option<u32> {
         (first == second).then_some(first)
     }
 }
 
-/// The block's try: computes the sum and keeps it as the fact `Total`.
+/// The block's rule, which runs in its try, the one space where the
+/// block's facts are told: computes the sum and keeps it as the fact
+/// `Total`.
 #[rule]
-fn computed(program: Program) -> Result<u32, Refusal> {
+fn program(program: Program) -> Result<u32, Refusal> {
     let total = ask(SumOfDoubles(program.0, program.1)).await?;
     luminus_rules::tells::<Total>()
         .tell(program, Total, total)
         .await;
     Ok(total)
-}
-
-#[rule]
-fn program(program: Program) -> Result<u32, Refusal> {
-    attempt(computed(program, world)).await
 }
 
 // ------------------------------------------------------------ the machine
@@ -188,7 +186,7 @@ fn main() {
     let language = doubling(NothingIn::<Shared>::new())
         .rule(sum_of_doubles)
         .fact::<Total>()
-        .rule(program);
+        .block(program);
 
     // The conductor asks each block; the machine runs until nothing moves.
     let block = asked(Program(3, 4));

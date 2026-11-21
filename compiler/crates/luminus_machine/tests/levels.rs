@@ -194,6 +194,7 @@ impl Value for Block {
 
 impl Question for Block {
     type Answer = bool;
+    const BLOCK: bool = true;
     fn join(self, first: bool, second: bool) -> Option<bool> {
         (first == second).then_some(first)
     }
@@ -302,15 +303,10 @@ fn one(question: One) -> Result<bool, Refusal> {
     Ok(false)
 }
 
-/// The writer's block: its comparisons and its ranks are choices, made
-/// once its body has answered.
+/// The writer's block, in its try: its comparisons and its ranks are
+/// choices, made once its body has answered.
 #[rule]
 fn block(question: Block) -> Result<bool, Refusal> {
-    attempt(choices(question, world)).await
-}
-
-#[rule]
-fn choices(question: Block) -> Result<bool, Refusal> {
     for at in indices(0..question.comparisons()) {
         // The join's unit: either answer agrees with it.
         require(
@@ -399,7 +395,7 @@ fn run(program: Vec<Statement>, levels: u32) -> Option<Result<Vec<u32>, Refusal>
         .rule(least_ranks)
         .rule(one)
         .rule(settle)
-        .rule(block);
+        .block(block);
     let world = Kept::new();
     let mut machine = Machine::conduct(language, &world, &[asked(question)]);
     assert_eq!(

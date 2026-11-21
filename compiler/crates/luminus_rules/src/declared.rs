@@ -61,6 +61,12 @@ pub trait Question: Value {
     fn assumption(self) -> Option<Self::Answer> {
         None
     }
+    /// Whether it is a block's question, what the conductor asks of a
+    /// block. Its one rule is the block's try (`Rules::block`), the one
+    /// space where the block's facts are told, and only it names a
+    /// block's fact (`owned`): so no tell of one can be written outside
+    /// the try.
+    const BLOCK: bool = false;
 }
 
 /// A fact a block owns, by its form.

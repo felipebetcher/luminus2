@@ -101,7 +101,7 @@ pub fn admit_stating(block: &Block) -> (Verdict, String, Option<Table>) {
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {
             blocks
-                .rule(block::admit_block)
+                .block(block::admit_block)
                 .rule(block::declare)
                 .rule(block::define)
         })

@@ -5,7 +5,7 @@ What a feature is written against, and all it sees of the engine:
 - `Value` and `ValueId`: every value the engine holds is a word it can be
   read back from; equal values give one word.
 - `Question` (its answer, its law, its stage, how two answers join, what
-  it assumes of itself) and `Fact` (what it holds, and where it is read
+  it assumes of itself, whether it is a block's) and `Fact` (what it holds, and where it is read
   whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins and when it is final, given the language's shared state:
   a fact's value may be a handle to what is interned there by its
@@ -42,10 +42,16 @@ What a feature is written against, and all it sees of the engine:
   `Rules<'w, W>` runs it with `W` shared for `'w`. A listing starts
   from `Nothing` (nothing shared) or `NothingIn::<W>::new()`. The choice of a rule is
   `rules/DRules.v`'s `rule_of`: a pattern of the subject, a guard, and the
-  law (`Override` or `Contribution`).
+  law (`Override` or `Contribution`). A block's question
+  (`Question::BLOCK`) has one rule, given by `block`, which runs as the
+  block's try, the one space where the block's facts are told; only a
+  block's question names a block's fact (`owned`). So no tell of a
+  block's fact can be written outside its try.
 
 What is refused when a language is compiled, each with a `compile_fail`
 doctest: a feature that gives a rule to another's question, names
 another's kind, or tells another's fact; a contribution to a question
 whose law overrides; a guard that does more than one read and a test;
-two rules of one question for the same pattern (`SOUND`).
+two rules of one question for the same pattern (`SOUND`); a rule of a
+block's question given otherwise than by `block`; a block's fact named
+by a question that is not a block's.

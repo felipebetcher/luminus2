@@ -28,7 +28,7 @@ use std::pin::Pin;
 use luminus_structures::{Id, Slots};
 
 use crate::declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Unowned};
-use crate::requests::{Tells, asked, owned};
+use crate::requests::{Attempt, Tells, asked, attempt, owned};
 use crate::values::{Answer, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Shareable;
@@ -304,7 +304,34 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     where
         Self: Sized,
     {
+        no_block::<Q>();
         RuleOf::new(function, Unguarded, self)
+    }
+
+    /// The language with the rule of a block's question no feature owns
+    /// (`Question::BLOCK`): `body` runs in the block's try, the space where
+    /// the block's facts are told.
+    #[allow(clippy::type_complexity)]
+    fn block<Q: Question<Owner = Unowned>, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
+        self,
+        body: F,
+    ) -> RuleOf<
+        Q,
+        Any,
+        Unguarded,
+        impl Fn(Q, &'w W) -> Attempt<R, Q::Answer>,
+        Attempt<R, Q::Answer>,
+        Self,
+    >
+    where
+        Self: Sized,
+    {
+        a_block::<Q>();
+        RuleOf::new(
+            move |question, world| attempt(body(question, world)),
+            Unguarded,
+            self,
+        )
     }
 
     /// The language with a rule for subjects of the kind `K`, which no
@@ -316,6 +343,7 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     where
         Self: Sized,
     {
+        no_block::<Q>();
         RuleOf::new(function, Unguarded, self)
     }
 
@@ -334,6 +362,7 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     where
         Self: Sized,
     {
+        no_block::<Q>();
         RuleOf::new(function, guard, self)
     }
 
@@ -365,6 +394,45 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
 
 /// A rule for subjects of the kind `K`.
 pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
+
+/// Refused when the language is compiled: a rule of a block's question
+/// given otherwise than as its try, where a tell of the block's facts
+/// could be written outside the try.
+///
+/// ```compile_fail,E0080
+/// # #![feature(coroutines, coroutine_clone, coroutine_trait)]
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Check;
+/// impl Value for Check { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Check { Check } }
+/// impl Question for Check {
+///     type Answer = u32;
+///     const BLOCK: bool = true;
+///     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
+/// }
+/// #[rule]
+/// fn check(_: Check) -> Result<u32, Refusal> { Ok(1) }
+/// let _ = Nothing.rule(check);
+/// ```
+fn no_block<Q: Question>() {
+    const {
+        assert!(
+            !Q::BLOCK,
+            "a block's question has one rule, its try: it is given by `block`"
+        )
+    };
+}
+
+/// Refused when the language is compiled: a try given to a question that
+/// is not a block's.
+fn a_block<Q: Question>() {
+    const {
+        assert!(
+            Q::BLOCK,
+            "only a block's question (`Question::BLOCK`) has a try"
+        )
+    };
+}
 
 /// The listing as the feature `Ft` sees it. It takes a rule for any
 /// subject only of the feature's questions, a rule for a kind only of the
@@ -523,7 +591,36 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         self,
         function: F,
     ) -> Within<'w, W, Ft, RuleOf<Q, Any, Unguarded, F, R, Rs>> {
+        no_block::<Q>();
         Within::of(RuleOf::new(function, Unguarded, self.rules))
+    }
+
+    /// The rule of one of the feature's block questions
+    /// (`Question::BLOCK`): `body` runs in the block's try, the space where
+    /// the block's facts are told.
+    #[allow(clippy::type_complexity)]
+    pub fn block<Q: Question<Owner = Ft>, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
+        self,
+        body: F,
+    ) -> Within<
+        'w,
+        W,
+        Ft,
+        RuleOf<
+            Q,
+            Any,
+            Unguarded,
+            impl Fn(Q, &'w W) -> Attempt<R, Q::Answer>,
+            Attempt<R, Q::Answer>,
+            Rs,
+        >,
+    > {
+        a_block::<Q>();
+        Within::of(RuleOf::new(
+            move |question, world| attempt(body(question, world)),
+            Unguarded,
+            self.rules,
+        ))
     }
 
     /// A rule of a question of any owner whose law joins the answer of
@@ -571,6 +668,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
                 "a feature contributes only to a question whose law is Contribution"
             )
         };
+        no_block::<Q>();
         Within::of(RuleOf::new(function, Unguarded, self.rules))
     }
 
@@ -579,6 +677,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         self,
         function: F,
     ) -> Within<'w, W, Ft, RuleFor<Q, K, F, R, Rs>> {
+        no_block::<Q>();
         Within::of(RuleOf::new(function, Unguarded, self.rules))
     }
 
@@ -593,6 +692,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
         guard: G,
         function: F,
     ) -> Within<'w, W, Ft, RuleOf<Q, Any, G, F, R, Rs>> {
+        no_block::<Q>();
         Within::of(RuleOf::new(function, guard, self.rules))
     }
 
