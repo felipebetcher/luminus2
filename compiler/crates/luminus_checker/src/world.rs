@@ -54,6 +54,8 @@ pub struct World<'b> {
     pub(crate) rules: Result<Rules, Wrong>,
     /// What each rule keeps of its own across its steps.
     pub(crate) kept: Kept,
+    /// The rows of equalities no term writes (`equality.rs`).
+    pub(crate) rows: crate::equality::Rows,
     /// What the computations did, for the measure.
     pub(crate) computed: crate::waiting::Computed,
 }
@@ -93,6 +95,7 @@ impl<'b> World<'b> {
             properties: crate::features::properties::Tables::new(),
             rules: Ok(Rules::default()),
             kept: Kept::new(),
+            rows: crate::equality::Rows::default(),
             computed: crate::waiting::Computed::default(),
         };
         world.rules = Rules::read(&world);

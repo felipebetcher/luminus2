@@ -38,6 +38,12 @@
 //!   `unsafe`, so the types that change behind a shared reference are the
 //!   stores and memos of the shareable module, and nothing else can be
 //!   held in what rules share.
+//! - A rule's answer follows from its question and its replies alone
+//!   (`luminus_machine`, What is proved and what is assumed), so the
+//!   rules hold no state of the process or of a thread: `GLOBAL_STATE`
+//!   lists each file of the checker and the crates rules are written with
+//!   that writes a `static`, a `thread_local!`, an atomic or a lock, with
+//!   what it stands on.
 //! - A value crosses to the engine as a word only its own type reads
 //!   (`luminus_rules`, `values.rs`): a handle's word is numbered by the
 //!   order of the steps. Outside `luminus_rules` no word is written as a
@@ -3079,6 +3085,120 @@ fn a_value_is_read_from_its_own_word() {
         "a word written as a number: {written:#?}\na value read from the word of another \
          where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
     );
+}
+
+/// The crates whose code runs as rules: the checker, and the crates rules
+/// are written with.
+const RULE_CRATES: &[&str] = &["luminus_checker", "luminus_rules", "luminus_rule"];
+
+/// Each file of `RULE_CRATES` that holds state of the process or of a
+/// thread, by the crate and the file, and what it stands on. A rule
+/// that read or wrote such state could answer by the order of the steps
+/// or the thread it ran on, which no test of one order sees.
+const GLOBAL_STATE: &[(&str, &str)] = &[];
+
+/// What in `text` holds state of the process or of a thread: a `static`
+/// item, a `thread_local!`, an atomic or a lock, each by its name.
+fn global_state(text: &str) -> Vec<&'static str> {
+    const LOCKS: &[&str] = &[
+        "Mutex",
+        "RwLock",
+        "ReentrantLock",
+        "Condvar",
+        "Barrier",
+        "OnceLock",
+        "LazyLock",
+    ];
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !is_word(bytes[at]) || (at > 0 && is_word(bytes[at - 1])) {
+            at += 1;
+            continue;
+        }
+        let end = at
+            + bytes[at..]
+                .iter()
+                .take_while(|byte| is_word(**byte))
+                .count();
+        let word = &text[at..end];
+        let what = if word == "static" && (at == 0 || bytes[at - 1] != b'\'') {
+            Some("a static")
+        } else if word == "thread_local" {
+            Some("a thread_local!")
+        } else if (word.len() > "Atomic".len()
+            && word.starts_with("Atomic")
+            && !bytes[at + "Atomic".len()].is_ascii_lowercase())
+            || (word == "atomic" && text[..at].ends_with("::"))
+        {
+            Some("an atomic")
+        } else if LOCKS.contains(&word) || (word == "Once" && text[..at].ends_with("sync::")) {
+            Some("a lock")
+        } else {
+            None
+        };
+        if let Some(what) = what
+            && !found.contains(&what)
+        {
+            found.push(what);
+        }
+        at = end;
+    }
+    found
+}
+
+#[test]
+fn the_rules_hold_no_global_state_but_where_it_is_listed() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !RULE_CRATES
+            .iter()
+            .any(|crate_| name.starts_with(&format!("{crate_}/")))
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let what = global_state(&text);
+        if !what.is_empty() {
+            found.push((name, what));
+        }
+    }
+    let listed: Vec<&str> = GLOBAL_STATE.iter().map(|(file, _)| *file).collect();
+    let unlisted: Vec<&(String, Vec<&str>)> = found
+        .iter()
+        .filter(|(file, _)| !listed.contains(&file.as_str()))
+        .collect();
+    let gone: Vec<&&str> = listed
+        .iter()
+        .filter(|file| !found.iter().any(|(found, _)| found == **file))
+        .collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "global state in the rules where it is not listed: {unlisted:#?}\nlisted and not \
+         found: {gone:#?}"
+    );
+}
+
+#[test]
+fn global_state_is_told_by_its_name() {
+    for (text, what) in [
+        ("static MADE: Vec<u32> = Vec::new();", vec!["a static"]),
+        ("fn f() -> &'static str { \"\" }", vec![]),
+        ("static mut COUNT: u64 = 0;", vec!["a static"]),
+        (
+            "thread_local! { static DRAW: u64 = 0; }",
+            vec!["a thread_local!", "a static"],
+        ),
+        ("let count = AtomicU64::new(0);", vec!["an atomic"]),
+        ("use std::sync::atomic::Ordering;", vec!["an atomic"]),
+        ("Instruction::Atomic => 1, Atomically", vec![]),
+        ("let made = Mutex::new(0); OnceLock::new()", vec!["a lock"]),
+        ("Once<A>; std::sync::Once::new()", vec!["a lock"]),
+    ] {
+        assert_eq!(global_state(&strip(text)), what, "{text}");
+    }
 }
 
 /// Each file that may write `unsafe`, by the crate and the file, and

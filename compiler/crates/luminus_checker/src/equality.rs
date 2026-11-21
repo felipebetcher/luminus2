@@ -10,7 +10,8 @@
 //! the language that applies, as CIC^obs computes an equality (Pujet and
 //! Tabareau, POPL 2022, figure 4; TOPLAS 2025, section 4). A row that is
 //! a function type or a tuple type no term writes is a term of a block
-//! the checker writes once for the process (`Shape`), read under the
+//! the checker writes once in the check of a block (`Shape`, `Rows`),
+//! read under the
 //! values that give it: each binder's type and the result are functions
 //! applied by computing (`Family`). So whoever reads a row reads a type
 //! as any other, and nothing else knows of rows.
@@ -42,9 +43,12 @@
 //! Time: a row is O(the binders or the fields of the head of `T`); a
 //! step of a cast O(its fields or binders), and where no rule of the
 //! heads applies one comparison of its two types. Space: the values
-//! those make, and one block for each shape of row met in the process.
+//! those make, and one block for each shape of row read in the check.
 
-use std::sync::{Arc, Mutex};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use luminus_structures::{Filled, Handle, Interned};
 
 use luminus_terms::{
     Binder, Block, Declaration, Default, Form, Kind, Known, Read, Stating, Term, TermBuilder,
@@ -71,7 +75,7 @@ pub(crate) struct Equality {
 
 /// A row no term of a program writes: the shape of a term of the
 /// checker's own block.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Shape {
     /// `(t0, ..., tn)`: a tuple type of fields of the types given.
     Fields(u32),
@@ -903,9 +907,9 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A row of a shape, read under `values`.
     fn shaped(self, work: &mut Work<'_>, shape: Shape, values: &[Value]) -> Result<Value, Wrong> {
-        let (block, term) = own_term(shape);
-        let source = self.store().source(&block);
-        let function = self.evaluate(work, source, Instance::OWN, Environment::EMPTY, term)?;
+        let row = self.world.rows.of(shape);
+        let source = self.store().source(&row.block);
+        let function = self.evaluate(work, source, Instance::OWN, Environment::EMPTY, row.term)?;
         self.apply(work, function, values)
     }
 
@@ -1257,20 +1261,51 @@ fn mentioned_formers(
     found
 }
 
-/// The term of a shape, in a block the checker writes once for the
-/// process: a function of the values a row of that shape is read under.
-fn own_term(shape: Shape) -> (Arc<Block>, Term) {
-    static MADE: Mutex<Vec<(Shape, Arc<Block>, Term)>> = Mutex::new(Vec::new());
-    let mut made = MADE
-        .lock()
-        .expect("no thread panics while it holds the rows");
-    if let Some((_, block, term)) = made.iter().find(|(made, _, _)| *made == shape) {
-        return (Arc::clone(block), *term);
+/// The rows read in the check of a block, one for each shape: a row's
+/// block is the source its values are read from, compared by its address
+/// (`values.rs`, `Held`), so every read of a shape reads one block.
+#[derive(Default)]
+pub(crate) struct Rows {
+    of_shape: Filled<Shape, Handle<Row>>,
+    rows: Interned<Row>,
+}
+
+/// The term of a shape, in a block of its own: a function of the values a
+/// row of that shape is read under. Two rows are one where their shapes
+/// are, so the row a shape is filled with is the one its interning gives,
+/// whoever fills it.
+struct Row {
+    shape: Shape,
+    block: Arc<Block>,
+    term: Term,
+}
+
+impl PartialEq for Row {
+    fn eq(&self, other: &Self) -> bool {
+        self.shape == other.shape
     }
-    let (block, term) = written(shape);
-    let block = Arc::new(block);
-    made.push((shape, Arc::clone(&block), term));
-    (block, term)
+}
+impl Eq for Row {}
+impl Hash for Row {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.shape.hash(state);
+    }
+}
+
+impl Rows {
+    /// The row of `shape`, written where it is first read.
+    fn of(&self, shape: Shape) -> &Row {
+        let row = self.of_shape.get_or_compute(shape, &mut (), |()| {
+            let (block, term) = written(shape);
+            Ok::<_, std::convert::Infallible>(self.rows.intern(Row {
+                shape,
+                block: Arc::new(block),
+                term,
+            }))
+        });
+        let Ok(row) = row;
+        self.rows.get(row)
+    }
 }
 
 /// Writes the term of a shape.
