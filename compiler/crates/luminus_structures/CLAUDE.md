@@ -40,7 +40,7 @@ uses it. Nothing here knows a term or a rule.
   number follows the order of the steps; and `Kept`, what a rule
   keeps of its own across its steps: `Array`, `Dictionary` and `Boxed`,
   never changed once made, each by a `Copy` handle with no equality.
-  Their module is the one place of the compiler with `unsafe`.
+  Their module writes `unsafe`, and says why each use holds.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is
@@ -65,7 +65,16 @@ uses it. Nothing here knows a term or a rule.
   where the one in use is near its end, so its depth is bounded by the
   bytes allowed and not by the stack of a thread. `Stacks` is the size
   it takes the first thread to have and the size of the first stack it
-  grows, which changes no answer. The one module of the
-  workspace with `unsafe` (`stack.rs` says what it stands on).
+  grows, which changes no answer. Its module writes `unsafe`
+  (`stack.rs` says what it stands on).
+- The global allocator (`allocator.rs`), of every program that links
+  this crate, so of every binary and test of the compiler: each thread
+  keeps the small blocks it frees, by size, and takes them back, over
+  the system allocator, so threads that allocate at once do not slow
+  each other down. Every block is the system's, so one freed on another
+  thread is an ordinary block there.
+
+The files of the workspace that may write `unsafe` are those
+`UNSAFE_CODE` lists (`luminus_cli/tests/structure.rs`), all of them here.
 
 It depends on nothing.

@@ -50,8 +50,8 @@
 //! dictionaries that are never changed once made, each held by a `Copy`
 //! handle that has no equality.
 //!
-//! This module and `kept.rs` are the one place of the compiler with
-//! `unsafe`: each use says why it holds.
+//! This module and `kept.rs` write `unsafe`: each use says why it
+//! holds.
 
 #![allow(unsafe_code)]
 

@@ -1270,6 +1270,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          spins before it parks; the bound is Limits::stack, the bytes all stacks sum to",
     ),
     (
+        "luminus_structures/src/allocator.rs",
+        &["QUANTUM", "CLASSES", "LARGEST", "KEPT"],
+        "tuning: the classes of the small blocks a thread keeps, and the bytes it keeps; \
+         which block an allocation is given changes no answer",
+    ),
+    (
         "luminus_structures/src/stack.rs",
         &["IDLE", "POSTED", "DONE", "CLOSED"],
         "the states of a stack handed over",
@@ -3089,6 +3095,10 @@ fn a_value_is_read_from_its_own_word() {
 /// grow (`Arena`, `Interned`, `Kept`) and the memos of pure functions
 /// (`Filled`).
 const UNSAFE_CODE: &[(&str, &str)] = &[
+    (
+        "luminus_structures/src/allocator.rs",
+        "the global allocator, a cache of free blocks for each thread over the system's",
+    ),
     (
         "luminus_structures/src/shareable.rs",
         "the stores and memos rules share, and the auto trait that keeps out the rest",

@@ -31,9 +31,8 @@
 //! each reserved when first reached and released when the owner is
 //! dropped.
 //!
-//! This is the one module of the workspace with `unsafe`. It erases the
-//! lifetime of the work handed over, and runs on another thread work
-//! that is not `Send`. Both stand on one fact: `Grown::run` returns only
+//! Its `unsafe` erases the lifetime of the work handed over, and runs
+//! on another thread work that is not `Send`. Both stand on one fact: `Grown::run` returns only
 //! after the other thread has finished the work, and no two threads ever
 //! run at the same time. So what the work borrows is alive while it
 //! runs, and what it holds is never read from two threads at once. What

@@ -2,6 +2,7 @@
 
 #![feature(auto_traits, negative_impls)]
 
+mod allocator;
 mod chains;
 mod column;
 mod graph;

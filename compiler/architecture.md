@@ -940,7 +940,10 @@ the kernel is LUS7001 at the member refused. A run reports what the files
 of its paths say, and of a file it reaches only through a root, the errors
 a definition of those files rests on, found by a walk through the blocks
 that did not stand. No thread of a run is sized: a walk that nests
-grows its own stack (Depth). The stages to come enter
+grows its own stack (Depth). Every program of the compiler allocates
+through a cache of free blocks for each thread (`luminus_structures`,
+`allocator.rs`): the system allocator slows down the threads of one
+process that allocate at once. The stages to come enter
 inside `check`, and what builds a program takes a report with no error.
 The command line is one function, `run`, from the arguments to what is
 written and the exit status.

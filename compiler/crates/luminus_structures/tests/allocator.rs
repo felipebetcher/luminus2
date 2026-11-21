@@ -1,0 +1,101 @@
+//! The global allocator (`allocator.rs`) under what the compiler does to
+//! it: blocks of every class and beyond, kept whole while held, freed on
+//! another thread than the one that took them, grown and shrunk across
+//! classes, and threads that end with blocks kept.
+
+// The allocator is linked with the crate, which nothing here names.
+use luminus_structures as _;
+use std::sync::mpsc;
+
+/// A block of `size` bytes, each byte saying the block and its place.
+fn filled(size: usize, seed: usize) -> Vec<u8> {
+    (0..size)
+        .map(|at| (seed.wrapping_mul(31) ^ at) as u8)
+        .collect()
+}
+
+fn whole(block: &[u8], seed: usize) -> bool {
+    block
+        .iter()
+        .enumerate()
+        .all(|(at, byte)| *byte == (seed.wrapping_mul(31) ^ at) as u8)
+}
+
+/// Sizes in every class, at and around its edges, and above the largest.
+fn sizes() -> impl Iterator<Item = usize> {
+    (1..=1100)
+        .step_by(7)
+        .chain([15, 16, 17, 1023, 1024, 1025, 4096, 1 << 20])
+}
+
+#[test]
+fn blocks_freed_on_another_thread_stay_whole_and_are_taken_again() {
+    let (send, receive) = mpsc::channel::<Vec<(usize, Vec<u8>)>>();
+    let made = std::thread::spawn(move || {
+        for round in 0..200 {
+            let blocks = sizes().map(|size| (round + size, filled(size, round + size)));
+            send.send(blocks.collect())
+                .expect("the other side is alive");
+        }
+    });
+    let mut held = Vec::new();
+    for blocks in receive {
+        for (seed, block) in &blocks {
+            assert!(whole(block, *seed));
+        }
+        // Half are freed here, on another thread than the one that took
+        // them, and taken again by the blocks made below.
+        held.extend(blocks.into_iter().step_by(2));
+        let again: Vec<_> = sizes().map(|size| filled(size, size)).collect();
+        for (block, size) in again.iter().zip(sizes()) {
+            assert!(whole(block, size));
+        }
+        for (seed, block) in &held {
+            assert!(whole(block, *seed));
+        }
+        if held.len() > 2_000 {
+            held.drain(..1_000);
+        }
+    }
+    made.join().expect("the thread that made the blocks ends");
+}
+
+#[test]
+fn a_block_grown_or_shrunk_keeps_what_it_held() {
+    for from in sizes() {
+        for to in sizes() {
+            let mut block = filled(from, from);
+            block.resize(to, 0);
+            let kept = from.min(to);
+            assert!(whole(&block[..kept], from));
+            assert!(block[kept..].iter().all(|byte| *byte == 0));
+        }
+    }
+}
+
+#[test]
+fn threads_that_end_with_blocks_kept_hand_them_on() {
+    for _ in 0..50 {
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                std::thread::spawn(move || {
+                    let blocks: Vec<_> = sizes().map(|size| filled(size, thread + size)).collect();
+                    // Zeroed blocks, small ones taken again from those
+                    // just freed, and one beyond the classes.
+                    for words in [2, 20, 120, 300] {
+                        drop(filled(words * 8, thread));
+                        let zeroed = vec![0_u64; words];
+                        assert!(zeroed.iter().all(|word| *word == 0));
+                    }
+                    blocks
+                })
+            })
+            .collect();
+        for (thread, handle) in threads.into_iter().enumerate() {
+            let blocks = handle.join().expect("a thread ends");
+            for (block, size) in blocks.iter().zip(sizes()) {
+                assert!(whole(block, thread + size));
+            }
+        }
+    }
+}
