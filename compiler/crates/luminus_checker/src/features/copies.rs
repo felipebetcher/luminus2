@@ -60,7 +60,7 @@
 //! a body still to read.
 
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
-use luminus_structures::Id;
+use luminus_structures::Handle;
 use luminus_terms::{
     BranchForm, Class, Declaration, Ends, Form, Kind, Kinded, Member, Read, Role,
     SequenceStatement, Stating, Term,
@@ -89,7 +89,7 @@ impl luminus_rules::Value for Copied {
     }
     fn of(id: ValueId) -> Copied {
         Copied(Value(
-            Id::from_word(id.0 as u32).expect("a handle of a copy asked"),
+            Handle::from_word(id.0 as u32).expect("a handle of a copy asked"),
         ))
     }
 }

@@ -73,7 +73,7 @@ impl World<'_> {
         if word == ATOM {
             return Reach::Atom;
         }
-        match luminus_structures::Id::from_word(word as u32) {
+        match luminus_structures::Handle::from_word(word as u32) {
             Some(id) => Reach::Bounds(self.properties.bounds.get(id).to_vec()),
             None => Reach::Bounds(Vec::new()),
         }

@@ -13,14 +13,25 @@
 //! `Arena` is the one shared thing that changes: values are pushed, each
 //! read back by the handle its push gave, and none is changed or taken out
 //! while it is shared. A rule cannot tell how many others pushed: there is
-//! no length and no walk until the arena is given back whole. So a push in
-//! any order leaves every rule seeing what it saw.
+//! no length and no walk. So a push in any order leaves every rule seeing
+//! what it saw. Given back whole, an arena hands out its values in the
+//! order pushed, which follows the steps and the trials that failed: the
+//! structure test lists each place that takes one apart.
 //!
 //! `Interned` is an arena that keeps each value once: a push of a value
 //! equal to one pushed before gives that one's handle. Two rules that make
-//! one value get one handle, in whatever order they ran; a handle is
-//! compared for equality only, since its number follows the order of the
-//! pushes.
+//! one value get one handle, in whatever order they ran.
+//!
+//! A `Handle` of either is compared for equality only. Its number follows
+//! the order of the pushes, which differs between two orders of the same
+//! steps, so it has no order, and nothing hands out a store's values in
+//! the order of their numbers while rules share it. Two values interned
+//! are equal exactly where their handles are, whatever the order. The
+//! hash of a handle follows its number, which no answer can see: the
+//! compiler's `Map` and `Set` keep the order of insertion, never of the
+//! hash, and a `Dictionary` gives its entries sorted by an order its
+//! reader gives. A handle crosses to the machine as a word
+//! (`Handle::word`), which the machine keeps and gives back.
 //!
 //! `Filled` keeps a value for each key, filled once: the value of a pure
 //! function of the key, which whoever fills it computes the same. A rule
@@ -47,6 +58,8 @@
 mod kept;
 
 use std::cell::UnsafeCell;
+use std::fmt;
+use std::hash::Hasher;
 use std::sync::Arc;
 
 pub use kept::{Array, Boxed, Dictionary, Kept};
@@ -54,6 +67,67 @@ pub use kept::{Array, Boxed, Dictionary, Kept};
 use std::hash::{BuildHasher, Hash};
 
 use crate::{Id, InternTable, Map, WordBuildHasher};
+
+/// The handle of a value in an `Arena` or an `Interned`: equality only.
+///
+/// ```compile_fail,E0599
+/// let arena = luminus_structures::Arena::new();
+/// let (first, second) = (arena.push(1), arena.push(2));
+/// let _ = first.cmp(&second);
+/// ```
+///
+/// ```compile_fail,E0369
+/// let arena = luminus_structures::Arena::new();
+/// let (first, second) = (arena.push(1), arena.push(2));
+/// let _ = first < second;
+/// ```
+pub struct Handle<T> {
+    /// Ordered only inside this crate, where a set keeps one shape for
+    /// equal items and shows no reader that order (`sets.rs`).
+    pub(crate) id: Id<T>,
+}
+
+impl<T> Handle<T> {
+    /// The handle as one word, never zero, for the machine to carry.
+    #[must_use]
+    pub fn word(self) -> u32 {
+        self.id.word()
+    }
+
+    /// The handle a word stands for; zero stands for none.
+    #[must_use]
+    pub fn from_word(word: u32) -> Option<Self> {
+        Id::from_word(word).map(|id| Handle { id })
+    }
+}
+
+impl<T> Clone for Handle<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Handle<T> {}
+
+impl<T> PartialEq for Handle<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl<T> Eq for Handle<T> {}
+
+impl<T> Hash for Handle<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+impl<T> fmt::Debug for Handle<T> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.id.fmt(formatter)
+    }
+}
 
 /// What rules that run interleaved may share.
 ///
@@ -109,7 +183,7 @@ impl<T> Arena<T> {
     }
 
     /// Puts `value` in, and gives the handle it is read back by.
-    pub fn push(&self, value: T) -> Id<T> {
+    pub fn push(&self, value: T) -> Handle<T> {
         // SAFETY: an `Arena` is not `Sync` (it holds an `UnsafeCell`), so
         // no other thread reaches it, and no reference into `blocks` itself
         // outlives a call of `push` or `get`: `get` hands out a reference
@@ -122,19 +196,24 @@ impl<T> Arena<T> {
         }
         let index = (blocks.len() - 1) * BLOCK + blocks.last().map_or(0, Vec::len);
         blocks.last_mut().expect("a block was made").push(value);
-        Id::from_index(index)
+        Handle {
+            id: Id::from_index(index),
+        }
     }
 
-    /// The value its push gave `id` for.
+    /// The value its push gave `handle` for.
     #[must_use]
-    pub fn get(&self, id: Id<T>) -> &T {
+    pub fn get(&self, handle: Handle<T>) -> &T {
+        let id = handle.id;
         // SAFETY: as in `push`: the value lives in a block's buffer, which
         // no later push moves or changes, as long as the arena is.
         let blocks = unsafe { &*self.blocks.get() };
         &blocks[id.index() / BLOCK][id.index() % BLOCK]
     }
 
-    /// The values, once the arena is no longer shared, in the order pushed.
+    /// The values, once the arena is no longer shared, in the order
+    /// pushed: an order of the steps that pushed them. The structure test
+    /// lists its one caller.
     #[must_use]
     pub fn into_values(self) -> Vec<T> {
         self.blocks.into_inner().into_iter().flatten().collect()
@@ -170,30 +249,24 @@ impl<T: Eq + Hash> Interned<T> {
     }
 
     /// The handle of `value`, made where none is.
-    pub fn intern(&self, value: T) -> Id<T> {
+    pub fn intern(&self, value: T) -> Handle<T> {
         let hash = WordBuildHasher::default().hash_one(&value);
         // SAFETY: an `Interned` is not `Sync`, and no reference into the
         // table outlives this call. Comparing two values runs `T`'s `eq`,
         // which reads values and cannot reach this table.
         let handles = unsafe { &mut *self.handles.get() };
-        if let Some(id) = handles.find(hash, |id| *self.values.get(id) == value) {
-            return id;
+        if let Some(id) = handles.find(hash, |id| *self.values.get(Handle { id }) == value) {
+            return Handle { id };
         }
-        let id = self.values.push(value);
-        handles.insert(hash, id);
-        id
+        let handle = self.values.push(value);
+        handles.insert(hash, handle.id);
+        handle
     }
 
-    /// The value `id` is the handle of.
+    /// The value `handle` is the handle of.
     #[must_use]
-    pub fn get(&self, id: Id<T>) -> &T {
-        self.values.get(id)
-    }
-
-    /// Every value interned, once the interner is given back whole.
-    #[must_use]
-    pub fn into_values(self) -> Vec<T> {
-        self.values.into_values()
+    pub fn get(&self, handle: Handle<T>) -> &T {
+        self.values.get(handle)
     }
 }
 
@@ -292,7 +365,6 @@ mod tests {
         }
         assert_eq!(arena.get(first) as *const i32, address);
         assert_eq!(*arena.get(later[BLOCK + 1]), BLOCK as i32 + 1);
-        assert_eq!(arena.into_values().len(), 10 * BLOCK + 1);
     }
 
     fn shareable<T: Shareable + ?Sized>() {}

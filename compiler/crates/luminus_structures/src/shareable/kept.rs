@@ -48,8 +48,8 @@ use std::hash::{BuildHasher, Hash};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-use super::Arena;
-use crate::{Id, Shareable, WordBuildHasher};
+use super::{Arena, Handle};
+use crate::{Shareable, WordBuildHasher};
 
 /// Room for values of one type, filled from the start.
 struct Chunk {
@@ -346,7 +346,7 @@ impl<T: Copy + 'static> Array<T> {
 
 /// A value of type `T` kept whole in a store of `Kept`, never changed.
 pub struct Boxed<T> {
-    id: Id<Box<dyn Any + Shareable>>,
+    id: Handle<Box<dyn Any + Shareable>>,
     of: PhantomData<fn() -> T>,
 }
 
@@ -632,6 +632,19 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
     where
         K: Ord,
     {
+        self.entries_by(kept, Ord::cmp)
+    }
+
+    /// The entries, sorted by `order`, which tells every two keys apart:
+    /// a key that is a handle has no order of its own, and is ordered by
+    /// what it is the handle of. Where assertions run, two keys `order`
+    /// finds equal are a fault, since their order would follow the
+    /// hashes.
+    pub fn entries_by(
+        self,
+        kept: &(impl AsRef<Kept> + ?Sized),
+        mut order: impl FnMut(&K, &K) -> std::cmp::Ordering,
+    ) -> Vec<(K, V)> {
         let mut entries = Vec::with_capacity(self.len());
         // Nodes are at most 14 deep: the stack is a node for each level.
         let mut nodes = vec![self.root];
@@ -643,7 +656,13 @@ impl<K: Copy + Eq + Hash + 'static, V: Copy + 'static> Dictionary<K, V> {
                 }
             }
         }
-        entries.sort_unstable_by_key(|(key, _)| *key);
+        entries.sort_unstable_by(|(first, _), (second, _)| order(first, second));
+        debug_assert!(
+            entries
+                .windows(2)
+                .all(|pair| order(&pair[0].0, &pair[1].0).is_ne()),
+            "an order that ties two keys of a dictionary"
+        );
         entries
     }
 

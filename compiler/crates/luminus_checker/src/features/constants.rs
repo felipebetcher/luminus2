@@ -56,7 +56,7 @@
 //! the steps of its normal form, one for each node.
 
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
-use luminus_structures::Id;
+use luminus_structures::Handle;
 
 use crate::World;
 use crate::compile_time::value_form;
@@ -70,14 +70,14 @@ impl Feature for Constants {}
 
 /// That the checker computes the part a question asks of.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Computed(Id<Asked>);
+pub struct Computed(Handle<Asked>);
 
 impl luminus_rules::Value for Computed {
     fn id(self) -> ValueId {
         ValueId(u64::from(self.0.word()))
     }
     fn of(id: ValueId) -> Computed {
-        Computed(Id::from_word(id.0 as u32).expect("a question"))
+        Computed(Handle::from_word(id.0 as u32).expect("a question"))
     }
 }
 

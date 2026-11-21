@@ -50,10 +50,11 @@
 //! Space: the levels named and the edges; each item told once, and the
 //! nodes each union makes.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use luminus_rules::{Fact, Join, Value, ValueId};
-use luminus_structures::{Id, InternedSet, Map, Set};
+use luminus_structures::{InternedSet, Map, Set};
 use luminus_terms::{
     Atom, Block, Declaration, Default, Edge, Form, Levels, Member, One, OneKind, Place, Read, Role,
     Site, Target, Term, Variance,
@@ -64,22 +65,39 @@ use crate::convert::{AtMost, Need};
 use crate::universes::{
     Relation, block_at, leaving_below, raised_under, rank_at, relation, variance,
 };
-use crate::values::{Global, Instance, Level, LevelAtom, Source, Store};
+use crate::values::{Global, Instance, Level, LevelAtom, Source};
 use crate::world::{Asked, Wrong};
 
 /// The steps the relaxation of the ranks may take: a bound, past which
 /// it refuses.
 const STEPS: u64 = 1 << 22;
 
-/// What a rule tells of the block's levels, and the question that needed
-/// it, for the fault.
+/// Where the question that needed a fact stands, which a fault names.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub(crate) struct Blame {
+    pub(crate) member: Member,
+    pub(crate) term: Term,
+}
+
+impl Blame {
+    pub(crate) fn of(asked: &Asked) -> Blame {
+        Blame {
+            member: asked.member,
+            term: asked.term,
+        }
+    }
+}
+
+/// What a rule tells of the block's levels, and where the question that
+/// needed it stands, for the fault. What was told is read in the order of
+/// what it is (`World::told_order`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Told {
     /// `lower` is at most `upper`.
     AtMost {
         lower: Level,
         upper: Level,
-        at: Id<Asked>,
+        at: Blame,
     },
     /// Two mentions of `global` are one as `kind` asks.
     One {
@@ -87,14 +105,14 @@ pub(crate) enum Told {
         left: Instance,
         right: Instance,
         kind: OneKind,
-        at: Id<Asked>,
+        at: Blame,
     },
     /// A field of a constructor of the `type` whose sort is `sort` stands
     /// at `lower`.
     Field {
         sort: Level,
         lower: Level,
-        at: Id<Asked>,
+        at: Blame,
     },
 }
 
@@ -133,7 +151,7 @@ impl<'b> Join<World<'b>> for LevelsTold {
 /// A set of what was told of the block's levels, one handle for equal
 /// items (`World::told_sets`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct ToldSet(InternedSet<Id<Told>>);
+pub(crate) struct ToldSet(InternedSet<Told>);
 
 impl Value for ToldSet {
     fn id(self) -> ValueId {
@@ -147,30 +165,85 @@ impl Value for ToldSet {
 impl ToldSet {
     /// The set of `told`.
     pub(crate) fn of(told: impl IntoIterator<Item = Told>, world: &World<'_>) -> ToldSet {
-        ToldSet(
-            world
-                .told_sets
-                .of(told.into_iter().map(|told| world.told_items.intern(told))),
-        )
+        ToldSet(world.told_sets.of(told))
     }
 
-    /// What the set holds.
+    /// What the set holds, in the order of what each is.
     pub(crate) fn items(self, world: &World<'_>) -> Vec<Told> {
         world
             .told_sets
-            .items(self.0)
+            .items_by(self.0, |first, second| world.told_order(first, second))
             .into_iter()
-            .map(|item| *world.told_items.get(item))
+            .copied()
             .collect()
     }
 }
 
 impl World<'_> {
+    /// What was told, by what it is: its kind, then its parts, then where
+    /// its question stands.
+    pub(crate) fn told_order(&self, first: &Told, second: &Told) -> Ordering {
+        let kind = |told: &Told| match told {
+            Told::AtMost { .. } => 0,
+            Told::One { .. } => 1,
+            Told::Field { .. } => 2,
+        };
+        let levels = |pairs: [(Level, Level); 2]| {
+            pairs
+                .into_iter()
+                .map(|(one, other)| self.level_order(one, other))
+                .fold(Ordering::Equal, Ordering::then)
+        };
+        kind(first)
+            .cmp(&kind(second))
+            .then_with(|| match (*first, *second) {
+                (
+                    Told::AtMost { lower, upper, at },
+                    Told::AtMost {
+                        lower: other_lower,
+                        upper: other_upper,
+                        at: other_at,
+                    },
+                ) => levels([(lower, other_lower), (upper, other_upper)]).then(at.cmp(&other_at)),
+                (
+                    Told::Field { sort, lower, at },
+                    Told::Field {
+                        sort: other_sort,
+                        lower: other_lower,
+                        at: other_at,
+                    },
+                ) => levels([(sort, other_sort), (lower, other_lower)]).then(at.cmp(&other_at)),
+                (
+                    Told::One {
+                        global,
+                        left,
+                        right,
+                        kind,
+                        at,
+                    },
+                    Told::One {
+                        global: other_global,
+                        left: other_left,
+                        right: other_right,
+                        kind: other_kind,
+                        at: other_at,
+                    },
+                ) => self
+                    .source_order(global.source, other_global.source)
+                    .then(global.member.cmp(&other_global.member))
+                    .then_with(|| self.instance_order(left, other_left))
+                    .then_with(|| self.instance_order(right, other_right))
+                    .then(kind.cmp(&other_kind))
+                    .then(at.cmp(&other_at)),
+                _ => Ordering::Equal,
+            })
+    }
+
     /// What the needs of the comparison `asked` asks tell, where they tell
     /// anything: nothing of a fact whose lower level's atoms are each
     /// named as high by the upper one.
     pub(crate) fn told_of(&self, asked: Asked, needs: &[Need]) -> Option<ToldSet> {
-        let at = || self.asked.intern(asked);
+        let at = || Blame::of(&asked);
         let told: Vec<Told> = needs
             .iter()
             .filter_map(|need| match *need {
@@ -214,7 +287,7 @@ impl World<'_> {
         let told = Told::Field {
             sort,
             lower,
-            at: self.asked.intern(asked),
+            at: Blame::of(&asked),
         };
         ToldSet::of([told], self)
     }
@@ -294,11 +367,11 @@ type PathPart = (Option<Path>, u32);
 
 /// An edge that leaves a level: the upper end, the steps, and the
 /// question that needed it, none for an edge a block read states.
-type Leaving = (Node, u32, Option<Id<Asked>>);
+type Leaving = (Node, u32, Option<Blame>);
 
 /// Why the block's levels cannot stand: the question that needed the
 /// fact, where one did, and what is wrong.
-pub(crate) type Refused = (Option<Id<Asked>>, Wrong);
+pub(crate) type Refused = (Option<Blame>, Wrong);
 
 /// The block's table, from what its rules told, or the fault: the
 /// question that needed a fact the levels cannot hold, and what is wrong.
@@ -381,7 +454,7 @@ struct Link {
     right: Path,
     kind: OneKind,
     member: Member,
-    at: Id<Asked>,
+    at: Blame,
 }
 
 /// The system of the block's levels in work.
@@ -390,7 +463,7 @@ struct Settling<'w, 'b> {
     block: &'b Block,
     /// The sorts of the block's `type`s: each the `max` of its parts.
     definable: Vec<Site>,
-    parts: BTreeMap<Site, Vec<(Level, Id<Asked>)>>,
+    parts: BTreeMap<Site, Vec<(Level, Blame)>>,
     paths: Vec<Path>,
     named: Map<Path, u32>,
     base: Vec<u32>,
@@ -401,7 +474,7 @@ struct Settling<'w, 'b> {
     /// Whether the edges that leave a path in the blocks it reads joined.
     below: Vec<bool>,
     /// What raises a level from the lowest one.
-    above_lowest: Vec<(u32, u32, Id<Asked>)>,
+    above_lowest: Vec<(u32, u32, Blame)>,
     links: Vec<Link>,
     /// The levels named and not yet tied by the links.
     fresh: Vec<u32>,
@@ -447,12 +520,10 @@ impl<'w, 'b> Settling<'w, 'b> {
         match self.world.store.atoms(level) {
             [
                 LevelAtom {
-                    at: Some((Source::Work, key, site)),
+                    at: Some((Source::Work, instance, site)),
                     steps: 0,
                 },
-            ] if *key == Store::instance_key(Instance::OWN) && self.definable.contains(site) => {
-                Some(*site)
-            }
+            ] if *instance == Instance::OWN && self.definable.contains(site) => Some(*site),
             _ => None,
         }
     }
@@ -482,16 +553,14 @@ impl<'w, 'b> Settling<'w, 'b> {
 
     /// The parts of `level`, each `max` of a sort of a `type` of the block
     /// read: the levels, none for the lowest one, each some steps up.
-    fn parts_of(&mut self, level: Level, at: Id<Asked>) -> Result<Vec<Part>, Refused> {
+    fn parts_of(&mut self, level: Level, at: Blame) -> Result<Vec<Part>, Refused> {
         let mut parts = Vec::new();
         for atom in self.world.store.atoms(level).to_vec() {
-            let Some((source, key, site)) = atom.at else {
+            let Some((source, instance, site)) = atom.at else {
                 parts.push((None, atom.steps));
                 continue;
             };
-            if source == Source::Work
-                && key == Store::instance_key(Instance::OWN)
-                && self.definable.contains(&site)
+            if source == Source::Work && instance == Instance::OWN && self.definable.contains(&site)
             {
                 for (node, steps) in self.defined(site)? {
                     parts.push((node, steps + atom.steps));
@@ -500,7 +569,7 @@ impl<'w, 'b> Settling<'w, 'b> {
             }
             let path = self
                 .world
-                .path((source, key, site))
+                .path((source, instance, site))
                 .ok_or((Some(at), Wrong::Level(None)))?;
             let node = self.node(path).map_err(|wrong| (Some(at), wrong))?;
             parts.push((Some(node), atom.steps));
@@ -524,9 +593,8 @@ impl<'w, 'b> Settling<'w, 'b> {
             *next += 1;
             let up = *steps + atom.steps;
             match atom.at {
-                Some((Source::Work, key, inner))
-                    if key == Store::instance_key(Instance::OWN)
-                        && self.definable.contains(&inner) =>
+                Some((Source::Work, instance, inner))
+                    if instance == Instance::OWN && self.definable.contains(&inner) =>
                 {
                     match way.iter().find(|(met, ..)| *met == inner) {
                         Some((_, before, ..)) if up > *before => {
@@ -557,7 +625,7 @@ impl<'w, 'b> Settling<'w, 'b> {
 
     /// The atoms of the levels of the fields told of the sort at `site`,
     /// each with the question that told it.
-    fn atoms_of(&self, site: Site) -> Vec<(LevelAtom, Id<Asked>)> {
+    fn atoms_of(&self, site: Site) -> Vec<(LevelAtom, Blame)> {
         let mut atoms = Vec::new();
         for (level, told) in self.parts.get(&site).into_iter().flatten() {
             atoms.extend(
@@ -577,7 +645,7 @@ impl<'w, 'b> Settling<'w, 'b> {
         &mut self,
         lower: Level,
         upper: Level,
-        at: Id<Asked>,
+        at: Blame,
     ) -> Result<Vec<(Node, Node, u32)>, Refused> {
         let lower = self.parts_of(lower, at)?;
         let upper = self.parts_of(upper, at)?;
@@ -616,7 +684,7 @@ impl<'w, 'b> Settling<'w, 'b> {
         lower: Node,
         steps: u32,
         upper: Node,
-        at: Option<Id<Asked>>,
+        at: Option<Blame>,
     ) -> Result<(), Wrong> {
         self.steps += u64::from(steps);
         match (lower, upper) {
@@ -646,7 +714,7 @@ impl<'w, 'b> Settling<'w, 'b> {
         right: Path,
         kind: OneKind,
         member: Member,
-        at: Id<Asked>,
+        at: Blame,
     ) -> Result<(), Refused> {
         if self.links.iter().any(|link| {
             link.left == left && link.right == right && link.kind == kind && link.member == member

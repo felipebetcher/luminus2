@@ -68,8 +68,10 @@ impl Question for SumOfDoubles {
 /// of the language share, each number it doubled. A rule names that
 /// state as a parameter `world` where it reads it, and is given it by `&`:
 /// all it can change there is an `Arena`, which it pushes to and cannot
-/// read the length of, so no rule sees what the others did. A rule that
-/// names none runs in any language.
+/// read the length of, so no rule sees what the others did. Nor does
+/// anyone after the run: what was pushed follows the order of the steps
+/// and the trials that failed, so only a handle a push gave reads it
+/// back. A rule that names none runs in any language.
 #[rule]
 fn double(question: Double, world: &Shared) -> Result<u32, Refusal> {
     world.doubled.push(question.0);
@@ -207,6 +209,4 @@ fn main() {
         }
     }
     println!("steps: {}", machine.steps_taken());
-    drop(machine);
-    println!("numbers doubled: {}", world.doubled.into_values().len());
 }

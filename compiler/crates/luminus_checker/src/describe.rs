@@ -5,7 +5,7 @@ use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Elimination, Head, Node, Refinements, Resume, Source, Value};
+use crate::values::{Elimination, Head, Level, Node, Refinements, Resume, Source, Value};
 use crate::waiting::Work;
 use crate::world::{Clock, Fault, Wrong};
 
@@ -31,6 +31,47 @@ impl World<'_> {
         format!("{wrong} at {at}")
     }
 
+    /// A source by what it is: `w` for the block in work, and an imported
+    /// block by the least way to it through the imports (`import_way`).
+    fn written_source(&self, source: Source) -> String {
+        match source {
+            Source::Work => "w".to_owned(),
+            Source::Imported(held) => match self.import_way(held) {
+                Some(way) => {
+                    let slots: Vec<String> = self
+                        .import_ways
+                        .get(way)
+                        .iter()
+                        .map(u32::to_string)
+                        .collect();
+                    format!("i{}", slots.join("/"))
+                }
+                None => "i?".to_owned(),
+            },
+        }
+    }
+
+    /// A level by what it is: each atom, its block, the sites of the
+    /// mentions of its instance and its site, and its steps.
+    fn written_level(&self, level: Level) -> String {
+        let atoms: Vec<String> = self
+            .store
+            .atoms(level)
+            .iter()
+            .map(|atom| match atom.at {
+                None => format!("+{}", atom.steps),
+                Some((source, instance, site)) => format!(
+                    "{}{}:{site:?}+{}",
+                    self.written_source(source),
+                    self.instance_sites(instance)
+                        .map_or("?".to_owned(), |sites| format!("{sites:?}")),
+                    atom.steps
+                ),
+            })
+            .collect();
+        format!("[{}]", atoms.join(", "))
+    }
+
     fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
         crate::waiting::for_words(|work| self.written_in(work, value, depth, fuel))
     }
@@ -54,13 +95,10 @@ impl World<'_> {
             context: crate::world::Context::EMPTY,
             depth: 0,
         };
-        let source = |source: Source| match source {
-            Source::Work => "w".to_owned(),
-            Source::Imported(id) => format!("i{}", id.index()),
-        };
+        let source = |source: Source| self.written_source(source);
         match self.store.node(value) {
             Node::Sort { class, level } => {
-                format!("Type{class:?}@{:?}", self.store.atoms(level))
+                format!("Type{class:?}@{}", self.written_level(level))
             }
             Node::FunctionType { kind, closure } => {
                 let count = reader.binders(closure);

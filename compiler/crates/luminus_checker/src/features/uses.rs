@@ -116,7 +116,7 @@
 use std::collections::BTreeMap;
 
 use luminus_rules::{Refusal, ask, indices, rule};
-use luminus_structures::{Array, Dictionary, Id};
+use luminus_structures::{Array, Dictionary, Handle};
 use luminus_terms::{Class, Form, Judgment, Kind, Known, Read, Term};
 
 use crate::World;
@@ -132,15 +132,20 @@ use crate::values::{Global, Instance, Node, Source, Value};
 use crate::waiting::{Budget, Work};
 use crate::world::{Asked, Context, Standing, Typed, Wrong};
 
-/// A variable, by its level, and the fields taken of it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct Path(Id<PathNode>);
+/// A variable, by its level, and the fields taken of it. Paths are
+/// ordered by what they are (`PathNode`), never by their handles.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Path(Handle<PathNode>);
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+/// A path: by its level, then by its fields.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct PathNode {
     pub(crate) level: u32,
     pub(crate) fields: Box<[u32]>,
 }
+
+/// Counts by what each path is, the path beside its count.
+type ByPath<'w> = BTreeMap<&'w PathNode, (Path, Count)>;
 
 /// How often a path was used.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -265,7 +270,7 @@ enum Flowing {
 
 /// What a term used and what flows out of it: nothing, or a node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Uses(Option<Id<UsesNode>>);
+pub struct Uses(Option<Handle<UsesNode>>);
 
 impl Uses {
     /// Each variable a term used or whose value flows out of it, by its
@@ -335,6 +340,21 @@ impl World<'_> {
 
     pub(crate) fn path_node(&self, path: Path) -> &PathNode {
         self.paths.get(path.0)
+    }
+
+    /// The counts, by path.
+    fn counted(&self, counts: Dictionary<Path, Count>) -> Vec<(Path, Count)> {
+        counts.entries_by(self, |first, second| {
+            self.path_node(*first).cmp(self.path_node(*second))
+        })
+    }
+
+    /// The counts, by what each path is.
+    fn by_path(&self, counts: Dictionary<Path, Count>) -> ByPath<'_> {
+        self.counted(counts)
+            .into_iter()
+            .map(|(path, count)| (self.path_node(path), (path, count)))
+            .collect()
     }
 
     fn uses_node(&self, uses: Uses) -> Option<&UsesNode> {
@@ -690,20 +710,20 @@ impl Counting {
         // A path that flows out of one branch alone is used there, once.
         self.flows_alone(world, other.flows);
         other.flows_alone(world, self.flows);
-        let mut mine: BTreeMap<Path, Count> = self.counts.entries(world).into_iter().collect();
-        let mut theirs: BTreeMap<Path, Count> = other.counts.entries(world).into_iter().collect();
+        let mut mine = world.by_path(self.counts);
+        let mut theirs = world.by_path(other.counts);
         lift(world, &mine, &mut theirs);
         lift(world, &theirs, &mut mine);
-        let mut joined = BTreeMap::new();
-        for (path, count) in mine {
-            let count = match theirs.remove(&path) {
-                Some(their) => count.join(their),
+        let mut joined = Vec::new();
+        for (node, (path, count)) in mine {
+            let count = match theirs.remove(node) {
+                Some((_, their)) => count.join(their),
                 None => count.alone(),
             };
-            joined.insert(path, count);
+            joined.push((path, count));
         }
-        for (path, count) in theirs {
-            joined.insert(path, count.alone());
+        for (path, count) in theirs.into_values() {
+            joined.push((path, count.alone()));
         }
         self.counts = Dictionary::of(joined, world);
         self.flow(world, other.flows.read(world));
@@ -749,9 +769,8 @@ impl Counting {
         moves: impl Fn(Path) -> bool,
         to: impl Fn(&mut Counting, Path, Count),
     ) {
-        let moved: Vec<(Path, Count)> = self
-            .counts
-            .entries(world)
+        let moved: Vec<(Path, Count)> = world
+            .counted(self.counts)
             .into_iter()
             .filter(|(path, _)| moves(*path))
             .collect();
@@ -859,7 +878,7 @@ impl Counting {
             return Uses::default();
         }
         Uses(Some(world.uses.intern(UsesNode {
-            counts: self.counts.entries(world).into_boxed_slice(),
+            counts: world.counted(self.counts).into_boxed_slice(),
             flows: self.flows.read(world).into(),
             diverges: self.diverges,
             mentions: self.mentions.entries(world).into_boxed_slice(),
@@ -1319,35 +1338,33 @@ pub(crate) fn answer<'b>(asked: Asked, using: Using, world: &World<'b>) -> Resul
 /// A record one branch used whole and another field by field, each
 /// field once, is one use there: the fields `theirs` used of a path
 /// `mine` used whole are a use of that path.
-fn lift(world: &World<'_>, mine: &BTreeMap<Path, Count>, theirs: &mut BTreeMap<Path, Count>) {
-    for path in mine.keys() {
-        if theirs.contains_key(path) {
+fn lift<'w>(world: &'w World<'_>, mine: &ByPath<'w>, theirs: &mut ByPath<'w>) {
+    for (&whole, &(path, _)) in mine {
+        if theirs.contains_key(whole) {
             continue;
         }
-        let whole = world.path_node(*path);
-        let below: Vec<Path> = theirs
+        let below: Vec<&PathNode> = theirs
             .keys()
-            .filter(|part| {
-                let node = world.path_node(**part);
+            .filter(|node| {
                 node.level == whole.level
                     && node.fields.len() > whole.fields.len()
                     && node.fields.starts_with(&whole.fields)
             })
             .copied()
             .collect();
-        if below.is_empty() || below.iter().any(|part| theirs[part].times != Times::One) {
+        if below.is_empty() || below.iter().any(|part| theirs[part].1.times != Times::One) {
             continue;
         }
-        let mut counts = below.iter().map(|part| theirs[part]);
+        let mut counts = below.iter().map(|part| theirs[part].1);
         let first = counts.next().expect("a field used");
         let count = counts.fold(first, |kept, count| Count {
             times: Times::One,
             ..kept.sum(count)
         });
         for part in below {
-            theirs.remove(&part);
+            theirs.remove(part);
         }
-        theirs.insert(*path, count);
+        theirs.insert(world.path_node(path), (path, count));
     }
 }
 
@@ -1484,9 +1501,8 @@ pub(crate) fn close<'b>(
         let binder = binders.read(world)[at];
         // The paths of the binder used, by their fields.
         let used = {
-            let mut used: Vec<(Path, Count)> = counting
-                .counts
-                .entries(world)
+            let mut used: Vec<(Path, Count)> = world
+                .counted(counting.counts)
                 .into_iter()
                 .filter(|(path, _)| world.path_node(*path).level == binder.level)
                 .collect();
@@ -1753,7 +1769,7 @@ fn around<'b>(
     let depth = world.depth(asked.context);
     let mut seen: Array<u32> = Array::new();
     let mut around = Array::new();
-    let counts = Array::of(counting.counts.entries(world), world);
+    let counts = Array::of(world.counted(counting.counts), world);
     for at in indices(0..counts.len()) {
         let (path, count) = counts.read(world)[at];
         let level = world.path_node(path).level;

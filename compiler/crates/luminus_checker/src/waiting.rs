@@ -32,7 +32,7 @@
 //! rule, and the answers each kept value read.
 
 use luminus_rules::{Reason, Refusal, ask, rule};
-use luminus_structures::{Dictionary, GrowingStack, Id, Kept, Stacks, deeper};
+use luminus_structures::{Dictionary, GrowingStack, Handle, Kept, Stacks, deeper};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -50,7 +50,7 @@ pub(crate) enum Wanted {
 
 /// The answers a kept value read, in the order it read them, each once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Reads(pub(crate) Option<Id<Box<[Wanted]>>>);
+pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Wanted]>>>);
 
 /// What a rule's computations spend and read: the steps they may take
 /// before it refuses, and the replies the rule received.

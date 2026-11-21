@@ -28,11 +28,16 @@ uses it. Nothing here knows a term or a rule.
 - `Queue<T>`: first in, first out.
 - `InternedSets<T>`: sets that only grow, through `&`, each an
   `InternedSet` handle of a word that is one for equal items: a treap
-  whose nodes are interned, so a union reads only what the two differ in.
+  of interned items whose nodes are interned, so a union reads only what
+  the two differ in. A reader is given the items sorted by an order of
+  its own, of what they are.
 - `Shareable`: what rules that run interleaved may share, an auto trait
   that nothing holding an `UnsafeCell` has; `Arena<T>`, the shared thing
   that changes: values pushed through `&`, each read back by the handle
-  its push gave, with no length while shared; and `Kept`, what a rule
+  its push gave, with no length while shared; `Interned<T>`, an arena
+  that keeps each value once; `Filled<K, V>`, the memo of a pure
+  function; a `Handle` of either, with equality and no order, since its
+  number follows the order of the steps; and `Kept`, what a rule
   keeps of its own across its steps: `Array`, `Dictionary` and `Boxed`,
   never changed once made, each by a `Copy` handle with no equality.
   Their module is the one place of the compiler with `unsafe`.

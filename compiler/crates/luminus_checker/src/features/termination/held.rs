@@ -44,7 +44,7 @@
 //! each join.
 
 use luminus_rules::Refusal;
-use luminus_structures::{Id, Set};
+use luminus_structures::{Handle, Set};
 use luminus_terms::{Block, Class, Declaration, Form, Kind, Kinded, Read, Target, Term};
 
 use crate::World;
@@ -56,7 +56,7 @@ use crate::world::Typed;
 
 /// What a value holds that may not end: nothing, or a node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Held(pub(crate) Option<Id<HeldNode>>);
+pub struct Held(pub(crate) Option<Handle<HeldNode>>);
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum HeldNode {

@@ -25,7 +25,7 @@
 pub(crate) mod cut;
 
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
-use luminus_structures::Id;
+use luminus_structures::Handle;
 use luminus_terms::{Class, Form, Known, Read};
 
 use crate::World;
@@ -340,7 +340,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
 /// the call asks: the type of the address whose field its `field` is, in
 /// normal form, a `Pointer` of the record.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct OuterResult(Id<Asked>, Values);
+pub struct OuterResult(Handle<Asked>, Values);
 
 /// The type of a value, as a question answers it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -348,13 +348,13 @@ pub struct TypeAnswer(pub(crate) Value);
 
 impl luminus_rules::Value for OuterResult {
     fn id(self) -> ValueId {
-        let values = self.1.0.map_or(0, Id::word);
+        let values = self.1.0.map_or(0, Handle::word);
         ValueId(u64::from(self.0.word()) | u64::from(values) << 32)
     }
     fn of(id: ValueId) -> OuterResult {
         OuterResult(
-            Id::from_word(id.0 as u32).expect("a question"),
-            Values(Id::from_word((id.0 >> 32) as u32)),
+            Handle::from_word(id.0 as u32).expect("a question"),
+            Values(Handle::from_word((id.0 >> 32) as u32)),
         )
     }
 }
@@ -364,7 +364,7 @@ impl luminus_rules::Value for TypeAnswer {
         ValueId(u64::from(self.0.0.word()))
     }
     fn of(id: ValueId) -> TypeAnswer {
-        TypeAnswer(Value(Id::from_word(id.0 as u32).expect("a value")))
+        TypeAnswer(Value(Handle::from_word(id.0 as u32).expect("a value")))
     }
 }
 

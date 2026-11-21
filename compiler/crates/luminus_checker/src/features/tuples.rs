@@ -77,7 +77,7 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
     let store = &world.store;
     let sort = store.value(Node::Sort {
         class: None,
-        level: store.max(levels.read(world)),
+        level: world.max(levels.read(world)),
     });
     answer(asked, (parts, sort), world).await
 }

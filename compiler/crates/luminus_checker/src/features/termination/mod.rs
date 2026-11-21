@@ -64,7 +64,7 @@ pub(crate) mod held;
 pub(crate) mod instances;
 
 use luminus_rules::{Refusal, rule};
-use luminus_structures::{Array, Boxed, Id, Set};
+use luminus_structures::{Array, Boxed, Handle, Set};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Read, Target, Term};
 
 use self::held::{Below, Held};
@@ -96,7 +96,7 @@ impl Ends {
 
 /// What a term reaches of the cycles around it: nothing, or a node.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Reached(pub(crate) Option<Id<ReachedNode>>);
+pub struct Reached(pub(crate) Option<Handle<ReachedNode>>);
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum ReachedNode {
