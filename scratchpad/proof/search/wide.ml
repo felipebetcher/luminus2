@@ -929,7 +929,38 @@ let ok v = PRet (Some v)
 let witness_block = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 0), PRet None)), PRet (Some 0)), PRet (Some 9))
 let bare_block = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0, PAsk (QRuledIn 2, PRet (Some 1), PRet (Some 2))), PRet (Some 1)), PRet (Some 9))
 let tell_coded v = PAsk (QValue, PTell (Coded 0, Lit v, PRet (Some 0)), PRet None)
+(* Several questions asked at once (`Asks`, kernel-on-machine/threads.md),
+   written with what Machine.v has: each question past the first is checked
+   on a hole of its own in slot 0, and its rule tells the hole what it
+   found; the asker asks the first itself, then reads each hole final.
+   Every order of the steps is one schedule of it, the question run first
+   on the asker's thread (work first) among them. *)
+let asks_two first = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0,
+  PAsk (QRuled first, PAsk (QFinal (Cell 1), PTell (Own (0, 1), Var 0, ok 0), PRet None), PRet None)), PRet (Some 0)), PRet (Some 9))
+(* One question in flight and nothing asked beside it. *)
+let asks_one = PAsk (QHole, PDefine (Var 0, PCheckIn (0, Lit 0,
+  PAsk (QFinal (Cell 0), PTell (Own (0, 1), Var 0, ok 0), PRet None)), PRet (Some 0)), PRet (Some 9))
+(* The same two questions asked one after the other. *)
+let asks_in_turn first = PAsk (QRuled first, PCheck (0, Lit 0, ok 0), PRet None)
 let named : (string * system) list = [
+  (* q5 reads the block's fact 0 that q0, the other question in flight,
+     tells: answered in every order, though asked in turn it waits *)
+  "Asks: two questions in flight, the first reads what the second tells",
+  [ (block_kind 0, asks_two 5); (0, PTell (Own (0, 0), Lit 1, tell_coded 1));
+    (5, PAsk (QAtLeast (Own (0, 0), Lit 1), ok 1, PRet None)); (block_kind 1, ok 0) ];
+  "Asks: the same two asked in turn",
+  [ (block_kind 0, asks_in_turn 5); (0, PTell (Own (0, 0), Lit 1, ok 0));
+    (5, PAsk (QAtLeast (Own (0, 0), Lit 1), ok 1, PRet None)); (block_kind 1, ok 0) ];
+  (* the question in flight meets a conflict: the block's try fails in
+     every order, whatever the asker had done *)
+  "Asks: the question in flight conflicts",
+  [ (block_kind 0, asks_two 5); (0, PAsk (QValue, PTell (Coded 0, Lit 1, PTell (Coded 0, Lit 2, ok 0)), PRet None));
+    (5, PTell (Own (0, 0), Lit 1, ok 1)); (block_kind 1, ok 0) ];
+  (* the question in flight is refused: its rule tells the hole a code
+     for it, and the asker reads it, in every order *)
+  "Asks: the question in flight refused, the asker told so",
+  [ (block_kind 0, asks_one); (0, PAsk (QRuled 5, PAsk (QValue, PTell (Coded 0, Lit 2, ok 0), PRet None), PAsk (QValue, PTell (Coded 0, Lit 1, ok 0), PRet None)));
+    (5, PRefuse 3); (block_kind 1, ok 0) ];
   (* B1: a body that refuses with data 1, beside a check kept waiting
      outside it on block 1; the continuation keeps what it was given *)
   "B1: the refusal a continuation is given",
