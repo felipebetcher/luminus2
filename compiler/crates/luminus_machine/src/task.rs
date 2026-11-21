@@ -15,7 +15,7 @@
 use luminus_rules::Shareable;
 use luminus_rules::{
     Answer, Asked, Asking, CellKind, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange, Stage,
-    Step, ValueId, Verb,
+    Step, Value as _, ValueId, Verb,
 };
 
 use crate::memory::Event;
@@ -348,7 +348,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// One step of a task that can step.
     pub(crate) fn step(&mut self, id: TaskId) {
         self.touch_task(id);
-        let state = std::mem::replace(&mut self.task_mut(id).state, State::Return(Ok(ValueId(0))));
+        let state = std::mem::replace(&mut self.task_mut(id).state, State::Return(Ok(().id())));
         match state {
             State::Resume(reply) => self.resume_top(id, reply),
             State::Return(answer) => self.task_mut(id).state = State::Return(answer),
@@ -569,7 +569,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.remove_task(id);
                 self.verdicts.push((block, answer));
                 self.wake_block(self.block_key_of(block));
-                self.keep(space, ValueId(0));
+                self.keep(space, ().id());
             }
             Bottom::Body(round) => {
                 let place = self.task(id).context.place;
@@ -738,7 +738,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             Asking::Depth => {
                 let depth = self.names.depth(context.scope) as u64;
-                self.stays(id, Reply::Answer(Ok(ValueId(depth))));
+                self.stays(id, Reply::Answer(Ok(depth.id())));
             }
             Asking::TypeAt(level) => {
                 let reading = self

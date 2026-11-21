@@ -123,7 +123,7 @@ pub(crate) struct LevelsTold;
 
 impl Value for LevelsTold {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> LevelsTold {
         LevelsTold
@@ -155,10 +155,10 @@ pub(crate) struct ToldSet(InternedSet<Told>);
 
 impl Value for ToldSet {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> ToldSet {
-        ToldSet(InternedSet::from_word(id.0 as u32))
+        ToldSet(InternedSet::of(id))
     }
 }
 

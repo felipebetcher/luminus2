@@ -77,23 +77,24 @@ impl<T> Hash for InternedSet<T> {
 }
 impl<T> std::fmt::Debug for InternedSet<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "InternedSet({:?})", self.0.map(Handle::word))
+        write!(formatter, "InternedSet({:?})", self.0)
     }
 }
 
 impl<T> InternedSet<T> {
     pub const EMPTY: InternedSet<T> = InternedSet(None);
 
-    /// The set as one word: zero for the empty one.
+    /// The handle of the set's root, none for the empty set: what it
+    /// crosses to the engine as.
     #[must_use]
-    pub fn word(self) -> u32 {
-        self.0.map_or(0, Handle::word)
+    pub fn root(self) -> Option<Handle<TreapNode<T>>> {
+        self.0
     }
 
-    /// The set a word stands for.
+    /// The set whose root is `root`.
     #[must_use]
-    pub fn from_word(word: u32) -> InternedSet<T> {
-        InternedSet(Handle::from_word(word))
+    pub fn of_root(root: Option<Handle<TreapNode<T>>>) -> InternedSet<T> {
+        InternedSet(root)
     }
 }
 

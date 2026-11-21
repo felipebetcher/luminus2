@@ -348,23 +348,20 @@ pub struct TypeAnswer(pub(crate) Value);
 
 impl luminus_rules::Value for OuterResult {
     fn id(self) -> ValueId {
-        let values = self.1.0.map_or(0, Handle::word);
-        ValueId(u64::from(self.0.word()) | u64::from(values) << 32)
+        (self.0, self.1.0).id()
     }
     fn of(id: ValueId) -> OuterResult {
-        OuterResult(
-            Handle::from_word(id.0 as u32).expect("a question"),
-            Values(Handle::from_word((id.0 >> 32) as u32)),
-        )
+        let (asked, values) = <(Handle<Asked>, Option<Handle<_>>)>::of(id);
+        OuterResult(asked, Values(values))
     }
 }
 
 impl luminus_rules::Value for TypeAnswer {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.0.word()))
+        self.0.0.id()
     }
     fn of(id: ValueId) -> TypeAnswer {
-        TypeAnswer(Value(Handle::from_word(id.0 as u32).expect("a value")))
+        TypeAnswer(Value(Handle::of(id)))
     }
 }
 

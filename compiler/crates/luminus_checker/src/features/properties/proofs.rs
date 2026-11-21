@@ -53,10 +53,10 @@ pub struct ReadsProof(pub(crate) Handle<ProofRead>);
 
 impl luminus_rules::Value for ReadsProof {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> ReadsProof {
-        ReadsProof(Handle::from_word(id.0 as u32).expect("a handle of a proof read"))
+        ReadsProof(Handle::of(id))
     }
 }
 

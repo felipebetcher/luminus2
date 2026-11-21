@@ -48,7 +48,7 @@ pub struct AdmitBlock;
 
 impl Value for AdmitBlock {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> AdmitBlock {
         AdmitBlock
@@ -70,10 +70,10 @@ pub struct Settled(pub(crate) Handle<Table>);
 
 impl Value for Settled {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> Settled {
-        Settled(Handle::from_word(id.0 as u32).expect("a table"))
+        Settled(Handle::of(id))
     }
 }
 
@@ -87,7 +87,7 @@ pub struct Define(pub Member);
 
 impl Value for Declare {
     fn id(self) -> ValueId {
-        ValueId(self.0.index() as u64)
+        (self.0.index() as u64).id()
     }
     fn of(id: ValueId) -> Declare {
         Declare(member(id))
@@ -96,7 +96,7 @@ impl Value for Declare {
 
 impl Value for Define {
     fn id(self) -> ValueId {
-        ValueId(self.0.index() as u64)
+        (self.0.index() as u64).id()
     }
     fn of(id: ValueId) -> Define {
         Define(member(id))
@@ -104,7 +104,7 @@ impl Value for Define {
 }
 
 fn member(id: ValueId) -> Member {
-    Member::of_index(id.0 as usize)
+    Member::of_index(u64::of(id) as usize)
 }
 
 impl Question for Declare {

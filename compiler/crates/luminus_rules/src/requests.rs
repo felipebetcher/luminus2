@@ -104,14 +104,14 @@ pub fn require<Q: Question>(question: Q, uses: &[u32], answer: Q::Answer) -> Onc
 /// # use luminus_rules::*;
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// struct Size;
-/// impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
 /// impl Question for Size {
 ///     type Answer = u32;
 ///     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
 /// }
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// struct Seen;
-/// impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
 /// impl Fact for Seen { type Holds = bool; }
 /// let _ = owned(Size, Seen);
 /// ```

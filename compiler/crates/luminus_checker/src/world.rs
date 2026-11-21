@@ -6,7 +6,7 @@
 //!
 //! Time: O(1) expected for each handle made or read.
 
-use luminus_rules::{Refusal, ValueId};
+use luminus_rules::{Refusal, Value as _, ValueId};
 use luminus_structures::{Arena, Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
@@ -255,7 +255,7 @@ impl<'b> World<'b> {
 
     /// The refusal that carries `fault`.
     fn refusal(&self, fault: Fault) -> Refusal {
-        Refusal::Data(ValueId(u64::from(self.faults.intern(fault).word())))
+        Refusal::Data(self.faults.intern(fault).id())
     }
 
     /// The fault `wrong` at the term `at` asks of.
@@ -292,10 +292,7 @@ impl<'b> World<'b> {
     /// The fault a refusal carries.
     pub(crate) fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
         match refusal {
-            Refusal::Data(id) => {
-                let word = u32::try_from(id.0).ok()?;
-                Handle::from_word(word).map(|id| *self.faults.get(id))
-            }
+            Refusal::Data(id) => Option::of(id).map(|id| *self.faults.get(id)),
             Refusal::Reason(_) => None,
         }
     }
@@ -453,10 +450,10 @@ pub struct TypedNode {
 
 impl luminus_rules::Value for Typed {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> Typed {
-        Typed(Handle::from_word(id.0 as u32).expect("a handle of a typed term"))
+        Typed(Handle::of(id))
     }
 }
 

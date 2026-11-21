@@ -27,14 +27,12 @@ pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
 pub struct Check(pub(crate) Handle<Asked>, pub(crate) Tag);
 
 fn word(id: Handle<Asked>, tag: Tag) -> ValueId {
-    ValueId(u64::from(id.word()) | (tag as u64) << 32)
+    (id, tag as u32).id()
 }
 
 fn read(id: ValueId) -> (Handle<Asked>, Tag) {
-    (
-        Handle::from_word(id.0 as u32).expect("a question"),
-        Tag::ALL[(id.0 >> 32) as usize],
-    )
+    let (asked, tag) = <(Handle<Asked>, u32)>::of(id);
+    (asked, Tag::ALL[tag as usize])
 }
 
 impl Value for Infer {

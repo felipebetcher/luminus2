@@ -33,12 +33,13 @@
 
 use luminus_terms::{Class, Declaration, Kind};
 
-use super::{Next, Shape, Walk};
+use super::{Answered, Next, Shape, Walk};
 use crate::evaluate::Reader;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
 use crate::waiting::{Wanted, Work};
 use crate::world::{Context, Wrong};
+use luminus_rules::Value as _;
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -225,7 +226,7 @@ impl Reader<'_, '_> {
             .property(super::Property::Class, type_, self.context, self.clock);
         Ok(self
             .answered(work, Wanted::Property(question))
-            .map(TypeClass::of_word))
+            .map(|answer| TypeClass::of_word(Answered::of(answer).0)))
     }
 
     /// The class of `type_` read at this reader's depth, as `class_answer`

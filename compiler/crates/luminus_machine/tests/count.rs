@@ -134,10 +134,10 @@ fn added(left: Uses, right: Uses) -> Uses {
 
 impl Value for Typed {
     fn id(self) -> ValueId {
-        ValueId(self.0.index() as u64)
+        (self.0.index() as u64).id()
     }
     fn of(id: ValueId) -> Typed {
-        Typed(Id::from_index(id.0 as usize))
+        Typed(Id::from_index(u64::of(id) as usize))
     }
 }
 
@@ -150,10 +150,10 @@ struct Infer {
 
 impl Value for Infer {
     fn id(self) -> ValueId {
-        ValueId(with(|tables| tables.infers.intern(self)).index() as u64)
+        (with(|tables| tables.infers.intern(self)).index() as u64).id()
     }
     fn of(id: ValueId) -> Infer {
-        with(|tables| *tables.infers.get(Id::from_index(id.0 as usize)))
+        with(|tables| *tables.infers.get(Id::from_index(u64::of(id) as usize)))
     }
 }
 

@@ -85,12 +85,10 @@ pub struct Copied(Value);
 
 impl luminus_rules::Value for Copied {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.0.word()))
+        self.0.0.id()
     }
     fn of(id: ValueId) -> Copied {
-        Copied(Value(
-            Handle::from_word(id.0 as u32).expect("a handle of a copy asked"),
-        ))
+        Copied(Value(Handle::of(id)))
     }
 }
 

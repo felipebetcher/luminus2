@@ -56,7 +56,7 @@
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::features::properties::Property;
+use crate::features::properties::{Answered, Property};
 use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement, Value,
@@ -64,6 +64,7 @@ use crate::values::{
 use crate::waiting::Wanted;
 use crate::waiting::Work;
 use crate::world::{Missing, Wrong};
+use luminus_rules::Value as _;
 use luminus_terms::{Branch, Declaration, Form, OneKind, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
@@ -532,7 +533,11 @@ impl Converting<'_, '_> {
                 self.reader.context,
                 self.reader.clock,
             );
-            if self.reader.answered(work, Wanted::Property(question)) == Some(1) {
+            if self
+                .reader
+                .answered(work, Wanted::Property(question))
+                .is_some_and(|answer| Answered::of(answer).0 == 1)
+            {
                 return Ok(true);
             }
         }

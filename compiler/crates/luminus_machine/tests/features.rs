@@ -33,13 +33,14 @@ impl Kind for Pair {
 impl Value for Piece {
     fn id(self) -> ValueId {
         match self {
-            Piece::Leaf(n) => ValueId(u64::from(n) << 1),
-            Piece::Pair(n) => ValueId(u64::from(n) << 1 | 1),
+            Piece::Leaf(n) => (u64::from(n) << 1).id(),
+            Piece::Pair(n) => (u64::from(n) << 1 | 1).id(),
         }
     }
     fn of(id: ValueId) -> Piece {
-        let n = (id.0 >> 1) as u32;
-        if id.0 & 1 == 0 {
+        let word = u64::of(id);
+        let n = (word >> 1) as u32;
+        if word & 1 == 0 {
             Piece::Leaf(n)
         } else {
             Piece::Pair(n)
@@ -190,17 +191,17 @@ fn the_most_precise_rule_answers() {
     let all = || evens(pairs(base(luminus_rules::Nothing)));
     assert_eq!(
         answers(&world, all(), Size(Piece::Pair(7))),
-        Some(Ok(ValueId(14))),
+        Some(Ok(14u64.id())),
         "the rule for pairs is more precise than the base"
     );
     assert_eq!(
         answers(&world, all(), Size(Piece::Leaf(4))),
-        Some(Ok(ValueId(100))),
+        Some(Ok(100u64.id())),
         "the guarded rule is above the base where its guard says yes"
     );
     assert_eq!(
         answers(&world, all(), Size(Piece::Leaf(3))),
-        Some(Ok(ValueId(1))),
+        Some(Ok(1u64.id())),
         "where it says no, the base answers"
     );
 }
@@ -217,7 +218,7 @@ fn every_contribution_is_joined_in_any_order_of_the_features() {
         base(pairs(evens(luminus_rules::Nothing))),
         Notes(Piece::Leaf(1)),
     );
-    assert_eq!(a, Some(Ok(ValueId(7))));
+    assert_eq!(a, Some(Ok(7u64.id())));
     assert_eq!(a, b);
 }
 
@@ -245,7 +246,7 @@ struct Run;
 
 impl Value for Run {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> Run {
         Run
@@ -265,7 +266,7 @@ struct Large;
 
 impl Value for Large {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> Large {
         Large
@@ -319,6 +320,6 @@ fn run_telling(large: bool) -> Option<Result<ValueId, Refusal>> {
 
 #[test]
 fn a_guard_by_a_fact_reads_its_final_answer() {
-    assert_eq!(run_telling(true), Some(Ok(ValueId(1000))));
-    assert_eq!(run_telling(false), Some(Ok(ValueId(1))));
+    assert_eq!(run_telling(true), Some(Ok(1000u64.id())));
+    assert_eq!(run_telling(false), Some(Ok(1u64.id())));
 }

@@ -395,32 +395,29 @@ pub struct Answered(pub(crate) u64);
 
 impl luminus_rules::Value for Answered {
     fn id(self) -> ValueId {
-        ValueId(self.0)
+        self.0.id()
     }
     fn of(id: ValueId) -> Answered {
-        Answered(id.0)
+        Answered(u64::of(id))
     }
-}
-
-fn handle<T>(id: ValueId) -> Handle<T> {
-    Handle::from_word(id.0 as u32).expect("a handle of a property asked")
 }
 
 impl luminus_rules::Value for OfType {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()) | u64::from(self.1) << 32 | u64::from(self.2) << 33)
+        (self.0, u32::from(self.1) | u32::from(self.2) << 1).id()
     }
     fn of(id: ValueId) -> OfType {
-        OfType(handle(id), id.0 >> 32 & 1 == 1, (id.0 >> 33) as u8)
+        let (asked, more) = <(Handle<_>, u32)>::of(id);
+        OfType(asked, more & 1 == 1, (more >> 1) as u8)
     }
 }
 
 impl luminus_rules::Value for Fits {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> Fits {
-        Fits(handle(id))
+        Fits(Handle::of(id))
     }
 }
 

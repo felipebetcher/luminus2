@@ -31,13 +31,13 @@
 //! question a rule asks for its computations. Space: the replies of each
 //! rule, and the answers each kept value read.
 
-use luminus_rules::{Reason, Refusal, ask, rule};
+use luminus_rules::{Reason, Refusal, Value as _, ValueId, ask, rule};
 use luminus_structures::{Dictionary, GrowingStack, Handle, Kept, Stacks, deeper};
 
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::OfType;
-use crate::layout::Laying;
+use crate::layout::{LaidOut, Laying};
 use crate::values::{ReadUnder, Value};
 use crate::world::{Asked, Wrong};
 
@@ -57,7 +57,7 @@ pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Wanted]>>>);
 #[derive(Clone, Copy, Debug)]
 pub struct Budget {
     steps: u64,
-    replies: Dictionary<Wanted, u64>,
+    replies: Dictionary<Wanted, ValueId>,
     /// Whether a computation reached a bound: taken again, it would reach
     /// it again.
     bounded: bool,
@@ -193,7 +193,7 @@ impl Work<'_> {
 impl Reader<'_, '_> {
     /// The answer of `wanted`, as the rule received it; none, and the
     /// question wanted, where it holds no reply to it.
-    pub(crate) fn answered(self, work: &mut Work<'_>, wanted: Wanted) -> Option<u64> {
+    pub(crate) fn answered(self, work: &mut Work<'_>, wanted: Wanted) -> Option<ValueId> {
         match work.budget.replies.get(&wanted, work.kept) {
             Some(answer) => {
                 work.reads.push(wanted);
@@ -278,13 +278,13 @@ pub(crate) fn answer_of<'b>(
     at: Option<Asked>,
     wanted: Wanted,
     world: &World<'b>,
-) -> Result<u64, Refusal> {
+) -> Result<ValueId, Refusal> {
     Ok(match wanted {
         // A type met again inside its own layout holds itself by
         // value: it has no size.
         Wanted::Layout(layout) => match ask(layout).await {
-            Ok(laid) => luminus_rules::Value::id(laid).0,
-            Err(Refusal::Reason(Reason::AsksItself)) => 0,
+            Ok(laid) => laid.id(),
+            Err(Refusal::Reason(Reason::AsksItself)) => LaidOut::STUCK.id(),
             Err(refusal) => return Err(refusal),
         },
         Wanted::Property(property) => {
@@ -294,7 +294,7 @@ pub(crate) fn answer_of<'b>(
                     Some(at) => world.placed(at, refusal),
                     None => refusal,
                 })?
-                .0
+                .id()
         }
     })
 }

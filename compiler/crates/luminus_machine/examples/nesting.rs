@@ -26,12 +26,13 @@ static ASKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 
 impl Value for Block {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.depth) << 32 | u64::from(self.reads))
+        (u64::from(self.depth) << 32 | u64::from(self.reads)).id()
     }
     fn of(id: ValueId) -> Block {
+        let word = u64::of(id);
         Block {
-            depth: (id.0 >> 32) as u32,
-            reads: id.0 as u32,
+            depth: (word >> 32) as u32,
+            reads: word as u32,
         }
     }
 }
@@ -50,7 +51,7 @@ struct Count;
 
 impl Value for Count {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> Count {
         Count
@@ -80,19 +81,19 @@ struct Nest {
 
 impl Value for Nest {
     fn id(self) -> ValueId {
-        ValueId(
-            u64::from(self.left) << 48
-                | u64::from(self.block.depth) << 32
-                | u64::from(self.block.reads),
-        )
+        (u64::from(self.left) << 48
+            | u64::from(self.block.depth) << 32
+            | u64::from(self.block.reads))
+        .id()
     }
     fn of(id: ValueId) -> Nest {
+        let word = u64::of(id);
         Nest {
             block: Block {
-                depth: (id.0 >> 32 & 0xffff) as u32,
-                reads: id.0 as u32,
+                depth: (word >> 32 & 0xffff) as u32,
+                reads: word as u32,
             },
-            left: (id.0 >> 48) as u32,
+            left: (word >> 48) as u32,
         }
     }
 }
@@ -154,7 +155,7 @@ fn main() {
     assert_eq!(machine.run(u64::MAX), Ending::Done);
     assert_eq!(
         machine.verdict(asked(question)),
-        Some(Ok(ValueId(u64::from(reads))))
+        Some(Ok(u64::from(reads).id()))
     );
     println!(
         "depth {depth}, reads {reads}: {} steps, {:.1} ms, {:.0} ns a read",

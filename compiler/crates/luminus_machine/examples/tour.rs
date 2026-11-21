@@ -21,10 +21,10 @@ struct Double(u32);
 
 impl Value for Double {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0))
+        u64::from(self.0).id()
     }
     fn of(id: ValueId) -> Double {
-        Double(id.0 as u32)
+        Double(u64::of(id) as u32)
     }
 }
 
@@ -44,10 +44,11 @@ struct SumOfDoubles(u32, u32);
 
 impl Value for SumOfDoubles {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0) << 32 | u64::from(self.1))
+        (u64::from(self.0) << 32 | u64::from(self.1)).id()
     }
     fn of(id: ValueId) -> SumOfDoubles {
-        SumOfDoubles((id.0 >> 32) as u32, id.0 as u32)
+        let word = u64::of(id);
+        SumOfDoubles((word >> 32) as u32, word as u32)
     }
 }
 
@@ -118,7 +119,7 @@ struct Total;
 
 impl Value for Total {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> Total {
         Total

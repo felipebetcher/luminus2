@@ -83,7 +83,9 @@
 //! once each, and the run left out found in O(k log k) for `k` values put
 //! out. Space: one value for each node, and one answer for each type.
 
-use luminus_rules::{Array, Feature, Question, Refusal, ValueId, indices, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, Value as _, ValueId, indices, rule};
+
+use crate::features::properties::Answered;
 use luminus_structures::{Handle, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
@@ -142,24 +144,26 @@ pub struct Laying(Handle<LayoutAsked>);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct LaidOut(Option<Handle<Laid>>);
 
+impl LaidOut {
+    /// The answer of a layout that is stuck.
+    pub(crate) const STUCK: LaidOut = LaidOut(None);
+}
+
 impl luminus_rules::Value for Laying {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> Laying {
-        Laying(Handle::from_word(id.0 as u32).expect("a handle of a layout asked"))
+        Laying(Handle::of(id))
     }
 }
 
 impl luminus_rules::Value for LaidOut {
     fn id(self) -> ValueId {
-        ValueId(self.0.map_or(0, |laid| u64::from(laid.word()) + 1))
+        self.0.id()
     }
     fn of(id: ValueId) -> LaidOut {
-        LaidOut(
-            id.0.checked_sub(1)
-                .and_then(|word| Handle::from_word(word as u32)),
-        )
+        LaidOut(Option::of(id))
     }
 }
 
@@ -399,7 +403,8 @@ fn level<'b>(asked: LayoutAsked, world: &World<'b>) -> Result<Found, Refusal> {
         return Ok(Ok(reader.empty(words, true)));
     }
     let class = world.property(Property::Class, type_, reader.context, reader.clock);
-    let class = TypeClass::of_word(answer_of(None, Wanted::Property(class), world).await?);
+    let class =
+        TypeClass::of_word(Answered::of(answer_of(None, Wanted::Property(class), world).await?).0);
     match class.in_program {
         Answer::No => return Ok(Ok(reader.empty(words, true))),
         Answer::Maybe => return Ok(Err(Stuck)),
@@ -649,7 +654,7 @@ fn built_at<'w, 'b>(
         (budget, type_) = settled(None, budget, step, world).await?;
         let type_ = type_.map_err(fault)?;
         let question = world.property(Property::Built, type_, inner.context, inner.clock);
-        if answer_of(None, Wanted::Property(question), world).await? == 0 {
+        if Answered::of(answer_of(None, Wanted::Property(question), world).await?).0 == 0 {
             return Ok((budget, false));
         }
         let (inside, variable) = inner.bound(type_);
@@ -750,7 +755,7 @@ fn record<'w, 'b>(
                 let at = declared.as_ref().map_or(inner, |(at, _)| *at);
                 let class = world.property(Property::Class, class_type, at.context, at.clock);
                 let class = answer_of(None, Wanted::Property(class), world).await?;
-                TypeClass::of_word(class).in_program == Answer::No
+                TypeClass::of_word(Answered::of(class).0).in_program == Answer::No
             }
         };
         let (inside, variable) = inner.bound(type_);
@@ -821,8 +826,8 @@ fn binder_marks(world: &World<'_>, closure: Closure) -> Option<Vec<Option<Class>
 
 impl World<'_> {
     /// What the answer of a layout's question reads as.
-    fn laid(&self, answer: u64) -> Found {
-        <LaidOut as luminus_rules::Value>::of(ValueId(answer))
+    fn laid(&self, answer: ValueId) -> Found {
+        <LaidOut as luminus_rules::Value>::of(answer)
             .0
             .map(|laid| *self.layouts.laid.get(laid))
             .ok_or(Stuck)

@@ -42,10 +42,10 @@ pub struct Shape(pub Member);
 
 impl RuleValue for Shape {
     fn id(self) -> ValueId {
-        ValueId(self.0.index() as u64)
+        (self.0.index() as u64).id()
     }
     fn of(id: ValueId) -> Shape {
-        Shape(Member::of_index(id.0 as usize))
+        Shape(Member::of_index(u64::of(id) as usize))
     }
 }
 

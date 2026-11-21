@@ -108,10 +108,10 @@ impl Code {
 
 impl Value for Code {
     fn id(self) -> ValueId {
-        ValueId(self.0.index() as u64)
+        (self.0.index() as u64).id()
     }
     fn of(id: ValueId) -> Code {
-        Code(Id::from_index(id.0 as usize))
+        Code(Id::from_index(u64::of(id) as usize))
     }
     fn holds_a_hole(self) -> bool {
         matches!(self.tree(), Tree::Cell(cell) if cell.is_hole())
@@ -126,10 +126,10 @@ pub struct Kind(pub u32);
 
 impl Value for Kind {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0))
+        u64::from(self.0).id()
     }
     fn of(id: ValueId) -> Kind {
-        Kind(id.0 as u32)
+        Kind(u64::of(id) as u32)
     }
 }
 
@@ -170,10 +170,10 @@ pub struct Numbered(pub u32);
 
 impl Value for Numbered {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0))
+        u64::from(self.0).id()
     }
     fn of(id: ValueId) -> Numbered {
-        Numbered(id.0 as u32)
+        Numbered(u64::of(id) as u32)
     }
 }
 
@@ -428,7 +428,7 @@ impl Interpreter<'_> {
                     (Reads::Cell, Reply::Answer(Ok(id))) => {
                         Ok(Code::of_tree(Tree::Cell(Cell::of(id))))
                     }
-                    (Reads::Count, Reply::Answer(Ok(id))) => Ok(Code::number(id.0)),
+                    (Reads::Count, Reply::Answer(Ok(id))) => Ok(Code::number(u64::of(id))),
                     (Reads::CodeOf, Reply::Read(Ok(found))) => {
                         Ok(Code::of_option(found.map(Code::of)))
                     }
@@ -746,7 +746,7 @@ pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
             Failure::Unmet(question, value) => met.push(list(vec![
                 block,
                 word("unmet"),
-                number(question.value.0),
+                number(u64::of(question.value)),
                 tree(machine, Code::of(*value)),
             ])),
             Failure::Refused(refusal) => met.push(list(vec![
@@ -782,7 +782,7 @@ fn fact_expression<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
             list(vec![
                 word("own"),
                 number(u64::from(index.expect("a conducted block"))),
-                number(form.0),
+                number(u64::of(form)),
             ])
         }
         Fact::Made(cell) => list(vec![word("cell"), cell_tree(machine, cell)]),
@@ -877,5 +877,9 @@ fn key_tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
             ])
         })
         .collect();
-    list(vec![word("p"), number(name.question.value.0), path(view)])
+    list(vec![
+        word("p"),
+        number(u64::of(name.question.value)),
+        path(view),
+    ])
 }

@@ -105,7 +105,7 @@ fn run(system: &'static [(u32, Program)], seed: Option<u64>) -> Run {
                 panic!("a block's fact is frozen")
             };
             Run::Fault {
-                form: form.0 as u32,
+                form: u64::of(form) as u32,
             }
         }
         Ending::Done => {
@@ -118,7 +118,7 @@ fn run(system: &'static [(u32, Program)], seed: Option<u64>) -> Run {
                 .into_iter()
                 .filter_map(|(fact, value)| match fact {
                     Fact::Owned { form, .. } => match Code::of(value).tree() {
-                        Tree::Number(n) => Some((form.0 as u32, n)),
+                        Tree::Number(n) => Some((u64::of(form) as u32, n)),
                         _ => None,
                     },
                     _ => None,

@@ -38,6 +38,11 @@
 //!   `unsafe`, so the types that change behind a shared reference are the
 //!   stores and memos of the shareable module, and nothing else can be
 //!   held in what rules share.
+//! - A value crosses to the engine as a word only its own type reads
+//!   (`luminus_rules`, `values.rs`): a handle's word is numbered by the
+//!   order of the steps. Outside `luminus_rules` no word is written as a
+//!   number, and `READ_ACROSS` lists each place that reads one value
+//!   from the word of another.
 //! - The checker is written again, not built on the kernel of today:
 //!   `CHECKER_DEPENDS_ON` lists the crates it reads, and the old kernel
 //!   is frozen by its fingerprint (`OLD_KERNEL`) until it is deleted.
@@ -3003,6 +3008,77 @@ fn names_an_arena(text: &str, name: &str) -> bool {
         }
     }
     false
+}
+
+/// Each place that reads a value from the word of another, by the crate,
+/// the file and the line's text, and why it may. Such a read is how the
+/// word of a handle becomes a number, which could then be ordered.
+const READ_ACROSS: &[(&str, &str)] = &[
+    (
+        "luminus_checker/src/features/properties/depth.rs \
+         u64::of(self.properties.bounds.intern(bounds.clone().into()).id())",
+        "the answer of a property is a number, and `depth`'s is the word of the handle of \
+         its bounds; it is only compared for equality and read back by `reach`",
+    ),
+    (
+        "luminus_checker/src/features/properties/depth.rs match Option::of(word.id()) {",
+        "`reach` reads back the bounds `reach_word` wrote",
+    ),
+];
+
+#[test]
+fn a_value_is_read_from_its_own_word() {
+    let mut written = Vec::new();
+    let mut across = Vec::new();
+    for file in every_source() {
+        let name = name_in_crates(&file);
+        // The crate that makes and reads words, and the old kernel, which
+        // writes the one word it gives as a number.
+        if name.starts_with("luminus_rules/") || name.starts_with("luminus_kernel/") {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let bytes = text.as_bytes();
+        let line_of = |at: usize| {
+            let start = text[..at].rfind('\n').map_or(0, |start| start + 1);
+            let end = text[at..].find('\n').map_or(text.len(), |end| at + end);
+            text[start..end].trim().to_owned()
+        };
+        let mut from = 0;
+        while let Some(at) = text[from..].find("ValueId(") {
+            let at = from + at;
+            from = at + 1;
+            if at == 0 || !is_word(bytes[at - 1]) {
+                written.push(format!("{name} {}", line_of(at)));
+            }
+        }
+        let mut from = 0;
+        while let Some(at) = text[from..].find("::of(") {
+            let at = from + at;
+            from = at + 1;
+            let open = at + "::of".len();
+            if text[open..closing(bytes, open)].contains(".id()") {
+                across.push(format!("{name} {}", line_of(at)));
+            }
+        }
+    }
+    let listed: Vec<String> = READ_ACROSS
+        .iter()
+        .map(|(place, _)| (*place).to_owned())
+        .collect();
+    let unlisted: Vec<&String> = across
+        .iter()
+        .filter(|place| !listed.contains(place))
+        .collect();
+    let gone: Vec<&String> = listed
+        .iter()
+        .filter(|place| !across.contains(place))
+        .collect();
+    assert!(
+        written.is_empty() && unlisted.is_empty() && gone.is_empty(),
+        "a word written as a number: {written:#?}\na value read from the word of another \
+         where it is not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
+    );
 }
 
 /// Each file that may write `unsafe`, by the crate and the file, and

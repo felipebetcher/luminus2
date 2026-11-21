@@ -24,6 +24,7 @@
 //! Time: past the walk, one visit of each bound for each part that binds
 //! a variable, and the bounds copied at each join.
 
+use luminus_rules::Value as _;
 use luminus_terms::{Class, Declaration, Kind, Known};
 
 use super::canonical::Visitor;
@@ -57,13 +58,15 @@ pub(super) const NOTHING: u64 = 0;
 const ATOM: u64 = 1 << 32;
 
 impl World<'_> {
-    /// The answer that says `reach`.
+    /// The answer that says `reach`: a property's answer is a number, so
+    /// bounds are the number of the word of their handle, which only
+    /// `reach` reads back.
     pub(crate) fn reach_word(&self, reach: &Reach) -> u64 {
         match reach {
             Reach::Atom => ATOM,
             Reach::Bounds(bounds) if bounds.is_empty() => NOTHING,
             Reach::Bounds(bounds) => {
-                u64::from(self.properties.bounds.intern(bounds.clone().into()).word())
+                u64::of(self.properties.bounds.intern(bounds.clone().into()).id())
             }
         }
     }
@@ -73,7 +76,7 @@ impl World<'_> {
         if word == ATOM {
             return Reach::Atom;
         }
-        match luminus_structures::Handle::from_word(word as u32) {
+        match Option::of(word.id()) {
             Some(id) => Reach::Bounds(self.properties.bounds.get(id).to_vec()),
             None => Reach::Bounds(Vec::new()),
         }

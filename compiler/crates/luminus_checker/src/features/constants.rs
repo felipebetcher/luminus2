@@ -74,10 +74,10 @@ pub struct Computed(Handle<Asked>);
 
 impl luminus_rules::Value for Computed {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0.word()))
+        self.0.id()
     }
     fn of(id: ValueId) -> Computed {
-        Computed(Handle::from_word(id.0 as u32).expect("a question"))
+        Computed(Handle::of(id))
     }
 }
 

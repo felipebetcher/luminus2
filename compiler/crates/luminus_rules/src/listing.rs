@@ -95,7 +95,7 @@ impl<K: 'static> Pattern for Of<K> {
 /// # use luminus_rules::*;
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// # struct Size;
-/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
 /// # impl Question for Size {
 /// #     type Answer = u32;
 /// #     fn join(self, a: u32, b: u32) -> Option<u32> { (a == b).then_some(a) }
@@ -408,7 +408,7 @@ pub type RuleFor<Q, K, F, R, Rest> = RuleOf<Q, Of<K>, Unguarded, F, R, Rest>;
 /// # use luminus_rules::*;
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// struct Check;
-/// impl Value for Check { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Check { Check } }
+/// impl Value for Check { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Check { Check } }
 /// impl Question for Check {
 ///     type Answer = u32;
 ///     const BLOCK: bool = true;
@@ -453,7 +453,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Theirs {}
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// # struct Size;
-/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
 /// # impl Question for Size {
 /// #     type Answer = u32;
 /// #     type Owner = Theirs;
@@ -463,7 +463,7 @@ fn a_block<Q: Question>() {
 /// # impl Kind for Leaf { type Owner = Unowned; }
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
-/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Unowned;
@@ -488,7 +488,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Theirs {}
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// # struct Size;
-/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
 /// # impl Question for Size {
 /// #     type Answer = u32;
 /// #     type Owner = Unowned;
@@ -498,7 +498,7 @@ fn a_block<Q: Question>() {
 /// # impl Kind for Leaf { type Owner = Theirs; }
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
-/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Unowned;
@@ -523,7 +523,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Theirs {}
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// # struct Size;
-/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
 /// # impl Question for Size {
 /// #     type Answer = u32;
 /// #     type Owner = Unowned;
@@ -533,7 +533,7 @@ fn a_block<Q: Question>() {
 /// # impl Kind for Leaf { type Owner = Unowned; }
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
-/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Theirs;
@@ -561,7 +561,7 @@ fn a_block<Q: Question>() {
 /// # impl Feature for Theirs {}
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// # struct Size;
-/// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+/// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
 /// # impl Question for Size {
 /// #     type Answer = u32;
 /// #     type Owner = Theirs;
@@ -571,7 +571,7 @@ fn a_block<Q: Question>() {
 /// # impl Kind for Leaf { type Owner = Unowned; }
 /// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
-/// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+/// # impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
 /// #     type Holds = bool;
 /// #     type Owner = Unowned;
@@ -639,7 +639,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # impl Feature for Theirs {}
     /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
     /// # struct Size;
-    /// # impl Value for Size { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Size { Size } }
+    /// # impl Value for Size { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Size { Size } }
     /// # impl Question for Size {
     /// #     type Answer = u32;
     /// #     type Owner = Unowned;
@@ -649,7 +649,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # impl Kind for Leaf { type Owner = Unowned; }
     /// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
     /// # struct Seen;
-    /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
+    /// # impl Value for Seen { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Seen { Seen } }
     /// # impl Fact for Seen {
     /// #     type Holds = bool;
     /// #     type Owner = Unowned;
@@ -846,8 +846,8 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
 /// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 /// struct Size(u32);
 /// impl Value for Size {
-///     fn id(self) -> ValueId { ValueId(self.0 as u64) }
-///     fn of(id: ValueId) -> Size { Size(id.0 as u32) }
+///     fn id(self) -> ValueId { self.0.id() }
+///     fn of(id: ValueId) -> Size { Size(u32::of(id)) }
 /// }
 /// impl Question for Size {
 ///     type Answer = u32;

@@ -19,10 +19,10 @@ macro_rules! a_value {
     ($type:ident) => {
         impl Value for $type {
             fn id(self) -> ValueId {
-                ValueId(u64::from(self.0))
+                u64::from(self.0).id()
             }
             fn of(id: ValueId) -> Self {
-                $type(id.0 as u32)
+                $type(u64::of(id) as u32)
             }
         }
         impl Question for $type {
@@ -90,7 +90,7 @@ fn a_language_of_rules_answers_its_block() {
     );
     assert_eq!(
         machine.verdict(asked(Block(4))),
-        Some(Ok(ValueId(10_000 + 64 + 64 + 7)))
+        Some(Ok((10_000u64 + 64 + 64 + 7).id()))
     );
 }
 
@@ -189,7 +189,7 @@ fn an_answer_is_taken_where_what_it_read_holds() {
         machine.run_checking(10_000, Machine::audit),
         Ok(Ending::Done)
     );
-    assert_eq!(machine.verdict(asked(Block(2))), Some(Ok(ValueId(12))));
+    assert_eq!(machine.verdict(asked(Block(2))), Some(Ok(12u64.id())));
     assert_eq!(
         machine.answers_taken(),
         1,
@@ -288,7 +288,7 @@ fn an_answer_with_a_requirement_is_taken_where_it_holds() {
         machine.run_checking(10_000, Machine::audit),
         Ok(Ending::Done)
     );
-    assert_eq!(machine.verdict(asked(Block(4))), Some(Ok(ValueId(6))));
+    assert_eq!(machine.verdict(asked(Block(4))), Some(Ok(6u64.id())));
     assert!(machine.answers_taken() >= 1, "the second ask is taken");
 }
 
@@ -321,7 +321,7 @@ fn inner(question: Inner) -> Result<u32, Refusal> {
 fn outer_then_inner(question: Block) -> Result<u32, Refusal> {
     ask(Outer(question.0)).await?;
     under(
-        ScopeChange::Enforce(0, Some(ValueId(7))),
+        ScopeChange::Enforce(0, Some(7u64.id())),
         ask(Inner(question.0)),
     )
     .await
@@ -348,7 +348,7 @@ fn an_answer_is_not_taken_where_a_question_it_entered_is_open() {
             machine.verdict(asked(Block(3)))
         })
         .collect();
-    assert_eq!(verdicts[0], Some(Ok(ValueId(50))));
+    assert_eq!(verdicts[0], Some(Ok(50u64.id())));
     assert_eq!(verdicts[1], verdicts[0], "the answer kept or not");
 }
 
@@ -361,13 +361,11 @@ struct Holes {
 
 impl Value for Holes {
     fn id(self) -> ValueId {
-        ValueId(self.h.id().0 << 32 | self.g.id().0)
+        (self.g, self.h).id()
     }
     fn of(id: ValueId) -> Holes {
-        Holes {
-            h: Cell::of(ValueId(id.0 >> 32)),
-            g: Cell::of(ValueId(id.0 & 0xffff_ffff)),
-        }
+        let (g, h) = <(Cell, Cell)>::of(id);
+        Holes { h, g }
     }
 }
 
@@ -522,6 +520,6 @@ fn an_answer_read_in_a_failed_trial_is_not_taken_after() {
             (machine.verdict(asked(Block(4))), machine.answers_taken())
         })
         .collect();
-    assert_eq!(verdicts[0].0, Some(Ok(ValueId(0))));
+    assert_eq!(verdicts[0].0, Some(Ok(0u64.id())));
     assert_eq!(verdicts[1].0, verdicts[0].0, "the answer kept or not");
 }

@@ -2,3 +2,7 @@ disallowed-types = [
     { path = "std::collections::HashMap", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Map" },
     { path = "std::collections::HashSet", reason = "its order follows the hash of its keys, which changes between runs: use luminus_structures::Set" },
 ]
+disallowed-methods = [
+    { path = "luminus_structures::shareable::Handle::word", reason = "a handle is numbered by the order of the steps: it crosses to the engine as a value (luminus_rules, `Value for Option<Handle<T>>`), where alone its word is read" },
+    { path = "luminus_structures::shareable::Handle::from_word", reason = "a handle is numbered by the order of the steps: it crosses to the engine as a value (luminus_rules, `Value for Option<Handle<T>>`), where alone its word is read" },
+]

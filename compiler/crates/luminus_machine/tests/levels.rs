@@ -66,10 +66,10 @@ impl Ranks {
 
 impl Value for Ranks {
     fn id(self) -> ValueId {
-        ValueId(self.0.index() as u64)
+        (self.0.index() as u64).id()
     }
     fn of(id: ValueId) -> Ranks {
-        Ranks(Id::from_index(id.0 as usize))
+        Ranks(Id::from_index(u64::of(id) as usize))
     }
 }
 
@@ -82,12 +82,13 @@ struct LeastRanks {
 
 impl Value for LeastRanks {
     fn id(self) -> ValueId {
-        ValueId((self.facts.index() as u64) << 16 | u64::from(self.levels))
+        ((self.facts.index() as u64) << 16 | u64::from(self.levels)).id()
     }
     fn of(id: ValueId) -> LeastRanks {
+        let word = u64::of(id);
         LeastRanks {
-            facts: Id::from_index((id.0 >> 16) as usize),
-            levels: (id.0 & 0xffff) as u32,
+            facts: Id::from_index((word >> 16) as usize),
+            levels: (word & 0xffff) as u32,
         }
     }
 }
@@ -147,10 +148,10 @@ struct Joined(u32);
 
 impl Value for Joined {
     fn id(self) -> ValueId {
-        ValueId(u64::from(self.0))
+        u64::from(self.0).id()
     }
     fn of(id: ValueId) -> Joined {
-        Joined(id.0 as u32)
+        Joined(u64::of(id) as u32)
     }
 }
 
@@ -177,17 +178,17 @@ struct Block {
 
 impl Value for Block {
     fn id(self) -> ValueId {
-        ValueId(
-            (self.program.index() as u64) << 32
-                | u64::from(self.levels) << 16
-                | u64::from(self.number),
-        )
+        ((self.program.index() as u64) << 32
+            | u64::from(self.levels) << 16
+            | u64::from(self.number))
+        .id()
     }
     fn of(id: ValueId) -> Block {
+        let word = u64::of(id);
         Block {
-            program: Id::from_index((id.0 >> 32) as usize),
-            levels: ((id.0 >> 16) & 0xffff) as u32,
-            number: (id.0 & 0xffff) as u32,
+            program: Id::from_index((word >> 32) as usize),
+            levels: ((word >> 16) & 0xffff) as u32,
+            number: (word & 0xffff) as u32,
         }
     }
 }
@@ -255,12 +256,26 @@ struct One {
 
 impl Value for One {
     fn id(self) -> ValueId {
-        ValueId(self.block.id().0 << 8 | u64::from(self.at))
+        let Block {
+            program,
+            levels,
+            number,
+        } = self.block;
+        ((program.index() as u64) << 40
+            | u64::from(levels) << 24
+            | u64::from(number) << 8
+            | u64::from(self.at))
+        .id()
     }
     fn of(id: ValueId) -> One {
+        let word = u64::of(id);
         One {
-            block: Block::of(ValueId(id.0 >> 8)),
-            at: (id.0 & 0xff) as u32,
+            block: Block {
+                program: Id::from_index((word >> 40) as usize),
+                levels: ((word >> 24) & 0xffff) as u32,
+                number: ((word >> 8) & 0xffff) as u32,
+            },
+            at: (word & 0xff) as u32,
         }
     }
 }
@@ -352,7 +367,7 @@ struct RanksOf;
 
 impl Value for RanksOf {
     fn id(self) -> ValueId {
-        ValueId(0)
+        ().id()
     }
     fn of(_: ValueId) -> RanksOf {
         RanksOf
@@ -491,10 +506,10 @@ struct Stated {
 
 impl Value for Stated {
     fn id(self) -> ValueId {
-        STATED.with_borrow_mut(|all| ValueId(all.intern(self).index() as u64))
+        STATED.with_borrow_mut(|all| (all.intern(self).index() as u64).id())
     }
     fn of(id: ValueId) -> Stated {
-        STATED.with_borrow(|all| *all.get(Id::from_index(id.0 as usize)))
+        STATED.with_borrow(|all| *all.get(Id::from_index(u64::of(id) as usize)))
     }
 }
 
@@ -518,10 +533,10 @@ struct Holds {
 
 impl Value for Holds {
     fn id(self) -> ValueId {
-        HOLDS.with_borrow_mut(|all| ValueId(all.intern(self).index() as u64))
+        HOLDS.with_borrow_mut(|all| (all.intern(self).index() as u64).id())
     }
     fn of(id: ValueId) -> Holds {
-        HOLDS.with_borrow(|all| *all.get(Id::from_index(id.0 as usize)))
+        HOLDS.with_borrow(|all| *all.get(Id::from_index(u64::of(id) as usize)))
     }
 }
 

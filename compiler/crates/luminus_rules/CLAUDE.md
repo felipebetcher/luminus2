@@ -3,10 +3,14 @@
 What a feature is written against, and all it sees of the engine:
 
 - `Value` and `ValueId`: every value the engine holds is a word it can be
-  read back from; equal values give one word.
+  read back from; equal values give one word. A word has no order and
+  only this crate reads it: a type made of numbers, handles and sets is
+  made of the `Value`s this crate gives them, a pair among them, since
+  the word of a handle is numbered by the order of the steps.
 - `Question` (its answer, its law, its stage, how two answers join, what
   it assumes of itself, whether it is a block's) and `Fact` (what it holds, and where it is read
-  whole, the value it starts from). Each names the `Feature` that owns it. `Join` is how a tell of
+  whole, the value it starts from, and its order, by which a space
+  freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins and when it is final, given the language's shared state:
   a fact's value may be a handle to what is interned there by its
   content.
