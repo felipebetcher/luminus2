@@ -160,6 +160,54 @@ const RECURSIONS: &[(&str, &str)] = &[
         "luminus_rule/src/awaits.rs tokens_await",
         "one level for each group of tokens nested in the function, as written",
     ),
+    (
+        "luminus_rule/src/waits.rs tokens_leave",
+        "one level for each group of tokens nested in the function, as written",
+    ),
+    (
+        "luminus_rule/src/waits.rs await_in",
+        "one level for each group of tokens nested in the function, as written",
+    ),
+    (
+        "luminus_rule/src/waits.rs idents",
+        "one level for each group of tokens nested in the function, as written",
+    ),
+    (
+        "luminus_rule/src/waits.rs first_await",
+        "one level for each operand nested in a statement, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs reads_only",
+        "one level for each operand nested in a statement, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs block",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs branch",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs branches",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs if_branches",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs if_can_branch",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs materialize",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs statements",
+        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
+    ),
 ];
 
 /// The patterns that decide a question, the crates they are looked for
@@ -1427,6 +1475,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["STEPS"],
         "a bound: the steps the relaxation of the ranks of the block's levels takes; past it \
          the block is refused",
+    ),
+    (
+        "luminus_rules/src/runs.rs",
+        &["DEPTH"],
+        "how many frames run nested in place on the native stack before a call waits for the \
+         driver: where frames run, never what they give",
     ),
     (
         "luminus_checker/src/waiting.rs",
@@ -3112,7 +3166,11 @@ const RULE_CRATES: &[&str] = &["luminus_checker", "luminus_rules", "luminus_rule
 /// thread, by the crate and the file, and what it stands on. A rule
 /// that read or wrote such state could answer by the order of the steps
 /// or the thread it ran on, which no test of one order sees.
-const GLOBAL_STATE: &[(&str, &str)] = &[];
+const GLOBAL_STATE: &[(&str, &str)] = &[(
+    "luminus_rules/src/runs.rs",
+    "the stacks the runs of a thread work on: a run owns their top while it works and leaves \
+     them as it found them, so nothing on them outlives a step of a rule",
+)];
 
 /// What in `text` holds state of the process or of a thread: a `static`
 /// item, a `thread_local!`, an atomic or a lock, each by its name.
@@ -3237,6 +3295,11 @@ const UNSAFE_CODE: &[(&str, &str)] = &[
     (
         "luminus_structures/src/stack.rs",
         "a recursion that goes on to a stack of its own",
+    ),
+    (
+        "luminus_rules/src/runs.rs",
+        "the frame stack of the runs: coroutines kept as bytes, each read as the type its \
+         header was written for",
     ),
 ];
 

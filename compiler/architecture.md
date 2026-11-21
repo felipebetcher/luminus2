@@ -6,8 +6,8 @@ crate depends on one below it.
 | Crate | Holds | Depends on |
 |---|---|---|
 | `luminus_structures` | the structures every crate uses | nothing |
-| `luminus_rule` | `#[answers]` (formerly `#[rule]`): a function with `.await` as the coroutine the machine resumes | nothing |
-| `luminus_rules` | what a rule is written against: values, questions, facts, the verbs, the listing of a language | rule, structures |
+| `luminus_rule` | `#[answers]` and `#[waits]`: a function with `.await` as a coroutine, the rule the machine resumes or a call that waits in place | nothing |
+| `luminus_rules` | what a rule is written against: values, questions, facts, the verbs, the listing of a language, the runs computations wait in | rule, structures |
 | `luminus_machine` | the engine that runs any listing of rules (`scratchpad/proof/Machine.v`) | rules, structures |
 | `luminus_terms` | core terms, their constructors, the frozen block | structures |
 | `luminus_kernel` | the rules of the language, once, and the check of a finished block | terms, structures |

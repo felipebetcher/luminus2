@@ -272,6 +272,14 @@ fn floor(size: Option<usize>) -> usize {
     }
 }
 
+/// The lowest address code may run at on the stack of the calling
+/// thread, the red zone kept free below it; `usize::MAX` where the system
+/// does not say where the stack ends.
+#[must_use]
+pub fn native_floor() -> usize {
+    floor(None)
+}
+
 /// The address of a local of the caller, which is where its stack is.
 #[inline(always)]
 fn here() -> usize {

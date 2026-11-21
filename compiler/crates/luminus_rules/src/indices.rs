@@ -1,7 +1,12 @@
 //! What a loop whose body awaits goes over. The loop keeps its iterator
-//! across each yield of the body, and a rule is `Copy` (`verbs.rs`), so
-//! the iterator is `Copy` too, which none of the standard library is. A
-//! loop over values goes over their indices and reads each.
+//! across each yield of the body, and a rule and a frame are `Copy`
+//! (`verbs.rs`, `runs.rs`), so the iterator is `Copy` too, which none of
+//! the standard library is. A loop over values goes over their indices
+//! and reads each.
+//!
+//! In a `#[waits]` function, the macro makes each loop whose body awaits
+//! go over `loop_over` of what it was written over: a range goes over its
+//! `indices`, a slice over a `Slice`.
 //!
 //! Time: O(1) a step.
 
@@ -33,4 +38,86 @@ impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> Iterator for Indices<T> 
         self.next = index + T::from(1);
         Some(index)
     }
+}
+
+/// The items of a slice, in order, by a `Copy` iterator.
+#[derive(Debug)]
+pub struct Slice<'a, T> {
+    items: &'a [T],
+    next: usize,
+}
+
+impl<T> Clone for Slice<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Slice<'_, T> {}
+
+impl<'a, T> Iterator for Slice<'a, T> {
+    type Item = &'a T;
+
+    fn next(&mut self) -> Option<&'a T> {
+        let item = self.items.get(self.next)?;
+        self.next += 1;
+        Some(item)
+    }
+}
+
+/// What a loop whose body waits may go over: what gives a `Copy`
+/// iterator.
+#[diagnostic::on_unimplemented(
+    message = "a loop whose body waits goes over a range, a slice or `indices`: `{Self}` is none of them",
+    label = "the loop keeps its iterator across the wait, so the iterator is `Copy`",
+    note = "go over the indices of the items, or over a slice of them"
+)]
+pub trait LoopOver {
+    type Iterator: Iterator + Copy;
+
+    fn loop_over(self) -> Self::Iterator;
+}
+
+impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Range<T> {
+    type Iterator = Indices<T>;
+
+    fn loop_over(self) -> Indices<T> {
+        indices(self)
+    }
+}
+
+impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Indices<T> {
+    type Iterator = Indices<T>;
+
+    fn loop_over(self) -> Indices<T> {
+        self
+    }
+}
+
+impl<'a, T> LoopOver for &'a [T] {
+    type Iterator = Slice<'a, T>;
+
+    fn loop_over(self) -> Slice<'a, T> {
+        Slice {
+            items: self,
+            next: 0,
+        }
+    }
+}
+
+impl<'a, T, const N: usize> LoopOver for &'a [T; N] {
+    type Iterator = Slice<'a, T>;
+
+    fn loop_over(self) -> Slice<'a, T> {
+        Slice {
+            items: self,
+            next: 0,
+        }
+    }
+}
+
+/// What a loop whose body waits goes over in a `#[waits]` function.
+#[doc(hidden)]
+pub fn loop_over<T: LoopOver>(over: T) -> T::Iterator {
+    over.loop_over()
 }

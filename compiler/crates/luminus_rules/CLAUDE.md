@@ -52,6 +52,15 @@ What a feature is written against, and all it sees of the engine:
   block's question names a block's fact (`owned`). So no tell of a
   block's fact can be written outside its try.
 
+- The runs (`runs.rs`): where a computation waits in place. A
+  `#[waits]` function gives a `Call`, which runs where it is awaited, on
+  the frame stack of its thread; a request of the engine awaited in a run
+  pauses it, and `drive` gives its verb with the run saved as bytes in a
+  `Kept` (`Paused`), which `take_up` resumes with the reply, as often as
+  it is copied. A frame is `Copy` and lives for the run (`Frame`, `'run`),
+  so it holds no owner and no borrow of its caller's locals; a loop whose
+  body waits goes over `loop_over`, a `Copy` iterator (`indices.rs`).
+
 What is refused when a language is compiled, each with a `compile_fail`
 doctest: a feature that gives a rule to another's question, names
 another's kind, or tells another's fact; a contribution to a question
