@@ -9,6 +9,8 @@ Each claim says what stands behind it:
 - **searched**: every case up to a bound, by a program in this branch;
 - **measured**: a count or a clock on the real checker;
 - **prototyped**: a throwaway program, measured, then deleted;
+- **simulated**: a trace measured on one thread, replayed under a model
+  of a schedule on P workers;
 - **argued**: an argument only. It is not settled.
 
 ## The question
@@ -168,10 +170,17 @@ costs more in asks than it saves.
   (the arguments of two spines compared, the fields of two records) runs
   each part through one combinator. A part that stops does not stop the
   others. The stop then holds every part's frames and every question
-  wanted, and the rule asks them as one `Asks`. The earlier round counted
-  6.2 missing answers met in each run thrown away, which bounds what this
-  can gather. *Argued*; how often it gathers more than one is not
-  measured.
+  wanted, and the rule asks them as one `Asks`. *Measured* on the net:
+  of 21.3 million computations, 68,607 stop at all (0.32%), with 124,412
+  stops. 40% of the stops want more than one question (2: 20,399; 3:
+  12,442; 4 to 7: 13,959; 8 or more: 3,400). Asking at each stop every
+  question it wants would make 60% of the stops (74,725) and ask
+  122,165 questions, of which 9% (11,005) the computation never reads
+  once it ends. On a program and its library, 27% of stops want more
+  than one. So gathering saves a few stops and asks some questions for
+  nothing, and the time inside those asks is small. The combinator is
+  not needed for speed: the computation that waits in place stands
+  without it. Build it only if a rule needs it for its own sake.
 - **Holes, by type.** Making a hole and filling one need a token that
   only the driver makes, and only for a frame's re-entry. So a level that
   is taken again cannot make or fill a hole: it does not have the token.
@@ -210,6 +219,14 @@ every block are its work.
   own tables. A stolen or woken task that lands on another worker copies
   its frames there. Under work first, the steals are few (Frigo,
   Leiserson and Randall, PLDI 1998: O(P·T∞) steal attempts).
+- **Each worker allocates from a cache of its own.** The system
+  allocator of this Mac is what threads of one process contend on (see
+  "A real run on threads"). The binary's global allocator keeps, for
+  each thread, free lists of small sizes over slabs it takes from the
+  system, so an allocation and a free touch nothing another worker
+  writes. *Prototyped.* What a block's world drops is freed on the
+  worker that checked it; a block frozen and dropped elsewhere frees
+  into that thread's lists, which a real one must bound.
 
 **One question asked by many.** The memory keeps, for each key, the
 task running it, if any. Where a task asks a question:
@@ -241,6 +258,17 @@ always correct. So we need neither rustc's deadlock handler nor Salsa's
 graph of who waits on whom: a waiter is let go as soon as the task it
 waits on stops stepping.
 
+What the wait saves is small. *Simulated* on a program and its library
+(1,162 blocks, 162,467 asks taken from the memory on one thread), with
+`Asks` where the probe below shows the questions independent: on 4, 8
+and 16 workers, 1.4%, 2.4% and 3.2% of those asks find no record. In
+about nine misses of ten the record's run has not started: it waits on
+a deque, the asker runs the question, and the run, when popped, takes
+the asker's record. Only a run already stepping is done twice, and
+doing each of those again costs 0.05%, 0.14% and 0.24% of the work. So
+rule 3 is a memo worth a fraction of a percent. Build it last, if at
+all: without it, rule 4 holds everywhere and the answer is the same.
+
 **Settling without a global lock on every step.** The engine counts,
 for each space, the tasks active in it (`choosing.rs`, `recount`): a
 running task in every space around it, a task blocked on a fact only in
@@ -253,6 +281,19 @@ count of 0 may be stable. On many threads:
 - a count is an atomic word, changed in place;
 - a step of a space takes the machine's settle lock: one at a time, the
   innermost first, as today, and only of a space whose count is 0.
+
+*Measured* on the net (29,012 blocks, 25.1 million task steps): 98.6%
+of task steps take no fact lock, and a step takes 0.016 on average.
+Tells are 0.0175 a step; the checker reads no fact by `AtLeast` or
+`Final`, and the one wait on a fact in each block is the block's own.
+The settle lock would be taken 226,278 times (7.8 a block, at most 492),
+against 1,583,911 rounds started (1,414,643 asks into a round, and the
+rounds run again): most rounds end with no step of a space. It
+would be held for 1.05% of all work, and in every block over 50 ms for
+at most 4.1% of the block's span with `Asks`. Workers of one block
+would find it free at least 96% of the time, so they would not queue on
+it. Blocks where it is held longer are blocks of under a millisecond,
+whose one or two settles close them, with nothing beside them to wait.
 
 A task step takes no lock but a fact's. A space whose count is 0 has no
 task in it that can step, and no task outside it can tell a fact its
@@ -306,6 +347,10 @@ deque and nothing to steal takes the head of that queue. Within the
 block's machine its tasks are like any other: a worker idle in a small
 block can steal from a large one.
 
+While a block's machine runs on one worker at a time, its world is that
+worker's alone: the stores below stay as they are today, and only the
+frozen blocks cross, as they do now.
+
 ### 5. The stores across threads
 
 Within a block, tasks on several workers share its world:
@@ -319,6 +364,16 @@ Within a block, tasks on several workers share its world:
 | the memory's records | one table | a table in shards; a record frozen once kept |
 | facts and layers | one table | a lock for each fact, as above |
 | a rule's frames | a table for each rule type | a table for each worker and rule type |
+
+How often a task step writes each store, *measured* on the net (25.1
+million task steps): the world's interning tables 6.2 times (157
+million, of which 23.2 million make a new value, 0.92 a step); arenas
+1.13; `Filled` 0.57; the keys of questions 0.35; the memory 0.29
+lookups and 0.10 records kept; facts 0.016. So inside a block shared by
+workers, the hot shared structure is the interning table, not the facts
+or the settle lock. Most interns (85%) find a value already there, so
+the table's lookups must take no lock, and only a new value may take
+one.
 
 What stays deterministic, and why:
 - Numbers. Every handle a rule sees is compared for equality only
@@ -401,102 +456,184 @@ on a scratch branch, test profile, this Mac):
 
 So a question as a task costs about 2 to 7 ns more than a frame. An ask
 costs the engine about 500 ns and its rule about 4,700 ns. The cost of
-making asks tasks is under 1%. A lock for each intern and each tell adds
-about 4 ns where today there is none. *Measured* in isolation only: how
-often a step takes one is not counted.
+making asks tasks is under 1%.
 
-**Parallelism**, *measured* from a trace of one thread (time of each block
-and each ask; the blocks each imports):
+**Locks a step would take**, *measured* on the net (section 5 has each
+store): about 7.5 a task step, most of them interning (6.2), then
+`Filled` (0.57), key interning (0.35), memory lookups (0.29), records
+kept (0.10) and facts (0.016). At 4 ns each, with no other thread, that
+is about 30 ns on a task step of 590 ns (one program) to 1.2 µs (the
+net): 3 to 5%. A lock whose line another core wrote last costs a move
+of that line between cores, several times a lock with none (*argued*,
+not measured here), which is why interning must look up with no lock.
+None of this is paid while a block's machine runs on one worker.
+
+**Parallelism**, *measured* from a trace of one thread on a program and
+the library it loads (`tests/tokens/meetings.lus`, 1,162 blocks; the
+time of each step of each run, with the blocks each imports), the
+spans computed from it:
 
 | Where | Work | Span | Work/span |
 |---|---|---|---|
-| A program and the library it loads, blocks in parallel, each in turn inside | 1.07 to 1.13 s | 83 to 93 ms | 12 to 13 |
-| … and the members of a block in parallel | | the same | 12 to 13 |
-| … and inside each block, the questions of one kind asked in a row in parallel, but under a sequence | | 33 ms | 33 to 34 |
-| … and every question of a rule in parallel (a bound) | | 7 to 8 ms | 140 to 148 |
+| Blocks in parallel, each in turn inside | 1.15 s | 85 ms | 13.4 |
+| … and the checks a rule makes (requirements) beside it | | the same | 13.4 |
+| … and inside each block, the questions of one kind asked in a row in parallel, all assumed independent | | 30.9 ms | 37.1 |
+| … the same, split wherever the probe below does not show the next question independent | | 31.2 ms | 36.7 |
+| … and every question of a rule in parallel (a bound) | | 6.9 ms | 165 |
 
-Inside one block the third estimate gives 2.0 (2.6 for the 35 blocks
-over 5 ms), against a bound of 7.9. On the whole net it gives 1.6 inside
-blocks, against a bound of 3.7: the net's largest block (515 ms) is one
-computation under 47 asks, which no ask splits. The third row is an
-estimate under an assumption: that questions of one kind asked in a row
-(the arguments of a call, the branches of a match, the elements of a
-tuple) do not read each other's answers. That holds of a bidirectional
-check, where an argument's type is computed from the earlier arguments'
-terms, not from their checks. It is *argued*, and the measure only counts
-what the assumption allows.
+The trace's clocks add about a fifth to the work: 1.15 s against 0.93 s
+unclocked. Two traces of the same program differ by up to 15% in the
+spans (another gave 34.2, 34.6 and 8.1 ms), as other sessions load the
+machine; the ratios between rows hold.
 
-**A real run on threads**, *prototyped*: the 1,174 blocks of one run
-checked again, each once those it imports were done, the longest chain
-first, on 1 to 10 threads (this Mac: 4 fast cores and 6 slow ones, shared
-with other sessions):
+Inside blocks, with the split measured: 2.1 on this program (2.7 for the
+31 blocks over 5 ms; 3.2 for its largest, of 66 ms), against a bound of
+9.1. On the whole net: 1.56 inside blocks, against 1.69 assumed and a
+bound of 4.1. Blocks over 5 ms (1,021, 57% of the work) gain 1.73;
+blocks over 200 ms (10, 14% of the work) 1.40. The five largest (450 to
+629 ms) gain nothing: each is one computation, which no ask splits.
 
-| Threads | 1 | 2 | 4 | 6 | 8 | 10 |
-|---|---|---|---|---|---|---|
-| Speedup | 0.99 | 1.53 | 2.71 | 3.36 | 3.9 to 4.0 | 4.2 to 4.6 |
-| Each block's time, against one thread | 1.0 | 1.44 | 1.51 | 1.77 | 2.12 | 2.29 |
+**Whether questions asked in a row read each other's answers**,
+*measured* by a probe. Where a rule received an answer and its next
+verb asked a question of the same kind, the engine resumed a copy of the
+rule's frame with another answer of that kind (one seen before) and
+compared what it asked. On the program above, 126,148 runs of two or
+more such asks, with 205,337 asks after the first:
 
-The workers were busy 100% of the time: the chain of blocks never kept
-one waiting. All the loss is each block running slower. Two processes
-each checking the blocks on one thread run at full speed (999 and 998
-ms against 994 ms alone); four run 1.12 times slower. So the loss at 2
-threads is contention inside one process, not the cores. Its cause is
-not found. The candidates are the threads that `GrowingStack` starts and
-hands work to, the allocator, and reference counts of blocks imported by
-many.
+| What the copy did | Asks | Share |
+|---|---|---|
+| asked the same question | 158,922 | 77.4% |
+| asked another question of the kind | 32,557 | 15.9% |
+| asked nothing, or a question of another kind | 6,747 | 3.3% |
+| a verb came between the two asks | 4,408 | 2.1% |
+| panicked on the other answer | 2,226 | 1.1% |
+| no other answer was known | 477 | 0.2% |
+
+Nearly all the dependent asks (32,485) are of `OfType`: the walk of a
+property asks a batch of parts, reads every answer, and only then
+computes the next batch (`features/properties/mod.rs`, `of_type`). Each
+batch is independent inside; the next batch depends on the last. Of
+the asks that asked nothing under another answer, most are `Infer` in a
+rule that stops at a refusal, which `Asks` keeps by its order. The
+checks (`Check`, 68,119 asks) are independent but for 72. No run read a
+fact an earlier one in its row told. 10,877 runs (5.3%) took from the
+memory a record that an earlier one in the row made: that is the
+memory's matter below, not the answer's. The probe tries one other
+answer: a question that changes only under some answers shows as
+independent, so the share is an upper bound.
+
+**A real run on threads**, *prototyped*: the 1,162 blocks of one run
+checked again with the checker, on 1 to 10 threads (this Mac: 4 fast
+cores and 6 slow ones, shared with other sessions). Each block's time,
+against one thread, taking blocks in any order:
+
+| Threads | 2 | 4 | 8 | 10 |
+|---|---|---|---|---|
+| The system allocator | 1.37 to 1.48 | 1.36 to 1.52 | 1.89 to 2.08 | |
+| An allocator with a cache for each thread | 1.01 to 1.02 | 1.12 | 1.50 | 1.61 |
+
+Two processes each on one thread run at full speed (0.93 to 0.94 s,
+against 0.92 to 0.93 alone), so the loss is inside one process. A
+profile (`xctrace`, Time Profiler) of one thread against two shows the
+checker's time per round grow from 945 to 1,267 ms. The allocator's
+small path (`_xzm_xzone_malloc_tiny`) goes from 39 to 114 ms and its
+free from 43 to 85 ms: 118 ms of the 322. The rest is spread over the
+checker's own code, as where memory written by one thread sits beside
+memory written by the other; the allocator is the one thing the two
+threads share that would place it so. What inside the allocator does
+this is not looked at: replacing the allocator removes all of it. No
+lock is waited on (0.8 ms a round in `__ulock`), no stack is handed to
+another thread, and the reference counts of blocks are touched under
+0.3 ms a round (`World::source`). With a cache for each thread (a
+prototype of about 70 lines over the system allocator), two threads run
+as fast as one, and two processes of 4 threads run each block 1.49 to
+1.65 times slower, as one process of 8 does (1.50): what is left is the
+slow cores and the other sessions. The same allocator makes one thread
+11% faster (0.83 against 0.93 s), and today's `luminus check` of this
+program 15% faster in its wall time (0.90 against 1.06 s), as the
+kernel's threads contend the same way.
+
+Taken in order, each block once those it imports are done, the longest
+chain first (`luminus_cli`, `in_order`), under the load of other
+sessions:
+
+| Threads | 2 | 4 | 8 | 10 |
+|---|---|---|---|---|
+| Speedup, the system allocator | 1.58 | 2.44 | 3.54 | 3.85 to 4.11 |
+| Speedup, a cache for each thread | 1.86 | 3.25 | 4.58 | 4.76 to 4.94 |
 
 ## What to expect on many cores
 
-- **Blocks alone**, with the contention removed: by Brent's bound,
-  between W/(W/P + S) and min(P, W/S). On 10 equal cores that is 5.4
-  to 10 times; the work/span of 12 to 13 caps it on any number of
-  cores. Measured today, with the contention: 4.2 to 4.6 times on this
-  Mac, whose cores are not equal.
-- **With `Asks` inside blocks**: the span falls to about a third (33 ms
-  against 93 ms) under the assumption above, so the cap rises to about
-  34. On this Mac that buys little: the workers are already busy. It buys
-  speed on more than about 12 cores, and on one large block (its own
-  check, 2 to 2.6 times faster).
-- Not measured: how many records the memory finds when questions run at
-  once. On one thread 40% of asks are taken from it (2.09 of 5.29
-  million). Questions running at once may not find a record not yet
-  made, and run again. The wait for a run that is stepping exists to
-  limit this.
+*Simulated* on the program above, on P equal workers, work first, with
+child stealing, the ready block of the longest chain taken when no deque
+has work, and an ask with no record run again where its record's run is
+still going:
+
+| Workers | 4 | 8 | 16 | 64 |
+|---|---|---|---|---|
+| Blocks alone | 4.00 | 8.00 | 13.4 | 13.4 |
+| With `Asks` where the probe shows independence | 3.97 | 7.89 | 15.7 | 31.7 |
+| Asks that find no record, of 162,467 | 1.4% | 2.4% | 3.2% | 6.7% |
+| Work done twice: runs already stepping | 0.05% | 0.14% | 0.24% | |
+
+- **Up to 8 cores, blocks alone use every core**, once each worker
+  allocates from its own cache. Nothing inside a block is needed.
+- **At 16 cores, the chain of blocks limits blocks alone** (85 ms of
+  1.15 s, a work/span of 13.4). `Asks` inside blocks lifts it to 15.7, a
+  gain of 17%.
+- **Beyond that, the span inside blocks limits it** (31 ms), and in the
+  net the largest blocks are single computations of 450 to 629 ms: a
+  program that holds one is bounded by it, threads or not.
+- **On this Mac**, measured with the allocator fixed: 3.25 times on 4
+  threads and 4.8 to 4.9 on 10. The gap to the simulation is the 6 slow
+  cores, each about 2.7 times slower on this work (from each block's
+  1.61 at 10 threads), and the other sessions.
+- **One large block on its own** (re-checked after an edit, say) is what
+  `Asks` speeds up most: 3.2 times for the program's largest (66 ms),
+  3 to 4 for the net's blocks of 287 to 448 ms, nothing for its five
+  largest.
+
+So parallelism inside blocks does not pay on this workload for 8 cores
+or fewer. It pays 17% on 16, and pays the latency of one large block
+re-checked alone. Its cost is section 5: stores shared by workers,
+interned 6.2 times a task step.
 
 ## Risks
 
-- **The contention found above.** Until it is found, more threads give
-  less than the chain of blocks allows. It is the first thing to remove.
-- **The memory's reuse falls on many threads** (above). Measure it once
-  `Asks` runs on threads; the wait for a stepping run is the mitigation.
-- **The settle lock.** One for each machine, taken by every step of a
-  space. The net makes 1.4 million rounds, each a space. Inside one
-  large block on many workers, this lock may be what they queue on.
-  Not measured.
 - **A rule writes `Asks` where the questions are not independent.** The
   block is then checked against a type that may not stand, with work
   thrown away, or a budget spent on a term that cannot type. The verdict
   does not change (the first refusal in the list wins), but the cost
-  does. Each use of `Asks` is a claim of the language's rules.
+  does. Each use of `Asks` is a claim of the language's rules. The
+  probe above finds 16% of asks in a row dependent, nearly all at the
+  batches of a property's walk: a rule's author must split there.
+- **Interning shared by the workers of one block.** 6.2 interns a task
+  step. A table whose lookups take a lock, or move a cache line between
+  cores, costs more than the parallelism inside a block gains. It is
+  paid only by step 7.
+- **The allocator's cache for each thread.** Memory freed on another
+  thread than the one that took it goes to the freeing thread's lists. A
+  block frozen on one worker and dropped on another moves memory from
+  one cache to another; a real allocator must give back or bound what a
+  thread holds.
 - **The primitive and the derived form drift.** L1 is not proved. The
   corpus compares them on the search's programs.
 - **The protocols' searches are small.** Two threads and one settler,
   two spaces, two facts, programs of two steps. A fault that needs three
   threads, or a deeper nesting, is not excluded.
-- **The cost of a step under locks is estimated, not measured.** 4 ns a
-  lock, against a step of about 107 ns, but the count of locks a step
-  takes is not known.
 
 ## What stays open
 
-- How often a computation's stop gathers more than one question.
-- The cause of the contention measured above.
 - Whether a large block's tasks should share workers with other blocks
   or keep one worker until they steal (locality against balance).
 - How the elaborator, which makes blocks one after another in a file,
   feeds blocks to the pool as they are made.
 - Whether rounds, which are spaces, should settle under a lock of their
-  own rather than the machine's.
+  own rather than the machine's. The measure says one lock is free 96% of
+  the time in the largest blocks.
+- Whether the allocator is a module of our own or an outside library.
+- What the slow cores of a machine like this one change in the order of
+  the blocks: the simulation's cores are equal.
 
 ## Order of the work
 
@@ -505,48 +642,71 @@ Each step lands passing and needs no later one to be correct.
 1. **The measure.** Add to the line `LUMINUS_MEASURE` writes: asks run,
    asks taken, rounds, stops, steps taken again, and each block's time.
    Today's numbers above are its baseline.
-2. **The computation that waits in place,** on one thread: the stop and
+2. **An allocator with a cache for each thread,** as the global
+   allocator of the binaries. Today's check of files on threads gains
+   from it (15% on one program), and every later step on threads needs
+   it. Measured by the re-check above: each block as fast on 2 threads
+   as on one.
+3. **Blocks on a pool,** each block's machine on one worker at a time,
+   its stores as they are. Test 2 on blocks. This is all a run on up to
+   8 cores needs, and it needs none of the steps after it.
+4. **The computation that waits in place,** on one thread: the stop and
    the driver, the resume points that exist today, then more until the
    steps taken again measure zero, then the token for holes. As the
-   earlier proposal ordered it.
-3. **`Asks`** in `luminus_rules` and the engine, its questions as tasks
+   earlier proposal ordered it. The combinator that gathers several
+   questions at a stop is not part of it.
+5. **`Asks`** in `luminus_rules` and the engine, its questions as tasks
    of the one queue there is, newest first. The four programs of the
    search join the engine's corpus. Rules start using it where they ask
-   independent questions (members, arguments, branches, elements). Drawn
-   orders now differ for real: add them to the nets (test 1).
-4. **The checks against order:** scrambled numbers and the structure
+   independent questions (members, arguments, branches, elements; a
+   property's parts batch by batch). Drawn orders now differ for real:
+   add them to the nets (test 1).
+6. **The checks against order:** scrambled numbers and the structure
    test against global state (tests 3 and 4).
-5. **Blocks on a pool,** each block's machine still on one thread at a
-   time. Find and remove the contention first, measured by the re-check
-   above against its work/span of 12 to 13. Test 2 on blocks.
-6. **The stores made shareable** (section 5), each tested alone under
-   threads.
-7. **A machine on several workers:** deques, frames by copy, facts under
-   locks, counts as atomic words, the settle lock, one question run once,
+7. **A machine on several workers,** only when runs on more than about
+   12 cores, or one large block re-checked alone, are what is wanted:
+   the stores made shareable (section 5) with interning that looks up
+   with no lock, each tested alone under threads; then deques, frames by
+   copy, facts under locks, counts as atomic words, the settle lock,
    conflicts that cancel. The Rust protocols tested against the two
-   searches (test 5), and test 2 on everything. Do this step when the
-   measure of step 5 shows the span of blocks, not the contention or the
-   cores, is what limits a run.
+   searches (test 5), and test 2 on everything. The wait for a stepping
+   run (rule 3 of "One question asked by many") last, if a measure
+   shows it saving more than its fraction of a percent.
 
 ## How it was measured
 
-- Asks and spans: counters in `luminus_machine` (`enter_rule`,
-  `back_to`, `take`) and in `luminus_checker::admit_stating`, with a
-  clock at each frame pushed and popped, on a scratch branch. Each block
-  wrote one line with its time, its imports, its asks and three spans of
-  its frame tree. The net: `cargo test -p luminus_cli --test programs --
+- Asks and spans of the earlier part of this round: counters in
+  `luminus_machine` (`enter_rule`, `back_to`, `take`) and in
+  `luminus_checker::admit_stating`, with a clock at each frame pushed and
+  popped. The net: `cargo test -p luminus_cli --test programs --
   net=programs`. One program: `luminus check --root std=library` on
   `tests/traits/errors.lus`, `tests/levels/stated_reads.lus`,
   `tests/termination/structural.lus` and `tests/tokens/meetings.lus`.
-  The clocks add about 40 ns to an ask of about 5 µs.
 - The cost of a question as a task: an example in `luminus_machine` that
   timed each operation 20 million times.
-- The re-check on threads: the CLI kept every block the kernel admitted,
-  then checked them all again with the checker, on 1 to 10 threads.
-- The scratch branch and its examples are deleted. The searches stay in
-  this round's directory: `threads/quiescence.py` (about two minutes)
-  and `threads/once.py` (about ten seconds), each with the variants that
-  show it can fail.
+- The re-check on threads: an example of `luminus_cli` checked the
+  library and one program with a `Base`, then checked every block it
+  admitted again with the checker, in any order or with `in_order`, on 1
+  to 10 threads, with the system allocator or with a global allocator of
+  the example's own. The profile: `xctrace record --template 'Time
+  Profiler'` of 8 rounds on 2 threads against 6 on 1, the samples under
+  `admit_stating` summed by function.
+- The trace: the machine numbered each run (a frame pushed, a round, a
+  requirement), and gave each a list in order of its own time between
+  steps, the runs it asked, the records it took (with the run that made
+  each), the checks it spawned and the facts it read (with the run that
+  last told each). The probe resumed a copy of the frame (`Rules::copy`)
+  with another answer seen of the same question type, under
+  `catch_unwind`, and its time was left out of the work. Spans were
+  computed from the lists, at the end of each block; the simulation
+  replayed them in Python. The net ran with the probe for the spans,
+  and without it for the counts of stores and stops.
+- The stops: `settled` noted each step that stopped, with every
+  question it wanted, and the questions the last step read.
+- The scratch branch, its examples and its scripts are deleted. The
+  searches stay in this round's directory: `threads/quiescence.py`
+  (about two minutes) and `threads/once.py` (about ten seconds), each
+  with the variants that show it can fail.
 
 ## Sources
 
