@@ -37,10 +37,16 @@ uses it. Nothing here knows a term or a rule.
   its push gave, with no length while shared; `Interned<T>`, an arena
   that keeps each value once; `Filled<K, V>`, the memo of a pure
   function; a `Handle` of either, with equality and no order, since its
-  number follows the order of the steps; and `Kept`, what a rule
+  number follows the order of the steps; `Kept`, what a rule
   keeps of its own across its steps: `Array`, `Dictionary` and `Boxed`,
-  never changed once made, each by a `Copy` handle with no equality.
+  never changed once made, each by a `Copy` handle with no equality;
+  and `Tally`, a count rules add to and none reads, for a measure.
   Their module is the one place of the compiler with `unsafe`.
+- `Numbering`: how an arena numbers its handles and the machine its
+  cells. Where debug assertions are on, a cipher drawn per run
+  (`LUMINUS_NUMBERING`, or `numbered` for a part of a run), so a test
+  that compares two draws finds an answer that reads a number; where
+  they are off, the index, at no cost.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is

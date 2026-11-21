@@ -12,7 +12,7 @@
 //! read a variable by its level, to compare two places, and to name one.
 
 use luminus_rules::{Asked, Cell, CellKind, Stage, ValueId};
-use luminus_structures::{Chains, Id, Interner, List, MapRoot, PersistentMaps};
+use luminus_structures::{Chains, Id, Interner, List, MapRoot, Numbering, PersistentMaps};
 
 /// A place: the steps of the rule being run, then the places of the asks
 /// above it, innermost first. The innermost step is a counter beside the
@@ -108,6 +108,9 @@ pub struct Names {
     opens: PersistentMaps<Key, Option<ValueId>>,
     keys: Interner<KeyName>,
     cells: Interner<CellName>,
+    /// How cells are numbered as rules hold them (`luminus_structures`,
+    /// `numbering.rs`): keys never reach a rule, and stay dense.
+    cell_numbering: Numbering,
 }
 
 impl Names {
@@ -120,6 +123,7 @@ impl Names {
             opens: PersistentMaps::new(),
             keys: Interner::new(),
             cells: Interner::new(),
+            cell_numbering: Numbering::drawn(),
         }
     }
 
@@ -328,10 +332,15 @@ impl Names {
                 step: self.here(place),
             },
         };
-        Cell::new(self.cells.intern(name).index(), kind)
+        Cell::new(
+            self.cell_numbering.number(self.cells.intern(name).index()),
+            kind,
+        )
     }
 
     pub fn cell_name(&self, cell: Cell) -> CellName {
-        *self.cells.get(Id::from_index(cell.index()))
+        *self
+            .cells
+            .get(Id::from_index(self.cell_numbering.index(cell.index())))
     }
 }

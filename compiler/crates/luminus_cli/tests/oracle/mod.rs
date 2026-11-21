@@ -15,7 +15,11 @@
 //! Each block is also shown to the checker, which replaces this kernel
 //! and must admit it on its own (`luminus_checker`): the marks of the
 //! program say which errors stand, so a block admitted where none is
-//! marked is one the language admits. Each block is also written again
+//! marked is one the language admits. The checker is shown it twice, its
+//! stores numbering what they push by two draws (`luminus_structures`,
+//! `numbering.rs`: the run's, `LUMINUS_NUMBERING`, and the next), and
+//! must say the same of it: its verdict, its fault written out and the
+//! table of its levels. Each block is also written again
 //! with no change, which must be admitted, and with its names changed,
 //! which must be admitted too. Each
 //! copy, and with `tunings=all` each mutant, is shown again to a kernel
@@ -555,11 +559,23 @@ fn block(unit: &Unit, options: &Options, found: &mut Found) {
     // The checker, which the kernel of today is replaced by, admits the
     // block on its own: the program's marks say which errors stand, so a
     // block admitted where none is marked is one the language admits.
-    let (verdict, described) = luminus_checker::admit_described(block);
-    if verdict != luminus_checker::Verdict::Admitted {
+    // Under another numbering of its stores it says the same.
+    let said = luminus_checker::admit_stating(block);
+    let (verdict, described, _) = &said;
+    if *verdict != luminus_checker::Verdict::Admitted {
         fail(
             found,
             format!("the checker answers {verdict:?}: {described}"),
+        );
+    }
+    let renumbered = luminus_structures::numbered(
+        luminus_structures::Numbering::draw_of_run().wrapping_add(1),
+        || luminus_checker::admit_stating(block),
+    );
+    if renumbered != said {
+        fail(
+            found,
+            format!("the checker says {said:?}, and under another numbering {renumbered:?}"),
         );
     }
     for (change, said) in [

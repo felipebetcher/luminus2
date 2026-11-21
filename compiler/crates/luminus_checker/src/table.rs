@@ -298,7 +298,7 @@ impl World<'_> {
 type Path = Vec<Site>;
 
 /// The table a block states, by paths, for `Table::state` to name.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Table {
     edges: Vec<(Option<Path>, u32, Option<Path>)>,
     ranks: Vec<(Path, u32)>,

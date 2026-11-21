@@ -24,7 +24,8 @@
 //!
 //! A `Handle` of either is compared for equality only. Its number follows
 //! the order of the pushes, which differs between two orders of the same
-//! steps, so it has no order, and nothing hands out a store's values in
+//! steps, and where the tests run, a bijection drawn per run
+//! (`numbering.rs`), so it has no order, and nothing hands out a store's values in
 //! the order of their numbers while rules share it. Two values interned
 //! are equal exactly where their handles are, whatever the order. The
 //! hash of a handle follows its number, which no answer can see: the
@@ -70,7 +71,7 @@ pub use kept::{Array, Boxed, Dictionary, Kept};
 
 use std::hash::{BuildHasher, Hash};
 
-use crate::{Id, InternTable, Map, WordBuildHasher};
+use crate::{Id, InternTable, Map, Numbering, WordBuildHasher};
 
 /// The handle of a value in an `Arena` or an `Interned`: equality only.
 ///
@@ -171,6 +172,8 @@ pub struct Arena<T> {
     /// Blocks of `BLOCK` values. A block is made with its whole capacity
     /// and never grows past it, so a value never moves once pushed.
     blocks: UnsafeCell<Vec<Vec<T>>>,
+    /// How its handles are numbered (`numbering.rs`).
+    numbering: Numbering,
 }
 
 // SAFETY: a push adds a value no handle reached before, and a read reaches
@@ -183,6 +186,7 @@ impl<T> Arena<T> {
     pub fn new() -> Self {
         Arena {
             blocks: UnsafeCell::new(Vec::new()),
+            numbering: Numbering::drawn(),
         }
     }
 
@@ -201,18 +205,18 @@ impl<T> Arena<T> {
         let index = (blocks.len() - 1) * BLOCK + blocks.last().map_or(0, Vec::len);
         blocks.last_mut().expect("a block was made").push(value);
         Handle {
-            id: Id::from_index(index),
+            id: Id::from_index(self.numbering.number(index)),
         }
     }
 
     /// The value its push gave `handle` for.
     #[must_use]
     pub fn get(&self, handle: Handle<T>) -> &T {
-        let id = handle.id;
+        let index = self.numbering.index(handle.id.index());
         // SAFETY: as in `push`: the value lives in a block's buffer, which
         // no later push moves or changes, as long as the arena is.
         let blocks = unsafe { &*self.blocks.get() };
-        &blocks[id.index() / BLOCK][id.index() % BLOCK]
+        &blocks[index / BLOCK][index % BLOCK]
     }
 
     /// The values, once the arena is no longer shared, in the order

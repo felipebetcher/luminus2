@@ -1137,6 +1137,12 @@ const DECIDERS: &[Decider] = &[
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
+        "luminus_structures/src/numbering.rs",
+        &["NUMBERS"],
+        "how many values a store numbers where the tests run, a bound past which it \
+         panics, so that a number and the tag of a cell fit a word of 32 bits",
+    ),
+    (
         "luminus_machine/src/lib.rs",
         &["QUANTUM"],
         "how many steps a task takes before the others have a turn: the order of the \
