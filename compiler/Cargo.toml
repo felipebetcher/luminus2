@@ -27,7 +27,7 @@ luminus_checker = { path = "crates/luminus_checker" }
 # (`luminus_rule`).
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+syn = { version = "3", features = ["full", "visit", "visit-mut"] }
 
 # The tests run the checker, and unoptimized it is several times slower
 # than it takes to optimize it lightly: the suite after a change to the

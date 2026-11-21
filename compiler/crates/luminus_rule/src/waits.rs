@@ -62,7 +62,8 @@ use syn::visit::{self, Visit};
 use syn::visit_mut::{self, VisitMut};
 use syn::{
     Arm, BinOp, Block, Expr, ExprAsync, ExprAwait, ExprClosure, ExprIf, GenericParam, Ident, Item,
-    ItemFn, Lifetime, Local, Macro, PatIdent, ReturnType, Stmt, Type, WherePredicate, parse_quote,
+    ItemFn, Lifetime, Local, Macro, Pat, PatIdent, ReturnType, Stmt, Type, WherePredicate,
+    parse_quote,
 };
 
 use crate::awaits::{awaits_in_closures, parenthesized, rewrite_arguments, tokens_await};
@@ -469,9 +470,7 @@ impl Form {
             Expr::Match(branch) => {
                 if holds_await(&*branch.expr)
                     || branch.arms.iter().any(|arm| {
-                        arm.guard
-                            .as_ref()
-                            .is_some_and(|(_, guard)| holds_await(&**guard))
+                        guard_of(&arm.pat).is_some_and(holds_await)
                             || (holds_await(&*arm.body) && shadows(bound_in_arm(arm)))
                     })
                 {
@@ -480,8 +479,8 @@ impl Form {
                 let mut branch = branch.clone();
                 self.plain_in(&mut branch.expr);
                 for arm in &mut branch.arms {
-                    if let Some((_, guard)) = &mut arm.guard {
-                        self.plain_in(guard);
+                    if let Pat::Guard(guarded) = &mut arm.pat {
+                        self.plain_in(&mut guarded.guard);
                     }
                     let body = statements_of(&arm.body);
                     *arm.body = Expr::Verbatim(self.branch(&body, arm_position, arm_k));
@@ -680,6 +679,14 @@ fn items_apart(statements: &[Stmt]) -> (Vec<&Stmt>, Vec<Stmt>) {
         .cloned()
         .collect();
     (items, others)
+}
+
+/// The guard of the pattern of an arm.
+fn guard_of(pattern: &Pat) -> Option<&Expr> {
+    match pattern {
+        Pat::Guard(guarded) => Some(&guarded.guard),
+        _ => None,
+    }
 }
 
 /// The statements of a branch: its block's, or its expression as the
