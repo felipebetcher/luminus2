@@ -88,7 +88,15 @@ pub(crate) struct Computed {
     /// Stops a run waited for in place, its frames kept, and runs of
     /// `head_waited` taken again from their start for a stop in plain code.
     pub(crate) waited_in_place: Tally,
+    /// Stops by the code that read: layout reading a layout, layout
+    /// reading a class, conversion reading one value, conversion and
+    /// equality reading a class.
+    pub(crate) stops_at: [Tally; 5],
     pub(crate) waited_taken_again: Tally,
+    /// Pauses taken up a second time as a trial, and those whose two
+    /// takings up did not end alike (none, where frames copy).
+    pub(crate) trials: Tally,
+    pub(crate) trials_unlike: Tally,
 }
 
 /// Whether `head_answered` drives its run itself, so that a frame waits
@@ -816,7 +824,7 @@ pub(crate) fn waited<'b, T, Begin>(
 ) -> Result<(Budget, Result<T, Wrong>), Refusal>
 where
     Begin: FnMut(crate::pausable::Resume) -> crate::pausable::Start<Result<T, Wrong>> + Copy,
-    T: Copy,
+    T: Copy + std::fmt::Debug,
 {
     let mut start = start;
     let mut budget = budget;
@@ -867,6 +875,35 @@ where
         };
         let answer = answer_of(at, wanted, world).await?;
         budget.replies = budget.replies.insert(wanted, answer, world);
+        // A trial: the paused stacks taken up from a copy, on a copy of the
+        // budget, to their end or next pause; taken up again, they must end
+        // the same way.
+        if crate::pausable::TRIALS
+            && let Some(waits) = paused
+        {
+            let ended = |driven: &crate::pausable::Driven<Result<T, Wrong>>| match driven {
+                crate::pausable::Driven::Done(result) => format!("{result:?}"),
+                crate::pausable::Driven::Waits(wanted, _, _) => format!("waits {wanted:?}"),
+            };
+            let mut endings = Vec::new();
+            for _ in 0..2 {
+                let mut copy = budget;
+                let mut work = copy.work(&world.kept, Array::new(), None);
+                work.reads.extend_from_slice(reads.read(world));
+                let driven = crate::pausable::drive_waiting(
+                    &mut work,
+                    &world.kept,
+                    Some((waits, std::marker::PhantomData)),
+                    &mut start,
+                );
+                endings.push(ended(&driven));
+            }
+            world.computed.trials.add(1);
+            if endings[0] != endings[1] {
+                world.computed.trials_unlike.add(1);
+            }
+            debug_assert_eq!(endings[0], endings[1], "two takings up of one pause");
+        }
     }
 }
 

@@ -791,6 +791,7 @@ pub(crate) fn drive_waiting<T>(
                     paused.floor == floor && paused.values_floor == values_floor,
                     "frames taken up where they stood"
                 );
+                let counted = TRIALS.then(luminus_structures::thread_counts);
                 let bytes = paused.frames.read(kept);
                 std::ptr::copy_nonoverlapping(
                     bytes.as_ptr(),
@@ -805,6 +806,14 @@ pub(crate) fn drive_waiting<T>(
                     bytes.len(),
                 );
                 (*frames).values_top = values_floor + bytes.len();
+                if let Some(before) = counted {
+                    let after = luminus_structures::thread_counts();
+                    copied(
+                        1,
+                        (*frames).top - floor + (*frames).values_top - values_floor,
+                        after.0 - before.0,
+                    );
+                }
                 Some(marker)
             }
             None => match start(resume) {
@@ -826,12 +835,17 @@ pub(crate) fn drive_waiting<T>(
                     (*frames).values.add(values_floor),
                     (*frames).values_top - values_floor,
                 );
+                let counted = TRIALS.then(luminus_structures::thread_counts);
                 let paused = Paused {
-                    frames: luminus_structures::Array::of(frame_bytes.iter().copied(), kept),
-                    values: luminus_structures::Array::of(value_bytes.iter().copied(), kept),
+                    frames: luminus_structures::Array::of_slice(frame_bytes, kept),
+                    values: luminus_structures::Array::of_slice(value_bytes, kept),
                     floor,
                     values_floor,
                 };
+                if let Some(before) = counted {
+                    let after = luminus_structures::thread_counts();
+                    copied(0, frame_bytes.len() + value_bytes.len(), after.0 - before.0);
+                }
                 Driven::Waits(wanted, paused, marker)
             }
         };
@@ -862,6 +876,103 @@ unsafe fn drive_until(resume: Resume, floor: usize) -> Option<crate::waiting::Wa
                     return None;
                 }
             }
+        }
+    }
+}
+
+/// Whether the measure counts what saving and taking up paused stacks
+/// cost, and `waited` takes each pause up twice, as a trial would
+/// (`LUMINUS_TRIALS` set at compile time).
+pub(crate) const TRIALS: bool = option_env!("LUMINUS_TRIALS").is_some();
+
+/// The sizes the copies are counted by: at most 256 bytes, 1 KiB, 4 KiB,
+/// 16 KiB, 64 KiB, and more.
+const COPY_SIZES: [usize; 5] = [256, 1 << 10, 4 << 10, 16 << 10, 64 << 10];
+
+std::thread_local! {
+    /// For saves (0) and take-ups (1), by size: copies, bytes and
+    /// instructions, the counts' own cost in them.
+    static COPIES: std::cell::Cell<[[[u64; 3]; 6]; 2]> = const { std::cell::Cell::new([[[0; 3]; 6]; 2]) };
+}
+
+fn copied(kind: usize, bytes: usize, instructions: u64) {
+    let size = COPY_SIZES
+        .iter()
+        .position(|&size| bytes <= size)
+        .unwrap_or(5);
+    COPIES.with(|copies| {
+        let mut all = copies.get();
+        let row = &mut all[kind][size];
+        row[0] += 1;
+        row[1] += bytes as u64;
+        row[2] += instructions;
+        copies.set(all);
+    });
+}
+
+/// The copies counted on this thread since the last call, written for the
+/// measure: `kind:size:copies:bytes:instructions` for each counted.
+pub(crate) fn copies_taken() -> String {
+    let all = COPIES.with(|copies| copies.replace([[[0; 3]; 6]; 2]));
+    let mut out = Vec::new();
+    for (kind, sizes) in all.iter().enumerate() {
+        for (size, row) in sizes.iter().enumerate() {
+            if row[0] > 0 {
+                out.push(format!("{kind}:{size}:{}:{}:{}", row[0], row[1], row[2]));
+            }
+        }
+    }
+    out.join(",")
+}
+
+#[cfg(test)]
+mod copies {
+    use luminus_structures::{Array, Kept};
+
+    /// What saving paused stacks of each size into the world's store and
+    /// taking them up cost, in instructions: `cargo test -p
+    /// luminus_checker --lib copies -- --nocapture`.
+    #[test]
+    fn cost_by_size() {
+        let kept = Kept::new();
+        let mut stack = vec![0_u8; 4 << 20];
+        for (index, byte) in stack.iter_mut().enumerate() {
+            *byte = index as u8;
+        }
+        let pair = {
+            let before = luminus_structures::thread_counts();
+            let after = luminus_structures::thread_counts();
+            after.0 - before.0
+        };
+        for size in [
+            256,
+            1 << 10,
+            4 << 10,
+            16 << 10,
+            64 << 10,
+            256 << 10,
+            1 << 20,
+        ] {
+            let rounds = 64;
+            let (mut saved, mut taken) = (0, 0);
+            for _ in 0..rounds {
+                let before = luminus_structures::thread_counts();
+                let array = Array::of_slice(&stack[..size], &kept);
+                let between = luminus_structures::thread_counts();
+                let bytes = array.read(&kept);
+                stack[size..2 * size].copy_from_slice(bytes);
+                let after = luminus_structures::thread_counts();
+                saved += between.0 - before.0 - pair;
+                taken += after.0 - between.0 - pair;
+                assert_eq!(&stack[size..2 * size], &stack[..size]);
+            }
+            println!(
+                "copy\\t{size}\\tsave {}\\ttake up {}\\tsave per byte {:.2}\\ttake up per byte {:.3}",
+                saved / rounds,
+                taken / rounds,
+                saved as f64 / rounds as f64 / size as f64,
+                taken as f64 / rounds as f64 / size as f64
+            );
         }
     }
 }

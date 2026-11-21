@@ -254,6 +254,30 @@ impl<T: Copy + 'static> Array<T> {
         values.fold(reserved, |array, value| array.with(value, kept))
     }
 
+    /// The array of `values`, copied whole: one copy of their bytes, where
+    /// `of` writes them one at a time.
+    pub fn of_slice(values: &[T], kept: &(impl AsRef<Kept> + ?Sized)) -> Self {
+        let kept = kept.as_ref();
+        let array = Array::new().reserved(values.len(), kept);
+        if values.is_empty() {
+            return array;
+        }
+        // SAFETY: as in `with`; `reserved` made room for the values at the
+        // end of a chunk of `T` that no array reads past its own length.
+        let chunks = unsafe { &mut *kept.chunks.get() };
+        let chunk = Array::<T>::chunk_of_mut(chunks, array.chunk);
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                values.as_ptr(),
+                chunk.start.cast::<T>().as_ptr().add(array.len()),
+                values.len(),
+            );
+        }
+        let length = u32::try_from(values.len()).expect("an array of fewer than 2^32 values");
+        chunk.filled = length;
+        Array { length, ..array }
+    }
+
     /// The array, in a chunk where `more` values after it can be written
     /// in place.
     fn reserved(self, more: usize, kept: &Kept) -> Self {

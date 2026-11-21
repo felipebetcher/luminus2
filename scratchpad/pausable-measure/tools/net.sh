@@ -25,7 +25,7 @@ for run in a b; do
   LUMINUS_THREADS=6 LUMINUS_MEASURE=$file "$here/limit.py" 300 12000 "/tmp/pm/bin-$name-$profile" net=programs 2>&1 | tail -2 | tr '\n' ' '
   echo
   printf '%s %s %s\t' "$name" "$profile" "$run"
-  "$here/total.sh" "$file" | awk '$1 ~ /^(instructions|cycles|again_instructions|again_runs|taken_again|steps_again|stops_layout|stops_property|stops_read_again|stopped|waited_in_place|waited_taken_again)$/ { printf "%s=%s ", $1, $2 } END { print "" }'
+  "$here/total.sh" "$file" | awk '$1 ~ /^(instructions|cycles|again_instructions|again_runs|taken_again|steps_again|stops_layout|stops_property|stops_read_again|stopped|waited_in_place|waited_taken_again|trials|trials_unlike)$/ { printf "%s=%s ", $1, $2 } END { print "" }'
   lines "$file" > /tmp/pm/lines
   if [ -f /tmp/pm/reference.lines ]; then
     cmp -s /tmp/pm/lines /tmp/pm/reference.lines && echo "  same verdicts and counts" || echo "  DIFFERENT verdicts or counts"

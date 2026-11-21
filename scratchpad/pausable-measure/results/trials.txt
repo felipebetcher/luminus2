@@ -1,0 +1,10 @@
+# Trials on the programs net, test profile, evaluation in the final form (records off, waiting in place):
+# each of the 2426 pauses taken up twice from a copy, then once for real; all ended alike (trials_unlike=0).
+# Copies of paused stacks (frames and lists), instructions less the 1749 of the counts inside the span:
+save     <=256 B   copies   3704  mean bytes    112  instructions per copy    461
+save     <=1 KiB   copies     96  mean bytes    384  instructions per copy    593
+take up  <=256 B   copies   7134  mean bytes    112  instructions per copy    135
+take up  <=1 KiB   copies    144  mean bytes    384  instructions per copy    183
+# By size, unit test `cargo test -p luminus_checker --lib copies` (Kept::of_slice, then a copy back):
+# 256 B: save 1377, take up 111; 4 KiB: 3378, 831; 64 KiB: 43015, 12351; 1 MiB: 662457, 196671 (0.63 and 0.19 per byte).
+# Before of_slice, saving through Array::of cost 39.5 instructions per byte.

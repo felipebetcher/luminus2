@@ -239,7 +239,11 @@ impl Reader<'_, '_> {
         if self.world.depth(self.context) != self.depth {
             return Ok(None);
         }
-        self.class_answer(work, type_).map(Some)
+        let class = self.class_answer(work, type_);
+        if matches!(class, Err(Wrong::Stopped)) {
+            self.world.computed.stops_at[3].add(1);
+        }
+        class.map(Some)
     }
 }
 

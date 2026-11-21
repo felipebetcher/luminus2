@@ -852,7 +852,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.table_former(work, type_)?
             && matches!(table, Some(Table::Array | Table::Unaligned))
         {
-            match self.class_answer(work, type_)?.in_program {
+            let class = self.class_answer(work, type_);
+            if matches!(class, Err(Wrong::Stopped)) {
+                self.world.computed.stops_at[1].add(1);
+            }
+            match class?.in_program {
                 Answer::Maybe => return Ok(None),
                 Answer::No => return Ok(Some(self.empty(words, true).value)),
                 Answer::Yes => {}
@@ -912,8 +916,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Found, Wrong> {
         let type_ = self.weak_head(work, type_)?;
         let question = self.laying(call, inside, type_);
-        let answer = self.answered(work, Wanted::Layout(question))?;
-        Ok(self.world.laid(answer))
+        let answer = self.answered(work, Wanted::Layout(question));
+        if matches!(answer, Err(Wrong::Stopped)) {
+            self.world.computed.stops_at[0].add(1);
+        }
+        Ok(self.world.laid(answer?))
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read

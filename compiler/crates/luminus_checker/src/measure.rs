@@ -63,7 +63,7 @@ pub(crate) fn measure(
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
          steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tsteps_again={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
-         again_runs={}\tagain_instructions={}\tstops_layout={}\tstops_property={}\tstops_read_again={}\twaited_in_place={}\twaited_taken_again={}\n",
+         again_runs={}\tagain_instructions={}\tstops_layout={}\tstops_property={}\tstops_read_again={}\twaited_in_place={}\twaited_taken_again={}\tstops_at={:?}\ttrials={}\ttrials_unlike={}\tcopies={}\n",
         computed.computations.total(),
         computed.stopped.total(),
         computed.taken_again.total(),
@@ -77,6 +77,10 @@ pub(crate) fn measure(
         computed.stops_read_again.total(),
         computed.waited_in_place.total(),
         computed.waited_taken_again.total(),
+        computed.stops_at.each_mut().map(|tally| tally.total()),
+        computed.trials.total(),
+        computed.trials_unlike.total(),
+        crate::pausable::copies_taken(),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

@@ -479,7 +479,11 @@ impl Converting<'_, '_> {
                 self.reader.context,
                 self.reader.clock,
             );
-            let answer = self.reader.answered(work, Wanted::Property(question))?;
+            let answer = self.reader.answered(work, Wanted::Property(question));
+            if matches!(answer, Err(Wrong::Stopped)) {
+                self.reader.world.computed.stops_at[2].add(1);
+            }
+            let answer = answer?;
             if Answered::of(answer).0 == 1 {
                 return Ok(true);
             }
