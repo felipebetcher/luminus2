@@ -1,0 +1,45 @@
+# The comparison (convert.rs) in start form, measured on the programs net, 6 threads.
+# Forms, each built with the flags shown, two runs that checked every block each (three for Current release):
+#   Plain    plain code without records: evaluate.rs of 701f8dd2, convert.rs and arithmetic.rs of 51d33f24,
+#            no WAIT branch (tools/plain.sh); LUMINUS_NO_RECORDS=1.
+#   Current  the checker of 51d33f24: evaluation in start form, convert.rs plain; LUMINUS_NO_RECORDS=1 LUMINUS_WAIT=1.
+#   NoWait   convert.rs in start form (49e7ad17, af4bf0b2), LUMINUS_NO_RECORDS=1: no rule waits in place.
+#   Convert  the same, LUMINUS_NO_RECORDS=1 LUMINUS_WAIT=1: the conversion rule waits in place too.
+#   ConvertTrials  Convert built with LUMINUS_TRIALS=1 (49e7ad17, before the count of stops that may not wait).
+# Every run: same verdicts and counts as /tmp/pm/reference.lines.
+
+
+test: checker instructions (G), corrected; runs that checked every block
+  form          instr     vs P  vs Base vs Base+R1 vs Plain vs Current after stops  cycles runs
+  Plain        261.47        -        -          -    +0.0%      -0.6%       17.85    83.3 2
+  Current      263.08        -        -          -    +0.6%      +0.0%       18.28    92.0 2
+  NoWait       264.33        -        -          -    +1.1%      +0.5%       18.44    95.3 2
+  Convert      263.27        -        -          -    +0.7%      +0.1%       18.14    91.9 2
+  ConvertTrials   263.85        -        -          -    +0.9%      +0.3%       18.05    86.0 2
+
+release: checker instructions (G), corrected; runs that checked every block
+  form          instr     vs P  vs Base vs Base+R1 vs Plain vs Current after stops  cycles runs
+  Plain        182.98        -        -          -    +0.0%      -0.4%       13.18    58.4 2
+  Current      183.77        -        -          -    +0.4%      +0.0%       13.51    61.3 3
+  NoWait       181.67        -        -          -    -0.7%      -1.1%       13.34    65.9 2
+  Convert      181.16        -        -          -    -1.0%      -1.4%       13.15    64.6 2
+
+form          profile runs  waited_in_place waited_taken_again steps_taken_again after_stops_G  stops_by_site[layout:layout,layout:class,conversion:one_value,class,may_not_wait]
+Plain         test       2                0                  0           5637257         17.85  [13838, 1623, 90805, 48, 0]
+Plain         release    2                0                  0           5637257         13.18  [13838, 1623, 90805, 48, 0]
+Current       test       2             2426               2886           5553318         18.28  [13838, 1623, 90805, 48, 0]
+Current       release    3             2426               2886           5553318         13.51  [13838, 1623, 90805, 48, 0]
+NoWait        test       2                0                  0           5637257         18.44  [13838, 1623, 90805, 48, 90841]
+NoWait        release    2                0                  0           5637257         13.34  [13838, 1623, 90805, 48, 90841]
+Convert       test       2            12549               5718           5362415         18.14  [13838, 1623, 90805, 48, 81823]
+Convert       release    2            12549               5718           5362415         13.15  [13838, 1623, 90805, 48, 81823]
+ConvertTrials test       2            12549               5718           5362415         18.05  [14042, 1663, 95507, 48, 0]
+    copies: 19745 saves, mean 1307 B, 1105 instructions each; 37647 take-ups, 355 instructions each
+
+# The fifth site counts the stops at a read in start form where the run may not wait. Of the 90,805
+# stops at the one-value read, 81,823 are in comparisons called from plain code. A sample of one in
+# 200 of them, by their native stacks: 51% under unify.rs (Unifying::same), 43% under reading.rs
+# (Hole::atom, reading numbers), 3% under taking_apart.rs, 2% under memory/cut.rs, under 1% inside
+# the conversion rule itself.
+# Cycles move by several percent between runs of one binary on this shared machine; read the
+# instructions.

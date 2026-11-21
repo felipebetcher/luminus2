@@ -87,3 +87,16 @@ calls that costs 3502 instructions, which `summary.py` takes off.
   The checker as committed is this form. `features/mod.rs` and
   `waiting.rs` call the merged starts, so the forms before
   `forms_merged_start.py` build only without their `WAIT` branches.
+
+## The comparison in start form
+
+`convert.rs` is written by hand in start form, as the committed checker
+has it: each comparison runs plain up to its first call that may wait.
+What it reads under is a `Copy` value each frame holds (`Comparing`); the
+needs it makes are a stack in the run (`Work::make`), which `waited`
+carries across a pause. `Converting` is the plain entry the other modules
+call. The conversion rule (`features/conversion.rs`) drives its frames
+through `waited`, and a read of a one-value property or of a class waits
+in place (`Reader::answered_start`). `tools/plain.sh` writes the plain
+checker of the baseline, and `tools/plain.sh restore` puts HEAD back.
+`results/convert.txt` holds the numbers.
