@@ -32,8 +32,8 @@ order.
 
 ### The numbers
 
-From the earlier round, on the programs net (420 programs, 29,011
-blocks), measured:
+Computations, on the programs net (420 programs, 29,011 blocks),
+measured:
 
 | What | Count |
 |---|---|
@@ -46,8 +46,8 @@ blocks), measured:
 | Time of the checker's runs of the machine / thrown away | 34.6 s / 3.4 s |
 | An engine step | about 107 ns |
 
-This round, on the same net (29,012 blocks), measured with counters on a
-scratch branch:
+Asks, on the net (29,012 blocks), measured with counters on a scratch
+branch:
 
 | What | Count |
 |---|---|
@@ -66,7 +66,7 @@ average. The engine's part of an ask is about 0.5 µs.
 
 ## Are the two problems one?
 
-The user's intuition was tested link by link. It holds in part.
+The intuition that they are one was tested link by link. It holds in part.
 
 1. **One question asked as a task gains nothing.** The asker has no step
    while its question runs: it waits for the answer either way. A task of
@@ -152,7 +152,9 @@ the one door to parallelism for rules and computations alike.
   (`../proof/rules/HolesMadeOnce.v`), from the place discipline of every
   reached machine (`places_fresh`, `reached_full` in
   `../proof/rules/Preserved.v`, which rests on seven step lemmas
-  admitted there, as `ends_alike` does).
+  admitted there; `ends_alike` rests on the invariants of a reached
+  machine, which `../proof/rules/Invariants.v` states and admits). Both
+  are checked by the searches on every state they reach.
 - `Asks` means "asked whatever the others answer". It may answer a
   program that asking in turn leaves stuck: one question reads a fact the
   other tells. *Searched*: "Asks: two questions in flight, the first
@@ -170,11 +172,10 @@ prove it, is under "The proofs".
 
 ### 2. The computation that waits in place
 
-This is the earlier round's candidate B, unchanged in its core. The
-measurements above still argue for it. The two other candidates stay as
-they were weighed there: each level a coroutine (A) puts a cost on 22
-million computations that never stop, and computations as questions (C)
-costs more in asks than it saves.
+This is candidate B of the proposal this document replaces. The
+measurements above argue for it. The two others: each level a coroutine
+(A) puts a cost on 22 million computations that never stop, and
+computations as questions (C) costs more in asks than it saves.
 
 - A computation stays a plain function returning `Result<_, Wrong>`.
 - A missing answer **stops** it. The stop unwinds by `?`.
@@ -269,7 +270,8 @@ run ends; each asks again. A task waiting on a run is counted as a task
 that can step, in every space around it. So a wait always points at a
 task that can step, and such a task ends its run, stops being able to
 step or leaves in finitely many steps (each run ends: the budget refuses
-where one would not). So no wait lasts for ever. When a run ends, its
+where one would not). So no wait lasts for ever: L3, section 7,
+*searched*, not proved. When a run ends, its
 waiters take its record only where it holds for them: each fact it read,
 each question it asked (and what the questions open said of it) and each
 tell it made, checked where the waiter asks. Otherwise the waiter runs
@@ -366,8 +368,8 @@ a step of its own. It checks that every space the settler steps is
 settled by a scan; that no ending leaves a task that can step, waits on
 a run or has lost a wake; that every count is what a scan finds; that no
 cycle of steps exists; and that every ending of the threads is an ending
-of the reference. Nothing failed, every interleaving of each system
-explored (`threads/run.sh`):
+of the reference. Nothing failed. Every interleaving of each system was
+explored, but for the 23 cut at 2 million states (`threads/run.sh`):
 
 | Systems drawn | Workers | Systems | States | Cut at 2M states |
 |---|---|---|---|---|
@@ -382,14 +384,17 @@ answers 1,136, run again 1,136; a fact read whole frozen 1,812; a
 conflict failing an attempt 453, a trial 339; a stuck attempt or block
 refused 3,717, a stuck trial 3,220; a record taken 1,109; a task
 waiting on another's run 974; a fault 175; three threads busy at once
-4,906. Nine variants each fail, on systems written by hand and on drawn
-ones: a reader that registers without the lock, a teller that uncounts
-itself before it counts the task it woke, waiting on a run whose task
-cannot step, taking a record without checking what it read, "stepping"
-as not waiting on a fact or a run, a task waiting on a run counted
-nowhere, a failed attempt's waiting tasks left counted, a join of a kept
-space that wakes nothing, and a new space's count set after it can be
-seen.
+4,906. Nine variants of the protocol fail, so the search can see a fault:
+a reader that registers without the lock, a teller that uncounts itself
+before it counts the task it woke, waiting on a run whose task cannot
+step, taking a record without checking what it read, "stepping" as not
+waiting on a fact or a run, a task waiting on a run counted nowhere, a
+failed attempt's waiting tasks left counted, a join of a kept space that
+wakes nothing, and a new space's count set after it can be seen. Eight
+fail on the systems written by hand. Seven fail on the first 500 systems
+drawn from seed 3: all but `leave_blocked` and `keep_no_wake`, which
+fail only on the systems by hand; `runwait_uncounted` fails only on a
+drawn system.
 
 **Conflicts, refusals and faults.**
 - A conflict fails its attempt at once: an atomic mark on the attempt,
@@ -434,9 +439,9 @@ deque and nothing to steal takes the head of that queue. Within the
 block's machine its tasks are like any other: a worker idle in a small
 block can steal from a large one.
 
-While a block's machine runs on one worker at a time, its world is that
-worker's alone: the stores below stay as they are today, and only the
-frozen blocks cross, as they do now.
+Until a block's machine runs on several workers (step 7), it runs on one
+at a time and its world is that worker's alone: the stores below stay as
+they are today, and only the frozen blocks cross, as they do now.
 
 ### 5. The stores across threads
 
@@ -481,7 +486,7 @@ With `Asks`, several tasks are ready, so orders differ for real.
    `Machine::draw_order`: the verdict, its data, the block's facts and its
    table of levels must be the same.
 2. **Threads on the nets.** The same, on 1, 2 and 8 workers. The
-   prototype below already compared the verdicts of 1,174 blocks on 1 to
+   prototype below already compared the verdicts of 1,162 blocks on 1 to
    10 threads: all the same (*measured*, with no `Asks`, so this shows
    only that blocks are independent).
 3. **Scrambled numbers.** In test builds, each store starts its numbers
@@ -502,12 +507,12 @@ With `Asks`, several tasks are ready, so orders differ for real.
    the order only where a conflict may drop the writer first (Machine.v);
    so test builds run each block once more with a schedule that takes a
    step that fails an attempt only where nothing else can step. *Searched*
-   (`threads/protocol.ml`, `faults`): of 20,000 systems aimed at the
-   race (tasks of an attempt that read a fact whole, write it and fail,
-   beside each other, alone, nested or in a trial), 922 fault in some
-   order and 81 of those only in some orders; every order that takes
-   conflicts last faults in all 922, and taking conflicts first misses
-   77. Every thread schedule is a Machine.v order (L2), so, as far as
+   (`threads/protocol.ml`, `faults`, seed 1): of 20,000 systems aimed at
+   the race (tasks of an attempt that read a fact whole, write it and
+   fail, beside each other, alone, nested or in a trial), 896 fault in
+   some order and 68 of those only in some orders; every order that takes
+   conflicts last faults in all 896, and taking conflicts first misses
+   61. Every thread schedule is a Machine.v order (L2), so, as far as
    the search reaches, this one schedule finds every fault threads can
    reach. A conflict met by a join that refuses is left out of the
    search (its model has none): for it, this is *argued*.
@@ -524,7 +529,8 @@ stand as they are. Of the four lemmas the design adds:
   block of up to three nodes asking at once, with two questions of up to
   two; two questions asked at once, the first every rule of up to three
   nodes over asks, holes, attempts, later stages and rounds; one question
-  asked twice, and a round beside a question) and seven programs by hand,
+  asked twice, a round beside a question, and asks inside an attempt)
+  and seven programs by hand,
   the primitive ends alike in every order, its endings are the derived
   form's (verdicts, facts, what a stuck block waited on, what a refused
   one met, cells compared as cells), and no hole is made twice.
@@ -558,11 +564,12 @@ stand as they are. Of the four lemmas the design adds:
 - **Holes run twice**: two runs of one question at once make holes
   apart, and neither makes a hole made already. *Proved*:
   `holes_made_once` (`../proof/rules/HolesMadeOnce.v`), over every
-  reached machine, from
-  `places_fresh`. It rests, as `ends_alike` does, on the invariants of a
-  reached machine, whose preservation has seven step lemmas admitted in
-  `Preserved.v` (a group cleared, kept or resumed, and a trial opened or
-  given back), which the searches check on every state.
+  reached machine, from `places_fresh`. The proof rests on seven step
+  lemmas admitted in `Preserved.v` (a conflict, a round kept, a block
+  leaving, and a settled group's trial opened, ended, kept or refused).
+  `ends_alike` rests on the invariants of a reached machine, admitted in
+  `Invariants.v`. The searches check both on every state.
+
 
 What remains argued: that the Rust's atomic sections are those of
 `protocol.ml` (test 5 checks it), the parts `protocol.ml` leaves out
@@ -590,12 +597,10 @@ costs the engine about 500 ns and its rule about 4,700 ns. The cost of
 making asks tasks is under 1%.
 
 **Locks a step would take**, *measured* on the net (section 5 has each
-store): about 7.5 a task step, most of them interning (6.2), then
-`Filled` (0.57), key interning (0.35), memory lookups (0.29), records
-kept (0.10) and facts (0.016). At 4 ns each, with no other thread, that
-is about 30 ns on a task step of 590 ns (one program) to 1.2 µs (the
-net): 3 to 5%. A lock whose line another core wrote last costs a move
-of that line between cores, several times a lock with none (*argued*,
+store): about 7.5 a task step, 6.2 of them interning. At 4 ns each, with no
+other thread, that is about 30 ns on a task step of 590 ns (one program)
+to 1.2 µs (the net): 2.5 to 5%. A lock whose line another core wrote last
+costs a move of that line between cores, several times a lock with none (*argued*,
 not measured here), which is why interning must look up with no lock.
 None of this is paid while a block's machine runs on one worker.
 
@@ -749,9 +754,11 @@ interned 6.2 times a task step.
   thread holds.
 - **The primitive and the derived form drift.** L1 is not proved. The
   corpus compares them on the search's programs.
-- **The protocols' searches are small.** Two threads and one settler,
-  two spaces, two facts, programs of two steps. A fault that needs three
-  threads, or a deeper nesting, is not excluded.
+- **The protocols' searches are small.** Three workers (four in one
+  sweep) and one settler, a block of 2 to 4 steps, five spaces at most,
+  four facts, three questions, and the 23 systems cut at 2 million
+  states. A fault that needs more workers, a deeper nesting or a larger
+  program is not excluded.
 
 ## What stays open
 
@@ -761,7 +768,7 @@ interned 6.2 times a task step.
   feeds blocks to the pool as they are made.
 - Whether rounds, which are spaces, should settle under a lock of their
   own rather than the machine's. The measure says one lock is free 96% of
-  the time in the largest blocks.
+  the time in every block over 50 ms.
 - Whether the allocator is a module of our own or an outside library.
 - What the slow cores of a machine like this one change in the order of
   the blocks: the simulation's cores are equal.
@@ -784,14 +791,14 @@ Each step lands passing and needs no later one to be correct.
 4. **The computation that waits in place,** on one thread: the stop and
    the driver, the resume points that exist today, then more until the
    steps taken again measure zero, then the token for holes. As the
-   earlier proposal ordered it. The combinator that gathers several
-   questions at a stop is not part of it.
+   proposal this document replaces ordered it. The combinator that
+   gathers several questions at a stop is not part of it.
 5. **`Asks`** in `luminus_rules` and the engine, its questions as tasks
-   of the one queue there is, newest first. The four programs of the
-   search join the engine's corpus. Rules start using it where they ask
+   of the one queue there is, newest first. The programs of `asks.ml`
+   join the engine's corpus (L1). Rules start using it where they ask
    independent questions (members, arguments, branches, elements; a
-   property's parts batch by batch). Drawn orders now differ for real:
-   add them to the nets (test 1).
+   property's parts batch by batch). Drawn orders now differ for real: add them to the
+   nets, with the schedule that takes conflicts last (tests 1 and 6).
 6. **The checks against order:** scrambled numbers and the structure
    test against global state (tests 3 and 4).
 7. **A machine on several workers,** only when runs on more than about
@@ -799,14 +806,14 @@ Each step lands passing and needs no later one to be correct.
    the stores made shareable (section 5) with interning that looks up
    with no lock, each tested alone under threads; then deques, frames by
    copy, facts under locks, counts as atomic words, the settle lock,
-   conflicts that cancel. The Rust protocols tested against the two
-   searches (test 5), and test 2 on everything. The wait for a stepping
-   run (rule 3 of "One question asked by many") last, if a measure
-   shows it saving more than its fraction of a percent.
+   conflicts that cancel. The Rust protocols tested against
+   `protocol.ml` (test 5), and test 2 on everything. The wait for a
+   stepping run (rule 3 of "One question asked by many") last, if a
+   measure shows it saving more than its fraction of a percent.
 
 ## How it was measured
 
-- Asks and spans of the earlier part of this round: counters in
+- Asks and spans: counters in
   `luminus_machine` (`enter_rule`, `back_to`, `take`) and in
   `luminus_checker::admit_stating`, with a clock at each frame pushed and
   popped. The net: `cargo test -p luminus_cli --test programs --
@@ -835,13 +842,12 @@ Each step lands passing and needs no later one to be correct.
 - The stops: `settled` noted each step that stopped, with every
   question it wanted, and the questions the last step read.
 - The scratch branch, its examples and its scripts are deleted. The
-  search of the protocols stays in this round's directory,
-  `threads/protocol.ml` (`threads/run.sh`), with the variants that show
-  it can fail.
+  search of the protocols is `threads/protocol.ml` (`threads/run.sh`),
+  with the variants that show it can fail.
 
 ## Sources
 
-Read this round (by a research agent, from the primary sources):
+Read for this design (by a research agent, from the primary sources):
 - Frigo, Leiserson and Randall, "The implementation of the Cilk-5
   multithreaded language", PLDI 1998. Taken: the work-first principle;
   T_P ≤ T_1/P + c∞·T∞; O(P·T∞) steal attempts; a spawn costs 2 to 6
@@ -878,7 +884,8 @@ Read this round (by a research agent, from the primary sources):
   contention, and costs more than one counter without it. One counter for
   each space is the choice here, as LVish and Bazel make.
 
-From the earlier round, read then: the Skyframe `StateMachine` guide,
+Read for the proposal this document replaces: the Skyframe
+`StateMachine` guide,
 `snowleopard/build` (restarting against suspending schedulers), Lean's
 `SyntheticMVars.lean` and `Meta/Basic.lean`.
 
