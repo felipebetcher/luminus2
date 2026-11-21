@@ -32,7 +32,10 @@ is your call, and you will keep building on it.
   of a minute or less. A run that reaches it is the finding: something
   costs more than it should.
 - Use as few outside libraries as the work allows. BLAKE3 and SQLite are
-  settled.
+  settled, and `syn`, `quote` and `proc-macro2` for the macros: a macro
+  rewrites the syntax tree of the code it is given, which raw tokens show
+  only by guessing, and it points its errors at the writer's code. They
+  run only at compile time.
 - Write in English, in plain short sentences. Write only what the code
   cannot show.
 - Commits follow Conventional Commits and say what changed. Commit as you

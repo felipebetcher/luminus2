@@ -23,6 +23,11 @@ luminus_rule = { path = "crates/luminus_rule" }
 luminus_rules = { path = "crates/luminus_rules" }
 luminus_machine = { path = "crates/luminus_machine" }
 luminus_checker = { path = "crates/luminus_checker" }
+# The macros read and write Rust syntax with these, at compile time only
+# (`luminus_rule`).
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 
 # The tests run the checker, and unoptimized it is several times slower
 # than it takes to optimize it lightly: the suite after a change to the

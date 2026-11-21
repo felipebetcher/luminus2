@@ -157,8 +157,8 @@ const RECURSIONS: &[(&str, &str)] = &[
          priorities are hashes of its items",
     ),
     (
-        "luminus_rule/src/lib.rs awaits",
-        "one level for each group of tokens nested in the body of a rule, as written",
+        "luminus_rule/src/awaits.rs tokens_await",
+        "one level for each group of tokens nested in the function, as written",
     ),
 ];
 

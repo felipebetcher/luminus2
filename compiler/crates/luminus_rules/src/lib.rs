@@ -6,7 +6,7 @@
 
 #![feature(coroutine_trait, const_type_name, associated_type_defaults)]
 
-pub use luminus_rule::rule;
+pub use luminus_rule::{answers, rule};
 
 mod declared;
 mod indices;
