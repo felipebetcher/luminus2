@@ -90,7 +90,8 @@ pub(crate) struct Computed {
     pub(crate) waited_in_place: Tally,
     /// Stops by the code that read: layout reading a layout, layout
     /// reading a class, conversion reading one value, conversion and
-    /// equality reading a class.
+    /// equality reading a class; and, of those that read in start form,
+    /// the stops where the run may not wait (`answered_start`).
     pub(crate) stops_at: [Tally; 5],
     pub(crate) waited_taken_again: Tally,
     /// Pauses taken up a second time as a trial, and those whose two
@@ -622,6 +623,7 @@ impl Reader<'_, '_> {
         }
         self.world.computed.stops_at[site].add(1);
         if !crate::pausable::may_wait(resume) {
+            self.world.computed.stops_at[4].add(1);
             return crate::pausable::Start::Done(answer);
         }
         resume.work().unstop(mark);
