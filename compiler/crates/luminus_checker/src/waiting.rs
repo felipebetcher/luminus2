@@ -17,8 +17,9 @@
 //!
 //! **Resume points.** A call of a resume point (`Work::resume_point`)
 //! records what it gave for the level around it: a comparison
-//! (`convert.rs`), a closure evaluated and a head opened (`evaluate.rs`),
-//! and the step of a rule, around them all. A stop that crosses one notes
+//! (`convert.rs`), a closure evaluated, a head opened whole or one step
+//! (`evaluate.rs`), the type of a value found (`propositions.rs`), and the
+//! step of a rule, around them all. A stop that crosses one notes
 //! its frame: its call, which holds all its level reads but the replies,
 //! and what the calls of resume points it made before the stop gave
 //! (`Frame`). The rule asks the question, adds its reply, and takes the
@@ -97,29 +98,31 @@ pub(crate) struct Frame {
 }
 
 /// What a call of a resume point gave, with the answers it read in the
-/// order it read them: handed back to the call made again, which reads
-/// them again.
+/// order it read them and the needs of levels it made: handed back to the
+/// call made again, which reads them again and makes them again.
 #[derive(Clone, Copy, Debug)]
 struct Handed {
     gave: Result<Given, Wrong>,
     reads: Array<Wanted>,
+    needs: Array<Need>,
 }
 
 /// What a call of a resume point gave, in the run: the answers it read
-/// are those the run read from `from` to `to`.
+/// and the needs it made are those of the run in these ranges.
 #[derive(Clone, Copy, Debug)]
 struct Record {
     gave: Result<Given, Wrong>,
-    from: usize,
-    to: usize,
+    reads: (usize, usize),
+    needs: (usize, usize),
 }
 
-/// Where the records and the answers read of a call of a resume point
-/// start.
+/// Where the records, the answers read and the needs of a call of a
+/// resume point start.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Mark {
     records: usize,
     reads: usize,
+    needs: usize,
 }
 
 /// The call of a resume point, with all its level reads but the replies:
@@ -134,40 +137,56 @@ pub(crate) enum Call {
     },
     /// A value opened to its weak head where it is read.
     Opened(ReadUnder<Value>),
+    /// A value opened one step where it is read.
+    Stepped(ReadUnder<Value>),
+    /// The type of a value found where it is read.
+    Typed(ReadUnder<Value>),
 }
 
 impl Call {
-    /// What the level of this call gives, taken from its start.
-    fn run(self, world: &World<'_>, work: &mut Work<'_>) -> Result<Given, Wrong> {
-        match self {
-            Call::Comparison(call) => call.run(world, work),
+    /// What the level of this call gives, taken from its start, and the
+    /// needs of levels it made.
+    fn run(self, world: &World<'_>, work: &mut Work<'_>) -> (Result<Given, Wrong>, Vec<Need>) {
+        let gave = match self {
+            Call::Comparison(call) => {
+                return match call.run(world, work) {
+                    Ok((same, needs)) => (Ok(Given::Same(same)), needs),
+                    Err(wrong) => (Err(wrong), Vec::new()),
+                };
+            }
             Call::Evaluated { closure, read } => Reader::of(world, read)
                 .evaluated(work, closure)
                 .map(Given::Value),
             Call::Opened(read) => Reader::of(world, read)
                 .opened(work, read.subject)
                 .map(Given::Value),
-        }
+            Call::Stepped(read) => Reader::of(world, read)
+                .stepped(work, read.subject)
+                .map(Given::Found),
+            Call::Typed(read) => Reader::of(world, read)
+                .typed(work, read.subject)
+                .map(Given::Found),
+        };
+        (gave, Vec::new())
     }
 }
 
 /// What the call of a resume point gives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Given {
-    /// Whether two values compare, and the needs the comparison added.
-    Same {
-        same: bool,
-        needs: Array<Need>,
-    },
+    /// Whether two values compare.
+    Same(bool),
     Value(Value),
+    /// A value, where one is found.
+    Found(Option<Value>),
 }
 
 impl Given {
     /// What a comparison gave.
-    pub(crate) fn same(self) -> (bool, Array<Need>) {
+    pub(crate) fn same(self) -> bool {
         match self {
-            Given::Same { same, needs } => (same, needs),
-            Given::Value(_) => unreachable!("a comparison handed back what another call gave"),
+            Given::Same(same) => same,
+            _ => unreachable!("a comparison handed back what another call gave"),
         }
     }
 }
@@ -187,7 +206,20 @@ impl Recorded for Value {
     fn taken(given: Given) -> Value {
         match given {
             Given::Value(value) => value,
-            Given::Same { .. } => unreachable!("an evaluation handed back what another call gave"),
+            _ => unreachable!("an evaluation handed back what another call gave"),
+        }
+    }
+}
+
+impl Recorded for Option<Value> {
+    fn given(self) -> Given {
+        Given::Found(self)
+    }
+
+    fn taken(given: Given) -> Option<Value> {
+        match given {
+            Given::Found(found) => found,
+            _ => unreachable!("a search handed back what another call gave"),
         }
     }
 }
@@ -242,6 +274,7 @@ impl Budget {
             frames: Vec::new(),
             records: Vec::new(),
             gave,
+            needs: Vec::new(),
             handed: 0,
             again,
             steps_again: 0,
@@ -275,6 +308,9 @@ pub struct Work<'a> {
     /// What the calls of the frame this run takes up gave, and how many
     /// of them are handed back.
     gave: Array<Handed>,
+    /// The needs of levels the calls recorded made, in the ranges of
+    /// their records.
+    needs: Vec<Need>,
     handed: usize,
     again: Option<Again>,
     steps_again: u64,
@@ -316,50 +352,61 @@ impl<'a> Work<'a> {
         call: impl FnOnce() -> Call,
         level: impl FnOnce(&mut Self) -> Result<T, Wrong>,
     ) -> Result<T, Wrong> {
-        if let Some(gave) = self.handed_back() {
+        if let Some((gave, _)) = self.handed_back() {
             return gave.map(T::taken);
         }
         let mark = self.mark();
         let result = level(self);
         match result {
             Err(Wrong::Stopped) => self.stopped_in(mark, call()),
-            result => self.ended(mark, result.map(T::given)),
+            result => self.ended(mark, result.map(T::given), &[]),
         }
         result
     }
 
-    /// What the next call of a resume point gave, where this run takes up
-    /// a frame whose level made it before it stopped: the answers it read
-    /// are read again, and it is recorded again for the level around it.
-    pub(crate) fn handed_back(&mut self) -> Option<Result<Given, Wrong>> {
-        let Handed { gave, reads } = *self.gave.read(self.kept).get(self.handed)?;
+    /// What the next call of a resume point gave, and the needs it made,
+    /// where this run takes up a frame whose level made it before it
+    /// stopped: the answers it read are read again, and it is recorded
+    /// again for the level around it.
+    pub(crate) fn handed_back(&mut self) -> Option<(Result<Given, Wrong>, &'a [Need])> {
+        let Handed { gave, reads, needs } = *self.gave.read(self.kept).get(self.handed)?;
         self.handed += 1;
         if self.handed == self.gave.len() && matches!(self.again, Some(Again::Handing)) {
             self.again = None;
         }
-        let from = self.reads.len();
+        let from = (self.reads.len(), self.needs.len());
+        let needs = needs.read(self.kept);
         self.reads.extend_from_slice(reads.read(self.kept));
-        let to = self.reads.len();
-        self.records.push(Record { gave, from, to });
-        Some(gave)
+        self.needs.extend_from_slice(needs);
+        self.records.push(Record {
+            gave,
+            reads: (from.0, self.reads.len()),
+            needs: (from.1, self.needs.len()),
+        });
+        Some((gave, needs))
     }
 
-    /// Where the records and the reads of a call of a resume point start.
+    /// Where the records, the reads and the needs of a call of a resume
+    /// point start.
     pub(crate) fn mark(&self) -> Mark {
         Mark {
             records: self.records.len(),
             reads: self.reads.len(),
+            needs: self.needs.len(),
         }
     }
 
-    /// A call of a resume point that ended, made at `mark`: what its own
-    /// calls gave is dropped, and what it gave recorded.
-    pub(crate) fn ended(&mut self, mark: Mark, gave: Result<Given, Wrong>) {
+    /// A call of a resume point that ended, made at `mark`, making
+    /// `needs`: what its own calls gave is dropped, and what it gave
+    /// recorded.
+    pub(crate) fn ended(&mut self, mark: Mark, gave: Result<Given, Wrong>, needs: &[Need]) {
         self.records.truncate(mark.records);
+        self.needs.truncate(mark.needs);
+        self.needs.extend_from_slice(needs);
         self.records.push(Record {
             gave,
-            from: mark.reads,
-            to: self.reads.len(),
+            reads: (mark.reads, self.reads.len()),
+            needs: (mark.needs, self.needs.len()),
         });
     }
 
@@ -378,10 +425,11 @@ impl<'a> Work<'a> {
     /// The records from `from` on, with the answers each read, as a frame
     /// hands them back.
     fn handed_from(&mut self, from: usize) -> Array<Handed> {
-        let (kept, reads) = (self.kept, &self.reads);
+        let (kept, reads, needs) = (self.kept, &self.reads, &self.needs);
         let handed = self.records.drain(from..).map(|record| Handed {
             gave: record.gave,
-            reads: Array::of(reads[record.from..record.to].iter().copied(), kept),
+            reads: Array::of(reads[record.reads.0..record.reads.1].iter().copied(), kept),
+            needs: Array::of(needs[record.needs.0..record.needs.1].iter().copied(), kept),
         });
         Array::of(handed, kept)
     }
@@ -501,9 +549,10 @@ where
             let mut work = budget.work(&world.kept, gave, again);
             let ran = match frame {
                 Some(frame) => {
-                    let gave = frame.call.run(world, &mut work);
+                    let (gave, needs) = frame.call.run(world, &mut work);
                     let reads = Array::of(work.reads.iter().copied(), world);
-                    Ran::Frame(Handed { gave, reads })
+                    let needs = Array::of(needs, world);
+                    Ran::Frame(Handed { gave, reads, needs })
                 }
                 None => {
                     let result = step(&mut work);

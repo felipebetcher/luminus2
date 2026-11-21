@@ -89,10 +89,11 @@ takes the round whole.
   rule can run one and drop what it read: the compiler refuses it. A
   computation that reads a question with no reply stops there
   (`Wrong::Stopped`, unwound by `?`). A call of a resume point records
-  what it gave and the answers it read: a comparison, a closure
-  evaluated, a head opened, and the step around them. A stop notes the
-  frame of each it crosses, with what the calls its level made before
-  the stop gave, frozen in one array of `Kept`. The rule asks the
+  what it gave, the answers it read and the needs it made: a comparison
+  and each way of it, a closure evaluated, a head opened whole or one
+  step, the type of a value found, and the step around them. A stop
+  notes the frame of each it crosses, with what the calls its level made
+  before the stop gave, frozen in one array of `Kept`. The rule asks the
   question, adds its reply, and takes the frames up, innermost first,
   each taking its level again from its start with what its calls gave
   handed back in order. The store's memos keep what a computation that
@@ -153,9 +154,12 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   for each question.
 - **Steps still taken again.** A frame taken up runs again what lies
   between the calls of resume points its level made before the stop
-  (`waiting.rs`, `settled`). On the suite's programs, 87037 steps of a
-  rule are taken again that way, and 916330 steps of computation are
-  run again.
+  (`waiting.rs`, `settled`). On the suite's programs, 86828 steps of a
+  rule are taken again that way, and 374734 steps of computation are
+  run again: 246352 by the reading of a decided hole, whose walk keeps
+  its atoms, unknowns and problem as it goes, so no call inside it can
+  be handed back alone; the rest are a step or two of a level's own
+  before the call it stopped in.
 - **The words of a fault** are written with no reply (`waiting.rs`,
   `for_words`): a part whose writing stops at an answer is written `…`.
   No rule reads them.

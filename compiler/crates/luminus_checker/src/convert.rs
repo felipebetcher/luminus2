@@ -31,10 +31,10 @@
 //! (`equality.rs`).
 //!
 //! **Stopping.** A comparison that reads an answer its rule holds no
-//! reply to stops there (`waiting.rs`). The comparison of two values and
-//! of parts that must all hold are resume points: each records whether it
-//! held and the needs it made, and its call keeps all it reads under
-//! (`ComparisonCall`). Taken up, it compares again from its start, each
+//! reply to stops there (`waiting.rs`). The comparison of two values, each
+//! way of it, and parts that must all hold are resume points: each records
+//! whether it held and the needs it made, and its call keeps all it reads
+//! under (`ComparisonCall`). Taken up, it compares again from its start, each
 //! comparison it made before the stop handed back. So a way after one
 //! that stopped is tried once that one failed, and a part after one that
 //! stopped once that one held, as when nothing stops.
@@ -143,6 +143,15 @@ pub(crate) enum ComparisonCall {
         comparison: Comparison,
         under: Under,
     },
+    /// One way of comparing two values.
+    Way {
+        stage: Stage,
+        left: Value,
+        right: Value,
+        depth: u32,
+        comparison: Comparison,
+        under: Under,
+    },
     /// Parts that must all hold, at `depth`.
     Parts {
         parts: Array<Part>,
@@ -154,9 +163,15 @@ pub(crate) enum ComparisonCall {
 impl ComparisonCall {
     /// The comparison taken from its start: whether it holds, and the
     /// needs it made.
-    pub(crate) fn run(self, world: &World<'_>, work: &mut Work<'_>) -> Result<Given, Wrong> {
+    pub(crate) fn run(
+        self,
+        world: &World<'_>,
+        work: &mut Work<'_>,
+    ) -> Result<(bool, Vec<Need>), Wrong> {
         let kept = work.kept();
-        let (ComparisonCall::Values { under, .. } | ComparisonCall::Parts { under, .. }) = self;
+        let (ComparisonCall::Values { under, .. }
+        | ComparisonCall::Way { under, .. }
+        | ComparisonCall::Parts { under, .. }) = self;
         let mut converting = under.converting(world, kept);
         let same = match self {
             ComparisonCall::Values {
@@ -166,14 +181,19 @@ impl ComparisonCall {
                 comparison,
                 ..
             } => converting.compared(work, depth, (left, right), comparison)?,
+            ComparisonCall::Way {
+                stage,
+                left,
+                right,
+                depth,
+                comparison,
+                ..
+            } => converting.stage(work, stage, depth, (left, right), comparison)?,
             ComparisonCall::Parts { parts, depth, .. } => {
                 converting.all_hold(work, depth, parts.read(kept))?
             }
         };
-        Ok(Given::Same {
-            same,
-            needs: Array::of(converting.needs, kept),
-        })
+        Ok((same, converting.needs))
     }
 }
 
@@ -181,7 +201,7 @@ impl ComparisonCall {
 /// by their heads, as linear forms, by what an `Equal` stands for, as two
 /// proofs, and as values of a type of one value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Stage {
+pub(crate) enum Stage {
     Written,
     Heads,
     Linear,
@@ -264,8 +284,8 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
-        if let Some(gave) = work.handed_back() {
-            return self.taken(work, gave);
+        if let Some(handed) = work.handed_back() {
+            return self.taken(handed);
         }
         let (mark, around, read) = (work.mark(), self.kept(), self.reader);
         let same = self.compared(work, depth, (left, right), comparison);
@@ -280,11 +300,11 @@ impl Converting<'_, '_> {
         })
     }
 
-    /// What a comparison handed back gave: whether it holds, with its
-    /// needs added to these.
-    fn taken(&mut self, work: &Work<'_>, gave: Result<Given, Wrong>) -> Result<bool, Wrong> {
-        let (same, needs) = gave?.same();
-        self.needs.extend_from_slice(needs.read(work.kept()));
+    /// What a comparison handed back gave: whether it holds, with the
+    /// needs it made added to these.
+    fn taken(&mut self, (gave, needs): (Result<Given, Wrong>, &[Need])) -> Result<bool, Wrong> {
+        let same = gave?.same();
+        self.needs.extend_from_slice(needs);
         Ok(same)
     }
 
@@ -304,10 +324,7 @@ impl Converting<'_, '_> {
                 let call = call(self.under(read, work.kept()));
                 work.stopped_in(mark, Call::Comparison(call));
             }
-            same => {
-                let needs = Array::of(self.needs[around..].iter().copied(), work.kept());
-                work.ended(mark, same.map(|same| Given::Same { same, needs }));
-            }
+            same => work.ended(mark, same.map(Given::Same), &self.needs[around..]),
         }
         same
     }
@@ -324,12 +341,38 @@ impl Converting<'_, '_> {
         let kept = self.kept();
         for stage in STAGES {
             self.reader.depth = depth;
-            if self.stage(work, stage, depth, (left, right), comparison)? {
+            if self.way(work, stage, depth, (left, right), comparison)? {
                 return Ok(true);
             }
             self.forget(kept);
         }
         Ok(false)
+    }
+
+    /// One way two values may be shown one: a resume point.
+    fn way(
+        &mut self,
+        work: &mut Work<'_>,
+        stage: Stage,
+        depth: u32,
+        (left, right): (Value, Value),
+        comparison: Comparison,
+    ) -> Result<bool, Wrong> {
+        if let Some(handed) = work.handed_back() {
+            return self.taken(handed);
+        }
+        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
+        let same = self.stage(work, stage, depth, (left, right), comparison);
+        self.left(work, (mark, around, read), same, |under| {
+            ComparisonCall::Way {
+                stage,
+                left,
+                right,
+                depth,
+                comparison,
+                under,
+            }
+        })
     }
 
     /// One way two values may be shown one; a way that fails having
@@ -373,8 +416,8 @@ impl Converting<'_, '_> {
         depth: u32,
         parts: &[Part],
     ) -> Result<bool, Wrong> {
-        if let Some(gave) = work.handed_back() {
-            return self.taken(work, gave);
+        if let Some(handed) = work.handed_back() {
+            return self.taken(handed);
         }
         let (mark, around, read) = (work.mark(), self.kept(), self.reader);
         let same = self.all_hold(work, depth, parts);

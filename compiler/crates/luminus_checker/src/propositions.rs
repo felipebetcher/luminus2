@@ -28,7 +28,7 @@ use luminus_terms::{Class, Declaration, Judgment, Read};
 
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::Work;
+use crate::waiting::{Call, Work};
 use crate::world::Wrong;
 
 impl Reader<'_, '_> {
@@ -57,8 +57,17 @@ impl Reader<'_, '_> {
     }
 
     /// The type of a value, where it is known with no type inferred: a
-    /// value that waits, a member applied, a proof.
+    /// value that waits, a member applied, a proof. A resume point
+    /// (`waiting.rs`).
     pub(crate) fn type_of(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
+        work.resume_point(
+            || Call::Typed(self.under(value)),
+            |work| self.typed(work, value),
+        )
+    }
+
+    /// The type of a value, as `type_of` finds it: the level of the call.
+    pub(crate) fn typed(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let (head, spine) = match store.node(value) {
             Node::Waits { head, spine } => (head, spine),

@@ -919,6 +919,18 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// unfolded as far as the clock lets it. None where its head opens no
     /// further.
     pub fn open(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
+        if !matches!(self.store().node(value), Node::Waits { .. }) {
+            return Ok(None);
+        }
+        work.resume_point(
+            || Call::Stepped(self.under(value)),
+            |work| self.stepped(work, value),
+        )
+    }
+
+    /// `value`, which waits, opened one step: the level of a head opened
+    /// one step, a resume point (`waiting.rs`).
+    pub(crate) fn stepped(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let Node::Waits { head, spine } = store.node(value) else {
             return Ok(None);
