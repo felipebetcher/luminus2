@@ -20,6 +20,7 @@ mod numbering;
 mod order;
 mod persistent;
 mod persistent_maps;
+pub mod probe;
 mod queue;
 mod sets;
 mod shareable;

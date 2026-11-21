@@ -528,8 +528,10 @@ fn run<T>(
     (gave, again): (Array<Handed>, Option<Again>),
     level: impl FnOnce(&mut Work<'_>) -> T,
 ) -> Run<T> {
+    let around = luminus_structures::probe::began();
     let mut work = budget.work(kept, gave, again);
     let gave = level(&mut work);
+    luminus_structures::probe::ended(around);
     let stop = work.stopped.map(|wanted| {
         let records = work.handed_from(0);
         (wanted, std::mem::take(&mut work.frames), records)

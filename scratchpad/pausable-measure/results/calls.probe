@@ -1,0 +1,2575 @@
+edge	0	5	2628
+edge	0	6	909
+edge	0	11	1149
+edge	0	12	1149
+edge	0	13	32
+edge	0	19	2334
+edge	0	20	26315
+edge	0	21	2834
+edge	0	22	1445
+edge	0	23	3424
+edge	0	24	3961
+edge	0	34	1135687
+edge	0	71	24126
+edge	0	91	642713
+edge	0	94	1154
+edge	0	95	15392
+edge	0	97	18
+edge	0	104	637490
+edge	0	111	1644749
+edge	0	112	675528
+edge	0	115	31764
+edge	0	117	10375
+edge	0	119	10092
+edge	0	120	9758
+edge	0	121	7344
+edge	0	122	3074
+edge	0	130	44503
+edge	0	138	11202
+edge	0	139	18
+edge	0	143	3358
+edge	0	151	16040
+edge	0	152	42125
+edge	0	175	540
+edge	0	185	343990
+edge	0	188	2645
+edge	0	193	119
+edge	0	195	21109
+edge	0	196	306
+edge	0	197	1220
+edge	0	198	62000
+edge	0	199	12626
+edge	0	200	38607
+edge	0	201	26096
+edge	0	202	6266
+edge	0	203	13464
+edge	0	204	106255
+edge	0	205	1529
+edge	0	212	2402941
+edge	0	213	1074692
+edge	0	214	1165091
+edge	0	215	441094
+edge	0	216	5874
+edge	0	217	5874
+edge	0	218	61295
+edge	0	219	21880
+edge	0	221	540
+edge	0	222	540
+edge	0	223	120419
+edge	0	226	7563
+edge	0	227	1218
+edge	0	228	108
+edge	0	229	4715
+edge	0	230	1666
+edge	0	231	6570
+edge	0	232	17060
+edge	0	233	1520
+edge	0	234	359
+edge	0	236	1108
+edge	0	237	1109
+edge	0	238	1109
+edge	0	239	1701
+edge	0	240	413
+edge	0	241	1804
+edge	0	242	1025
+edge	0	243	36
+edge	0	245	138
+edge	0	246	1314
+edge	0	247	557016
+edge	0	248	40428
+edge	0	252	530773
+edge	0	253	556968
+edge	0	262	532
+edge	0	266	3107
+edge	0	268	28572
+edge	0	275	780
+edge	0	283	2360454
+edge	0	303	4062598
+edge	0	305	1577733
+edge	0	311	8218
+edge	0	312	8218
+edge	0	313	201
+edge	0	314	8431
+edge	0	315	2433
+edge	1	1	7167
+edge	1	104	13974
+edge	1	106	598150
+edge	2	1	18055
+edge	3	1	73040
+edge	3	35	3640
+edge	3	104	435236
+edge	4	104	799256
+edge	5	4	2628
+edge	6	4	736643
+edge	7	94	5204
+edge	8	6	66
+edge	8	91	1368
+edge	8	104	878
+edge	11	12	4559
+edge	12	4	5852
+edge	12	11	624
+edge	12	12	144
+edge	12	14	5228
+edge	12	15	1248
+edge	12	18	10600
+edge	12	19	1248
+edge	12	94	1680
+edge	12	95	2190
+edge	12	104	5852
+edge	13	14	32
+edge	14	104	107
+edge	14	138	5655
+edge	15	125	2604
+edge	16	17	6268
+edge	17	16	3000
+edge	18	111	10600
+edge	19	16	3268
+edge	20	104	48947
+edge	20	112	1475
+edge	21	21	2198
+edge	21	188	108
+edge	22	21	5366
+edge	23	22	3196
+edge	23	104	3424
+edge	23	188	3256
+edge	24	22	348
+edge	24	25	308
+edge	24	71	62
+edge	24	104	6734
+edge	24	143	336
+edge	24	188	348
+edge	25	20	102
+edge	25	91	102
+edge	25	104	102
+edge	26	27	7076
+edge	26	91	1880864
+edge	26	94	6560
+edge	26	104	6516
+edge	26	110	1881104
+edge	27	28	17252
+edge	27	91	1750
+edge	28	28	6696
+edge	28	29	10547
+edge	28	30	49
+edge	28	31	21
+edge	28	32	2226
+edge	28	91	831
+edge	29	106	8908
+edge	30	104	49
+edge	31	104	21
+edge	32	34	2412
+edge	33	37	98047
+edge	33	39	117156
+edge	33	41	20946
+edge	34	35	1590363
+edge	35	36	1408972
+edge	35	37	1408972
+edge	37	38	4069375
+edge	38	36	3594276
+edge	38	39	3594276
+edge	39	3	251040
+edge	39	42	335353
+edge	39	43	250853
+edge	39	44	251432
+edge	39	45	1424105
+edge	39	46	1202091
+edge	40	36	999215
+edge	40	41	999215
+edge	41	35	966895
+edge	41	52	12
+edge	41	53	30243
+edge	41	54	4732
+edge	42	139	607054
+edge	42	186	574253
+edge	43	35	5708
+edge	43	72	10977
+edge	43	104	501706
+edge	44	149	261944
+edge	45	58	280825
+edge	46	6	735668
+edge	46	7	2602
+edge	46	35	8258
+edge	46	47	16452
+edge	46	48	7935
+edge	46	49	192
+edge	46	50	70529
+edge	46	56	647890
+edge	46	57	93586
+edge	46	58	66700
+edge	46	104	2403164
+edge	46	112	8974
+edge	47	35	32670
+edge	47	111	65440
+edge	47	265	108
+edge	48	35	7935
+edge	48	94	15870
+edge	48	146	7935
+edge	49	40	192
+edge	49	95	384
+edge	50	40	324
+edge	50	95	552
+edge	52	35	12
+edge	52	51	12
+edge	52	54	12
+edge	52	101	24
+edge	52	102	24
+edge	52	147	12
+edge	53	40	26006
+edge	53	55	4237
+edge	53	95	244
+edge	54	35	4744
+edge	54	91	9488
+edge	54	101	9488
+edge	54	147	4744
+edge	55	40	4237
+edge	56	40	647890
+edge	57	44	10512
+edge	57	59	6
+edge	58	59	347525
+edge	59	40	341355
+edge	60	61	9749
+edge	60	69	5600
+edge	60	91	324378
+edge	60	104	648756
+edge	60	112	324378
+edge	61	62	9917
+edge	61	64	809
+edge	61	66	7407
+edge	61	67	7390
+edge	61	68	7390
+edge	61	104	8216
+edge	61	111	16000
+edge	61	130	8216
+edge	62	66	9075
+edge	62	104	16454
+edge	62	111	9965
+edge	63	91	12
+edge	63	104	48
+edge	63	111	12
+edge	63	112	12
+edge	63	188	12
+edge	64	65	55
+edge	64	66	109
+edge	64	68	55
+edge	64	94	55
+edge	64	104	110
+edge	64	110	55
+edge	64	111	219
+edge	64	130	55
+edge	64	138	55
+edge	66	104	16591
+edge	67	68	6
+edge	67	106	147
+edge	68	2	10151
+edge	68	104	10267
+edge	69	61	168
+edge	69	70	4343
+edge	69	91	7419
+edge	69	104	4385
+edge	69	111	4385
+edge	70	68	2816
+edge	70	70	5647
+edge	70	72	1398
+edge	70	104	9990
+edge	70	111	2701
+edge	70	112	2355
+edge	71	72	786
+edge	71	104	1988474
+edge	72	2	1208
+edge	72	73	150
+edge	72	74	688
+edge	72	75	36
+edge	72	76	42
+edge	72	80	324
+edge	72	81	150
+edge	72	82	11592
+edge	72	83	210
+edge	72	85	30
+edge	72	104	16029
+edge	72	143	13089
+edge	73	104	300
+edge	73	111	48
+edge	73	265	42
+edge	74	94	1376
+edge	74	130	688
+edge	75	94	72
+edge	75	95	36
+edge	75	104	72
+edge	75	138	36
+edge	76	77	42
+edge	76	85	42
+edge	77	111	150
+edge	78	79	36
+edge	78	94	84
+edge	78	112	42
+edge	79	111	432
+edge	79	112	12
+edge	80	104	324
+edge	80	143	324
+edge	81	77	108
+edge	81	79	150
+edge	81	85	258
+edge	81	104	300
+edge	81	138	324
+edge	82	83	664
+edge	82	104	22992
+edge	82	138	5560
+edge	83	85	874
+edge	83	95	2456
+edge	83	111	2456
+edge	85	91	1204
+edge	85	94	1204
+edge	86	32	108
+edge	86	87	18
+edge	86	88	18
+edge	86	89	78
+edge	86	104	638
+edge	86	110	217
+edge	86	143	121
+edge	87	95	36
+edge	87	111	72
+edge	88	94	18
+edge	88	111	36
+edge	88	112	36
+edge	89	32	36
+edge	89	95	12
+edge	89	104	78
+edge	89	111	120
+edge	89	112	48
+edge	89	138	96
+edge	90	32	42
+edge	90	104	374517
+edge	90	112	42
+edge	90	138	42
+edge	90	139	388123
+edge	91	92	40982623
+edge	92	93	40016760
+edge	92	187	1916774
+edge	93	8	406
+edge	93	91	17024658
+edge	93	94	4930696
+edge	93	95	50670
+edge	93	96	4643
+edge	93	98	1713074
+edge	93	102	19011
+edge	93	131	170465
+edge	93	184	5115640
+edge	94	78	78
+edge	94	91	1675067
+edge	94	104	7269
+edge	94	112	7269
+edge	95	104	157857
+edge	96	104	4643
+edge	97	104	1454
+edge	98	99	1852876
+edge	98	104	2957171
+edge	99	100	1852888
+edge	100	91	1852912
+edge	100	101	1852912
+edge	101	91	14022
+edge	102	90	6
+edge	102	91	42658
+edge	102	95	688
+edge	102	100	24
+edge	102	101	108
+edge	102	104	219
+edge	103	91	370
+edge	103	94	370
+edge	103	102	21
+edge	103	109	391
+edge	104	105	6194590
+edge	105	106	3554015
+edge	105	187	6210778
+edge	106	107	3552500
+edge	107	26	2514326
+edge	107	86	319
+edge	107	103	391
+edge	107	108	1410948
+edge	107	109	192456
+edge	107	132	2620858
+edge	108	90	388117
+edge	108	99	12
+edge	108	110	12
+edge	109	110	192847
+edge	110	94	2258595
+edge	110	95	39511
+edge	110	98	1244097
+edge	111	91	4999688
+edge	112	91	2528284
+edge	113	4	50127
+edge	113	104	50127
+edge	113	114	45759
+edge	113	115	50127
+edge	113	264	4368
+edge	114	104	45759
+edge	114	186	45759
+edge	115	116	163782
+edge	115	138	81891
+edge	115	150	81891
+edge	116	104	327564
+edge	116	111	327564
+edge	116	138	163782
+edge	117	94	10375
+edge	117	130	10375
+edge	118	104	3233
+edge	119	104	7165
+edge	119	111	2934
+edge	119	138	17257
+edge	121	104	19916
+edge	121	111	24
+edge	122	123	3020
+edge	122	124	3766
+edge	122	154	3038
+edge	123	104	6016
+edge	124	104	8166
+edge	124	111	36
+edge	124	112	36
+edge	125	126	2604
+edge	126	127	2718
+edge	127	104	2718
+edge	127	128	66
+edge	127	138	84
+edge	127	150	84
+edge	128	129	84
+edge	128	138	84
+edge	129	111	114
+edge	129	126	114
+edge	130	104	129334
+edge	131	91	175892
+edge	131	104	170465
+edge	131	130	168491
+edge	132	60	324378
+edge	132	63	12
+edge	132	97	6
+edge	132	110	83940
+edge	132	113	41164
+edge	132	133	550
+edge	132	134	439326
+edge	132	170	8963
+edge	133	104	550
+edge	134	104	190649
+edge	134	136	205386
+edge	135	104	402364
+edge	136	135	402364
+edge	136	137	416568
+edge	138	91	6758242
+edge	139	140	2197069
+edge	140	91	655871
+edge	140	110	1328666
+edge	140	138	958969
+edge	140	141	926127
+edge	140	142	41341
+edge	141	71	728048
+edge	141	112	728048
+edge	142	71	41341
+edge	142	95	4637
+edge	142	111	39339
+edge	142	138	10470
+edge	143	144	293273
+edge	144	106	113450
+edge	144	111	2096
+edge	144	112	2542
+edge	144	143	4466
+edge	144	145	330784
+edge	144	146	2542
+edge	145	104	330784
+edge	145	139	330784
+edge	146	111	99796
+edge	147	148	3904
+edge	148	104	7808
+edge	148	111	3904
+edge	148	138	3904
+edge	148	139	3904
+edge	149	139	235312
+edge	149	143	234990
+edge	150	104	163954
+edge	150	112	81944
+edge	150	146	81944
+edge	151	106	52678
+edge	152	104	41347
+edge	152	143	36391
+edge	153	155	38607
+edge	154	158	3703
+edge	155	156	27272
+edge	155	158	77679
+edge	156	106	20716
+edge	157	111	336
+edge	158	106	65535
+edge	158	159	158578
+edge	159	160	67413
+edge	159	161	1766
+edge	159	162	27756
+edge	159	163	3002
+edge	159	164	99278
+edge	159	189	4507
+edge	160	91	112
+edge	161	111	3250
+edge	161	158	3250
+edge	162	104	27756
+edge	162	164	50899
+edge	163	111	3002
+edge	163	112	2139
+edge	163	158	5141
+edge	164	165	293867
+edge	165	106	216316
+edge	165	164	47684
+edge	165	166	906
+edge	165	167	198
+edge	165	168	74058
+edge	165	169	133295
+edge	165	190	12029
+edge	166	34	402
+edge	166	104	540
+edge	166	164	234
+edge	167	104	396
+edge	167	111	180
+edge	167	138	96
+edge	167	143	198
+edge	167	164	180
+edge	168	164	134570
+edge	169	34	132348
+edge	170	94	98
+edge	170	104	3684
+edge	170	112	1811
+edge	170	113	8963
+edge	170	118	1811
+edge	170	138	1811
+edge	170	171	408
+edge	170	172	340
+edge	170	174	903
+edge	171	14	515
+edge	171	95	713
+edge	171	104	934
+edge	171	111	1042
+edge	171	118	1024
+edge	172	104	554
+edge	172	118	291
+edge	172	173	107
+edge	173	118	107
+edge	173	171	107
+edge	174	34	903
+edge	174	94	713
+edge	174	104	903
+edge	174	112	903
+edge	174	138	903
+edge	175	177	128319
+edge	176	34	282486
+edge	177	104	174192
+edge	177	176	256638
+edge	177	178	4408
+edge	177	179	2204
+edge	177	180	64820
+edge	178	91	4408
+edge	179	111	4528
+edge	180	181	213868
+edge	181	104	213868
+edge	181	180	144282
+edge	181	183	4182
+edge	183	180	4766
+edge	185	33	236149
+edge	185	92	17945
+edge	185	105	50134
+edge	185	107	39446
+edge	185	140	316
+edge	187	186	188165
+edge	189	106	3927
+edge	189	158	3927
+edge	189	164	8770
+edge	190	2	6696
+edge	190	104	8731
+edge	190	164	7250
+edge	190	191	5383
+edge	190	192	784
+edge	190	194	6696
+edge	191	34	2274
+edge	192	91	784
+edge	192	104	784
+edge	192	111	784
+edge	192	164	2228
+edge	192	194	1568
+edge	193	34	203
+edge	193	94	49
+edge	193	104	147
+edge	193	112	119
+edge	193	138	119
+edge	193	157	119
+edge	193	158	147
+edge	193	164	378
+edge	193	194	280
+edge	194	94	8544
+edge	195	213	19626
+edge	196	213	834
+edge	197	34	2508
+edge	197	104	1220
+edge	198	91	62000
+edge	199	104	12626
+edge	199	111	40059
+edge	199	112	12626
+edge	200	153	38607
+edge	201	104	26096
+edge	202	111	6266
+edge	203	112	7058
+edge	204	20	19701
+edge	205	206	1592
+edge	206	91	14
+edge	206	94	14
+edge	206	104	14
+edge	206	138	2071
+edge	206	146	14
+edge	206	207	2085
+edge	207	208	5096
+edge	208	104	5116
+edge	208	111	3177
+edge	208	112	867
+edge	208	138	20
+edge	208	150	35
+edge	208	207	2405
+edge	208	209	1186
+edge	208	210	7
+edge	208	211	21
+edge	209	104	14
+edge	209	206	42
+edge	209	210	1068
+edge	210	207	606
+edge	211	34	21
+edge	212	91	2402941
+edge	213	104	1591182
+edge	214	71	1194111
+edge	215	213	441094
+edge	216	214	5874
+edge	217	95	1404
+edge	217	111	11786
+edge	217	213	5846
+edge	217	214	5874
+edge	217	229	684
+edge	218	91	60869
+edge	219	213	21880
+edge	220	91	137931
+edge	221	91	37720
+edge	221	111	88611
+edge	221	112	84457
+edge	221	220	122177
+edge	222	111	31340
+edge	222	213	15670
+edge	222	220	15670
+edge	223	175	230762
+edge	223	221	120419
+edge	223	222	120419
+edge	223	224	83384
+edge	224	176	25848
+edge	225	213	8781
+edge	226	34	22689
+edge	226	225	7563
+edge	227	34	4206
+edge	227	111	1938
+edge	227	112	1218
+edge	227	213	2604
+edge	227	220	84
+edge	227	221	1218
+edge	227	225	1218
+edge	228	34	108
+edge	228	91	216
+edge	228	94	108
+edge	228	218	216
+edge	229	230	6851
+edge	230	91	8517
+edge	231	95	38932
+edge	231	111	38932
+edge	231	214	17168
+edge	231	229	1452
+edge	232	231	10598
+edge	233	11	1430
+edge	233	19	1430
+edge	233	97	1430
+edge	233	104	48
+edge	233	236	1430
+edge	233	239	1430
+edge	233	244	24
+edge	233	246	42
+edge	234	237	359
+edge	234	238	359
+edge	234	240	359
+edge	235	4	4006
+edge	236	235	2538
+edge	237	235	1468
+edge	238	104	5419
+edge	239	238	3131
+edge	240	238	820
+edge	241	91	1804
+edge	241	104	1804
+edge	241	242	1804
+edge	242	34	2877
+edge	243	104	216
+edge	243	111	144
+edge	243	138	36
+edge	244	242	48
+edge	245	104	480
+edge	245	111	174
+edge	245	112	66
+edge	245	138	102
+edge	246	11	1356
+edge	246	15	1356
+edge	246	19	1356
+edge	246	111	180
+edge	246	214	90
+edge	247	104	557016
+edge	248	249	14
+edge	249	214	14
+edge	250	20	730
+edge	250	111	730
+edge	250	188	100
+edge	251	104	34052
+edge	252	213	155
+edge	253	250	6929
+edge	253	251	27899
+edge	255	256	3844772
+edge	256	255	72218
+edge	256	257	1882865
+edge	256	258	34604
+edge	256	259	56
+edge	257	255	2458365
+edge	258	254	34660
+edge	258	255	19056
+edge	259	258	56
+edge	260	261	1452553
+edge	261	255	1283886
+edge	262	255	10635
+edge	263	20	624
+edge	263	111	624
+edge	264	186	4518
+edge	265	264	150
+edge	266	270	3107
+edge	267	104	20231
+edge	267	111	32701
+edge	267	112	16313
+edge	267	268	10504
+edge	267	290	144704
+edge	267	296	40130
+edge	268	104	52990
+edge	268	111	13914
+edge	268	112	36
+edge	268	268	13878
+edge	268	290	40471
+edge	268	296	1128
+edge	269	270	2232
+edge	270	104	4355
+edge	270	111	6
+edge	270	175	36
+edge	270	271	72
+edge	270	272	36
+edge	270	289	4355
+edge	270	294	72
+edge	271	112	72
+edge	271	293	72
+edge	272	104	72
+edge	272	111	84
+edge	273	111	24
+edge	273	112	24
+edge	273	274	102
+edge	273	296	54
+edge	274	104	228
+edge	274	111	84
+edge	274	288	90
+edge	274	289	84
+edge	274	290	102
+edge	275	255	444
+edge	276	255	132
+edge	277	151	21220
+edge	277	279	1222
+edge	278	279	17
+edge	279	34	1239
+edge	280	281	1038
+edge	280	296	1784
+edge	281	104	120
+edge	281	111	52
+edge	281	151	52
+edge	281	278	23
+edge	281	282	120
+edge	281	290	1038
+edge	281	302	912
+edge	282	91	120
+edge	282	289	120
+edge	283	277	51567
+edge	283	284	2347949
+edge	283	285	2360454
+edge	284	263	18838
+edge	284	267	217065
+edge	284	273	180
+edge	284	280	3020
+edge	284	286	73778
+edge	284	287	1454433
+edge	284	291	468038
+edge	284	299	33075
+edge	284	300	20926
+edge	284	308	13972
+edge	284	310	5977
+edge	285	104	2360547
+edge	286	111	159955
+edge	287	262	1218
+edge	287	288	1454433
+edge	288	104	2208898
+edge	288	111	705467
+edge	288	289	1503431
+edge	289	138	5493673
+edge	290	104	3541036
+edge	290	112	556927
+edge	290	289	1770518
+edge	291	104	756076
+edge	291	110	418212
+edge	291	262	800
+edge	291	292	89368
+edge	291	294	914737
+edge	291	295	378670
+edge	291	296	330007
+edge	291	297	3131
+edge	292	262	542
+edge	293	289	2215057
+edge	294	111	850642
+edge	294	293	914809
+edge	295	139	756996
+edge	296	104	377583
+edge	296	295	378326
+edge	297	298	3131
+edge	298	267	1243
+edge	298	280	1272
+edge	298	310	168
+edge	299	302	27784
+edge	300	302	18416
+edge	301	288	48908
+edge	302	301	47112
+edge	303	260	1452553
+edge	303	276	324
+edge	303	284	93
+edge	303	285	93
+edge	303	304	1136406
+edge	303	307	24
+edge	304	269	2232
+edge	305	290	1577733
+edge	305	306	658877
+edge	306	111	754003
+edge	306	293	1298407
+edge	307	306	24
+edge	308	111	200
+edge	308	112	314
+edge	308	290	6470
+edge	308	296	5223
+edge	308	309	108
+edge	309	104	324
+edge	309	111	216
+edge	309	289	108
+edge	310	111	2343
+edge	310	112	1138
+edge	310	262	7543
+edge	310	301	1796
+edge	311	91	8218
+edge	311	111	9630
+edge	311	112	5107
+edge	312	91	8218
+edge	312	104	10811
+edge	312	112	2593
+edge	313	104	177
+edge	313	151	217
+edge	313	316	152
+edge	314	104	8431
+edge	315	104	4188
+edge	315	111	92
+edge	315	112	1755
+edge	315	255	36
+edge	315	293	1769
+edge	316	104	164
+edge	316	316	12
+parameters	1	108
+parameters	2	36
+parameters	3	20
+parameters	4	36
+parameters	5	36
+parameters	6	36
+parameters	7	48
+parameters	8	52
+parameters	11	36
+parameters	12	40
+parameters	13	36
+parameters	14	40
+parameters	15	44
+parameters	16	40
+parameters	17	40
+parameters	18	41
+parameters	19	16
+parameters	20	36
+parameters	21	16
+parameters	22	36
+parameters	23	36
+parameters	24	40
+parameters	25	60
+parameters	26	48
+parameters	27	56
+parameters	28	68
+parameters	29	52
+parameters	30	36
+parameters	31	36
+parameters	32	40
+parameters	33	56
+parameters	34	21
+parameters	35	21
+parameters	36	120
+parameters	37	21
+parameters	38	22
+parameters	39	22
+parameters	40	28
+parameters	41	28
+parameters	42	16
+parameters	43	20
+parameters	44	12
+parameters	45	20
+parameters	46	21
+parameters	47	52
+parameters	48	41
+parameters	49	40
+parameters	50	48
+parameters	51	20
+parameters	52	24
+parameters	53	56
+parameters	54	200
+parameters	55	56
+parameters	56	44
+parameters	57	68
+parameters	58	44
+parameters	59	72
+parameters	60	60
+parameters	61	52
+parameters	62	52
+parameters	63	60
+parameters	64	56
+parameters	65	40
+parameters	66	36
+parameters	67	44
+parameters	68	36
+parameters	69	36
+parameters	70	37
+parameters	71	36
+parameters	72	56
+parameters	73	40
+parameters	74	60
+parameters	75	60
+parameters	76	77
+parameters	77	60
+parameters	78	120
+parameters	79	100
+parameters	80	36
+parameters	81	56
+parameters	82	88
+parameters	83	124
+parameters	85	56
+parameters	86	48
+parameters	87	76
+parameters	88	92
+parameters	89	44
+parameters	90	36
+parameters	91	52
+parameters	92	52
+parameters	93	52
+parameters	94	52
+parameters	95	40
+parameters	96	44
+parameters	97	36
+parameters	98	56
+parameters	99	72
+parameters	100	76
+parameters	101	116
+parameters	102	64
+parameters	103	40
+parameters	104	36
+parameters	105	36
+parameters	106	36
+parameters	107	36
+parameters	108	60
+parameters	109	40
+parameters	110	52
+parameters	111	68
+parameters	112	68
+parameters	113	48
+parameters	114	52
+parameters	115	44
+parameters	116	72
+parameters	117	180
+parameters	118	36
+parameters	119	80
+parameters	120	200
+parameters	121	40
+parameters	122	64
+parameters	123	36
+parameters	124	36
+parameters	125	36
+parameters	126	44
+parameters	127	44
+parameters	128	72
+parameters	129	76
+parameters	130	36
+parameters	131	52
+parameters	132	48
+parameters	133	37
+parameters	134	88
+parameters	135	44
+parameters	136	84
+parameters	137	8
+parameters	138	44
+parameters	139	36
+parameters	140	36
+parameters	141	52
+parameters	142	44
+parameters	143	36
+parameters	144	36
+parameters	145	36
+parameters	146	52
+parameters	147	52
+parameters	148	56
+parameters	149	36
+parameters	150	36
+parameters	151	36
+parameters	152	37
+parameters	153	636
+parameters	154	632
+parameters	155	28
+parameters	156	12
+parameters	157	28
+parameters	158	12
+parameters	159	12
+parameters	160	12
+parameters	161	56
+parameters	162	12
+parameters	163	28
+parameters	164	20
+parameters	165	20
+parameters	166	24
+parameters	167	28
+parameters	168	41
+parameters	169	20
+parameters	170	60
+parameters	171	60
+parameters	172	60
+parameters	173	60
+parameters	174	65
+parameters	175	32
+parameters	176	16
+parameters	177	24
+parameters	178	24
+parameters	179	88
+parameters	180	25
+parameters	181	25
+parameters	183	40
+parameters	184	44
+parameters	185	56
+parameters	186	40
+parameters	187	36
+parameters	188	12
+parameters	189	12
+parameters	190	16
+parameters	191	16
+parameters	192	108
+parameters	193	49
+parameters	194	48
+parameters	195	80
+parameters	196	44
+parameters	197	56
+parameters	198	64
+parameters	199	40
+parameters	200	64
+parameters	201	36
+parameters	202	56
+parameters	203	56
+parameters	204	52
+parameters	205	68
+parameters	206	56
+parameters	207	60
+parameters	208	60
+parameters	209	68
+parameters	210	80
+parameters	211	40
+parameters	212	52
+parameters	213	44
+parameters	214	44
+parameters	215	44
+parameters	216	52
+parameters	217	74
+parameters	218	52
+parameters	219	44
+parameters	220	56
+parameters	221	56
+parameters	222	52
+parameters	223	60
+parameters	224	32
+parameters	225	48
+parameters	226	64
+parameters	227	68
+parameters	228	56
+parameters	229	56
+parameters	230	76
+parameters	231	48
+parameters	232	64
+parameters	233	92
+parameters	234	80
+parameters	235	37
+parameters	236	36
+parameters	237	36
+parameters	238	36
+parameters	239	36
+parameters	240	36
+parameters	241	40
+parameters	242	40
+parameters	243	36
+parameters	244	44
+parameters	245	36
+parameters	246	52
+parameters	247	96
+parameters	248	48
+parameters	249	44
+parameters	250	76
+parameters	251	44
+parameters	252	52
+parameters	253	76
+parameters	254	16
+parameters	255	28
+parameters	256	28
+parameters	257	28
+parameters	258	48
+parameters	259	28
+parameters	260	44
+parameters	261	40
+parameters	262	12
+parameters	263	40
+parameters	264	36
+parameters	265	36
+parameters	266	28
+parameters	267	44
+parameters	268	16
+parameters	269	20
+parameters	270	20
+parameters	271	44
+parameters	272	36
+parameters	273	44
+parameters	274	28
+parameters	275	16
+parameters	276	32
+parameters	277	13
+parameters	278	12
+parameters	279	16
+parameters	280	45
+parameters	281	25
+parameters	282	17
+parameters	283	8
+parameters	284	44
+parameters	285	12
+parameters	286	44
+parameters	287	28
+parameters	288	36
+parameters	289	20
+parameters	290	24
+parameters	291	44
+parameters	292	36
+parameters	293	20
+parameters	294	40
+parameters	295	16
+parameters	296	16
+parameters	297	12
+parameters	298	44
+parameters	299	40
+parameters	300	41
+parameters	301	24
+parameters	302	24
+parameters	303	96
+parameters	304	32
+parameters	305	8
+parameters	306	48
+parameters	307	41
+parameters	308	44
+parameters	309	20
+parameters	310	44
+parameters	311	40
+parameters	312	40
+parameters	313	48
+parameters	314	16
+parameters	315	12
+parameters	316	16
+depth	1	20746700
+depth	2	21419831
+depth	3	24925206
+depth	4	22256349
+depth	5	26096209
+depth	6	19411466
+depth	7	20281768
+depth	8	17896103
+depth	9	14299522
+depth	10	10765867
+depth	11	7693268
+depth	12	5767612
+depth	13	5544218
+depth	14	4047020
+depth	15	3628865
+depth	16	3789761
+depth	17	3535966
+depth	18	3780955
+depth	19	3588196
+depth	20	3324923
+depth	21	3212043
+depth	22	2685438
+depth	23	2463574
+depth	24	2769159
+depth	25	3147352
+depth	26	3021454
+depth	27	3815858
+depth	28	2226427
+depth	29	2674549
+depth	30	3585376
+depth	31	3081079
+depth	32	2994966
+depth	33	3373907
+depth	34	2774445
+depth	35	3164446
+depth	36	2079850
+depth	37	1484513
+depth	38	1395966
+depth	39	815852
+depth	40	779030
+depth	41	2738246
+depth	42	2224013
+depth	43	2209834
+depth	44	2689443
+depth	45	2170301
+depth	46	2144781
+depth	47	129846
+depth	48	120288
+depth	49	110654
+depth	50	105091
+depth	51	99343
+depth	52	92426
+depth	53	92300
+depth	54	84683
+depth	55	78284
+depth	56	77056
+depth	57	75082
+depth	58	72475
+depth	59	67516
+depth	60	61902
+depth	61	56953
+depth	62	56748
+depth	63	53768
+depth	64	47752
+depth	65	44326
+depth	66	40168
+depth	67	38781
+depth	68	36744
+depth	69	33635
+depth	70	31308
+depth	71	31309
+depth	72	30014
+depth	73	30342
+depth	74	27574
+depth	75	26519
+depth	76	25390
+depth	77	24675
+depth	78	23889
+depth	79	22253
+depth	80	20816
+depth	81	19533
+depth	82	19630
+depth	83	18742
+depth	84	18698
+depth	85	19511
+depth	86	18979
+depth	87	19030
+depth	88	18339
+depth	89	16955
+depth	90	16179
+depth	91	16528
+depth	92	17233
+depth	93	20058
+depth	94	19957
+depth	95	15805
+depth	96	15490
+depth	97	14091
+depth	98	13617
+depth	99	13414
+depth	100	11675
+depth	101	12858
+depth	102	13348
+depth	103	12211
+depth	104	12247
+depth	105	11568
+depth	106	11378
+depth	107	10904
+depth	108	9757
+depth	109	10175
+depth	110	9898
+depth	111	9086
+depth	112	9930
+depth	113	8545
+depth	114	8668
+depth	115	8570
+depth	116	7807
+depth	117	8863
+depth	118	7727
+depth	119	7817
+depth	120	8776
+depth	121	7850
+depth	122	7723
+depth	123	7967
+depth	124	7300
+depth	125	7598
+depth	126	6411
+depth	127	6069
+depth	128	6644
+depth	129	6076
+depth	130	6362
+depth	131	6711
+depth	132	5749
+depth	133	7053
+depth	134	6674
+depth	135	6337
+depth	136	7102
+depth	137	5811
+depth	138	6038
+depth	139	7510
+depth	140	7171
+depth	141	10454
+depth	142	8230
+depth	143	6585
+depth	144	7926
+depth	145	6132
+depth	146	5584
+depth	147	7740
+depth	148	6994
+depth	149	9681
+depth	150	7849
+depth	151	5458
+depth	152	6621
+depth	153	3947
+depth	154	3828
+depth	155	5289
+depth	156	4410
+depth	157	6277
+depth	158	6580
+depth	159	5164
+depth	160	6581
+depth	161	4053
+depth	162	3923
+depth	163	6455
+depth	164	5785
+depth	165	9230
+depth	166	7005
+depth	167	4605
+depth	168	6190
+depth	169	4680
+depth	170	4290
+depth	171	6315
+depth	172	5655
+depth	173	8280
+depth	174	7240
+depth	175	4465
+depth	176	5720
+depth	177	3500
+depth	178	3090
+depth	179	4075
+depth	180	3430
+depth	181	4710
+depth	182	5145
+depth	183	3800
+depth	184	4555
+depth	185	2920
+depth	186	2120
+depth	187	3440
+depth	188	2645
+depth	189	3640
+depth	190	3460
+depth	191	2155
+depth	192	2650
+depth	193	2285
+depth	194	1940
+depth	195	2435
+depth	196	2300
+depth	197	2695
+depth	198	3120
+depth	199	2015
+depth	200	2320
+depth	201	1885
+depth	202	1570
+depth	203	1595
+depth	204	1620
+depth	205	1735
+depth	206	1880
+depth	207	1410
+depth	208	1385
+depth	209	1385
+depth	210	845
+depth	211	1050
+depth	212	1045
+depth	213	870
+depth	214	1260
+depth	215	860
+depth	216	875
+depth	217	865
+depth	218	755
+depth	219	655
+depth	220	745
+depth	221	540
+depth	222	675
+depth	223	605
+depth	224	575
+depth	225	555
+depth	226	440
+depth	227	390
+depth	228	420
+depth	229	360
+depth	230	420
+depth	231	340
+depth	232	290
+depth	233	365
+depth	234	360
+depth	235	330
+depth	236	420
+depth	237	265
+depth	238	355
+depth	239	305
+depth	240	325
+depth	241	340
+depth	242	285
+depth	243	260
+depth	244	325
+depth	245	285
+depth	246	385
+depth	247	340
+depth	248	290
+depth	249	335
+depth	250	270
+depth	251	240
+depth	252	270
+depth	253	205
+depth	254	265
+depth	255	215
+depth	256	175
+depth	257	250
+depth	258	225
+depth	259	230
+depth	260	265
+depth	261	195
+depth	262	325
+depth	263	280
+depth	264	260
+depth	265	305
+depth	266	270
+depth	267	240
+depth	268	270
+depth	269	205
+depth	270	265
+depth	271	215
+depth	272	175
+depth	273	250
+depth	274	225
+depth	275	230
+depth	276	265
+depth	277	195
+depth	278	325
+depth	279	280
+depth	280	260
+depth	281	305
+depth	282	270
+depth	283	240
+depth	284	270
+depth	285	205
+depth	286	265
+depth	287	215
+depth	288	175
+depth	289	250
+depth	290	225
+depth	291	230
+depth	292	265
+depth	293	195
+depth	294	325
+depth	295	280
+depth	296	260
+depth	297	305
+depth	298	270
+depth	299	240
+depth	300	270
+depth	301	205
+depth	302	265
+depth	303	215
+depth	304	175
+depth	305	250
+depth	306	225
+depth	307	230
+depth	308	265
+depth	309	195
+depth	310	325
+depth	311	280
+depth	312	260
+depth	313	305
+depth	314	270
+depth	315	240
+depth	316	270
+depth	317	205
+depth	318	265
+depth	319	215
+depth	320	175
+depth	321	250
+depth	322	225
+depth	323	230
+depth	324	265
+depth	325	195
+depth	326	325
+depth	327	280
+depth	328	260
+depth	329	305
+depth	330	270
+depth	331	240
+depth	332	270
+depth	333	205
+depth	334	265
+depth	335	215
+depth	336	175
+depth	337	250
+depth	338	225
+depth	339	230
+depth	340	265
+depth	341	195
+depth	342	325
+depth	343	280
+depth	344	260
+depth	345	305
+depth	346	270
+depth	347	240
+depth	348	270
+depth	349	205
+depth	350	265
+depth	351	215
+depth	352	175
+depth	353	250
+depth	354	225
+depth	355	230
+depth	356	265
+depth	357	195
+depth	358	325
+depth	359	280
+depth	360	260
+depth	361	305
+depth	362	270
+depth	363	240
+depth	364	270
+depth	365	205
+depth	366	265
+depth	367	215
+depth	368	175
+depth	369	250
+depth	370	225
+depth	371	230
+depth	372	265
+depth	373	195
+depth	374	325
+depth	375	280
+depth	376	260
+depth	377	305
+depth	378	270
+depth	379	240
+depth	380	270
+depth	381	205
+depth	382	265
+depth	383	215
+depth	384	175
+depth	385	250
+depth	386	225
+depth	387	230
+depth	388	265
+depth	389	195
+depth	390	325
+depth	391	280
+depth	392	260
+depth	393	305
+depth	394	270
+depth	395	240
+depth	396	270
+depth	397	205
+depth	398	265
+depth	399	215
+depth	400	175
+depth	401	250
+depth	402	225
+depth	403	230
+depth	404	265
+depth	405	195
+depth	406	325
+depth	407	280
+depth	408	260
+depth	409	305
+depth	410	270
+depth	411	240
+depth	412	270
+depth	413	205
+depth	414	265
+depth	415	215
+depth	416	175
+depth	417	250
+depth	418	225
+depth	419	230
+depth	420	265
+depth	421	195
+depth	422	325
+depth	423	280
+depth	424	260
+depth	425	305
+depth	426	270
+depth	427	240
+depth	428	270
+depth	429	205
+depth	430	265
+depth	431	215
+depth	432	175
+depth	433	250
+depth	434	225
+depth	435	230
+depth	436	265
+depth	437	195
+depth	438	325
+depth	439	280
+depth	440	260
+depth	441	305
+depth	442	270
+depth	443	240
+depth	444	270
+depth	445	205
+depth	446	265
+depth	447	215
+depth	448	175
+depth	449	250
+depth	450	225
+depth	451	230
+depth	452	265
+depth	453	195
+depth	454	325
+depth	455	280
+depth	456	260
+depth	457	305
+depth	458	270
+depth	459	240
+depth	460	270
+depth	461	205
+depth	462	265
+depth	463	215
+depth	464	175
+depth	465	250
+depth	466	225
+depth	467	230
+depth	468	265
+depth	469	195
+depth	470	325
+depth	471	280
+depth	472	260
+depth	473	305
+depth	474	270
+depth	475	240
+depth	476	270
+depth	477	205
+depth	478	265
+depth	479	215
+depth	480	175
+depth	481	250
+depth	482	225
+depth	483	230
+depth	484	265
+depth	485	195
+depth	486	325
+depth	487	280
+depth	488	260
+depth	489	305
+depth	490	270
+depth	491	240
+depth	492	270
+depth	493	205
+depth	494	265
+depth	495	215
+depth	496	175
+depth	497	250
+depth	498	225
+depth	499	230
+depth	500	265
+depth	501	195
+depth	502	325
+depth	503	280
+depth	504	260
+depth	505	305
+depth	506	270
+depth	507	240
+depth	508	270
+depth	509	205
+depth	510	265
+depth	511	215
+depth	512	175
+depth	513	250
+depth	514	225
+depth	515	230
+depth	516	265
+depth	517	195
+depth	518	325
+depth	519	280
+depth	520	260
+depth	521	305
+depth	522	270
+depth	523	240
+depth	524	270
+depth	525	205
+depth	526	265
+depth	527	215
+depth	528	175
+depth	529	245
+depth	530	220
+depth	531	225
+depth	532	255
+depth	533	190
+depth	534	305
+depth	535	270
+depth	536	250
+depth	537	265
+depth	538	250
+depth	539	210
+depth	540	225
+depth	541	170
+depth	542	185
+depth	543	165
+depth	544	130
+depth	545	160
+depth	546	160
+depth	547	165
+depth	548	170
+depth	549	120
+depth	550	180
+depth	551	170
+depth	552	150
+depth	553	155
+depth	554	145
+depth	555	130
+depth	556	125
+depth	557	115
+depth	558	115
+depth	559	105
+depth	560	65
+depth	561	100
+depth	562	100
+depth	563	120
+depth	564	120
+depth	565	105
+depth	566	175
+depth	567	170
+depth	568	150
+depth	569	155
+depth	570	145
+depth	571	130
+depth	572	125
+depth	573	115
+depth	574	115
+depth	575	105
+depth	576	65
+depth	577	100
+depth	578	100
+depth	579	120
+depth	580	120
+depth	581	105
+depth	582	175
+depth	583	170
+depth	584	150
+depth	585	155
+depth	586	145
+depth	587	130
+depth	588	125
+depth	589	115
+depth	590	115
+depth	591	105
+depth	592	65
+depth	593	100
+depth	594	100
+depth	595	120
+depth	596	120
+depth	597	105
+depth	598	175
+depth	599	170
+depth	600	150
+depth	601	155
+depth	602	145
+depth	603	130
+depth	604	125
+depth	605	115
+depth	606	115
+depth	607	105
+depth	608	65
+depth	609	100
+depth	610	100
+depth	611	120
+depth	612	120
+depth	613	105
+depth	614	175
+depth	615	170
+depth	616	150
+depth	617	155
+depth	618	145
+depth	619	130
+depth	620	125
+depth	621	115
+depth	622	115
+depth	623	105
+depth	624	65
+depth	625	100
+depth	626	100
+depth	627	120
+depth	628	120
+depth	629	105
+depth	630	175
+depth	631	170
+depth	632	150
+depth	633	155
+depth	634	145
+depth	635	130
+depth	636	125
+depth	637	115
+depth	638	115
+depth	639	105
+depth	640	65
+depth	641	100
+depth	642	100
+depth	643	120
+depth	644	120
+depth	645	105
+depth	646	175
+depth	647	170
+depth	648	150
+depth	649	155
+depth	650	145
+depth	651	130
+depth	652	125
+depth	653	115
+depth	654	115
+depth	655	105
+depth	656	65
+depth	657	100
+depth	658	100
+depth	659	120
+depth	660	120
+depth	661	105
+depth	662	175
+depth	663	170
+depth	664	150
+depth	665	155
+depth	666	145
+depth	667	130
+depth	668	125
+depth	669	115
+depth	670	115
+depth	671	105
+depth	672	65
+depth	673	100
+depth	674	100
+depth	675	120
+depth	676	120
+depth	677	105
+depth	678	175
+depth	679	170
+depth	680	150
+depth	681	155
+depth	682	145
+depth	683	130
+depth	684	125
+depth	685	115
+depth	686	115
+depth	687	105
+depth	688	65
+depth	689	100
+depth	690	100
+depth	691	120
+depth	692	120
+depth	693	105
+depth	694	175
+depth	695	170
+depth	696	150
+depth	697	155
+depth	698	145
+depth	699	130
+depth	700	125
+depth	701	115
+depth	702	115
+depth	703	105
+depth	704	65
+depth	705	100
+depth	706	100
+depth	707	120
+depth	708	120
+depth	709	105
+depth	710	175
+depth	711	170
+depth	712	150
+depth	713	155
+depth	714	145
+depth	715	130
+depth	716	125
+depth	717	115
+depth	718	115
+depth	719	105
+depth	720	65
+depth	721	100
+depth	722	100
+depth	723	120
+depth	724	120
+depth	725	105
+depth	726	175
+depth	727	170
+depth	728	150
+depth	729	155
+depth	730	145
+depth	731	130
+depth	732	125
+depth	733	115
+depth	734	115
+depth	735	105
+depth	736	65
+depth	737	100
+depth	738	100
+depth	739	120
+depth	740	120
+depth	741	105
+depth	742	175
+depth	743	170
+depth	744	150
+depth	745	155
+depth	746	145
+depth	747	130
+depth	748	125
+depth	749	115
+depth	750	115
+depth	751	105
+depth	752	65
+depth	753	100
+depth	754	100
+depth	755	120
+depth	756	120
+depth	757	105
+depth	758	175
+depth	759	170
+depth	760	150
+depth	761	155
+depth	762	145
+depth	763	130
+depth	764	125
+depth	765	115
+depth	766	115
+depth	767	105
+depth	768	65
+depth	769	100
+depth	770	100
+depth	771	120
+depth	772	120
+depth	773	105
+depth	774	175
+depth	775	170
+depth	776	150
+depth	777	155
+depth	778	145
+depth	779	130
+depth	780	125
+depth	781	115
+depth	782	115
+depth	783	105
+depth	784	65
+depth	785	100
+depth	786	100
+depth	787	120
+depth	788	120
+depth	789	105
+depth	790	175
+depth	791	170
+depth	792	150
+depth	793	155
+depth	794	145
+depth	795	130
+depth	796	125
+depth	797	115
+depth	798	115
+depth	799	105
+depth	800	65
+depth	801	100
+depth	802	100
+depth	803	120
+depth	804	120
+depth	805	105
+depth	806	175
+depth	807	170
+depth	808	150
+depth	809	155
+depth	810	145
+depth	811	130
+depth	812	125
+depth	813	115
+depth	814	115
+depth	815	105
+depth	816	65
+depth	817	100
+depth	818	100
+depth	819	120
+depth	820	120
+depth	821	105
+depth	822	175
+depth	823	170
+depth	824	150
+depth	825	155
+depth	826	145
+depth	827	130
+depth	828	125
+depth	829	115
+depth	830	115
+depth	831	105
+depth	832	65
+depth	833	100
+depth	834	100
+depth	835	120
+depth	836	120
+depth	837	105
+depth	838	175
+depth	839	170
+depth	840	150
+depth	841	155
+depth	842	145
+depth	843	130
+depth	844	125
+depth	845	115
+depth	846	115
+depth	847	105
+depth	848	65
+depth	849	100
+depth	850	100
+depth	851	120
+depth	852	120
+depth	853	105
+depth	854	175
+depth	855	170
+depth	856	150
+depth	857	155
+depth	858	145
+depth	859	130
+depth	860	125
+depth	861	115
+depth	862	115
+depth	863	105
+depth	864	65
+depth	865	100
+depth	866	100
+depth	867	120
+depth	868	120
+depth	869	105
+depth	870	175
+depth	871	170
+depth	872	150
+depth	873	155
+depth	874	145
+depth	875	130
+depth	876	125
+depth	877	115
+depth	878	115
+depth	879	105
+depth	880	65
+depth	881	100
+depth	882	100
+depth	883	120
+depth	884	120
+depth	885	105
+depth	886	175
+depth	887	170
+depth	888	150
+depth	889	155
+depth	890	145
+depth	891	130
+depth	892	125
+depth	893	115
+depth	894	115
+depth	895	105
+depth	896	65
+depth	897	100
+depth	898	100
+depth	899	120
+depth	900	120
+depth	901	105
+depth	902	175
+depth	903	170
+depth	904	150
+depth	905	155
+depth	906	145
+depth	907	130
+depth	908	125
+depth	909	115
+depth	910	115
+depth	911	105
+depth	912	65
+depth	913	100
+depth	914	100
+depth	915	120
+depth	916	120
+depth	917	105
+depth	918	175
+depth	919	170
+depth	920	150
+depth	921	155
+depth	922	145
+depth	923	130
+depth	924	125
+depth	925	115
+depth	926	115
+depth	927	105
+depth	928	65
+depth	929	100
+depth	930	100
+depth	931	120
+depth	932	120
+depth	933	105
+depth	934	175
+depth	935	170
+depth	936	150
+depth	937	155
+depth	938	145
+depth	939	130
+depth	940	125
+depth	941	115
+depth	942	115
+depth	943	105
+depth	944	65
+depth	945	100
+depth	946	100
+depth	947	120
+depth	948	120
+depth	949	105
+depth	950	175
+depth	951	170
+depth	952	150
+depth	953	155
+depth	954	145
+depth	955	130
+depth	956	125
+depth	957	115
+depth	958	115
+depth	959	105
+depth	960	65
+depth	961	100
+depth	962	100
+depth	963	120
+depth	964	120
+depth	965	105
+depth	966	175
+depth	967	170
+depth	968	150
+depth	969	155
+depth	970	145
+depth	971	130
+depth	972	125
+depth	973	115
+depth	974	115
+depth	975	105
+depth	976	65
+depth	977	100
+depth	978	100
+depth	979	120
+depth	980	120
+depth	981	105
+depth	982	175
+depth	983	170
+depth	984	150
+depth	985	155
+depth	986	145
+depth	987	130
+depth	988	125
+depth	989	115
+depth	990	115
+depth	991	105
+depth	992	65
+depth	993	100
+depth	994	100
+depth	995	120
+depth	996	120
+depth	997	105
+depth	998	175
+depth	999	170
+depth	1000	150
+depth	1001	155
+depth	1002	145
+depth	1003	130
+depth	1004	125
+depth	1005	115
+depth	1006	115
+depth	1007	105
+depth	1008	65
+depth	1009	100
+depth	1010	100
+depth	1011	120
+depth	1012	120
+depth	1013	105
+depth	1014	175
+depth	1015	170
+depth	1016	150
+depth	1017	155
+depth	1018	145
+depth	1019	130
+depth	1020	125
+depth	1021	115
+depth	1022	115
+depth	1023	105
+depth	1024	65
+depth	1025	100
+depth	1026	100
+depth	1027	120
+depth	1028	120
+depth	1029	105
+depth	1030	175
+depth	1031	170
+depth	1032	150
+depth	1033	155
+depth	1034	145
+depth	1035	130
+depth	1036	125
+depth	1037	115
+depth	1038	115
+depth	1039	105
+depth	1040	65
+depth	1041	95
+depth	1042	95
+depth	1043	115
+depth	1044	110
+depth	1045	100
+depth	1046	155
+depth	1047	160
+depth	1048	140
+depth	1049	115
+depth	1050	125
+depth	1051	100
+depth	1052	80
+depth	1053	80
+depth	1054	35
+depth	1055	60
+depth	1056	25
+depth	1057	15
+depth	1058	40
+depth	1059	25
+depth	1060	20
+depth	1061	30
+depth	1062	15
+depth	1063	50
+depth	1064	40
+depth	1065	25
+depth	1066	25
+depth	1067	25
+depth	1068	20
+depth	1069	20
+recursive	0	145469246
+recursive	1	53917893
+recursive	2	27625675
+recursive	3	17590592
+recursive	4	16164718
+recursive	5	12635894
+recursive	6	11158136
+recursive	7	10632886
+recursive	8	7466830
+recursive	9	6643271
+recursive	10	428884
+recursive	11	307533
+recursive	12	218344
+recursive	13	169030
+recursive	14	131395
+recursive	15	127659
+recursive	16	102926
+recursive	17	83537
+recursive	18	67949
+recursive	19	57460
+recursive	20	50806
+recursive	21	46648
+recursive	22	39442
+recursive	23	44518
+recursive	24	49496
+recursive	25	43489
+recursive	26	35099
+recursive	27	30631
+recursive	28	33339
+recursive	29	34100
+recursive	30	28430
+recursive	31	21730
+recursive	32	18125
+recursive	33	14250
+recursive	34	9855
+recursive	35	6760
+recursive	36	4315
+recursive	37	3455
+recursive	38	2785
+recursive	39	2600
+recursive	40	2245
+recursive	41	1970
+recursive	42	2005
+recursive	43	1970
+recursive	44	2005
+recursive	45	1970
+recursive	46	2005
+recursive	47	1970
+recursive	48	2005
+recursive	49	1970
+recursive	50	2005
+recursive	51	1970
+recursive	52	2005
+recursive	53	1970
+recursive	54	2005
+recursive	55	1970
+recursive	56	2005
+recursive	57	1970
+recursive	58	2005
+recursive	59	1970
+recursive	60	2005
+recursive	61	1970
+recursive	62	2005
+recursive	63	1970
+recursive	64	2005
+recursive	65	1970
+recursive	66	2000
+recursive	67	1865
+recursive	68	1725
+recursive	69	1480
+recursive	70	1335
+recursive	71	1195
+recursive	72	1075
+recursive	73	980
+recursive	74	1015
+recursive	75	980
+recursive	76	1015
+recursive	77	980
+recursive	78	1015
+recursive	79	980
+recursive	80	1015
+recursive	81	980
+recursive	82	1015
+recursive	83	980
+recursive	84	1015
+recursive	85	980
+recursive	86	1015
+recursive	87	980
+recursive	88	1015
+recursive	89	980
+recursive	90	1015
+recursive	91	980
+recursive	92	1015
+recursive	93	980
+recursive	94	1015
+recursive	95	980
+recursive	96	1015
+recursive	97	980
+recursive	98	1015
+recursive	99	980
+recursive	100	1015
+recursive	101	980
+recursive	102	1015
+recursive	103	980
+recursive	104	1015
+recursive	105	980
+recursive	106	1015
+recursive	107	980
+recursive	108	1015
+recursive	109	980
+recursive	110	1015
+recursive	111	980
+recursive	112	1015
+recursive	113	980
+recursive	114	1015
+recursive	115	980
+recursive	116	1015
+recursive	117	980
+recursive	118	1015
+recursive	119	980
+recursive	120	1015
+recursive	121	980
+recursive	122	1015
+recursive	123	980
+recursive	124	1015
+recursive	125	980
+recursive	126	1015
+recursive	127	980
+recursive	128	1015
+recursive	129	980
+recursive	130	1010
+recursive	131	875
+recursive	132	740
+recursive	133	625
+recursive	134	525
+recursive	135	195
+recursive	136	110
+recursive	137	60
+deepest	0	4065847
+deepest	1	3138872
+deepest	2	2402143
+deepest	3	3065098
+deepest	4	3069038
+deepest	5	703772
+deepest	6	188340
+deepest	7	1045393
+deepest	8	1363146
+deepest	9	1088562
+deepest	10	1280647
+deepest	11	149430
+deepest	12	214997
+deepest	13	239724
+deepest	14	160464
+deepest	15	36564
+deepest	16	51881
+deepest	17	89291
+deepest	18	101593
+deepest	19	33605
+deepest	20	37950
+deepest	21	62848
+deepest	22	35626
+deepest	23	19132
+deepest	24	17021
+deepest	25	10356
+deepest	26	31806
+deepest	27	15916
+deepest	28	13750
+deepest	29	7682
+deepest	30	7340
+deepest	31	8114
+deepest	32	3331
+deepest	33	5375
+deepest	34	6485
+deepest	35	12369
+deepest	36	3940
+deepest	37	4578
+deepest	38	4530
+deepest	39	5269
+deepest	40	4761
+deepest	41	1439
+deepest	42	4400
+deepest	43	2688
+deepest	44	2300
+deepest	45	1952
+deepest	46	3480
+deepest	47	2840
+deepest	48	805
+deepest	49	839
+deepest	50	1271
+deepest	51	850
+deepest	52	431
+deepest	53	2507
+deepest	54	630
+deepest	55	419
+deepest	56	298
+deepest	57	352
+deepest	58	612
+deepest	59	407
+deepest	60	216
+deepest	61	416
+deepest	62	230
+deepest	63	246
+deepest	64	223
+deepest	65	157
+deepest	66	208
+deepest	67	83
+deepest	68	67
+deepest	69	157
+deepest	70	180
+deepest	71	184
+deepest	72	240
+deepest	73	85
+deepest	74	48
+deepest	75	67
+deepest	76	82
+deepest	77	98
+deepest	78	23
+deepest	79	124
+deepest	80	289
+deepest	81	114
+deepest	82	94
+deepest	83	114
+deepest	84	49
+deepest	85	76
+deepest	86	13
+deepest	87	36
+deepest	88	59
+deepest	89	142
+deepest	90	14
+deepest	91	13
+deepest	93	13
+deepest	94	185
+deepest	95	12
+deepest	96	19
+deepest	98	103
+deepest	99	12
+deepest	100	25
+deepest	101	21
+deepest	102	16
+deepest	103	18
+deepest	105	28
+deepest	107	50
+deepest	108	35
+deepest	109	36
+deepest	110	84
+deepest	111	6
+deepest	112	12
+deepest	113	6
+deepest	118	12
+deepest	121	6
+deepest	122	6
+deepest	123	6
+deepest	124	5
+deepest	135	18
+deepest	136	12
+deepest	137	6
+deepest	139	6
+deepest	145	6
+deepest	146	24
+deepest	147	12
+deepest	151	38
+deepest	152	6
+deepest	153	10
+deepest	154	5
+deepest	155	6
+deepest	156	6
+deepest	157	6
+deepest	158	6
+deepest	159	6
+deepest	162	18
+deepest	217	5
+deepest	225	15
+deepest	249	15
+deepest	550	5
+deepest	1069	5
+deepest_recursive	0	19598903
+deepest_recursive	1	1842503
+deepest_recursive	2	725816
+deepest_recursive	3	399363
+deepest_recursive	4	114784
+deepest_recursive	5	68746
+deepest_recursive	6	42893
+deepest_recursive	7	20382
+deepest_recursive	8	12421
+deepest_recursive	9	5455
+deepest_recursive	10	2792
+deepest_recursive	11	2566
+deepest_recursive	12	1103
+deepest_recursive	13	666
+deepest_recursive	14	282
+deepest_recursive	15	531
+deepest_recursive	16	242
+deepest_recursive	17	108
+deepest_recursive	18	76
+deepest_recursive	19	127
+deepest_recursive	20	156
+deepest_recursive	21	18
+deepest_recursive	22	26
+deepest_recursive	23	24
+deepest_recursive	24	21
+deepest_recursive	25	36
+deepest_recursive	26	30
+deepest_recursive	27	48
+deepest_recursive	28	12
+deepest_recursive	29	30
+deepest_recursive	34	5
+deepest_recursive	35	15
+deepest_recursive	40	15
+deepest_recursive	72	5
+deepest_recursive	137	5
+bytes_every	0	311643301
+bytes_recursive	0	311643301
+most_bytes_every	0	22840205
+most_bytes_recursive	0	22840205

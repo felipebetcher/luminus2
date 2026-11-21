@@ -1,0 +1,78 @@
+
+release: per call (evaluate, apply and read calls)
+  shape                 instr   cycles      ns  frames (evaluate, apply bytes), asked
+  plain                  44.5      8.0    1.85  ('0', '0'), 0
+  every                 126.2     28.4    6.55  ('28', '12'), 0
+  every_direct          100.0     20.9    4.86  ('28', '12'), 0
+  recursive             119.5     26.0    6.05  ('36', '12'), 0
+  recursive_direct       91.0     19.0    4.40  ('40', '12'), 0
+  driver: a stacked call costs +81.8 instructions over a plain call, a nested call +39.7
+  driver: a stacked call costs +4.7 ns over a plain call, a nested call +1.6
+  direct: a stacked call costs +55.5 instructions over a plain call, a nested call -0.3
+  direct: a stacked call costs +3.0 ns over a plain call, a nested call +0.2
+  calls per run: evaluate 85311, apply 13136, read 3286
+
+test (opt-level 1): per call (evaluate, apply and read calls)
+  shape                 instr   cycles      ns  frames (evaluate, apply bytes), asked
+  plain                  56.5      9.7    2.24  ('0', '0'), 0
+  every                 199.8     33.2    7.62  ('28', '12'), 0
+  every_direct          140.5     20.4    4.77  ('28', '12'), 0
+  recursive             183.1     28.9    6.67  ('36', '12'), 0
+  recursive_direct      132.2     19.9    4.63  ('40', '12'), 0
+  driver: a stacked call costs +143.2 instructions over a plain call, a nested call +39.6
+  driver: a stacked call costs +5.4 ns over a plain call, a nested call -0.5
+  direct: a stacked call costs +83.9 instructions over a plain call, a nested call +32.3
+  direct: a stacked call costs +2.5 ns over a plain call, a nested call +1.7
+  calls per run: evaluate 85311, apply 13136, read 3286
+
+unoptimized: per call (evaluate, apply and read calls)
+  shape                 instr   cycles      ns  frames (evaluate, apply bytes), asked
+  plain                 356.7    105.9   24.60  ('0', '0'), 0
+  every                 938.6    284.2   65.94  ('28', '12'), 0
+  every_direct          657.2    178.6   41.40  ('28', '12'), 0
+  recursive             939.4    262.9   61.29  ('36', '12'), 0
+  recursive_direct      677.3    175.4   40.63  ('40', '12'), 0
+  driver: a stacked call costs +581.9 instructions over a plain call, a nested call +586.3
+  driver: a stacked call costs +41.3 ns over a plain call, a nested call +12.5
+  direct: a stacked call costs +300.5 instructions over a plain call, a nested call +425.0
+  direct: a stacked call costs +16.8 ns over a plain call, a nested call +12.0
+  calls per run: evaluate 85311, apply 13136, read 3286
+
+release, stops: per call (evaluate, apply and read calls)
+  shape                 instr   cycles      ns  frames (evaluate, apply bytes), asked
+  plain                  47.5      8.6    1.98  ('0', '0'), 800
+  every                 126.2     28.3    6.53  ('28', '12'), 800
+  every_direct          100.0     21.1    4.91  ('28', '12'), 800
+  recursive             119.5     25.9    6.04  ('36', '12'), 800
+  recursive_direct       91.0     19.1    4.45  ('40', '12'), 800
+  driver: a stacked call costs +78.7 instructions over a plain call, a nested call +36.6
+  driver: a stacked call costs +4.6 ns over a plain call, a nested call +1.5
+  direct: a stacked call costs +52.5 instructions over a plain call, a nested call -3.3
+  direct: a stacked call costs +2.9 ns over a plain call, a nested call +0.1
+  calls per run: evaluate 85311, apply 13136, read 3286
+
+test (opt-level 1), stops: per call (evaluate, apply and read calls)
+  shape                 instr   cycles      ns  frames (evaluate, apply bytes), asked
+  plain                  60.4     10.4    2.41  ('0', '0'), 800
+  every                 199.8     32.9    7.64  ('28', '12'), 800
+  every_direct          140.5     20.6    4.79  ('28', '12'), 800
+  recursive             183.1     28.7    6.69  ('36', '12'), 800
+  recursive_direct      132.2     20.0    4.65  ('40', '12'), 800
+  driver: a stacked call costs +139.3 instructions over a plain call, a nested call +35.7
+  driver: a stacked call costs +5.2 ns over a plain call, a nested call -0.7
+  direct: a stacked call costs +80.1 instructions over a plain call, a nested call +28.4
+  direct: a stacked call costs +2.4 ns over a plain call, a nested call +1.5
+  calls per run: evaluate 85311, apply 13136, read 3286
+
+unoptimized, stops: per call (evaluate, apply and read calls)
+  shape                 instr   cycles      ns  frames (evaluate, apply bytes), asked
+  plain                 381.2    114.4   26.62  ('0', '0'), 800
+  every                 938.7    285.4   65.94  ('28', '12'), 800
+  every_direct          657.3    177.9   41.46  ('28', '12'), 800
+  recursive             939.4    262.9   61.30  ('36', '12'), 800
+  recursive_direct      677.4    173.6   40.30  ('40', '12'), 800
+  driver: a stacked call costs +557.4 instructions over a plain call, a nested call +561.8
+  driver: a stacked call costs +39.3 ns over a plain call, a nested call +10.6
+  direct: a stacked call costs +276.1 instructions over a plain call, a nested call +400.6
+  direct: a stacked call costs +14.8 ns over a plain call, a nested call +7.7
+  calls per run: evaluate 85311, apply 13136, read 3286

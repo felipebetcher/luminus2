@@ -402,12 +402,19 @@ fn cross<Context, T>(
 ) -> Option<T> {
     let grown = stack(context).grow()?;
     CROSSINGS.fetch_add(1, Ordering::Relaxed);
-    let (result, spent) = grown.run(|| {
+    let probe = crate::probe::taken();
+    let (result, spent, probe) = grown.run(|| {
+        crate::probe::put(probe);
         let before = thread_counts();
         let result = level(context);
         let after = thread_counts();
-        (result, (after.0 - before.0, after.1 - before.1))
+        (
+            result,
+            (after.0 - before.0, after.1 - before.1),
+            crate::probe::taken(),
+        )
     });
+    crate::probe::put(probe);
     CROSSED.with(|crossed| {
         let (instructions, cycles) = crossed.get();
         crossed.set((instructions + spent.0, cycles + spent.1));

@@ -1,0 +1,18 @@
+[package]
+name = "pausable_bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+# The profile the project's tests run in (`compiler/Cargo.toml`).
+[profile.dev]
+opt-level = 1
+
+[profile.unoptimized]
+inherits = "dev"
+opt-level = 0
+
+[profile.release]
+opt-level = 3

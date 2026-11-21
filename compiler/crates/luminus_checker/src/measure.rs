@@ -44,6 +44,7 @@ pub(crate) fn measure(
     time: Duration,
     (instructions, cycles): (u64, u64),
 ) {
+    luminus_structures::probe::flush();
     let Some(path) = std::env::var_os("LUMINUS_MEASURE") else {
         return;
     };

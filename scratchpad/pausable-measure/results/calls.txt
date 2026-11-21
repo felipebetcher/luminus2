@@ -1,0 +1,130 @@
+functions probed that ran: 312 of 316
+entries from a rule's step: 20,746,700
+calls among computations:  290,896,601
+  of them recursive (an edge inside a cycle of the graph): 213,800,091 = 73.5%
+  not recursive: 77,096,510 = 26.5%
+all calls (entries too): 311,643,301; recursive 68.6%
+
+component 10: 120 functions, 204,320,682 calls inside
+component 37: 7 functions, 573,988 calls inside
+    reading.rs:operation, reading.rs:read_depth, reading.rs:read_nodes, reading.rs:read_number, reading.rs:read_number_once, reading/fractions.rs:fraction_field, reading/fractions.rs:read_fraction
+component 39: 5 functions, 180,171 calls inside
+    reading.rs:guarded_fact, reading.rs:proposition, reading.rs:read_fields, reading.rs:said_at, reading/fractions.rs:fraction_order
+component 68: 5 functions, 12,495 calls inside
+    features/known.rs:all, features/known.rs:applied, features/known.rs:matches, features/known.rs:matches_at, features/known.rs:shaped
+component 112: 5 functions, 8,311,992 calls inside
+    features/properties/canonical.rs:visit, features/properties/canonical.rs:visit_closure, features/properties/canonical.rs:visit_node, features/properties/canonical.rs:visit_statement, features/properties/canonical.rs:visit_values
+component 12: 4 functions, 2,982 calls inside
+    layout.rs:held_among, layout.rs:held_by_constructors, layout.rs:held_by_fields, layout.rs:held_here
+component 51: 3 functions, 367,098 calls inside
+    unify.rs:occurs, unify.rs:occurs_in, unify.rs:occurs_in_closure
+component 16: 2 functions, 9,268 calls inside
+    cells.rs:names_variable, cells.rs:names_variable_at
+component 18: 2 functions, 5,327 calls inside
+    cells.rs:frame, cells.rs:frame_at
+component 21: 1 functions, 2,198 calls inside
+    compile_time.rs:closed_variable
+component 127: 1 functions, 13,878 calls inside
+    features/properties/class.rs:known_proposition
+component 164: 1 functions, 12 calls inside
+    features/properties/proofs.rs:under_constructors
+
+calls into a function, recursive / not, the 40 most called:
+    41,331,665  rec   37,954,978  not    3,376,687  evaluate.rs:evaluate  [cycle]
+    41,000,568  rec   40,982,623  not       17,945  evaluate.rs:evaluated  [cycle]
+    40,016,760  rec   40,016,760  not            0  evaluate.rs:evaluate_form  [cycle]
+    25,032,552  rec   12,236,727  not   12,795,825  evaluate.rs:weak_head  [cycle]
+     8,127,552  rec            0  not    8,127,552  waiting.rs:read_again
+     7,242,839  rec    7,220,915  not       21,924  evaluate.rs:apply  [cycle]
+     6,758,242  rec    1,233,498  not    5,524,744  propositions.rs:declared_type  [cycle]
+     6,244,724  rec    6,194,590  not       50,134  evaluate.rs:opened  [cycle]
+     6,002,463  rec            0  not    6,002,463  convert.rs:left
+     5,493,673  rec            0  not    5,493,673  features/properties/mod.rs:declared_type
+     5,115,640  rec            0  not    5,115,640  universes.rs:sort_level
+     4,999,688  rec      575,777  not    4,423,911  evaluate.rs:binder_type  [cycle]
+     4,633,842  rec    4,274,670  not      359,172  evaluate.rs:open  [cycle]
+     4,069,375  rec    4,069,375  not            0  convert.rs:way  [cycle]
+     4,062,598  rec            0  not    4,062,598  features/properties/mod.rs:then
+     3,905,053  rec    3,486,841  not      418,212  evaluate.rs:eliminate  [cycle]
+     3,844,772  rec    3,844,772  not            0  features/properties/canonical.rs:visit_node  [cycle]
+     3,844,772  rec    2,549,639  not    1,295,133  features/properties/canonical.rs:visit  [cycle]
+     3,711,432  rec    3,594,276  not      117,156  convert.rs:stage  [cycle]
+     3,591,946  rec    3,552,500  not       39,446  evaluate.rs:stepped  [cycle]
+     2,957,171  rec    2,957,171  not            0  evaluate.rs:match_value  [cycle]
+     2,620,858  rec    2,620,858  not            0  number_values.rs:computed  [cycle]
+     2,620,225  rec    2,620,225  not            0  convert.rs:same  [cycle]
+     2,528,284  rec    1,158,416  not    1,369,868  evaluate.rs:result  [cycle]
+     2,514,326  rec    2,514,326  not            0  computation.rs:call_opened  [cycle]
+     2,402,941  rec            0  not    2,402,941  features/mod.rs:evaluate
+     2,360,547  rec            0  not    2,360,547  features/properties/mod.rs:shape
+     2,360,454  rec            0  not    2,360,454  features/properties/mod.rs:start
+     2,348,042  rec            0  not    2,348,042  features/properties/mod.rs:by_shape
+     2,322,191  rec    1,565,177  not      757,014  propositions.rs:type_of  [cycle]
+     2,215,057  rec            0  not    2,215,057  features/properties/mod.rs:constructor_closure
+     2,197,385  rec    2,197,069  not          316  propositions.rs:typed  [cycle]
+     1,987,688  rec      769,389  not    1,218,299  equality.rs:read_type  [cycle]
+     1,882,865  rec    1,882,865  not            0  features/properties/canonical.rs:visit_values  [cycle]
+     1,862,532  rec    1,862,532  not            0  evaluate.rs:fields_and_proofs  [cycle]
+     1,852,912  rec    1,852,912  not            0  evaluate.rs:branch_under  [cycle]
+     1,852,888  rec    1,852,888  not            0  evaluate.rs:branch_value  [cycle]
+     1,770,518  rec            0  not    1,770,518  features/properties/mod.rs:stated_class
+     1,591,182  rec            0  not    1,591,182  features/mod.rs:weak_head
+     1,590,363  rec        3,315  not    1,587,048  convert.rs:compare  [cycle]
+
+depth: 311,643,301 counted, mean 13.2, median 8, 99% 47, 99.9% 165, max 1069
+recursive: 311,643,301 counted, mean 1.9, median 1, 99% 9, 99.9% 27, max 137
+deepest: 22,840,205 counted, mean 4.4, median 3, 99% 22, 99.9% 44, max 1069
+deepest_recursive: 22,840,205 counted, mean 0.3, median 0, 99% 4, 99.9% 8, max 137
+
+component 10: 30,800,066 calls must go through the stack, on 56 edges
+      17,024,658  evaluate.rs:evaluate_form -> evaluate.rs:evaluate
+       3,552,500  evaluate.rs:open -> evaluate.rs:stepped
+       1,880,864  computation.rs:call_opened -> evaluate.rs:evaluate
+       1,852,888  evaluate.rs:branch_value -> evaluate.rs:branch_under
+       1,675,067  evaluate.rs:apply -> evaluate.rs:evaluate
+       1,408,972  convert.rs:same -> convert.rs:compared
+         958,969  propositions.rs:typed -> propositions.rs:declared_type
+         728,048  propositions.rs:applied_type -> evaluate.rs:result
+         655,871  propositions.rs:typed -> evaluate.rs:evaluate
+         330,784  propositions.rs:sort_is_proposition -> propositions.rs:type_of
+         324,378  number_values.rs:computed -> declared.rs:declared_value
+         170,465  evaluate.rs:evaluate_form -> number_values.rs:literal
+          50,127  layout.rs:layout_call -> layout.rs:layout_words
+          41,341  propositions.rs:typed -> propositions.rs:field_type
+          26,006  convert.rs:matches_same -> convert.rs:parts_same
+component 37: 130,190 calls must go through the stack, on 6 edges
+          74,058  reading.rs:read_number_once -> reading.rs:operation
+          47,684  reading.rs:read_number_once -> reading.rs:read_number
+           7,250  reading/fractions.rs:read_fraction -> reading.rs:read_number
+             784  reading/fractions.rs:read_fraction -> reading/fractions.rs:fraction_field
+             234  reading.rs:read_depth -> reading.rs:read_number
+             180  reading.rs:read_nodes -> reading.rs:read_number
+component 39: 8,695 calls must go through the stack, on 3 edges
+           3,927  reading/fractions.rs:fraction_order -> reading.rs:proposition
+           3,002  reading.rs:said_at -> reading.rs:guarded_fact
+           1,766  reading.rs:said_at -> reading.rs:read_fields
+component 68: 3,053 calls must go through the stack, on 3 edges
+           2,405  features/known.rs:matches_at -> features/known.rs:matches
+             606  features/known.rs:all -> features/known.rs:matches
+              42  features/known.rs:applied -> features/known.rs:shaped
+component 112: 1,974,139 calls must go through the stack, on 3 edges
+       1,882,865  features/properties/canonical.rs:visit_node -> features/properties/canonical.rs:visit_values
+          72,218  features/properties/canonical.rs:visit_node -> features/properties/canonical.rs:visit
+          19,056  features/properties/canonical.rs:visit_closure -> features/properties/canonical.rs:visit
+component 12: 66 calls must go through the stack, on 1 edges
+              66  layout.rs:held_here -> layout.rs:held_by_constructors
+component 51: 148,464 calls must go through the stack, on 2 edges
+         144,282  unify.rs:occurs_in -> unify.rs:occurs
+           4,182  unify.rs:occurs_in -> unify.rs:occurs_in_closure
+component 16: 3,000 calls must go through the stack, on 1 edges
+           3,000  cells.rs:names_variable_at -> cells.rs:names_variable
+component 18: 768 calls must go through the stack, on 2 edges
+             624  cells.rs:frame_at -> cells.rs:frame
+             144  cells.rs:frame_at -> cells.rs:frame_at
+component 21: 2,198 calls must go through the stack, on 1 edges
+           2,198  compile_time.rs:closed_variable -> compile_time.rs:closed_variable
+component 127: 13,878 calls must go through the stack, on 1 edges
+          13,878  features/properties/class.rs:known_proposition -> features/properties/class.rs:known_proposition
+component 164: 12 calls must go through the stack, on 1 edges
+              12  features/properties/proofs.rs:under_constructors -> features/properties/proofs.rs:under_constructors
+calls that must go through the stack: 33,084,529 = 11.4% of the calls among computations
