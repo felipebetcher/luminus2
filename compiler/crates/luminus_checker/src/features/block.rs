@@ -22,7 +22,7 @@ use luminus_rules::{
     Array, Feature, Question, Refusal, Value, ValueId, ask, attempt, final_value, indices, owned,
     rule, tells,
 };
-use luminus_structures::Id;
+use luminus_structures::Handle;
 use luminus_terms::{Declaration, Member, Read};
 
 use crate::World;
@@ -66,14 +66,14 @@ impl Question for AdmitBlock {
 
 /// The table of the levels of a block that stands (`table.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Settled(pub(crate) Id<Table>);
+pub struct Settled(pub(crate) Handle<Table>);
 
 impl Value for Settled {
     fn id(self) -> ValueId {
         ValueId(u64::from(self.0.word()))
     }
     fn of(id: ValueId) -> Settled {
-        Settled(Id::from_word(id.0 as u32).expect("a table"))
+        Settled(Handle::from_word(id.0 as u32).expect("a table"))
     }
 }
 
@@ -170,7 +170,7 @@ fn admitted<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
     let told: ToldSet = final_value(owned(AdmitBlock, LevelsTold)).await;
     match table::settle(world, told) {
         Ok(table) => Ok(Settled(world.tables.push(table))),
-        Err((Some(at), wrong)) => Err(world.fault(*world.asked.get(at), wrong)),
+        Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),
         Err((None, wrong)) => Err(world.block_fault(None, wrong)),
     }
 }

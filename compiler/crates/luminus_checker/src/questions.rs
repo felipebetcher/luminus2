@@ -12,7 +12,7 @@
 use std::any::TypeId;
 
 use luminus_rules::{Feature, Kind, Question, Value, ValueId};
-use luminus_structures::Id;
+use luminus_structures::Handle;
 use luminus_terms::Tag;
 
 use crate::World;
@@ -20,19 +20,19 @@ use crate::world::{Asked, Typed};
 
 /// What type a term has.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Infer(pub(crate) Id<Asked>, pub(crate) Tag);
+pub struct Infer(pub(crate) Handle<Asked>, pub(crate) Tag);
 
 /// Whether a term has the type asked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Check(pub(crate) Id<Asked>, pub(crate) Tag);
+pub struct Check(pub(crate) Handle<Asked>, pub(crate) Tag);
 
-fn word(id: Id<Asked>, tag: Tag) -> ValueId {
+fn word(id: Handle<Asked>, tag: Tag) -> ValueId {
     ValueId(u64::from(id.word()) | (tag as u64) << 32)
 }
 
-fn read(id: ValueId) -> (Id<Asked>, Tag) {
+fn read(id: ValueId) -> (Handle<Asked>, Tag) {
     (
-        Id::from_word(id.0 as u32).expect("a question"),
+        Handle::from_word(id.0 as u32).expect("a question"),
         Tag::ALL[(id.0 >> 32) as usize],
     )
 }
@@ -92,7 +92,7 @@ impl World<'_> {
         Check(self.asked.intern(asked), self.tag(asked.term))
     }
 
-    pub(crate) fn asked(&self, id: Id<Asked>) -> Asked {
+    pub(crate) fn asked(&self, id: Handle<Asked>) -> Asked {
         *self.asked.get(id)
     }
 }

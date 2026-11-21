@@ -31,29 +31,39 @@
 //! serves every branch, and a branch that solved a variable reads it
 //! solved.
 //!
+//! A handle of the store has no order, as its number follows the order
+//! of the steps. What is ordered is ordered by what it is: a level's
+//! atoms by their blocks, instances and sites (`World::at_order`), a
+//! block another imports by the least way to it through the imports.
+//!
 //! Time: O(1) expected to make a value, O(1) to read one, O(the
-//! variables solved) to read a refinement. Space: each
-//! distinct value once.
+//! variables solved) to read a refinement; O(the depth of the two
+//! instances) to compare two atoms, and once for each block compared,
+//! O(the imports of the blocks nearer than it). Space: each distinct
+//! value once.
 
+use std::cmp::Ordering;
+use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use luminus_structures::{Filled, Id, Interned};
+use luminus_structures::{Filled, Handle, Interned, Queue, Set};
 use luminus_terms::{Block, Class, Kind, Member, Site, Term};
 
+use crate::World;
 use crate::waiting::{Reads, Wanted};
 use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Value(pub(crate) Id<Node>);
+pub struct Value(pub(crate) Handle<Node>);
 
 /// A block whose terms a value reads: the block in work, or one it
 /// imports, at any depth.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Source {
     Work,
-    Imported(Id<Held>),
+    Imported(Handle<Held>),
 }
 
 /// A block another imports, compared by its address: one block is one
@@ -83,7 +93,7 @@ pub struct Global {
 /// those paths (`luminus_terms`, `levels.rs`). The block in work reads
 /// its own terms under none.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Instance(pub(crate) Option<Id<InstanceNode>>);
+pub struct Instance(pub(crate) Option<Handle<InstanceNode>>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct InstanceNode {
@@ -98,7 +108,7 @@ impl Instance {
 
 /// An environment: the value of each variable, by level.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Environment(pub(crate) Option<Id<EnvironmentNode>>);
+pub struct Environment(pub(crate) Option<Handle<EnvironmentNode>>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct EnvironmentNode {
@@ -125,7 +135,7 @@ pub struct Closure {
 /// sequence that stopped at a statement that takes apart a value that
 /// waits.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Statement(pub(crate) Id<StatementClosure>);
+pub struct Statement(pub(crate) Handle<StatementClosure>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct StatementClosure {
@@ -141,7 +151,7 @@ pub struct StatementClosure {
 /// A list of values, interned: the arguments of a call, the fields of a
 /// tuple.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Values(pub(crate) Option<Id<Box<[Value]>>>);
+pub struct Values(pub(crate) Option<Handle<Box<[Value]>>>);
 
 impl Values {
     pub const NONE: Values = Values(None);
@@ -152,20 +162,27 @@ impl Values {
 /// a block defines as a `max` is read as that `max`, and a site that is a
 /// path as the site it names (`universes.rs`): an atom is a level of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Level(pub(crate) Id<Box<[LevelAtom]>>);
+pub struct Level(pub(crate) Handle<Box<[LevelAtom]>>);
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+/// The atoms of a level are in the order of what they are
+/// (`World::at_order`), so a level has one form whatever order the rules
+/// that made its handles ran in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct LevelAtom {
     /// The level of the site, read under the instance; none for the
     /// lowest level.
-    pub(crate) at: Option<(Source, InstanceKey, Site)>,
+    pub(crate) at: Option<At>,
     pub(crate) steps: u32,
 }
 
-/// An instance as an atom orders it: by its handle's word, which only
-/// keeps a `max` in one order of its atoms.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct InstanceKey(pub(crate) u32);
+/// A level of a block read under an instance: a sort of the block at a
+/// site.
+pub(crate) type At = (Source, Instance, Site);
+
+/// The least way to an imported block through the imports from the
+/// block in work, as the slots of the tables of imports on the way
+/// (`World::import_way`).
+pub(crate) type ImportWay = Handle<Box<[u32]>>;
 
 /// What a value waits on.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -189,7 +206,7 @@ pub enum Head {
     /// The answer of a question no rule has given yet (`waiting.rs`): a
     /// step of evaluation read it and stopped there. It opens to what it
     /// stands for once the answer is given.
-    Unanswered(Id<Waiting>),
+    Unanswered(Handle<Waiting>),
 }
 
 /// A value kept for every rule, with the answers computing it read
@@ -284,7 +301,7 @@ pub enum Elimination {
 
 /// The eliminations of a value that waits, innermost first, interned.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Spine(pub(crate) Option<Id<SpineNode>>);
+pub struct Spine(pub(crate) Option<Handle<SpineNode>>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SpineNode {
@@ -342,7 +359,7 @@ pub enum Node {
         right: Value,
     },
     /// A function no term writes (`Family`).
-    Family(Id<Family>),
+    Family(Handle<Family>),
     /// A closed number of the `Natural` that `natural` is, in binary
     /// (`number_values.rs`): `.Zero` and `.Successor` of a closed number are
     /// made as one.
@@ -378,7 +395,7 @@ pub enum Node {
 /// no zero word at the high end (`luminus_structures::natural`),
 /// interned: zero is no words.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Magnitude(pub(crate) Option<Id<Box<[u32]>>>);
+pub struct Magnitude(pub(crate) Option<Handle<Box<[u32]>>>);
 
 /// What the branches around a term learned of its variables: each
 /// variable a unification solved, with its value (`language/syntax.md`,
@@ -386,7 +403,7 @@ pub struct Magnitude(pub(crate) Option<Id<Box<[u32]>>>);
 /// of a value is read, so a value holds nothing of the branch it is
 /// read in.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Refinements(pub(crate) Option<Id<RefinementNode>>);
+pub struct Refinements(pub(crate) Option<Handle<RefinementNode>>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct RefinementNode {
@@ -581,7 +598,7 @@ impl Store {
         self.value(Node::Family(self.families.intern(family)))
     }
 
-    pub fn family_of(&self, id: Id<Family>) -> Family {
+    pub fn family_of(&self, id: Handle<Family>) -> Family {
         *self.families.get(id)
     }
 
@@ -594,7 +611,7 @@ impl Store {
         })
     }
 
-    pub(crate) fn waiting_of(&self, id: Id<Waiting>) -> Waiting {
+    pub(crate) fn waiting_of(&self, id: Handle<Waiting>) -> Waiting {
         *self.waitings.get(id)
     }
 
@@ -628,13 +645,12 @@ impl Store {
         *self.statements.get(statement.0)
     }
 
-    /// The level that is the `max` of `atoms`: each level of a block
-    /// once, at the most steps any atom gives it, and the lowest level
-    /// only where no other atom stands as far above it. The lowest level
-    /// itself is no atoms. So a level has one form, and two equal levels
-    /// are one handle.
-    pub fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {
-        atoms.sort_unstable_by(|a, b| a.at.cmp(&b.at).then(b.steps.cmp(&a.steps)));
+    /// The level that is the `max` of `atoms`, sorted as `World::level`
+    /// sorts them: each level of a block once, at the most steps any
+    /// atom gives it, and the lowest level only where no other atom
+    /// stands as far above it. The lowest level itself is no atoms. So a
+    /// level has one form, and two equal levels are one handle.
+    fn level_of_sorted(&self, mut atoms: Vec<LevelAtom>) -> Level {
         atoms.dedup_by(|later, first| later.at == first.at);
         if let Some(LevelAtom { at: None, steps }) = atoms.first().copied()
             && (steps == 0 || atoms[1..].iter().any(|atom| atom.steps >= steps))
@@ -644,23 +660,13 @@ impl Store {
         Level(self.levels.intern(atoms.into()))
     }
 
-    /// The `max` of levels; the lowest level for none.
-    pub fn max(&self, levels: &[Level]) -> Level {
-        self.level(
-            levels
-                .iter()
-                .flat_map(|level| self.atoms(*level).iter().copied())
-                .collect(),
-        )
-    }
-
-    /// `level` raised by `steps`.
+    /// `level` raised by `steps`: its atoms stay in their order.
     pub fn raised(&self, level: Level, steps: u32) -> Level {
         let atoms = self.atoms(level);
         if atoms.is_empty() {
-            return self.level(vec![LevelAtom { at: None, steps }]);
+            return self.level_of_sorted(vec![LevelAtom { at: None, steps }]);
         }
-        self.level(
+        self.level_of_sorted(
             atoms
                 .iter()
                 .map(|atom| LevelAtom {
@@ -676,23 +682,157 @@ impl Store {
     }
 
     pub fn lowest(&self) -> Level {
-        self.level(Vec::new())
+        self.level_of_sorted(Vec::new())
     }
 
     pub fn instance(&self, parent: Instance, site: Option<Site>) -> Instance {
         Instance(Some(self.instances.intern(InstanceNode { parent, site })))
     }
 
-    pub fn instance_key(instance: Instance) -> InstanceKey {
-        InstanceKey(instance.0.map_or(0, Id::word))
-    }
-
     pub fn source(&self, block: &Arc<Block>) -> Source {
         Source::Imported(self.held.intern(Held(Arc::clone(block))))
     }
 
-    pub fn held(&self, id: Id<Held>) -> &Arc<Block> {
+    pub fn held(&self, id: Handle<Held>) -> &Arc<Block> {
         &self.held.get(id).0
+    }
+}
+
+impl World<'_> {
+    /// The level that is the `max` of `atoms` (`Store::level_of_sorted`).
+    /// O(n log n) comparisons of `at_order` for n atoms.
+    pub(crate) fn level(&self, mut atoms: Vec<LevelAtom>) -> Level {
+        atoms.sort_unstable_by(|first, second| {
+            self.at_order(first.at, second.at)
+                .then(second.steps.cmp(&first.steps))
+        });
+        debug_assert!(
+            atoms
+                .windows(2)
+                .all(|pair| pair[0].at == pair[1].at
+                    || self.at_order(pair[0].at, pair[1].at).is_ne()),
+            "an order of atoms that ties two levels"
+        );
+        self.store.level_of_sorted(atoms)
+    }
+
+    /// The `max` of levels; the lowest level for none.
+    pub(crate) fn max(&self, levels: &[Level]) -> Level {
+        self.level(
+            levels
+                .iter()
+                .flat_map(|level| self.store.atoms(*level).iter().copied())
+                .collect(),
+        )
+    }
+
+    /// Atoms by what they are: the lowest level first, then by the
+    /// block, the instance and the site.
+    pub(crate) fn at_order(&self, first: Option<At>, second: Option<At>) -> Ordering {
+        match (first, second) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Less,
+            (Some(_), None) => Ordering::Greater,
+            (Some((source, instance, site)), Some((other_source, other_instance, other_site))) => {
+                self.source_order(source, other_source)
+                    .then_with(|| self.instance_order(instance, other_instance))
+                    .then(site.cmp(&other_site))
+            }
+        }
+    }
+
+    /// Levels by what they are: their atoms, one after the other.
+    pub(crate) fn level_order(&self, first: Level, second: Level) -> Ordering {
+        let (first, second) = (self.store.atoms(first), self.store.atoms(second));
+        for (one, other) in first.iter().zip(second) {
+            let order = self
+                .at_order(one.at, other.at)
+                .then(one.steps.cmp(&other.steps));
+            if order.is_ne() {
+                return order;
+            }
+        }
+        first.len().cmp(&second.len())
+    }
+
+    /// Instances by what they are: the sites of their mentions from the
+    /// block in work, a mention that writes no site before any that
+    /// writes one. O(the depth of the two).
+    pub(crate) fn instance_order(&self, first: Instance, second: Instance) -> Ordering {
+        if first == second {
+            return Ordering::Equal;
+        }
+        let sites = |mut instance: Instance| {
+            let mut sites = Vec::new();
+            while let Some(handle) = instance.0 {
+                let node = self.store.instances.get(handle);
+                sites.push(node.site);
+                instance = node.parent;
+            }
+            sites.reverse();
+            sites
+        };
+        sites(first).cmp(&sites(second))
+    }
+
+    /// Sources by what they are: the block in work first, then each block
+    /// by the least way to it through the imports from the block in work
+    /// (`import_way`), then a block no import reaches.
+    pub(crate) fn source_order(&self, first: Source, second: Source) -> Ordering {
+        match (first, second) {
+            (Source::Work, Source::Work) => Ordering::Equal,
+            (Source::Work, Source::Imported(_)) => Ordering::Less,
+            (Source::Imported(_), Source::Work) => Ordering::Greater,
+            (Source::Imported(first), Source::Imported(second)) if first == second => {
+                Ordering::Equal
+            }
+            (Source::Imported(first), Source::Imported(second)) => {
+                match (self.import_way(first), self.import_way(second)) {
+                    (Some(first), Some(second)) => {
+                        let (first, second) =
+                            (self.import_ways.get(first), self.import_ways.get(second));
+                        first
+                            .len()
+                            .cmp(&second.len())
+                            .then_with(|| first.cmp(second))
+                    }
+                    (Some(_), None) => Ordering::Less,
+                    (None, Some(_)) => Ordering::Greater,
+                    (None, None) => Ordering::Equal,
+                }
+            }
+        }
+    }
+
+    /// The least way to a block through the imports from the block in
+    /// work, as the slots of the tables of imports on the way: the
+    /// fewest steps, then the least slots. None for a block no import
+    /// reaches. A search breadth first, each block read once, the slots
+    /// of each in order, so the first way found is the least; kept for
+    /// each block (`World::import_way_of`). O(the imports of the blocks
+    /// nearer than it) once for each block.
+    pub(crate) fn import_way(&self, held: Handle<Held>) -> Option<ImportWay> {
+        let found = self.import_way_of.get_or_compute(held, &mut (), |_| {
+            let target = self.store.held(held);
+            let mut seen: Set<*const Block> = Set::default();
+            let mut queue = Queue::new();
+            queue.push((self.block, Vec::new()));
+            while let Some((block, way)) = queue.pop() {
+                for (slot, import) in block.imports().enumerate() {
+                    let mut further: Vec<u32> = way.clone();
+                    further.push(slot as u32);
+                    if Arc::ptr_eq(import, target) {
+                        return Ok::<_, Infallible>(Some(self.import_ways.intern(further.into())));
+                    }
+                    if seen.insert(Arc::as_ptr(import)) {
+                        queue.push((&**import, further));
+                    }
+                }
+            }
+            Ok(None)
+        });
+        let Ok(found) = found;
+        found
     }
 }
 

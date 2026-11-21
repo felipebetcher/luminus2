@@ -84,7 +84,7 @@
 //! out. Space: one value for each node, and one answer for each type.
 
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, indices, rule};
-use luminus_structures::{Id, Integer, Interned, natural};
+use luminus_structures::{Handle, Integer, Interned, natural};
 use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
 
 use crate::World;
@@ -128,7 +128,7 @@ pub(crate) struct LayoutAsked {
 /// The `type`s whose layout asks this one, each through a field that
 /// holds it by value: met again, it holds itself and has no size.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Inside(Option<Id<Box<[Global]>>>);
+pub(crate) struct Inside(Option<Handle<Box<[Global]>>>);
 
 impl Inside {
     pub(crate) const NONE: Inside = Inside(None);
@@ -136,18 +136,18 @@ impl Inside {
 
 /// The question of a layout.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Laying(Id<LayoutAsked>);
+pub struct Laying(Handle<LayoutAsked>);
 
 /// The answer of a layout: a layout found, or none where it is stuck.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct LaidOut(Option<Id<Laid>>);
+pub struct LaidOut(Option<Handle<Laid>>);
 
 impl luminus_rules::Value for Laying {
     fn id(self) -> ValueId {
         ValueId(u64::from(self.0.word()))
     }
     fn of(id: ValueId) -> Laying {
-        Laying(Id::from_word(id.0 as u32).expect("a handle of a layout asked"))
+        Laying(Handle::from_word(id.0 as u32).expect("a handle of a layout asked"))
     }
 }
 
@@ -158,7 +158,7 @@ impl luminus_rules::Value for LaidOut {
     fn of(id: ValueId) -> LaidOut {
         LaidOut(
             id.0.checked_sub(1)
-                .and_then(|word| Id::from_word(word as u32)),
+                .and_then(|word| Handle::from_word(word as u32)),
         )
     }
 }

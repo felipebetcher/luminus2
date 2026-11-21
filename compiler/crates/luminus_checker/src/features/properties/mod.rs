@@ -58,7 +58,7 @@ pub(crate) mod proofs;
 pub(crate) mod stated;
 
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
-use luminus_structures::{Boxed, Id, Interned};
+use luminus_structures::{Boxed, Handle, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
 
 use crate::World;
@@ -280,7 +280,7 @@ pub(crate) struct PropertyAsked {
     /// The `type` at its key whose fields it is a part of, where it is
     /// one: so a part met again inside another `type`'s fields is
     /// another question, and a cycle is always met at a `type`.
-    pub(crate) inside: Option<Id<PropertyAsked>>,
+    pub(crate) inside: Option<Handle<PropertyAsked>>,
     /// The `match`es that wait whose branches it is a part of, by their
     /// terms: a branch that is the same `match` again does not count.
     pub(crate) matching: Matching,
@@ -289,7 +289,7 @@ pub(crate) struct PropertyAsked {
 /// The `match`es being read, each its term, its block and the
 /// environment it was read under.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Matching(Option<Id<Box<[Opened]>>>);
+pub(crate) struct Matching(Option<Handle<Box<[Opened]>>>);
 
 /// A `match` being read: its block, its term, and the environment it was
 /// read under.
@@ -301,7 +301,7 @@ impl Matching {
 
 /// The variables that stand for a type of a known answer, each with it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct Standing(Option<Id<Box<[Stand]>>>);
+pub(crate) struct Standing(Option<Handle<Box<[Stand]>>>);
 
 impl Standing {
     pub(crate) const NONE: Standing = Standing(None);
@@ -342,7 +342,7 @@ impl Fit {
 /// That a type fits, where a term asks it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Fitting {
-    at: Id<Asked>,
+    at: Handle<Asked>,
     type_: OfType,
     fit: Fit,
 }
@@ -373,7 +373,7 @@ impl Tables {
 /// A property of a type; or, where it says so, of a `type` at its
 /// arguments asked at its key, which answers a cycle by its assumption.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct OfType(Id<PropertyAsked>, bool, u8);
+pub struct OfType(Handle<PropertyAsked>, bool, u8);
 
 impl OfType {
     fn new(world: &World<'_>, asked: PropertyAsked, former: bool) -> OfType {
@@ -387,7 +387,7 @@ impl OfType {
 
 /// That a class fits where a term asks it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Fits(Id<Fitting>);
+pub struct Fits(Handle<Fitting>);
 
 /// The answer of a property, as the property writes it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -402,8 +402,8 @@ impl luminus_rules::Value for Answered {
     }
 }
 
-fn handle<T>(id: ValueId) -> Id<T> {
-    Id::from_word(id.0 as u32).expect("a handle of a property asked")
+fn handle<T>(id: ValueId) -> Handle<T> {
+    Handle::from_word(id.0 as u32).expect("a handle of a property asked")
 }
 
 impl luminus_rules::Value for OfType {
@@ -636,7 +636,7 @@ struct Walk<'w, 'b> {
     asked: PropertyAsked,
     reader: Reader<'w, 'b>,
     /// The `type` at its key whose fields the parts asked are of.
-    within: Option<Id<PropertyAsked>>,
+    within: Option<Handle<PropertyAsked>>,
 }
 
 impl<'w, 'b> Walk<'w, 'b> {

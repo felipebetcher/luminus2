@@ -31,6 +31,13 @@
 //! - A feature of the checker talks to another by its questions
 //!   (`luminus_checker`, `features/mod.rs`): it names no function of
 //!   another, but of the modules made to be shared.
+//! - What rules share reaches no answer in the order of their steps
+//!   (`luminus_structures`, `shareable.rs`). `ARENAS_TAKEN_APART` lists
+//!   each place that takes an arena apart, whose values are in the order
+//!   they were pushed. `UNSAFE_CODE` lists the files that may write
+//!   `unsafe`, so the types that change behind a shared reference are the
+//!   stores and memos of the shareable module, and nothing else can be
+//!   held in what rules share.
 //! - The checker is written again, not built on the kernel of today:
 //!   `CHECKER_DEPENDS_ON` lists the crates it reads, and the old kernel
 //!   is frozen by its fingerprint (`OLD_KERNEL`) until it is deleted.
@@ -2907,4 +2914,208 @@ fn every_table_of_the_elaborator_is_listed() {
         unlisted.is_empty() && gone.is_empty(),
         "a table of values not listed: {unlisted:#?}\nlisted and not found: {gone:#?}"
     );
+}
+
+/// Each place that takes an `Arena` apart once it is no longer shared,
+/// by the crate, the file and the name the arena is held by, and why it
+/// may: what an arena holds was pushed in an order of the steps, and
+/// with what trials that failed pushed, so no answer may read it whole.
+const ARENAS_TAKEN_APART: &[(&str, &str)] = &[
+    (
+        "luminus_kernel/src/oracle/conductor.rs walks",
+        "the old kernel, run as one rule, gives back the one walk it pushed; it goes \
+         with the old kernel",
+    ),
+    (
+        "luminus_cli/tests/oracle/mod.rs lowered",
+        "the mutants of the old kernel note whether its search lowered a rank, through \
+         the one thing a search that is shared may change; it goes with the old kernel",
+    ),
+];
+
+#[test]
+fn an_arena_is_taken_apart_where_it_is_listed() {
+    let mut found = Vec::new();
+    for file in every_source() {
+        let name = name_in_crates(&file);
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let mut from = 0;
+        while let Some(at) = text[from..].find(".into_values(") {
+            let at = from + at;
+            from = at + 1;
+            let held = text[..at]
+                .bytes()
+                .rev()
+                .take_while(|byte| is_word(*byte))
+                .count();
+            let held = &text[at - held..at];
+            if !held.is_empty() && names_an_arena(&text, held) {
+                found.push(format!("{name} {held}"));
+            }
+        }
+    }
+    let listed: Vec<String> = ARENAS_TAKEN_APART
+        .iter()
+        .map(|(place, _)| (*place).to_owned())
+        .collect();
+    let unlisted: Vec<&String> = found
+        .iter()
+        .filter(|place| !listed.contains(place))
+        .collect();
+    let gone: Vec<&String> = listed
+        .iter()
+        .filter(|place| !found.contains(place))
+        .collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "an arena taken apart where it is not listed: {unlisted:#?}\nlisted and not found: \
+         {gone:#?}"
+    );
+}
+
+/// Whether `text` holds `name` as an arena: a field, a binding or a
+/// parameter of a type that names `Arena`, or a binding made by
+/// `Arena::new`.
+fn names_an_arena(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(name) {
+        let at = from + at;
+        from = at + 1;
+        let end = at + name.len();
+        if (at > 0 && is_word(bytes[at - 1])) || bytes.get(end).is_some_and(|byte| is_word(*byte)) {
+            continue;
+        }
+        let rest = text[end..].trim_start();
+        let declared = if let Some(type_) = rest.strip_prefix(':') {
+            type_.split([',', ')', ';', '=', '{']).next()
+        } else if let Some(value) = rest.strip_prefix('=') {
+            value.split(';').next()
+        } else {
+            None
+        };
+        if declared.is_some_and(|declared| {
+            declared
+                .split(|character: char| !is_word(character as u8))
+                .any(|word| word == "Arena")
+        }) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Each file that may write `unsafe`, by the crate and the file, and
+/// what it stands on. Every crate denies `unsafe_code`; a file allows
+/// it. So the types that change behind a shared reference are those the
+/// shareable module makes, and a rule's world, which the machine asks to
+/// be `Shareable`, holds only what does not change, the stores that only
+/// grow (`Arena`, `Interned`, `Kept`) and the memos of pure functions
+/// (`Filled`).
+const UNSAFE_CODE: &[(&str, &str)] = &[
+    (
+        "luminus_structures/src/shareable.rs",
+        "the stores and memos rules share, and the auto trait that keeps out the rest",
+    ),
+    (
+        "luminus_structures/src/shareable/kept.rs",
+        "what a rule keeps of its own, in chunks that are written once",
+    ),
+    (
+        "luminus_structures/src/stack.rs",
+        "a recursion that goes on to a stack of its own",
+    ),
+];
+
+#[test]
+fn unsafe_code_is_allowed_where_it_is_listed() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let workspace =
+        std::fs::read_to_string(crates.join("../Cargo.toml")).expect("the workspace is read");
+    assert!(
+        workspace.contains("unsafe_code = \"deny\""),
+        "the workspace denies unsafe code"
+    );
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&crates)
+        .expect("the crates are read")
+        .flatten()
+    {
+        let Ok(manifest) = std::fs::read_to_string(entry.path().join("Cargo.toml")) else {
+            continue;
+        };
+        let lints = manifest
+            .split_once("[lints]")
+            .map(|(_, lints)| lints.split('[').next().unwrap_or_default());
+        if !lints.is_some_and(|lints| lints.contains("workspace = true")) {
+            found.push(format!(
+                "{} reads no lints of the workspace",
+                entry.path().display()
+            ));
+        }
+    }
+    for file in every_source() {
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let allows = ["allow", "expect", "warn"].iter().any(|level| {
+            text.split(&format!("{level}(")).skip(1).any(|after| {
+                after
+                    .split(')')
+                    .next()
+                    .is_some_and(|lints| lints.split(',').any(|lint| lint.trim() == "unsafe_code"))
+            })
+        });
+        if allows {
+            found.push(name_in_crates(&file));
+        }
+    }
+    let listed: Vec<String> = UNSAFE_CODE
+        .iter()
+        .map(|(place, _)| (*place).to_owned())
+        .collect();
+    let unlisted: Vec<&String> = found
+        .iter()
+        .filter(|place| !listed.contains(place))
+        .collect();
+    let gone: Vec<&String> = listed
+        .iter()
+        .filter(|place| !found.contains(place))
+        .collect();
+    assert!(
+        unlisted.is_empty() && gone.is_empty(),
+        "unsafe code allowed where it is not listed: {unlisted:#?}\nlisted and not found: \
+         {gone:#?}"
+    );
+}
+
+/// The `.rs` files of every crate, its sources, tests, examples and
+/// benchmarks, in order.
+fn every_source() -> Vec<PathBuf> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    let mut crate_folders: Vec<PathBuf> = std::fs::read_dir(&crates)
+        .expect("the crates are read")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    crate_folders.sort();
+    for folder in crate_folders {
+        for part in ["src", "tests", "examples", "benches"] {
+            if folder.join(part).is_dir() {
+                collect(&folder.join(part), &mut files);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// A file by its crate and its path in the crate:
+/// `luminus_cli/tests/oracle/mod.rs`.
+fn name_in_crates(file: &Path) -> String {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    file.strip_prefix(&crates)
+        .expect("a source is under the crates")
+        .to_string_lossy()
+        .into_owned()
 }

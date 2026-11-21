@@ -7,7 +7,7 @@
 //! Time: O(1) expected for each handle made or read.
 
 use luminus_rules::{Refusal, ValueId};
-use luminus_structures::{Arena, Id, Interned, InternedSets, Kept, Set};
+use luminus_structures::{Arena, Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
 use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
 
 use crate::computation::Rules;
@@ -37,10 +37,13 @@ pub struct World<'b> {
     pub(crate) uses: Interned<UsesNode>,
     pub(crate) paths: Interned<PathNode>,
     pub(crate) faults: Interned<Fault>,
-    /// What a rule tells of the block's levels, and the sets of it that
-    /// are the values of the block's fact (`table.rs`).
-    pub(crate) told_items: Interned<crate::table::Told>,
-    pub(crate) told_sets: InternedSets<Id<crate::table::Told>>,
+    /// The least way to each imported block through the imports, by
+    /// which sources are ordered (`values.rs`, `World::source_order`).
+    pub(crate) import_ways: Interned<Box<[u32]>>,
+    pub(crate) import_way_of: Filled<Handle<crate::values::Held>, Option<crate::values::ImportWay>>,
+    /// The sets of what rules tell of the block's levels, the values of
+    /// the block's fact (`table.rs`).
+    pub(crate) told_sets: InternedSets<crate::table::Told>,
     /// The table of the block's levels, once found (`table.rs`).
     pub(crate) tables: Arena<crate::table::Table>,
     /// The layouts asked and found (`layout.rs`).
@@ -52,6 +55,14 @@ pub struct World<'b> {
     /// What each rule keeps of its own across its steps.
     pub(crate) kept: Kept,
 }
+
+// The rules share the world by `&`, so all it holds is `Shareable`: what
+// does not change, the stores that only grow and the memos of pure
+// functions (`luminus_structures`, `shareable.rs`).
+const _: fn() = || {
+    fn shareable<T: Shareable>() {}
+    shareable::<World<'static>>();
+};
 
 impl AsRef<Kept> for World<'_> {
     fn as_ref(&self) -> &Kept {
@@ -72,7 +83,8 @@ impl<'b> World<'b> {
             uses: Interned::new(),
             paths: Interned::new(),
             faults: Interned::new(),
-            told_items: Interned::new(),
+            import_ways: Interned::new(),
+            import_way_of: Filled::new(),
             told_sets: InternedSets::new(),
             tables: Arena::new(),
             layouts: crate::layout::Tables::new(),
@@ -238,9 +250,12 @@ impl<'b> World<'b> {
 
     /// A refusal for a fault of `term`.
     pub(crate) fn fault(&self, at: Asked, wrong: Wrong) -> Refusal {
-        Refusal::Data(ValueId(u64::from(
-            self.faults.intern(self.fault_at(&at, wrong)).word(),
-        )))
+        self.refusal(self.fault_at(&at, wrong))
+    }
+
+    /// The refusal that carries `fault`.
+    fn refusal(&self, fault: Fault) -> Refusal {
+        Refusal::Data(ValueId(u64::from(self.faults.intern(fault).word())))
     }
 
     /// The fault `wrong` at the term `at` asks of.
@@ -252,21 +267,26 @@ impl<'b> World<'b> {
         }
     }
 
+    /// A refusal for a fault where a question stood.
+    pub(crate) fn blamed(&self, at: crate::table::Blame, wrong: Wrong) -> Refusal {
+        self.refusal(Fault {
+            member: Some(at.member),
+            term: Some(at.term),
+            wrong,
+        })
+    }
+
     pub(crate) fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
         self.block_fault(Some(member), wrong)
     }
 
     /// A refusal for a fault of a member, or of the whole block.
     pub(crate) fn block_fault(&self, member: Option<Member>, wrong: Wrong) -> Refusal {
-        Refusal::Data(ValueId(u64::from(
-            self.faults
-                .intern(Fault {
-                    member,
-                    term: None,
-                    wrong,
-                })
-                .word(),
-        )))
+        self.refusal(Fault {
+            member,
+            term: None,
+            wrong,
+        })
     }
 
     /// The fault a refusal carries.
@@ -274,7 +294,7 @@ impl<'b> World<'b> {
         match refusal {
             Refusal::Data(id) => {
                 let word = u32::try_from(id.0).ok()?;
-                Id::from_word(word).map(|id| *self.faults.get(id))
+                Handle::from_word(word).map(|id| *self.faults.get(id))
             }
             Refusal::Reason(_) => None,
         }
@@ -289,7 +309,7 @@ impl<'b> World<'b> {
 /// that gives each its value, and what the branches around learned of
 /// them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Context(pub(crate) Option<Id<ContextNode>>);
+pub struct Context(pub(crate) Option<Handle<ContextNode>>);
 
 impl Context {
     pub const EMPTY: Context = Context(None);
@@ -416,7 +436,7 @@ pub struct Asked {
 
 /// What a term was found to be.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Typed(pub(crate) Id<TypedNode>);
+pub struct Typed(pub(crate) Handle<TypedNode>);
 
 /// The type, and the share of each analysis (`features/answers.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -436,7 +456,7 @@ impl luminus_rules::Value for Typed {
         ValueId(u64::from(self.0.word()))
     }
     fn of(id: ValueId) -> Typed {
-        Typed(Id::from_word(id.0 as u32).expect("a handle of a typed term"))
+        Typed(Handle::from_word(id.0 as u32).expect("a handle of a typed term"))
     }
 }
 

@@ -17,7 +17,7 @@
 //! constructor where it has one, past the class of what is read.
 
 use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
-use luminus_structures::Id;
+use luminus_structures::Handle;
 use luminus_terms::Declaration;
 
 use super::canonical::Visitor;
@@ -43,20 +43,20 @@ pub(crate) struct Reading {
 /// What a term reads out of a value, and the term.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct ProofRead {
-    at: Id<Asked>,
+    at: Handle<Asked>,
     reading: Reading,
 }
 
 /// That a term reads out of a proof only what rule 4 allows.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct ReadsProof(pub(crate) Id<ProofRead>);
+pub struct ReadsProof(pub(crate) Handle<ProofRead>);
 
 impl luminus_rules::Value for ReadsProof {
     fn id(self) -> ValueId {
         ValueId(u64::from(self.0.word()))
     }
     fn of(id: ValueId) -> ReadsProof {
-        ReadsProof(Id::from_word(id.0 as u32).expect("a handle of a proof read"))
+        ReadsProof(Handle::from_word(id.0 as u32).expect("a handle of a proof read"))
     }
 }
 

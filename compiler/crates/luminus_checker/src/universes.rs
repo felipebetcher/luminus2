@@ -38,7 +38,7 @@ use luminus_terms::{Block, Member, OneKind, Place, Read, Site, Variance};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Global, Instance, InstanceKey, Level, LevelAtom, Source, Store};
+use crate::values::{At, Global, Instance, Level, LevelAtom, Source};
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -53,7 +53,6 @@ impl Reader<'_, '_> {
         instance: Instance,
         site: Site,
     ) -> Result<Level, Wrong> {
-        let store = self.store();
         let mut atoms = Vec::new();
         let mut pending = vec![(source, instance, site, 0)];
         while let Some((source, instance, site, steps)) = pending.pop() {
@@ -82,12 +81,12 @@ impl Reader<'_, '_> {
                     }
                 }
                 None => atoms.push(LevelAtom {
-                    at: Some((source, Store::instance_key(instance), last)),
+                    at: Some((source, instance, last)),
                     steps,
                 }),
             }
         }
-        Ok(store.level(atoms))
+        Ok(self.world.level(atoms))
     }
 
     /// The instance of the mention at `site` of `source`, read under
@@ -128,11 +127,8 @@ impl World<'_> {
     /// The path of a level from the block in work: none where a mention
     /// on the way writes no site, or the path reads another block than
     /// the level's.
-    pub(crate) fn path(
-        &self,
-        (source, key, site): (Source, InstanceKey, Site),
-    ) -> Option<Vec<Site>> {
-        let mut sites = self.instance_sites(instance_of(key))?;
+    pub(crate) fn path(&self, (source, instance, site): At) -> Option<Vec<Site>> {
+        let mut sites = self.instance_sites(instance)?;
         sites.push(site);
         let mut block: &Block = self.block;
         for mention in &sites[..sites.len() - 1] {
@@ -203,10 +199,6 @@ pub(crate) enum Pairing {
     Named,
     /// Not one: the levels under one of them have no name.
     Unnamed,
-}
-
-fn instance_of(key: InstanceKey) -> Instance {
-    Instance(luminus_structures::Id::from_word(key.0))
 }
 
 /// The block the mention at a site of a block reads, and the member.
