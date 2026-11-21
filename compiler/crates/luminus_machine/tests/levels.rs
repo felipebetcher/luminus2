@@ -142,7 +142,7 @@ fn least_ranks(question: LeastRanks) -> Result<Ranks, Refusal> {
 }
 
 /// Whether the two calls of comparison `at` are one: told once chosen.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 struct Joined(u32);
 
 impl Value for Joined {
@@ -347,7 +347,7 @@ impl Question for Settle {
 }
 
 /// What the block's levels are, once settled.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 struct RanksOf;
 
 impl Value for RanksOf {

@@ -118,7 +118,7 @@ pub(crate) enum Told {
 
 /// What the rules told of the block's levels: one fact of the block, read
 /// whole.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub(crate) struct LevelsTold;
 
 impl Value for LevelsTold {

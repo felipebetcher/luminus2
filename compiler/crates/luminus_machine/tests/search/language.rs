@@ -165,7 +165,7 @@ pub fn asked(kind: u32) -> Asked {
 /// union of bits, final at 3. Fact 2 joins by the union and is read whole,
 /// and fact 3 joins where equal, as `wide.ml`'s facts 0 and 1 of "facts
 /// read whole"; neither is ever final.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Numbered(pub u32);
 
 impl Value for Numbered {

@@ -21,6 +21,7 @@
 //! the walk is resolved at compile time into comparisons of type ids.
 
 use std::any::TypeId;
+use std::cmp::Ordering;
 use std::marker::PhantomData;
 use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
@@ -293,6 +294,9 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     /// Where a block's fact of kind `fact` is read whole, the value it
     /// starts from (`Fact::whole`).
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId>;
+    /// Which of two block's facts a space freezes first: the kind listed
+    /// first, and of one kind the fact's own order (`Fact`).
+    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
     /// The language with a rule of a question no feature owns, for any
@@ -457,7 +461,7 @@ fn a_block<Q: Question>() {
 /// # }
 /// # struct Leaf;
 /// # impl Kind for Leaf { type Owner = Unowned; }
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
 /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
@@ -492,7 +496,7 @@ fn a_block<Q: Question>() {
 /// # }
 /// # struct Leaf;
 /// # impl Kind for Leaf { type Owner = Theirs; }
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
 /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
@@ -527,7 +531,7 @@ fn a_block<Q: Question>() {
 /// # }
 /// # struct Leaf;
 /// # impl Kind for Leaf { type Owner = Unowned; }
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
 /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
@@ -565,7 +569,7 @@ fn a_block<Q: Question>() {
 /// # }
 /// # struct Leaf;
 /// # impl Kind for Leaf { type Owner = Unowned; }
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 /// # struct Seen;
 /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
 /// # impl Fact for Seen {
@@ -643,7 +647,7 @@ impl<'w, W: Shareable + 'w, Ft: Feature, Rs: Listing> Within<'w, W, Ft, Rs> {
     /// # }
     /// # struct Leaf;
     /// # impl Kind for Leaf { type Owner = Unowned; }
-    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    /// # #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
     /// # struct Seen;
     /// # impl Value for Seen { fn id(self) -> ValueId { ValueId(0) } fn of(_: ValueId) -> Seen { Seen } }
     /// # impl Fact for Seen {
@@ -780,6 +784,9 @@ impl<'w> Rules<'w, ()> for Nothing {
     fn whole(&self, _: TypeId, _: ValueId) -> Option<ValueId> {
         None
     }
+    fn freezing_order(&self, _: (TypeId, ValueId), _: (TypeId, ValueId)) -> Ordering {
+        Ordering::Equal
+    }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
     }
@@ -819,6 +826,9 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
     }
     fn whole(&self, _: TypeId, _: ValueId) -> Option<ValueId> {
         None
+    }
+    fn freezing_order(&self, _: (TypeId, ValueId), _: (TypeId, ValueId)) -> Ordering {
+        Ordering::Equal
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
@@ -1137,6 +1147,9 @@ impl<
     fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
         self.rest.whole(fact, form)
     }
+    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
+        self.rest.freezing_order(one, other)
+    }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         self.rest.holds_a_hole(fact, value)
     }
@@ -1230,6 +1243,14 @@ impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for Fac
             return self.rest.whole(fact, form);
         }
         F::of(form).whole().map(Value::id)
+    }
+    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
+        match (Self::mine(one.0), Self::mine(other.0)) {
+            (true, true) => F::of(one.1).cmp(&F::of(other.1)),
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => self.rest.freezing_order(one, other),
+        }
     }
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         if !Self::mine(fact) {

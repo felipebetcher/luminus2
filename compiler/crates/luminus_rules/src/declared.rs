@@ -69,8 +69,9 @@ pub trait Question: Value {
     const BLOCK: bool = false;
 }
 
-/// A fact a block owns, by its form.
-pub trait Fact: Value {
+/// A fact a block owns, by its form. Its order is by what the form is:
+/// of facts of its kind read whole, a space freezes the least first.
+pub trait Fact: Value + Ord {
     type Holds: Value;
     /// The feature that tells it.
     type Owner: Feature = Unowned;

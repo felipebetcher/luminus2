@@ -12,8 +12,9 @@
 //! stable, nothing outside it can tell the fact or wake a task inside it,
 //! so what it holds is what every order holds there (Kuper, Turon,
 //! Krishnaswami and Newton, "Freeze after writing", POPL 2014). A round
-//! never freezes. Of several such facts it freezes one, the least by an
-//! order the facts fix (`freezing_order`); the readers it answers may tell
+//! never freezes. Of several such facts it freezes one, the least by the
+//! order the language fixes of what they are (`freezing_order`), which no
+//! numbering of a run reaches; the readers it answers may tell
 //! the others before the space settles again.
 //!
 //! A write that then moves what the space sees of a frozen fact is a fault
@@ -117,13 +118,23 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         (self.within(self.task(id).space, space) && self.made_here(space, fact)).then_some(fact)
     }
 
-    /// Where a fact comes among those one space may freeze: by its kind,
-    /// then its form. Only a block's fact is read whole, and those one
-    /// space may freeze are of one block.
-    fn freezing_order(fact: Fact) -> Option<(std::any::TypeId, ValueId)> {
-        match fact {
-            Fact::Owned { kind, form, .. } => Some((kind, form)),
-            Fact::Made(_) | Fact::Unmade(_) => None,
+    /// Where a fact comes among those one space may freeze: by the order
+    /// the language fixes of what the facts are (`Rules::freezing_order`),
+    /// never by how a run numbered them. Only a block's fact is read
+    /// whole, and those one space may freeze are of one block.
+    fn freezing_order(&self, one: Fact, other: Fact) -> std::cmp::Ordering {
+        match (one, other) {
+            (
+                Fact::Owned { kind, form, .. },
+                Fact::Owned {
+                    kind: other_kind,
+                    form: other_form,
+                    ..
+                },
+            ) => self
+                .rules
+                .freezing_order((kind, form), (other_kind, other_form)),
+            _ => unreachable!("only a block's fact is read whole"),
         }
     }
 
@@ -138,7 +149,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         readers
             .filter_map(|id| self.freezable(space, id))
             .filter_map(|fact| self.held_whole(space, fact).map(|value| (fact, value)))
-            .min_by_key(|(fact, _)| Self::freezing_order(*fact))
+            .min_by(|(one, _), (other, _)| self.freezing_order(*one, *other))
     }
 
     /// The step of a settled space before it refuses what is stuck: where

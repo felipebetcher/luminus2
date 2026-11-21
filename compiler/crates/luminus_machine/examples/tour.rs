@@ -113,7 +113,7 @@ fn doubling<'w>(rules: impl Rules<'w, Shared>) -> impl Rules<'w, Shared> {
 // given the world, where a value that is a handle finds its content.
 
 /// The total a program computed.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 struct Total;
 
 impl Value for Total {

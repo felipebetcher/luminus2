@@ -45,7 +45,7 @@ impl Question for Block {
 }
 
 /// The fact read: a number that only grows.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 struct Count;
 
 impl Value for Count {

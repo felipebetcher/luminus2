@@ -7,8 +7,14 @@
 
 use std::hash::Hash;
 
-/// A value, as the engine holds it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+/// A value, as the engine holds it. It has equality and no order: the
+/// word of an interned value is numbered by the order of the steps, so an
+/// order of words could differ between runs.
+///
+/// ```compile_fail,E0369
+/// let _ = luminus_rules::ValueId(1) < luminus_rules::ValueId(2);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ValueId(pub u64);
 
 /// A type the engine can hold.
@@ -50,7 +56,7 @@ impl Value for bool {
 /// A cell the engine made: a hole, filled once, or a name, an identity
 /// that holds nothing. Which it is is in its word, so it is known without
 /// asking the engine.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Cell(u64);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
