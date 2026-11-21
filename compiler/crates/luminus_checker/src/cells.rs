@@ -29,14 +29,14 @@ use luminus_structures::natural;
 use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Stating, Table};
 
 use crate::evaluate::Reader;
-use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Resume, Value};
+use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
 use crate::waiting::Work;
 use crate::world::Wrong;
 
 /// A binder of a frame: its type under the binders before it, its mark,
 /// and the value that stands for it: a new variable, or the field of
 /// the value the frame is read at.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameBinder {
     pub(crate) type_: Value,
     pub(crate) mark: Option<Class>,
@@ -543,10 +543,6 @@ impl<'w, 'b> Reader<'w, 'b> {
                         closures.push(store.statement_closure(statement).closure);
                     }
                     Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
-                    Head::Unanswered(id) => match store.waiting_of(id).resume {
-                        Resume::Value(stands) => parts.push(stands),
-                        Resume::Closure(closure) => closures.push(closure),
-                    },
                 }
                 for elimination in store.eliminations(spine) {
                     match elimination {

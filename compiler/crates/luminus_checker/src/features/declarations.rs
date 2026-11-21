@@ -60,7 +60,7 @@ impl Question for Shape {
 /// A type read as its binders and its result: the closure of its
 /// function type and its kind, where it is one, and how many binders it
 /// has.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Telescope {
     closure: Option<(Kind, Closure)>,
     binders: usize,

@@ -10,22 +10,18 @@
 //! lets it.
 //!
 //! A step that reads the answer of a question its rule holds no reply to
-//! (a layout, a property of a type: `waiting.rs`) stops there and notes
-//! the question (`Work::want`): its value waits on the question
-//! (`Head::Unanswered`), standing for the value whose step stopped, or
-//! for the closure whose form decides by what it read. Read once the
-//! reply is held, a value that waits opens to what it stands for, and the
-//! reading goes on from there.
+//! (a layout, a property of a type: `waiting.rs`) stops the computation
+//! there.
 //!
 //! What evaluating a closure gives, and what opening a value to its weak
 //! head gives, is kept in the store by all it read (`values.rs`,
-//! `ReadUnder`), for every rule, where computing it wanted no answer:
-//! with the answers it read (`Kept`). A rule that reads it again reads it
-//! in one lookup, and reads those answers again from its own replies; the
-//! first it holds no reply to it wants, and the value waits on it. So a
-//! value kept saves the steps that made it and never changes what a rule
-//! gives, whichever rule kept it: what it read is a pure function of the
-//! key and of the replies the reader holds.
+//! `ReadUnder`), for every rule, where computing it ended: with the
+//! answers it read (`Kept`). A rule that reads it again reads it in one
+//! lookup, and reads those answers again from its own replies; the first
+//! it holds no reply to stops it. So a value kept saves the steps that
+//! made it and never changes what a rule gives, whichever rule kept it:
+//! what it read is a pure function of the key and of the replies the
+//! reader holds.
 //!
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives, and expected O(1) for each closure or value kept. Space:
@@ -36,9 +32,9 @@ use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Tar
 use crate::World;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
-    Resume, Source, Spine, Statement, StatementClosure, Store, Value,
+    Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::waiting::Work;
+use crate::waiting::{Work, caught};
 use crate::world::{Clock, Context, Wrong};
 
 /// Where a computation reads: the world, the clock of the block in
@@ -54,6 +50,12 @@ pub struct Reader<'w, 'b> {
     pub refinements: Refinements,
     pub context: Context,
     pub depth: u32,
+}
+
+impl std::fmt::Debug for Reader<'_, '_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Reader({:?})", self.under(()))
+    }
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -91,28 +93,20 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(key) = self.kept(closure) else {
             return work.nested(|work| self.evaluate_form(work, closure));
         };
-        // A value is kept where computing it wanted no answer, with those
-        // it read; read from where it is kept, it reads them again
+        // A value is kept where computing it ended, with the answers it
+        // read; read from where it is kept, it reads them again
         // (`waiting.rs`).
         let store = self.store();
-        let (mark, waited) = (work.read_mark(), work.waited());
+        let mark = work.read_mark();
         let kept = store.evaluations.get_or_compute(key, work, |work| {
-            let value = work.nested(|work| self.evaluate_form(work, closure));
-            match value {
-                Ok(value) if work.waited() == waited => Ok(Kept {
-                    value,
-                    reads: work.reads_since(store, mark),
-                }),
-                value => Err(value),
-            }
-        });
-        match kept {
-            Err(value) => value,
-            Ok(kept) => Ok(match self.read_again(work, kept.reads) {
-                None => kept.value,
-                Some(question) => store.waiting(question, Resume::Closure(closure), Spine::NONE),
-            }),
-        }
+            let value = work.nested(|work| self.evaluate_form(work, closure))?;
+            Ok(Kept {
+                value,
+                reads: work.reads_since(store, mark),
+            })
+        })?;
+        self.read_again(work, kept.reads)?;
+        Ok(kept.value)
     }
 
     /// What the value of `closure` is kept by, where it is kept: the
@@ -211,7 +205,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.sequence_from(work, closure, (statements.start().word(), 0), None)?
             }
             Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
-                self.deciding(work, closure, |work| self.literal(work, closure))?
+                self.literal(work, closure)?
             }
             // A proof nothing opens, of its goal, which is closed
             // (`features/decided.rs`).
@@ -243,9 +237,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let type_ = self.evaluate(work, source, instance, environment, type_)?;
                 self.field_address(work, at, type_, field)?
             }
-            Form::Array { .. } => {
-                self.deciding(work, closure, |work| self.array_value(work, closure))?
-            }
+            Form::Array { .. } => self.array_value(work, closure)?,
             // A list of cells seen as an array is the list.
             Form::Sized { cells, .. } => {
                 self.evaluate(work, source, instance, environment, cells)?
@@ -259,27 +251,6 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return Err(Wrong::Unread(block.tag(term)));
             }
         })
-    }
-
-    /// The value of `closure` as `evaluate` reads it, where the form
-    /// decides by what it reads: one that read an answer not given yet
-    /// waits on it, and is read again once it is given.
-    fn deciding(
-        self,
-        work: &mut Work<'_>,
-        closure: Closure,
-        evaluate: impl FnOnce(&mut Work<'_>) -> Result<Value, Wrong>,
-    ) -> Result<Value, Wrong> {
-        let waited = work.waited();
-        let value = evaluate(work);
-        match (value, work.stopped_since(waited)) {
-            (Err(Wrong::Bound), _) | (_, None) => value,
-            (_, Some(question)) => {
-                Ok(self
-                    .store()
-                    .waiting(question, Resume::Closure(closure), Spine::NONE))
-            }
-        }
     }
 
     /// The member a mention names, and the instance it is read under: a
@@ -405,13 +376,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             // its result there.
             Node::Proof { proposition } => {
                 let proposition = work.nested(|work| self.weak_head(work, proposition))?;
-                if let Some(question) = store.unanswered(proposition) {
-                    return Ok(store.waiting(
-                        question,
-                        Resume::Value(function),
-                        store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
-                    ));
-                }
                 let Node::FunctionType { closure, .. } = store.node(proposition) else {
                     return Err(Wrong::Malformed);
                 };
@@ -575,21 +539,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         // A proof the checker is not shown takes the branch its type
         // takes; a value that waits is read so where its head is.
-        if let Node::Proof { .. } = store.node(scrutinee) {
-            let waited = work.waited();
-            match work.nested(|work| self.taken_by_its_type(work, scrutinee)) {
-                Ok(Some(arguments)) => return self.branch_value(work, closure, 0, &arguments),
-                Err(Wrong::Bound) => return Err(Wrong::Bound),
-                Ok(None) | Err(_) => {
-                    if let Some(question) = work.stopped_since(waited) {
-                        return Ok(store.waiting(
-                            question,
-                            Resume::Value(scrutinee),
-                            store.extend(Spine::NONE, Elimination::Match(closure)),
-                        ));
-                    }
-                }
-            }
+        if let Node::Proof { .. } = store.node(scrutinee)
+            && let Ok(Some(arguments)) =
+                caught(work.nested(|work| self.taken_by_its_type(work, scrutinee)))?
+        {
+            return self.branch_value(work, closure, 0, &arguments);
         }
         match store.node(scrutinee) {
             Node::Waits { head, spine } => Ok(store.value(Node::Waits {
@@ -772,21 +726,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // constructor, and otherwise to a proof of the motive.
                     let by_type = match store.node(scrutinee) {
                         Node::Proof { .. } => {
-                            let waited = work.waited();
-                            match work.nested(|work| self.taken_by_its_type(work, scrutinee)) {
+                            match caught(
+                                work.nested(|work| self.taken_by_its_type(work, scrutinee)),
+                            )? {
                                 Ok(Some(arguments)) => Some((0, arguments)),
-                                Err(Wrong::Bound) => return Err(Wrong::Bound),
-                                Ok(None) | Err(_) => {
-                                    if let Some(question) = work.stopped_since(waited) {
-                                        return Ok(store.waiting(
-                                            question,
-                                            Resume::Value(scrutinee),
-                                            store
-                                                .extend(Spine::NONE, Elimination::Take(at(before))),
-                                        ));
-                                    }
-                                    None
-                                }
+                                Ok(None) | Err(_) => None,
                             }
                         }
                         _ => None,
@@ -920,44 +864,31 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);
         }
-        // The head is kept where opening wanted no answer, for the value
-        // and for each it opened to, each with the answers its own
-        // opening read (`waiting.rs`).
-        let (mark, waited) = (work.read_mark(), work.waited());
-        let kept = store.heads.get_or_compute(self.under(value), work, |work| {
-            let mut opened = vec![(value, mark)];
-            let mut at = value;
-            loop {
-                match self.open(work, at) {
-                    Ok(Some(next)) => {
-                        at = next;
-                        opened.push((at, work.read_mark()));
-                    }
-                    Ok(None) => break,
-                    Err(wrong) => return Err(Err(wrong)),
+        // The head is kept, for the value and for each it opened to, each
+        // with the answers its own opening read (`waiting.rs`).
+        let mark = work.read_mark();
+        let kept = store
+            .heads
+            .get_or_compute(self.under(value), work, |work| {
+                let mut opened = vec![(value, mark)];
+                let mut at = value;
+                while let Some(next) = self.open(work, at)? {
+                    at = next;
+                    opened.push((at, work.read_mark()));
                 }
-            }
-            if work.waited() != waited {
-                return Err(Ok(at));
-            }
-            for &(each, from) in &opened[1..] {
-                let reads = work.reads_since(store, from);
-                let _ = store.heads.get_or_compute(self.under(each), &mut (), |_| {
-                    Ok::<_, ()>(Kept { value: at, reads })
-                });
-            }
-            Ok(Kept {
-                value: at,
-                reads: work.reads_since(store, mark),
-            })
-        });
-        match kept {
-            Err(head) => head,
-            Ok(kept) => Ok(match self.read_again(work, kept.reads) {
-                None => kept.value,
-                Some(question) => store.waiting(question, Resume::Value(value), Spine::NONE),
-            }),
-        }
+                for &(each, from) in &opened[1..] {
+                    let reads = work.reads_since(store, from);
+                    let _ = store.heads.get_or_compute(self.under(each), &mut (), |_| {
+                        Ok::<_, ()>(Kept { value: at, reads })
+                    });
+                }
+                Ok(Kept {
+                    value: at,
+                    reads: work.reads_since(store, mark),
+                })
+            })?;
+        self.read_again(work, kept.reads)?;
+        Ok(kept.value)
     }
 
     /// `value` with what waits at its head opened one step: a variable a
@@ -970,29 +901,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Node::Waits { head, spine } = store.node(value) else {
             return Ok(None);
         };
-        // A value that waits opens to what it stands for once its
-        // question is answered.
-        if let Head::Unanswered(id) = head {
-            let waiting = store.waiting_of(id);
-            if self.answered(work, waiting.question).is_none() {
-                return Ok(None);
-            }
-            work.step()?;
-            let stands = match waiting.resume {
-                Resume::Value(stands) => stands,
-                Resume::Closure(closure) => {
-                    work.nested(|work| self.evaluate_form(work, closure))?
-                }
-            };
-            return self.eliminated(work, stands, spine).map(Some);
-        }
-        // A step that reads an answer not given yet stops there: the
-        // value waits on it.
-        let waited = work.waited();
-        let stopped = |work: &mut Work<'_>| {
-            work.stopped_since(waited)
-                .map(|question| store.waiting(question, Resume::Value(value), Spine::NONE))
-        };
         let opened = match head {
             Head::Variable(level) => match self.store().refined(self.refinements, level) {
                 Some(solution) => {
@@ -1004,7 +912,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Global(global, instance) => {
                 match work.nested(|work| self.computed(work, global, instance, spine))? {
                     Some(computed) => Some(computed),
-                    None if work.waited() != waited => stopped(work),
                     None => work.nested(|work| self.call_opened(work, global, instance, spine))?,
                 }
             }
@@ -1012,14 +919,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => {
                 work.nested(|work| self.join_opened(work, statement, spine))?
             }
-            Head::Repeated(_) | Head::Moved(_) | Head::Unanswered(_) => None,
+            Head::Repeated(_) | Head::Moved(_) => None,
         };
         let opened = match opened {
             Some(opened) => Some(opened),
-            None => match work.nested(|work| self.match_by_type(work, head, spine))? {
-                Some(opened) => Some(opened),
-                None => stopped(work),
-            },
+            None => work.nested(|work| self.match_by_type(work, head, spine))?,
         };
         if opened.is_some() {
             work.step()?;
@@ -1057,10 +961,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             spine: before,
         });
         // A type not found takes no branch by its type.
-        let arguments = match self.taken_by_its_type(work, scrutinee) {
-            Ok(Some(arguments)) => arguments,
-            Err(Wrong::Bound) => return Err(Wrong::Bound),
-            Ok(None) | Err(_) => return Ok(None),
+        let Ok(Some(arguments)) = caught(self.taken_by_its_type(work, scrutinee))? else {
+            return Ok(None);
         };
         let taken = self.branch_value(work, closure, 0, &arguments)?;
         self.eliminate(work, taken, &eliminations[at + 1..])

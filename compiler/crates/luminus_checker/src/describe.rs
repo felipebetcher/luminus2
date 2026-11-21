@@ -5,7 +5,7 @@ use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Elimination, Head, Level, Node, Refinements, Resume, Source, Value};
+use crate::values::{Elimination, Head, Level, Node, Refinements, Source, Value};
 use crate::waiting::Work;
 use crate::world::{Clock, Fault, Wrong};
 
@@ -205,12 +205,6 @@ impl World<'_> {
                     Head::Join(_) => "join".to_owned(),
                     Head::Repeated(_) => "repeated".to_owned(),
                     Head::Moved(_) => "moved".to_owned(),
-                    Head::Unanswered(id) => match self.store.waiting_of(id).resume {
-                        Resume::Value(stands) => {
-                            format!("waits({})", self.written_in(work, stands, depth, fuel - 1))
-                        }
-                        Resume::Closure(_) => "waits".to_owned(),
-                    },
                     Head::Cast(cast) => format!(
                         "cast({}, {}, {})",
                         self.written_in(work, cast.from, depth, fuel - 1),

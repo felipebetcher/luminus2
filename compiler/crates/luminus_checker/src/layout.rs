@@ -13,16 +13,15 @@
 //! around it (`Inside`): a field that, as its `type` declares it, holds
 //! one of them not behind an address holds itself by value and is stuck,
 //! as is a question that asks itself. The rule asks each answer where
-//! the level reads it, and goes on with it: a head that waits on an
-//! answer is read on once it is given, and a step that decides by what
-//! evaluation gives is taken again where it read an answer not given yet
-//! (`waiting.rs`, `head_answered`, `settled`).
+//! the level reads it, and goes on with it: a computation of a step that
+//! reads an answer not given yet stops there, and is taken up once it is
+//! given (`waiting.rs`, `head_answered`, `settled`).
 //!
 //! **The call.** `layout` is a declared function the block states
 //! (`Known::Layout`); a call of it at a type is computed where a head is
 //! read (`number_values.rs`, `computed`): to the answer of `Laying`. It
-//! stays as it is where the answer is stuck, and waits on the question
-//! where no rule asked it yet (`evaluate.rs`). At the call itself, `Array(T, n)` is
+//! stays as it is where the answer is stuck, and stops the computation
+//! where its rule holds no reply to it yet. At the call itself, `Array(T, n)` is
 //! `.Array(layout(T), n)` and `Unaligned(T)` is `.Unaligned(layout(T))`
 //! whatever `T` and `n` are, where the type is in the program; inside a
 //! record the element is laid out, since its size gives the offsets.
@@ -311,7 +310,7 @@ impl Tables {
 /// What a layout is written with: the member stated `layout`, the
 /// constructors of `Layout` and of the kind of a scalar, the flag of a
 /// number and the `Natural`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Words<'a> {
     call: (Global, Instance),
     inside: Inside,
@@ -836,8 +835,7 @@ impl World<'_> {
 
 impl<'w, 'b> Reader<'w, 'b> {
     /// A call of the member stated `layout` at `type_`, computed; none
-    /// where it waits: it is stuck, or its answer is not given yet, which
-    /// `work` then wants.
+    /// where it is stuck.
     pub(crate) fn layout_call(
         self,
         work: &mut Work<'_>,
@@ -854,10 +852,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.table_former(work, type_)?
             && matches!(table, Some(Table::Array | Table::Unaligned))
         {
-            let Some(class) = self.class_answer(work, type_)? else {
-                return Ok(None);
-            };
-            match class.in_program {
+            match self.class_answer(work, type_)?.in_program {
                 Answer::Maybe => return Ok(None),
                 Answer::No => return Ok(Some(self.empty(words, true).value)),
                 Answer::Yes => {}
@@ -888,7 +883,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         Ok(self
             .layout_answer(work, (call, Inside::NONE), type_)?
-            .and_then(Result::ok)
+            .ok()
             .map(|laid| laid.value))
     }
 
@@ -908,19 +903,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         }))
     }
 
-    /// The layout of `type_` inside a record, as its question answered;
-    /// none where it is not given yet, which `work` then wants.
+    /// The layout of `type_` inside a record, as its question answered.
     fn layout_answer(
         self,
         work: &mut Work<'_>,
         (call, inside): ((Global, Instance), Inside),
         type_: Value,
-    ) -> Result<Option<Found>, Wrong> {
+    ) -> Result<Found, Wrong> {
         let type_ = self.weak_head(work, type_)?;
         let question = self.laying(call, inside, type_);
-        Ok(self
-            .answered(work, Wanted::Layout(question))
-            .map(|answer| self.world.laid(answer)))
+        let answer = self.answered(work, Wanted::Layout(question))?;
+        Ok(self.world.laid(answer))
     }
 
     /// `Layout`, the kind of a scalar, its flag and the `Natural`, read

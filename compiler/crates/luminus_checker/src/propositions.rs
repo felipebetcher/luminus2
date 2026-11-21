@@ -27,7 +27,7 @@
 use luminus_terms::{Class, Declaration, Judgment, Read};
 
 use crate::evaluate::Reader;
-use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Resume, Spine, Value};
+use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
 use crate::waiting::Work;
 use crate::world::Wrong;
 
@@ -84,14 +84,6 @@ impl Reader<'_, '_> {
             Head::Join(_) => return Ok(None),
             Head::Repeated(closure) => self.repeated_type(work, closure)?,
             Head::Moved(closure) => self.moved_type(work, closure)?,
-            // What it stands for has its type.
-            Head::Unanswered(id) => match store.waiting_of(id).resume {
-                Resume::Value(stands) => match work.nested(|work| self.type_of(work, stands))? {
-                    Some(type_) => type_,
-                    None => return Ok(None),
-                },
-                Resume::Closure(_) => return Ok(None),
-            },
         };
         let mut at = store.value(Node::Waits {
             head,

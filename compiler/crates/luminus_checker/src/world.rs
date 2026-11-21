@@ -16,7 +16,7 @@ use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Usage, Uses, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Head, Node, Refinements, Resume, Source, Spine, Store, Value,
+    Closure, Elimination, Environment, Head, Node, Refinements, Source, Spine, Store, Value,
 };
 use crate::waiting::Work;
 
@@ -519,6 +519,10 @@ pub enum Wrong {
     JoinPoint,
     /// A computation went past its budget.
     Bound,
+    /// A computation read an answer its rule holds no reply to: it stops
+    /// there, and its rule asks the question and takes it up
+    /// (`waiting.rs`). No verdict holds it.
+    Stopped,
     /// A number written at a type that holds no number: no type of
     /// numbers, an integer type whose sign or width is not closed, or a
     /// number below zero at the `Natural` (`language/values.md`,
@@ -707,10 +711,6 @@ pub enum Missing {
     /// access to it: the properties of types answer it as a question
     /// (`features/properties`), which memory does not ask yet.
     Judgment,
-    /// The answer of a question a computation read (a layout, a property
-    /// of a type: `waiting.rs`), where the rule that runs it does not ask
-    /// it yet.
-    Asked,
 }
 
 /// A fault: the member where one is named, the term where one is named,
@@ -771,10 +771,6 @@ impl World<'_> {
                         Head::Repeated(closure) | Head::Moved(closure) => {
                             in_closure(closure, 0, &mut stack)?;
                         }
-                        Head::Unanswered(id) => match store.waiting_of(id).resume {
-                            Resume::Value(stands) => stack.push(stands),
-                            Resume::Closure(closure) => in_closure(closure, 0, &mut stack)?,
-                        },
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

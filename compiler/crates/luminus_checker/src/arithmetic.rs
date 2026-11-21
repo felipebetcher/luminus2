@@ -294,7 +294,6 @@ impl Converting<'_, '_> {
         if !reader.is_number(left) && !reader.is_number(right) {
             let left_head = reader.weak_head(work, left)?;
             let right_head = reader.weak_head(work, right)?;
-            self.both_read(left_head, right_head)?;
             if !reader.is_number(left_head) && !reader.is_number(right_head) {
                 return Ok(false);
             }
@@ -317,11 +316,7 @@ impl Converting<'_, '_> {
                 // is being compared: they were found not one as they
                 // stand.
                 let asked = pair == (left, right) || pair == (right, left);
-                if !asked
-                    && self
-                        .same(work, depth, pair.0, pair.1, Comparison::Same)?
-                        .decided()?
-                {
+                if !asked && self.same(work, depth, pair.0, pair.1, Comparison::Same)? {
                     let (_, coefficient) = atoms.remove(other);
                     atoms[at].1 = atoms[at].1.plus(&coefficient);
                 } else {

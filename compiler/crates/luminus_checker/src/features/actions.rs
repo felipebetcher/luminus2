@@ -707,7 +707,7 @@ fn callee_known(here: Here<'_, '_>, work: &mut Work<'_>, callee: Callee) -> Resu
                         })
                 }
                 Head::Join(_) => true,
-                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) | Head::Unanswered(_) => false,
+                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) => false,
             }
         }
         _ => false,

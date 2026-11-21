@@ -68,7 +68,7 @@ use crate::values::{
 };
 use crate::waiting::settled;
 use crate::waiting::{Budget, Work};
-use crate::world::{Asked, Clock, Context, Missing, Wrong};
+use crate::world::{Asked, Clock, Context, Wrong};
 
 use self::class::TypeClass;
 use self::judgments::Judged;
@@ -752,11 +752,6 @@ impl<'w, 'b> Walk<'w, 'b> {
     fn shape(&self, work: &mut Work<'_>, type_: Value) -> Result<(Value, Shape), Wrong> {
         let mut type_ = self.reader.weak_head(work, type_)?;
         let store = self.store();
-        // A type that waits on an answer not given yet stops the step,
-        // which reads on from it once the answer is given (`waiting.rs`).
-        if store.unanswered(type_).is_some() {
-            return Err(Wrong::Missing(Missing::Asked));
-        }
         if let Node::Waits { head, spine } = store.node(type_)
             && !matches!(head, Head::Join(_))
             && let Some((Elimination::Match(closure), before)) =
@@ -1048,13 +1043,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             return self.waiting_leaf(work, type_);
         };
         let scrutinee_type = self.reader.weak_head(work, scrutinee_type)?;
-        // A closed scrutinee that waits on an answer not given yet is a
-        // value once it is, which takes one branch (`waiting.rs`).
-        let waited = work.waited();
         self.reader.weak_head(work, scrutinee)?;
-        if work.waited() != waited && self.closed(work, scrutinee)? {
-            return Err(Wrong::Missing(Missing::Asked));
-        }
         // No value being declared chooses the branch: no type being
         // declared stands in the scrutinee or its type.
         if property == Property::Positive

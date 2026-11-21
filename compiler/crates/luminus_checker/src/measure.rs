@@ -8,9 +8,11 @@
 //!   `answered_at_once`: questions asked, as the machine counts them
 //!   (`luminus_machine::Counts`);
 //! - `steps`: the machine's steps;
-//! - `computations`, `stopped`, `taken_again`: computations run, those
-//!   that stopped at a question, and the steps given back and taken
-//!   again (`waiting.rs`, `Computed`);
+//! - `computations`, `stopped`, `taken_again`, `steps_again`:
+//!   computations run, those that stopped at a question, the steps of a
+//!   rule taken again from their start, and the steps of computation a
+//!   run that takes up a stop runs before it is back where it stopped
+//!   (`waiting.rs`, `Computed`);
 //! - `microseconds`: the check's time, from the world made to the
 //!   verdict.
 //!
@@ -45,10 +47,12 @@ pub(crate) fn measure(counts: Counts, steps: u64, world: &mut World<'_>, time: D
     let line = format!(
         "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
-         steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tmicroseconds={}\n",
+         steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tsteps_again={}\t\
+         microseconds={}\n",
         computed.computations.total(),
         computed.stopped.total(),
         computed.taken_again.total(),
+        computed.steps_again.total(),
         time.as_micros(),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()

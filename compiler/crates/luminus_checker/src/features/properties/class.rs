@@ -214,19 +214,17 @@ impl TypeClass {
 }
 
 impl Reader<'_, '_> {
-    /// The class of `type_` read here, as its question answered; none
-    /// where it is not given yet, which `work` then wants.
+    /// The class of `type_` read here, as its question answered.
     pub(crate) fn class_answer(
         self,
         work: &mut Work<'_>,
         type_: Value,
-    ) -> Result<Option<TypeClass>, Wrong> {
+    ) -> Result<TypeClass, Wrong> {
         let question = self
             .world
             .property(super::Property::Class, type_, self.context, self.clock);
-        Ok(self
-            .answered(work, Wanted::Property(question))
-            .map(|answer| TypeClass::of_word(Answered::of(answer).0)))
+        let answer = self.answered(work, Wanted::Property(question))?;
+        Ok(TypeClass::of_word(Answered::of(answer).0))
     }
 
     /// The class of `type_` read at this reader's depth, as `class_answer`
@@ -241,7 +239,7 @@ impl Reader<'_, '_> {
         if self.world.depth(self.context) != self.depth {
             return Ok(None);
         }
-        self.class_answer(work, type_)
+        self.class_answer(work, type_).map(Some)
     }
 }
 

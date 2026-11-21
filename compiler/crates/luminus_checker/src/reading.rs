@@ -48,9 +48,8 @@
 //! not; a guarded fact names the integer sort alone.
 //!
 //! What another feature decides is refused with its name: the `nodes` of
-//! a value. An atom that waits on a layout not answered yet is kept as an
-//! atom, and the computation wants the layout (`waiting.rs`): whoever
-//! reads the hole asks it and reads again.
+//! a value. A layout not answered yet stops the reading there
+//! (`waiting.rs`): whoever reads the hole asks it and goes on.
 //!
 //! Time: O(the heads read), each atom compared with the atoms of its sort
 //! met before, a product O(the monomials of one times those of the

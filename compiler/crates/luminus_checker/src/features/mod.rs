@@ -141,6 +141,7 @@ pub(crate) fn computed<'b, T, Step>(
 ) -> Result<(Budget, T), Refusal>
 where
     Step: FnMut(&mut Work<'_>) -> Result<T, Wrong> + Copy,
+    T: std::fmt::Debug,
 {
     let (budget, result) = settled(Some(asked), budget, step, world).await?;
     Ok((budget, result.map_err(|wrong| world.fault(asked, wrong))?))
@@ -157,6 +158,7 @@ pub(crate) fn stepped<'b, T, Step>(
 ) -> Result<(Budget, T), Refusal>
 where
     Step: FnMut(&mut Work<'_>) -> Result<T, Refusal> + Copy,
+    T: std::fmt::Debug,
 {
     let (budget, result) = settled(Some(asked), budget, step, world).await?;
     Ok((budget, result?))

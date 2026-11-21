@@ -9,17 +9,12 @@
 //! the engine (`table.rs`, `LevelsTold`), which the block's table holds
 //! or refuses. No need is searched.
 //!
-//! A comparison that waits on answers not given yet (a layout, a
-//! property of a type: `waiting.rs`) is taken up where it stopped once
-//! each is asked (`Comparing`).
-//!
 //! Time: one comparison, then one tell of what it needs.
 
 use luminus_rules::{Refusal, rule, tells};
-use luminus_structures::Boxed;
 
 use crate::World;
-use crate::convert::{Comparison, Converting, Levels, Need, Residual, Same};
+use crate::convert::{Comparison, Converting, Levels};
 use crate::features::block::AdmitBlock;
 use crate::features::{Here, computed};
 use crate::table::{LevelsTold, ToldSet};
@@ -63,10 +58,7 @@ pub(crate) fn same<'b>(
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,
-/// where it holds: one step of the rule (`waiting.rs`, `settled`), whose
-/// state is where the comparison stands. A comparison that waits on
-/// answers the rule holds no reply to is taken up where it stopped once
-/// the step is taken again with them (`Comparing`).
+/// where it holds: one step of the rule (`waiting.rs`, `settled`).
 #[rule]
 fn compared<'b>(
     asked: Asked,
@@ -76,22 +68,10 @@ fn compared<'b>(
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    // Where the comparison stands after the last step; none before the
-    // first. Each step reads it and keeps where it stands after.
-    let mut kept: Option<Boxed<Comparing>> = None;
     let step = move |work: &mut Work<'_>| {
-        let mut comparing = match kept {
-            None => {
-                let mut converting = Converting::new(reader, Levels::Told);
-                let same = converting.same(work, depth, found, expected, comparison)?;
-                let needs = converting.needs();
-                Comparing::Resolving(Vec::new(), Residual::of_same(same, needs))
-            }
-            Some(kept) => kept.read(world).clone(),
-        };
-        let resolved = comparing.resolve(world, work);
-        kept = Some(Boxed::new(comparing, world));
-        resolved
+        let mut converting = Converting::new(reader, Levels::Told);
+        let same = converting.compare(work, depth, found, expected, comparison)?;
+        Ok(same.then(|| converting.needs()))
     };
     let (_, holds) = computed(asked, Budget::new(), step, world).await?;
     let needs = holds.ok_or_else(|| {
@@ -101,110 +81,6 @@ fn compared<'b>(
         })
     })?;
     Ok(world.told_of(asked, &needs))
-}
-
-/// Where a comparison stands: being taken up where it waits (the lists
-/// of parts being read, each with whether every part or the first that
-/// holds gives the answer, the part read, and the needs so far; and the
-/// part to read next), or ended with what it needs where it holds.
-#[derive(Clone)]
-enum Comparing {
-    Resolving(Vec<(Vec<Residual>, bool, usize, Vec<Need>)>, Residual),
-    Ended(Option<Vec<Need>>),
-}
-
-impl Comparing {
-    /// The comparison read on from where it stands, as far as the
-    /// replies the rule holds go: each comparison that stopped is taken
-    /// up where it stopped (`convert.rs`, `Stopped`). What it needs where
-    /// it ended, none where it does not hold; where it waits on a
-    /// question, the work wants it, and what this gives is not read.
-    fn resolve(
-        &mut self,
-        world: &World<'_>,
-        work: &mut Work<'_>,
-    ) -> Result<Option<Vec<Need>>, Wrong> {
-        loop {
-            let (frames, next) = match self {
-                Comparing::Ended(holds) => return Ok(holds.clone()),
-                Comparing::Resolving(frames, next) => (frames, next),
-            };
-            let (same, needs) = match next.clone() {
-                Residual::Needs(needs) => (Same::Yes, needs),
-                Residual::All(parts) if parts.is_empty() => (Same::Yes, Vec::new()),
-                Residual::Any(parts) if parts.is_empty() => (Same::No, Vec::new()),
-                Residual::All(parts) => {
-                    *next = parts[0].clone();
-                    frames.push((parts, true, 0, Vec::new()));
-                    continue;
-                }
-                Residual::Any(parts) => {
-                    *next = parts[0].clone();
-                    frames.push((parts, false, 0, Vec::new()));
-                    continue;
-                }
-                Residual::Stopped(stopped) => {
-                    let waited = work.waited();
-                    let (same, needs) = stopped.resume(world, work);
-                    // Still waiting: the step is taken again with the reply.
-                    if work.waited() != waited {
-                        if let Ok(Same::Waits(residual)) = same {
-                            *next = residual;
-                        }
-                        return Ok(None);
-                    }
-                    (same?, needs)
-                }
-                Residual::Rest(rest) => {
-                    let waited = work.waited();
-                    let (same, needs) = rest.resume(world, work);
-                    if work.waited() != waited {
-                        if let Ok(Same::Waits(residual)) = same {
-                            *next = residual;
-                        }
-                        return Ok(None);
-                    }
-                    (same?, needs)
-                }
-            };
-            let mut answer = match same {
-                Same::Yes => Some(needs),
-                Same::No => None,
-                Same::Waits(residual) => {
-                    *next = residual;
-                    continue;
-                }
-            };
-            // The answer handed up to the lists it is a part of.
-            loop {
-                let Some((parts, every, at, needs)) = frames.last_mut() else {
-                    *self = Comparing::Ended(answer.clone());
-                    return Ok(answer);
-                };
-                match (answer, *every) {
-                    (Some(part), true) => {
-                        needs.extend(part);
-                        *at += 1;
-                        if let Some(part) = parts.get(*at) {
-                            *next = part.clone();
-                            break;
-                        }
-                        answer = Some(std::mem::take(needs));
-                    }
-                    (None, false) => {
-                        *at += 1;
-                        if let Some(part) = parts.get(*at) {
-                            *next = part.clone();
-                            break;
-                        }
-                        answer = None;
-                    }
-                    (holds, _) => answer = holds,
-                }
-                frames.pop();
-            }
-        }
-    }
 }
 
 #[cfg(test)]
