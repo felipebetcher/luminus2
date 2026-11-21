@@ -379,12 +379,40 @@ stuck block waited on, what a refused one met; a cell compared as a
 cell, since the derived form names its cells one level deeper), and no
 hole is made twice in any machine reached.
 
-| Sweep | What varies | Systems | States | Failed |
-|---|---|---|---|---|
-| blocks | block 0 every program of up to 3 nodes that asks at once; q6 up to 2; q7 one of two | 16,000 | 13.7M | 0 |
-| rules | two questions asked at once: q6 every rule of up to 3 nodes over asks, holes, attempts, later stages and rounds; q7 one of six | 17,490 | 31.5M | 0 |
-| twice | one question asked twice, a round beside a question, asks inside an attempt; q6 every fourth rule of up to 3 nodes | 3,438 | {TWICESTATES} | {TWICEFAILED} |
+Every order is not every path. A machine is kept by a fingerprint, the
+digests of its parts, and a part a step left alone keeps its digest from
+the machine before. Where a task can take a step that reads and changes
+nothing but itself (a reading of its scope, a put, a question entered,
+a return to its asker, a check made or one that agrees), only that step
+is taken there: no other step can see it, so every ending and every set
+of groups reached by the other orders is reached after it (the argument
+is at `explore`). `REDUCE=0` takes every step in every machine. The two give the same
+endings and the same answer on holes made twice, system by system, on
+named, blocks and rules, and on every tenth system of twice that every
+step can finish: in 4 of those 344, every step passes the cap of
+400,000 states, which the reduction stays far under. On a mutant whose
+holes of a block are all named alike, both find a hole made twice in the
+same 16,000 explorations of blocks.
+
+States are those reached with the reduction, and with `REDUCE=0`;
+seconds with it, and without it with the fingerprint of parts.
+
+| Sweep | What varies | Systems | States | States, every step | Failed | Seconds | Seconds, every step |
+|---|---|---|---|---|---|---|---|
+| blocks | block 0 every program of up to 3 nodes that asks at once; q6 up to 2; q7 one of two | 16,000 | 2.08M | 13.7M | 0 | 8 | 85 |
+| rules | two questions asked at once: q6 every rule of up to 3 nodes over asks, holes, attempts, later stages and rounds; q7 one of six | 17,490 | 2.70M | 31.5M | 0 | 11 | 278 |
+| twice | one question asked twice, a round beside a question, asks inside an attempt; q6 every fourth rule of up to 3 nodes | 3,438 | 2.16M | passes the cap | 0 | 25 | |
 
 With `VARIANT=first_asked` the derived form asks the first question
 itself after checking the others, so it runs at a place after theirs.
-{FIRSTASKED}
+It fails, the same with the reduction and without:
+- blocks: 2,000 systems differ, all only in the log;
+- rules: 2,597 differ, 20 in a verdict or the facts;
+- twice: 715 differ, all only in the log;
+- the programs by hand: none.
+
+The first that rules reports: `block0 := ask q60 (ok -> tell own0.0
+x1; tell own0.1 x0; Ok 0 | no -> Refused); q6 := check q7 0; Refused;
+q7 := attempt {tell own0.0 2; Ok 0} (ok -> Ok 1 | no -> Ok 3)`. Both
+refuse block 0; the primitive logs that it waited on own0.0 twice, the
+derived form once.

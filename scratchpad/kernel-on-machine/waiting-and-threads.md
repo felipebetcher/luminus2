@@ -465,7 +465,7 @@ stand as they are. Of the four lemmas the design adds:
 - **L1, `asks_simulates`**: the engine's primitive `Asks` ends as its
   derived form does. *Searched*, not proved: `../proof/search/asks.ml`
   writes the primitive as one more step over the extracted Machine.v and
-  runs it and the derived form in every order. On {ASKS} systems (every
+  runs it and the derived form in every order. On 36,928 systems (every
   block of up to three nodes asking at once, with two questions of up to
   two; two questions asked at once, the first every rule of up to three
   nodes over asks, holes, attempts, later stages and rounds; one question
@@ -473,7 +473,10 @@ stand as they are. Of the four lemmas the design adds:
   the primitive ends alike in every order, its endings are the derived
   form's (verdicts, facts, what a stuck block waited on, what a refused
   one met, cells compared as cells), and no hole is made twice.
-  {FIRSTASKED}
+  The derived form that asks the first question itself after checking
+  the others (`VARIANT=first_asked`) fails: in 5,312 systems its
+  endings differ from the primitive's, in 20 of them in a verdict or the
+  facts, the rest only in the log.
   To prove it, Machine.v would need the primitive: a verb and a frame
   for the slots, and a simulation over every step, its diamonds again.
   The corpus of the engine (`tests/corpus.rs`) compares the Rust with
