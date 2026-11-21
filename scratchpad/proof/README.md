@@ -466,6 +466,7 @@ and a half.
 | two runs that end without taking the fault, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence of `does` (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
 | two runs that end without taking the fault, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
 | such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
+| two tasks never make one hole, and none makes a hole made already: two runs of one question at once, on any threads, make and fill holes apart | `holes_made_once` (rules/HolesMadeOnce.v), from `places_fresh` | the invariants of a reached machine (`reached_full`) |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back; the freeze and the fault are proved (`gstep_freeze`, `step_fault`) |
 
 ## Not proved

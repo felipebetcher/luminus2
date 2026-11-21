@@ -186,3 +186,6 @@ group and faults where a write moves it after. In the proofs:
   meet by steps that reach no fault, which is not proved.
 - `Preserved.v`: the freeze and the fault keep the invariants of a
   reached machine (`gstep_freeze`, `step_fault`).
+- `HolesMadeOnce.v`: two tasks of a reached machine about to make a hole
+  make two, neither made already (`holes_made_once`), read off
+  `places_fresh`.
