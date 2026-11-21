@@ -1,0 +1,12 @@
+# The checker over the programs net, test profile (opt-level 1), 6 threads; two runs each.
+# instructions and cycles: luminus_structures::thread_counts summed over blocks (measure.rs).
+base-a	cycles=88447262574	instructions=269020094247	microseconds=24082794	
+base-b	cycles=88613483283	instructions=269169226295	microseconds=24628198	
+direct-a	cycles=94867124402	instructions=289080660225	microseconds=26007867	
+direct-b	cycles=95719551921	instructions=289170291467	microseconds=26135965	
+driver-a	cycles=97080733743	instructions=297018451626	microseconds=26374276	
+driver-b	cycles=97968080958	instructions=297192987670	microseconds=27315687	
+inplace-a	cycles=92919300909	instructions=289134281745	microseconds=24112753	
+inplace-b	cycles=92294537902	instructions=289096505760	microseconds=24393535	
+nest-a	cycles=94652881332	instructions=290737484375	microseconds=24665726	
+nest-b	cycles=95913411410	instructions=291078947448	microseconds=25281943	

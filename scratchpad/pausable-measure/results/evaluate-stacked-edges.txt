@@ -1,0 +1,13 @@
+# calls among them 143,189,816; must push 20,694,532 (14.5%)
+evaluate_form evaluate 17024658
+evaluate_form match_value 1713074
+apply evaluate 1675067
+stepped eliminated 192456
+evaluate_form project 50670
+evaluate_form sequence_from 19011
+apply weak_head 7269
+apply result 7269
+evaluate_form field_address 4643
+stepped join_opened 391
+match_by_type branch_value 12
+match_by_type eliminate 12

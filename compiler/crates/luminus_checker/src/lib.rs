@@ -39,6 +39,7 @@ mod known_blocks;
 mod layout;
 mod measure;
 mod number_values;
+mod pausable;
 mod propositions;
 mod questions;
 mod reading;
