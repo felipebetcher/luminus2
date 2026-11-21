@@ -13,11 +13,13 @@ of its round as usual.
 
 **Decided.** Every binary and test of the compiler allocates through
 `luminus_structures/src/allocator.rs`. It is a cache of free small
-blocks for each thread over the system allocator: blocks of up to 1 KiB
-in 64 classes of 16 bytes, at most 1 MiB kept by a thread, the rest
-given back. Every block is the system's, of the size of its class. So a
-block freed on another thread than the one that took it is an ordinary
-block there, and the system takes it back from any thread.
+blocks for each thread over the system allocator: blocks of 8 bytes to
+1 KiB, a class for each size, at most 1 MiB kept by a thread, the rest
+given back. Every block is the system's, of exactly the size it was
+asked for. So a block freed on another thread than the one that took it
+is an ordinary block there, and the system takes it back from any
+thread. Miri finds no undefined behaviour in it under Stacked or Tree
+Borrows (see *Sound*).
 
 **Options.**
 - *The system allocator* (before). Threads of one process slow each
@@ -29,7 +31,7 @@ block there, and the system takes it back from any thread.
   `find-msvc-tools`): about 24,000 lines of C in every binary, about
   16,800 lines of Rust run at build time, and a C compiler for every
   build.
-- *Our own* (this). About 200 lines, `unsafe` in one file listed by the
+- *Our own* (this). About 300 lines, `unsafe` in one file listed by the
   structure test, with its safety argument at the top.
 
 **Evidence.** All three were built in the profile `cargo test` builds,
@@ -91,8 +93,8 @@ here.
 - The work of other sessions on the machine kept the wall times noisy.
   The counts are what the decision stands on.
 
-**To undo.** Drop `mod allocator;` from `luminus_structures/src/lib.rs`
-and the file, its test and its rows in `luminus_cli/tests/structure.rs`.
+**To undo.** Drop `mod allocator;` and the feature `cfg_sanitize` from
+`luminus_structures/src/lib.rs` and the file, its test and its rows in `luminus_cli/tests/structure.rs`.
 For mimalloc, add the crate to `luminus_structures` and write
 `#[global_allocator] static ALLOCATOR: mimalloc::MiMalloc =
 mimalloc::MiMalloc;` there.
@@ -114,6 +116,95 @@ allocator, interleaved, 3 runs each, the load at 5 to 19:
 thread; the nets are 9% faster. On 2 threads the same work takes the
 same cycles as on 1, where the system allocator took 7–13% more.
 
+**Sound.** Under Miri's Stacked Borrows, the allocator as first
+committed (`f393dbbe`), with classes of 16 bytes, was undefined
+behaviour. `cargo miri test -p luminus_structures --test allocator`
+stopped at the test harness's first `Box::pin` of a `Mutex`: a write at
+byte 56 of a block of 64 through a pointer with the right to 56 bytes.
+
+- *The cause.* A `Box<T>` passed to a function has the right to
+  `size_of::<T>()` bytes only, and that narrowed pointer is the one
+  `dealloc` gets. The cache kept that pointer and gave it out again for a
+  larger size of the same class, so the next owner wrote past its rights.
+- *Rebuilding a pointer to the whole block does not fix it.* Exposing
+  the system pointer's provenance and rebuilding it from the address
+  (`with_exposed_provenance_mut`) was tried. Miri refuses it under both
+  models: Stacked Borrows at the link written into the freed block,
+  Tree Borrows at the same write when the standard library frees its
+  `Box<ThreadInit>` inside `ThreadInit::init(self: Box<Self>)`. A box
+  that is an argument of a function is protected while the function
+  runs: no pointer foreign to it may write or free its bytes. Giving the
+  block back to the system through that foreign pointer is refused too
+  ("deallocating while item is weakly protected"). A pointer kept beside
+  each block would be foreign in the same way. This is Miri's lack of an
+  allocator boundary
+  ([miri#2104](https://github.com/rust-lang/miri/issues/2104),
+  [miri#2686](https://github.com/rust-lang/miri/issues/2686), both
+  open).
+- *What passes.* Every access to a block, by the allocator and by its
+  next owner, goes through the pointer it was freed by. Under Tree
+  Borrows that alone is enough, because a pointer may reach past its type:
+  the 16-byte classes as committed pass the whole allocator test there.
+  Under Stacked Borrows the block must also be no larger than what that
+  pointer has the right to. So every block is of exactly the size asked:
+  a class for each size from 8 to 1024 bytes (1017 lists, a word each
+  per thread). Sizes under 8, which cannot hold a link, go to the
+  system.
+- *The price of exact sizes.* They hit less often than 16-byte classes
+  (sizes that differ within 16 bytes no longer share a block). A larger
+  budget (4 MiB) changes nothing. `file` (`luminus check` of
+  `tests/tokens/meetings.lus`), interleaved, 3 runs each, load 5 to 7:
+
+  | Threads | | System | Classes of 16 | Exact sizes |
+  |---|---|---|---|---|
+  | any | Instructions | 25.6–25.7 G | 22.35–22.40 G | 23.12–23.23 G |
+  | 1 | Cycles | 5.59–5.65 G | 5.08–5.15 G | 5.22–5.28 G |
+  | 2 | Cycles | 6.16–7.37 G | 5.08–5.10 G | 5.34–5.36 G |
+  | 10 | Cycles | 5.87–6.14 G | 5.10–5.17 G | 5.34–5.39 G |
+  | 10 | Seconds | 0.99–1.02 | 0.86–0.87 | 0.89–0.90 |
+  | 10 | Peak memory | 45–46 MB | 44–46 MB | 46 MB |
+
+  One round at 1 thread and one at 2, where other sessions took the
+  machine (1.5 to 4 times the seconds), are left out for all three.
+  Exact sizes keep about three quarters of what classes of 16 save, in
+  instructions and in cycles. They cost 3–5% of cycles against classes
+  of 16, and run 7% fewer cycles than the system allocator on one thread
+  and 10% or more on several. The final code, counted again alone at a
+  load of 8, ran 23.13–23.18 G instructions. The 16-byte classes would
+  be sound under Tree Borrows only. The project wants memory errors made
+  impossible, so the allocator keeps to both models.
+
+Miri, on the allocator's test, made smaller under `cfg(miri)` (fewer
+rounds, threads and sizes) so that each test runs in under a minute and
+a half and under 330 MB:
+
+- Stacked Borrows: the 4 tests pass, in 92 s. Tree Borrows: the 4 pass,
+  in 162 s. Neither needs `-Zmiri-permissive-provenance`: nothing is
+  exposed.
+- A new test frees blocks of every small size through a `Box` and
+  takes back larger ones and grows boxed slices; the allocator as first
+  committed fails Miri under Stacked Borrows as above.
+- The other tests of `luminus_structures` link the allocator too. Run
+  one at a time: the 25 unit tests pass under Stacked Borrows, and 23
+  under Tree Borrows; `order::tests::many_put_after_one_element_stay_in_order`
+  did not end in 9 minutes, and `persistent`'s test (43 minutes under
+  Stacked Borrows) and `persistent_maps`'s were not run there. Of
+  `tests/natural.rs`, 3 of 7 pass under Stacked Borrows; the 4 others
+  are long arithmetic that did not end in a minute, at flat memory.
+  `tests/stack.rs` is not for Miri: every test takes 2 to 5 GB at once
+  under it.
+
+AddressSanitizer (`RUSTFLAGS=-Zsanitizer=address`, `--target
+aarch64-apple-darwin`): a block on a list is now poisoned when built with
+the sanitizer, so a use of a freed small block is reported
+(`use-after-poison`, checked with a read after `drop` in a test that was
+then removed). With exact sizes the sanitizer's guard after a small block
+is where the block ends. The allocator's test passes, and the net of
+programs (`net=programs`, 420 programs) passes with no report and no
+overflow of the growing stack, at a peak of 7.5 GB. No red zone had to be
+widened.
+
 **Commits.** `f393dbbe` feat(structures): every binary allocates
-through a cache of free blocks for each thread. This entry is the
-commit after it.
+through a cache of free blocks for each thread. The commit after it is
+the first version of this entry. Then the fix of this section, and this
+entry brought up to date.
