@@ -6,7 +6,7 @@ use luminus_terms::{Form, Read};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Head, Level, Node, Refinements, Source, Value};
-use crate::waiting::Work;
+use crate::waiting::for_words;
 use crate::world::{Clock, Fault, Wrong};
 
 impl World<'_> {
@@ -72,19 +72,17 @@ impl World<'_> {
         format!("[{}]", atoms.join(", "))
     }
 
+    /// `value` written, `fuel` levels deep. Each type it computes is a
+    /// computation of its own (`waiting.rs`, `for_words`): one that
+    /// stops is written `?`.
     fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
-        crate::waiting::for_words(|work| self.written_in(work, value, depth, fuel))
-    }
-
-    fn written_in(&self, work: &mut Work<'_>, value: Value, depth: u32, fuel: u32) -> String {
         if fuel == 0 {
             return "…".to_owned();
         }
-        work.nested(|work| Ok(self.written_head(work, value, depth, fuel)))
-            .unwrap_or_else(|_| "…".to_owned())
+        self.written_head(value, depth, fuel)
     }
 
-    fn written_head(&self, work: &mut Work<'_>, value: Value, depth: u32, fuel: u32) -> String {
+    fn written_head(&self, value: Value, depth: u32, fuel: u32) -> String {
         let reader = Reader {
             world: self,
             clock: Clock {
@@ -105,20 +103,20 @@ impl World<'_> {
                 let mut binders = Vec::new();
                 let mut variables = Vec::new();
                 for index in 0..count {
-                    let Ok(type_) = reader.binder_type(work, closure, &variables) else {
+                    let type_ = for_words(|work| reader.binder_type(work, closure, &variables));
+                    let Ok(type_) = type_ else {
                         return "fn(?)".to_owned();
                     };
                     let mark = reader
                         .binder_mark(closure, index)
                         .map_or(String::new(), |mark| format!("{mark:?} "));
-                    let written = self.written_in(work, type_, depth + index as u32, fuel - 1);
+                    let written = self.written(type_, depth + index as u32, fuel - 1);
                     binders.push(format!("{mark}{written}"));
                     variables.push(self.store.variable(depth + index as u32));
                 }
-                let result = reader
-                    .result(work, closure, &variables)
+                let result = for_words(|work| reader.result(work, closure, &variables))
                     .map_or("?".to_owned(), |result| {
-                        self.written_in(work, result, depth + count as u32, fuel - 1)
+                        self.written(result, depth + count as u32, fuel - 1)
                     });
                 format!("fn{kind:?}({}) -> {result}", binders.join(", "))
             }
@@ -134,7 +132,7 @@ impl World<'_> {
                 self.store
                     .list(values)
                     .iter()
-                    .map(|value| self.written_in(work, *value, depth, fuel - 1))
+                    .map(|value| self.written(*value, depth, fuel - 1))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -147,7 +145,7 @@ impl World<'_> {
                 self.store
                     .list(arguments)
                     .iter()
-                    .map(|value| self.written_in(work, *value, depth, fuel - 1))
+                    .map(|value| self.written(*value, depth, fuel - 1))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -157,7 +155,7 @@ impl World<'_> {
             Node::Offset { by, rest, .. } => format!(
                 "{}+{}",
                 luminus_structures::natural::to_decimal(self.store.words(by)),
-                self.written_in(work, rest, depth, fuel - 1)
+                self.written(rest, depth, fuel - 1)
             ),
             Node::Allocated { part, .. } => format!("allocated.{part}"),
             Node::Word {
@@ -175,16 +173,13 @@ impl World<'_> {
                 right,
             } => format!(
                 "ap({}, {}, {})",
-                self.written_in(work, family, depth, fuel - 1),
-                self.written_in(work, left, depth, fuel - 1),
-                self.written_in(work, right, depth, fuel - 1)
+                self.written(family, depth, fuel - 1),
+                self.written(left, depth, fuel - 1),
+                self.written(right, depth, fuel - 1)
             ),
             Node::Family(_) => "family".to_owned(),
             Node::Proof { proposition } => {
-                format!(
-                    "proof({})",
-                    self.written_in(work, proposition, depth, fuel - 1)
-                )
+                format!("proof({})", self.written(proposition, depth, fuel - 1))
             }
             Node::Waits { head, spine } => {
                 let mut written = match head {
@@ -207,9 +202,9 @@ impl World<'_> {
                     Head::Moved(_) => "moved".to_owned(),
                     Head::Cast(cast) => format!(
                         "cast({}, {}, {})",
-                        self.written_in(work, cast.from, depth, fuel - 1),
-                        self.written_in(work, cast.to, depth, fuel - 1),
-                        self.written_in(work, cast.value, depth, fuel - 1)
+                        self.written(cast.from, depth, fuel - 1),
+                        self.written(cast.to, depth, fuel - 1),
+                        self.written(cast.value, depth, fuel - 1)
                     ),
                 };
                 for elimination in self.store.eliminations(spine) {
@@ -219,7 +214,7 @@ impl World<'_> {
                             self.store
                                 .list(arguments)
                                 .iter()
-                                .map(|value| self.written_in(work, *value, depth, fuel - 1))
+                                .map(|value| self.written(*value, depth, fuel - 1))
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ),

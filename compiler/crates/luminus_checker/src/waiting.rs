@@ -369,7 +369,10 @@ impl<'a> Work<'a> {
     /// stopped: the answers it read are read again, and it is recorded
     /// again for the level around it.
     pub(crate) fn handed_back(&mut self) -> Option<(Result<Given, Wrong>, &'a [Need])> {
-        let Handed { gave, reads, needs } = *self.gave.read(self.kept).get(self.handed)?;
+        if self.handed == self.gave.len() {
+            return None;
+        }
+        let Handed { gave, reads, needs } = self.gave.read(self.kept)[self.handed];
         self.handed += 1;
         if self.handed == self.gave.len() && matches!(self.again, Some(Again::Handing)) {
             self.again = None;
@@ -502,12 +505,48 @@ impl Reader<'_, '_> {
     }
 }
 
-/// What a run gave: the step's result, or what a frame's call gave.
+/// One run of a level on a rule's budget and replies, or on none.
+struct Run<T> {
+    /// What the level gave; not read where it stopped.
+    gave: T,
+    /// The answers it read, in order.
+    reads: Vec<Wanted>,
+    /// Steps it ran again before it was back where it stopped.
+    steps_again: u64,
+    /// Where it stopped: the question, the frames of the resume points
+    /// the stop crossed, innermost first, and what the level's own calls
+    /// of resume points gave.
+    stop: Option<(Wanted, Vec<Frame>, Array<Handed>)>,
+}
+
+/// `level` run once on `budget`, its calls of resume points handed back
+/// `gave` in order: the one place a computation runs (`settled`,
+/// `for_words`).
+fn run<T>(
+    budget: &mut Budget,
+    kept: &Kept,
+    (gave, again): (Array<Handed>, Option<Again>),
+    level: impl FnOnce(&mut Work<'_>) -> T,
+) -> Run<T> {
+    let mut work = budget.work(kept, gave, again);
+    let gave = level(&mut work);
+    let stop = work.stopped.map(|wanted| {
+        let records = work.handed_from(0);
+        (wanted, std::mem::take(&mut work.frames), records)
+    });
+    Run {
+        gave,
+        reads: std::mem::take(&mut work.reads),
+        steps_again: work.steps_again,
+        stop,
+    }
+}
+
+/// What a run of `settled` gave: the step's result, or what a frame's
+/// call gave.
 enum Ran<T> {
-    /// The step's result, and in test builds, where it stopped, the
-    /// answers its last run read.
-    Step(T, Vec<Wanted>),
-    Frame(Handed),
+    Step(T),
+    Frame(Result<Given, Wrong>, Vec<Need>),
 }
 
 /// What `step` gives, a computation of a rule, on the rule's budget and
@@ -540,47 +579,43 @@ where
     let mut again: Option<Again> = None;
     let mut stopped = false;
     loop {
-        let (ran, stop) = {
+        let (ran, reads, stop) = {
             let frame = frames.read(world).last().copied();
             let mut gave = frame.map_or(step_gave, |frame| frame.gave);
             if let Some(handed) = handed {
                 gave = gave.with(handed, world);
             }
-            let mut work = budget.work(&world.kept, gave, again);
-            let ran = match frame {
-                Some(frame) => {
-                    let (gave, needs) = frame.call.run(world, &mut work);
-                    let reads = Array::of(work.reads.iter().copied(), world);
-                    let needs = Array::of(needs, world);
-                    Ran::Frame(Handed { gave, reads, needs })
-                }
-                None => {
-                    let result = step(&mut work);
-                    let reads = match cfg!(debug_assertions) && stopped {
-                        true => work.reads.clone(),
-                        false => Vec::new(),
-                    };
-                    Ran::Step(result, reads)
-                }
-            };
-            world.computed.steps_again.add(work.steps_again);
+            let run = run(
+                &mut budget,
+                &world.kept,
+                (gave, again),
+                |work| match frame {
+                    Some(frame) => {
+                        let (gave, needs) = frame.call.run(world, work);
+                        Ran::Frame(gave, needs)
+                    }
+                    None => Ran::Step(step(work)),
+                },
+            );
+            world.computed.steps_again.add(run.steps_again);
             // The frame taken up is done with; a stop notes its new frame,
             // then puts the new frames in front of those left.
             frames = frames.prefix(frames.len().saturating_sub(1));
-            let stop = work.stopped.map(|wanted| {
-                let gave = work.handed_from(0);
+            let stop = run.stop.map(|(wanted, mut new, records)| {
                 match frame {
-                    Some(frame) => work.frames.push(Frame { gave, ..frame }),
-                    None => step_gave = gave,
+                    Some(frame) => new.push(Frame {
+                        gave: records,
+                        ..frame
+                    }),
+                    None => step_gave = records,
                 }
-                let new = work.frames.drain(..).rev();
-                (wanted, frames.extended(new, world))
+                (wanted, frames.extended(new.into_iter().rev(), world))
             });
-            (ran, stop)
+            (run.gave, run.reads, stop)
         };
         handed = None;
         if let Some((wanted, left)) = stop {
-            drop(ran);
+            drop((ran, reads));
             frames = left;
             if !stopped {
                 world.computed.stopped.add(1);
@@ -595,15 +630,19 @@ where
             continue;
         }
         match ran {
-            Ran::Step(result, reads) => {
+            Ran::Step(result) => {
                 #[cfg(debug_assertions)]
                 if stopped {
                     taken_again_whole(&budget, step, (&result, &reads), world);
                 }
                 return Ok((budget, result));
             }
-            Ran::Frame(gave) => {
-                handed = Some(gave);
+            Ran::Frame(gave, needs) => {
+                handed = Some(Handed {
+                    gave,
+                    reads: Array::of(reads, world),
+                    needs: Array::of(needs, world),
+                });
                 again = Some(Again::Handing);
                 if frames.is_empty() {
                     world.computed.taken_again.add(1);
@@ -616,12 +655,12 @@ where
 /// Test builds: `step` taken again from its start with the replies a
 /// computation that stopped ended with gives what taking its frames up
 /// gave, reads first the answers its last run read first, in the same
-/// order, and stops nowhere. A run that spent its budget is left out: taken again, it may
-/// spend less.
+/// order, and stops nowhere. A run that spent its budget is left out:
+/// taken again, it may spend less.
 #[cfg(debug_assertions)]
 fn taken_again_whole<T: std::fmt::Debug>(
     budget: &Budget,
-    mut step: impl FnMut(&mut Work<'_>) -> T,
+    step: impl FnMut(&mut Work<'_>) -> T,
     (result, reads): (&T, &[Wanted]),
     world: &World<'_>,
 ) {
@@ -632,12 +671,11 @@ fn taken_again_whole<T: std::fmt::Debug>(
         steps: STEPS,
         replies: budget.replies,
     };
-    let mut work = whole.work(&world.kept, Array::new(), None);
-    let retaken = step(&mut work);
+    let retaken = run(&mut whole, &world.kept, (Array::new(), None), step);
     assert!(
-        work.stopped.is_none(),
+        retaken.stop.is_none(),
         "a computation taken again from its start stopped at {:?}",
-        work.stopped
+        retaken.stop.map(|(wanted, _, _)| wanted)
     );
     let first = |reads: &[Wanted]| {
         let mut first: Vec<Wanted> = Vec::new();
@@ -648,12 +686,12 @@ fn taken_again_whole<T: std::fmt::Debug>(
         }
         first
     };
-    let (retaken_reads, reads) = (first(&work.reads), first(reads));
+    let (retaken_reads, reads) = (first(&retaken.reads), first(reads));
     assert!(
         retaken_reads == reads,
         "a computation taken up in place read\n{reads:?}\nand taken again from its start\n{retaken_reads:?}"
     );
-    let (retaken, result) = (format!("{retaken:?}"), format!("{result:?}"));
+    let (retaken, result) = (format!("{:?}", retaken.gave), format!("{result:?}"));
     assert!(
         retaken == result,
         "a computation taken up in place gave\n{result}\nand taken again from its start\n{retaken}"
@@ -709,8 +747,15 @@ pub(crate) fn answer_of<'b>(
 }
 
 /// What `read` gives, a computation whose result no rule reads: the
-/// words of a fault, written once the rules ended. It holds no reply, so
-/// it stops at the first answer it reads.
-pub(crate) fn for_words<T>(read: impl FnOnce(&mut Work<'_>) -> T) -> T {
-    read(&mut Budget::new().work(&Kept::new(), Array::new(), None))
+/// words of a fault, written once the rules ended. It runs as any other
+/// (`run`), with no reply and no rule to ask, so it stops at the first
+/// answer it reads, and gives the stop.
+pub(crate) fn for_words<T>(
+    read: impl FnOnce(&mut Work<'_>) -> Result<T, Wrong>,
+) -> Result<T, Wrong> {
+    let ran = run(&mut Budget::new(), &Kept::new(), (Array::new(), None), read);
+    match ran.stop {
+        Some(_) => Err(Wrong::Stopped),
+        None => ran.gave,
+    }
 }

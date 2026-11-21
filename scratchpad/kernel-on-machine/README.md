@@ -159,10 +159,27 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   run again: 246352 by the reading of a decided hole, whose walk keeps
   its atoms, unknowns and problem as it goes, so no call inside it can
   be handed back alone; the rest are a step or two of a level's own
-  before the call it stopped in.
-- **The words of a fault** are written with no reply (`waiting.rs`,
-  `for_words`): a part whose writing stops at an answer is written `…`.
-  No rule reads them.
+  before the call it stopped in. Waiting in place there is a position
+  inside each level, the walk's state kept in its frame. A resume point
+  records on every call, 59 million on the suite, so one is worth adding
+  only where it saves more than that.
+- **The words of a fault** are written once the rules ended, each type
+  they compute a run of its own with no reply (`waiting.rs`,
+  `for_words`, through the one `run`): a run that stops writes its part
+  `?`. No rule reads them.
+- **The token for holes.** The checker makes and fills no hole yet; the
+  elaborator will. A frame takes its level again from its start, so what
+  lies between calls of resume points runs again, and a hole made or
+  filled there would be made or filled twice. So making and filling a
+  hole will be methods of a token, `Effect`, that only `waiting.rs`
+  makes, and only inside the level of an effect point
+  (`Work::effect_point`, beside `Work::resume_point`): a call of a resume
+  point whose result, the hole's name or nothing, is recorded and handed
+  back, so its level runs once in a computation. An effect point reads
+  no answer, so it never stops and has no frame of its own. A value the
+  store keeps (`evaluate.rs`) is kept only from a run that made no
+  effect, or another rule reading it would skip the effect. The type
+  goes where the elaborator's holes are made, named by their place.
 - "Where nothing runs" is two facts: the count's `Standing` and the
   actions' share, which differ at a key's argument (counted nothing, yet
   rule 6 reads what it mentions).

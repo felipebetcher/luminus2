@@ -73,6 +73,16 @@ use std::path::{Path, PathBuf};
 /// and the file, and what bounds the depth of the recursion.
 const RECURSIONS: &[(&str, &str)] = &[
     (
+        "luminus_checker/src/describe.rs written",
+        "four levels: the words of a value in a fault are written four parts deep, past which \
+         a part is `…`",
+    ),
+    (
+        "luminus_checker/src/describe.rs written_head",
+        "four levels: the words of a value in a fault are written four parts deep, past which \
+         a part is `…`",
+    ),
+    (
         "luminus_elaborator/src/tokens/mend.rs mended_at",
         "one level for each field of a record held in place in a cell, mended from the \
          pieces of its cut: the nesting of the cell type as written",
