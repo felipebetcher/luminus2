@@ -31,15 +31,13 @@
 //! (`equality.rs`).
 //!
 //! **Stopping.** A comparison that reads an answer its rule holds no
-//! reply to stops there (`waiting.rs`). The ways of comparing are tried in
-//! order, and parts that must all hold are compared in order: each loop
-//! is a resume point, whose frame keeps the two values or the parts, the
-//! way or the part it stopped in, the needs before it and all it reads
-//! under (`ComparisonFrame`). Taken up, it compares that way from its
-//! start, or that part, handed what the frames inside it gave, and goes
-//! on from there. So a way after one that stopped is tried once that one
-//! failed, and a part after one that stopped once that one held, as when
-//! nothing stops.
+//! reply to stops there (`waiting.rs`). The comparison of two values and
+//! of parts that must all hold are resume points: each records whether it
+//! held and the needs it made, and its call keeps all it reads under
+//! (`ComparisonCall`). Taken up, it compares again from its start, each
+//! comparison it made before the stop handed back. So a way after one
+//! that stopped is tried once that one failed, and a part after one that
+//! stopped once that one held, as when nothing stops.
 //!
 //! Time: O(the parts compared), with the computation each weak head
 //! costs; a question of a class for each binder whose two marks differ,
@@ -52,7 +50,7 @@ use crate::universes::Pairing;
 use crate::values::{
     Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement, Value,
 };
-use crate::waiting::{Call, Frame, Given, Wanted, Work, caught};
+use crate::waiting::{Call, Given, Mark, Wanted, Work, caught};
 use crate::world::Wrong;
 use luminus_rules::Value as _;
 use luminus_structures::{Array, Kept};
@@ -102,26 +100,14 @@ pub(crate) struct Under {
 }
 
 impl Under {
-    /// A comparison that reads under this, with `needs` made so far.
-    fn converting<'w, 'b>(
-        self,
-        world: &'w World<'b>,
-        kept: &Kept,
-        needs: Array<Need>,
-    ) -> Converting<'w, 'b> {
+    /// A comparison that reads under this, with no needs yet.
+    fn converting<'w, 'b>(self, world: &'w World<'b>, kept: &Kept) -> Converting<'w, 'b> {
         Converting {
             reader: Reader::of(world, self.read),
-            needs: needs.read(kept).to_vec(),
+            needs: Vec::new(),
             levels: self.levels,
             rows: self.rows.read(kept).to_vec(),
         }
-    }
-
-    /// Whether `converting`, read by `reader`, reads under this.
-    fn is(self, converting: &Converting<'_, '_>, reader: Reader<'_, '_>, kept: &Kept) -> bool {
-        self.read == reader.under(())
-            && self.levels == converting.levels
-            && self.rows.read(kept) == converting.rows.as_slice()
     }
 }
 
@@ -165,52 +151,28 @@ pub(crate) enum ComparisonCall {
     },
 }
 
-/// A comparison stopped: its call, the way or the part it stopped in,
-/// the needs made before that, and how many of them the comparisons
-/// around it made.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ComparisonFrame {
-    call: ComparisonCall,
-    from: usize,
-    needs: Array<Need>,
-    around: usize,
-}
-
-impl ComparisonFrame {
-    pub(crate) fn call(self) -> ComparisonCall {
-        self.call
-    }
-
-    /// The comparison taken up where it stopped: whether it holds, and
-    /// the needs it made.
-    pub(crate) fn resume(self, world: &World<'_>, work: &mut Work<'_>) -> Result<Given, Wrong> {
+impl ComparisonCall {
+    /// The comparison taken from its start: whether it holds, and the
+    /// needs it made.
+    pub(crate) fn run(self, world: &World<'_>, work: &mut Work<'_>) -> Result<Given, Wrong> {
         let kept = work.kept();
-        let under = match self.call {
-            ComparisonCall::Values { under, .. } | ComparisonCall::Parts { under, .. } => under,
-        };
-        let mut converting = under.converting(world, kept, self.needs);
-        let same = match self.call {
+        let (ComparisonCall::Values { under, .. } | ComparisonCall::Parts { under, .. }) = self;
+        let mut converting = under.converting(world, kept);
+        let same = match self {
             ComparisonCall::Values {
                 left,
                 right,
                 depth,
                 comparison,
                 ..
-            } => converting.compared_from(
-                work,
-                depth,
-                (left, right),
-                comparison,
-                (self.from, self.around),
-            )?,
+            } => converting.compared(work, depth, (left, right), comparison)?,
             ComparisonCall::Parts { parts, depth, .. } => {
-                let parts = parts.read(kept);
-                converting.parts_from(work, depth, parts, (self.from, self.around))?
+                converting.all_hold(work, depth, parts.read(kept))?
             }
         };
         Ok(Given::Same {
             same,
-            needs: Array::of(converting.needs[self.around..].iter().copied(), kept),
+            needs: Array::of(converting.needs, kept),
         })
     }
 }
@@ -302,94 +264,72 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
-        let reader = self.reader;
-        let given = work.given(|call, kept| match call {
-            Call::Comparison(ComparisonCall::Values {
-                left: called_left,
-                right: called_right,
-                depth: called_depth,
-                comparison: called_comparison,
-                under,
-            }) => {
-                (
-                    *called_left,
-                    *called_right,
-                    *called_depth,
-                    *called_comparison,
-                ) == (left, right, depth, comparison)
-                    && under.is(self, reader, kept)
-            }
-            _ => false,
-        });
-        if let Some(given) = given {
-            return self.taken(work, given);
+        if let Some(gave) = work.handed_back() {
+            return self.taken(work, gave);
         }
-        let around = self.kept();
-        self.compared_from(work, depth, (left, right), comparison, (0, around))
+        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
+        let same = self.compared(work, depth, (left, right), comparison);
+        self.left(work, (mark, around, read), same, |under| {
+            ComparisonCall::Values {
+                left,
+                right,
+                depth,
+                comparison,
+                under,
+            }
+        })
     }
 
-    /// What a comparison handed to its call gave: whether it holds, with
-    /// its needs added to these.
-    fn taken(&mut self, work: &Work<'_>, given: Result<Given, Wrong>) -> Result<bool, Wrong> {
-        let Given::Same { same, needs } = given?;
+    /// What a comparison handed back gave: whether it holds, with its
+    /// needs added to these.
+    fn taken(&mut self, work: &Work<'_>, gave: Result<Given, Wrong>) -> Result<bool, Wrong> {
+        let (same, needs) = gave?.same();
         self.needs.extend_from_slice(needs.read(work.kept()));
         Ok(same)
     }
 
-    /// The comparison of two values by each way from the one numbered
-    /// `first` on, in order, until one shows them one; `around` the needs
-    /// the comparisons around it made. A resume point: a stop notes the
-    /// way it stopped in.
-    fn compared_from(
+    /// The end of the call of a resume point of a comparison, made at
+    /// `mark` with `around` needs before it, by `read`: what it gave
+    /// recorded, or, where it stopped, its frame noted, of the call `call`
+    /// makes of all it reads under.
+    fn left(
+        &mut self,
+        work: &mut Work<'_>,
+        (mark, around, read): (Mark, usize, Reader<'_, '_>),
+        same: Result<bool, Wrong>,
+        call: impl FnOnce(Under) -> ComparisonCall,
+    ) -> Result<bool, Wrong> {
+        match same {
+            Err(Wrong::Stopped) => {
+                let call = call(self.under(read, work.kept()));
+                work.stopped_in(mark, Call::Comparison(call));
+            }
+            same => {
+                let needs = Array::of(self.needs[around..].iter().copied(), work.kept());
+                work.ended(mark, same.map(|same| Given::Same { same, needs }));
+            }
+        }
+        same
+    }
+
+    /// The comparison of two values by each way, in order, until one
+    /// shows them one.
+    fn compared(
         &mut self,
         work: &mut Work<'_>,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-        (first, around): (usize, usize),
     ) -> Result<bool, Wrong> {
-        let read = self.reader;
         let kept = self.kept();
-        for (at, stage) in STAGES.into_iter().enumerate().skip(first) {
+        for stage in STAGES {
             self.reader.depth = depth;
-            match self.stage(work, stage, depth, (left, right), comparison) {
-                Ok(true) => return Ok(true),
-                Ok(false) => {}
-                Err(Wrong::Stopped) => {
-                    let call = ComparisonCall::Values {
-                        left,
-                        right,
-                        depth,
-                        comparison,
-                        under: self.under(read, work),
-                    };
-                    self.stopped_in(work, call, (at, kept), around);
-                    return Err(Wrong::Stopped);
-                }
-                Err(wrong) => return Err(wrong),
+            if self.stage(work, stage, depth, (left, right), comparison)? {
+                return Ok(true);
             }
             self.forget(kept);
         }
         Ok(false)
-    }
-
-    /// Notes the frame of a comparison stopped at `from`, with the needs
-    /// made before it, then drops what it made past those `around` made.
-    fn stopped_in(
-        &mut self,
-        work: &mut Work<'_>,
-        call: ComparisonCall,
-        (from, before): (usize, usize),
-        around: usize,
-    ) {
-        let needs = Array::of(self.needs[..before].iter().copied(), work.kept());
-        self.forget(around);
-        work.stopped_at(Frame::Comparison(ComparisonFrame {
-            call,
-            from,
-            needs,
-            around,
-        }));
     }
 
     /// One way two values may be shown one; a way that fails having
@@ -418,11 +358,11 @@ impl Converting<'_, '_> {
     }
 
     /// All this comparison reads under, read by `reader`.
-    fn under(&self, reader: Reader<'_, '_>, work: &Work<'_>) -> Under {
+    fn under(&self, reader: Reader<'_, '_>, kept: &Kept) -> Under {
         Under {
             read: reader.under(()),
             levels: self.levels,
-            rows: Array::of(self.rows.iter().copied(), work.kept()),
+            rows: Array::of(self.rows.iter().copied(), kept),
         }
     }
 
@@ -433,44 +373,33 @@ impl Converting<'_, '_> {
         depth: u32,
         parts: &[Part],
     ) -> Result<bool, Wrong> {
-        let reader = self.reader;
-        let given = work.given(|call, kept| match call {
-            Call::Comparison(ComparisonCall::Parts {
-                parts: called,
-                depth: called_depth,
-                under,
-            }) => {
-                *called_depth == depth && called.read(kept) == parts && under.is(self, reader, kept)
-            }
-            _ => false,
-        });
-        if let Some(given) = given {
-            return self.taken(work, given);
+        if let Some(gave) = work.handed_back() {
+            return self.taken(work, gave);
         }
-        let around = self.kept();
-        self.parts_from(work, depth, parts, (0, around))
+        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
+        let same = self.all_hold(work, depth, parts);
+        let kept = work.kept();
+        self.left(work, (mark, around, read), same, |under| {
+            ComparisonCall::Parts {
+                parts: Array::of(parts.iter().copied(), kept),
+                depth,
+                under,
+            }
+        })
     }
 
-    /// Whether every part from the one numbered `first` on holds, in
-    /// order; `around` the needs the comparisons around them made. A stop
-    /// notes the part it stopped in.
-    fn parts_from(
-        &mut self,
-        work: &mut Work<'_>,
-        depth: u32,
-        parts: &[Part],
-        (first, around): (usize, usize),
-    ) -> Result<bool, Wrong> {
-        let read = self.reader;
-        for (at, part) in parts.iter().enumerate().skip(first) {
-            let before = self.kept();
+    /// Whether every part holds, in order.
+    fn all_hold(&mut self, work: &mut Work<'_>, depth: u32, parts: &[Part]) -> Result<bool, Wrong> {
+        for part in parts {
             let same = match *part {
-                Part::Values(left, right) => self.same(work, depth, left, right, Comparison::Same),
+                Part::Values(left, right) => {
+                    self.same(work, depth, left, right, Comparison::Same)?
+                }
                 Part::Matches(taken, left, right) => {
-                    work.nested(|work| self.matches_same(work, depth, taken, left, right))
+                    work.nested(|work| self.matches_same(work, depth, taken, left, right))?
                 }
                 Part::Takes(taken, left, right) => {
-                    work.nested(|work| self.takes_same(work, depth, taken, left, right))
+                    work.nested(|work| self.takes_same(work, depth, taken, left, right))?
                 }
                 Part::Branches(arm, left, right) => work.nested(|work| {
                     let (left_block, right_block) = (
@@ -484,21 +413,10 @@ impl Converting<'_, '_> {
                         (left.0, left_block.branch_form(left.1)),
                         (right.0, right_block.branch_form(right.1)),
                     )
-                }),
+                })?,
             };
-            match same {
-                Ok(true) => {}
-                Ok(false) => return Ok(false),
-                Err(Wrong::Stopped) => {
-                    let call = ComparisonCall::Parts {
-                        parts: Array::of(parts.iter().copied(), work.kept()),
-                        depth,
-                        under: self.under(read, work),
-                    };
-                    self.stopped_in(work, call, (at, before), around);
-                    return Err(Wrong::Stopped);
-                }
-                Err(wrong) => return Err(wrong),
+            if !same {
+                return Ok(false);
             }
         }
         Ok(true)

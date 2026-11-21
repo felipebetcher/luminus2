@@ -34,7 +34,7 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::waiting::{Work, caught};
+use crate::waiting::{Call, Work, caught};
 use crate::world::{Clock, Context, Wrong};
 
 /// Where a computation reads: the world, the clock of the block in
@@ -90,6 +90,18 @@ impl<'w, 'b> Reader<'w, 'b> {
             term,
             environment,
         };
+        work.resume_point(
+            || Call::Evaluated {
+                closure,
+                read: self.under(()),
+            },
+            |work| self.evaluated(work, closure),
+        )
+    }
+
+    /// The value of `closure`: the level of a closure evaluated, a resume
+    /// point (`waiting.rs`).
+    pub(crate) fn evaluated(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
         let Some(key) = self.kept(closure) else {
             return work.nested(|work| self.evaluate_form(work, closure));
         };
@@ -864,6 +876,16 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(store.node(value), Node::Waits { .. }) {
             return Ok(value);
         }
+        work.resume_point(
+            || Call::Opened(self.under(value)),
+            |work| self.opened(work, value),
+        )
+    }
+
+    /// The weak head of `value`, which waits: the level of a head opened,
+    /// a resume point (`waiting.rs`).
+    pub(crate) fn opened(self, work: &mut Work<'_>, value: Value) -> Result<Value, Wrong> {
+        let store = self.store();
         // The head is kept, for the value and for each it opened to, each
         // with the answers its own opening read (`waiting.rs`).
         let mark = work.read_mark();

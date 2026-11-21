@@ -88,13 +88,14 @@ takes the round whole.
   and only `waiting.rs` makes the `Work` a computation runs on, so no
   rule can run one and drop what it read: the compiler refuses it. A
   computation that reads a question with no reply stops there
-  (`Wrong::Stopped`, unwound by `?`); each resume point the stop crosses
-  notes a frame, and the frames are frozen in one array of `Kept`. The
-  rule asks the question, adds its reply, and takes the frames up,
-  innermost first, each handing what it gave to the call it stopped in;
-  then the step from its start. The resume points are the two loops of
-  a comparison: its ways and its parts (`convert.rs`,
-  `ComparisonFrame`). The store's memos keep what a computation that
+  (`Wrong::Stopped`, unwound by `?`). A call of a resume point records
+  what it gave and the answers it read: a comparison, a closure
+  evaluated, a head opened, and the step around them. A stop notes the
+  frame of each it crosses, with what the calls its level made before
+  the stop gave, frozen in one array of `Kept`. The rule asks the
+  question, adds its reply, and takes the frames up, innermost first,
+  each taking its level again from its start with what its calls gave
+  handed back in order. The store's memos keep what a computation that
   ended gave, with the answers it read, which a reader reads again from
   its own replies; `Filled` shows no reader whether a key was filled. A
   layout walks its level as rules,
@@ -150,12 +151,11 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   overflowed the stack of the suite's threads. The cycle is met by
   conversion of keys, not by their form: the engine's sameness declared
   for each question.
-- **Steps still taken again.** A step of a rule whose computation
-  stopped is taken again from its start once its frames are taken up
-  (`waiting.rs`, `settled`): what evaluation kept is read again in one
-  lookup, and what the frames gave is handed to their calls. On the
-  suite's programs, 94393 steps are taken again. A level that is no
-  resume point is taken again from the nearest resume point around it.
+- **Steps still taken again.** A frame taken up runs again what lies
+  between the calls of resume points its level made before the stop
+  (`waiting.rs`, `settled`). On the suite's programs, 87037 steps of a
+  rule are taken again that way, and 916330 steps of computation are
+  run again.
 - **The words of a fault** are written with no reply (`waiting.rs`,
   `for_words`): a part whose writing stops at an answer is written `…`.
   No rule reads them.
