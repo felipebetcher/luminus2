@@ -13,7 +13,7 @@ trap 'rm -rf "$build"' EXIT
 "$here/../search/extract.sh" "$build"
 cp "$here"/../search/codes.ml "$here"/../search/lang.ml "$here"/../search/designs.ml "$here"/../search/wide.ml "$build/"
 (cd "$build" && opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -package unix -linkpkg -o wide \
-   codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml > /dev/null 2>&1)
+   codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml > build.out 2>&1) || { cat "$build/build.out"; exit 1; }
 echo "built in $(( $(date +%s) - start )) s"
 t=$(date +%s)
 "$here/check.sh" > "$build/catalogue.out" 2>&1
