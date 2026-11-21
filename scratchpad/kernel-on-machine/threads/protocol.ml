@@ -793,11 +793,23 @@ let initial () =
   let st = List.fold_left apply_micro st (cs @ [ Push i ]) in
   st
 
-(* Threads are interchangeable: they are sorted. *)
-let fingerprint st =
+(* A state's fingerprint: the digest of each space and each task as
+   bytes, in order, and of the rest; threads are interchangeable, so they
+   are sorted. Two states share it where those bytes are equal. A space
+   or a task a step left alone is the same value at the same place in
+   the next state, so its digest is taken from the state before. *)
+type parts = { p_spaces : (space * Digest.t) array; p_tasks : (task * Digest.t) array }
+let no_parts = { p_spaces = [||]; p_tasks = [||] }
+let bytes x = Marshal.to_string x [ Marshal.No_sharing ]
+let digests before a =
+  Array.mapi (fun i x -> (x, if i < Array.length before && fst before.(i) == x then snd before.(i) else Digest.string (bytes x))) a
+let fingerprint before st =
   let ts = Array.copy st.threads in
   Array.sort compare ts;
-  Digest.string (Marshal.to_string { st with threads = ts } [ Marshal.No_sharing ])
+  let parts = { p_spaces = digests before.p_spaces st.spaces; p_tasks = digests before.p_tasks st.tasks } in
+  (Digest.string (bytes (Array.map snd parts.p_spaces, Array.map snd parts.p_tasks,
+                         { st with spaces = [||]; tasks = [||]; threads = ts })),
+   parts)
 
 let show_ending = function
   | Faulted -> "fault"
@@ -814,17 +826,17 @@ exception Found of string
 (* Every ending of the reference. *)
 let reference ?(order = `Any) () =
   let seen = Hashtbl.create 1024 and ends = ref [] in
-  let rec go st =
-    let k = fingerprint st in
+  let rec go before st =
+    let k, parts = fingerprint before st in
     if not (Hashtbl.mem seen k) then begin
       Hashtbl.add seen k ();
       if Hashtbl.length seen > cap then raise (Found "reference too big");
       match ref_steps ~order st with
       | [] -> let e = match st.ended with Some e -> e | None -> raise (Found "reference: nothing can move and the block has no verdict") in
           if not (List.mem e !ends) then ends := e :: !ends
-      | sts -> List.iter go sts
+      | sts -> List.iter (go parts) sts
     end in
-  go (initial ());
+  go no_parts (initial ());
   (!ends, Hashtbl.length seen)
 
 let scan_counts st =
@@ -836,14 +848,14 @@ let scan_counts st =
    end. *)
 let protocol () =
   let colour = Hashtbl.create 4096 and ends = ref [] in
-  let stack = ref [ `Enter (initial ()) ] in
+  let stack = ref [ `Enter (no_parts, initial ()) ] in
   while !stack <> [] do
     let top = List.hd !stack in
     stack := List.tl !stack;
     match top with
     | `Exit k -> Hashtbl.replace colour k 2
-    | `Enter st ->
-    let k = fingerprint st in
+    | `Enter (before, st) ->
+    let k, parts = fingerprint before st in
     match Hashtbl.find_opt colour k with
     | Some 1 -> raise (Found "livelock: a cycle of steps")
     | Some _ -> ()
@@ -865,7 +877,7 @@ let protocol () =
                List.iter (fun s -> if c.(s) <> (sp st s).count then
                              raise (Found (Printf.sprintf "count of space %d: %d against %d by a scan" s (sp st s).count c.(s)))) (live_spaces st);
                raise (Found "nothing can move and the block has no verdict"))
-      | sts -> List.iter (function Ok st' -> stack := `Enter st' :: !stack | Error e -> raise (Found e)) sts
+      | sts -> List.iter (function Ok st' -> stack := `Enter (parts, st') :: !stack | Error e -> raise (Found e)) sts
   done;
   (!ends, Hashtbl.length colour)
 
