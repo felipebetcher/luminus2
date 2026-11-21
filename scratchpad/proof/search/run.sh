@@ -9,14 +9,21 @@
 #                                up to SIZE, block 1 up to SMALL
 #   ./run.sh wide ARGS           the design against the machine, in every
 #                                order, over the wider alphabet (wide.ml)
+#   ./run.sh asks ARGS           `Asks` as the engine runs it against its
+#                                derived form, in every order (asks.ml)
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 "$here/extract.sh" "$build"
-cp "$here"/codes.ml "$here"/lang.ml "$here"/main.ml "$here"/designs.ml "$here"/compare.ml "$here"/wide.ml "$build/"
+cp "$here"/codes.ml "$here"/lang.ml "$here"/main.ml "$here"/designs.ml "$here"/compare.ml "$here"/wide.ml "$here"/asks.ml "$build/"
 cd "$build"
-if [ "$1" = wide ]; then
+if [ "$1" = asks ]; then
+  shift
+  opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -package unix -linkpkg -o asks codes.ml engine.mli engine.ml lang.ml designs.ml asks.ml 2>/dev/null \
+    || opam exec --switch=luminus-model -- ocamlfind ocamlopt -package unix -linkpkg -o asks codes.ml engine.mli engine.ml lang.ml designs.ml asks.ml
+  ./asks "$@"
+elif [ "$1" = wide ]; then
   shift
   opam exec --switch=luminus-model -- ocamlfind ocamlopt -O2 -package unix -linkpkg -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml 2>/dev/null \
     || opam exec --switch=luminus-model -- ocamlfind ocamlopt -package unix -linkpkg -o wide codes.ml engine.mli engine.ml lang.ml designs.ml wide.ml
