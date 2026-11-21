@@ -1,6 +1,6 @@
 """Every interleaving of the threads of one machine, on small programs.
 
-The protocol searched is the one `../threads.md` proposes for task steps
+The protocol searched is the one `../waiting-and-threads.md` proposes for task steps
 on several threads beside space steps:
 - a fact has a lock; a tell joins under it and wakes, under it, every
   task whose threshold it now meets, counting each woken task active

@@ -1,7 +1,7 @@
 """One question asked by several tasks at once: every interleaving, on
 small systems, against the machine with no memory.
 
-The protocol searched is the one `../threads.md` proposes:
+The protocol searched is the one `../waiting-and-threads.md` proposes:
 - a question asked while open on the asker's own frames answers at once
   (Machine.v, `AsksItself`);
 - a record of the question that holds where it is asked is taken: what
