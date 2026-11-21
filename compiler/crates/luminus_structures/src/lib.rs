@@ -1,6 +1,6 @@
 //! The structures every crate of the compiler uses.
 
-#![feature(auto_traits, negative_impls)]
+#![feature(auto_traits, cfg_sanitize, negative_impls)]
 
 mod allocator;
 mod chains;

@@ -1271,9 +1271,9 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_structures/src/allocator.rs",
-        &["QUANTUM", "CLASSES", "LARGEST", "KEPT"],
-        "tuning: the classes of the small blocks a thread keeps, and the bytes it keeps; \
-         which block an allocation is given changes no answer",
+        &["QUANTUM", "LINK", "CLASSES", "LARGEST", "KEPT"],
+        "tuning: the sizes of the small blocks a thread keeps, from the size of a link, \
+         and the bytes it keeps; which block an allocation is given changes no answer",
     ),
     (
         "luminus_structures/src/stack.rs",
