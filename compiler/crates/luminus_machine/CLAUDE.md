@@ -69,7 +69,7 @@ cost of its direct algorithm:
 | lazy cells filled once in place | the store of values |
 | a provisional answer under an assumption (classes, judgments) | a round |
 | a loop until stable over a block (positivity) | local to one rule, or a round |
-| facts about levels, a cycle a refusal | facts that only grow; the ranks a round; the least ranks a final stage |
+| facts about levels, a cycle a refusal | one fact of the block that only grows, told in the space where each comparison runs, read whole once the block's try settles |
 | whether two mentions are one level | a choice, tried in a trial |
 | an unknown solved by unification | a hole; a second producer reads the final value and asks definitional equality |
 | work postponed until an unknown is solved | a rule waiting on what it read |
