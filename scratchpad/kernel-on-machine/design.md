@@ -577,7 +577,23 @@ The section adds four:
    `BlockEnds`.
 10. `Solution`, its `shape`, and the hole in `Failure::Unequal`.
 11. A definition with no written type: its body is inferred first.
-12. A language has one equation: declaring one over a lifted listing
+12. Found building the first tasks (`explore/core-checker`):
+    - `rename` hands a prune back to its caller, which renames again,
+      since a reader cannot make a hole. It makes the pruned hole where
+      it stands and goes on.
+    - The arguments of a hole's spine are pruned as the values of its
+      scope are, where today they are read as rigid.
+    - What a hole is told is the `Solution` (task 10), with a third case
+      for a kind, where today `Wanted::Hole` reads a raw `u64` and the
+      reader decides.
+    - A fault of the levels names the term of the first question, in
+      the order of the source, that told the fact; today it names only
+      the member, since terms have no order.
+    - Steps 8.2 and 8.3 cost the checker about 7% on programs that make
+      no hole (226.1G before them, 241.7G after `explore/core-checker`,
+      measured in separate builds). Where it goes is not known; it is
+      for when speed is worked on.
+13. A language has one equation: declaring one over a lifted listing
     whose part declares one is refused when the listing is built, where
     today the one over the whole hides the part's (`Lifted`,
     `luminus_rules`).
