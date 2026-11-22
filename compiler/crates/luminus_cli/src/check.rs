@@ -831,6 +831,34 @@ fn symbols_agree(
     }
 }
 
+/// The line of the measure of the elaborator's core for one definition:
+/// its file and name, what the elaborator of today says of it (that it
+/// stands, or the code and the place of its fault), what the core says,
+/// and whether the checker admits the block the core froze. No rule of the
+/// core reads a node of the syntax yet, so the core reads none and each
+/// definition is counted apart.
+fn measured(
+    measure: &std::ffi::OsStr,
+    file: &str,
+    name: &str,
+    today: Option<(luminus_diagnostics::Code, Location)>,
+) {
+    use std::io::Write as _;
+    let today = match today {
+        None => "stands".to_owned(),
+        Some((code, at)) => format!("{code} at {}..{}", at.start, at.end),
+    };
+    let line = format!("{file}\t{name}\ttoday: {today}\tcore: apart\tadmitted: -\n");
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(measure)
+        .and_then(|mut out| out.write_all(line.as_bytes()));
+    if let Err(error) = written {
+        eprintln!("the measure of the elaboration is not written: {error}");
+    }
+}
+
 fn check_file(
     sources: &Sources,
     file: File,
@@ -847,6 +875,10 @@ fn check_file(
     };
     let mut found = Found::default();
     let statements: Vec<_> = tree.statements().collect();
+    // The measure of the elaborator's core against today's
+    // (`scratchpad/kernel-on-machine/design.md`, The measure): the file
+    // each definition's line is written to.
+    let measure = std::env::var_os("LUMINUS_ELABORATION");
     let root_module = header.root_module;
     let mut names = Names::new(header);
     let mut region = Region::new();
@@ -883,6 +915,16 @@ fn check_file(
                 }
             }
         };
+        if let Some(measure) = &measure {
+            for &index in &block.statements {
+                let today = elaborated
+                    .diagnostics
+                    .iter()
+                    .find(|diagnostic| diagnostic.place.statement == index)
+                    .map(|diagnostic| (diagnostic.code, place(diagnostic.place)));
+                measured(measure, sources.path(file), &named(index).0, today);
+            }
+        }
         if !elaborated.whole {
             let (name, at) = named(block.statements[0]);
             found.failed.push(Failed {
