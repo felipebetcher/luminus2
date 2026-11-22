@@ -551,6 +551,52 @@ fn a_member_that_fails_is_named_and_the_others_stand() {
     assert_eq!(fault.member, Some(Member::of_index(1)));
 }
 
+/// `a: checked (x: Type) -> Type = checked function (x: Type) => x`: a
+/// function the checker runs, which is its member's whole body.
+#[rule]
+fn checked_whole<'w, 'b>(
+    question: NodeTerm,
+    world: &'w Elaborating<'b>,
+) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    let sort = written.sort(None, None);
+    let x = written.variable(1, 0).expect("under its binder");
+    Ok(Written(match asked_of(question, world) {
+        (_, false) => written.function_type(Kind::Checked, &[binder(sort)], sort),
+        (_, true) => written.function(Kind::Checked, &[binder(sort)], x),
+    }))
+}
+
+/// Whether the function written for the body hole is the whole body is
+/// said by the question that checks the body, and kept for the term the
+/// hole is written as: no rule reads the member's own facts for it.
+#[test]
+fn a_function_written_for_the_body_hole_is_the_whole_body() {
+    let tree = luminus_syntax::parse("a: A = 1;\n".to_owned()).expect("a short text");
+    let statements: Vec<_> = tree.statements().collect();
+    let block = frame(1);
+    let (names, program) = (names(), Program::new());
+    let world = Elaborating::new(
+        luminus_checker::World::in_work(&block.block, Order::Any),
+        Syntax {
+            statements: &statements,
+            frame: &block,
+            names: &names,
+            program: &program,
+        },
+    );
+    let question = block_question(Order::Any);
+    let Some(Ok(elaborated)) = run(by_hand(checked_whole), &world, question) else {
+        panic!("the block's try ends");
+    };
+    let said = world.world().members_said(elaborated);
+    let faults: Vec<_> = said
+        .iter()
+        .map(|refused| refused.and_then(|refused| world.world().fault_of(refused)))
+        .collect();
+    assert_eq!(said[0], None, "{faults:?}");
+}
+
 /// How the members of a block of two, `a` and `b`, are laid on the clock:
 /// both declared, then both defined in one cycle; or `a` declared,
 /// defined and closed before `b` is declared.

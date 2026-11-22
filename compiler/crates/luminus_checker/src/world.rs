@@ -519,13 +519,23 @@ impl Asked {
         self.member
     }
     /// The same question of `term`, in `source`: a term that stands where
-    /// this one does.
+    /// this one does, so it is the member's whole body where this one is.
     pub fn of_term(self, term: Term, source: crate::values::Source) -> Asked {
+        let body = match self.is_whole_body() {
+            true => Some((source, term)),
+            false => self.body,
+        };
         Asked {
             term,
             source,
+            body,
             ..self
         }
+    }
+
+    /// Whether the term asked is its member's whole body.
+    pub(crate) fn is_whole_body(&self) -> bool {
+        self.body == Some((self.source, self.term))
     }
     /// The same question, checked against `expected` or inferred.
     pub fn expecting(self, expected: Option<Value>) -> Asked {
@@ -566,6 +576,10 @@ pub struct Asked {
     /// Where it stands, which says what is counted in it
     /// (`features/uses.rs`).
     pub(crate) standing: Standing,
+    /// The member's whole body, where the question is asked inside it: a
+    /// property of where it is asked, which the body rule gives and every
+    /// part keeps, so no rule reads the member's own declaration for it.
+    pub(crate) body: Option<(crate::values::Source, Term)>,
 }
 
 /// What a term was found to be.

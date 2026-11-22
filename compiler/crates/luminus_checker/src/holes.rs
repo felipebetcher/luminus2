@@ -165,6 +165,7 @@ impl World<'_> {
             member,
             clock: under.clock,
             standing: crate::world::Standing::Erased,
+            body: None,
         }
     }
 
@@ -570,6 +571,7 @@ mod tests {
             member,
             clock: Clock::FINISHED,
             standing: Standing::Erased,
+            body: None,
         }
     }
 

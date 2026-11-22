@@ -125,6 +125,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
         member,
         clock,
         standing: crate::world::Standing::Erased,
+        body: None,
     };
     let reader = Reader {
         world,

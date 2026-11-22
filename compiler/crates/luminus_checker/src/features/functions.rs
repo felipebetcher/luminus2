@@ -356,24 +356,7 @@ pub(crate) fn check_function<'w, 'b>(
         }));
     }
     let bounds = Array::of(parameters(world, closure), world);
-    let declared = match asked.context == crate::world::Context::EMPTY {
-        true => whole_declaration_of(
-            crate::values::Global {
-                source: crate::values::Source::Work,
-                member: asked.member,
-            },
-            crate::member_facts::MemberFact::Signature,
-            world,
-        )
-        .await?
-        .map_err(|wrong| here.refuse(wrong))?,
-        false => None,
-    };
-    let of_member = asked.context == crate::world::Context::EMPTY
-        && matches!(
-            declared,
-            Some((luminus_terms::Declaration::Definition { body: whole, .. }, _)) if whole == asked.term
-        );
+    let of_member = asked.context == crate::world::Context::EMPTY && asked.is_whole_body();
     function_kind(here, expected_kind, of_member)?;
     // A join point is code of the definition around it, compiled in its
     // copies: its keys are that definition's (`constants.rs`).

@@ -74,6 +74,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
             position: written.declared,
         },
         standing: crate::world::Standing::Erased,
+        body: None,
     };
     let refuse = move |wrong| world.fault(at, wrong);
     let reader = Reader {

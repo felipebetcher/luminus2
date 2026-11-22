@@ -381,6 +381,7 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
         member,
         clock,
         standing: Standing::Erased,
+        body: None,
     }
 }
 
@@ -461,6 +462,7 @@ fn body_asked<'w, 'b>(
     let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, (body, source), clock);
     body_asked.expected = Some(type_value);
+    body_asked.body = Some((source, body));
     // The checker computes the value of a definition of a `free` type
     // that is no function: nothing is counted in it (`uses.rs`).
     let computed = !matches!(

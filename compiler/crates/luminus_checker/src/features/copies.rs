@@ -183,6 +183,7 @@ impl Reading {
             member: self.member,
             clock: world.whole_clock(),
             standing: Standing::Runs,
+            body: None,
         }
     }
 
