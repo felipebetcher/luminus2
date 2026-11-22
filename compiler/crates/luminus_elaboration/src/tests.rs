@@ -3,14 +3,14 @@
 //! values to be one and reads what the holes were told; the test of a
 //! block runs `ElaborateBlock` with a rule of the test's for `NodeTerm`.
 
-use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, same_at, value_at};
+use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, Wrong, same_at, value_at};
 use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Cell, FactRef, Feature, Order, Question, Refusal, Rules, Value as RuleValue, ValueId, asked,
     attempt, fill, final_value, require_that, rule, symbol,
 };
-use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Term, TermBuilder};
+use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
 use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, made};
 use crate::{Elaborating, Syntax, block_question, language};
@@ -499,4 +499,195 @@ fn a_member_that_fails_is_named_and_the_others_stand() {
         .and_then(|refused| world.world().fault_of(refused))
         .expect("the second member's fault");
     assert_eq!(fault.member, Some(Member::of_index(1)));
+}
+
+/// How the members of a block of two, `a` and `b`, are laid on the clock:
+/// both declared, then both defined in one cycle; or `a` declared,
+/// defined and closed before `b` is declared.
+#[derive(Clone, Copy)]
+enum Clocked {
+    OneCycle,
+    InTurn,
+}
+
+/// A block of two definitions laid on the clock as `clocked` says: the
+/// members, sites, clocks and termination of the block in work.
+fn two(clocked: Clocked) -> luminus_terms::Block {
+    let mut builder = TermBuilder::new();
+    let (a, b) = (builder.reserve(), builder.reserve());
+    let sort = builder.sort(Some(Class::Free), None);
+    let unit = builder.tuple_type(&[]);
+    let alone = |member| (member, &[][..], Box::default());
+    match clocked {
+        Clocked::OneCycle => {
+            builder.declare_ahead(a, sort);
+            builder.declare_ahead(b, sort);
+            builder.define(a, sort, unit);
+            builder.define(b, sort, unit);
+            builder.close_cycle(&[alone(a), alone(b)]);
+        }
+        Clocked::InTurn => {
+            builder.define(a, sort, unit);
+            builder.close_cycle(&[alone(a)]);
+            builder.define(b, sort, unit);
+            builder.close_cycle(&[alone(b)]);
+        }
+    }
+    builder.freeze().expect("a block of two definitions")
+}
+
+/// What each member of the block of `two` laid as `$clocked` says, with
+/// the terms the rule `$node_term` gives its nodes.
+macro_rules! said_of_two {
+    ($clocked:expr, $node_term:ident) => {{
+        let tree = luminus_syntax::parse("a = 1;\nb = 2;\n".to_owned()).expect("a short text");
+        let statements: Vec<_> = tree.statements().collect();
+        let block = two($clocked);
+        let (names, program) = (names(), Program::new());
+        let world = Elaborating::new(
+            luminus_checker::World::in_work(&block, Order::Any),
+            Syntax {
+                statements: &statements,
+                members: &[0, 1],
+                names: &names,
+                program: &program,
+            },
+        );
+        let question = block_question(Order::Any);
+        let Some(Ok(elaborated)) = run(language().rule($node_term), &world, question) else {
+            panic!("the block's try ends");
+        };
+        let said = world.world().members_said(elaborated).to_vec();
+        let faults: Vec<_> = said
+            .iter()
+            .map(|refused| refused.and_then(|refused| world.world().fault_of(refused)))
+            .collect();
+        (said, faults)
+    }};
+}
+
+/// The statement a node term is asked for, and whether a type is expected
+/// of it: none for a member's type.
+fn asked_of(question: NodeTerm, world: &Elaborating<'_>) -> (u32, bool) {
+    let Some(Stands::Node { statement, .. }) = world.hole(question.hole).map(|hole| hole.stands)
+    else {
+        panic!("a member's hole stands for its statement");
+    };
+    (statement, question.expected.is_some())
+}
+
+/// A mention of the member of the statement `statement`.
+fn member_mention(world: &Elaborating<'_>, statement: u32) -> Term {
+    world
+        .world()
+        .growing()
+        .mention(Target::Own(Member::of_index(statement as usize)), None)
+}
+
+/// `a: Type = (x: b)` and `b: Type = (y: a)`, in one cycle: each body
+/// reads the other's signature, and the language refuses each mention,
+/// which goes down by no order (`language/syntax.md`, Termination).
+#[rule]
+fn mutual<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    Ok(Written(match asked_of(question, world) {
+        (_, false) => written.sort(None, None),
+        (statement, true) => written.tuple_type(&[binder(member_mention(world, 1 - statement))]),
+    }))
+}
+
+#[test]
+fn two_members_that_mention_each_other_read_each_others_signature() {
+    let (_, faults) = said_of_two!(Clocked::OneCycle, mutual);
+    let found: Vec<_> = faults
+        .iter()
+        .map(|fault| fault.map(|fault| (fault.member, fault.wrong)))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            Some((Some(Member::of_index(0)), Wrong::Recursion)),
+            Some((Some(Member::of_index(1)), Wrong::Recursion)),
+        ]
+    );
+}
+
+/// `a: Type = ()`, its cycle closed, then `b: () = { x: a = (); x }`: the
+/// body of `b` converts `a` with `()`, which unfolds the body of `a`.
+#[rule]
+fn unfolds<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    let unit = written.tuple_type(&[]);
+    Ok(Written(match asked_of(question, world) {
+        (0, false) => written.sort(None, None),
+        (0, true) | (_, false) => unit,
+        (_, true) => {
+            let bound = luminus_terms::Bound::Bind {
+                type_: member_mention(world, 0),
+                mark: None,
+                constant: false,
+                value: written.tuple(&[]),
+            };
+            let x = written.variable(1, 0).expect("under its binder");
+            written.sequence(&[bound], &[None], x)
+        }
+    }))
+}
+
+#[test]
+fn a_body_unfolds_the_body_of_a_member_whose_cycle_closed_before_it() {
+    let (said, _) = said_of_two!(Clocked::InTurn, unfolds);
+    assert_eq!(said, [None, None]);
+}
+
+/// The same block, with `a`'s body `(x: ())` in place of `()`: `b`'s
+/// body unfolds it, and fails.
+#[rule]
+fn unfolds_apart<'w, 'b>(
+    question: NodeTerm,
+    world: &'w Elaborating<'b>,
+) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    Ok(Written(match asked_of(question, world) {
+        (0, true) => written.tuple_type(&[binder(written.tuple_type(&[]))]),
+        _ => return unfolds(question, world).await,
+    }))
+}
+
+#[test]
+fn what_a_body_unfolds_is_the_body_it_waited_for() {
+    let (said, faults) = said_of_two!(Clocked::InTurn, unfolds_apart);
+    assert!(said[0].is_none(), "{said:?}");
+    assert_eq!(
+        faults[1].map(|fault| fault.member),
+        Some(Some(Member::of_index(1)))
+    );
+}
+
+/// `a: () = ()`, whose type is no type, then `b: Type = a`.
+#[rule]
+fn signature_fails<'w, 'b>(
+    question: NodeTerm,
+    world: &'w Elaborating<'b>,
+) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    Ok(Written(match asked_of(question, world) {
+        (0, _) => written.tuple(&[]),
+        (_, false) => written.sort(None, None),
+        (_, true) => member_mention(world, 0),
+    }))
+}
+
+#[test]
+fn a_body_that_mentions_a_member_whose_signature_failed_is_not_checked() {
+    let (_, faults) = said_of_two!(Clocked::InTurn, signature_fails);
+    let wrongs: Vec<_> = faults
+        .iter()
+        .map(|fault| fault.map(|fault| fault.wrong))
+        .collect();
+    assert!(
+        matches!(wrongs[0], Some(wrong) if wrong != Wrong::RestsOn(Member::of_index(0))),
+        "{wrongs:?}"
+    );
+    assert_eq!(wrongs[1], Some(Wrong::RestsOn(Member::of_index(0))));
 }
