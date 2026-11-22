@@ -656,8 +656,9 @@ Definition added (depth : var -> nat) (s : list (var * bound)) (eqs : list (nat 
   | u => u
   end.
 (* The holes bindings [d] added to [s] name: each hole bound, and the
-   holes left unbound in what it is bound to. Which hole of two is bound
-   follows the order of the equations; that both are named does not. *)
+   holes left unbound in what it is bound to. Which hole of a class is
+   bound, and so named, follows the order of the equations; the classes
+   of the holes named do not (rules/StoreOutcomes.v). *)
 Definition named (s d : list (var * bound)) : list nat :=
   nodup Nat.eq_dec (flat_map (fun e => snd (fst e) :: map snd (free_holes nowhere unify_fuel (d ++ s) (side_of (snd e)))) d).
 
