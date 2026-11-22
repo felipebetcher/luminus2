@@ -156,7 +156,7 @@ fn solution_of(
                 let identity = renaming
                     .iter()
                     .enumerate()
-                    .all(|(level, index)| index == renaming.len() as u32 - 1 - level as u32);
+                    .all(|(level, index)| index == renaming.len() - 1 - level as u32);
                 if other.scope == entry.scope && identity {
                     return Some(Solution::Hole(unknown));
                 }

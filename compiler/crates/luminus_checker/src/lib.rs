@@ -185,7 +185,7 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
 /// no rule to `Unify` (`features/conversion.rs`): a language that reads
 /// holes lists these lifted (`luminus_rules::Rules::lifted`) and adds its
 /// own.
-pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> + luminus_rules::Listing {
+pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
     NothingIn::new()
         .fact::<LevelsTold>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))

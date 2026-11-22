@@ -320,18 +320,6 @@ pub fn settle(world: &World<'_>, told: ToldSet) -> Result<Settled, Refusal> {
     }
 }
 
-impl World<'_> {
-    /// Tells the block's levels `told`, in the block's try: the fact of
-    /// the block's question, the checker's or the elaborator's.
-    pub(crate) fn tell_levels(&self, told: ToldSet) -> luminus_rules::Once<()> {
-        let tells = luminus_rules::tells::<LevelsTold>();
-        match self.elaborating() {
-            true => tells.tell(ElaborateBlock(self.order), LevelsTold, told),
-            false => tells.tell(self.admitting(), LevelsTold, told),
-        }
-    }
-}
-
 /// The fact of `block`'s levels, which its try reads whole.
 pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
     owned(block, LevelsTold)

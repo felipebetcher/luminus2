@@ -1093,6 +1093,22 @@ fn joined(left: Variance, right: Variance) -> Variance {
     }
 }
 
+impl World<'_> {
+    /// Tells the block's levels `told`, in the block's try: the fact of
+    /// the block's question, the checker's or the elaborator's.
+    pub(crate) fn tell_levels(&self, told: ToldSet) -> luminus_rules::Once<()> {
+        let tells = luminus_rules::tells::<LevelsTold>();
+        match self.elaborating() {
+            true => tells.tell(
+                crate::features::block::ElaborateBlock(self.order),
+                LevelsTold,
+                told,
+            ),
+            false => tells.tell(self.admitting(), LevelsTold, told),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use luminus_terms::{Block, TermBuilder};
