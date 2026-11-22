@@ -72,20 +72,18 @@ use crate::world::{Asked, Wrong};
 /// it refuses.
 const STEPS: u64 = 1 << 22;
 
-/// Where the question that needed a fact stands, which a fault names.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+/// The member whose question needed a fact, which a fault names. A
+/// written term has no order, so a fact two questions of one member
+/// told is one fact of the member.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Blame {
     pub(crate) member: Member,
-    pub(crate) source: crate::values::Source,
-    pub(crate) term: Term,
 }
 
 impl Blame {
     pub(crate) fn of(asked: &Asked) -> Blame {
         Blame {
             member: asked.member,
-            source: asked.source,
-            term: asked.term,
         }
     }
 }
@@ -206,8 +204,7 @@ impl World<'_> {
                         upper: other_upper,
                         at: other_at,
                     },
-                ) => levels([(lower, other_lower), (upper, other_upper)])
-                    .then_with(|| self.blame_order(at, other_at)),
+                ) => levels([(lower, other_lower), (upper, other_upper)]).then(at.cmp(&other_at)),
                 (
                     Told::Field { sort, lower, at },
                     Told::Field {
@@ -215,8 +212,7 @@ impl World<'_> {
                         lower: other_lower,
                         at: other_at,
                     },
-                ) => levels([(sort, other_sort), (lower, other_lower)])
-                    .then_with(|| self.blame_order(at, other_at)),
+                ) => levels([(sort, other_sort), (lower, other_lower)]).then(at.cmp(&other_at)),
                 (
                     Told::One {
                         global,
@@ -238,19 +234,9 @@ impl World<'_> {
                     .then_with(|| self.instance_order(left, other_left))
                     .then_with(|| self.instance_order(right, other_right))
                     .then(kind.cmp(&other_kind))
-                    .then_with(|| self.blame_order(at, other_at)),
+                    .then(at.cmp(&other_at)),
                 _ => Ordering::Equal,
             })
-    }
-
-    /// Where two questions stand, by their members, then their sources: a
-    /// term has no order, and two questions of one member and source that
-    /// told one fact stand in the order the set holds them.
-    fn blame_order(&self, first: Blame, second: Blame) -> Ordering {
-        first
-            .member
-            .cmp(&second.member)
-            .then_with(|| self.source_order(first.source, second.source))
     }
 
     /// What the needs of the comparison `asked` asks tell, where they tell

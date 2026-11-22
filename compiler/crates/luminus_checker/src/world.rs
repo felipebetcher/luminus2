@@ -283,13 +283,9 @@ impl<'b> World<'b> {
         }
     }
 
-    /// A refusal for a fault where a question stood.
+    /// A refusal for a fault of the member whose question needed a fact.
     pub(crate) fn blamed(&self, at: crate::table::Blame, wrong: Wrong) -> Refusal {
-        self.refusal(Fault {
-            member: Some(at.member),
-            term: Some((at.source, at.term)),
-            wrong,
-        })
+        self.member_fault(at.member, wrong)
     }
 
     pub(crate) fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
