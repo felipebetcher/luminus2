@@ -319,6 +319,270 @@ the call turns around.
   - A hole still open is a stuck group the engine has refused, so
     freezing never meets one.
 
+### The elaborator's core
+
+The core is the crate `luminus_elaboration`: the checker's language,
+with rules for the questions about holes, the rule for `Unify` and the
+language's `Equation` added to it. It reads the syntax and the names of
+a module, and writes nothing a rule of the checker writes.
+
+**The world.**
+- The elaborator's rules share `Elaborating<'b>`:
+  - the checker's `World<'b>`;
+  - the statements of the block, and the module's `Names`
+    (`luminus_elaborator/src/names.rs`), which is no rule of typing
+    and moves into this crate when the elaborator of today goes;
+  - the holes, the scopes and the solutions (below), each in a store
+    that only grows.
+- The checker's rules take a `&World<'b>`, and a language has one world
+  (`luminus_rules/src/listing.rs:264`, `Rules<'w, W>`). So
+  `luminus_rules` lists a language over a part of the world: rules over
+  `W'` lifted to `W: AsRef<W'>`, each method that is given the world
+  given the part. The checker's `language()` (`lib.rs`) becomes public.
+  The elaborator lists it lifted, then its own rules: within `Typing`,
+  the owner of `UnknownForm` (`questions.rs`); within `Conversion`, the
+  owner of `Unify` (`features/conversion.rs:142`); and
+  `.equation::<Equate>()` with its rule.
+- **The block in work does not fit.** The checker reads it as a frozen
+  `Block` (`world.rs:24`; `features/block.rs`, `declare` and
+  `body_asked` read `world.block.declaration`). The elaborator's block
+  has no term before its rules run. So the block in work becomes a
+  table of members and their declarations:
+  - the members, their names, kinds, clocks, sites and imports come
+    from the syntax, written before the run;
+  - each declaration's terms are in the growing store;
+  - `World::declaration(member)` gives the declaration with its
+    source. The kernel's world fills the table from a `Block`.
+
+**Holes.** Each hole has an entry, `Filled<Cell, Hole>`, written by the
+rule that makes it, right after `hole()`:
+- **What it stands for.** One of:
+  - a node of the source, with the names in scope there;
+  - a binder a call leaves out, with the call's node and the binder;
+  - the hole it was pruned from;
+  - the type of another hole.
+- **Its scope**: where it is read, an interned `ReadUnder<()>` (context,
+  clock, refinements, depth), so the refinement it was made under stays
+  with it (`syntax.md`, Unification).
+- **Its type**, a hole made with it. The question that checks the hole
+  tells it, and `Unify` reads it with `Final` where it writes a
+  function or prunes. A type hole has no type: it is compared whole,
+  never applied.
+
+In the core every hole is decided by unification. A hole one rule alone
+decides comes with tokens and moves (8.4).
+
+**What a hole is told.** Today it is `HoleTerm(Term)` (`holes.rs:44`),
+which does not fit twice:
+- The rule of `Equation` gets two values and must compare them where
+  they are read. A term does not say where. `Equation::hole(cell)`
+  (`luminus_rules/src/declared.rs:130`) is given no world, so the value
+  of a hole cannot be looked up either.
+- The engine binds a hole to a hole it is told (`Shape::Refers`)
+  whatever their scopes. Case: `?a` made before a `match`, `?b` made in
+  a branch with no fields, at one depth. `?b := ?a`, then `?b := t`
+  with `t` true only under the branch's refinement: `?a` is `t`
+  outside the branch.
+
+So the value told is a `Solution`: `Hole(cell)`, or `Scoped(term,
+scope)`, interned.
+- `Unify` tells `Hole(b)` where the solution is `?b` at the solved
+  hole's scope, and only there.
+- `shape` reads `Hole(b)` as `Refers(b)`. It reads a `Scoped` as a head
+  (the node's word) with its parts at the same scope; a mention
+  `Unknown { b, .. }` in it has one part, `Hole(b)`. So two holes are
+  one only where their scopes are one, and the engine's occurrence
+  checks still see every hole a term names.
+- Two values of one hole then have one scope, the hole's.
+
+**What a definition asks.** The elaborator's block question
+`ElaborateBlock` (a `BLOCK` question). Its rule:
+- makes, in the order of the text, a hole for each member's type and
+  one for its body, and writes the declarations;
+- asks each member's `Declare` in an attempt of its own, then its
+  `Define` in another, so the signature ends before the body;
+- runs a member that fails again with `attempt_in(Order::Source, ..)`,
+  whose first fault is the member's;
+- answers, for each member, that it stands or its fault.
+
+The part of `admit_block` after the members (`block.rs`, from the
+instance binders to the levels) becomes a question, `BlockEnds`, which
+both block rules ask, over the members that stood.
+- A member that failed keeps its declared type (`errors.md`, What a run
+  reports), and nothing reads its body.
+- **A definition with no written type does not fit `body_asked`.**
+  `body_asked` reads the class of the declared type before the body is
+  checked (`block.rs:262`). Where the type is found from the body, that
+  read waits for the body, and the body waits for it. So where nothing
+  writes the type, one attempt asks `Infer` of the body hole at the
+  standing of a body and requires the type hole to be what it finds.
+  `Declare` and `Define` follow in the same attempt.
+- A type written, or the signature of a function written with its body,
+  is the type hole's node.
+
+**A hole that stands for a node.** The rules for `Check` and `Infer` of
+an `UnknownForm`:
+- A hole for a node is asked where it stands (`under` 0); anywhere else
+  is a fault of the elaborator.
+- The rule asks `NodeTerm { hole, expected }`: the term written for
+  the node at the type asked, kept once for each pair, so the node is
+  read once.
+- It requires `same(?a, term)` at the hole's scope.
+- It asks the question it was asked, at the same context, standing and
+  type, of that term (source `Written`), and answers what it answers.
+
+`NodeTerm`'s rule has one function for each form of the syntax. Each
+writes one layer: the form, and a new hole for each part, with the
+names in scope there. It reads the syntax, the names, and with `Final`
+the heads it needs:
+- the callee's type for a call, to place the entries;
+- the expected type's head for a constructor;
+- the expected type's kind for a lambda.
+
+It computes no type. A `match` takes its motive as a hole made outside
+it, mentioned under the scrutinee's binder: unification with the type
+expected, or a branch, decides it (`syntax.md`, The motive).
+
+**A hole no node gives** (a binder left out, a type, a pruned hole):
+- `Check { ?x, context, T }` requires the type hole to be `T` and
+  answers `T`, with no use. A binder that runs is never left out, so it
+  stands where nothing runs.
+- `Infer` of it waits on its value with `Final`, and asks `Infer` of
+  that term.
+
+**How a term the elaborator wrote is checked.** By the checker's
+questions of it, and by nothing else. A solution `Unify` writes is no
+question's subject: both sides it came from are well typed, as in the
+elaboration-zoo. Under the measure the frozen block is admitted by the
+checker as any block is, so an ill-typed solution shows as a difference.
+
+**The rule for `Unify`.** It reads each side at its weak head and reads
+no hole. A side whose head is `Head::Hole { cell, scope }` with a spine
+is flexible.
+- **Pattern.** The values of the scope and the spine are distinct
+  variables. `invert` maps each to its place: O(n log n).
+- **`rename`.** The other side is written into the growing store under
+  the hole's scope, with one binder for each spine argument, by that
+  map.
+  - It writes the folded form: a mention's neutral as the mention.
+  - A variable the map lacks is a conflict where it stands rigid.
+  - A hole `?c` met is written as `Unknown { c, under }` where the map
+    sends `?c`'s scope to a prefix of the target. A term mentions a
+    hole only at a prefix of where it stands (`Unknown` substitutes
+    nothing).
+  - The solved hole met again is a conflict, once the neutral around it
+    is unfolded.
+  - The functions for the spine take their binders' types from the
+    context, and their kind from the solved hole's type, read with
+    `Final`.
+  - Cost: O(the nodes written).
+- **Prune.** Where the map lacks a suffix of `?c`'s scope, a hole `?d`
+  is made at the prefix (its type the rename of `?c`'s), and `?c` is
+  told `?d`. Pruning renamings is the zoo's rule. Here it covers a
+  suffix only: where a variable must go and one after it stays, the
+  zoo prunes and the core waits.
+- **Flex-flex.** The hole made deeper is solved; where its spine is no
+  pattern, the other is. One hole with two spines prunes the places
+  where they differ, as a suffix.
+- **Tell.** `fill(?a, solution)`, by this rule alone.
+- **What waits.** Anything else waits, with `Final`, on the holes that
+  block it: the flexible hole, which another rule may tell, and each
+  hole of a scope value or spine argument that is no variable.
+- Inversion of a function defined by `match` and the last try of two
+  calls of one function are items of the stages (8.4).
+
+`Equate(Solution, Solution)` is an `Equation<Elaborating>`, owned by
+no feature. Its rule reads the two terms at their one scope and requires
+`same` of them. A conflict there is reported at the hole: the engine's
+`Failure::Unequal` names two values and no hole
+(`luminus_machine/src/spaces.rs:87`), so it gains the hole `equated`
+was told.
+
+**Faults.**
+- A refusal with no node is placed by the innermost hole rule that sees
+  it.
+- A conflict of `Unify` is placed at its flexible hole's node.
+- A group stuck on a hole is LUS2002 at the node the hole stands for or
+  was made at.
+
+**The forms first.** These programs are elaborated end to end, the
+library taken from the elaborator of today:
+- `tests/elaboration/naturals.lus`:
+  - a `type` with constructors and `Self`, and one with a parameter;
+  - a binding with a written type;
+  - a function with its signature, its kind found;
+  - mentions of members and of locals;
+  - calls whose entries are all written, by place and by name;
+  - `self`;
+  - `.Name` and `.Name(..)` by the type expected;
+  - `match` on a variable, with patterns that bind fields.
+- `tests/elaboration/unify_pattern.lus`: a binder left out (`= _`), a
+  function type as a binder's type, and `Unify` with a spine.
+- `tests/modules/prelude/`:
+  - `proposition type`, and a constructor with an index
+    (`Self(left, left)`);
+  - `.()` and `.(bits = one)`;
+  - `#[role]`;
+  - modules reached by name, and a module taken apart by a pattern;
+  - the LUS1004 of `Names`.
+
+  `of_a_call` needs a hypothesis (8.4), and stays a difference.
+
+**The first tasks.**
+1. **A question names its source.** `Asked` gains a `source`
+   (`world.rs:446`). Each `world.block.form(asked.term)` (as at
+   `features/functions.rs:440`) reads `world.source(asked.source)`. A
+   part has its whole's source (`Here::part`), and `World::declaration`
+   gives a member's.
+2. **A writer refuses past its binders.** The writes of `GrowingTerms`
+   take the depth they write at and refuse a variable or a hole's
+   mention past it, as `free_range` (`growing.rs:140`) already measures.
+   `NodeTerm` reports it at its node.
+3. **`rename`**, above. It is the checker's first quote, so it lives in
+   the checker (`rename.rs`), where the nodes of values are read.
+4. **`holds_a_hole` sees written terms.** It moves from `Value`
+   (`luminus_rules/src/values.rs:46`), which has no world, to the fact's
+   `Join<W>`, which is given one. The checker's facts answer it with
+   `World::mentions_hole`.
+5. **A written term has no order.** `Term` drops `PartialOrd, Ord`
+   (`luminus_terms/src/form.rs:13`). The compiler lists each place that
+   ordered by one, and each orders by what the text gives (a site, a
+   member) or keys a hashed map.
+6. **A kind may wait on a hole.** `known_kind` refuses
+   `Kinded::Waits` (`evaluate.rs:1139`). A function type's value holds
+   such a kind as its hole, a reader reads it with `Final`, and
+   conversion that meets it requires `Unify`. A kind hole is told a
+   kind, a third case of `Solution`. The language finds a kind where no
+   mark is written (`theory.md`, before Rules): that is a rule of
+   typing, so the checker's rule of a function type requires the hole to
+   be the kind it finds.
+7. **Whether a value mentions a hole is a bit.** A term of the growing
+   store gets its bit when it is written: set for `Unknown`, else the
+   bits of its parts. A value gets its bit when the store keeps it, from
+   its parts and from the terms of its closures. Each bit sits beside
+   the node, by its handle. `World::mentions_hole` reads it, and
+   `holes::Mentions` goes.
+
+The section adds four:
+8. A language over a part of the world (`luminus_rules`).
+9. The block in work as a table of members and declarations, and
+   `BlockEnds`.
+10. `Solution`, its `shape`, and the hole in `Failure::Unequal`.
+11. A definition with no written type: its body is inferred first.
+
+**The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
+read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
+`Names` of the elaborator of today, so the switch cannot sit in that
+crate.
+- After `elaborate` of each block, the core elaborates the same
+  statements, with the same names and imported blocks.
+- It writes a line for each definition: today's verdict, the core's
+  (the code and the place, or that it stands), and whether the checker
+  admits the block the core froze.
+- A definition with a node no rule reads yet is counted apart.
+
+The programs net, run with the variable set, gives the table.
+
 ### Nothing reads what is not known yet
 
 Today 26 places of the elaborator read whether an unknown is solved, open
