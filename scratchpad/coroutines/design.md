@@ -1,18 +1,18 @@
 # Computations as coroutines: the design
 
-Brought from `explore/pausable-measure` and kept true as the conversion
-is built. Step 1 of the order below is built on `explore/waits`; what
-building it changed is said where it changed, and gathered in "What
-building step 1 changed".
+Kept true as the conversion is built, on `explore/waits-3`. Steps 1 to
+3 of the order below are built.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
 decides. Every claim says what it rests on:
 
-- **measured**: on the programs net, the numbers are in `results/`;
-- **prototyped**: code on `explore/pausable-measure` that runs the net
-  with the verdicts unchanged (its `results/` and forms are there);
-- **built**: code on this branch (`explore/waits`), with its tests;
+- **measured**: on the programs net, 6 threads, by the checker's
+  measure (`LUMINUS_MEASURE`), which counts each check's instructions
+  per thread (`luminus_structures::thread_counts`);
+- **prototyped**: code on `explore/pausable-measure`, converted by
+  script on a hand-written executor, with its `results/`;
+- **built**: code on this branch, with its tests;
 - **argued**: reasoning, not yet run.
 
 What a writer of a rule or a computation touches is marked as one of:
@@ -29,38 +29,23 @@ best.
 
 ## What is decided, and why
 
-- **Every computation is a coroutine.** Every `.await` pushes the
-  callee's frame, and the caller resumes it at once.
-- **The start form.** A call runs as plain code until it reaches a call
-  that may wait.
-- **Frames are `Copy`.** They live on a frame stack and a value stack.
+- **Every waiting function is one coroutine.** The macro gives rustc
+  the body the writer wrote, as one coroutine, with each `.await` a start
+  of the callee that yields where it waits. So the borrow checker is
+  rustc's alone: the macro decides nothing about borrows, and refuses no
+  body rustc accepts. Where that costs speed, the answer is a faster
+  executor, and parallelism repays the rest.
+- **A call begins in place.** The executor reserves the callee's frame
+  on the frame stack and runs it at once on the native stack; the frame
+  is written only where it yields.
+- **Frames are `Copy`.** They live on a frame stack, and the lists they
+  keep across an `.await` on a value stack (`Values`).
 - **A question waits in place.** Nothing is taken again.
+- **A run carries one `Copy` state of its driver's.** For the checker
+  that is the rule's budget, its replies, where a refusal is placed and
+  the question the run waits on. It is saved with the run where it
+  waits.
 - **Levels are not merged.**
-
-The evidence, all **measured**: checker instructions on the programs
-net, in the test profile and in release.
-
-| | Test | Release |
-|---|---|---|
-| Today (plain, with replay's records) | 268.96G | 189.03G |
-| Plain, no records | 261.18G | 182.99G |
-| Evaluation in the final form | 262.51G | 183.72G |
-| Evaluation and conversion in the final form (`results/convert.txt`) | 263.27G against 261.47G plain without records, re-measured | 181.16G against 182.98G |
-
-- **Against plain code without records:** evaluation costs +0.5% (test)
-  and +0.4% (release). Evaluation and conversion together, the two
-  largest parts of the computations, cost +0.7% (test) and −1.0%
-  (release). The cost of a computation that never waits is that of plain
-  code within a percent.
-- **Against today's checker:** −2.4% and −2.8%. Replay's records cost
-  more than the coroutines do.
-- **Every call through a driver (a trampoline):** costs 3 points more
-  than resuming at once.
-- **Merging levels:** saves nothing once records are off and the start
-  form is in (−0.06%).
-- **Copy frames:** cost less than holding `Vec`s (−1.3%).
-- **Trials:** each of the 2,426 pauses on the net was taken up three
-  times from one saved copy; all ended alike.
 
 ## The two kinds of function
 
@@ -73,34 +58,30 @@ the engine asks, or it may wait for answers.
   refusal. Today this is `#[rule]` on functions such as
   `layout::laid_out`.
 - **`#[waits]`** marks every other function that may wait. These are
-  computations (`evaluate.rs`, `convert.rs`, ...) and the helpers rules
-  share (`settled`, `answer_of`, `tell`). Today some of these are plain
-  functions that stop and are taken again, and some are `#[rule]`. The
-  user found that confusing: `#[rule]` today also marks functions that
-  answer nothing.
+  computations (`evaluate.rs`, and in later steps `convert.rs`, ...) and
+  the helpers rules share (`Reader::reply`, `Reader::plain`).
 
 The two names say what the function is for. **Built:** both are in
 `luminus_rule`, on one base (`syn`). `#[answers]` makes today's rule
 coroutine, whose `.await` runs a request inline, and `#[rule]` is its
 alias while rules use it. A rule's body becomes a `#[waits]` body run on
 the frame stack in step 10; until then a rule awaits a computation
-through the rule that drives its run (`waited`, step 3). `.await`
-outside either marker is refused by rustc. A call to a waiting function
-whose value is not awaited is refused: its type is `#[must_use]`, with
-the text "a waiting call runs only where it is awaited", and the
-project's lints make warnings errors (**built**).
+through the rule that drives its run (`waited`). `.await` outside either
+marker is refused by rustc. A call to a waiting function whose value is
+not awaited is refused: its type is `#[must_use]`, with the text "a
+waiting call runs only where it is awaited", and the project's lints
+make warnings errors (**built**).
 
 ## The macro
 
 One function in, one function out, read and written as a syntax tree
-(`syn`, `quote`). The start form was **prototyped** by hand in
-`forms_start.py` (21 functions) and in conversion (`convert.rs`, see its
-section), and is **built** in `luminus_rule/src/waits.rs`.
+(`syn`, `quote`). **Built** in `luminus_rule/src/call.rs` (the call) and
+`waits.rs` (the body).
 
 ### What a waiting function becomes
 
 `#[waits] fn f(RECEIVER, PARAMETERS, LISTS) -> R { BODY }` becomes two
-functions (**built**, `luminus_rule/src/call.rs`):
+functions:
 
 ```rust
 fn f<'run, ..>(RECEIVER, PARAMETERS, LISTS)
@@ -114,126 +95,75 @@ fn plain_f<'run, 'call, 'given.., ..>(RECEIVER, entry: Entry<'run, 'call, L>, ar
 {
     let (run, (LISTS,)) = entry.open();
     let (PARAMETERS,) = arguments;
-    START FORM OF BODY
+    begin(run, mark, move || #[coroutine] move |run: Run<'run, '_>| -> R { BODY })
+}
+```
+
+and each `EXPRESSION.await` in BODY becomes
+
+```rust
+'awaited: {
+    let waiting = match Waitable::start(EXPRESSION, run) {
+        Start::Done(value) => break 'awaited value,
+        Start::Waits(waiting) => waiting,
+    };
+    yield Pushed;
+    taken(run, waiting)
 }
 ```
 
 - **A call is a value.** `f(args)` keeps the arguments and runs nothing.
   `.await` runs it.
-- **The plain part is a function, not a closure.** A closure would make
-  the call an opaque type, and a recursive call inside its own defining
-  scope that hands down a list of another lifetime is refused by rustc
-  ("concrete type differs from previous defining opaque type use",
-  tried). A function pointer names every type, so a recursive call is a
-  call like any other. The plain function is a sibling of `f` where `f`
-  has a receiver or names `Self`, and an item inside `f` otherwise.
+- **The statements are the writer's**, in the writer's order, in one
+  coroutine. rustc checks every borrow of the body as it checks any
+  coroutine. The start of the callee is gone before the yield, so a
+  callee's value that is not `Copy` is not kept across it.
+- **The plain function is a function, not a closure.** A closure would
+  make the call an opaque type, and a recursive call inside its own
+  defining scope that hands down a list of another lifetime is refused
+  by rustc ("concrete type differs from previous defining opaque type
+  use", tried). A function pointer names every type, so a recursive call
+  is a call like any other. The plain function is a sibling of `f` where
+  `f` has a receiver or names `Self`, and an item inside `f` otherwise.
+  An optimizing build sees the pointer's target where the call is made.
 - **`Call` implements `Waitable`.** Its methods are `start(self, run)`
-  and `start_at(self, run, mark)`, which runs it as part of the call that
-  began at `mark` (a forward). A request of the engine (`ask(question)`
-  and every other verb) is `Waitable` too.
+  and `start_at(self, run, mark)`. A request of the engine (`ask` and
+  every other verb) is `Waitable` too.
 - **One meaning of `.await`.** Inside a coroutine, `EXPRESSION.await`
   starts the expression, goes on with its value where it ended, and
-  where it waits yields, then reads its value (`taken`). It means the same
-  for a call and for a request.
-- **`Run<'run, 'call>`** is a token with no address (**built**). `'run`
-  is the run's, the same for every call of it. `'call` is the call's own:
-  the plain function is a function for every `'call`, and rustc infers
+  where it waits yields, then reads its value (`taken`). It means the
+  same for a call and for a request.
+- **`Run<'run, 'call>`** is a token with no address. `'run` is the
+  run's, the same for every call of it. `'call` is the call's own: the
+  plain function is a function for every `'call`, and rustc infers
   `'run: 'call` from `Run`'s fields. The macro binds it as `run`, which
   the writer may name.
-  - What the prototype's `Work` carried for the run (the replies, the
-    step budget, the reads a kept value records) is not in it yet: it
-    comes with its first user, in step 3.
 - **The parameters' lifetimes.**
   - Each named lifetime and type parameter of `f` outlives `'run`: a
-    frame may keep it.
+    frame may keep it. So does `Self` where the receiver is taken by
+    value, with the lifetimes of its `impl`.
   - A lifetime elided in a parameter is named `'lent_` and the
     parameter's name, with no bound: a frame cannot keep it, and the
-    error says so by that name.
+    error says so by that name. Since the frame keeps every parameter
+    the body names, a borrow of a caller's local is not a parameter of a
+    waiting function: a list is a `Values`, and a slice that outlives
+    the run is a named lifetime (`apply_slice<'a>`).
   - LISTS are the parameters whose type names `Values`. Their lifetimes
     are the plain function's own (`'given_` and the parameter's name),
-    and `Entry` says they outlive `'call` (`L: 'call`, inferred from its
-    fields): a frame may keep them, and the call cannot store its own
-    lists in them.
+    and `Entry` says they outlive `'call`: a frame may keep them, and
+    the call cannot store its own lists in them.
   - `elided_lifetimes_in_paths` is denied on `f`: a lifetime hidden in a
     path cannot be named in the type of the call.
-
-### The start form
-
-The macro reads and writes the function's syntax tree with `syn` and
-`quote` (**built**, `luminus_rule/src/waits.rs`). The body is plain code up
-to the first statement that awaits, outside closures, `async` blocks and
-items. In the plain part, `?` hands back `Start::Done` of its residual
-(the desugaring of `?` through `Try`, so it works for `Result`, `Option`
-and any other), and `return E` hands back `Start::Done(E)`. The first
-statement that awaits is taken apart where its shape allows:
-
-1. **Forward.** `E.await` as the value of the function, or `return
-   E.await` anywhere in the plain part, hands back `E.start_at(run,
-   mark)`: the callee's start is the function's, with no frame. A tail
-   `Ok(E.await?)` is not a forward: the macro cannot see whether its error
-   types are the same, and a forward where they differ would not compile.
-   It is taken by the next rule instead.
-2. **The first await of a statement.** Where an `E.await` is what the
-   statement evaluates first (`let x = E.await?;`, `Ok(E.await? + 1)`,
-   `match E.await {..}`, `total += E.await`), `E` is started in plain
-   code. What is evaluated before it may be a name, a literal, a field or
-   a shared borrow of one, that `E` does not name; the right of `&&` and
-   `||` is never started early.
-   - Where the rest of the statement and of its block await nothing
-     more, the rest stays plain where `E` ended, and only where `E` waits
-     is the rest a coroutine. So `Ok(E.await? + 1)` pushes no frame where
-     `E` ends at once (**built**, counted by the tests).
-   - Otherwise the rest is a coroutine whose first step reads the value
-     of `E`: where `E` ended, from the result slot, where `waiting` put
-     it; where `E` waits, once it ends.
-   - Its frame goes where the call began, under the frames `E` left
-     waiting (`begin` moves them up), so `E`'s arguments may borrow
-     locals of the plain part: no frame keeps them.
-3. **Branches.** Where the statement is an `if`, a `match` or a block
-   whose condition, scrutinee and guards await nothing, each branch that
-   awaits is formed as a body of its own (recursively), its value bound
-   as the statement binds it, and every statement after the branching
-   one copied into its coroutines. Each branch that awaits nothing stays
-   plain, and so does the rest after the statement.
-   - A branch that binds a name the rest names would shadow it inside
-     the coroutine, so such a statement is not taken apart (by name, a
-     conservative test).
-   - Code size grows by one copy of the rest per waiting branch.
-4. **Otherwise** the rest from that statement on is one coroutine. That
-   is always right; it only costs the frame. **The start form never
-   refuses a shape.** What falls back today: an await that is not what
-   its statement evaluates first (`x + E.await` where `E` names `x`), a
-   loop that awaits, a labeled block, a `let` with no value that a later
-   await follows, a macro whose arguments hold `.await`.
-   - Where a coroutine of the form would keep a borrow the plain part
-     made (a `let` that takes a reference or makes a closure naming a
-     local, a `ref` binding, the bindings of a branch on a reference),
-     the whole body is one coroutine, which keeps the borrow and its local
-     together as the plain body does (**built**). A borrow by a method's
-     autoref is not seen.
-   - A branch that never ends takes no copy of the rest.
-5. **Two awaits in turn.** Only the last await of a block keeps the rest
-   plain where it ends. A body with two awaits in turn begins a frame
-   even where both end at once: keeping a plain copy of the rest after
-   every await would copy the body once per await, quadratic in the
-   awaits. The tests count it (`two_awaits`).
-6. **Loops.** A `for` whose body awaits goes over `loop_over(E)`: a range
-   goes over its `Indices`, a slice over a `Slice`, both `Copy`. Any other
-   iterator is refused by the trait `LoopOver`, whose message names the
-   remedy. Taking the first item in plain code, so an empty loop pushes
-   no frame, is not built.
-7. **Inside a coroutine,** `.await` starts its operand and waits for it.
-   A callee that ends in its plain part costs a call and a match, with no
-   frame.
-8. **`begin`** reserves the coroutine's frame at the call's mark. It
-   makes and runs the coroutine at once, in place, in a native frame of
-   its own (`inline(never)`), and writes it into its frame only where it
-   yields. Past 48 frames nested in place, or below the thread's native
-   floor, the frame waits for the driver, so native stack use is bounded
-   whatever the recursion (**built**, tested to a depth of 500).
-
-`#[waits(whole)]` makes the body one coroutine, the fallback with no
-plain part, which the tests compare the start form with.
+- **Loops.** A `for` whose body awaits goes over `loop_over(E)`: a range
+  goes over its `Indices`, a slice over a `Slice`, a `Values` over its
+  items, all `Copy`. Any other iterator is refused by the trait
+  `LoopOver`, whose message names the remedy.
+- **`begin`** reserves the coroutine's frame at the top of the frame
+  stack, and runs it at once, in place, in a native frame of its own
+  (`inline(never)`). It writes the frame only where it yields. Past 48
+  frames nested in place, or below the thread's native floor, the frame
+  waits for the driver, so native stack use is bounded whatever the
+  recursion (**built**, tested to a depth of 500).
 
 ### What the types force
 
@@ -250,9 +180,6 @@ Each is **built** and tested by a program of
   - A borrow of a local lent to a call whose frame keeps it:
     "error[E0597]: `local` does not live long enough", "argument
     requires that `local` is borrowed for `'run`", at the borrow.
-  - A frame that keeps a borrow of a local of its own plain part:
-    "error[E0597]: `local` does not live long enough … returning this
-    value requires that `local` is borrowed for `'call`".
   - References into the world (a named lifetime, which outlives `'run`)
     pass.
 - **No owner crosses an `.await`.** `begin` requires `C: Frame`, a trait
@@ -261,9 +188,6 @@ Each is **built** and tested by a program of
   at the writer's `.await`, with "has type `Vec<u32>` which does not
   implement `Copy`" at the variable and "required by a bound in `begin`"
   at `Frame`. It does not name `Values`; the doc of `Frame` does.
-- **A borrow used only in a call's plain part is allowed.** A parameter
-  with an elided lifetime read before the first await, or lent to the
-  call a split starts first, is kept by no frame (**built**, `borrowed`).
 - **A call is awaited.** Used as its value: "error[E0308]: mismatched
   types … expected `u32`, found `Call<_>`". Dropped: "error: unused
   `Call` that must be used … a waiting call runs only where it is
@@ -283,7 +207,7 @@ Each is **built** and tested by a program of
   - Its API: `Values::new(run)`, `Values::of(run, slice)`, `.push(run,
     item)`, `.get(i)`, `.len()`, `.read(&run) -> &[T]`, and a loop over it
     whose body waits (`loop_over`).
-  - It is freed when the call that made it ends: in its plain part
+  - It is freed when the call that made it ends: in place
     (`Waitable::start`) or as a frame (`resume_frame`). A callee may grow
     its caller's list: a push that copies a list to the top leaves a
     `Moved` entry, and the list is copied down when the callee ends.
@@ -292,12 +216,14 @@ Each is **built** and tested by a program of
     "a waiting function returns no list: a list is freed when the call
     that made it ends. Take a list from the caller and push into it, or
     return the items".
-  - A call cannot store its own list where its caller keeps one: in a
-    list its caller gave it, or through a borrow its caller lent:
-    "lifetime may not live long enough … argument requires that `'call`
-    must outlive `'given_lists1`", with "lifetime `'given_lists1` defined
-    here" at the writer's parameter. The error's first line points at
-    `#[waits]`: rustc blames the signature of the plain function.
+  - A call cannot store its own list where its caller keeps one. In a
+    list its caller gave it: "lifetime may not live long enough …
+    function was supposed to return data with lifetime `'given_lists1`
+    but it is returning data with lifetime `'call`", with "lifetime
+    `'given_lists1` defined here" at the writer's parameter. Through a
+    `&mut` its caller lent: the frame keeps the `&mut`, which is no
+    `Copy` ("the trait bound `&mut Values<'_, u32>: Copy` is not
+    satisfied", required by `begin`).
   - `Values` is invariant in `T`: a list is shared by every copy of its
     handle, so a handle that let `T` shorten would let a callee push its
     own list into a list of its caller's lists (tried: covariant, it was
@@ -314,61 +240,60 @@ Each is **built** and tested by a program of
   `loop_over(E)`: a range, a slice, `indices` or a `Values` (**built**).
   Other iterators are refused, with the remedy named.
 
-## The other half: conversion, measured
+
+## Conversion, as the prototype measured it
 
 Conversion (`convert.rs`) is the part that stops most. 90,805 of the
 122,586 stops on the net are its read of a one-value property; layout
-holds 15,461. It is also the largest share of the calls outside
-evaluation. All of it was brought into the same form (**prototyped**,
-`49e7ad17`):
+holds 15,461. The prototype converted it too (`49e7ad17` on
+`explore/pausable-measure`, its `results/convert.txt`), in its own
+executor and its start form, so its numbers are not this design's:
 
-- every function of its cycle of calls is in start form;
-- every frame goes through `begin_made`, so the compiler proves it
-  `Copy`;
-- the conversion rule (`features/conversion.rs`) drives its frames and
-  waits in place.
-
-**Measured** (`results/convert.txt`; verdicts and counts unchanged on
-all 29,012 blocks):
-
-| | Test | Release |
-|---|---|---|
-| Plain, no records | 261.47G | 182.98G |
-| Evaluation in the final form | 263.08G (+0.6%) | 183.77G (+0.4%) |
-| Evaluation and conversion | 263.27G (+0.7%) | 181.16G (−1.0%) |
-
-- **The comparison's own share** is +0.1% (test) and −1.4% (release)
-  against evaluation alone. Release lands below plain code. A likely
-  cause, not confirmed: the comparison no longer checks the native
-  stack (`work.nested`) at every stage and part.
-- **The estimate of the whole checker is corrected downward.** The last
-  round estimated +1–1.5% over plain code without records. The two
-  largest parts measure +0.7% and −1.0%. The rest (layout, properties,
-  equality, unify, reading) is smaller in calls.
-  - **Argued:** the whole checker lands between −1% and +1% of plain
-    code without records.
-  - That is 2–4% below today's checker, which keeps replay's records.
-- **Waiting in place reaches 12,549 of the one-value stops.**
-  - 81,823 of the one-value stops are in comparisons called from plain
-    code: `unify.rs` 51% and `reading.rs` 43% (a sample of their native
-    stacks), then `taking_apart.rs` and `memory/cut.rs`. They wait in
-    place once those callers are in the form too.
-  - Steps run again fall from 5.64M to 5.36M.
-- **Trials:** 12,549 pauses, each taken up twice from its copy, all
-  ended alike.
-  - **Measured:** a paused stack here holds 1,307 bytes on average.
-    Saving costs about 1,105 instructions, and taking up about 355.
-- **The `Copy` context fixed a defect.** `Converting` shared one
+- verdicts and counts unchanged on all 29,012 blocks; evaluation and
+  conversion converted cost +0.7% (test) and −1.0% (release) against
+  plain code without records;
+- waiting in place reached 12,549 of the one-value stops. 81,823 others
+  were in comparisons called from plain code: `unify.rs` 51% and
+  `reading.rs` 43% (a sample of their native stacks), then
+  `taking_apart.rs` and `memory/cut.rs`. They wait in place once those
+  callers are converted (step 5);
+- trials: 12,549 pauses, each taken up twice from its copy, all ended
+  alike. A paused stack held 1,307 bytes on average; saving cost about
+  1,105 instructions, and taking up about 355;
+- **the `Copy` context fixed a defect.** `Converting` shared one
   `&mut self` reader. When a fault was caught after `binders_same`,
   `eta` or `heads` had changed it, the stages after ran under the inner
   reader's context. A `Copy` context, changed by copying for a call and
-  never restored by hand, cannot leak. No verdict on the net moved.
-- **Where the comparison's state went:**
-  - its reader, its levels and its rows (on the value stack) are one
-    `Copy` value that each frame holds;
-  - the needs are a stack in the run, and a frame holds only its mark;
-  - callers outside keep `Converting::new(..).compare(..)` as their
-    plain entry.
+  never restored by hand, cannot leak. No verdict on the net moved;
+- where the comparison's state went: its reader, its levels and its rows
+  (on the value stack) are one `Copy` value that each frame holds; the
+  needs are a stack in the run, and a frame holds only its mark;
+  callers outside keep `Converting::new(..).compare(..)` as their plain
+  entry.
+
+## What goes, and what takes its place
+
+| Today | Goes | What keeps its guarantee |
+|---|---|---|
+| Replay (`waiting.rs`): `settled`'s loop of frames, `Frame`, `Call`, `ComparisonCall`, `Recorded`, `Given`, `Handed`, `Record`, `Mark` | All, in step 8 | A stop waits in place. Nothing is taken again, so nothing needs records. Evaluation's resume points went in step 3. |
+| The records of each resume point (`resume_point`, `handed_back`, `ended`, `stopped_in`) | All | **Measured** by the prototype to cost 15.3G (test) and 11.6G (release) on plain code. |
+| `settled`'s retakes from the start of a step | All | The same. |
+| `Work` as the carrier of replies | Replaced by the run's state (`Computing`) | It holds the budget, the replies, where a refusal is placed and the question waited on, and is passed by the executor, not by the writer. |
+| `GrowingStack` and `deeper` in computations | Gone from evaluation | Recursion lives in the frame stack. The native stack is bounded by the depth bound and the native floor of `begin`. The rules' and the kernel's own `deeper` stay. |
+| The test-only replay check (`taken_again_whole`) | Goes with replay | Replaced by the trial check: test builds take each pause up twice from copies and compare the endings (**built**, `waited`). |
+| The budget (`Budget.steps`, `Wrong::Bound`) | Stays | Steps count as before, in the run's state. A limit only refuses. |
+
+**Determinism.** A computation is a pure function of its arguments and
+the replies its run holds. That is what made replay correct, and it is
+what makes waiting in place, trials and the memos correct.
+
+- **Argued:** nothing in the design depends on it more than replay did.
+- The trial check tests it directly in every test build.
+- **Memos** (`store.evaluations`, `store.heads`) keep a value with the
+  answers it read. A run that reads it reads those answers again, and
+  waits where it has no reply to one (**built**). A key may now be filled
+  by another rule while a run that looked it up waits; it is filled with
+  the same value, which `Filled::fill` asserts in test builds.
 
 ## The executor
 
@@ -377,67 +302,147 @@ top of the module.
 
 - **The frame stack.**
   - A growable array of bytes, one for each thread. Each frame is a
-    coroutine's bytes, then a header: how to resume it, its size and its
-    serial number.
+    coroutine's bytes, then a header: how to resume it, its size, where
+    the lists of its call start, and its serial number.
+  - A call reserves its frame's room on top where it begins, and writes
+    its bytes and header only where it yields (`seal`): a frame that ends
+    in place is never written and takes no serial.
   - The driver resumes the frame on top by reading it out to the native
     stack, resuming it there, and writing it back where it yields. So no
     address into the stack is held across a resume, and the stack may
-    grow; there is no fixed reservation.
+    grow.
   - A frame holds no address of the stacks or of another frame. Offsets
     count from the run's floor, so a paused run is taken up at any height
-    of any thread's stacks (**built**; tested at another height).
+    of any thread's stacks (tested at another height).
   - A frame that ends leaves its result in the result slot, marked with
     its serial; the frame under it reads it there, and a read of the
     wrong serial panics. Serials are never reused on a thread's stacks,
     and a run taken up moves the counter past every serial it holds.
 - **`Run` is a token.** Each thread's stacks are in a thread-local, and a
-  run's code holds `Run<'run>`, a zero-sized `Copy` token. The prototype
-  passed a `Copy` pointer, and the design a handle; neither stands (see
-  "What building step 1 changed").
+  run's code holds `Run<'run, 'call>`, a zero-sized `Copy` token. rustc
+  keeps a coroutine's local at every yield once it has been borrowed, and
+  every `.await` borrows the run's handle, so the handle is in every
+  frame: a handle with an address would point at the stacks of a run
+  that moved. A call reads the address of the stacks once, where it is
+  started, and hands it to `begin` in its `Mark`, which the writer cannot
+  name and no frame keeps.
+- **The value stack.** `Values<'call, T>`, a `Copy` handle, the index of
+  an entry counted from the run's floor (`runs/lists.rs`). Freed when
+  the call that made it ends; a callee may grow its caller's list.
+- **The state.** A run carries one `Copy` value of its driver's, its
+  state: `drive(kept, state, call)` hands it in, `Run::state` lends it to
+  a closure in place, a pause saves it in `Paused` and `take_up` restores
+  it, and a nested run has its own. It is in a thread-local of its own,
+  apart from the stacks, so the `&mut` lent to the closure is not reached
+  by a borrow of the stacks; a flag refuses a second loan, and driving a
+  run while it is lent. Each read checks the state's type, by `TypeId`.
+  At most 128 bytes.
 - **Waiting on a request.** A request awaited in a run (`ask` and the
   other verbs, and any rule coroutine) is resumed once; where it hands the
   engine a verb, it is pushed as a frame, the verb is set, and every frame
-  under it yields up to the driver. `drive(kept, call)` gives
-  `Driven::Waits(verb, paused)`, the run's frames saved as bytes in the
-  `Kept`. `take_up(kept, paused, reply)` writes them back and resumes the
-  request with the reply. So a run yields verbs and takes replies as a
-  rule does, and nothing in it is the checker's: the checker's `Wanted`
-  goes to the engine as its question.
-- **Trials.** A paused run is a handle into a frozen array and two
-  numbers; copying it is O(1), and each copy is taken up on its own
-  (**built**: one pause taken up three times with two replies, each
-  ending as its reply says).
-- **Not built:** the value stack (with `Values`, step 2), and the
-  measures of the prototype (saving and taking up cost, the trial
-  counts), which step 3 repeats on the net.
+  under it yields up to the driver. `drive` gives `Driven::Waits(verb,
+  paused)`, the run's frames, lists and state saved in the `Kept`.
+  `take_up(kept, paused, reply)` writes them back and resumes the request
+  with the reply. So a run yields verbs and takes replies as a rule does,
+  and nothing in it is the checker's: the checker's `Wanted` goes to the
+  engine as its question (`answer_of`).
+- **Trials.** A paused run is a handle into a frozen array and its
+  state; copying it is O(1), and each copy is taken up on its own
+  (tested: one pause taken up three times with two replies, each ending
+  as its reply says).
 - **Another thread.** Nothing in a paused run is bound to its thread. A
   `Kept` is not `Send` today, so the tests take a pause up at another
   height of the stacks, and not on another thread.
 
-## What goes, and what takes its place
+**The cost of a call** (**measured**, release, a recursion of 2^21
+calls that end at once, by `thread_counts`): a plain call 10
+instructions, a waiting call 116, a read of the state 33 more, a waiting
+call run as a nested run from plain code 388.
 
-| Today | Goes | What keeps its guarantee |
+## Evaluation as waiting functions (step 3)
+
+**Built.** Every function of `evaluate.rs` that takes the work is a
+`#[waits]` method of `Reader`.
+
+- **Reading an answer** (`Reader::reply`): the reply the run's state
+  holds, or, where it holds none, the question asked (`answer_of`, the
+  request the rule awaited before) and waited for in place; the answer is
+  added to the state's replies. A refusal of it is the rule's
+  (`Wrong::Refused`), which `caught` passes on like a stop.
+- **The rules whose step is evaluation alone** (`features::evaluated`,
+  `features::weak_head`, `head_answered`) drive their run (`waited`):
+  they hand the engine the verb the run waits on (`handed`) and take the
+  run up with the reply. Test builds take each pause up twice more from
+  copies, to their end or their next wait, and the two must end alike.
+- **What a value kept for every rule records it read** (`store.evaluations`,
+  `store.heads`): the answers a run reads are a thread's stack, `READS`,
+  each run's counted from a floor its state holds, so a mark survives a
+  pause. A rule that drives a run keeps the run's reads beside it in its
+  frame while it waits. They are not a `Values` of the run: a list is a
+  call's, the run's root call is the driver's, and the state, which is
+  checked by `TypeId`, cannot hold a list's lifetime.
+- **Plain code calls evaluation** as a nested run (`Work::driven`, by
+  `.driven(work)`): where the run would wait, it is dropped and the work
+  stops for that answer, so plain code stays on replay. A list cannot
+  be handed to a nested run, so the plain callers of `apply` and
+  `eliminate` hand a slice (`apply_slice`, `eliminate_slice`).
+- **Evaluation calls plain code** through `Reader::plain`: the plain
+  level runs on a `Work` made from the run's state; where it stops, the
+  run waits for the answer in place and takes the plain level again from
+  its start.
+- Evaluation's resume points and their records go (`Call::Evaluated`,
+  `Opened`, `Stepped`). `evaluate` and `evaluated`, `weak_head` and
+  `opened`, `open` and `stepped` are one function each: a level is a
+  frame.
+
+**Measured**, checker instructions, two runs each:
+
+| | Test | Release |
 |---|---|---|
-| Replay (`waiting.rs`): `settled`'s loop of frames, `Frame`, `Call`, `ComparisonCall`, `Recorded`, `Given`, `Handed`, `Record`, `Mark` | All | A stop waits in place. Nothing is taken again, so nothing needs records. |
-| The records of each resume point (`resume_point`, `handed_back`, `ended`, `stopped_in`) | All | **Measured** to cost 15.3G (test) and 11.6G (release) on plain code. |
-| `settled`'s retakes from the start of a step | All | The same. Retakes cost 9.4G (test) and 6.9G (release) where records are off. |
-| `Work` as the carrier of replies | Replaced by `Run<'run>` | `Run` holds the same: replies, budget, reads, and the run's stacks. It is passed by the macro, not by the writer. |
-| `GrowingStack` and `deeper` in computations | Gone from computations | Recursion lives in the frame stack. The native stack is bounded by the depth bound and the native floor of `begin`. The rules' and the kernel's own `deeper` stay. |
-| The test-only replay check (`taken_again_whole`) | Gone | Replaced by the trial check: test builds take each pause up twice from its saved copy and compare the endings (**prototyped**, `LUMINUS_TRIALS`). |
-| The budget (`Budget.steps`, `Wrong::Bound`) | Stays | Steps count as before, in `Run`. A limit only refuses. A run that waits keeps its budget in the rule's frame. |
+| `explore/one-store` | 271.80G | 191.95G |
+| Step 3 | 331.33G (+21.9%), of which trials 1.11G | 228.41G (+19.0%) |
 
-**Determinism.** A computation is a pure function of its arguments and
-the replies its run holds. That is what made replay correct, and it is
-what makes waiting in place, trials and the memos correct.
+Verdicts and counts unchanged on the three nets. On the programs net
+the engine's counts are the same to the unit (rules run, taken from
+memory, rounds, rounds again, answered at once, steps, computations,
+computations stopped); 5,312 pauses wait in place, and each is taken up
+twice from copies with the same ending. Steps run again rise from 375k
+to 2.1M, and steps of a rule taken again from 86.8k to 92.5k: a stop
+under a nested run drops the run, so its plain caller is taken again
+from a resume point further out than evaluation's own were.
 
-- **Argued:** nothing in the design depends on it more than replay did.
-- The trial check tests it directly in every test build. Each pause is
-  taken up twice and must end alike, where the replay check took a
-  computation again from its start.
-- **Memos** (`store.evaluations`, `store.heads`) keep a value with the
-  answers it read. A run that reads it reads those answers again, and
-  waits where it has no reply to one. **Prototyped:** this is the stop
-  that waits in place in evaluation.
+What the +19% (release) is made of, from the counts and the cost of a
+call (release):
+
+- **Every call a coroutine:** 155M calls of evaluation begin a
+  coroutine (mean 168 bytes reserved), about 106 instructions over a
+  plain call each: about 16G, less what the old calls paid for their
+  records and their native stack guard.
+- **The two boundaries, which last while the conversion does:** 45M
+  nested runs from plain code into evaluation, about 300 instructions
+  each over a call: about 14G; 8.5M calls from evaluation into plain code,
+  each making a `Work`.
+- **The rest:** reads of the state (each step, each reply), the lists of
+  arguments, and `READS`.
+
+**Against the prototype** (+0.4% release, +0.5% test, against plain code
+without records; −2.8% and −2.4% against the checker with records): it
+kept a call plain until its first wait (the start form), passed its
+`Work` by pointer to every frame, so plain code and coroutines shared one
+`Work` and crossed for nothing, and turned replay's records off for the
+plain code. This design begins every call as a coroutine, keeps the
+records for the plain code, and crosses the boundary by a nested run and
+a new `Work`.
+
+**What the executor's own path cost, change by change** (release,
+programs net): the frame stack grown by `Vec::resize`, which writes each
+byte of each frame reserved, 599G in the test profile, 357G once the
+room is reserved without writing; then in release 249.5G → 234.2G with
+the stacks' thread-local initialized as a constant, its lookup inline,
+one lookup per call handed to `begin` in the `Mark`, and frames sealed
+only where they yield; → 229.5G with the state's accessors inline; →
+228.4G without the counters of the probe. Inlining `begin` saved
+nothing in the bench.
 
 ## How it fits the engine
 
@@ -451,13 +456,14 @@ What the engine is today (read from `luminus_machine`, `luminus_rules`):
 - **A trial.** A trial copies frames as bytes (`rules.copy`), lazily
   per task (`trail.rs`). No rule of the checker opens a trial today.
 
-The design changes none of this in its first steps (**prototyped**):
+The design changes none of this in its first steps (**built**):
 
 - **A run is part of its rule's task.** It is driven inside one step of
   the rule (`waiting::waited`, a `#[rule]` today), on the thread's stacks.
-- **While it waits, it is two handles in the rule's frame.** Those are
-  the `Kept` arrays of its bytes. The frame stays `Copy` and `Unpin`, and
-  the engine's tables, tasks and trials see an ordinary rule.
+- **While it waits, it is a few handles in the rule's frame**: the
+  `Kept` arrays of its frames and lists, its state, and the array of
+  the answers it read. The frame stays `Copy` and `Unpin`, and the
+  engine's tables, tasks and trials see an ordinary rule.
 - **A verb from deep in a computation** goes up through the frames to
   the driver, which yields it from the rule. Today that is an ask; a
   tell is the same.
@@ -597,9 +603,10 @@ gain.** That is my recommendation.
   assumption the model does not prove: a rule is a deterministic
   function of its question and its replies. It now covers the
   computations a rule runs, since they are part of it. The trial check
-  tests it in every test build (**prototyped**).
+  tests it in every test build (**built**).
 - **What the model does not cover.**
   - The cost of copying frames, and a frame's size.
+
 
 ## What the writer touches
 
@@ -608,42 +615,34 @@ gain.** That is my recommendation.
 | Marking a function `#[answers]` or `#[waits]` | Forced by the types | A rule is registered with `language.rule(f)`, which takes only the engine-facing type `#[answers]` makes. A `.await` in an unmarked function is refused by rustc (E0728), whose text speaks of `async`: a gap, the one message that does not name the remedy. |
 | `.await` on every call that may wait | Forced by the types | A waiting function gives a `Call<..>`, not its result: "expected `u32`, found `Call<_>`". Dropping it: "unused `Call` that must be used … a waiting call runs only where it is awaited" (**built**). |
 | `ask(question).await`, the other verbs | Forced by the types | They are `Waitable` like a call; the same two errors (**built**). |
-| The start form | Invisible | The macro; it never refuses a shape (**built**). |
+| The body of a waiting function | As written | One coroutine; rustc checks its borrows (**built**). |
 | Where a frame lives, waiting in place, copying for trials | Invisible | The executor (**built**); stealing is the engine's. |
 | A borrow of a caller's local across a call that may wait | Forced by the types | E0621 "lifetime `'run` required" at the frame's `.await`, or E0597 "borrowed for `'run`" at the borrow (**built**). |
-| A list across an `.await` | Forced by the types | E0277 on `Copy`, naming the value and the `.await`, required by `Frame` in `begin` (**built**); the remedy, `Values`, comes in step 2. |
-| Freeing a `Values` | Invisible | Step 2. |
-| A loop whose body awaits | Invisible over a range or a slice | `loop_over` (**built**). Other iterators: forced, "a loop whose body waits goes over a range, a slice or `indices`". |
+| A list across an `.await` | Forced by the types | E0277 on `Copy`, naming the value and the `.await`, required by `Frame` in `begin` (**built**); the remedy is `Values`, which the doc of `Frame` names. |
+| Freeing a `Values` | Invisible | With the call that made it (**built**). |
+| A loop whose body awaits | Invisible over a range, a slice or a `Values` | `loop_over` (**built**). Other iterators: forced, "a loop whose body waits goes over a range, a slice or `indices`". |
 | A closure that awaits | Forced | "a closure cannot wait: it runs as plain code" (**built**). |
-| Counting steps for the budget (`run.step()?`) | Invisible, proposed | Today the writer places `work.step()?` in each level. The macro would count one step at the start of each waiting function. **Argued**: no answer depends on the budget, so only where a run stops at the bound moves. |
-| A memo of a computation's result (`store.evaluations`) | A choice, kept | What to keep is the algorithm's design, not a discipline. Its correctness is forced: a kept value is read only through a waiting call that reads its answers again (`memo.read(key).await`), so a reader cannot skip them. |
+| Counting steps for the budget (`step(run)?`) | A choice, kept | The writer places a step in each level, as before. **Argued**: the macro could count one at the start of each waiting function; no answer depends on the budget, so only where a run stops at the bound would move. |
+| A memo of a computation's result (`store.evaluations`) | A choice, kept | What to keep is the algorithm's design, not a discipline. Its correctness is forced by its reads: a kept value is read with `reread`, which reads its answers again. |
 | Several questions in flight | A choice, by name | Sequential `.await`s, or `join!`, which is a different program. Not built; nothing infers it. |
-| Plain callers of waiting functions | Invisible, while the conversion lasts | `drive(kept, call)` runs any waitable from plain code, nested above the run in work, to its end or its wait (**built**). The macro makes no entry of its own. None remains once everything is converted. |
+| Plain callers of waiting functions | Invisible, while the conversion lasts | `.driven(work)` runs a waiting call from plain code as a nested run (**built**); evaluation runs plain code with `Reader::plain`. None remains once everything is converted. |
 
 ## The order of the conversion
 
 Each step lands on `main` whole and passing, with the verdicts of the
 three nets unchanged and the trial check on. It needs no later step.
 Until a path is wholly converted, a stop on it falls back to today's
-replay (**prototyped**: plain and converted code mixed run the net with
-the verdicts unchanged).
+replay (**built** in step 3: plain and converted code mixed run the nets
+with the verdicts unchanged).
 
 1. **The executor** (frame stack, `begin`, the driver, saving and taking
-   up) in `luminus_rules`, with run-relative offsets. **The macros**
+   up) in `luminus_rules`, with run-relative offsets, and **the macros**
    `#[waits]` and `#[answers]` in `luminus_rule`, on `syn`; `#[rule]` is
-   an alias of `#[answers]`, so every rule of the checker builds through
-   the new base. Tests of the start form on small functions, each
-   compared with the same body as one coroutine and with the coroutines
-   it begins counted; compile-fail tests with the errors' texts. No user
-   yet. **Built**, with `Run` (a token) and the plain entry (`drive`)
-   from step 2, which the tests need.
-2. **`Values`** and the value stack (**built**, with a call that names
-   no opaque type, the lifetime of the call, and the start form's
-   fallback where a coroutine would keep a borrow of the plain part).
-   What `Run` carries for the checker (replies, budget, reads) comes with
-   step 3, its first user. `Work` stays beside it for the plain code.
-3. **`evaluate.rs`** in `#[waits]` (prototyped by hand). The rules whose
-   step is evaluation alone wait in place (`waited`).
+   an alias of `#[answers]`. **Built.**
+2. **`Values`** and the value stack, the call as a function pointer, the
+   lifetime of the call. **Built.**
+3. **`evaluate.rs`** in `#[waits]`, the run's state, and the rules whose
+   step is evaluation alone waiting in place (`waited`). **Built.**
 4. **`convert.rs`** (prototyped), and the rule of conversion waits in
    place.
 5. **`unify.rs` and `reading.rs`.** Most stops of the comparison are in
@@ -653,7 +652,9 @@ the verdicts unchanged).
    `propositions.rs`, `number_values.rs`, `declared.rs`,
    `computation.rs`, `universes.rs`, `arithmetic.rs`. `linear_same` holds
    a `Vec` across its comparisons, and becomes `Values`. Each one
-   converted removes a plain re-entry from the cycle.
+   converted removes a plain re-entry from the cycle: of the 45M nested
+   runs of step 3, `propositions.rs` makes 9M, `features/properties`
+   11M, `computation.rs` and `equality.rs` 6M.
 6. `layout.rs` and `features/properties/` (layouts: 15,461 of the
    stops), then the computations of the other features, and `cells.rs`,
    `rep.rs`, `compile_time.rs`.
@@ -663,7 +664,7 @@ the verdicts unchanged).
    never retake.
 8. **Replay goes**: `settled`, the records, `Call`, `ComparisonCall`,
    `Recorded`, `Given`, `Mark`, `taken_again_whole`, and the records'
-   switch. `Work` goes, and `Run` stays.
+   switch. `Work` goes, and the run's state stays.
 9. **`GrowingStack` and `deeper`** go from the computations, which hold
    no plain recursion any more.
 10. Optional: **rules' bodies on the frame stack.** Every rule's slot
@@ -672,116 +673,42 @@ the verdicts unchanged).
 
 ## Risks, and what stays open
 
-- **A mis-split that compiles** is the risk of the start form. Each
-  shape is tested against the same body as one coroutine, on inputs
-  where the calls end at once and where they wait, comparing the value
-  and the questions asked in order; the coroutines begun are counted, so
-  a shape that silently falls back is seen.
-- **A split can refuse what the whole body accepts.** A coroutine made
-  after the plain part captures the plain part's locals; where one of
-  them is a borrow of another, and the rest uses it before its next
-  await, the whole body kept the borrow inside one frame, and the split
-  passes it into a frame that must live for `'run` (E0597). The first
-  await of a statement is started in plain code, which removes the
-  common case (a borrow lent to the call); the rest is **argued** rare.
-- **Code size.** The rest of a function is copied into each waiting
-  branch's coroutine, and into the plain continuation after a last
-  await. Not measured.
+- **The cost of a call.** A waiting call that ends at once costs about
+  106 instructions over a plain call (**measured**). Its parts: the
+  thread-local lookup of the stacks, the mark, the reserve, the native
+  stack check, the run in place, the free of its lists. Whether calls
+  that end at once can be made cheaper with rustc still checking every
+  borrow (by the executor, or by rustc inlining a coroutine begun and
+  resumed at once) stays open.
+- **The boundaries while the conversion lasts** cost about 8% (release)
+  in step 3, and shrink with each step.
 - **Native stack while the conversion lasts.** A plain caller that
-  re-enters converted code adds the frames of a nested run. Once nothing
-  plain re-enters, native use is bounded by `begin`'s floor.
+  re-enters converted code adds the frames of a nested run, whose depth
+  count starts again. Once nothing plain re-enters, native use is
+  bounded by `begin`'s floor.
 - **Error messages.** Two errors name the cause but not the remedy: a
-  `Vec` across an `.await`, and an `.await` in an unmarked function.
-- **The budget's recount**, if steps become invisible. Only where the
-  bound falls moves; the tests at the bound would show it.
+  `Vec` across an `.await`, and an `.await` in an unmarked function. A
+  call storing its own list through a `&mut` its caller lent is refused
+  for the `&mut`, not for the list.
 - **The threads doc's §2** must be brought in line.
 - **Not measured:**
-  - the cost beyond evaluation and conversion, estimated from those two;
-  - the executor as built (a growable stack, frames read out to resume
-    them, a thread-local per operation) against the prototype's;
   - rules' bodies on the frame stack;
   - copying with several workers.
 
 ## Decisions taken after the design
 
 - **The macros are written with `syn`, `quote` and `proc-macro2`.** The
-  start form is a transformation of the function's syntax tree; done on
-  raw tokens it would be fragile, and the macro is the base every rule
-  and computation is written on, so it must be robust as a whole. Errors
-  point at the writer's code, with spans. The three run only at compile
-  time. The root `CLAUDE.md` settles them for macros. `#[rule]` moved to
-  the same base as `#[answers]`.
-- **The start form is done by the macro, not by the executor at run
-  time.**
-
-## Ideas not built
-
-- **The start form at run time.** The executor would keep a child on the
-  native stack, and move it to the frame stack only if it waits. It
-  cannot avoid building a coroutine for calls that end at once, and it
-  needs a local borrowed and then moved in the caller, which is the shape
-  of the rustc bug this project hit
-  ([rust-lang/rust#152463](https://github.com/rust-lang/rust/issues/152463)).
-
-## What building step 1 changed
-
-- **`Run` is a token, and the stacks are the thread's.** rustc keeps a
-  coroutine's local at every yield once it has been borrowed
-  (`MaybeBorrowedLocals` holds it until its scope ends), and every
-  `.await` borrows the run's handle. So the handle is in every frame,
-  and a frame is `Copy`, so the handle is `Copy`. A `Copy` handle with
-  an address points at the stacks of a run that moved, once a copy
-  outlives the move: unsound. A token with no address reaches the stacks
-  of the thread it runs on, which are the run's. The prototype did the
-  same (a thread-local `FRAMES`), with an address in its `Resume`.
-- **A run waits on the engine's verbs**, not on the checker's questions:
-  one mechanism with a rule's `.await`, and nothing of the checker in
-  `luminus_rules`.
-- **The frame stack grows**, and frames are resumed by reading them out;
-  a frame is inserted at its call's mark, so the first await of a split
-  is started in plain code (the start form, rule 2).
-- **`Ok(E.await?)`** forwards only as `E.await`; with rule 2 it pushes no
-  frame where `E` ends at once.
-- **Loops** go over a `Copy` iterator (`loop_over`), not a rewritten
-  index loop, so labels, `break` and `continue` stay as written.
-- **`Values` is not built** (step 2), and its lifetime of a frame cannot
-  stand (above). What building step 1 suggests for it: a list is named by
-  its index on a stack of list headers and a stamp drawn from the
-  thread's serials, so a handle that outlived its list panics rather
-  than reading another; a read copies items out, or lends a slice to a
-  closure that runs no call, so no slice is alive across a push; a list
-  grows in place only where it is on top. To be designed with step 2.
-
-## What building step 2 changed
-
-- **The call is a function pointer, not a closure.** With the call's own
-  lifetime higher-ranked, a recursive call that hands down a list it
-  made instantiates the call's opaque type with another lifetime inside
-  its own defining scope, which rustc refuses. Precise capturing
-  (`use<..>`) cannot help a method: it cannot name the lifetimes of its
-  `impl`. So the plain part is a function, and `Call` holds a
-  higher-ranked function pointer to it with the receiver, the other
-  arguments and the lists: every type is named, and a recursion is a
-  call like any other. An optimizing build sees the pointer's target
-  where the call is made; not measured.
-- **`'run` is the run's, and `'call` the call's own**, higher-ranked.
-  The lists a call is given come through `Entry`, apart from its other
-  arguments, with lifetimes of the plain function's own that `Entry`
-  says outlive `'call`.
-- **`Values` is invariant in its items.** Covariant, a callee could push
-  its own list into a list of its caller's lists (tried, accepted).
-- **The split that refuses** a borrow of the plain part is detected: a
-  `let` that takes a reference or makes a closure that names a local, a
-  `ref` binding, or the bindings of a branch on a reference, named by a
-  coroutine of the form, make the whole body one coroutine. A borrow made
-  by a method's autoref is not seen; the program `split_autoref` shows
-  its error: "`local` does not live long enough … `local` is borrowed for
-  `'call`".
-- **A branch that never ends** takes no copy of the rest: it returns, so
-  nothing follows it in its coroutine.
-- **Two names a writer meets in errors**: `'lent_` and `'given_` with the
-  parameter's name, `'call` for the call's own lifetime, each declared at
-  the writer's code.
-- **`syn` 3** is the stable major: a match arm's guard is part of its
-  pattern, a receiver's form is `ReceiverKind`, and `TypeBareFn` is
-  `TypeFnPtr`.
+  body is a syntax tree to rewrite; done on raw tokens it would be
+  fragile, and the macro is the base every rule and computation is
+  written on. Errors point at the writer's code, with spans. The three
+  run only at compile time. The root `CLAUDE.md` settles them for
+  macros. `#[rule]` moved to the same base as `#[answers]`. `syn` 3 is
+  the stable major.
+- **Every waiting function is one coroutine** (decided by the user in
+  step 3). A form that ran a call as plain code up to its first wait
+  had to decide, from tokens, which borrows a split would cut, and could
+  refuse a body rustc accepts or need a fallback that guessed. The macro
+  gives rustc exactly the program the writer wrote. It lost 991 of its
+  2,150 lines.
+- **A run's state is the driver's, one `Copy` value**, since `Run` is a
+  token and cannot carry the checker's replies, budget and reads.
