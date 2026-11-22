@@ -2,7 +2,8 @@
 //! Constructors).
 //!
 //! - **A call** `f(a, b)` is the application of a hole for its callee to
-//!   a hole for each entry, in the order written.
+//!   a hole for each entry, in the order written; `Self(a)` applies the
+//!   former itself.
 //! - **`.Name(a, b)`** and **`.Name`** are read against the type expected:
 //!   its head, read with `Final`, is a `type`, and `Name` one of its
 //!   constructors, applied to a hole for each parameter of the `type`,
@@ -77,6 +78,16 @@ pub(crate) fn operand<'w, 'b>(
                 arguments = arguments.with(left, world);
             }
             (callee, arguments)
+        }
+        // A `Self` that is called is its former, applied to what the call
+        // writes.
+        NodeKind::SelfType => {
+            let former = world
+                .syntax
+                .frame
+                .named(at.index)
+                .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
+            (written.mention(Target::Own(former), None), Array::new())
         }
         _ => {
             let (_, callee) = part(
