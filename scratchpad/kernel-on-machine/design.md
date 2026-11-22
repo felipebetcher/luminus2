@@ -228,6 +228,11 @@ the call turns around.
   programs end alike in every order (`../proof/search/`). The occurs
   check through the bindings is the engine's, since no rule can ask
   whether a hole is bound now.
+- **A hole is bound to a term of the store that grows**, under its
+  scope, as Lean and the elaboration-zoo bind a metavariable to a term.
+  Evaluation reads it under the values of the scope where it is
+  mentioned, with no quote, and freezing writes it in place.
+  Unification writes its solutions into that store (`rename`).
 - **The checker holds a hole only as a value that waits on it**:
   `Head::Hole`, with the values of the hole's scope where it is
   mentioned, as `Head::Moved` waits on a move. Evaluation that needs the
@@ -307,11 +312,10 @@ the call turns around.
   for, which faults read. The term holds no place.
 - **Freezing.** Once the block's work has settled, every hole is bound,
   and the block is frozen: each definition's term is written again into
-  a `TermBuilder`, every hole read through. Reading a hole through is
-  the quote of its value, which glued evaluation keeps folded, so it
-  gives the term as it was written. The frozen `Block` has
-  `Unknown = Never` by type, and is what the blocks after it read.
-  - **Cost:** the size of the terms, and of the values read through.
+  a `TermBuilder`, each hole read through by writing its term in place.
+  The frozen `Block` has `Unknown = Never` by type, and is what the
+  blocks after it read.
+  - **Cost:** the size of the terms, and of the terms read through.
   - A hole still open is a stuck group the engine has refused, so
     freezing never meets one.
 
@@ -561,7 +565,20 @@ kernel of today:
       - a definition that fails run again in the order of the source.
 
       It runs beside the elaborator of today under a switch of the
-      tests, as the checker ran beside the kernel.
+      tests, as the checker ran beside the kernel. What the core needs
+      first, found building step 2:
+      - a question names the source of its term, so the checker's
+        questions can be asked of a written term (`Asked` holds a
+        `Term` with no source today);
+      - a writer of the store that grows refuses a node past the bound
+        of its binders, as `TermBuilder` does, where today it panics;
+      - `rename`: a solution written into the store that grows;
+      - `holds_a_hole` sees the holes a written term mentions
+        (`World::mentions_hole`), so no fact of a block holds one;
+      - the handle of a written term has no order, by type, since its
+        number follows the order of the writes (`Term` derives `Ord`
+        today);
+      - the kind of a function type may wait on a hole.
    4. **On that core, one session to a part**, the parts in files of
       their own so that no two sessions change one file:
       - the stages and the defaults;
