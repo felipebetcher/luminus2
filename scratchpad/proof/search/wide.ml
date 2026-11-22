@@ -1327,7 +1327,7 @@ let try_ body = Attempt (body, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | 
 let on k = given (fun hs -> k (List.nth hs 0) (List.nth hs (min 1 (List.length hs - 1))) (List.nth hs (min 2 (List.length hs - 1))))
 (* q25 asks itself, assuming 0. *)
 (* q30 is of stage 1: a rule of it opens trials. *)
-let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun q -> if q = 25 then decl ~assumed:0 0 else if q = 30 then decl 1 else decl 0);
+let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun q -> if q = 25 || q = 26 then decl ~assumed:0 0 else if q = 30 then decl 1 else decl 0);
                          rule = (fun q -> match List.assoc_opt q rules with Some p -> p | None -> ret 0) }
 type holes_expect = Answers of int | Refuses
 let holes_programs : (string * (int * prog) list * holes_expect) list =
@@ -1499,6 +1499,29 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
       (21, eq (fun u _ _ -> tell u nat));
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok _ -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))) | Refused d -> Ret (Refused d))) ], Answers nat;
+    (* q26 asks itself too: a round inside q25's. Its read of ?x joins
+       q25's layer, since ?x is made inside q25, and so sees ?y = Bool,
+       which q25 told of a hole made outside it and does not answer for.
+       Where the frame told ?y = ?w before ?w = Nat, ?w is Bool in what
+       the read joins and the read holds; told the other way, it never
+       does. *)
+    "11. a round tells ?y = Bool, its frame ?y = ?w and ?w = Nat; a round inside it reads its own ?x = List(?w) at least List(Bool), which no read may see hold: refused",
+    [ (10, try_ (giving 2 [ 20; 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+      (20, eq (fun y w _ -> tell y w)); (21, eq (fun _ w _ -> tell w nat));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun y _ _ -> tell y bool (Ask (Ruled (26, [ 0 ]), fun r -> match r with Ok v -> ret v | Refused _ -> ret 0)))
+         | Ok x -> ret x | Refused d -> Ret (Refused d)));
+      (26, Ask (Ruled (26, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun _ w _ -> holes 1 (fun xs -> let x = List.hd xs in
+                     tell x (lst w) (Ask (AtLeast (Made x, lst bool), fun _ -> ret 1))))
+         | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
+    "11b. the same, an attempt in place of the round inside: refused",
+    [ (10, try_ (giving 2 [ 20; 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+      (20, eq (fun y w _ -> tell y w)); (21, eq (fun _ w _ -> tell w nat));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun y w _ -> tell y bool (Attempt (holes 1 (fun xs -> let x = List.hd xs in
+                     tell x (lst w) (Ask (AtLeast (Made x, lst bool), fun _ -> ret 1))), fun r -> match r with Ok v -> ret v | Refused _ -> ret 0)))
+         | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
   ]
 
 (* Random programs of the holes' store: three holes, two or three

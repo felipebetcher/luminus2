@@ -469,8 +469,12 @@ at `layer_of_alike`, the first lemma that reads a layer whole. What
 the store gives is proved in `rules/StoreOutcomes.v`, and its fuel is
 enough for every unification (`unify_fuel_enough`). The search checks
 on every state it reaches that alike machines step alike
-(`search/README.md`, "The holes' store"). `rules/README.md`, "The holes'
-store", says what is left.
+(`search/README.md`, "The holes' store"). They do not: in program 11 a
+read inside a round sees what an enclosing round told of a hole made
+outside it, and the verdict follows the order of the equations, so
+`alike_step` and `ends_alike` are false of Machine.v as it stands.
+`rules/README.md`, "The holes' store", says what would have to change
+and what is left.
 
 | What | Theorem (file) | Rests on |
 |---|---|---|

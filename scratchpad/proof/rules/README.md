@@ -197,6 +197,20 @@ What stands:
   constant in its place.
 
 What is left:
+- A defect of the design, which comes before any port. A read of a
+  hole made inside a round joins the layers past the round
+  (`read_store`), so it sees what an enclosing round that is not linked
+  told of a hole made outside it. No group answers for that against
+  the store the read joins: `layers_agree` reaches only out to the
+  innermost round, and `owing_refuted` passes a linked group over where
+  the store around it already disagrees. Program 11 of the holes'
+  search (`../search/README.md`, "The holes' store") ends refused in some orders
+  and answered in others; 11b, an attempt in place of the inner round,
+  ends alike, but machines alike in it step apart. So `alike_step` and
+  `ends_alike` are false of `../Machine.v` as it stands. Either a read
+  must leave out every equation no group answers for against what the
+  read joins, or every group whose equations a read reaches past a
+  round must answer for them against that store.
 - `Respect.v` over the restated `alike`: every read of the store from
   alike machines answers alike, by `unify_order_free`,
   `store_of_order_free` and `head_grows` with the derived fuel, given

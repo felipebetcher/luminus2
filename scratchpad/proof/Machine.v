@@ -748,9 +748,13 @@ Definition var_depth (m : machine) (c : var) : nat :=
 
 (* The unifier of the layers of [gs], innermost first; an equation the
    layers inside it refuse is passed over; None where a unification was
-   cut short, which every reader takes as having no answer. The layers a
-   read joins never disagree but within a step: a group whose equations
-   the store around refutes fails as the step ends (`refuted`). *)
+   cut short, which every reader takes as having no answer. As a step
+   ends, the layers from a group out to the innermost round agree: a
+   group whose equations the store around refutes fails then
+   (`refuted`). A read of a hole made inside a round also joins the
+   layers past it, which may disagree with what the round told of holes
+   made outside it; then what the read gives follows the order of the
+   equations (program 11 of the holes' search). *)
 Definition store_of (m : machine) (gs : list (list nat)) : option (list (var * bound)) :=
   fold_left (fun acc g => fold_left (fun acc e => match acc with
                                                   | None => None

@@ -192,7 +192,8 @@ merges fewer states.
 | family bare | 480 | 119k | 212,928 | 9.3 |
 | random, seed 1 | 200 | 133k | 539,962 | 38.7 |
 
-Nothing failed. On 4eaeac61 the random search found two defects, each
+Nothing failed. The holes' part has since failed on 11 and 11b
+("The holes' store", below). On 4eaeac61 the random search found two defects, each
 now a named program:
 - a block without a try waits on its own fact, which only a try could
   tell: the block was left undecided;
@@ -433,15 +434,29 @@ try made:
 | 9d: the first run tells `?x = ?u` and `?x = Bool`, the second `?x = Nat` of its own `?x`, made at the same place | the round's answer |
 | 9e: the same, the frame telling `?u = Nat` | refused |
 | 9f: the round reads its own `?x` through `?x = ?u`, the frame telling `?u = Nat` | `Nat` |
+| 11: the round tells `?y = Bool`, the frame `?y = ?w` and `?w = Nat`; a round inside it (q26) reads its own `?x = List(?w)` at least `List(Bool)` | refused in some orders, answered in others |
+| 11b: the same, an attempt in place of the inner round | refused |
 
 Design.v gives the same verdicts but on 9g, which it answers: its next
 run starts from the store before the round.
 
+11 and 11b fail. The read of `?x` joins the outer round's layer, since
+`?x` is made inside it, and so sees `?y = Bool`, which that round told
+of a hole made outside it and does not answer for. Where the frame told
+`?y = ?w` before `?w = Nat`, `?w` is `Bool` in what the read joins and
+the read holds; told the other way, `?w = ?y` is passed over and it
+never does. The verdict expected is the one where no read sees
+`?y = Bool` before the round is kept.
+
 On Machine.v at the commit of this text, the programs by hand and 400
-at random, in 26 seconds: one verdict in every order and the expected
-one, 496,268 pairs of steps each meeting within one step each, 49,364
-pairs of states alike but not the same, each stepping alike, the
-invariants on 172,870 states, none cut short at 5,000 states. The checks fail where they should: a `Final` of a hole that
+at random, in 19 seconds: 11 ends two ways; 498,820 pairs of steps each
+meeting within one step each; of 49,535 pairs of states alike but not
+the same, 18 step apart, 9 in 11 and 9 in 11b; the invariants hold on
+174,122 states.
+
+Before 11 and 11b, every program had one verdict in every order and
+the expected one, and every two states alike stepped alike, none cut
+short at 5,000 states. The checks fail where they should: a `Final` of a hole that
 gives the value it is bound to in place of its head ends two ways on
 "the reader of `?a`"; without the occurs check the cycles do not end.
 Two orientations end two ways: binding the hole local to the reader's
