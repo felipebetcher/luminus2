@@ -421,10 +421,46 @@ scope)`, interned.
     by unfolding, by `declared_value` and by the shapes of
     constructors), and `Final` where a rule reads it
     (`features/mentions.rs`, `infer_mention`).
-  - Whether checking a body unfolds the body of another member of its
-    block is read from the checker before this is built. Where it does,
-    a body is a fact the same way, `Body(member)`, and a cycle of
-    unfoldings between bodies is a group the engine refuses as stuck.
+  - **Checking a body unfolds the body of another member of its block**
+    where that member's cycle closed before the body's position:
+    `Reader::unfolds` (`evaluate.rs`) holds for a member of the block
+    in work where `termination(member).closed < clock.position`, and
+    `call_opened` (`computation.rs`) reads the body then. So a body is
+    a fact the same way, `Body(member)`, told once its attempt settles:
+    the definition, or the declared type alone where the body failed.
+    A reader waits on `Body` where `unfolds` holds, and on `Signature`
+    otherwise; `unfolds` reads only the clock and the frame, so which
+    fact a reader waits on is fixed before it runs.
+  - **No cycle of unfoldings can be written.** A cycle is closed after
+    its bodies are written (`TermBuilder::close_cycle`, and `freeze`
+    for a definition nothing states closed, each tick the clock), so
+    `closed > defined` for every definition, and a body unfolds only
+    bodies written strictly before it. The waits between bodies follow
+    that order, and the engine is never shown a cycle of them.
+  - **The try takes the bodies in the order of their positions.** It
+    takes them in the order of the members today. Where a body is
+    written again after the members after it (`rewrite_body` moves its
+    position), a body taken first could wait on the `Body` of one the
+    try has not reached, and its attempt would never settle.
+  - **What this needs that is not built.**
+    - The signature with its holes read through is a term of the store
+      that grows with no hole. The only walk that reads holes through is
+      `GrowingTerms::write_into`, which writes into a `TermBuilder`; a
+      block's fact holds no hole (`Join::holds_a_hole`, checked by the
+      machine), so the walk that writes into the store itself is needed
+      in `luminus_terms`.
+    - A computation reads a declaration in about twenty functions that
+      do not wait (`mention` in `evaluate.rs`, `former_of` in
+      `unify.rs`, `constructor_of` in `features/tuples.rs`,
+      `shape_at_head` and `whole` in `features/properties/mod.rs`,
+      `is_constructor` in `reading/fractions.rs`, and others), and about
+      fifteen read the table of the block in work through
+      `world.source(..).declaration(..)`, past `Reader::declaration`
+      and its clock (`features/copies.rs`, `layout.rs`,
+      `computation.rs`, `evaluate.rs`, `equality.rs`,
+      `features/termination/held.rs`, `features/properties/`). Each
+      becomes a waiting function, or reads through
+      `Reader::declaration`, before the read can wait.
 - **What a body sees of a member whose signature failed**: the
   question's refusal. The member binds its name to nothing
   (`language/errors.md`, What a run reports), and a body that mentions
