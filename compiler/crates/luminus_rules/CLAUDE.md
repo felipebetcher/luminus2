@@ -57,9 +57,12 @@ What a feature is written against, and all it sees of the engine:
   the frame stack of its thread; a request of the engine awaited in a run
   pauses it, and `drive` gives its verb with the run saved as bytes in a
   `Kept` (`Paused`), which `take_up` resumes with the reply, as often as
-  it is copied. A frame is `Copy` and lives for the run (`Frame`, `'run`),
-  so it holds no owner and no borrow of its caller's locals; a loop whose
-  body waits goes over `loop_over`, a `Copy` iterator (`indices.rs`).
+  it is copied. A frame is `Copy` and lives for its call (`Frame`,
+  `Run<'run, 'frame>`), so it holds no owner and no borrow of a local; a
+  list it keeps across an `.await` is a `Values` (`runs/lists.rs`),
+  freed when the call that made it ends, which the types forbid to return
+  or to store past it. A loop whose body waits goes over `loop_over`, a
+  `Copy` iterator (`indices.rs`).
 
 What is refused when a language is compiled, each with a `compile_fail`
 doctest: a feature that gives a rule to another's question, names

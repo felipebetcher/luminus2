@@ -7,8 +7,8 @@
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{
-    Asking, Driven, Kept, Paused, Question, Refusal, Reply, Value, ValueId, Verb, ask,
-    coroutines_begun, drive, take_up, waits,
+    Asking, Driven, Kept, Paused, Question, Refusal, Reply, Value, ValueId, Values, Verb, ask,
+    coroutines_begun, drive, lists_alive, take_up, waits,
 };
 
 /// The question the tests wait on: its answer is ten times its number.
@@ -305,6 +305,22 @@ both! {
         pair.0 + pair.1
     }
 
+    fn borrow_at_split / borrow_at_split_whole(number: u32, waits: bool) -> u32 {
+        let local = [number, number + 1];
+        let first = &local[1];
+        let total = *first + tenfold(number, waits).await;
+        total + 1
+    }
+
+    fn branch_on_borrow / branch_on_borrow_whole(number: u32, waits: bool) -> u32 {
+        let kept = if number > 1 { Some(number) } else { None };
+        let found = match &kept {
+            Some(value) => *value + tenfold(number, waits).await,
+            None => 0,
+        };
+        found + 1
+    }
+
     fn unset / unset_whole(number: u32, waits: bool) -> u32 {
         let later;
         if number > 1 {
@@ -470,6 +486,12 @@ fn what_is_not_taken_apart_runs_as_one_coroutine() {
 }
 
 #[test]
+fn a_borrow_of_the_plain_part_named_after_the_split_makes_one_coroutine() {
+    alike!(borrow_at_split, borrow_at_split_whole, 0..3, begun 3);
+    alike!(branch_on_borrow, branch_on_borrow_whole, 0..4, begun 4);
+}
+
+#[test]
 fn what_runs_before_a_first_await_stays_before_it() {
     alike!(short_circuit, short_circuit_whole, 0..6, begun 6);
     alike!(after_names, after_names_whole, 0..3, begun 3);
@@ -570,5 +592,168 @@ fn a_panic_in_a_frame_leaves_the_stacks_as_they_were() {
             finished(&kept, drive(&kept, two_awaits(2, true))),
             (230, vec![2, 21])
         );
+    }
+}
+
+/// The items of a list kept across waits: made in the plain part, grown
+/// across `.await`s, read item by item and as a slice.
+#[waits]
+fn listed(number: u32, waits: bool) -> u32 {
+    let list: Values<u32> = Values::of(run, &[number, number + 1]);
+    for index in 0..number {
+        let asked = tenfold(index, waits).await;
+        list.push(run, asked);
+    }
+    let mut total = 0;
+    for item in list {
+        total += tenfold(item, waits).await;
+    }
+    let slice: u32 = list.read(&run).iter().sum();
+    total + slice + u32::try_from(list.len()).expect("a few items")
+}
+
+/// A callee that grows the list its caller made, after making lists of
+/// its own, so the list is copied to the top and, when the callee ends,
+/// down again.
+#[waits]
+fn grows(list: Values<u32>, count: u32, waits: bool) -> u32 {
+    let mine: Values<u32> = Values::new(run);
+    mine.push(run, 7);
+    for index in 0..count {
+        let asked = tenfold(index, waits).await;
+        list.push(run, asked + mine.get(0));
+    }
+    mine.len() as u32
+}
+
+#[waits]
+fn grown(count: u32, waits: bool) -> u32 {
+    let list: Values<u32> = Values::of(run, &[1, 2, 3]);
+    let made = grows(list, count, waits).await;
+    let after: Values<u32> = Values::of(run, &[1000; 8]);
+    let mut total = made;
+    for index in 0..list.len() {
+        total = total.wrapping_mul(3).wrapping_add(list.get(index));
+    }
+    total + after.get(7)
+}
+
+/// A recursion that hands each level a list its caller made: the frames
+/// of every level keep theirs while the bottom waits.
+#[waits]
+fn walked(depth: u32, below: Values<u32>, waits: bool) -> u32 {
+    let mine: Values<u32> = Values::of(run, below.read(&run));
+    mine.push(run, depth);
+    if depth == 0 {
+        let asked = tenfold(mine.len() as u32, waits).await;
+        return asked + mine.read(&run).iter().sum::<u32>();
+    }
+    let deeper = walked(depth - 1, mine, waits).await;
+    deeper + mine.get(mine.len() - 1)
+}
+
+#[waits]
+fn walk(depth: u32, waits: bool) -> u32 {
+    let start: Values<u32> = Values::new(run);
+    walked(depth, start, waits).await
+}
+
+#[test]
+fn a_list_crosses_awaits_and_is_freed_with_its_frame() {
+    let kept = Kept::new();
+    for waits in [false, true] {
+        let before = lists_alive();
+        let (value, _) = finished(&kept, drive(&kept, listed(3, waits)));
+        let items = [3, 4, 0, 10, 20];
+        let expected: u32 =
+            items.iter().map(|item| item * 10).sum::<u32>() + items.iter().sum::<u32>() + 5;
+        assert_eq!(value, expected);
+        assert_eq!(lists_alive(), before, "the run's lists are freed");
+    }
+}
+
+#[test]
+fn a_callee_grows_the_list_its_caller_made() {
+    let kept = Kept::new();
+    for waits in [false, true] {
+        for count in [0, 1, 5, 40] {
+            let mut expected: u32 = 1;
+            let items: Vec<u32> = [1, 2, 3]
+                .into_iter()
+                .chain((0..count).map(|index| index * 10 + 7))
+                .collect();
+            for item in &items {
+                expected = expected.wrapping_mul(3_u32).wrapping_add(*item);
+            }
+            let (value, _) = finished(&kept, drive(&kept, grown(count, waits)));
+            assert_eq!(
+                value,
+                expected.wrapping_add(1000),
+                "count {count}, waiting {waits}"
+            );
+            assert_eq!(lists_alive(), 0);
+        }
+    }
+}
+
+#[test]
+fn a_recursion_hands_its_lists_down() {
+    let kept = Kept::new();
+    for waits in [false, true] {
+        for depth in [0, 3, 200] {
+            let (value, asked) = finished(&kept, drive(&kept, walk(depth, waits)));
+            let levels: u32 = (0..=depth).sum();
+            assert_eq!(value, (depth + 1) * 10 + levels * 2, "depth {depth}");
+            assert_eq!(asked.len(), usize::from(waits));
+            assert_eq!(lists_alive(), 0);
+        }
+    }
+}
+
+/// A list made before a pause and read after it.
+#[waits]
+fn listed_across_pause(number: u32) -> u32 {
+    let list: Values<u32> = Values::of(run, &[number; 3]);
+    let first = tenfold(number, true).await;
+    list.push(run, first);
+    let second = tenfold(number + 1, true).await;
+    list.push(run, second);
+    list.read(&run).iter().sum()
+}
+
+#[test]
+fn a_paused_run_keeps_its_lists_in_every_copy() {
+    let kept = Kept::new();
+    let Driven::Waits(_, paused) = drive(&kept, listed_across_pause(2)) else {
+        panic!("the run waits on its first question")
+    };
+    assert_eq!(lists_alive(), 0, "a pause leaves no list on the stacks");
+    for reply in [100, 7, 100] {
+        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        assert_eq!(finished(&kept, driven), (6 + reply + 30, vec![3]));
+        assert_eq!(lists_alive(), 0);
+    }
+}
+
+/// A paused run with lists, taken up from inside another run with lists of
+/// its own, where both stacks stand higher.
+#[waits]
+fn host_with_lists<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> u32 {
+    let own: Values<u32> = Values::of(run, &[5; 6]);
+    let asked = tenfold(1, waits).await;
+    let inner = finished(kept, take_up(kept, paused, Reply::Answer(Ok(40_u32.id())))).0;
+    asked + inner + own.read(&run).iter().sum::<u32>()
+}
+
+#[test]
+fn a_paused_run_with_lists_is_taken_up_where_the_stacks_stand_higher() {
+    let kept = Kept::new();
+    let Driven::Waits(_, paused) = drive(&kept, listed_across_pause(2)) else {
+        panic!("the run waits on its first question")
+    };
+    for waits in [false, true] {
+        let (value, _) = finished(&kept, drive(&kept, host_with_lists(&kept, paused, waits)));
+        assert_eq!(value, 10 + (6 + 40 + 30) + 30);
+        assert_eq!(lists_alive(), 0);
     }
 }

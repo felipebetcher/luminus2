@@ -1,21 +1,5 @@
-//! `#[waits]`: a function that may wait becomes a call that runs where it
-//! is awaited, on the frame stack of its run (`luminus_rules::runs`).
-//!
-//! `fn f(PARAMETERS) -> R { BODY }` becomes
-//!
-//! ```text
-//! fn f<'run>(PARAMETERS) -> Call<impl FnOnce(Run<'run>, Mark) -> Start<R>> {
-//!     Call::new(move |run, mark| { START FORM OF BODY })
-//! }
-//! ```
-//!
-//! A call is a value: `f(arguments)` keeps the arguments and runs
-//! nothing. `EXPRESSION.await` runs it: in a coroutine, it starts the
-//! call, goes on with its value where it ended, and yields until it ends
-//! where it waits. `run` is the run's token; the writer may name it.
-//! Each named lifetime and type parameter of `f` outlives `'run`: a frame
-//! may keep it. A parameter with an elided lifetime may borrow a local of
-//! the caller, and is read only where no frame keeps it.
+//! The start form of a waiting function (`call.rs` makes the call around
+//! it).
 //!
 //! The start form is BODY as plain code up to the first statement that
 //! awaits; from there the rest is a coroutine (`begin`). That statement
@@ -37,9 +21,23 @@
 //!   each branch that awaits nothing stays plain, and so does the rest
 //!   after them. A branch whose bindings the rest names would shadow
 //!   them, so the statement is not taken apart.
+//!   A branch that never ends (it returns, panics, or branches into
+//!   branches that never end) has nothing after it: no rest is copied into
+//!   it, and it may bind any name.
 //! - **Otherwise** the rest from that statement is one coroutine. That is
 //!   always right, and costs a frame: the start form never refuses a
 //!   shape.
+//! - **A borrow of the plain part.** A coroutine keeps what it names, and
+//!   a frame holds no borrow of a local of its call. So where plain code
+//!   binds a name to a borrow (a `let` whose value takes a reference or
+//!   makes a closure that names a local, a `ref` binding, the bindings of
+//!   a branch on a reference) and a coroutine of the form names it, the
+//!   whole body is one coroutine, which keeps the borrow and its local in
+//!   one frame, as the plain body does. A borrow the tokens do not show,
+//!   made by a method's autoref (`local.first()`), is not seen: there the
+//!   start form refuses what the whole body accepts (the program
+//!   `split_autoref` of `luminus_rules/tests/refused/`), and writing the
+//!   borrow as `&local[0]` lets the macro see it.
 //!
 //! In the plain part, `?` and `return` hand back `Start::Done`; in a
 //! coroutine they end it. A `for` loop whose body awaits keeps its
@@ -61,59 +59,35 @@ use quote::{ToTokens, quote, quote_spanned};
 use syn::visit::{self, Visit};
 use syn::visit_mut::{self, VisitMut};
 use syn::{
-    Arm, BinOp, Block, Expr, ExprAsync, ExprAwait, ExprClosure, ExprIf, GenericParam, Ident, Item,
-    ItemFn, Lifetime, Local, Macro, Pat, PatIdent, ReturnType, Stmt, Type, WherePredicate,
-    parse_quote,
+    Arm, BinOp, Block, Expr, ExprAsync, ExprAwait, ExprClosure, ExprIf, Ident, Item, Local, Macro,
+    Pat, PatIdent, Stmt, Type,
 };
 
-use crate::awaits::{awaits_in_closures, parenthesized, rewrite_arguments, tokens_await};
+use crate::awaits::{parenthesized, rewrite_arguments, tokens_await};
 
-pub(crate) fn waits(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    let whole = match arguments.to_string().as_str() {
-        "" => false,
-        "whole" => true,
-        _ => {
-            return syn::Error::new_spanned(arguments, "`#[waits]` takes no argument, or `whole`")
-                .to_compile_error();
-        }
-    };
-    let function: ItemFn = match syn::parse2(item) {
-        Ok(function) => function,
-        Err(error) => return error.to_compile_error(),
-    };
-    expand(function, whole).unwrap_or_else(syn::Error::into_compile_error)
+/// The body of a waiting function in start form, or, `whole`, as one
+/// coroutine: the statements of its plain function, after `run` and
+/// `mark` are bound. `returns` is what it gives.
+pub(crate) fn body(statements: &[Stmt], returns: Type, whole: bool) -> syn::Result<TokenStream> {
+    let (body, keeps_a_borrow) = formed(statements, returns.clone(), whole)?;
+    if keeps_a_borrow && !whole {
+        // The start form would refuse what the body accepts: the body is
+        // one coroutine.
+        return formed(statements, returns, true).map(|(body, _)| body);
+    }
+    Ok(body)
 }
 
-fn expand(mut function: ItemFn, whole: bool) -> syn::Result<TokenStream> {
-    if let Some(asyncness) = function.sig.asyncness {
-        return Err(syn::Error::new_spanned(
-            asyncness,
-            "a waiting function is not `async`: `#[waits]` makes it one that may wait",
-        ));
-    }
-    let mut errors = awaits_in_closures(&function.block).into_iter();
-    if let Some(mut first) = errors.next() {
-        first.extend(errors);
-        return Err(first);
-    }
-    let returns: Type = match &function.sig.output {
-        ReturnType::Type(_, returns) => (**returns).clone(),
-        ReturnType::Default => parse_quote!(()),
-    };
-    let run_lifetime = Lifetime::new("'run", Span::call_site());
-    outlive_run(&mut function.sig.generics, &run_lifetime);
-    function.sig.output = parse_quote!(
-        -> ::luminus_rules::Call<
-            impl ::core::ops::FnOnce(::luminus_rules::Run<#run_lifetime>, ::luminus_rules::Mark)
-                -> ::luminus_rules::Start<#returns>
-        >
-    );
+/// The body formed, and whether a coroutine of it keeps a borrow of the
+/// plain part.
+fn formed(statements: &[Stmt], returns: Type, whole: bool) -> syn::Result<(TokenStream, bool)> {
     let mut form = Form {
         names: Names::new(),
         returns,
         errors: Vec::new(),
+        borrowed: BTreeSet::new(),
+        keeps_a_borrow: false,
     };
-    let statements = &function.block.stmts;
     let body = if whole {
         let (items, statements) = items_apart(statements);
         let begun = form.coroutine_of(
@@ -130,72 +104,7 @@ fn expand(mut function: ItemFn, whole: bool) -> syn::Result<TokenStream> {
         first.extend(errors);
         return Err(first);
     }
-    let Names { run, mark, .. } = &form.names;
-    let returns = &form.returns;
-    let ItemFn {
-        attrs, vis, sig, ..
-    } = &function;
-    Ok(quote! {
-        #(#attrs)*
-        #vis #sig {
-            ::luminus_rules::Call::new(
-                move |#run: ::luminus_rules::Run<#run_lifetime>, #mark: ::luminus_rules::Mark|
-                    -> ::luminus_rules::Start<#returns> {
-                    let _ = #run;
-                    let _ = #mark;
-                    #body
-                },
-            )
-        }
-    })
-}
-
-/// Each lifetime and type parameter outlives `'run`: the bound is added
-/// where the writer bounds the parameter, in its `where` clause or in its
-/// declaration, so that its bounds stay in one place.
-fn outlive_run(generics: &mut syn::Generics, run_lifetime: &Lifetime) {
-    let mut predicates = generics
-        .where_clause
-        .take()
-        .map(|clause| clause.predicates)
-        .unwrap_or_default();
-    for parameter in &mut generics.params {
-        match parameter {
-            GenericParam::Lifetime(declared) => {
-                let in_clause = predicates.iter_mut().find_map(|predicate| match predicate {
-                    WherePredicate::Lifetime(bounded) if bounded.lifetime == declared.lifetime => {
-                        Some(bounded)
-                    }
-                    _ => None,
-                });
-                match in_clause {
-                    Some(bounded) => bounded.bounds.push(run_lifetime.clone()),
-                    None => declared.bounds.push(run_lifetime.clone()),
-                }
-            }
-            GenericParam::Type(declared) => {
-                let name = &declared.ident;
-                let in_clause = predicates.iter_mut().find_map(|predicate| match predicate {
-                    WherePredicate::Type(bounded)
-                        if matches!(&bounded.bounded_ty, Type::Path(path) if path.qself.is_none() && path.path.is_ident(name)) =>
-                    {
-                        Some(bounded)
-                    }
-                    _ => None,
-                });
-                let bound = syn::TypeParamBound::Lifetime(run_lifetime.clone());
-                match in_clause {
-                    Some(bounded) => bounded.bounds.push(bound),
-                    None => declared.bounds.push(bound),
-                }
-            }
-            GenericParam::Const(_) => {}
-        }
-    }
-    generics.params.insert(0, parse_quote!(#run_lifetime));
-    if !predicates.is_empty() {
-        generics.make_where_clause().predicates = predicates;
-    }
+    Ok((body, form.keeps_a_borrow))
 }
 
 /// The names the expansion binds. `run` is the writer's to name; the
@@ -271,6 +180,14 @@ struct Form {
     names: Names,
     returns: Type,
     errors: Vec<syn::Error>,
+    /// The names plain code bound to a borrow: a `let` whose value takes
+    /// a reference or makes a closure that borrows, a `ref` binding, the
+    /// bindings of a branch on a reference.
+    borrowed: BTreeSet<String>,
+    /// Whether a coroutine names one of them: it would keep a borrow of a
+    /// local of the plain part, which the types refuse though the whole
+    /// body, one coroutine, keeps the borrow and its local together.
+    keeps_a_borrow: bool,
 }
 
 impl Form {
@@ -313,7 +230,10 @@ impl Form {
                     Stmt::Expr(value, None) if is_value => {
                         out.extend(self.plain_value(value, position))
                     }
-                    _ => out.extend(self.plain(statement)),
+                    _ => {
+                        self.note_borrows(statement);
+                        out.extend(self.plain(statement));
+                    }
                 }
                 continue;
             }
@@ -460,10 +380,21 @@ impl Form {
         let mut read_after = BTreeSet::new();
         arm_k.names(&mut read_after);
         let shadows = |bound: BTreeSet<String>| bound.iter().any(|name| read_after.contains(name));
+        if let Stmt::Local(local) = statement
+            && (takes_reference(branching) || binds_by_reference(&local.pat))
+        {
+            let mut finder = Bound {
+                names: &mut self.borrowed,
+            };
+            finder.visit_pat(&local.pat);
+        }
         let branched: Expr = match branching {
             Expr::If(branch) => {
                 if !self.if_can_branch(branch, &shadows) {
                     return None;
+                }
+                for (scrutinee, pattern) in conditions_bound(branch) {
+                    self.note_branch_borrows(scrutinee, &[pattern]);
                 }
                 Expr::If(self.if_branches(branch, arm_position, arm_k))
             }
@@ -471,11 +402,15 @@ impl Form {
                 if holds_await(&*branch.expr)
                     || branch.arms.iter().any(|arm| {
                         guard_of(&arm.pat).is_some_and(holds_await)
-                            || (holds_await(&*arm.body) && shadows(bound_in_arm(arm)))
+                            || (holds_await(&*arm.body)
+                                && !diverges(&statements_of(&arm.body))
+                                && shadows(bound_in_arm(arm)))
                     })
                 {
                     return None;
                 }
+                let patterns: Vec<&Pat> = branch.arms.iter().map(|arm| &arm.pat).collect();
+                self.note_branch_borrows(&branch.expr, &patterns);
                 let mut branch = branch.clone();
                 self.plain_in(&mut branch.expr);
                 for arm in &mut branch.arms {
@@ -491,7 +426,7 @@ impl Form {
             Expr::Block(block) if block.label.is_none() => {
                 let mut bound = BTreeSet::new();
                 bound_names(&block.block, &mut bound);
-                if shadows(bound) {
+                if !diverges(&block.block.stmts) && shadows(bound) {
                     return None;
                 }
                 let mut block = block.clone();
@@ -519,7 +454,10 @@ impl Form {
         let mut bound = BTreeSet::new();
         bound_names_in(&branch.cond, &mut bound);
         bound_names(&branch.then_branch, &mut bound);
-        if holds_await(&branch.then_branch) && shadows(bound) {
+        if holds_await(&branch.then_branch)
+            && !diverges(&branch.then_branch.stmts)
+            && shadows(bound)
+        {
             return false;
         }
         match branch.else_branch.as_ref().map(|(_, other)| &**other) {
@@ -528,7 +466,7 @@ impl Form {
             Some(other) => {
                 let mut bound = BTreeSet::new();
                 bound_names_in(other, &mut bound);
-                !(holds_await(other) && shadows(bound))
+                !(holds_await(other) && !diverges(&statements_of(other)) && shadows(bound))
             }
         }
     }
@@ -556,7 +494,13 @@ impl Form {
     /// A branch as a block: in start form where it awaits, plain where
     /// it does not.
     fn branch(&mut self, statements: &[Stmt], position: Position, k: &Continuation) -> TokenStream {
-        let body = self.block(statements, position, k);
+        // Nothing follows a branch that never ends: no rest is copied into
+        // it.
+        let body = if diverges(statements) {
+            self.block(statements, Position::Value, &Continuation::Return)
+        } else {
+            self.block(statements, position, k)
+        };
         quote!({ #body })
     }
 
@@ -566,6 +510,14 @@ impl Form {
     /// The frame is made by the first `.await` of the rest, at `at`: what
     /// the types refuse of the frame is said there.
     fn coroutine_of(&mut self, statements: &[Stmt], k: &Continuation, at: Span) -> TokenStream {
+        let mut named = BTreeSet::new();
+        for statement in statements {
+            idents(statement.to_token_stream(), &mut named);
+        }
+        k.names(&mut named);
+        if named.iter().any(|name| self.borrowed.contains(name)) {
+            self.keeps_a_borrow = true;
+        }
         let inner = self.in_coroutine(statements);
         let body = self.materialize(k, quote!({ #inner }));
         let Names { run, mark, .. } = &self.names;
@@ -573,7 +525,7 @@ impl Form {
         quote_spanned! {at=>
             ::luminus_rules::begin(#run, #mark, move || {
                 #[coroutine]
-                move |#run: ::luminus_rules::Run<'run>| -> #returns {
+                move |#run: ::luminus_rules::Run<'run, '_>| -> #returns {
                     #body
                 }
             })
@@ -621,6 +573,35 @@ impl Form {
             statement.to_tokens(&mut out);
         }
         out
+    }
+
+    /// The names `statement` binds to a borrow, noted.
+    fn note_borrows(&mut self, statement: &Stmt) {
+        if let Stmt::Local(local) = statement {
+            let by_reference = local
+                .init
+                .as_ref()
+                .is_some_and(|init| takes_reference(&init.expr))
+                || binds_by_reference(&local.pat);
+            if by_reference {
+                let mut finder = Bound {
+                    names: &mut self.borrowed,
+                };
+                finder.visit_pat(&local.pat);
+            }
+        }
+    }
+
+    /// The names a branch binds where it branches on a reference, noted.
+    fn note_branch_borrows(&mut self, scrutinee: &Expr, patterns: &[&Pat]) {
+        for pattern in patterns {
+            if takes_reference(scrutinee) || binds_by_reference(pattern) {
+                let mut finder = Bound {
+                    names: &mut self.borrowed,
+                };
+                finder.visit_pat(pattern);
+            }
+        }
     }
 
     fn plain(&mut self, statement: &Stmt) -> TokenStream {
@@ -679,6 +660,142 @@ fn items_apart(statements: &[Stmt]) -> (Vec<&Stmt>, Vec<Stmt>) {
         .cloned()
         .collect();
     (items, others)
+}
+
+/// Whether evaluating `expression` takes a reference or makes a closure
+/// that may borrow, outside the closures it makes.
+fn takes_reference(expression: &Expr) -> bool {
+    struct Finder(bool);
+    impl<'ast> Visit<'ast> for Finder {
+        fn visit_expr_reference(&mut self, _: &'ast syn::ExprReference) {
+            self.0 = true;
+        }
+        fn visit_expr_raw_addr(&mut self, _: &'ast syn::ExprRawAddr) {
+            self.0 = true;
+        }
+        fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
+            if closure.capture.is_none() && names_outer_locals(closure) {
+                self.0 = true;
+            }
+        }
+        fn visit_item(&mut self, _: &'ast Item) {}
+    }
+    let mut finder = Finder(false);
+    finder.visit_expr(expression);
+    finder.0
+}
+
+/// Each `let PATTERN = SCRUTINEE` of the conditions of an `if` and of the
+/// `else if`s after it.
+fn conditions_bound(branch: &ExprIf) -> Vec<(&Expr, &Pat)> {
+    struct Lets<'a>(Vec<(&'a Expr, &'a Pat)>);
+    impl<'a> Visit<'a> for Lets<'a> {
+        fn visit_expr_let(&mut self, binding: &'a syn::ExprLet) {
+            self.0.push((&binding.expr, &binding.pat));
+        }
+        fn visit_expr_closure(&mut self, _: &'a ExprClosure) {}
+        fn visit_item(&mut self, _: &'a Item) {}
+    }
+    let mut lets = Lets(Vec::new());
+    let mut at = Some(branch);
+    while let Some(branch) = at {
+        lets.visit_expr(&branch.cond);
+        at = match branch.else_branch.as_ref().map(|(_, other)| &**other) {
+            Some(Expr::If(other)) => Some(other),
+            _ => None,
+        };
+    }
+    lets.0
+}
+
+/// Whether a closure may name a local of the code around it: a lowercase
+/// name in its body that is not a field, a method, a path or a macro, nor
+/// bound by its parameters or inside it. Where it does not, it borrows
+/// nothing.
+fn names_outer_locals(closure: &ExprClosure) -> bool {
+    let mut own = BTreeSet::new();
+    let mut finder = Bound { names: &mut own };
+    for input in &closure.inputs {
+        finder.visit_pat(input);
+    }
+    finder.visit_expr(&closure.body);
+    fn free(tokens: TokenStream, own: &BTreeSet<String>) -> bool {
+        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+        tokens.iter().enumerate().any(|(at, token)| match token {
+            TokenTree::Group(group) => free(group.stream(), own),
+            TokenTree::Ident(ident) => {
+                let name = ident.to_string();
+                let after_dot = at > 0 && matches!(&tokens[at - 1], TokenTree::Punct(dot) if dot.as_char() == '.');
+                let before_path = matches!(tokens.get(at + 1), Some(TokenTree::Punct(next)) if next.as_char() == ':' || next.as_char() == '!');
+                let after_path = at > 0 && matches!(&tokens[at - 1], TokenTree::Punct(colon) if colon.as_char() == ':');
+                name.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
+                    && !after_dot
+                    && !before_path
+                    && !after_path
+                    && !own.contains(&name)
+                    && !KEYWORDS.contains(&name.as_str())
+            }
+            _ => false,
+        })
+    }
+    free(closure.body.to_token_stream(), &own)
+}
+
+/// The keywords a closure's body may hold, which name no local.
+const KEYWORDS: &[&str] = &[
+    "as", "break", "const", "continue", "else", "false", "for", "if", "in", "let", "loop", "match",
+    "move", "mut", "ref", "return", "self", "true", "while", "where", "unsafe",
+];
+
+/// Whether `pattern` binds a name by `ref`.
+fn binds_by_reference(pattern: &Pat) -> bool {
+    struct Finder(bool);
+    impl<'ast> Visit<'ast> for Finder {
+        fn visit_pat_ident(&mut self, pattern: &'ast PatIdent) {
+            if pattern.by_ref.is_some() {
+                self.0 = true;
+            }
+            visit::visit_pat_ident(self, pattern);
+        }
+    }
+    let mut finder = Finder(false);
+    finder.visit_pat(pattern);
+    finder.0
+}
+
+/// Whether a block never ends, as written: its last statement returns,
+/// panics, or branches into blocks that all never end.
+fn diverges(statements: &[Stmt]) -> bool {
+    let never_ends = |mac: &Macro| {
+        mac.path.segments.last().is_some_and(|last| {
+            ["panic", "unreachable", "todo", "unimplemented"]
+                .contains(&last.ident.to_string().as_str())
+        })
+    };
+    match statements.last() {
+        Some(Stmt::Macro(mac)) => never_ends(&mac.mac),
+        Some(Stmt::Expr(expression, _)) => match expression {
+            Expr::Return(_) => true,
+            Expr::Macro(mac) => never_ends(&mac.mac),
+            Expr::Block(block) if block.label.is_none() => diverges(&block.block.stmts),
+            Expr::If(branch) => {
+                diverges(&branch.then_branch.stmts)
+                    && branch
+                        .else_branch
+                        .as_ref()
+                        .is_some_and(|(_, other)| diverges(&statements_of(other)))
+            }
+            Expr::Match(branch) => {
+                !branch.arms.is_empty()
+                    && branch
+                        .arms
+                        .iter()
+                        .all(|arm| diverges(&statements_of(&arm.body)))
+            }
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// The guard of the pattern of an arm.

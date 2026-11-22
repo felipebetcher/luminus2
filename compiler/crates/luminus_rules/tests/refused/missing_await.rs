@@ -1,6 +1,6 @@
 //! A waiting call used as its value: a call is a value that runs only
 //! where it is awaited.
-//! refused: expected `u32`, found `Call<_>`
+//! refused: expected `u32`, found `Call<
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::waits;

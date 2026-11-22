@@ -2,7 +2,8 @@
 //! and its driver.
 //!
 //! A function marked `#[waits]` (`luminus_rule`) gives a `Call`, a value
-//! that runs nothing until it is awaited. Awaited, it runs as plain code
+//! that runs nothing until it is awaited: its plain function, as a
+//! function pointer, with its receiver, its arguments and its lists. Awaited, it runs as plain code
 //! until it reaches a call that may wait; from there its rest is a
 //! coroutine, begun by `begin`. `begin` reserves the coroutine's frame
 //! on the frame stack and runs it at once, in place, on the native
@@ -41,9 +42,13 @@
 //!
 //! - A frame is `Frame`: it is `Copy`, so it holds no owner, and its
 //!   bytes may be copied, moved and written twice.
-//! - A frame lives for `'run`, the lifetime of the run: it holds no
-//!   borrow of a local of its caller, whose frame may end, or be saved
-//!   and taken up elsewhere, while it waits.
+//! - A frame lives for `'frame`, the lifetime of its call (`Run<'run,
+//!   'frame>`): it keeps what outlives the run, its own lists and the lists
+//!   its caller gave it, and no borrow of a local of its call or of its
+//!   caller, whose frame may end, or be saved and taken up elsewhere,
+//!   while it waits.
+//! - A list (`Values`, `runs/lists.rs`) is freed when the call that made
+//!   it ends, and cannot be returned or stored past it.
 //!
 //! The safety of the module stands on these facts:
 //!
@@ -68,8 +73,9 @@
 //! Time: per call that ends in its plain part, a call and a match. Per
 //! coroutine begun, a reserve of its frame, and a write of it where it
 //! yields. Per resume by the driver, a read and a write of the frame.
-//! Pausing and taking up copy the bytes of the run's frames.
-//! Space: the frames of the calls in progress; a paused run, its bytes.
+//! Pausing and taking up copy the bytes of the run's frames and lists.
+//! Space: the frames and lists of the calls in progress; a paused run,
+//! its bytes.
 
 #![allow(unsafe_code)]
 
@@ -83,6 +89,11 @@ use std::ptr::NonNull;
 use luminus_structures::{Array, Kept};
 
 use crate::verbs::{Reply, Verb};
+
+mod lists;
+
+use lists::{Block, Saved, ValueStack};
+pub use lists::{HoldsNoValues, Items, Values};
 
 /// How many frames may run in place, nested on the native stack, before
 /// a call waits for the driver: where frames run, never what they give.
@@ -99,22 +110,32 @@ pub trait Frame: Copy {}
 
 impl<T: Copy> Frame for T {}
 
-/// What a run's code holds of its run: a token, passed to every call by
-/// the macro (`run`), with the run's lifetime. The stacks it works on are
-/// its thread's (`STACKS`), so a token kept in a frame, copied, or taken
-/// to another thread with a paused run, reaches the stacks the run is on.
+/// What a call holds of its run: a token, passed to every call by the
+/// macro (`run`). The stacks it works on are its thread's (`STACKS`), so
+/// a token kept in a frame, copied, or taken to another thread with a
+/// paused run, reaches the stacks the run is on.
 ///
-/// `'run` is invariant, so a call cannot shorten it to keep a borrow of
-/// its caller's local.
+/// `'run` is the lifetime of the run, the same for every call of it, and
+/// `'frame` the call's own, shorter (`'run: 'frame`, which rustc infers
+/// from the fields). The plain part of a call is a closure for every
+/// `'frame`, so inside it `'frame` is a lifetime of its own: what outlives
+/// it is what outlives `'run` and the lists of the call (`Values`, and
+/// those it was given, `Entry`), and no local of the call. Both are
+/// invariant, so no call can shorten or lengthen them.
 #[derive(Clone, Copy)]
-pub struct Run<'run> {
-    lifetime: PhantomData<fn(&'run ()) -> &'run ()>,
+pub struct Run<'run, 'frame> {
+    run: PhantomData<fn(&'run ()) -> &'run ()>,
+    frame: PhantomData<fn(&'frame ()) -> &'frame ()>,
+    /// What gives `'run: 'frame`.
+    within: PhantomData<&'frame &'run ()>,
 }
 
-impl Run<'_> {
+impl Run<'_, '_> {
     fn new() -> Self {
         Run {
-            lifetime: PhantomData,
+            run: PhantomData,
+            frame: PhantomData,
+            within: PhantomData,
         }
     }
 
@@ -123,6 +144,7 @@ impl Run<'_> {
         let stacks = unsafe { &mut *stacks().as_ptr() };
         Mark {
             frames: stacks.frames.len() - stacks.floor,
+            lists: stacks.values.mark(),
         }
     }
 }
@@ -140,10 +162,12 @@ fn stacks() -> NonNull<RunStacks> {
 }
 
 /// Where the stacks stood when a call began, from the floor of the run:
-/// the coroutine of the call is begun there.
+/// the coroutine of the call is begun there, and the lists made since are
+/// the call's.
 #[derive(Clone, Copy, Debug)]
 pub struct Mark {
     frames: usize,
+    lists: u32,
 }
 
 /// How a call went: it ended, with its value; or its frame waits on the
@@ -168,39 +192,89 @@ impl<T> Clone for Waiting<T> {
 
 impl<T> Copy for Waiting<T> {}
 
-/// What may be awaited in a run: a call of a `#[waits]` function, or a
-/// request of the engine.
+/// What may be awaited in a run of lifetime `'run`: a call of a
+/// `#[waits]` function, or a request of the engine.
 pub trait Waitable<'run>: Sized {
     type Output;
 
     /// Runs it, as part of the call that began at `mark`: a coroutine it
     /// begins takes the frame of that call.
-    fn start_at(self, run: Run<'run>, mark: Mark) -> Start<Self::Output>;
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<Self::Output>;
 
-    /// Runs it, as a call of its own.
-    fn start(self, run: Run<'run>) -> Start<Self::Output> {
+    /// Runs it, as a call of its own: where it ends at once, the lists it
+    /// made are freed.
+    fn start(self, run: Run<'run, '_>) -> Start<Self::Output> {
         let mark = run.mark();
-        self.start_at(run, mark)
+        let started = self.start_at(run, mark);
+        if matches!(started, Start::Done(_)) {
+            // SAFETY: no other borrow of the stacks is alive (`stacks`).
+            unsafe { &mut (*stacks().as_ptr()).values }.free(mark.lists);
+        }
+        started
     }
 }
 
-/// A call of a `#[waits]` function: its arguments, and its plain part. It
-/// runs where it is awaited.
+/// A call of a `#[waits]` function: its plain function, its receiver,
+/// its other arguments and its lists. It runs where it is awaited.
+///
+/// The plain function is a function for every lifetime of the call's
+/// frame and of its lists, so a call names no opaque type, and a
+/// recursive call that hands down a list of its own is a call like any
+/// other.
 #[must_use = "a waiting call runs only where it is awaited"]
-pub struct Call<F>(F);
+pub struct Call<P, S, A, L> {
+    plain: P,
+    receiver: S,
+    arguments: A,
+    lists: L,
+}
 
-impl<F> Call<F> {
+impl<P, S, A, L> Call<P, S, A, L> {
     #[doc(hidden)]
-    pub fn new(plain: F) -> Self {
-        Call(plain)
+    pub fn new(plain: P, receiver: S, arguments: A, lists: L) -> Self {
+        Call {
+            plain,
+            receiver,
+            arguments,
+            lists,
+        }
     }
 }
 
-impl<'run, T, F: FnOnce(Run<'run>, Mark) -> Start<T>> Waitable<'run> for Call<F> {
+impl<'run, T, P, S, A, L> Waitable<'run> for Call<P, S, A, L>
+where
+    P: for<'callee> FnOnce(S, Entry<'run, 'callee, L>, A, Mark) -> Start<T>,
+{
     type Output = T;
 
-    fn start_at(self, run: Run<'run>, mark: Mark) -> Start<T> {
-        (self.0)(run, mark)
+    fn start_at(self, _: Run<'run, '_>, mark: Mark) -> Start<T> {
+        (self.plain)(
+            self.receiver,
+            Entry {
+                run: Run::new(),
+                lists: self.lists,
+                within: PhantomData,
+            },
+            self.arguments,
+            mark,
+        )
+    }
+}
+
+/// What the plain part of a call is handed: its run, and the lists it was
+/// given. `'frame` is the call's own, and the lists outlive it (`L:
+/// 'frame`, which rustc infers from the fields), so a frame may keep them.
+#[doc(hidden)]
+pub struct Entry<'run, 'frame, L> {
+    run: Run<'run, 'frame>,
+    lists: L,
+    within: PhantomData<&'frame L>,
+}
+
+impl<'run, 'frame, L> Entry<'run, 'frame, L> {
+    #[doc(hidden)]
+    pub fn open(self) -> (Run<'run, 'frame>, L) {
+        (self.run, self.lists)
     }
 }
 
@@ -212,7 +286,7 @@ where
 {
     type Output = C::Return;
 
-    fn start_at(mut self, _: Run<'run>, mark: Mark) -> Start<C::Return> {
+    fn start_at(mut self, _: Run<'run, '_>, mark: Mark) -> Start<C::Return> {
         match Pin::new(&mut self).resume(Reply::Start) {
             CoroutineState::Complete(value) => Start::Done(value),
             CoroutineState::Yielded(verb) => {
@@ -220,7 +294,7 @@ where
                 let stacks = unsafe { &mut *stacks().as_ptr() };
                 debug_assert!(stacks.waits.is_none(), "one verb waits at a time");
                 stacks.waits = Some(verb);
-                let (at, serial) = stacks.reserve::<Request<C>>(mark);
+                let (at, serial) = stacks.reserve::<Request<C>>(mark, Request::<C>::resume_frame);
                 // SAFETY: `reserve` made the frame for this type.
                 unsafe { stacks.write(at, Request(self)) };
                 Start::Waits(Waiting {
@@ -237,11 +311,21 @@ where
 #[derive(Clone, Copy)]
 struct Request<C>(C);
 
-impl<'run, C: Coroutine<Reply, Yield = Verb> + Unpin> Coroutine<Run<'run>> for Request<C> {
+impl<C: Coroutine<Reply, Yield = Verb> + Unpin> Request<C> {
+    /// `resume_frame` for a request, whose resume takes no run.
+    unsafe fn resume_frame(stacks: NonNull<RunStacks>, at: usize) -> bool {
+        // SAFETY: as `resume_frame`.
+        unsafe { resume_frame::<'static, 'static, Self>(stacks, at) }
+    }
+}
+
+impl<'run, 'frame, C: Coroutine<Reply, Yield = Verb> + Unpin> Coroutine<Run<'run, 'frame>>
+    for Request<C>
+{
     type Yield = Pushed;
     type Return = C::Return;
 
-    fn resume(self: Pin<&mut Self>, _: Run<'run>) -> CoroutineState<Pushed, C::Return> {
+    fn resume(self: Pin<&mut Self>, _: Run<'run, 'frame>) -> CoroutineState<Pushed, C::Return> {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let reply = unsafe { &mut *stacks().as_ptr() }
             .reply
@@ -267,16 +351,19 @@ impl<'run, C: Coroutine<Reply, Yield = Verb> + Unpin> Coroutine<Run<'run>> for R
 /// Its native frame is its own (`inline(never)`), so the coroutine takes
 /// native stack only while it runs, not in the frame of every caller
 /// that could make it.
+///
+/// The coroutine lives for `'frame`: it keeps what outlives the call, its
+/// own lists and those its caller gave it, and no local of the call.
 #[inline(never)]
-pub fn begin<'run, M, C>(run: Run<'run>, mark: Mark, make: M) -> Start<C::Return>
+pub fn begin<'run, 'frame, M, C>(run: Run<'run, 'frame>, mark: Mark, make: M) -> Start<C::Return>
 where
     M: FnOnce() -> C,
-    C: Coroutine<Run<'run>, Yield = Pushed> + Frame + Unpin + 'run,
+    C: Coroutine<Run<'run, 'frame>, Yield = Pushed> + Frame + Unpin + 'frame,
 {
     let place = stacks();
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *place.as_ptr() };
-    let (at, serial) = stacks.reserve::<C>(mark);
+    let (at, serial) = stacks.reserve::<C>(mark, resume_frame::<'run, 'frame, C>);
     stacks.begun += 1;
     let waiting = Waiting {
         serial,
@@ -318,7 +405,7 @@ where
 /// Where the slot holds no result of that frame: a `Waiting` read twice,
 /// or read before its frame ended. The macro writes neither.
 #[doc(hidden)]
-pub fn taken<T>(_: Run<'_>, waiting: Waiting<T>) -> T {
+pub fn taken<T>(_: Run<'_, '_>, waiting: Waiting<T>) -> T {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *stacks().as_ptr() };
     assert_eq!(
@@ -341,11 +428,20 @@ pub fn coroutines_begun() -> u64 {
     unsafe { &*stacks().as_ptr() }.begun
 }
 
+/// How many lists are alive on this thread: the tests count that a call
+/// frees what it made.
+#[doc(hidden)]
+#[must_use]
+pub fn lists_alive() -> usize {
+    // SAFETY: no other borrow of the stacks is alive (`stacks`).
+    unsafe { &*stacks().as_ptr() }.values.alive()
+}
+
 /// How a call went, as the frame its value is read from: where it ended,
 /// its value is put in the slot, where the coroutine begun next reads it
 /// first (`ready`).
 #[doc(hidden)]
-pub fn waiting<T>(_: Run<'_>, started: Start<T>) -> Waiting<T> {
+pub fn waiting<T>(_: Run<'_, '_>, started: Start<T>) -> Waiting<T> {
     match started {
         Start::Waits(waiting) => waiting,
         Start::Done(value) => {
@@ -364,7 +460,7 @@ pub fn waiting<T>(_: Run<'_>, started: Start<T>) -> Waiting<T> {
 
 /// Whether the value of `waiting` is in the slot: its frame ended.
 #[doc(hidden)]
-pub fn ready<T>(_: Run<'_>, waiting: Waiting<T>) -> bool {
+pub fn ready<T>(_: Run<'_, '_>, waiting: Waiting<T>) -> bool {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     unsafe { &*stacks().as_ptr() }.result_of == Some(waiting.serial)
 }
@@ -390,6 +486,9 @@ struct Header {
     /// The bytes of the frame's coroutine.
     size: usize,
     serial: u64,
+    /// Where the lists of its call start, from the floor of the run: they
+    /// are freed when it ends.
+    lists: u32,
 }
 
 /// The stacks the runs of a thread work on: the frame stack, and what a
@@ -419,6 +518,8 @@ struct RunStacks {
     /// The coroutines begun on this thread: what the tests of the start
     /// form count.
     begun: u64,
+    /// The lists of the runs.
+    values: ValueStack,
 }
 
 /// What a driven run came to: its value, or the verb it waits on and the
@@ -429,10 +530,12 @@ pub enum Driven<'run, T> {
     Waits(Verb, Paused<'run, T>),
 }
 
-/// A run that waits, saved: the bytes of its frames, in a `Kept`. A copy
-/// is taken up on its own.
+/// A run that waits, saved: the bytes of its frames and its lists, in a
+/// `Kept`. A copy is taken up on its own.
 pub struct Paused<'run, T> {
     frames: Array<MaybeUninit<u8>>,
+    lists: Array<Saved>,
+    items: Array<Block>,
     serial: u64,
     root: Waiting<T>,
     lifetime: PhantomData<fn(&'run ()) -> &'run ()>,
@@ -453,8 +556,12 @@ impl<T> std::fmt::Debug for Paused<'_, T> {
 }
 
 /// The run of `call`, on top of this thread's stacks, until it ends or
-/// waits: the plain entry of a waiting call.
-pub fn drive<'run, W: Waitable<'run>>(kept: &Kept, call: W) -> Driven<'run, W::Output> {
+/// waits: the plain entry of a waiting call. `call` holds no list: a run
+/// counts its lists from its own floor.
+pub fn drive<'run, W: Waitable<'run> + HoldsNoValues>(
+    kept: &Kept,
+    call: W,
+) -> Driven<'run, W::Output> {
     let opened = Opened::new();
     match call.start(Run::new()) {
         Start::Done(value) => Driven::Done(value),
@@ -469,6 +576,7 @@ pub fn take_up<'run, T>(kept: &Kept, paused: Paused<'run, T>, reply: Reply) -> D
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *opened.place.as_ptr() };
     stacks.frames.extend_from_slice(paused.frames.read(kept));
+    stacks.values.restore(kept, paused.lists, paused.items);
     stacks.serial = stacks.serial.max(paused.serial);
     stacks.reply = Some(reply);
     go_on(opened.place, kept, paused.root)
@@ -480,6 +588,7 @@ pub fn take_up<'run, T>(kept: &Kept, paused: Paused<'run, T>, reply: Reply) -> D
 struct Opened {
     place: NonNull<RunStacks>,
     floor: usize,
+    lists: usize,
     nested: u32,
 }
 
@@ -492,9 +601,11 @@ impl Opened {
         let opened = Opened {
             place,
             floor: stacks.floor,
+            lists: stacks.values.floor,
             nested: stacks.nested,
         };
         stacks.floor = stacks.frames.len();
+        stacks.values.floor += stacks.values.mark() as usize;
         stacks.nested = 0;
         opened
     }
@@ -505,7 +616,9 @@ impl Drop for Opened {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let stacks = unsafe { &mut *self.place.as_ptr() };
         stacks.frames.truncate(stacks.floor);
+        stacks.values.free(0);
         stacks.floor = self.floor;
+        stacks.values.floor = self.lists;
         stacks.nested = self.nested;
         stacks.waits = None;
         stacks.reply = None;
@@ -525,16 +638,18 @@ impl RunStacks {
             result_of: None,
             serial: 0,
             begun: 0,
+            values: ValueStack::new(),
         }
     }
 
     /// A frame for a coroutine of type `C`, at `mark`, its header
     /// written: where its bytes go, and its serial. The frames above
     /// `mark` move up above it.
-    fn reserve<'run, C>(&mut self, mark: Mark) -> (usize, u64)
-    where
-        C: Coroutine<Run<'run>, Yield = Pushed> + Unpin,
-    {
+    fn reserve<C>(
+        &mut self,
+        mark: Mark,
+        resume: unsafe fn(NonNull<RunStacks>, usize) -> bool,
+    ) -> (usize, u64) {
         let at = self.floor + mark.frames;
         let size = size_of::<C>();
         let needed = size + size_of::<Header>();
@@ -552,9 +667,10 @@ impl RunStacks {
             base.add(at + size)
                 .cast::<Header>()
                 .write_unaligned(Header {
-                    resume: resume_frame::<C>,
+                    resume,
                     size,
                     serial,
+                    lists: mark.lists,
                 });
         }
         (at, serial)
@@ -605,9 +721,9 @@ impl RunStacks {
 ///
 /// `reserve::<C>` made the frame at `at`, and a coroutine was written to
 /// it; it is the frame on top.
-unsafe fn resume_frame<'run, C>(stacks: NonNull<RunStacks>, at: usize) -> bool
+unsafe fn resume_frame<'run: 'frame, 'frame, C>(stacks: NonNull<RunStacks>, at: usize) -> bool
 where
-    C: Coroutine<Run<'run>, Yield = Pushed> + Unpin,
+    C: Coroutine<Run<'run, 'frame>, Yield = Pushed> + Unpin,
 {
     let mut coroutine: C = {
         // SAFETY: the frame holds a coroutine of type `C`, whose bytes
@@ -639,6 +755,7 @@ where
                 "a frame that ends has no frame above it"
             );
             stacks.frames.truncate(at);
+            stacks.values.free(header.lists);
             stacks.put(header.serial, value);
             true
         }
@@ -652,8 +769,11 @@ fn go_on<'run, T>(stacks: NonNull<RunStacks>, kept: &Kept, root: Waiting<T>) -> 
         // SAFETY: no other borrow of the stacks is alive between resumes.
         let state = unsafe { &mut *stacks.as_ptr() };
         if let Some(verb) = state.waits.take() {
+            let (lists, items) = state.values.save(kept);
             let paused = Paused {
                 frames: Array::of(state.frames[state.floor..].iter().copied(), kept),
+                lists,
+                items,
                 serial: state.serial,
                 root,
                 lifetime: PhantomData,

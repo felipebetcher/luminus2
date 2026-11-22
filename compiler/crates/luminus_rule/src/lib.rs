@@ -6,7 +6,7 @@
 //!   (`answers.rs`). `#[rule]` is its former name.
 //! - `#[waits]` marks every other function that may wait: a call of it
 //!   is a value that runs where it is awaited, on the frame stack of its
-//!   run (`waits.rs`, `luminus_rules::runs`).
+//!   run (`call.rs`, `waits.rs`, `luminus_rules::runs`).
 //!
 //! Both read and write the function's syntax tree with `syn` and
 //! `quote`, and report a mistake at the writer's code.
@@ -15,6 +15,7 @@
 
 mod answers;
 mod awaits;
+mod call;
 mod waits;
 
 use proc_macro::TokenStream;
@@ -36,5 +37,5 @@ pub fn rule(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// (`waits.rs`).
 #[proc_macro_attribute]
 pub fn waits(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    waits::waits(arguments.into(), item.into()).into()
+    call::waits(arguments.into(), item.into()).into()
 }

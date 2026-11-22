@@ -202,10 +202,12 @@ fn bottom() -> Option<usize> {
 #[cfg(target_vendor = "apple")]
 fn system_bottom() -> Option<usize> {
     use std::ffi::c_void;
+    // A `pthread_t` is a pointer on these targets, passed as the word it
+    // is, as Linux's below.
     unsafe extern "C" {
-        fn pthread_self() -> *mut c_void;
-        fn pthread_get_stackaddr_np(thread: *mut c_void) -> *mut c_void;
-        fn pthread_get_stacksize_np(thread: *mut c_void) -> usize;
+        fn pthread_self() -> usize;
+        fn pthread_get_stackaddr_np(thread: usize) -> *mut c_void;
+        fn pthread_get_stacksize_np(thread: usize) -> usize;
     }
     // SAFETY: each call reads the stack of the calling thread, which is
     // alive while it runs.

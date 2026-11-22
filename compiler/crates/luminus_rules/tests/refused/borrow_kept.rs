@@ -1,8 +1,7 @@
 //! A frame that keeps a borrow its caller lends: the borrow may end, or
 //! the run be taken up elsewhere, while the frame waits.
-//! refused: explicit lifetime required in the type of `item`
-//! refused: lifetime `'run` required
-//! refused: ^^^^^ lifetime `'run` required
+//! refused: lifetime `'lent_item` defined here
+//! refused: ^^^^^ function was supposed to return data with lifetime `'call` but it is returning data with lifetime `'lent_item`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, ask, waits};

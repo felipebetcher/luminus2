@@ -157,6 +157,23 @@ const RECURSIONS: &[(&str, &str)] = &[
          priorities are hashes of its items",
     ),
     (
+        "luminus_rule/src/call.rs names_self",
+        "one level for each group of tokens nested in the function, as written",
+    ),
+    (
+        "luminus_rule/src/call.rs within",
+        "one level for each group of tokens nested in a type, as written",
+    ),
+    (
+        "luminus_rule/src/waits.rs diverges",
+        "one level for each branch nested at the end of a block, as written, which `syn` \
+         parsed by the same recursion",
+    ),
+    (
+        "luminus_rule/src/waits.rs free",
+        "one level for each group of tokens nested in a closure, as written",
+    ),
+    (
         "luminus_rule/src/awaits.rs tokens_await",
         "one level for each group of tokens nested in the function, as written",
     ),
@@ -1475,6 +1492,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["STEPS"],
         "a bound: the steps the relaxation of the ranks of the block's levels takes; past it \
          the block is refused",
+    ),
+    (
+        "luminus_rules/src/runs/lists.rs",
+        &["FIRST_CHUNK"],
+        "the blocks of the first chunk of the lists of a thread: where items are placed, never \
+         what they are",
     ),
     (
         "luminus_rules/src/runs.rs",
@@ -3298,8 +3321,8 @@ const UNSAFE_CODE: &[(&str, &str)] = &[
     ),
     (
         "luminus_rules/src/runs.rs",
-        "the frame stack of the runs: coroutines kept as bytes, each read as the type its \
-         header was written for",
+        "the stacks of the runs, with `runs/lists.rs`: coroutines kept as bytes, each read as \
+         the type its header was written for, and lists in chunks that never move",
     ),
 ];
 
