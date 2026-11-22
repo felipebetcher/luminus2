@@ -578,7 +578,12 @@ kernel of today:
       - the handle of a written term has no order, by type, since its
         number follows the order of the writes (`Term` derives `Ord`
         today);
-      - the kind of a function type may wait on a hole.
+      - the kind of a function type may wait on a hole;
+      - whether a value mentions a hole is a bit of the value, set where
+        it is kept from the bits of its parts and read in O(1). Today
+        `World::mentions_hole` walks the whole value at each comparison
+        of two calls as written, and the checker pays 13.3G of 239.4G for
+        it on programs that make no hole.
    4. **On that core, one session to a part**, the parts in files of
       their own so that no two sessions change one file:
       - the stages and the defaults;
