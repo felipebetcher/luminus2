@@ -775,7 +775,9 @@ impl World<'_> {
                             in_closure(statement.closure, statement.before, &mut stack)?;
                         }
                         Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure) | Head::Moved(closure) => {
+                        Head::Repeated(closure)
+                        | Head::Moved(closure)
+                        | Head::KindHole { closure, .. } => {
                             in_closure(closure, 0, &mut stack)?;
                         }
                         Head::Hole { scope, .. } => {

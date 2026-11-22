@@ -365,6 +365,11 @@ impl<'w, 'b> Walk<'w, 'b> {
                         visitor = after;
                         Head::Repeated(closure)
                     }
+                    Head::KindHole { cell, closure } => {
+                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                        visitor = after;
+                        Head::KindHole { cell, closure }
+                    }
                     Head::Hole { cell, scope } => {
                         let values = self.freeze(&store.environment_values(scope));
                         let mut rebuilt = Environment::EMPTY;

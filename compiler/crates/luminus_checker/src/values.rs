@@ -235,6 +235,13 @@ pub enum Head {
         cell: luminus_rules::Cell,
         scope: Environment,
     },
+    /// A function type or a function, the closure of its whole form,
+    /// whose kind waits on a hole: it opens to the function type or the
+    /// function of the kind the hole stands for (`holes.rs`).
+    KindHole {
+        cell: luminus_rules::Cell,
+        closure: Closure,
+    },
 }
 
 /// A value kept for every rule, with the answers computing it read
@@ -547,7 +554,7 @@ impl Store {
             Node::Family(family) => self.families.get(family).mentions_hole,
             Node::Waits { head, spine } => {
                 let head = match head {
-                    Head::Hole { .. } => true,
+                    Head::Hole { .. } | Head::KindHole { .. } => true,
                     Head::Variable(_) | Head::Global(..) => false,
                     Head::Join(statement) => self.statement_mentions_hole(statement),
                     Head::Cast(cast) => [cast.from, cast.to, cast.value]

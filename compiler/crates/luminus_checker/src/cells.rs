@@ -591,7 +591,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                         Head::Join(statement) => {
                             closures.push(store.statement_closure(statement).closure);
                         }
-                        Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
+                        Head::Repeated(closure)
+                        | Head::Moved(closure)
+                        | Head::KindHole { closure, .. } => closures.push(closure),
                         Head::Hole { scope, .. } => {
                             parts.extend(store.environment_values(scope));
                         }

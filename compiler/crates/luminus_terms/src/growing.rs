@@ -12,8 +12,9 @@
 //! An unknown is a `U` of whoever writes the terms, kept once, its
 //! node naming it by its handle: `unknown` writes a mention of it with
 //! a variable where it stands for each variable of its scope (`Renaming`).
-//! The store states every kind: a function type and a function are
-//! written with the kind they are.
+//! The kind of a function type or of a function is one it states, or an
+//! unknown that stands for it (`Kinded::Waits`), kept as the unknowns of
+//! mentions are.
 //!
 //! A write that names a variable, a variable or a mention of an
 //! unknown, takes the depth it writes at, and refuses a variable past
@@ -151,8 +152,8 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
                 renaming: Renaming::listed(&words[HEAD..]),
             };
         }
-        decode(node, &words[HEAD..], Offsets::NONE, node.payload, |_| {
-            unreachable!("the store of terms that grows states every kind")
+        decode(node, &words[HEAD..], Offsets::NONE, node.payload, |word| {
+            *self.unknowns.get(handle_of(word))
         })
     }
 
@@ -233,28 +234,37 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         self.term(|encoder| encoder.application(function, arguments))
     }
 
-    /// A function type; its binders' types and defaults stand under the
-    /// binders before them, and its result under all.
-    pub fn function_type(&self, kind: Kind, binders: &[Binder], result: Term) -> Term {
+    /// A function type of a kind, or of an unknown that stands for one;
+    /// its binders' types and defaults stand under the binders before
+    /// them, and its result under all.
+    pub fn function_type(
+        &self,
+        kind: impl Into<Kinded<U>>,
+        binders: &[Binder],
+        result: Term,
+    ) -> Term {
+        let kind = self.kind_word(kind.into());
         self.term(|encoder| {
             encoder.binding(
                 Tag::FunctionType,
-                Kinded::Is(kind),
+                kind,
                 binders.iter().copied(),
                 Some(result),
             )
         })
     }
 
-    pub fn function(&self, kind: Kind, binders: &[Binder], body: Term) -> Term {
+    /// A function of a kind, or of an unknown that stands for one.
+    pub fn function(&self, kind: impl Into<Kinded<U>>, binders: &[Binder], body: Term) -> Term {
+        let kind = self.kind_word(kind.into());
         self.term(|encoder| {
-            encoder.binding(
-                Tag::Function,
-                Kinded::Is(kind),
-                binders.iter().copied(),
-                Some(body),
-            )
+            encoder.binding(Tag::Function, kind, binders.iter().copied(), Some(body))
         })
+    }
+
+    /// A kind as a node holds it: an unknown by the word of its handle.
+    fn kind_word(&self, kind: Kinded<U>) -> Kinded<u32> {
+        kind.with_unknown(|unknown| word_of(self.unknowns.intern(unknown)))
     }
 
     pub fn tuple_type(&self, binders: &[Binder]) -> Term {
@@ -350,8 +360,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     /// `term` written again into `builder` at its depth, every mention of
     /// an unknown read through: `holes` gives the term each stands for,
     /// under its scope, and it is written in the mention's place, each
-    /// variable of the scope as the variable the renaming gives. Each
-    /// level of the walk runs on a stack that grows (`deeper`).
+    /// variable of the scope as the variable the renaming gives; `kinds`
+    /// gives the kind each unknown that stands for a kind stands for.
+    /// Each level of the walk runs on a stack that grows (`deeper`).
     ///
     /// # Errors
     ///
@@ -362,11 +373,13 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         builder: &mut TermBuilder,
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
+        kinds: &mut impl FnMut(U) -> Option<Kind>,
     ) -> Result<Term, WriteError<U>> {
         let stacks = Stacks::default();
         WritingInto {
             from: self,
             holes,
+            kinds,
             scope: Scope {
                 outer: builder.depth(),
                 levels: Vec::new(),
@@ -445,7 +458,7 @@ type WrittenBinders = (Vec<(Variable, Binder)>, Option<Term>);
 /// Why a term was not written again (`GrowingTerms::write_into`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WriteError<U> {
-    /// An unknown no term was given for.
+    /// An unknown no term, or no kind, was given for.
     Untold(U),
     /// The stacks of the walk may grow no more.
     TooDeep,
@@ -453,9 +466,10 @@ pub enum WriteError<U> {
 
 /// A walk of `write_into`: the level of the builder each variable of
 /// the term in work stands for, and the stacks of the walk.
-struct WritingInto<'g, U, H> {
+struct WritingInto<'g, U, H, K> {
     from: &'g GrowingTerms<U>,
     holes: &'g mut H,
+    kinds: &'g mut K,
     scope: Scope,
     stack: GrowingStack,
 }
@@ -482,11 +496,20 @@ impl Scope {
     }
 }
 
-impl<U, H> WritingInto<'_, U, H>
+impl<U, H, K> WritingInto<'_, U, H, K>
 where
     U: Copy + Eq + std::hash::Hash + Shareable,
     H: FnMut(U) -> Option<Term>,
+    K: FnMut(U) -> Option<Kind>,
 {
+    /// The kind a term states, or the one its unknown stands for.
+    fn kind(&mut self, kind: Kinded<U>) -> Result<Kind, WriteError<U>> {
+        match kind {
+            Kinded::Is(kind) => Ok(kind),
+            Kinded::Waits(unknown) => (self.kinds)(unknown).ok_or(WriteError::Untold(unknown)),
+        }
+    }
+
     fn name(&self, builder: &mut TermBuilder, name: Option<Name>) -> Option<Name> {
         name.map(|name| builder.name(self.from.text(name)))
     }
@@ -610,7 +633,8 @@ where
             } => {
                 let (binders, result) = self.binders(builder, binders, Some(result))?;
                 let result = result.expect("a function type has a result");
-                builder.function_type(stated(kind), &binders, result)
+                let kind = self.kind(kind)?;
+                builder.function_type(kind, &binders, result)
             }
             Form::Function {
                 kind,
@@ -618,7 +642,8 @@ where
                 body,
             } => {
                 let (binders, body) = self.binders(builder, binders, Some(body))?;
-                builder.function(stated(kind), &binders, body.expect("a function has a body"))
+                let kind = self.kind(kind)?;
+                builder.function(kind, &binders, body.expect("a function has a body"))
             }
             Form::TupleType { binders } => {
                 let (binders, _) = self.binders(builder, binders, None)?;
@@ -871,13 +896,5 @@ where
                 Bound::Join { type_, value, ends }
             }
         })
-    }
-}
-
-/// The kind of a term of the store, which states every kind.
-fn stated<U>(kind: Kinded<U>) -> Kind {
-    match kind {
-        Kinded::Is(kind) => kind,
-        Kinded::Waits(_) => unreachable!("the store of terms that grows states every kind"),
     }
 }

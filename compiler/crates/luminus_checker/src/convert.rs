@@ -247,7 +247,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 matches!(
                     store.node(value),
                     Node::Waits {
-                        head: Head::Hole { .. },
+                        head: Head::Hole { .. } | Head::KindHole { .. },
                         ..
                     }
                 )

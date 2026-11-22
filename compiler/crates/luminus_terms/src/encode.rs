@@ -122,6 +122,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
             ));
         }
         if let Kinded::Waits(word) = kind {
+            self.mentions_unknown = true;
             self.out.push(word);
         }
         (tag, range)
