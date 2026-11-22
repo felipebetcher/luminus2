@@ -198,36 +198,245 @@ the call turns around.
   checker's question of the whole. The rule of the call asks `Check { ?a,
   context, the binder's type }`; the elaborator answers a question about
   a hole by a rule of its own: it reads the node against the type asked,
-  writes its term, and fills the hole. So the elaborator computes no
-  expected type of its own, and no rule of typing is written twice.
+  writes its term, and requires the hole to be that term, which
+  unification joins with whatever else was said of the hole. So the
+  elaborator computes no expected type of its own, and no rule of typing
+  is written twice.
 - **The terms are in a store that grows** while the rules run, read by
   the checker as it reads a block today; a frozen block is the store of a
   check that ended.
-- **A value may wait on a hole**, as it waits today on an answer no
-  rule gave yet (`Head::Unanswered`, `luminus_checker/src/waiting.rs`):
-  a step of evaluation that meets one stops in its value, which stands
-  for what it is once the hole is filled; a comparison that meets one
-  stops, kept where it stopped. The rule waits on the fill and takes up
-  each from where it stopped. Every memo keeps what went through a
-  hole: a value that waits is read on, never read as final.
-- **Conversion that meets a hole fills it**: it answers its fills beside
-  what else it needs, and the rule tells them. A hole filled
-  twice is one where the two fills convert: the machine's join of a fill
-  is by conversion, so the verdict does not follow the order of the
-  producers.
-- **The searches** are the machine's: implicit arguments and defaults
-  are holes with stages at the end of a statement (tokens, one value, the
-  table of instances, hypotheses, deciders, defaults); instances and
-  overloads are attempts in order; the actions are a round. The table of
-  levels is the kernel's, read whole once the block's try settles. The deciders and the search for
-  tokens stay one rule each, local algorithms over values.
 - **What goes** with the kernel: `walk.rs`, `Step`, `waits_on`, the
   checkpoints and the trail of unknowns (a rule that cannot go on waits
-  where it stands), and the count's log and replay.
-- **A fault names a place of the source**, with the data its message
-  names: the elaborator maps a term to the node it wrote it for, and
-  each member is asked in an attempt of its own, so one fault does not
-  hide the faults of the members after it.
+  where it stands), the stage driver (`unify.rs`, `stages`), reads of
+  what an unknown is now (`converts_as_it_stands` and the rest, below),
+  the tables an attempt did not undo, and the count's log and replay.
+
+### Holes
+
+- **A hole is a cell of the engine,** made where the part stands, with
+  the scope there (`luminus_rules::hole`). A term mentions it as
+  `Form::Unknown { unknown, under }`, `under` binders opened since its
+  scope. A frozen block holds none, by type: `Read for Block` has
+  `Unknown = Never`.
+- **What is known of a hole is what was told of it.** Each restriction
+  `?a = v` is told where a rule meets it, in that rule's group. The
+  engine keeps one binding per hole in each layer, the deeper hole bound
+  to the outer one; where a tell meets two values that are not one
+  handle, it makes a task in the teller's group that runs the language's
+  rule `equate` on them (`../proof/Machine.v`, "the holes"). The order
+  the restrictions come in changes no verdict: the search's hole
+  programs end alike in every order (`../proof/search/`). The occurs
+  check through the bindings is the engine's, since no rule can ask
+  whether a hole is bound now.
+- **The checker holds a hole only as a value that waits on it**:
+  `Head::Hole`, with the values of the hole's scope where it is
+  mentioned, as `Head::Moved` waits on a move. Evaluation that needs the
+  head of such a value reads the hole's `Final` and waits in place.
+  Conversion that meets one on either side requires `Unify`, the pair
+  it met with its context, and goes on: it solves nothing itself. The
+  kernel's listing has no rule for `Unify`, and a block of finished
+  terms never asks it.
+- **Unification is the elaborator's rule for `Unify`**, and the
+  `equate` the engine runs for two values of one hole:
+  - Miller's pattern rule, as the inverse of a partial renaming: the
+    elaboration-zoo's `invert`, a map of the spine, O(spine · log
+    spine);
+  - one walk of the other side for scope and occurrence (`rename`);
+  - pruning of renamings only, as the zoo does; Abel's and Gundry's
+    errata show the general rule has been wrong in print;
+  - of two holes, the one made deeper is solved.
+
+  Anything else waits on the holes that block it. It is ported from
+  `luminus_elaborator/src/unify.rs`, which has each of these
+  (`holes.md`).
+- **A comparison either restricts or tests.** `fits` and `same`
+  require: a mismatch is a conflict of the attempt, which no rule sees;
+  only an attempt turns it into a refusal, and it drops what it told. A
+  test, `converts`, compares in the mode that tells nothing
+  (`Holes::Wait`, beside `Levels`): where it meets a hole with no head,
+  it waits. The shortcut that compares two calls of one definition as
+  written applies only where neither mentions a hole, so it never
+  decides one.
+- **What requiring costs.** Measured on `explore/fits-required`: every
+  caller of the conversion and of the class-fit question requires in
+  place of asking. On the programs net the checker goes from 220.2G to
+  235.8G instructions (+7.1%), for 1,275,738 requirements, about 12.2k
+  instructions each. 95.3% of them never wait. So the engine runs a
+  requirement in place, as a question on the requirer's task, and moves
+  it to a task of its own only where it waits, which costs a copy of its
+  frames. The same run shows a conflict losing its message: the
+  engine's requirement keeps only `Failure::Unmet(question, told)` and
+  drops the refusal's data (8,404 mutants of the oracle net refused with
+  no fault). A conflict from a requirement keeps the refusal it gave.
+- **Only unification tells a hole.** Every other rule says what it
+  found of one by requiring `same`: the term the elaborator wrote for a
+  node, an instance, a default, the moves of the token search. The
+  structure test holds that `fill` is called by the rule for `Unify`
+  alone.
+- **A hole only one rule decides** (a token's request, the moves in front
+  of a statement) says so where it is made, as a fact of the elaborator's
+  told with it. `Unify` meeting one waits on it in place of solving it, as
+  the elaborator's `Purpose::Token` and `Purpose::Late` unknowns are
+  stuck today.
+- **A search that decides a hole is an item of a later stage**, run in a
+  trial, which may decide the holes of its frame. An attempt of the
+  first stage decides no hole made outside it: what it says of one waits
+  until the store around entails it, as Lean's depth of metavariables
+  keeps a search from assigning the holes around it.
+- **A hole is read by its head.** A rule that would ask whether a hole
+  is at least a value reads its head with `Final` and compares by the
+  language's rule.
+
+### Nothing reads what is not known yet
+
+Today 26 places of the elaborator read whether an unknown is solved, open
+or stuck now, and act on a "no": `converts_as_it_stands` and its
+callers, the greedy Hypothesis stage, `from_table`, `one_value`, the
+token search's `is_open`, the decider's `met_unsolved`, the defaults,
+the definition's end. What they read follows the order of solving. Each
+becomes one of three forms the engine has, and none reads what is open
+now.
+
+- **It needs the value to go on: it waits.** It reads with `Final`,
+  through evaluation or through a test comparison that tells nothing.
+  So do:
+  - the class of a binder's type;
+  - the address of a token request;
+  - a cast between two types;
+  - the parts two ends of a `match` share;
+  - the roles of a hypothesis, by the head of its type;
+  - an instance's slot: `slot_of` already returns the unknown it met,
+    and `from_table` throws it away today;
+  - a kind, which today is already read least and then final.
+- **It chooses among candidates: a trial of a later stage, one
+  candidate to a trial, in the language's order.** A hypothesis found
+  for a type that holds a hole is decided so. Each candidate, innermost
+  first (`language/syntax.md`, What is left out), is a trial that may
+  decide the holes of its frame. A conflict anywhere in the frame fails
+  it, and the next is tried. This one mechanism does what the greedy
+  Hypothesis stage and the backtracking of `answer_all` do today. A
+  measure's columns (`measure.rs`) are chosen the same way, once the
+  frame has settled.
+- **It answers only where nothing else does: a trial of the last stage
+  that requires the default.** This covers:
+  - a number with no type;
+  - a comparison whose operands have none;
+  - a tuple with no type to take;
+  - a binder's default `= e`.
+
+  Where something else decided the hole, the requirement is entailed
+  and the trial is kept with no change, or it conflicts and the trial
+  is given up. No read of "is it decided" is needed. The definition's
+  last try, two calls of one definition compared by their arguments
+  (`ask_at_last`), is a trial of the same kind, in the order of the
+  places of the comparisons.
+
+A decider answers "proved" at once. It answers "not proved" only once no
+hole it read, of the goal or of a hypothesis, is open: it waits on each.
+A proof found stays found as holes are told; a refutation does not.
+Today `met_unsolved` waits for the goal's holes, and a hypothesis that
+holds an unknown is skipped, with no wait.
+
+So "not built yet" (LUS9004, `waits_not_yet`) goes: what a search cannot
+read yet, it waits for. What nothing decides is a group the engine
+refuses as stuck, with what it waited on: LUS2002, "cannot infer", at the
+hole's place.
+
+### Stages
+
+The engine chooses an item once its attempt has settled: the least
+stage, then the earliest place. The stages are the language's, in its
+order (`language/syntax.md`, What is left out):
+1. tokens;
+2. a type's one value;
+3. decided holes;
+4. the table of instances;
+5. a fact in scope;
+6. a hypothesis;
+7. the default.
+
+The elaborator today runs the table and the hypotheses before the
+decided holes. The table
+has one candidate for a slot (the orphan rule), so it is an item and not
+a search: it waits on the head of the slot and requires the instance.
+
+### Moves
+
+A move is a statement the token search writes in front of the statement
+that asked: the certificate of what it found. It is one of:
+- a call of a tracked function: `split_part`, `join_part`, `thaw`,
+  `freeze`, `forget`;
+- a cut or a mend (`Form::Cut`, `Form::Mend`);
+- a cast along a decided proof;
+- a take-apart.
+
+The elaborator writes, in front of each statement of a sequence, a hole
+for its moves: a list of statements. The token search is the rule that
+decides it. Its rule reads the tokens live before the statement, a
+question over the statements before it, their moves included, which
+waits on their holes. So moves are written in the text's order. A
+`freeze` after a `thaw` goes in front of the next statement, or of the
+block's end, as `refrozen_in_front` does today. The search reads a
+request's address and every decision with `Final`. Where a decider has
+not answered yet, it waits: today it goes on as where nothing is proved.
+
+So no channel is added: a move is part of a term written with holes.
+
+### What attempts did not undo
+
+| Today | In the engine |
+|---|---|
+| `held`: the member a trait field calls at a former | a question; its answer reads the table of instances, so an instance added drops it |
+| `premises`: the chain of instances, for LUS2001 | each premise a question; one asked under itself refuses, as any question that assumes nothing of itself does |
+| `conditions_asked`: a condition asked again under itself is not taken up | the same case; with "no fact" as what it assumes, a round gives the least answer |
+| `cycles`: the calls between definitions, and whether a cycle is whole | facts that only grow, read whole once the block's try settles |
+| the budget of a search (`splits`, `operations`) | the engine's bound on a run: at the bound the run stops, and no rule sees it |
+| `names_read`, `roles_read`, `reads` | the engine's record of what an answer read |
+| `locals`, `binders` | nothing: a variable is its level |
+
+Two places read the budget as an answer today, and go:
+- `conditional.rs:263`: with no budget left, the rules end as refuted;
+- `pieces.rs:512`: `Stopped` becomes an error of the program.
+
+### Order
+
+| Decision today | It reads | In the engine |
+|---|---|---|
+| the order steps wake in | a stack of the run | no decision reads it |
+| the order unknowns were made in, for the stages and for blame | a counter | a hole is named by its place; items go by stage, then place |
+| unknown against unknown | the left side first | the one made deeper is solved, and of two made in one group the later named |
+| hypotheses | innermost first, the language's order | kept; ties between the fields of one binder go by the path of fields from the binder, where today four gatherers break them four ways |
+| the definition's last try | the order of the steps | the places of the comparisons |
+| the budget shared by a goal's search | how much earlier probes spent | a bound on one run |
+| iterating a `Map` or `Set` | insertion order, which is a run order where several rules insert | no decision iterates one |
+
+### Faults
+
+A fault names a place of the source, with the data its message names.
+The elaborator keeps, beside each hole, the node it stands for, and a
+conflict on a hole is reported at that node. Each member is asked in an
+attempt of its own, so one fault does not hide the faults of the members
+after it.
+
+### Two questions of the language
+
+1. **When a default is put in.** `language/syntax.md` says a default is
+   put in "where nothing in the call's statement fixes the binder", and
+   "a later statement never changes what a call took". In the engine a
+   later-stage item is chosen once the whole attempt has settled, so a
+   later statement's unification comes first. To keep the language's
+   rule, the statements of a definition must reach their stages one at a
+   time, in order. The other way is to change the rule: a default goes
+   where nothing in the definition fixes the binder, as Lean's default
+   instances and Rust's fallback of integer types do. A program where a
+   later statement contradicts the default the rule of today put in is
+   then accepted, with the later statement's value.
+2. **Which fault a member reports.** An attempt fails at the first
+   conflict it meets, and the engine meets them in the order it runs. A
+   block runs on one worker, so that order is the same in every run, but
+   it is not the text's. The other way is to report the conflict at the
+   earliest place, which needs the attempt to go on past its first
+   conflict to find the others.
 
 ## The measure
 
