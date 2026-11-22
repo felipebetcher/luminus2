@@ -1,7 +1,7 @@
 # Computations as coroutines: the design
 
-Kept true as the conversion is built, on `explore/waits-3`. Steps 1 to
-3 of the order below are built.
+Kept true as the conversion is built, on `explore/waits-4-8`. Steps 1
+to 4 of the order below are built.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
@@ -443,6 +443,60 @@ one lookup per call handed to `begin` in the `Mark`, and frames sealed
 only where they yield; → 229.5G with the state's accessors inline; →
 228.4G without the counters of the probe. Inlining `begin` saved
 nothing in the bench.
+
+## Conversion as waiting functions (step 4)
+
+**Built.** Every function of `convert.rs` that took the work is a
+`#[waits]` method of `Comparing`, and `linear_same` of `arithmetic.rs`
+with them.
+
+- **The comparison is a `Copy` value** (`Comparing`): its reader and
+  what it does with the facts about levels. A call that reads under
+  another reader (under binders, under fields) calls on a copy, so no
+  reader is restored by hand.
+- **Its needs and its rows are lists** (`Values<Need>`, `Values<(Value,
+  Value)>`), handed to every call. A way of `same` makes its needs in a
+  list of its own and adds them to its caller's where it holds; every
+  fact about levels aside, no way makes a need, and the caller's list
+  is handed down. A row is added by a list one longer, made by
+  `equalities` for the comparison under it.
+- **Its resume points go**: `ComparisonCall`, `Under`, the needs a
+  record kept (`Handed`, `Record`), `Given::Same`.
+- **The rule of conversion waits in place** (`features/conversion.rs`,
+  `held`, driven by `waited`). Plain callers compare through
+  `Reader::compare`, a nested run, every fact about levels aside.
+- **A frame keeps only `Copy` values**, so what is not `Copy` and is
+  kept across an `.await` takes another form: the coefficients of
+  `linear_same`, `Rational`, are interned in the store (`Coefficient`),
+  and its atoms taken by others are a list of pairs that grows, read
+  where a sum is made.
+- `binder_type` and `result` take a `Values`; plain callers hand a
+  slice (`binder_type_slice`, `result_slice`), as for `apply`.
+- The macro allows clippy's `type_complexity` on the type of the call
+  it writes, which no writer reads.
+
+**Measured.** Verdicts unchanged on the three nets. The engine's counts
+are those of step 3, block by block: the counts of each block (rules
+run, taken from memory, rounds, rounds again, answered at once, steps,
+computations, stopped) compared as multisets over the blocks of two
+runs, the only difference a few blocks checked once more in one run
+(which programs check a module of the library first varies between
+runs, threads or not).
+
+| | Test | Release | Nested runs | Plain levels | Steps run again | Waits in place |
+|---|---|---|---|---|---|---|
+| Step 3 | 332.86G | 228.41G | 42.4M | 8.15M | 2.08M | 5,312 |
+| Step 4 | 360.77G | 245.03G | 42.4M | 10.3M | 5.39M | 18,267 |
+
+Nested runs do not shrink: the callers of the comparison are plain.
+Steps run again grow, and the cost with them: a comparison that stops
+under a nested run is dropped whole, and its plain caller is taken
+again from its own resume point, where before the comparison's own
+resume points kept what its parts gave. Plain levels grow by the reads
+the comparison makes of plain code (`type_of`, `is_proof`, `row`, a
+class, the cells of an array). Both shrink as the callers and the plain
+code are converted (step 5). Trials, which test builds run at each wait
+in place, cost 4.5G of the test count.
 
 ## How it fits the engine
 
