@@ -391,7 +391,7 @@ fn framed(block: luminus_terms::Block) -> Frame {
             kind: Laying::Definition,
         })
         .collect();
-    Frame { block, members }
+    Frame::new(block, members, &[])
 }
 
 fn frame_block(count: usize) -> luminus_terms::Block {

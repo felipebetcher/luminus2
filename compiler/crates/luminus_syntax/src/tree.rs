@@ -35,6 +35,31 @@ use luminus_structures::Id;
 use crate::error::SyntaxError;
 use crate::token::{TokenKind, token_end};
 
+/// Declares the kinds of node, each written once: the enum, every kind in
+/// order (`ALL`) and the name of each.
+macro_rules! node_kinds {
+    (
+        $(#[$outer:meta])*
+        pub enum NodeKind { $($(#[$doc:meta])* $kind:ident,)* }
+    ) => {
+        $(#[$outer])*
+        pub enum NodeKind { $($(#[$doc])* $kind,)* }
+
+        impl NodeKind {
+            /// Every kind, in order: `ALL[kind as usize]` is `kind`.
+            pub const ALL: [NodeKind; NodeKind::COUNT] = [$(NodeKind::$kind),*];
+
+            /// The name of the kind, as the enum writes it.
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(NodeKind::$kind => stringify!($kind),)*
+                }
+            }
+        }
+    };
+}
+
+node_kinds! {
 /// What a node is. The children of each kind are listed in order; a part in
 /// brackets is there when the flag named after it is set.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -143,6 +168,7 @@ pub enum NodeKind {
     Alternatives,
     /// `pattern as name`. The pattern.
     As,
+}
 }
 
 impl NodeKind {
