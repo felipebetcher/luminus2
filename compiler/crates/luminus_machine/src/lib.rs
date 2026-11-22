@@ -74,9 +74,9 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     /// layer a step changed where one did: what is checked after the step.
     freezers: Map<Fact, Vec<SpaceId>>,
     written: Vec<Fact>,
-    /// The spaces that bound a hole in the step: the views inside them are
-    /// checked for a cycle as it ends.
-    binders: Vec<SpaceId>,
+    /// The views a binding of the step closed a cycle in: checked as it
+    /// ends.
+    cycles: Vec<SpaceId>,
     /// The fault the run ended at: a write moved a frozen fact.
     fault: Option<Fault>,
     /// Where the tasks that may step are taken in a drawn order, the state
@@ -202,7 +202,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             holders: Map::new(),
             freezers: Map::new(),
             written: Vec::new(),
-            binders: Vec::new(),
+            cycles: Vec::new(),
             fault: None,
             drawn: None,
             in_order: Vec::new(),
@@ -708,6 +708,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     return Err(format!("the index misses block {space:?}"));
                 }
                 _ => {}
+            }
+        }
+        // No view holds a cycle as a step ends: the search at each binding
+        // against the scan of every view.
+        for space in &spaces {
+            if let Some((hole, value)) = self.cycle_in(*space) {
+                return Err(format!(
+                    "space {space:?} sees a cycle through {hole:?} = {value:?}"
+                ));
             }
         }
         if holes != self.makers.len() {
