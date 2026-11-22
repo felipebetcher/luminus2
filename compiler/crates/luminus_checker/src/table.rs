@@ -243,14 +243,14 @@ impl World<'_> {
             })
     }
 
-    /// Where two questions stand, by their members, then their sources,
-    /// then their terms.
+    /// Where two questions stand, by their members, then their sources: a
+    /// term has no order, and two questions of one member and source that
+    /// told one fact stand in the order the set holds them.
     fn blame_order(&self, first: Blame, second: Blame) -> Ordering {
         first
             .member
             .cmp(&second.member)
             .then_with(|| self.source_order(first.source, second.source))
-            .then(first.term.cmp(&second.term))
     }
 
     /// What the needs of the comparison `asked` asks tell, where they tell

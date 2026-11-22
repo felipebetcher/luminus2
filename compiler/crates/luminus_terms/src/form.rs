@@ -10,7 +10,7 @@ use crate::store::{Node, StatementKind};
 /// zero there, and so it is for a structure that has no site. Two terms
 /// of one store are equal exactly when they are one structure with the
 /// same names and the same sites.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Term(pub(crate) Id<Node>, pub(crate) u32);
 
 impl Term {
