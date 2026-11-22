@@ -82,6 +82,19 @@ impl Numbering {
         Numbering {}
     }
 
+    /// The numbering by place: the value pushed at `index` is numbered
+    /// `index`, whatever the draw. For a store that names its values by
+    /// numbers as narrow as their count.
+    #[must_use]
+    pub fn by_place() -> Numbering {
+        #[cfg(debug_assertions)]
+        {
+            Numbering::of_draw(0)
+        }
+        #[cfg(not(debug_assertions))]
+        Numbering {}
+    }
+
     /// The run's draw: `LUMINUS_NUMBERING`, and 1 where it is not set; 0
     /// where debug assertions are off.
     #[must_use]

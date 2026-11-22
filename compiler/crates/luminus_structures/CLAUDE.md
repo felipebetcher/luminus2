@@ -49,7 +49,9 @@ uses it. Nothing here knows a term or a rule.
   cells. Where debug assertions are on, a cipher drawn per run
   (`LUMINUS_NUMBERING`, or `numbered` for a part of a run), so a test
   that compares two draws finds an answer that reads a number; where
-  they are off, the index, at no cost.
+  they are off, the index, at no cost. An arena made `by_place` is
+  numbered by the index whatever the draw, for a store whose field is
+  too narrow for a drawn number.
 - `natural`: arithmetic on natural numbers of any size, written as words
   of 32 bits: the order, the sum, the difference, the product, the
   quotient and the remainder, the shifts, and decimal numerals. It is

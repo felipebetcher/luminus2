@@ -42,9 +42,7 @@
 //! `unknowns`: O(the nodes that mention an unknown). Space: each distinct
 //! node once.
 
-use luminus_structures::{
-    Filled, GrowingStack, Handle, Id, Interned, Name, Shareable, Stacks, deeper,
-};
+use luminus_structures::{GrowingStack, Handle, Id, Interned, Name, Shareable, Stacks, deeper};
 
 use crate::builder::{Bound, JoinEnds, TermBuilder, Variable};
 use crate::encode::{Encoded, Encoder, Ranges};
@@ -61,13 +59,11 @@ pub struct GrowingTerms<U> {
     nodes: Interned<Kept>,
     unknowns: Interned<U>,
     names: Interned<Box<str>>,
-    /// The members of other blocks its terms mention, each once, and the
-    /// number of each in the order first imported: a mention's
-    /// `Target::Imported` is that number. It grows with the terms, so a
-    /// term written reaches any member a value it writes again reaches.
+    /// The members of other blocks its terms mention, each once, numbered
+    /// by place: a mention's `Target::Imported` is that place, O(1). It
+    /// grows with the terms, so a term written reaches any member a value
+    /// it writes again reaches.
     imports: Interned<Imported>,
-    numbers: Filled<Handle<Imported>, u32>,
-    numbered: Filled<u32, Handle<Imported>>,
 }
 
 /// A member of another block, by the address of its block.
@@ -107,9 +103,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             nodes: Interned::new(),
             unknowns: Interned::new(),
             names: Interned::new(),
-            imports: Interned::new(),
-            numbers: Filled::new(),
-            numbered: Filled::new(),
+            imports: Interned::by_place(),
         }
     }
 
@@ -118,17 +112,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         let handle = self
             .imports
             .intern(Imported(std::sync::Arc::clone(block), member));
-        let number = self.numbers.get(&handle).unwrap_or_else(|| {
-            // A new import takes the first number not taken: O(the
-            // imports), once for each member imported.
-            let number = (0..)
-                .find(|number| self.numbered.get(number).is_none())
-                .expect("a number not taken");
-            self.numbers.fill(handle, number);
-            self.numbered.fill(number, handle);
-            number
-        });
-        Target::Imported(crate::form::Import(number))
+        Target::Imported(crate::form::Import(word_of(handle) - 1))
     }
 
     /// The block and the member an import of this store names.
@@ -136,11 +120,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         &self,
         import: crate::form::Import,
     ) -> (&std::sync::Arc<crate::Block>, crate::Member) {
-        let handle = self
-            .numbered
-            .get(&import.0)
-            .expect("an import of this store");
-        let Imported(block, member) = self.imports.get(handle);
+        let Imported(block, member) = self.imports.get(handle_of(import.0 + 1));
         (block, *member)
     }
 

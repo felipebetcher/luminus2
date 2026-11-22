@@ -197,6 +197,20 @@ impl<T> Arena<T> {
         }
     }
 
+    /// An arena whose handles are numbered by place: the value pushed
+    /// first is numbered one, and each after one more (`Numbering::by_place`).
+    /// For a store whose field is too narrow for a drawn number. Its
+    /// numbers follow the order of the steps, as every handle's do, but no
+    /// draw shows a reader that orders by them: whoever names a value by
+    /// one compares it for equality only.
+    #[must_use]
+    pub fn by_place() -> Self {
+        Arena {
+            blocks: UnsafeCell::new(Vec::new()),
+            numbering: Numbering::by_place(),
+        }
+    }
+
     /// Puts `value` in, and gives the handle it is read back by.
     pub fn push(&self, value: T) -> Handle<T> {
         // SAFETY: an `Arena` is not `Sync` (it holds an `UnsafeCell`), so
@@ -259,6 +273,16 @@ impl<T: Eq + Hash> Interned<T> {
     pub fn new() -> Self {
         Interned {
             values: Arena::new(),
+            handles: UnsafeCell::new(InternTable::new()),
+        }
+    }
+
+    /// An interned store whose handles are numbered by place, as
+    /// `Arena::by_place`'s.
+    #[must_use]
+    pub fn by_place() -> Self {
+        Interned {
+            values: Arena::by_place(),
             handles: UnsafeCell::new(InternTable::new()),
         }
     }
