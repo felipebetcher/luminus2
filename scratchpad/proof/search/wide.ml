@@ -875,6 +875,33 @@ let text_order = ref 0 and first_text = ref None
    for it (B2): its difference is not counted. *)
 let by_design = ref false
 
+
+(* The blocks whose facts [sys]'s block [b] reads, by its program or by the
+   rules of the questions it reaches. A file's blocks are the strongly
+   connected parts of its mentions, each admitted after those it mentions
+   (compiler/architecture.md, "A block"), so no two blocks read each
+   other's facts: they would be one block. Two that do wait on each other,
+   in Design.v as in the machine, and are left undecided. *)
+let rec owned_read = function
+  | PAsk ((QFinal (Own (c, _)) | QAtLeast (Own (c, _), _)), a, b) -> c :: owned_read a @ owned_read b
+  | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) -> owned_read a @ owned_read b
+  | PTell (_, _, c) | PCheck (_, _, c) | PCheckIn (_, _, c) -> owned_read c
+  | PRet _ | PRefuse _ -> []
+let rec kinds_asked = function
+  | PAsk ((QRuled k | QRuledIn k), a, b) -> k :: kinds_asked a @ kinds_asked b
+  | PAsk (_, a, b) | PAttempt (a, b, _) | PPut (_, a, b) | PDefine (_, a, b) -> kinds_asked a @ kinds_asked b
+  | PTell (_, _, c) -> kinds_asked c
+  | PCheck (k, _, c) | PCheckIn (k, _, c) -> k :: kinds_asked c
+  | PRet _ | PRefuse _ -> []
+let blocks_read (sys : system) b =
+  let rec reach seen = function
+    | [] -> seen
+    | k :: rest when List.mem k seen -> reach seen rest
+    | k :: rest -> reach (k :: seen) ((match List.assoc_opt k sys with Some w -> kinds_asked w | None -> []) @ rest) in
+  let kinds = reach [] [ block_kind b ] in
+  List.filter (fun c -> c <> b) (List.concat_map (fun k -> match List.assoc_opt k sys with Some w -> owned_read w | None -> []) kinds)
+let blocks_read_each_other sys = List.mem 1 (blocks_read sys 0) && List.mem 0 (blocks_read sys 1)
+
 let check_system sys =
   let blocks = [0; 1] in
   by_codes := false;
@@ -890,11 +917,11 @@ let check_system sys =
       note c3 (List.for_all (fun e' -> e'.verdicts = e.verdicts && e'.owned = e.owned) rest) (all Fun.id);
       note c7w (List.for_all (fun e' -> e'.waited = e.waited) rest) (all Fun.id);
       note c7c (List.for_all (fun e' -> e'.clashes = e.clashes) rest) (all Fun.id);
-      note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) (all Fun.id);
+      note c5 (blocks_read_each_other sys || List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) (all Fun.id);
       (* A *)
       (match run_a sys blocks [0; 1] [] with
        | Some a ->
-           note c5a (List.for_all (fun (_, v) -> v <> Open) a.verdicts) (lazy (show_sys sys ^ "\n      " ^ show_ending a));
+           note c5a (blocks_read_each_other sys || List.for_all (fun (_, v) -> v <> Open) a.verdicts) (lazy (show_sys sys ^ "\n      " ^ show_ending a));
            List.iter2 (fun (_, va) (_, vm) ->
                match va, vm with
                | Open, Open -> ()

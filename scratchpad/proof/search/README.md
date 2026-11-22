@@ -200,12 +200,17 @@ now a named program:
 A block's facts are now made in its group, and a cell no step can tell
 counts as stable to wait on.
 
-`SEED=2 DRAWS=1000` finds one system left undecided in every order,
-on this Machine.v and on the one before the holes' rounds changed:
-`block0 := ask AtLeast own1.1 1 (ok -> Refused 1 | no -> Ok 2); block1
-:= ask AtLeast own0.0 2 (ok -> Ok 1 | no -> Refused 1)`, each in a try.
-Each block waits on a fact of the other, which has not left, so neither
-group is stable and nothing refuses either. It is open.
+A system whose two blocks read each other's facts, through their
+programs or the rules they reach, is not counted as failing check 5
+where it leaves them undecided. A file's blocks are the strongly
+connected parts of its mentions, each admitted after those it mentions
+(`../../../compiler/architecture.md`, "A block"), so two such blocks
+would be one. Each waits on a fact of a block that has not left, so
+neither block's group is stable, and Root takes no step; Design.v's
+conductor too keeps each block on the other's fact and reports both
+undecided. `SEED=2 DRAWS=1000` drew one: `block0 := ask AtLeast own1.1
+1 (ok -> Refused 1 | no -> Ok 2); block1 := ask AtLeast own0.0 2 (ok ->
+Ok 1 | no -> Refused 1)`, each in a try.
 
 ## The design against the machine (`wide.ml`)
 
