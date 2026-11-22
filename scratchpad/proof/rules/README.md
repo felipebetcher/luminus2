@@ -163,8 +163,27 @@ way on a "no".
 ## The holes' store
 
 The table above is of `../Machine.v` at `f141ee57`, where a hole was a
-cell filled once. Since the holes became a store of equations, the
-files build to `Alike.v`, and `Respect.v` stops at `layer_of_alike`.
+cell filled once. What follows is of the store of equations joined by
+unification, at `81aad4ae`: the files built to `Alike.v`, and
+`Respect.v` stopped at `layer_of_alike`.
+
+`../Machine.v` now holds a store of bindings, one per hole in a layer,
+and takes an equation of two values apart by a task that runs the
+language's rule `equate`. No file here is restated for it. What reads
+what it removed or changed: StoreOutcomes.v whole (`unify`, `store_of`,
+`hole_needs`, `named` and their fuel are gone); Invariants.v's
+`layers_agree` (now: a layer binds a hole once, and no view holds a
+cycle as a step ends) and `refuted` (now of cycles); Respect.v's
+`told_in_alike` (`told_in` is of owned facts only) and
+`join_into_joins`, `join_into_alike` (`join_into` takes the group kept
+and binds each hole its frame's view leaves unbound); `alike`
+(Independence.v) and Alike.v, since two machines are alike only where
+each group's store means the same, the equations its tasks still have
+to take apart included; and `local_confluence` (Closing.v, through
+Diamond.v's `meet`, one step each), which no longer holds: two steps
+meet again within three steps each in the search, so the order
+theorems go through joinability and the machine's termination
+(Newman's lemma) in place of the diamond.
 
 What stands:
 - `alike` (Independence.v) compares a layer's owned facts by their

@@ -25,13 +25,15 @@
    - A block given as having left is not asked.
    - A `Final` read of a fact declared read whole is answered by the
      group that freezes the fact; Design.v waits for a final answer.
-   - The holes are one store of equations joined by unification ("the
+   - The holes are a store of bindings, one per hole in a layer ("the
      holes", below), where Design.v fills each hole once with a value. A
      value that refers to a hole is that hole; `Final` of a hole reads
-     its rigid head, and `AtLeast` of a hole whether the store entails
-     it. A tell of a hole made outside the frame stands in the frame, and
-     the frame, or the trial it was told in, is kept once the store
-     around entails it.
+     its rigid head, and `AtLeast` of a hole whether it is the same term
+     as the value. Where a tell meets a hole that holds a value already,
+     the engine does not unify: a task runs the language's rule
+     `equate` on the two values. A tell of a hole made outside the frame
+     stands in the frame, and the frame, or the trial it was told in, is
+     kept once the store around entails it.
    - A round answers for what it told of the holes made outside it, as
      an attempt does: it fails, with the attempt around it, in the step
      where the store around refutes it, and it is not cleared to run
@@ -482,9 +484,9 @@ Definition view_layer (l : list (nat * nat)) : list (nat * nat) :=
 
    What a group sees of the holes is its view: the bindings of the layers
    of its chain, its own first (Oz's space reads its local binding of a
-   global variable). The engine never unifies. It sees a value through
-   its shape and the holes it names, and cannot tell two values equal
-   but by being the same value. So a tell `x = v` in [g]:
+   global variable). The engine never unifies: in a tell it sees a value
+   through its head and the holes it names, and tells two values equal
+   only where they are the same value. So a tell `x = v` in [g]:
    - binds the hole it leads to, where one side leads to a hole unbound
      in [g]'s view;
    - where both lead to values, and they are not the same one, makes a
@@ -529,9 +531,12 @@ Definition view_layer (l : list (nat * nat)) : list (nat * nat) :=
 
    A hole is read by what no raise changes: its rigid head (`Final`),
    once it has one, and whether its value and another are the same term
-   once every hole in them is followed (`AtLeast`). Its parts are read
-   through holes of the reader's own: a tell of the head over fresh holes
-   binds them to the arguments, through [equate].
+   once every hole in them is followed (`AtLeast`). That read is the one
+   place the engine walks a value's arguments; where a language's
+   equality is more than the same term, the reader's rule asks it
+   through `Final`. Its parts are read through holes of the reader's own:
+   a tell of the head over fresh holes binds them to the arguments,
+   through [equate].
 
    The model's fuel only refuses: a walk it cuts short answers nothing,
    so a read that reads it has no step and waits on nothing a group can

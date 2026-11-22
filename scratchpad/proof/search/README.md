@@ -174,10 +174,11 @@ is the finding, and is made smaller, not given longer. It runs:
 The full sweeps below, with local confluence on every pair, run only
 when a machine is handed to the prover as final, at `nice`.
 
-On Machine.v at the commit of this text, 106 seconds, over the minute
-the check is given: every state reached is fingerprinted twice (as it
-is, and alike) for `alike_steps`, and keeping the order of equations
-merges fewer states.
+On Machine.v at the commit of this text, over the minute the check is
+given: the parts before the random search take about 55 seconds, and
+`./wide random` runs the random search alone in 30. Every state reached
+is fingerprinted twice (as it is, and alike), and reading a store by its
+meaning solves its equations each time.
 
 | Part | Systems | States | Pairs | Seconds |
 |---|---|---|---|---|
@@ -186,17 +187,17 @@ merges fewer states.
 | named programs | 23 | 7.4k | 19,754 | 0.6 |
 | witnesses in their own language | 8 | 181 | 105 | 0.0 |
 | facts read whole | 9 | 1.1k | 2,593 | 0.1 |
-| holes as a store of equations | 40 | 26k | 109,973 | 2.3 |
-| holes, random | 60 | 18k | 46,154 | 1.8 |
-| holes nested, random | 60 | 36k | 271,758 | 11.6 |
+| holes as a store of bindings | 42 | 51k | 321,806 | 4.5 |
+| holes, random | 60 | 39k | 206,858 | 4.7 |
+| holes nested, random | 60 | 52k | 508,267 | 12.0 |
 | family verbs | 46 | 38k | | 2.5 |
 | family blocks | 625 | 199k | | 7.6 |
 | family trials | 1,200 | 91k | | 1.4 |
 | family nested | 1,626 | 231k | | 9.6 |
 | family rounds | 160 | 13k | | 0.3 |
 | family witness | 140 | 101k | 328,274 | 19.8 |
-| family bare | 480 | 84k | 137,642 | 5.7 |
-| random, seed 1 | 200 | 133k | 539,962 | 27.7 |
+| family bare | 480 | 105k | 216,950 | 6.0 |
+| random, seed 1 | 200 | 133k | 539,962 | 30 |
 
 Nothing failed. `bare` holds 64 systems where the machine refuses a
 round as stuck and Design.v runs it again. On 4eaeac61 the random search
@@ -238,19 +239,22 @@ M is run in every order of its steps. Each state reached is kept by a
 fingerprint, so an order that meets a state already seen stops there.
 The fingerprint is the state's parts as bytes, each list sorted, each
 layer read as the latest value of each fact a block owns and its
-equations in the order it holds them: two states share one only where
-the order theorems say they step alike (lists as multisets, an owned
-fact by its latest value). No theorem says so yet of the equations, so
-their order is kept; `FINGERPRINT=exact` merges only states equal as
-data. Local confluence compares states alike, a layer's equations read
-as a multiset, which is what the order proofs over
+bindings of holes in the order it holds them: two states share one only
+where the order theorems say they step alike (lists as multisets, an
+owned fact by its latest value); `FINGERPRINT=exact` merges only states
+equal as data. Local confluence compares states alike: each group's
+store read by its meaning, the bindings of its chain and the tells the
+tasks there still have to make to take an equation apart, solved
+(`meaning`), those tasks left out. That is what the order proofs over
 the holes' store are to show, and every run checks it: two states
-reached that are alike but not the same step to alike states and end
-alike (`alike_steps`), the log left out as `alike` leaves it: the
-equation a refuted group is logged with follows the order of its layer. With `CONFLUENCE=1`, two more checks run from every state reached
-(rules/Independence.v):
-- `local_confluence`: two enabled steps meet again within one step each,
-  the log left out;
+reached that are alike but not the same reach the same endings
+(`alike_steps`). They need not take the same steps: one may still have
+an equation to take apart that the other has taken apart. The log is
+left out as `alike` leaves it. With `CONFLUENCE=1`, two more checks run
+from every state reached (rules/Independence.v):
+- `local_confluence`: two enabled steps meet again, the log left out; a
+  pair fails where it does not within 12 steps each, and how many meet
+  within one step each and how many need more is printed;
 - `settled_stays`: a step apart from a settled group leaves it settled
   and with a step.
 
@@ -413,11 +417,14 @@ the third program that follows the schedule, so the verdict would too.
 
 `./wide holes` runs, on the machine in every order, with local
 confluence and the invariants, the programs of the holes as a store of
-equations joined by unification (`../Machine.v`, "the holes"). Values
+bindings, an equation of two values taken apart by the language's rule
+`equate` (`../Machine.v`, "the holes"; the rule is `lang.ml`'s). Values
 are terms: a head over arguments, one number for each term
 (`codes.ml`). The holes are given to checks, each a task beside the
 others, through slot 0 of the scope. By hand, each with its verdict:
-two producers that agree below the head (`?a = List(?U)`, `?a =
+a trial of a later stage that decides a hole of its frame, alone (T1)
+or as the second of two trials, the first refused by a check of the
+frame (T2); two producers that agree below the head (`?a = List(?U)`, `?a =
 List(Nat)`), clashes at and below the head, chains of holes, cycles of
 one, two and three holes, a reader of the head of `?a.0` and `?a.1`
 before anything is known, entailment read by `AtLeast`, a part kept as
@@ -467,39 +474,29 @@ told. The machine refuses them as stuck: the first run told of a hole
 made outside the round what the store around never entails, and a round
 is not cleared to run again before it does (9h, where it does).
 
-On Machine.v at the commit of this text, in 98 seconds: every program
-by hand and at random has one verdict in every order, the expected one;
-2,520,997 pairs of steps each meet within one step each; 94,005 pairs of
-states alike but not the same step alike; the invariants hold on 458,293
-states. Of the nested programs, 25 are cut short at 5,000 states.
+On Machine.v at the commit of this text, with 200 nests in place of 400
+(70 seconds; 400 run past the minute): every program by hand and at
+random has one verdict in every order, the expected one; of 2,881,533
+pairs of steps, every one meets again: all but 1,199 within one step
+each, 1,103 within two, 96 within three; 130,707 pairs of states alike
+but not the same reach the same endings; the invariants hold on 289,545
+states. Of the nests, 31 are cut short at 5,000 states. The 400 draws
+alone, in 40 seconds: every verdict the reference unifier's, 1,519,285
+pairs, of which 837 meet within two steps each and 60 within three.
 
-The checks fail where they should: a `Final` of a hole that gives the
-value it is bound to in place of its head ends two ways on "the reader
-of `?a`"; without the occurs check the cycles do not end. Two
-orientations end two ways: binding the hole local to the reader's frame
-where Machine.v binds the one made deeper, 8 and 8b answer in one order
-and are refused as stuck in another (the read waited on a hole made
-inside the frame while the hole bound to it, made outside, could still
-be told). A round whose tells of the holes no script answers for, read
-through the layers past it, fails local confluence on the nested
-programs; the smallest: `{2 new | ?b = List(Nat); round {1 new | ?c =
-Pair(Nat,Nat) | ?a = Nat; attempt {1 new | ?a = ?a, ?c = ?b; read
-?c}}}`. A rule that makes a tell inside a round wait wherever it would
-bind a hole made outside the round ends 12 two ways: which of the
-round's own two tells waits follows their order. `HOLE=8` runs only the
-programs whose name starts so.
+A pair needs more than one step each where one order meets a
+contradiction at once and the other only once a task has taken an
+equation apart: `?b = List(?a)` told before `?b = List(Pair(?b, Bool))`
+makes a task whose tell `?a = Pair(?b, Bool)` meets the cycle, where the
+other order binds `?b` to the second value and meets it as the step
+ends. The same holds where a binding around a group meets the group's
+own: the group's task tells what the binding around adds.
 
-### States merged by their equations as a multiset
-
-Up to `16a5620c` the fingerprint read a layer's equations as a
-multiset, so the search took two machines whose layers held the same
-equations in another order as one. On the machine of that commit,
-keeping their order finds nothing more than 9, which failed already:
-569,375 states in place of 427,482, 2 minutes 24 seconds in place of
-95 seconds, and `alike_steps` fails on 9 alone (9 of 191,259 pairs:
-machines alike but for the order of the frame's `?u = Nat` and `?u =
-?y` read different heads, since `store_of` passes over the later of two
-equations that disagree).
+The checks fail where they should: an `equate` that tells nothing fails
+local confluence on 80 pairs and alike machines end apart on 261; an
+engine that makes no task where a binding around meets a group's own
+ends 7 programs by hand two ways (6c first) and 2 of 100 nests. `HOLE=8`
+runs only the programs whose name starts so.
 
 ### Rounds
 
