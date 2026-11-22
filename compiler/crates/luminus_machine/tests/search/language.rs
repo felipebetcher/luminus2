@@ -743,11 +743,13 @@ pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
                 fact_expression(machine, *fact),
                 tree(machine, Code::of(*value)),
             ])),
-            Failure::Unmet(question, value) => met.push(list(vec![
+            Failure::Unmet {
+                question, required, ..
+            } => met.push(list(vec![
                 block,
                 word("unmet"),
                 number(u64::of(question.value)),
-                tree(machine, Code::of(*value)),
+                tree(machine, Code::of(*required)),
             ])),
             Failure::Refused(refusal) => met.push(list(vec![
                 block,

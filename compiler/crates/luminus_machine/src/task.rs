@@ -561,7 +561,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 if agrees {
                     self.requirement_passed(own, &belongs_to);
                 } else {
-                    self.conflict(space, Failure::Unmet(question, told));
+                    self.conflict(
+                        space,
+                        Failure::Unmet {
+                            question,
+                            required: told,
+                            given: answer,
+                        },
+                    );
                 }
             }
             Bottom::Block(block) => {

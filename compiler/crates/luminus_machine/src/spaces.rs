@@ -70,8 +70,14 @@ pub struct Start {
 pub enum Failure {
     /// A tell the join or the fact refused.
     Conflict(Fact, ValueId),
-    /// A requirement whose question answered otherwise.
-    Unmet(Asked, ValueId),
+    /// A requirement whose question answered otherwise: the question,
+    /// the answer required, and what the question gave, a refusal kept as
+    /// it refused.
+    Unmet {
+        question: Asked,
+        required: ValueId,
+        given: Answer,
+    },
     /// The refusal its body answered.
     Refused(Refusal),
     /// What a task of a space refused as stuck waited on, where it waited

@@ -523,3 +523,48 @@ fn an_answer_read_in_a_failed_trial_is_not_taken_after() {
     assert_eq!(verdicts[0].0, Some(Ok(0u64.id())));
     assert_eq!(verdicts[1].0, verdicts[0].0, "the answer kept or not");
 }
+
+/// Refuses with what it is asked.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct RefusesWith(u32);
+a_value!(RefusesWith);
+
+#[rule]
+fn refuses_with(question: RefusesWith) -> Result<u32, Refusal> {
+    Err(luminus_rules::refusal(u64::from(question.0)))
+}
+
+#[rule]
+fn requires_what_refuses(question: Block) -> Result<u32, Refusal> {
+    require(RefusesWith(question.0), &[], 1).await;
+    Ok(question.0)
+}
+
+/// A requirement whose question refuses is a conflict: the block is
+/// refused as by any conflict, and the log keeps the refusal its question
+/// gave.
+#[test]
+fn a_requirement_refused_keeps_its_refusal() {
+    let language = luminus_rules::Nothing
+        .rule(refuses_with)
+        .rule(requires_what_refuses);
+    let world = ();
+    let mut machine = Machine::conduct(language, &world, &[asked(Block(9))]);
+    assert_eq!(
+        machine.run_checking(10_000, Machine::audit),
+        Ok(Ending::Done)
+    );
+    assert_eq!(
+        machine.verdict(asked(Block(9))),
+        Some(Err(Refusal::Reason(luminus_rules::Reason::Conflicted)))
+    );
+    let given: Vec<_> = machine
+        .failures()
+        .iter()
+        .filter_map(|(_, failure)| match failure {
+            luminus_machine::Failure::Unmet { given, .. } => Some(*given),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(given, [Err(luminus_rules::refusal(9u64))]);
+}
