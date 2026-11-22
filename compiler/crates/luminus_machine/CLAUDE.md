@@ -55,7 +55,9 @@ it is, and says where it replaces a scan of the machine by a structure
   meets two values that are not one, a task in the teller's space asks
   the language's equation of the two (`luminus_rules::Equation`), and a
   refusal fails the attempt it is in; a language that declares none
-  reads each value as a head of its own, so two values conflict. What a
+  reads each value as a head of its own, so two values conflict. The
+  task works for the block whose work the space is, so it reads that
+  block's facts as every task in the space does. What a
   space binds of holes made outside it that the view around leaves
   unbound is its script, which keeps it from being stable, and a binding
   around of one of them gives the space an equation of the two values. A

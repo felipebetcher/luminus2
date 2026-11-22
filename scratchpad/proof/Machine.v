@@ -701,12 +701,23 @@ Definition hole_waits (m : machine) g (x v : nat) : list nat :=
   | Short => []
   end.
 
+(* The questions open around a task of [g] that works for no question:
+   the question of the block whose work [g] is, assuming nothing; none
+   outside every block. A block's fact is seen by its own block
+   ([seen]), so a task of [g] reads [g]'s block's facts as every task in
+   [g] does. *)
+Definition block_open (m : machine) g : list (nat * option nat) :=
+  match List.find (fun h => match kind_of m h with Try _ | Block _ => true | _ => false end) (chain m g) with
+  | Some h => match kind_of m h with Try b => [(b, None)] | Block q => [(key_of q [], None)] | _ => [] end
+  | None => []
+  end.
+
 (* The task that takes the equation [a = b] apart, in [g]: it runs the
    language's rule on the two values, in either order the same task, and
-   makes no name. *)
-Definition equating g (a b : nat) : task :=
+   makes no name. It works for the block of [g]. *)
+Definition equating (m : machine) g (a b : nat) : task :=
   let '(lo, hi) := if Nat.leb a b then (a, b) else (b, a) in
-  Task (equate lo hi) [EquateOf lo hi] [] [] [] g g 0.
+  Task (equate lo hi) [EquateOf lo hi] [] [] (block_open m g) g g 0.
 
 (* [x] bound to [v] in [g]'s layer. Each group inside [g] but those [skip]
    says that binds [x] too gets a task that equates the two values: what
@@ -714,7 +725,7 @@ Definition equating g (a b : nat) : task :=
 Definition bound_in (m : machine) g (x v : nat) (skip : list nat -> bool) : machine :=
   let m1 := tell_in m g (hole_key x) v in
   with_tasks m1 (flat_map (fun h => if strictly m1 (gid h) g && negb (skip (gid h)) then
-                                      match find (bindings (layer h)) x with Some w => [equating (gid h) w v] | None => [] end
+                                      match find (bindings (layer h)) x with Some w => [equating m1 (gid h) w v] | None => [] end
                                     else []) (groups m1) ++ tasks m1).
 
 (* The equation [a = b] told in [g]: the hole one side leads to is bound
@@ -728,7 +739,7 @@ Definition equated (m : machine) g (a b : side) : machine :=
       else if Nat.ltb (depth_of m x) (depth_of m y) || (Nat.eqb (depth_of m x) (depth_of m y) && Nat.ltb x y)
            then bound_in m g y x (fun _ => false) else bound_in m g x y (fun _ => false)
   | At_hole x, At_term w _ _ | At_term w _ _, At_hole x => bound_in m g x w (fun _ => false)
-  | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else with_tasks m (equating g v w :: tasks m)
+  | At_term v _ _, At_term w _ _ => if Nat.eqb v w then m else with_tasks m (equating m g v w :: tasks m)
   end.
 
 (* The script of a group, against the store around it: entailed, or
