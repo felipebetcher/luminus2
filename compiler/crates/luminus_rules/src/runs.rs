@@ -123,7 +123,10 @@ mod region;
 
 pub use frozen::{FrozenArray, FrozenList, FrozenMap};
 use gives_back::GivesBack;
-pub use region::{Chain, HoldsNoRegion, InRun, Region, RegionMeasure, Spent, region_measure};
+pub use region::{
+    Chain, HELD_BUCKETS, HoldsNoRegion, InRun, Region, RegionMeasure, Spent, held_bucket,
+    held_of_bucket, region_measure,
+};
 use region::{RegionMark, Regions};
 
 /// How many frames may run in place, nested on the native stack, before

@@ -164,6 +164,14 @@ impl<'run> Region<'run> {
     /// run that read it see one value.
     #[inline]
     pub fn own<T: Shareable + 'static>(self, value: T) -> &'run T {
+        // SAFETY: the region of the run in work is reached alone, and
+        // this runs no frame.
+        let at = unsafe { &mut *region_of(self.thread) }.mark();
+        if size_of::<T>() == 0 {
+            // A value of no bytes takes one, so the next one's mark is
+            // past it.
+            let _ = self.room::<u8>(1);
+        }
         let place = self.room::<T>(1);
         // SAFETY: `room` gives room for one `T`, aligned, that no other
         // reference reaches; the region drops it once, where its room is
@@ -171,10 +179,13 @@ impl<'run> Region<'run> {
         unsafe {
             place.as_ptr().write(value);
             if std::mem::needs_drop::<T>() {
-                (*region_of(self.thread)).owned.push(OwnedValue {
+                let region = &mut *region_of(self.thread);
+                region.owned.push(OwnedValue {
+                    at,
                     value: place.cast(),
                     drop: drop_value::<T>,
                 });
+                region.owned_top = at.0 + 1;
             }
             &*place.as_ptr()
         }
@@ -428,15 +439,19 @@ pub(crate) struct Regions {
     top: usize,
     end: usize,
     /// The values frozen with `own`, in the order frozen, each dropped
-    /// where its room is given back.
+    /// where its room is given back; and one past where the last of them
+    /// was frozen, 0 for none.
     owned: Vec<OwnedValue>,
+    owned_top: u64,
     /// Chunks of runs that ended, and given back, for the runs that
-    /// follow.
+    /// follow: one is taken where it is the size wanted, so a small run
+    /// never holds, nor moves into a `Kept` where it pauses, a chunk a
+    /// large one grew.
     spare: Vec<Chunk>,
     /// What the regions of this thread held, for the measure.
     pub(crate) measure: RegionMeasure,
     /// The bytes the run in work froze since it was opened or taken up,
-    /// and the most it held at once.
+    /// and the most bytes of chunks it held at once.
     frozen: usize,
     peak: usize,
     /// The bytes of chunks the regions of the runs in work hold, the
@@ -444,27 +459,30 @@ pub(crate) struct Regions {
     held: u64,
 }
 
-/// Where a region stood: its chunks, the top of the last, and the
-/// values it owned. Given back to it, what was frozen since is freed.
+/// Where a region stood: its chunks, above 32 bits, and the top of the
+/// last, below; one word, so the marks of later places are larger. Given
+/// back to it, what was frozen since is freed.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RegionMark {
-    chunks: u32,
-    top: u32,
-    owned: u32,
-}
+pub(crate) struct RegionMark(u64);
 
 impl RegionMark {
     /// Where a region opened or taken up stands: given back to it, all it
     /// froze is freed.
-    pub(crate) const START: RegionMark = RegionMark {
-        chunks: 0,
-        top: 0,
-        owned: 0,
-    };
+    pub(crate) const START: RegionMark = RegionMark(0);
+
+    fn chunks(self) -> usize {
+        (self.0 >> 32) as usize
+    }
+
+    fn top(self) -> usize {
+        self.0 as u32 as usize
+    }
 }
 
-/// A value the region owns: where it is, and how to drop it.
+/// A value the region owns: where the region stood when it was frozen,
+/// where it is, and how to drop it.
 struct OwnedValue {
+    at: RegionMark,
     value: NonNull<u8>,
     drop: unsafe fn(NonNull<u8>),
 }
@@ -513,7 +531,7 @@ impl Chunk {
 }
 
 /// What the regions of a thread held: read and reset by the measure.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct RegionMeasure {
     /// Parts of runs, from where they are opened or taken up to where
     /// they end or pause.
@@ -523,11 +541,10 @@ pub struct RegionMeasure {
     /// The bytes they froze, in all, and the most one froze.
     pub bytes: u64,
     pub most_bytes: u64,
-    /// The most bytes one part held at once, and how many parts held at
-    /// most `2^i` bytes and more than `2^(i - 1)`, for each `i`: the
-    /// first for none.
+    /// The most bytes of chunks one part held at once, and how many
+    /// parts held each most, by `held_bucket`.
     pub most_part_held: u64,
-    pub part_held: [u64; 32],
+    pub part_held: [u64; HELD_BUCKETS],
     /// The bytes of chunks that moved into a `Kept` where a run paused,
     /// and how many of them its frames froze.
     pub kept_bytes: u64,
@@ -536,6 +553,42 @@ pub struct RegionMeasure {
     /// in work on the thread and by the `Kept`s their pauses moved chunks
     /// into, since the measure was last read.
     pub most_held: u64,
+}
+
+impl Default for RegionMeasure {
+    fn default() -> Self {
+        Regions::new().measure
+    }
+}
+
+/// The buckets of the most bytes a part held: four for each power of two.
+pub const HELD_BUCKETS: usize = 4 * 48 + 1;
+
+/// The bucket of a part that held at most `bytes` at once: 0 for none,
+/// and four for each power of two, by the two bits after the first.
+#[must_use]
+pub fn held_bucket(bytes: u64) -> usize {
+    if bytes == 0 {
+        return 0;
+    }
+    let power = 63 - bytes.leading_zeros();
+    let quarter = if power >= 2 {
+        (bytes >> (power - 2)) & 3
+    } else {
+        (bytes << (2 - power)) & 3
+    };
+    (1 + 4 * power as usize + quarter as usize).min(HELD_BUCKETS - 1)
+}
+
+/// The fewest bytes a part in `bucket` held (`held_bucket`).
+#[must_use]
+pub fn held_of_bucket(bucket: usize) -> u64 {
+    if bucket == 0 {
+        return 0;
+    }
+    let power = (bucket - 1) / 4;
+    let quarter = ((bucket - 1) % 4) as u64;
+    ((4 + quarter) << power) >> 2
 }
 
 /// The measure of this thread's regions since it was last read.
@@ -553,6 +606,7 @@ impl Regions {
             top: 0,
             end: 0,
             owned: Vec::new(),
+            owned_top: 0,
             spare: Vec::new(),
             measure: RegionMeasure {
                 parts: 0,
@@ -560,7 +614,7 @@ impl Regions {
                 bytes: 0,
                 most_bytes: 0,
                 most_part_held: 0,
-                part_held: [0; 32],
+                part_held: [0; HELD_BUCKETS],
                 kept_bytes: 0,
                 kept_used: 0,
                 most_held: 0,
@@ -613,12 +667,12 @@ impl Regions {
             .last()
             .map_or(FIRST_CHUNK, |chunk| chunk.bytes * 2)
             .max(bytes.next_power_of_two());
-        let chunk = match self.spare.iter().position(|chunk| chunk.bytes >= wanted) {
+        let chunk = match self.spare.iter().rposition(|chunk| chunk.bytes == wanted) {
             Some(index) => self.spare.swap_remove(index),
             None => Chunk::new(wanted),
         };
-        self.peak = self.peak.max(self.below + self.top);
         self.below += self.end;
+        self.peak = self.peak.max(self.below + chunk.bytes);
         self.held += chunk.bytes as u64;
         self.measure.most_held = self
             .measure
@@ -641,11 +695,7 @@ impl Regions {
     /// Where the region of the run in work stands.
     #[inline]
     pub(crate) fn mark(&self) -> RegionMark {
-        RegionMark {
-            chunks: self.chunks.len() as u32,
-            top: self.top as u32,
-            owned: self.owned.len() as u32,
-        }
+        RegionMark(((self.chunks.len() as u64) << 32) | self.top as u64)
     }
 
     /// Gives back what the run in work froze since `mark`: its values
@@ -657,19 +707,20 @@ impl Regions {
     /// before what is given back, and nothing frozen since is read again.
     #[inline]
     pub(crate) unsafe fn give_back(&mut self, mark: RegionMark) {
-        if mark.chunks as usize == self.chunks.len() && mark.owned as usize == self.owned.len() {
-            self.peak = self.peak.max(self.below + self.top);
-            self.top = mark.top as usize;
+        if mark.chunks() == self.chunks.len() && self.owned_top <= mark.0 {
+            self.top = mark.top();
             return;
         }
-        self.give_back_chunks(mark);
+        self.give_back_far(mark);
     }
 
+    /// `give_back` past the last chunk or past a value owned.
     #[cold]
-    fn give_back_chunks(&mut self, mark: RegionMark) {
-        self.peak = self.peak.max(self.below + self.top);
-        drop_owned(self.owned.drain(mark.owned as usize..));
-        while self.chunks.len() > mark.chunks as usize {
+    fn give_back_far(&mut self, mark: RegionMark) {
+        let kept = self.owned.partition_point(|value| value.at.0 < mark.0);
+        drop_owned(self.owned.drain(kept..));
+        self.owned_top = self.owned.last().map_or(0, |value| value.at.0 + 1);
+        while self.chunks.len() > mark.chunks() {
             let chunk = self.chunks.pop().expect("a chunk above the mark");
             self.held -= chunk.bytes as u64;
             self.spare.push(chunk);
@@ -680,7 +731,7 @@ impl Regions {
         match self.chunks.last() {
             Some(last) => {
                 self.end = last.bytes;
-                self.top = mark.top as usize;
+                self.top = mark.top();
             }
             None => {
                 self.below = 0;
@@ -696,12 +747,14 @@ impl Regions {
         let under = OpenRegion {
             chunks: std::mem::take(&mut self.chunks),
             owned: std::mem::take(&mut self.owned),
+            owned_top: self.owned_top,
             below: self.below,
             top: self.top,
             end: self.end,
             frozen: self.frozen,
             peak: self.peak,
         };
+        self.owned_top = 0;
         self.below = 0;
         self.top = 0;
         self.end = 0;
@@ -716,6 +769,7 @@ impl Regions {
     pub(crate) fn close(&mut self, under: OpenRegion) {
         self.count_part();
         drop_owned(std::mem::replace(&mut self.owned, under.owned).into_iter());
+        self.owned_top = under.owned_top;
         let ended = std::mem::replace(&mut self.chunks, under.chunks);
         self.held -= ended.iter().map(|chunk| chunk.bytes as u64).sum::<u64>();
         self.spare.extend(ended);
@@ -730,7 +784,6 @@ impl Regions {
     /// where it pauses: its frames read what they froze there until
     /// `kept` is dropped.
     pub(crate) fn keep_in(&mut self, kept: &Kept) {
-        self.peak = self.peak.max(self.below + self.top);
         if self.chunks.is_empty() {
             return;
         }
@@ -746,17 +799,18 @@ impl Regions {
             },
             kept,
         );
+        self.owned_top = 0;
         self.below = 0;
         self.top = 0;
         self.end = 0;
     }
 
     fn count_part(&mut self) {
-        let peak = self.peak.max(self.below + self.top);
+        let peak = self.peak;
         let measure = &mut self.measure;
         measure.parts += 1;
         measure.most_part_held = measure.most_part_held.max(peak as u64);
-        measure.part_held[((usize::BITS - peak.leading_zeros()) as usize).min(31)] += 1;
+        measure.part_held[held_bucket(peak as u64)] += 1;
         if self.frozen > 0 {
             measure.parts_with_region += 1;
             measure.bytes += self.frozen as u64;
@@ -778,6 +832,7 @@ impl Drop for Regions {
 pub(crate) struct OpenRegion {
     chunks: Vec<Chunk>,
     owned: Vec<OwnedValue>,
+    owned_top: u64,
     below: usize,
     top: usize,
     end: usize,

@@ -27,6 +27,10 @@
 //!   `kept_region_bytes`, `kept_region_used`: the chunks paused runs moved
 //!   into the world's `Kept`, and what was frozen in them;
 //!   `most_region_held`: the most bytes of chunks held at once;
+//!   `most_part_held`, `part_held`: the most bytes one part held at once,
+//!   given back as its calls ended, and how many parts held each most,
+//!   as `bytes:parts` by buckets of a quarter of a power of two, each
+//!   named by the fewest bytes it holds;
 //! - `most_fuel_spent`: the most waiting calls the computations of one
 //!   rule began (`waiting.rs`, `STEPS`).
 //!
@@ -74,6 +78,7 @@ pub(crate) fn measure(
          waited_in_place={}\ttrials={}\ttrial_instructions={}\t\
          parts={}\tparts_with_region={}\tregion_bytes={}\tmost_region_bytes={}\t\
          kept_region_bytes={}\tkept_region_used={}\tmost_region_held={}\t\
+         most_part_held={}\tpart_held={}\t\
          most_fuel_spent={most_fuel_spent}\n",
         computed.computations.total(),
         computed.stopped.total(),
@@ -89,6 +94,15 @@ pub(crate) fn measure(
         regions.kept_bytes,
         regions.kept_used,
         regions.most_held,
+        regions.most_part_held,
+        regions
+            .part_held
+            .iter()
+            .enumerate()
+            .filter(|(_, count)| **count > 0)
+            .map(|(bucket, count)| format!("{}:{count}", luminus_rules::held_of_bucket(bucket)))
+            .collect::<Vec<_>>()
+            .join(","),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

@@ -1451,6 +1451,12 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_rules/src/runs/region.rs",
+        &["HELD_BUCKETS"],
+        "the buckets of the measure of what a part of a run held: what is counted, never what \
+         a run gives",
+    ),
+    (
+        "luminus_rules/src/runs/region.rs",
         &["ALIGNMENT"],
         "the alignment of a chunk of a run's region, the most an item frozen may want: where \
          items are placed, never what they are",

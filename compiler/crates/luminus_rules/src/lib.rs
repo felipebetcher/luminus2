@@ -39,9 +39,10 @@ pub use requests::{
     variable_value,
 };
 pub use runs::{
-    Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, HoldsNoRegion,
-    InRun, Mark, Paused, Pushed, Region, RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting,
-    begin, drive, region_in_use, region_measure, take_up, taken,
+    Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, HELD_BUCKETS,
+    HoldsNoRegion, InRun, Mark, Paused, Pushed, Region, RegionMeasure, Root, Run, Spent, Start,
+    Waitable, Waiting, begin, drive, held_bucket, held_of_bucket, region_in_use, region_measure,
+    take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};
