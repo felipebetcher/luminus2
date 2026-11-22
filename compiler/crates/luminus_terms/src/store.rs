@@ -14,7 +14,7 @@
 //! | sort | class | in a builder its site, or zero at the lowest level; in a block whether it has one | |
 //! | unknown | free range | the unknown | |
 //! | application | free range | start | function, count, arguments |
-//! | function, function type | free range | start | count and kind, body or result, then type, name, mark, whether it is `constant`, and default of each binder; in a builder, where the kind waits, then its unknown |
+//! | function, function type | free range | start | count and kind, body or result, then the type, the name, the mark with whether it is `constant` and what its default is, and the term of a given default or zero, of each binder (`BINDER`); in a builder, where the kind waits, then its unknown |
 //! | branch | free range | start | count of names, count of hypotheses, body, names, then the type of each hypothesis |
 //! | `match` | free range | start | scrutinee, motive, default branch or zero, the branch of the proof a quotient asks or zero, count, then the number of a constructor and its branch for each |
 //! | sequence | free range | start | names bound, result, count, words of the statements, then each statement |
@@ -346,46 +346,38 @@ pub(crate) fn pack_mark(mark: Option<Class>, constant: bool) -> u32 {
     pack_class(mark) | u32::from(constant) << 3
 }
 
-/// The mark and whether the binder is `constant` in the low 4 bits;
-/// above them zero for a written binder, one for a found one, and one
-/// more than the word of a given default.
-pub(crate) fn pack_mark_and_default(mark: Option<Class>, constant: bool, default: Default) -> u32 {
-    let default = match default {
-        Default::Written => 0,
-        Default::Found => 1,
-        Default::Given(term) => term.0.word() + 1,
-    };
-    with_default_word(pack_mark(mark, constant), default)
-        .expect("a builder holds fewer terms than a node can name")
-}
+/// The words of a binder of a function, a function type or a tuple type:
+/// its type, its name, its mark with whether it is `constant` and what
+/// its default is (`pack_default`), and the term of a given default, or
+/// zero. A default is a part of the node, as the type is.
+pub(crate) const BINDER: usize = 4;
 
-/// The word of the default in a packed binder: zero for a written one,
-/// one for a found one, and one more than the word of a given one. The
-/// one place that knows how many bits the mark takes.
-pub(crate) fn default_word(packed: u32) -> u32 {
-    packed >> 4
-}
-
-/// A packed binder whose default is given another word; none where the
-/// word is past the 28 bits it has, which a block of so many terms is
-/// refused for.
-pub(crate) fn with_default_word(packed: u32, default: u32) -> Result<u32, TooLarge> {
-    if default >= 1 << 28 {
-        return Err(TooLarge);
+/// The last two words of a binder: the mark and whether it is `constant`
+/// in the low 4 bits, above them zero for a written default, one for a
+/// found one and two for a given one; then the word of a given default,
+/// or zero.
+pub(crate) fn pack_default(mark: Option<Class>, constant: bool, default: Default) -> [u32; 2] {
+    let packed = pack_mark(mark, constant);
+    match default {
+        Default::Written => [packed, 0],
+        Default::Found => [packed | 1 << 4, 0],
+        Default::Given(term) => [packed | 2 << 4, term.0.word()],
     }
-    Ok(packed & 15 | default << 4)
 }
 
-pub(crate) fn unpack_mark_and_default(word: u32, base: u32) -> (Option<Class>, bool, Default) {
-    let default = match default_word(word) {
+/// The mark, whether the binder is `constant` and its default, from the
+/// last two words of a binder, as `pack_default` wrote them; `given`
+/// reads the term of a given default from its word.
+pub(crate) fn unpack_default(
+    [packed, word]: [u32; 2],
+    given: impl FnOnce(u32) -> Term,
+) -> (Option<Class>, bool, Default) {
+    let default = match packed >> 4 {
         0 => Default::Written,
         1 => Default::Found,
-        given => Default::Given(Term(
-            Id::from_word(given - 1).expect("a given default is a term"),
-            base,
-        )),
+        _ => Default::Given(given(word)),
     };
-    let (mark, constant) = unpack_mark(word);
+    let (mark, constant) = unpack_mark(packed);
     (mark, constant, default)
 }
 
@@ -609,11 +601,11 @@ pub(crate) fn decode<'t, U>(
         tag @ (Tag::FunctionType | Tag::Function) => {
             let count = head_count(extra[0]) as usize;
             let kind = match head_kind(extra[0]) {
-                WAITS => Kinded::Waits(waiting_kind(extra[2 + 3 * count])),
+                WAITS => Kinded::Waits(waiting_kind(extra[2 + BINDER * count])),
                 stated => Kinded::Is(unpack_kind(stated)),
             };
             let binders = Binders {
-                words: &extra[2..2 + 3 * count],
+                words: &extra[2..2 + BINDER * count],
                 offsets: offsets.from(1),
             };
             if tag == Tag::FunctionType {
@@ -657,7 +649,7 @@ pub(crate) fn decode<'t, U>(
             let count = head_count(extra[0]) as usize;
             Form::TupleType {
                 binders: Binders {
-                    words: &extra[2..2 + 3 * count],
+                    words: &extra[2..2 + BINDER * count],
                     offsets: offsets.from(1),
                 },
             }

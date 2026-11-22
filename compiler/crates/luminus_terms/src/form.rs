@@ -2281,7 +2281,7 @@ pub struct Binders<'t> {
 impl Binders<'_> {
     #[must_use]
     pub fn len(self) -> usize {
-        self.words.len() / 3
+        self.words.len() / crate::store::BINDER
     }
 
     #[must_use]
@@ -2291,9 +2291,11 @@ impl Binders<'_> {
 
     #[must_use]
     pub fn get(self, index: usize) -> Binder {
-        let words = &self.words[index * 3..index * 3 + 3];
+        let words = &self.words[index * crate::store::BINDER..(index + 1) * crate::store::BINDER];
         let (mark, constant, default) =
-            crate::store::unpack_mark_and_default(words[2], self.offsets.of(2 * index + 1));
+            crate::store::unpack_default([words[2], words[3]], |word| {
+                self.offsets.term(word, 2 * index + 1)
+            });
         Binder {
             type_: self.offsets.term(words[0], 2 * index),
             name: Id::from_word(words[1]),

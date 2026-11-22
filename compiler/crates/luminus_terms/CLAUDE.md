@@ -35,8 +35,8 @@ only way to make one, and the block a finished one is frozen into.
 - A binder of a function or of a function type, and a statement that
   binds one name, hold whether their type is written `constant T`
   (`Binder::constant`, `Bound::Bind`): a key, or a constant of a
-  sequence. The bit is packed beside the mark, and `store.rs` reads the
-  default of a packed binder in one place (`default_word`).
+  sequence. The bit is packed beside the mark. A default given is a part
+  of the node, a word of its own as the binder's type is (`BINDER`).
 - A declared member holds the mark its name holds its value at, how
   many binders of its function type stand before `...` where it writes
   one, which only the C boundary reads, and the polarity of each binder
@@ -203,7 +203,6 @@ walk of the store (`Form`, freeze, sharing) matches each with no arm for
 the others, so a new tag does not compile until each says what its
 children are. The first word of a statement and of a node that binds
 names packs a count over two bits, written and read by `head_word`,
-`head_count` and `head_kind` alone; the word that holds the default of a
-packed binder refuses past its 28 bits (`with_default_word`).
+`head_count` and `head_kind` alone.
 
 It depends on `luminus_structures`.

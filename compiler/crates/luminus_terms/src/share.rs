@@ -45,16 +45,15 @@
 use luminus_structures::{Id, Table};
 
 use crate::form::{ABSOLUTE, Declaration, Term};
-use crate::store::{Node, StatementKind, Store, Tag};
+use crate::store::{BINDER, Node, StatementKind, Store, Tag};
 use luminus_structures::Map;
 
-/// A child of a node: where its word is in the record of the node, the
-/// number of its offset, and whether the word packs it above a mark.
+/// A child of a node: where its word is in the record of the node, and
+/// the number of its offset.
 #[derive(Clone, Copy)]
 struct Child {
     at: u32,
     ordinal: u32,
-    packed: bool,
 }
 
 /// What a node of the copy came to.
@@ -213,11 +212,6 @@ impl Sharer {
     /// The node of the copy a child word of a record names.
     fn child(&self, record: u32, child: Child) -> Id<Node> {
         let word = self.from.extra[(record + child.at) as usize];
-        let word = if child.packed {
-            crate::store::default_word(word) - 1
-        } else {
-            word
-        };
         Id::from_word(word).expect("a child is a node")
     }
 
@@ -251,53 +245,47 @@ impl Sharer {
     fn children(&self, node: Node) -> (Vec<Child>, u32) {
         let extra = self.from.words(node);
         let mut children = Vec::new();
-        let mut child = |at: usize, ordinal: usize, packed: bool| {
-            let present = if packed {
-                crate::store::default_word(extra[at]) > 1
-            } else {
-                extra[at] != 0
-            };
-            if present {
+        let mut child = |at: usize, ordinal: usize| {
+            if extra[at] != 0 {
                 children.push(Child {
                     at: at as u32,
                     ordinal: ordinal as u32,
-                    packed,
                 });
             }
         };
         let ordinals = match node.tag() {
             Tag::Application => {
                 let count = extra[1] as usize;
-                child(0, 0, false);
+                child(0, 0);
                 for argument in 0..count {
-                    child(2 + argument, 1 + argument, false);
+                    child(2 + argument, 1 + argument);
                 }
                 1 + count
             }
             Tag::FunctionType | Tag::Function | Tag::TupleType => {
                 let count = crate::store::head_count(extra[0]) as usize;
                 for binder in 0..count {
-                    child(2 + 3 * binder, 1 + 2 * binder, false);
-                    child(4 + 3 * binder, 2 + 2 * binder, true);
+                    child(2 + BINDER * binder, 1 + 2 * binder);
+                    child(5 + BINDER * binder, 2 + 2 * binder);
                 }
-                child(1, 0, false);
+                child(1, 0);
                 1 + 2 * count
             }
             Tag::Branch => {
                 let (names, hypotheses) = (extra[0] as usize, extra[1] as usize);
                 for hypothesis in 0..hypotheses {
-                    child(3 + names + hypothesis, 1 + hypothesis, false);
+                    child(3 + names + hypothesis, 1 + hypothesis);
                 }
-                child(2, 0, false);
+                child(2, 0);
                 1 + hypotheses
             }
             Tag::Match => {
                 let count = extra[4] as usize;
                 for part in 0..4 {
-                    child(part, part, false);
+                    child(part, part);
                 }
                 for branch in 0..count {
-                    child(6 + 2 * branch, 4 + branch, false);
+                    child(6 + 2 * branch, 4 + branch);
                 }
                 4 + count
             }
@@ -309,89 +297,89 @@ impl Sharer {
                     let names = crate::store::head_count(extra[at]) as usize;
                     match crate::store::statement_kind(extra[at]) {
                         StatementKind::Bind => {
-                            child(at + 1, at - 2, false);
-                            child(at + 4, at + 1, false);
+                            child(at + 1, at - 2);
+                            child(at + 4, at + 1);
                             at += 5;
                         }
                         StatementKind::Open => {
-                            child(at + 1, at - 2, false);
+                            child(at + 1, at - 2);
                             at += 2 + names;
                         }
                         StatementKind::Join => {
-                            child(at + 1, at - 2, false);
-                            child(at + 4, at + 1, false);
+                            child(at + 1, at - 2);
+                            child(at + 4, at + 1);
                             at += 5 + names;
                         }
                         StatementKind::Take => {
-                            child(at + 1, at - 2, false);
-                            child(at + 3, at, false);
-                            child(at + 5, at + 2, false);
+                            child(at + 1, at - 2);
+                            child(at + 3, at);
+                            child(at + 5, at + 2);
                             let hypotheses = extra[at + 4] as usize;
                             let others = 2 * extra[at + 6] as usize;
                             for pair in (0..others).step_by(2) {
-                                child(at + 8 + pair, at + 5 + pair, false);
+                                child(at + 8 + pair, at + 5 + pair);
                             }
                             let types = at + 7 + others + names;
                             for hypothesis in 0..hypotheses {
-                                child(types + hypothesis, types + hypothesis - 3, false);
+                                child(types + hypothesis, types + hypothesis - 3);
                             }
                             at = types + hypotheses;
                         }
                     }
                 }
-                child(1, 0, false);
+                child(1, 0);
                 1 + extra[3] as usize
             }
             Tag::Tuple => {
                 let count = extra[0] as usize;
                 for field in 0..count {
-                    child(1 + field, field, false);
+                    child(1 + field, field);
                 }
                 count
             }
             Tag::Projection | Tag::Number => {
-                child(0, 0, false);
+                child(0, 0);
                 1
             }
             Tag::Offset | Tag::Field | Tag::Cut => {
-                child(0, 0, false);
-                child(1, 1, false);
+                child(0, 0);
+                child(1, 1);
                 2
             }
             Tag::List => {
                 let count = extra[1] as usize;
-                child(0, 0, false);
+                child(0, 0);
                 for item in 0..count {
-                    child(2 + item, 1 + item, false);
+                    child(2 + item, 1 + item);
                 }
                 1 + count
             }
             Tag::Mend => {
                 let count = extra[2] as usize;
-                child(0, 0, false);
-                child(1, 1, false);
+                child(0, 0);
+                child(1, 1);
                 for piece in 0..count {
-                    child(3 + piece, 2 + piece, false);
+                    child(3 + piece, 2 + piece);
                 }
                 2 + count
             }
             Tag::Array => {
                 let count = (extra[2] >> 1) as usize;
-                child(0, 0, false);
-                child(1, 1, false);
+                child(0, 0);
+                child(1, 1);
                 for item in 0..count {
-                    child(3 + item, 2 + item, false);
+                    child(3 + item, 2 + item);
                 }
                 2 + count
             }
             Tag::Cast | Tag::Ap | Tag::Sized => {
                 for part in 0..4 {
-                    child(part, part, false);
+                    child(part, part);
                 }
                 4
             }
             Tag::Decided => {
-                child(0, 0, false);
+                child(0, 0);
                 1
             }
             // A leaf has no child, and a frozen block holds no unknown.
@@ -406,7 +394,7 @@ impl Sharer {
         match node.tag() {
             Tag::Application => 2 + extra[1] as usize,
             Tag::FunctionType | Tag::Function | Tag::TupleType => {
-                2 + 3 * crate::store::head_count(extra[0]) as usize
+                2 + BINDER * crate::store::head_count(extra[0]) as usize
             }
             Tag::Branch => 3 + (extra[0] + extra[1]) as usize,
             Tag::Match => 5 + 2 * extra[4] as usize,
@@ -443,12 +431,7 @@ impl Sharer {
                     let shared = self.done[self.child(open.record, child).index()]
                         .expect("children are shared before parents");
                     let word = &mut key[1 + child.at as usize];
-                    *word = if child.packed {
-                        crate::store::with_default_word(*word, shared.node.word() + 1)
-                            .expect("a shared block holds no more terms than the copy")
-                    } else {
-                        shared.node.word()
-                    };
+                    *word = shared.node.word();
                 }
                 if open.sited {
                     key.extend_from_slice(&open.offsets);

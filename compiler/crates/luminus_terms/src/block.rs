@@ -27,7 +27,7 @@ use crate::builder::TermBuilder;
 
 use crate::form::{Declaration, Import, Kind, Member, Site, Target, Term, Termination, Unknown};
 use crate::levels::Levels;
-use crate::store::{Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
+use crate::store::{BINDER, Entry, Node, StatementKind, Store, Tag, WAITS, pack_kind};
 use luminus_structures::Map;
 
 pub struct Block {
@@ -845,12 +845,10 @@ impl Freezer<'_> {
             }
             Tag::FunctionType | Tag::Function | Tag::TupleType => {
                 let count = crate::store::head_count(extra[0]);
-                for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
+                let binders = &extra[2..2 + BINDER * count as usize];
+                for (position, binder) in binders.chunks(BINDER).enumerate() {
                     word(binder[0], position as u32);
-                    word(
-                        crate::store::default_word(binder[2]).saturating_sub(1),
-                        position as u32,
-                    );
+                    word(binder[3], position as u32);
                 }
                 word(extra[1], count);
             }
@@ -1052,7 +1050,7 @@ impl Freezer<'_> {
                 (height, range) = (self.height(inside), self.range(inside, count));
                 // A kind that waited is stated as it was found.
                 let head = if crate::store::head_kind(extra[0]) == WAITS {
-                    let unknown = Unknown(extra[2 + 3 * count as usize]);
+                    let unknown = Unknown(extra[2 + BINDER * count as usize]);
                     let found = self.kinds.get(unknown.index()).copied().flatten();
                     let kind = found.ok_or(FreezeError::Unsolved(unknown))?;
                     crate::store::head_word(count, pack_kind(kind))
@@ -1060,24 +1058,17 @@ impl Freezer<'_> {
                     extra[0]
                 };
                 self.to.extra.extend([head, inside]);
-                for (position, binder) in extra[2..2 + 3 * count as usize].chunks(3).enumerate() {
+                let binders = &extra[2..2 + BINDER * count as usize];
+                for (position, binder) in binders.chunks(BINDER).enumerate() {
                     let position = position as u32;
                     let type_ = self.copied(piece, binder[0], position);
-                    let default = match crate::store::default_word(binder[2]) {
-                        kind @ (0 | 1) => kind,
-                        given => self.copied(piece, given - 1, position) + 1,
-                    };
-                    let given = default.saturating_sub(1);
-                    height = height.max(self.height(type_)).max(self.height(given));
+                    let default = self.copied(piece, binder[3], position);
+                    height = height.max(self.height(type_)).max(self.height(default));
                     range = range
                         .max(self.range(type_, position))
-                        .max(self.range(given, position));
+                        .max(self.range(default, position));
                     let name = self.name(binder[1]);
-                    self.to.extra.extend([
-                        type_,
-                        name,
-                        crate::store::with_default_word(binder[2], default)?,
-                    ]);
+                    self.to.extra.extend([type_, name, binder[2], default]);
                 }
                 Node::new(tag, range, start as u32)?
             }

@@ -17,8 +17,8 @@ use luminus_structures::{Id, Name, Table};
 use crate::builder::{Bound, JoinEnds};
 use crate::form::{Binder, Branch, Default, Kinded, Term};
 use crate::store::{
-    BIND, JOIN, LABEL, Node, OPEN, ORDERED, TAKE, Tag, UNBOUNDED, WAITS, head_word, pack_kind,
-    pack_mark, pack_mark_and_default, range_of,
+    BIND, JOIN, LABEL, Node, OPEN, ORDERED, TAKE, Tag, UNBOUNDED, WAITS, head_word, pack_default,
+    pack_kind, pack_mark, range_of,
 };
 
 /// What a store says of its nodes that an encoder reads: the free range
@@ -115,11 +115,8 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
             }
             self.out.push(binder.type_.0.word());
             self.out.push(binder.name.map_or(0, Id::word));
-            self.out.push(pack_mark_and_default(
-                binder.mark,
-                binder.constant,
-                binder.default,
-            ));
+            self.out
+                .extend(pack_default(binder.mark, binder.constant, binder.default));
         }
         if let Kinded::Waits(word) = kind {
             self.mentions_unknown = true;

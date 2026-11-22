@@ -393,10 +393,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Err(unrenamed) => return Ok(Err(unrenamed)),
             };
             let default = match binder.default {
-                // The store that grows packs a default into its binder by
-                // the word of its term, which is wider than the field:
-                // a binder with a default is not written yet.
-                Default::Given(_) => return Ok(Err(Unrenamed::Unwritable)),
+                Default::Given(default) => {
+                    let value = self
+                        .evaluate(closure.source, closure.instance, environment, default)
+                        .await?;
+                    match self.renamed(value, inversion, under).await? {
+                        Ok(default) => Default::Given(default),
+                        Err(unrenamed) => return Ok(Err(unrenamed)),
+                    }
+                }
                 other => other,
             };
             let binder = Binder {

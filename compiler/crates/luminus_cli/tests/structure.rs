@@ -1361,6 +1361,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "luminus_terms/src/store.rs",
+        &["BINDER"],
+        "the layout: the words of a binder of a function, a function type or a tuple type",
+    ),
+    (
+        "luminus_terms/src/store.rs",
         &["FIELD_LIMIT"],
         "a bound: a block past it is refused at freeze (FreezeError::TooLarge), \
          reported as a budget passed",
