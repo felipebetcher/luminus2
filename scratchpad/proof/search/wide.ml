@@ -128,9 +128,8 @@ let ending_of blocks (m : machine) =
    such theorem is proved, so their order is kept. `FINGERPRINT=exact`
    merges only machines equal as data.
 
-   With [alike], a layer's equations are read as a multiset, and an
-   obligation's too: what the order proofs over the holes' store are to
-   show is alike. Local confluence meets up to it, and every two
+   With [alike], a layer's equations are read as a multiset: what the
+   order proofs over the holes' store are to show is alike. Local confluence meets up to it, and every two
    machines reached that are alike so but not the same must step to
    alike machines (`alike_steps`). *)
 let exact = Sys.getenv_opt "FINGERPRINT" = Some "exact"
@@ -141,9 +140,7 @@ let fingerprint ?(log = true) ?(alike = false) (m : machine) =
   let made_eqs l = List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l in
   let layer l = latest (List.filter (fun (f, _) -> match fact_of_code f with Owned _ -> true | Made _ -> false) l)
                 @ (if alike then List.sort compare (made_eqs l) else made_eqs l) in
-  let owed o = match o with Owed (r, e, d) -> Owed (r, (if alike then List.sort compare e else e), List.sort compare d) in
-  let group g = { g with layer = layer g.layer; made = List.sort compare g.made;
-                         owes = List.sort compare (List.map owed g.owes) } in
+  let group g = { g with layer = layer g.layer; made = List.sort compare g.made } in
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
                     sorted Fun.id m.aside, List.sort compare m.verdicts,
                     if log then sorted Fun.id m.said else []))
@@ -535,11 +532,12 @@ let rec checks_of ?l (m : machine) =
           | Made c -> made_around h.gid c &&
                       (match Engine.holes_of shape_of v with Some hs -> List.for_all (made_around h.gid) hs | None -> false)) h.layer)
       m.groups in
-  (* the layers from a group out to the innermost round have a unifier as
-     a step ends (rules/Invariants.v, layers_agree) *)
+  (* the layers of every chain have a unifier as a step ends
+     (rules/Invariants.v, layers_agree) *)
   let layers_agree = List.for_all (fun h ->
-      let stretch = Engine.upto_round m (Engine.chain m h.gid) in
-      Engine.agree shape_of m (List.filter (fun x -> List.mem x.gid stretch) m.groups) [] = Some true) m.groups in
+      let eqs = List.concat_map (fun g -> List.map (fun (x, v) -> Engine.equation x v) (Engine.equations (Engine.layer_of m g)))
+                  (Engine.chain m h.gid) in
+      match Engine.unify shape_of 4096 (Engine.depth_of m) [] eqs with Engine.Solved _ -> true | _ -> false) m.groups in
   (* shape facts (rules/Invariants.v, root_kind, items_home, blocks_top)
      and the stronger layers_on_way: a layer's facts were made on its way
      up to its frame *)
@@ -830,7 +828,7 @@ let show_machine (m : machine) =
   let prog = function Ret _ -> "ret" | Ask _ -> "ask" | Tell (Made x, v, _) -> Printf.sprintf "tell ?%d=%d" x v | Tell _ -> "tell"
     | Check _ -> "check" | Put _ -> "put" | Attempt _ -> "attempt" in
   String.concat "\n" (
-    List.map (fun g -> Printf.sprintf "  group %s up %s %s made %s main %s layer %s owes %d" (ints g.gid) (ints g.up) (kind g.kind) (ints g.made) (res g.main) (eqs g.layer) (List.length g.owes)) m.groups
+    List.map (fun g -> Printf.sprintf "  group %s up %s %s made %s main %s layer %s" (ints g.gid) (ints g.up) (kind g.kind) (ints g.made) (res g.main) (eqs g.layer)) m.groups
     @ List.map (fun t -> Printf.sprintf "  task in %s at %s: %s" (ints t.group_of) (ints t.place_of) (prog t.prog_of)) m.tasks
     @ [Printf.sprintf "  awaiting %d items %d aside %d" (List.length m.awaiting) (List.length m.items) (List.length m.aside)])
 let debug_alike m1 next1 m2 next2 =
@@ -1469,25 +1467,30 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok 0 -> on (fun u y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))))
          | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
-    "9b. a round tells ?y = Bool of a hole made outside it that nothing else binds, and runs again: kept, ?y = Bool, as in Design.v",
+    "9b. a round tells ?y = Bool of a hole made outside it that nothing else binds, and runs again: refused as stuck, since the store around never entails it; Design.v answers Bool",
     [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok _ -> on (fun _ y _ -> tell y bool (ret 4)) | Refused d -> Ret (Refused d))) ], Refuses;
+    "9h. the same, and ?y = Bool beside the round: it runs again once the store around entails what it told, Bool",
+    [ (10, try_ (giving 2 [ 21 ] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
+      (21, eq (fun _ y _ -> tell y bool));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok _ -> on (fun _ y _ -> tell y bool (ret 4)) | Refused d -> Ret (Refused d))) ], Answers bool;
-    "9c. a round's first run tells ?y = Bool of a hole made outside it, its second ?y = Nat: no read of the round sees ?y, so ?y = Nat, as in Design.v",
+    "9c. a round's first run tells ?y = Bool of a hole made outside it, its second ?y = Nat: refused as stuck, the first run waiting for the store around; Design.v answers Nat",
     [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok 0 -> on (fun _ y _ -> tell y bool (ret 4))
-         | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Answers nat;
-    "9g. the same, the first run reading ?y = Bool through ?x = ?y of its own ?x: refused, where Design.v forgets the first run",
+         | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
+    "9g. the same, the first run reading ?y = Bool through ?x = ?y of its own ?x: refused as stuck; Design.v forgets the first run and answers Nat",
     [ (10, try_ (giving 2 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 1) ret))));
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok 0 -> on (fun _ y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x y (head x ret))))
          | Ok x -> on (fun _ y _ -> tell y nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
-    "9d. a first run tells ?x = ?u and ?x = Bool of its own ?x, the second ?x = Nat of its own ?x at the same place: the two are not one hole, kept",
+    "9d. a first run tells ?x = ?u and ?x = Bool of its own ?x, which bind ?u, the second ?x = Nat of its own ?x at the same place: refused as stuck; Design.v keeps the round",
     [ (10, try_ (giving 2 [] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
       (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
          | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in tell x u (tell x bool (ret 4))))
-         | Ok x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)) | Refused d -> Ret (Refused d))) ], Answers 4;
+         | Ok x -> holes 1 (fun xs -> tell (List.hd xs) nat (ret x)) | Refused d -> Ret (Refused d))) ], Refuses;
     "9e. the same, and ?u = Nat beside the round, which refutes what its first run told: refused",
     [ (10, try_ (giving 2 [ 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
       (21, eq (fun u _ _ -> tell u nat));
@@ -1522,6 +1525,20 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
          | Ok 0 -> on (fun y w _ -> tell y bool (Attempt (holes 1 (fun xs -> let x = List.hd xs in
                      tell x (lst w) (Ask (AtLeast (Made x, lst bool), fun _ -> ret 1))), fun r -> match r with Ok v -> ret v | Refused _ -> ret 0)))
          | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
+    (* A round whose own tells bind a hole made outside it only together:
+       ?x = ?u and ?x = Bool, side by side, of its own ?x. It reads ?x at
+       least Bool and answers what it assumed, so it is kept as it
+       answers, and its frame holds ?u = Bool. A rule that made the
+       second of the two tells wait for the store around would let the
+       read through in one order and not the other. *)
+    "12. a round tells ?x = ?u and ?x = Bool side by side, of its own ?x, reads ?x at least Bool and is kept: ?u = Bool",
+    [ (10, try_ (giving 1 [] (fun hs -> Ask (Ruled (25, [ 0 ]), fun _ -> head (List.nth hs 0) ret))));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun u _ _ -> holes 1 (fun xs -> let x = List.hd xs in
+                     Put (Define (0, t holds [ x; u ]), Check (27, [ 1 ], 0, Check (28, [ 1 ], 0,
+                       Ask (AtLeast (Made x, bool), fun _ -> ret 0))), fun r -> Ret r)))
+         | Ok x -> ret x | Refused d -> Ret (Refused d)));
+      (27, on (fun x u _ -> tell x u (ret 0))); (28, on (fun x _ _ -> tell x bool (ret 0))) ], Answers bool;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
@@ -1606,6 +1623,135 @@ let random_holes_part seed count =
   cap := 5_000;
   for i = 1 to count do check_holes_opt (random_holes st (i mod 2 = 0)) done;
   Printf.printf "  %d cut short at %d states\n" (!cut - cuts) !cap;
+  cut := cuts; cap := saved;
+  count
+
+(* Random programs that nest attempts, trials and rounds, each a level
+   of the holes' store. A level makes holes, gives every hole made so far
+   to producers beside each other (checks telling equations of them), may
+   make a check of a later stage whose trial runs a level of its own, and
+   then reads the head of a hole, or goes on in an attempt or a round
+   around a level inside. A round's first run is the level inside; its
+   next run, from what the first answered, may tell equations of its own.
+   No verdict is expected but one in every order, with the invariants,
+   local confluence and alike machines stepping alike. A failure is
+   shrunk to its smallest program. *)
+type wrap = In_attempt | In_round of (int * spec) list option
+type level = { fresh : int; producers : (int * spec) list list; trial : level option;
+               inner : (wrap * level) option; read : int }
+let rec show_level l =
+  let eqs e = String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ show_spec x) e) in
+  Printf.sprintf "{%d new%s%s; %s}" l.fresh
+    (String.concat "" (List.map (fun e -> " | " ^ eqs e) l.producers))
+    (match l.trial with Some t -> " | trial " ^ show_level t | None -> "")
+    (match l.inner with
+     | None -> "read " ^ show_spec (Hole_ l.read)
+     | Some (In_attempt, i) -> "attempt " ^ show_level i
+     | Some (In_round again, i) -> "round " ^ show_level i ^ (match again with Some e -> " then " ^ eqs e | None -> ""))
+let rec random_level st seen depth =
+  let fresh = if seen = 0 then 1 + Random.State.int st 2 else Random.State.int st 2 in
+  let n = seen + fresh in
+  let eqs () = List.init (1 + Random.State.int st 2) (fun _ -> (Random.State.int st n, random_spec st n 1)) in
+  let producers = List.init (Random.State.int st 3) (fun _ -> eqs ()) in
+  let trial = if depth > 0 && Random.State.int st 4 = 0 then Some (random_level st n (depth - 1)) else None in
+  let inner = if depth > 0 then match Random.State.int st 3 with
+      | 0 -> Some (In_attempt, random_level st n (depth - 1))
+      | 1 -> Some (In_round (if Random.State.bool st then Some (eqs ()) else None), random_level st n (depth - 1))
+      | _ -> None else None in
+  { fresh; producers; trial; inner; read = Random.State.int st n }
+(* The rules of a level, numbered from [q]: producers from 60, trials'
+   questions (stage 1) from 50, rounds from 40. *)
+let nest_lang rules = { improve; final; whole = (fun _ -> None);
+                        declare = (fun q -> if q >= 40 && q < 50 then decl ~assumed:0 0 else if q >= 50 && q < 60 then decl 1 else decl 0);
+                        rule = (fun q -> match List.assoc_opt q rules with Some p -> p | None -> ret 0) }
+(* A level with its questions numbered: its producers', its trial's and
+   its round's. The programs hold only data, so a state is fingerprinted
+   by what its closures hold, with no cycle through a table of rules. *)
+type numbered = { lvl : level; prods : int list; trial_q : (int * numbered) option; inner_q : (wrap * int * numbered) option }
+let rec number (p, t, r) l =
+  let prods = List.mapi (fun i _ -> p + i) l.producers in
+  let next = (p + List.length prods, t, r) in
+  let trial_q, (p, t, r) = match l.trial with
+    | Some tl -> let (p', t', r') = next in let tn, nx = number (p', t' + 1, r') tl in Some (t', tn), nx
+    | None -> None, next in
+  let inner_q, nx = match l.inner with
+    | Some (w, i) -> let ni, nx = number (p, t, r + 1) i in Some (w, r, ni), nx
+    | None -> None, (p, t, r) in
+  { lvl = l; prods; trial_q; inner_q }, nx
+let tells hs eqs k = List.fold_right (fun (i, x) k -> tell (List.nth hs i) (build hs x) k) eqs k
+(* [len]: the length of the scope the level runs in *)
+let rec nest_prog hs len n =
+  holes n.lvl.fresh (fun ls -> let hs' = hs @ ls in
+    let checks = n.prods @ (match n.trial_q with Some (q, _) -> [ q ] | None -> []) in
+    let body = match n.inner_q with
+      | None -> head (List.nth hs' n.lvl.read) ret
+      | Some (In_attempt, _, i) -> Attempt (nest_prog hs' (len + 1) i, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99)
+      | Some (In_round _, q, _) -> Ask (Ruled (q, [ len ]), fun r -> match r with Ok v -> ret v | Refused _ -> ret 98) in
+    Put (Define (0, t holds hs'), List.fold_right (fun q k -> Check (q, [ len ], 0, k)) checks body, fun r -> Ret r))
+let rec nest_rules n =
+  List.map2 (fun q e -> (q, given (fun hs -> tells hs e (ret 0)))) n.prods n.lvl.producers
+  @ (match n.trial_q with Some (q, tn) -> (q, given (fun hs -> Attempt (nest_prog hs 1 tn, fun _ -> ret 0))) :: nest_rules tn | None -> [])
+  @ (match n.inner_q with
+     | Some (In_round again, q, i) ->
+         (q, Ask (Ruled (q, [ 0 ]), fun r -> match r with
+            | Ok 0 -> given (fun hs -> nest_prog hs 1 i)
+            | Ok x -> (match again with Some e -> given (fun hs -> tells hs e (ret x)) | None -> ret x)
+            | Refused d -> Ret (Refused d))) :: nest_rules i
+     | Some (In_attempt, _, i) -> nest_rules i
+     | None -> [])
+let nest_program top =
+  let n, _ = number (60, 50, 40) top in
+  (show_level top, (10, try_ (nest_prog [] 0 n)) :: nest_rules n, None)
+(* Smaller levels: a part dropped or made plainer. *)
+let rec smaller l =
+  let drop i xs = List.filteri (fun j _ -> j <> i) xs in
+  let ok l' = let rec seen_ok n l = let n = n + l.fresh in
+                l.read < n && List.for_all (List.for_all (fun (i, x) -> let rec ok_s = function
+                  | Hole_ j -> j < n | Atom _ -> true | List_ a -> ok_s a | Pair_ (a, b) -> ok_s a && ok_s b in i < n && ok_s x)) l.producers
+                && (match l.trial with Some t -> seen_ok n t | None -> true)
+                && (match l.inner with Some (_, i) -> seen_ok n i | None -> true) in seen_ok 0 l' in
+  List.filter ok (
+    List.mapi (fun i _ -> { l with producers = drop i l.producers }) l.producers
+    @ List.concat (List.mapi (fun i e -> List.mapi (fun j _ -> { l with producers = List.mapi (fun k e' -> if k = i then drop j e else e') l.producers })
+                                             (if List.length e > 1 then e else [])) l.producers)
+    @ (match l.trial with Some t -> { l with trial = None } :: List.map (fun t' -> { l with trial = Some t' }) (smaller t) | None -> [])
+    @ (match l.inner with
+       | Some (w, i) -> { l with inner = None }
+                        :: (match w with In_round (Some _) -> [ { l with inner = Some (In_round None, i) } ] | _ -> [])
+                        @ List.map (fun i' -> { l with inner = Some (w, i') }) (smaller i)
+       | None -> [])
+    @ (if l.fresh > 0 then [ { l with fresh = l.fresh - 1 } ] else []))
+let nest_failures () = let (_, f, _) = !confluence and (_, a, _) = !alike_steps and (_, b, _) = !broken in c3.fails + c5.fails + f + a + b
+let check_nest l = let (name, rules, _) = nest_program l in
+  let lang = nest_lang rules in
+  let before = nest_failures () in
+  let ends, was_cut, n = explore_with lang (lazy name) [] [0] [0] [] in
+  states := !states + n; if was_cut then incr cut;
+  let all = lazy (name ^ "\n      " ^ String.concat "\n      " (List.map show_ending ends)) in
+  note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false) all;
+  note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
+  nest_failures () > before
+let random_nest_part seed count =
+  let st = Random.State.make [| seed |] in
+  let saved = !cap and cuts = !cut and states0 = !states in
+  cap := 5_000;
+  let failed = ref None and failures = ref 0 in
+  for _ = 1 to count do
+    let l = random_level st 0 2 in
+    if check_nest l then begin incr failures; if !failed = None then failed := Some l end
+  done;
+  Printf.printf "  %d programs, %d states, %d failed, %d cut short at %d states\n" count (!states - states0) !failures (!cut - cuts) !cap;
+  (match !failed with
+   | Some l ->
+       (* shrink: take the first smaller program that still fails *)
+       let rec shrink l = match List.find_opt check_nest (smaller l) with Some l' -> shrink l' | None -> l in
+       let l' = shrink l in
+       let (name, _, _) = nest_program l' in
+       Printf.printf "  FAILED; smallest: %s\n" name;
+       if Sys.getenv_opt "SHOW" <> None then ignore (let (_, rules, _) = nest_program l' in
+         let ends, _, _ = explore_with (nest_lang rules) (lazy name) [] [0] [0] [] in
+         List.iter (fun e -> Printf.printf "      %s\n" (show_ending e)) ends)
+   | None -> ());
   cut := cuts; cap := saved;
   count
 
@@ -1884,6 +2030,7 @@ let quick () =
   part "facts read whole" (fun () -> List.iter check_freezing freezing; List.length freezing);
   part "holes as a store of equations" (fun () -> List.iter check_holes holes_programs; List.length holes_programs);
   part "holes, random" (fun () -> random_holes_part 7 60);
+  part "holes nested, random" (fun () -> random_nest_part 11 60);
   List.iter (fun (name, confluent, roles) ->
       checking := confluent;
       part ("family " ^ name) (fun () -> let systems = product (defaults (roles ())) in List.iter check_system systems; List.length systems))
@@ -1909,6 +2056,7 @@ let () =
     ignore (random_holes_part 7 draws);
     let (_, f1, _) = !confluence in
     Printf.printf "  random: %d programs, %d pairs apart, %d failures of verdict\n" draws (f1 - f0) (c3.fails + ch.fails - c0);
+    ignore (random_nest_part 11 (try int_of_string (Sys.getenv "NESTS") with _ -> 400));
     List.iter (fun ((name, _, _) as h) -> let (_, f0, _) = !confluence in check_holes h;
                 let (_, f1, _) = !confluence in if f1 > f0 then Printf.printf "  %d pairs apart in: %s\n" (f1 - f0) name)
       (match Sys.getenv_opt "HOLE" with
