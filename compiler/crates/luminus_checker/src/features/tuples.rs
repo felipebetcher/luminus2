@@ -13,7 +13,7 @@ use crate::values::Values as ValueList;
 use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, require, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Read};
 
 use crate::World;
@@ -69,7 +69,7 @@ pub(crate) fn infer_tuple_type<'w, 'b>(
         levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
+            require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
         }
         // A default is checked once, here, against its field's type
         // (`language/syntax.md`, Defaults).

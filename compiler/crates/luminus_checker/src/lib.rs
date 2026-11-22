@@ -50,15 +50,15 @@ mod values;
 mod waiting;
 mod world;
 
-use luminus_machine::{Ending, Machine};
-use luminus_rules::{NothingIn, Rules as _, Value as _, asked};
+use luminus_machine::{Ending, Failure, Machine};
+use luminus_rules::{NothingIn, Reason, Refusal, Rules as _, Value as _, asked};
 use luminus_structures::{GrowingStack, Stacks, deeper};
 use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks, Settled};
 use crate::features::{
-    block, casts, constants, copies, decided, declarations, functions, known, levels, matches,
-    memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
+    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
+    matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -126,6 +126,7 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
                 .rule(block::declare)
                 .rule(block::define)
         })
+        .feature::<conversion::Conversion, _>(|feature| feature.rule(conversion::compare))
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))
         .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
@@ -207,7 +208,7 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
             let table = world.tables.get(table).clone();
             (Verdict::Admitted, String::new(), Some(table))
         }
-        (_, Some(Err(refusal))) => match world.fault_of(refusal) {
+        (_, Some(Err(refusal))) => match world.fault_of(met(&machine, refusal)) {
             Some(fault) => refused(fault),
             None => (Verdict::Stopped, format!("{refusal:?}"), None),
         },
@@ -219,4 +220,26 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
     let spent = (ended.0 - counted.0, ended.1 - counted.1);
     measure::measure(counts, steps, &mut world, start.elapsed(), spent);
     said
+}
+
+/// What refused the block: a conflict, where a requirement met it, is the
+/// refusal its question gave (`features/conversion.rs`), which the
+/// engine logs and no rule sees.
+fn met<'w, W: luminus_rules::Shareable + 'w, R: luminus_rules::Rules<'w, W>>(
+    machine: &Machine<'w, W, R>,
+    refusal: Refusal,
+) -> Refusal {
+    if refusal != Refusal::Reason(Reason::Conflicted) {
+        return refusal;
+    }
+    machine
+        .failures()
+        .iter()
+        .find_map(|(_, failure)| match failure {
+            Failure::Unmet {
+                given: Err(given), ..
+            } => Some(*given),
+            _ => None,
+        })
+        .unwrap_or(refusal)
 }

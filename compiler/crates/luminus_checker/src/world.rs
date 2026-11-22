@@ -25,6 +25,7 @@ pub struct World<'b> {
     pub(crate) store: Store,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
+    pub(crate) compares: Interned<crate::features::conversion::Compare>,
     pub(crate) typed: Interned<TypedNode>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
@@ -82,6 +83,7 @@ impl<'b> World<'b> {
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
+            compares: Interned::new(),
             typed: Interned::new(),
             reached: Interned::new(),
             held: Interned::new(),
