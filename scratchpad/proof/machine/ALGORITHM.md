@@ -70,6 +70,37 @@ inside it are stable and not deferring; it is settled where it is
 stable and that count is zero, and it goes on the ready queue then.
 Each change is O(d).
 
+## The holes
+
+A layer binds a hole at most once: to a value, or to another hole, the
+one made deeper bound to the other, and of two made in one group the
+later name to the earlier. The engine never unifies: where a tell meets
+two values that are not the same one, the language's rule `equate`
+takes them apart in a task (`equating`). A value is a handle: a binding
+names it, and nothing is copied.
+
+| Machine | Replaced by | Cost |
+|---|---|---|
+| where a hole leads in a group's view (its own layer first, then the layers around) | each hole keeps the layers that bind it, as each fact keeps the layers that hold it; follow the bindings the view sees to the root, compressing a path into the layer of the link compressed, so a compressed link goes with its layer when an attempt fails | O(d) layers crossed; amortized O(log n) links inside one layer, n the holes of the block (compression with no union by rank) |
+| a tell `x = v` | lead each side; bind the unbound hole in the teller's layer, or, for two values that are not one handle, make an `equate` task in the teller's group | the two leads, then O(1) |
+| `equate` | the language's rule, run as a task with no asker | what the language's comparison costs |
+| `bound_in`: a binding around meets a group's own | from the layers that bind the hole, the groups inside the binder that bind it too each get an `equate` task | O(those groups) per binding |
+| the script waits on the holes a group binds that the store around leaves unbound | each group counts those bindings and its running `equate` tasks, with the counts of "Stability"; a binding around of one of them takes it off | O(d) per change |
+| `refuted` of cycles: every view, as a step ends | at a binding, a search from the holes of the value through the bindings of the binder's view and of the views inside it that bind a hole the search meets, marked per tell; a view that reaches the bound hole holds a cycle, and its group fails as the step ends, the earliest in the text first | O(the holes reached · the layers that bind each) per binding |
+| `Final` of a hole: its rigid head | lead to the root and read the head of the value there | one lead |
+| waking a reader of a hole | the reader waits on the root; a binding of the root to a hole moves its waiters to the new root (a list appended), to a value wakes them | O(1) a binding; O(d) a waiter |
+| `AtLeast` of a hole: the same term once every hole is followed | the two values walked in step, a pair of handles met once (Huet), each hole led | O(the pairs visited · a lead) |
+| `join_into` of the holes (`keep`) | each binding of the layer whose hole the frame's view leaves unbound moves into the frame's layer; the others were taken apart in the group already | O(the bindings of the layer · d) |
+
+A block runs on one thread, so its holes are touched by one thread at a
+time, and no binding needs to be atomic against another.
+
+The occurs check is bounded per binding. Across a block it may add up
+to the square of the bindings, where the holes a value reaches are
+searched again at each binding. The incremental cycle detection of
+Bender, Fineman, Gilbert and Tarjan bounds the whole at O(m^{3/2}) for m
+bindings, if a measure shows that the plain search costs.
+
 ## What this needs of the machine
 
 Nothing changes in `Machine.v`: each replacement computes what the
@@ -78,7 +109,9 @@ definition it replaces computes, on every machine the invariants allow
 - the read walk stops at the maker: `layers_on_way`;
 - the opener and item heaps give the machine's least: `openers_apart`,
   `items_apart` (no two at one key);
-- the alias of a kept group: `names_once` and `tree`.
+- the alias of a kept group: `names_once` and `tree`;
+- the holes' bindings: a layer binds a hole once, and no view holds a
+  cycle as a step ends (the search's invariants check it).
 
 ## Sources
 
@@ -88,3 +121,14 @@ definition it replaces computes, on every machine the invariants allow
   merged into its parent when it commits, and copied for search.
 - Propagators (Radul, thesis 2009) and Constraint Handling Rules: wake
   only the waiters of what changed.
+- Oz computation spaces (Schulte, "Programming Constraint Services",
+  2002): a space binds its local variables first, and its bindings of
+  global ones are its script, entailed or refused by the space above.
+- Huet's unification over a union-find (thesis, 1976), as Knight's
+  survey ("Unification: a multidisciplinary survey", 1989) gives it: a
+  pair of nodes met once, so a shared value is visited once.
+- Tarjan and van Leeuwen, "Worst-case analysis of set union
+  algorithms" (JACM 1984): path compression with no union by rank,
+  amortized O(log n) a find.
+- Bender, Fineman, Gilbert and Tarjan, "A new approach to incremental
+  cycle detection" (TALG 2016): O(m^{3/2}) for m edges.

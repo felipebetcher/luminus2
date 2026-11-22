@@ -71,7 +71,7 @@ cost of its direct algorithm:
 | a loop until stable over a block (positivity) | local to one rule, or a round |
 | facts about levels, a cycle a refusal | one fact of the block that only grows, told in the space where each comparison runs, read whole once the block's try settles |
 | whether two mentions are one level | a choice, tried in a trial |
-| an unknown solved by unification | a hole; a second producer reads the final value and asks definitional equality |
+| an unknown solved by unification | a hole, told a value once; another value told of it is a conflict. `Machine.v` binds a hole once in each layer and has the language's rule `equate` take two values apart; this crate does not yet |
 | work postponed until an unknown is solved | a rule waiting on what it read |
 | phases at the end (defaults, report what is stuck) | stages |
 | "is this unknown solved now?" answered "no" | a wait, a stage, or a read of what only grows |
