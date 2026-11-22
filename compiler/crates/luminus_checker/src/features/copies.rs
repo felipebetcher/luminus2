@@ -122,20 +122,22 @@ fn copy_of(
     })
 }
 
-/// The body of a definition whose value is a function that runs.
-fn runs(world: &World<'_>, global: Global) -> Option<Term> {
-    let block = world.source(global.source);
-    let Some((Declaration::Definition { body, .. }, _)) = block.declaration(global.member) else {
+/// The body of a definition whose value is a function that runs, with
+/// the source its terms are in.
+fn runs(world: &World<'_>, global: Global) -> Option<(Term, Source)> {
+    let Some((Declaration::Definition { body, .. }, source)) =
+        world.source(global.source).declaration(global.member)
+    else {
         return None;
     };
     matches!(
-        block.form(body),
+        world.source(source).form(body),
         Form::Function {
             kind: Kinded::Is(Kind::Runs),
             ..
         }
     )
-    .then_some(body)
+    .then_some((body, source))
 }
 
 /// Whether a binder of a function type or a function is written a key,
@@ -556,10 +558,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         [Elimination::Apply(arguments)] => store.list(arguments),
         _ => return Err(world.block_fault(None, Wrong::Malformed)),
     };
-    let Some(body) = runs(world, global) else {
+    let Some((body, source)) = runs(world, global) else {
         return Ok(());
     };
-    let block = world.source(global.source);
+    let block = world.source(source);
     let Form::Function {
         binders,
         body: inside,
@@ -574,7 +576,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
             .enumerate()
             .all(|(level, &argument)| argument == store.variable(level as u32));
     let reading = Reading {
-        source: global.source,
+        source,
         instance,
         // A fault of a copy of another block is placed again at the call
         // that demanded it.
@@ -1111,8 +1113,8 @@ impl World<'_> {
             source: Source::Work,
             member,
         };
-        let body = runs(self, global)?;
-        let Form::Function { binders, .. } = self.block.form(body) else {
+        let (body, source) = runs(self, global)?;
+        let Form::Function { binders, .. } = self.source(source).form(body) else {
             return None;
         };
         let arguments: Vec<Value> = (0..binders.len() as u32)

@@ -393,13 +393,16 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
     let type_type = typed.type_(world);
     place(type_, (parts, typed, Stands::Erased), world).await?;
     sort_level(type_, Budget::new(), type_type, world).await?;
-    ask(Stated(member)).await?;
+    let declaring = question.0;
+    ask(Stated(declaring)).await?;
     match declaration {
-        Declaration::Former { .. } | Declaration::External { .. } => ask(Shape(member)).await?,
+        Declaration::Former { .. } | Declaration::External { .. } => {
+            ask(Shape(declaring)).await?;
+        }
         Declaration::Constructor { .. } => {
-            ask(Shape(member)).await?;
-            ask(FieldsFit(member)).await?;
-            ask(Constructed(member)).await?;
+            ask(Shape(declaring)).await?;
+            ask(FieldsFit(declaring)).await?;
+            ask(Constructed(declaring)).await?;
         }
         _ => {}
     }

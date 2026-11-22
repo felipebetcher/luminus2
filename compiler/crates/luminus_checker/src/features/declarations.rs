@@ -23,10 +23,12 @@ use luminus_rules::{
     Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, require_that, rule,
 };
 use luminus_rules::{InRun, waits};
-use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Term};
+use luminus_structures::Handle;
+use luminus_terms::{Declaration, Kind, Polarities, Polarity, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::block::Declaring;
 use crate::features::stepped;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
@@ -37,16 +39,17 @@ use crate::world::{Asked, Clock, Context, Wrong};
 pub struct Declarations;
 impl Feature for Declarations {}
 
-/// That a member's type has the shape its declaration asks.
+/// That a member's type has the shape its declaration asks: the
+/// declaration `Declare` checks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Shape(pub Member);
+pub struct Shape(pub(crate) Handle<Declaring>);
 
 impl RuleValue for Shape {
     fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> Shape {
-        Shape(Member::of_index(u64::of(id) as usize))
+        Shape(Handle::of(id))
     }
 }
 
@@ -105,11 +108,10 @@ impl Telescope {
 
 #[rule]
 pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(), Refusal> {
-    let member = question.0;
+    let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
     let written = block.written(member).ok_or_else(malformed)?;
-    let (declaration, source) = world.declaration(member).ok_or_else(malformed)?;
     let clock = Clock {
         declared: member.index() as u32,
         position: written.declared,
@@ -157,7 +159,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                     parameters,
                     ..
                 },
-                _,
+                former_source,
             )) = world.declaration(former)
             else {
                 return Err(malformed());
@@ -170,7 +172,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 root.begin(constructor_parameters(
                     reader.in_run(region),
                     fault,
-                    (former_type, type_),
+                    ((former_source, former_type), type_),
                     parameters,
                 ))
             };
@@ -238,11 +240,11 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
 fn telescope_of<'w, 'b>(
     reader: Reader<'w, 'b>,
     fault: Asked,
-    term: Term,
+    (source, term): (Source, Term),
 ) -> Result<Telescope, Refusal> {
     let refuse = move |wrong| reader.world.fault(fault, wrong);
     let type_ = reader
-        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, term)
+        .evaluate(source, Instance::OWN, Environment::EMPTY, term)
         .await
         .map_err(refuse)?;
     Telescope::of(reader, type_).await.map_err(refuse)
@@ -259,7 +261,7 @@ fn former_shape<'w, 'b>(
 ) -> Result<(), Refusal> {
     let world = reader.world;
     let refuse = move |wrong| world.fault(fault, wrong);
-    let telescope = telescope_of(reader, fault, type_).await?;
+    let telescope = telescope_of(reader, fault, (fault.source, type_)).await?;
     if telescope.binders < parameters as usize {
         return Err(refuse(Wrong::FormerType));
     }
@@ -280,7 +282,7 @@ fn former_shape<'w, 'b>(
 fn constructor_parameters<'w, 'b>(
     reader: Reader<'w, 'b>,
     fault: Asked,
-    (former_type, type_): (Term, Term),
+    (former_type, type_): ((Source, Term), Term),
     parameters: usize,
 ) -> Result<
     (
@@ -294,7 +296,7 @@ fn constructor_parameters<'w, 'b>(
     let world = reader.world;
     let refuse = move |wrong| world.fault(fault, wrong);
     let of_former = telescope_of(reader, fault, former_type).await?;
-    let own = telescope_of(reader, fault, type_).await?;
+    let own = telescope_of(reader, fault, (fault.source, type_)).await?;
     if own.binders < parameters || of_former.binders < parameters {
         return Err(refuse(Wrong::ConstructorResult));
     }
@@ -341,7 +343,7 @@ fn external_shape<'w, 'b>(
 ) -> Result<(), Refusal> {
     let world = reader.world;
     let refuse = move |wrong| world.fault(fault, wrong);
-    let telescope = telescope_of(reader, fault, type_).await?;
+    let telescope = telescope_of(reader, fault, (fault.source, type_)).await?;
     if let Some(before) = variadic {
         let runs = matches!(telescope.closure, Some((Kind::Runs, _)));
         if !runs || before as usize > telescope.binders {

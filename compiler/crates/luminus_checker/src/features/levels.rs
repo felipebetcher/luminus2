@@ -9,11 +9,13 @@ use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule};
+use luminus_structures::Handle;
 use luminus_terms::Term;
-use luminus_terms::{Declaration, Form, Member};
+use luminus_terms::{Declaration, Form};
 
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::block::Declaring;
 use crate::features::{Here, computed};
 use crate::values::{Environment, Instance, Node, Refinements, Source};
 use crate::waiting::Budget;
@@ -23,16 +25,17 @@ pub struct Levels;
 impl Feature for Levels {}
 
 /// The level of each field of a constructor of the block, told to the
-/// `max` the sort of its `type` stands at.
+/// `max` the sort of its `type` stands at: the declaration `Declare`
+/// checks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct FieldsFit(pub Member);
+pub struct FieldsFit(pub(crate) Handle<Declaring>);
 
 impl Value for FieldsFit {
     fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> FieldsFit {
-        FieldsFit(Member::of_index(u64::of(id) as usize))
+        FieldsFit(Handle::of(id))
     }
 }
 
@@ -46,11 +49,11 @@ impl Question for FieldsFit {
 
 #[rule]
 pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> Result<(), Refusal> {
-    let member = question.0;
+    let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
     let malformed = || world.member_fault(member, Wrong::Malformed);
-    let (Some((Declaration::Constructor { type_, former, .. }, source)), Some(written)) =
-        (world.declaration(member), block.written(member))
+    let (Declaration::Constructor { type_, former, .. }, Some(written)) =
+        (declaration, block.written(member))
     else {
         return Err(malformed());
     };
@@ -60,7 +63,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
             parameters,
             ..
         },
-        _,
+        former_source,
     )) = world.declaration(former)
     else {
         return Err(malformed());
@@ -88,7 +91,10 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     };
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(ending_level(reader.in_run(region), former_type))
+        root.begin(ending_level(
+            reader.in_run(region),
+            (former_source, former_type),
+        ))
     };
     let (mut budget, sort) =
         computed(at(type_, Context::EMPTY), Budget::new(), step, world).await?;
@@ -122,10 +128,13 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
 /// The level of the sort the declared type `former_type` of a `type`
 /// ends in, past its binders.
 #[waits]
-fn ending_level<'w, 'b>(reader: Reader<'w, 'b>, former_type: Term) -> Result<Level, Wrong> {
+fn ending_level<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    (source, former_type): (Source, Term),
+) -> Result<Level, Wrong> {
     let store = &reader.world.store;
     let mut sort = reader
-        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, former_type)
+        .evaluate(source, Instance::OWN, Environment::EMPTY, former_type)
         .await?;
     let mut depth = 0;
     loop {

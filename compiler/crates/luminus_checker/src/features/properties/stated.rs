@@ -22,26 +22,29 @@ use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, require, rule};
-use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Table};
+use luminus_structures::Handle;
+use luminus_terms::{Class, Declaration, Form, Kind, Known, Table};
 
 use super::class::{Answer, TypeClass};
 use super::{Fit, Properties, Property, Sought};
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Closure, Environment, Instance, Node, Refinements, Source, Value};
+use crate::features::block::Declaring;
+use crate::values::{Closure, Environment, Instance, Node, Refinements, Value};
 use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
-/// What the class of a member's declared type must bear out.
+/// What the class of a member's declared type must bear out: the
+/// declaration `Declare` checks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Stated(pub Member);
+pub struct Stated(pub(crate) Handle<Declaring>);
 
 impl luminus_rules::Value for Stated {
     fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> Stated {
-        Stated(Member::of_index(u64::of(id) as usize))
+        Stated(Handle::of(id))
     }
 }
 
@@ -55,11 +58,9 @@ impl Question for Stated {
 
 #[rule]
 pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(), Refusal> {
-    let member = question.0;
+    let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
-    let (Some((declaration, source)), Some(written)) =
-        (world.declaration(member), block.written(member))
-    else {
+    let Some(written) = block.written(member) else {
         return Err(world.member_fault(member, Wrong::Malformed));
     };
     let at = Asked {
@@ -86,7 +87,7 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
         root.begin(reader.in_run(region).evaluate(
-            Source::Work,
+            source,
             Instance::OWN,
             Environment::EMPTY,
             at.term,

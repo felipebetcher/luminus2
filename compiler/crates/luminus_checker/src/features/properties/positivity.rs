@@ -29,12 +29,14 @@ use luminus_rules::Root;
 use luminus_rules::{
     Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, rule, waits,
 };
-use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity};
+use luminus_structures::Handle;
+use luminus_terms::{Class, Declaration, Form, Judgment, Polarity};
 
 use super::class::{Answer, TypeClass};
 use super::{Next, Parts, Properties, Property, Shape, Walk};
 use crate::World;
 use crate::evaluate::Reader;
+use crate::features::block::Declaring;
 use crate::values::{Environment, Instance, Node, Refinements, Source, Value};
 use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
@@ -114,16 +116,16 @@ impl<'w> Walk<'w, '_> {
 /// What the block asks of a constructor it declares: that the `type`s
 /// being declared stand in its fields only positively and in none of the
 /// indices of its result, and that its fields fit the class its `type`
-/// states.
+/// states: the declaration `Declare` checks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Constructed(pub Member);
+pub struct Constructed(pub(crate) Handle<Declaring>);
 
 impl luminus_rules::Value for Constructed {
     fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> Constructed {
-        Constructed(Member::of_index(u64::of(id) as usize))
+        Constructed(Handle::of(id))
     }
 }
 
@@ -152,11 +154,11 @@ pub(crate) fn constructed<'w, 'b>(
     question: Constructed,
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
-    let member = question.0;
+    let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
-    let (Some((Declaration::Constructor { type_, former, .. }, source)), Some(written)) =
-        (world.declaration(member), block.written(member))
+    let (Declaration::Constructor { type_, former, .. }, Some(written)) =
+        (declaration, block.written(member))
     else {
         return Err(malformed());
     };
@@ -166,7 +168,7 @@ pub(crate) fn constructed<'w, 'b>(
             parameters,
             ..
         },
-        _,
+        former_source,
     )) = world.declaration(former)
     else {
         return Err(malformed());
@@ -195,7 +197,7 @@ pub(crate) fn constructed<'w, 'b>(
     let refuse = move |term, wrong| world.fault(at(term), wrong);
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(fields_of(reader.in_run(region), type_))
+        root.begin(fields_of(reader.in_run(region), (source, type_)))
     };
     let (budget, fields, parameters_bound, result) = {
         let (budget, read) = driven(Some(at(type_)), Budget::new(), step, world).await?;
@@ -242,7 +244,7 @@ pub(crate) fn constructed<'w, 'b>(
             walk.in_run(region),
             reader.in_run(region),
             (result, parameters),
-            former_type,
+            (former_source, former_type),
         ))
     };
     let (budget, stated) = driven(Some(at(type_)), budget, step, world).await?;
@@ -314,7 +316,7 @@ fn indices_then_sort<'w, 'b>(
     walk: Walk<'w, 'b>,
     reader: Reader<'w, 'b>,
     (result, parameters): (Value, u32),
-    former_type: luminus_terms::Term,
+    former_type: (Source, luminus_terms::Term),
 ) -> Result<Result<Option<Class>, Wrong>, Wrong> {
     if let Some(arguments) = walk.indices(result, parameters).await? {
         for &index in arguments {
@@ -360,16 +362,16 @@ fn fields_fixed<'w, 'b>(
 #[waits]
 fn fields_of<'w, 'b>(
     reader: Reader<'w, 'b>,
-    type_: luminus_terms::Term,
+    (source, type_): (Source, luminus_terms::Term),
 ) -> Result<(Vec<Field>, Value), Wrong> {
     let world = reader.world;
     let value = reader
-        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_)
+        .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
         .await?;
     let Node::FunctionType { closure, .. } = world.store.node(value) else {
         return Ok((Vec::new(), value));
     };
-    let Form::FunctionType { binders, .. } = world.block.form(type_) else {
+    let Form::FunctionType { binders, .. } = world.source(source).form(type_) else {
         return Err(Wrong::Malformed);
     };
     let mut context = Context::EMPTY;
@@ -400,11 +402,11 @@ fn fields_of<'w, 'b>(
 #[waits]
 fn stated_sort<'w, 'b>(
     reader: Reader<'w, 'b>,
-    type_: luminus_terms::Term,
+    (source, type_): (Source, luminus_terms::Term),
 ) -> Result<Option<Class>, Wrong> {
     let world = reader.world;
     let mut sort = reader
-        .evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_)
+        .evaluate(source, Instance::OWN, Environment::EMPTY, type_)
         .await?;
     let mut depth = 0;
     loop {
