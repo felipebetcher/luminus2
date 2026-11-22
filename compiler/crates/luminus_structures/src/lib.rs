@@ -49,4 +49,4 @@ pub use shareable::{
     Arena, Array, Boxed, Dictionary, Filled, Handle, Interned, Kept, Shareable, Tally,
 };
 pub use slots::Slots;
-pub use stack::{CROSSINGS, GrowingStack, Stacks, deeper, native_floor, thread_counts};
+pub use stack::{CROSSINGS, GrowingStack, Stacks, deeper, here, native_floor, thread_counts};

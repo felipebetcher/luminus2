@@ -282,11 +282,36 @@ pub fn native_floor() -> usize {
     floor(None)
 }
 
-/// The address of a local of the caller, which is where its stack is.
+/// Where the native stack of the caller is: the stack pointer, read from
+/// its register.
 #[inline(always)]
-fn here() -> usize {
-    let marker = 0_u8;
-    std::hint::black_box(&raw const marker) as usize
+#[must_use]
+pub fn here() -> usize {
+    #[cfg(all(target_arch = "aarch64", not(miri)))]
+    {
+        let pointer: usize;
+        // SAFETY: the instruction reads a register and touches nothing.
+        unsafe {
+            std::arch::asm!("mov {}, sp", out(reg) pointer, options(nomem, nostack, preserves_flags));
+        }
+        pointer
+    }
+    #[cfg(all(target_arch = "x86_64", not(miri)))]
+    {
+        let pointer: usize;
+        // SAFETY: as above.
+        unsafe {
+            std::arch::asm!("mov {}, rsp", out(reg) pointer, options(nomem, nostack, preserves_flags));
+        }
+        pointer
+    }
+    // Elsewhere, and under Miri, which runs no assembly: the address of
+    // a local, which is on the stack.
+    #[cfg(any(miri, not(any(target_arch = "aarch64", target_arch = "x86_64"))))]
+    {
+        let marker = 0_u8;
+        std::hint::black_box(&raw const marker) as usize
+    }
 }
 
 impl GrowingStack {

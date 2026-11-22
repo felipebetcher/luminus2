@@ -536,7 +536,7 @@ where
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *place.as_ptr() };
     let at = stacks.reserve::<C>();
-    if stacks.nested >= DEPTH || here() <= stacks.native_floor {
+    if stacks.nested >= DEPTH || luminus_structures::here() <= stacks.native_floor {
         // SAFETY: `reserve` made the frame for this type.
         let serial = unsafe { stacks.seal(at, mark, resume_frame::<'run, 'frame, C>, make()) };
         return Start::Waits(Waiting {
@@ -985,12 +985,4 @@ fn go_on<'run, T, S: Copy + 'static>(
         // SAFETY: the header on top was written for the frame under it.
         unsafe { (header.resume)(thread, at) };
     }
-}
-
-/// The address of a local of the caller, which is where its native stack
-/// is.
-#[inline(always)]
-fn here() -> usize {
-    let marker = 0_u8;
-    std::hint::black_box(&raw const marker) as usize
 }

@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use luminus_structures::{GrowingStack, Numbering, Stacks, deeper, numbered};
+use luminus_structures::{GrowingStack, Numbering, Stacks, deeper, here, numbered};
 
 struct Walk {
     stack: GrowingStack,
@@ -141,13 +141,6 @@ fn a_loop_at_a_boundary_crosses_it_at_every_turn() {
     let started = std::time::Instant::now();
     assert_eq!(to_the_boundary(&mut walk, 100_000, false), 100_000);
     eprintln!("a crossing: {:?}", started.elapsed() / 100_000);
-}
-
-/// The address of a local of the caller, which is where its stack is.
-#[inline(always)]
-fn here() -> usize {
-    let marker = 0_u8;
-    std::hint::black_box(&raw const marker) as usize
 }
 
 /// Nests with no guard until the stack is `bytes` below `from`, then

@@ -710,6 +710,7 @@ engine's counts unchanged at each.
 | `Run` carries the address of the thread's stacks | 231.50G |
 | One stack for lists and owned values, one mark | 225.00G |
 | `Owned<T>` written typed on the stack | 223.39G |
+| `here` reads the stack pointer | 222.22G |
 
 - **`Run` carries the address.** The thread's stacks and its state are
   one thread-local, looked up once by the driver (`drive`, `take_up`)
@@ -728,6 +729,11 @@ engine's counts unchanged at each.
   downcast read; a loan is a flag in the entry. A pause moves the run's
   lists and values off the stack. −1.6G: few calls make an owned value,
   so most of the 20G measured for lists and owned values is the lists'.
+- **`here` reads the stack pointer** from its register
+  (`luminus_structures::here`, one for the executor and the growing
+  stacks), where it took the address of a local through `black_box`,
+  which wrote it to the stack and read it back. Under Miri, which runs
+  no assembly, it is still the address of a local. −1.2G.
 
 ## How it fits the engine
 
