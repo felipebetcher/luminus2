@@ -725,30 +725,50 @@ The section adds four:
   by_place`, `Arena::by_place`): the number of each is its handle's, in
   O(1).
 
-**A question: a fact of levels told inside a member's attempt.** The
-core runs each member's signature and body in an attempt of its own
-inside the block's try (What a definition asks). The engine takes a tell
-of a block's fact only in the block's try (Machine.v C1;
-`luminus_machine`, `tell_fact`): inside an attempt it is a conflict,
-unless the try holds that value already. So a rule that tells a fact of
-levels inside a member's attempt fails the attempt, with no fault, as
-task 14's first bullet says. `Alias: Type = Kinds`, with `Kinds = type
-{ Make(value: Type) }`, stops so: the mention's sort must fit `Type`, a
-fact no term shows. It stopped so before the core wrote sites, on a fact
-of the lowest level. Of the 127 definitions of the programs net that stop
-with a conflict and no fault, how many are this is not counted apart.
+**A block's fact told inside an attempt.** The core runs each member's
+signature and body in an attempt of its own inside the block's try
+(What a definition asks), and the checker's rules tell the block's
+levels (`LevelsTold`, `table.rs`) wherever they run. The engine takes a
+tell of a block's fact only where the frame is the block's try
+(Machine.v C1, `made_here`; `luminus_machine`, `tell_fact`). Inside an
+attempt the tell is an ask: it steps where the try holds the value
+already, and waits otherwise, for a teller that never comes. So the
+attempt is stuck and fails with no fault. `Alias: Type = Kinds`, with
+`Kinds = type { Make(value: Type) }`, stops so: the mention's sort must
+fit `Type`, a fact no term shows.
 
-What I would do: a tell of the try's fact inside an attempt of the try is
-held in the attempt's layer, joined into the try when the attempt commits
-and dropped when it fails. What a member that fails told of levels goes
-with it, which is what the elaborator needs, and `keep` (`ending.rs`)
-already joins the block's facts of a committed layer, fact by fact. The
-fact is read whole once the try settles with no choice left, after every
-attempt in it has ended, so the read sees what each committed attempt
-told. Whether that keeps `ends_alike` and the theorem of freezing is for
-the machine and its proof. The other way, an attempt that answers what
-its rules told for the member's task to tell in the try, needs every
-rule of the checker that tells a fact to carry it in its answer.
+The block's fact is made in the attempt's frame too: the frame of a
+group inside the block's try has the block's facts made there
+(`made_here`). An attempt's tell is judged against its view and joined
+into its layer. Kept, the layer is joined into the group around fact by
+fact, where a join that refuses fails the group around, as `keep`
+already does (Oz's merge, Schulte 2002: a space's store is told to its
+parent when it is merged). Failed, it is dropped, and what a member that
+failed told of the levels goes with it.
+- **Why the tell is no ask.** An attempt asks a hole made around it
+  (its script) because binding it is a choice that belongs to the frame,
+  which must not be made by whichever attempt runs first (Lean's depth of
+  metavariables). A fact of the block is no choice: it is what a rule
+  found while checking the member, as a level its term needs. If the
+  member stands, the block needs it; if not, it goes with the member.
+  Nothing but the member's own rules could tell it, so an ask waits for
+  ever.
+- **Why the order of the run does not show.** A join is commutative, so
+  the try's layer is the same whichever attempt is kept first. A fact
+  read whole is frozen once the try settles, after every attempt in it
+  has ended (`reads_whole`). Where two kept layers hold values a fact
+  refuses to join, the try fails whichever was kept first.
+- **What changes in the machine.** In `made_here`, `Owned b` is made in
+  the frame of a group inside `b`'s try, not only in the try. The
+  theorems that read C1 (`ends_alike`, freezing, `DiamondRounds.v`,
+  `blocks_keep_to_themselves`) are proved again with it.
+- A trial and a round already hold their tells of a block's fact
+  provisionally. That stays as it is.
+
+The other way, an attempt whose answer carries what its rules told for
+the member's task to tell in the try, needs every rule of the checker
+that tells a fact to carry it in its answer. That is a copy of the
+engine's layers in every answer.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
