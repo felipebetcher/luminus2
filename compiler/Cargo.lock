@@ -27,6 +27,7 @@ dependencies = [
  "luminus_checker",
  "luminus_decide",
  "luminus_diagnostics",
+ "luminus_elaboration",
  "luminus_elaborator",
  "luminus_kernel",
  "luminus_structures",

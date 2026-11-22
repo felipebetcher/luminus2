@@ -29,6 +29,7 @@ mod block;
 mod forms;
 mod frame;
 mod holes;
+mod measure;
 mod unify;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
@@ -41,6 +42,7 @@ pub use crate::block::block_question;
 pub use crate::forms::NodeForm;
 pub use crate::frame::{Frame, Laid, Laying};
 pub use crate::holes::{Hole, NodeTerm, Reading, Stands, Written};
+pub use crate::measure::{CoreSaid, Measured, measure};
 pub use crate::unify::Equate;
 
 /// What the elaborator's rules share: the checker's world, the syntax of
@@ -57,6 +59,8 @@ pub struct Elaborating<'b> {
     locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
     /// What each `NodeTerm` asks (`holes.rs`).
     node_terms: Interned<(Cell, Option<luminus_checker::Value>)>,
+    /// What each member's body fact was told, for the measure to freeze.
+    frozen: Filled<luminus_terms::Member, luminus_terms::Declaration>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -85,6 +89,7 @@ impl<'b> Elaborating<'b> {
             verdicts: Interned::new(),
             locals: Interned::new(),
             node_terms: Interned::new(),
+            frozen: Filled::new(),
         }
     }
 
@@ -100,6 +105,11 @@ impl<'b> Elaborating<'b> {
         wrong: luminus_checker::Wrong,
     ) -> luminus_rules::Refusal {
         self.world.block_refusal(wrong)
+    }
+
+    /// What `member`'s body fact was told, where it was.
+    pub fn frozen(&self, member: luminus_terms::Member) -> Option<luminus_terms::Declaration> {
+        self.frozen.get(&member)
     }
 
     /// The syntax of the block in work.

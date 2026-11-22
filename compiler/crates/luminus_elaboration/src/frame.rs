@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use luminus_elaborator::{Names, Stands};
 use luminus_structures::Map;
-use luminus_syntax::{Expression, Node, NodeKind, Statement, StatementForm, TokenKind};
+use luminus_syntax::{Expression, Node, Statement, StatementForm, TokenKind};
 use luminus_terms::{Block, Class, Measure, Member, Target, TermBuilder};
 
 /// What the frame of a block holds.
@@ -40,6 +40,8 @@ pub struct Frame {
     /// The target each imported member is mentioned by, by the address of
     /// its block and the member.
     pub imports: Map<(usize, Member), Target>,
+    /// The members imported, in the order of the frame's imports.
+    pub imported: Vec<(Arc<Block>, Member)>,
 }
 
 /// A member of the block in work, as the syntax gives it.
@@ -122,6 +124,7 @@ impl Frame {
             }
         }
         let mut imports = Map::default();
+        let mut imported_in_order = Vec::new();
         for &index in block {
             let statement = statements[index as usize];
             for token in statement.tokens(statement.root()) {
@@ -135,6 +138,7 @@ impl Frame {
                     if !imports.contains_key(&key) {
                         let target = builder.import(imported, *member);
                         imports.insert(key, target);
+                        imported_in_order.push((Arc::clone(imported), *member));
                     }
                 }
             }
@@ -191,6 +195,7 @@ impl Frame {
             block: builder.freeze().expect("a frame of placeholders"),
             members,
             imports,
+            imported: imported_in_order,
         }
     }
 
@@ -204,9 +209,4 @@ impl Frame {
             })
             .map(Member::of_index)
     }
-}
-
-/// The kind of a node, the name a form counted apart is reported by.
-pub fn form_name(kind: NodeKind) -> String {
-    format!("{kind:?}")
 }

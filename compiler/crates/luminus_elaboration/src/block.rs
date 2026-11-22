@@ -153,6 +153,9 @@ fn member_task<'w, 'b>(
         (Ok((_, type_)), kind) => (Some(declared(kind, type_)), None),
         (Err(refused), _) => (None, Some(refused)),
     };
+    if let Some(declaration) = told {
+        world.frozen.fill(member, declaration);
+    }
     let told = told.map(|declaration| (declaration, Source::Written));
     checker.tell_member(MemberFact::Body(member), told).await;
     luminus_rules::tells::<Verdict>()

@@ -379,6 +379,7 @@ fn framed(block: luminus_terms::Block) -> Frame {
         block,
         members,
         imports: Map::default(),
+        imported: Vec::new(),
     }
 }
 

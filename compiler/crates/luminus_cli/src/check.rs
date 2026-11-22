@@ -837,26 +837,57 @@ fn symbols_agree(
 /// and whether the checker admits the block the core froze. No rule of the
 /// core reads a node of the syntax yet, so the core reads none and each
 /// definition is counted apart.
-fn measured(
-    measure: &std::ffi::OsStr,
-    file: &str,
-    name: &str,
-    today: Option<(luminus_diagnostics::Code, Location)>,
-) {
+fn measured(measure: &std::ffi::OsStr, lines: &str) {
     use std::io::Write as _;
-    let today = match today {
-        None => "stands".to_owned(),
-        Some((code, at)) => format!("{code} at {}..{}", at.start, at.end),
-    };
-    let line = format!("{file}\t{name}\ttoday: {today}\tcore: apart\tadmitted: -\n");
     let written = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(measure)
-        .and_then(|mut out| out.write_all(line.as_bytes()));
+        .and_then(|mut out| out.write_all(lines.as_bytes()));
     if let Err(error) = written {
         eprintln!("the measure of the elaboration is not written: {error}");
     }
+}
+
+/// A line of the measure for each definition of a block
+/// (`luminus_elaboration::measure`): the file, the name, today's verdict,
+/// the core's, whether the checker admits the block the core froze, and
+/// where both stand whether the two frozen terms are the same.
+fn measure_lines(
+    file: &str,
+    named: &dyn Fn(u32) -> String,
+    today: &dyn Fn(u32) -> Option<String>,
+    measured: &[luminus_elaboration::Measured],
+) -> String {
+    use luminus_elaboration::CoreSaid;
+    let mut lines = String::new();
+    for line in measured {
+        let today = today(line.statement).unwrap_or_else(|| "stands".to_owned());
+        let core = match &line.core {
+            CoreSaid::Stands => "stands".to_owned(),
+            CoreSaid::Refused { wrong, bytes } => match bytes {
+                Some(bytes) => format!("{wrong} at {}..{}", bytes.start, bytes.end),
+                None => wrong.clone(),
+            },
+            CoreSaid::Apart(form) => format!("apart {form}"),
+            CoreSaid::Stopped(why) => format!("stopped {}", why.replace(['\t', '\n'], " ")),
+        };
+        let admitted = match &line.admitted {
+            None => "-".to_owned(),
+            Some(Ok(())) => "yes".to_owned(),
+            Some(Err(why)) => format!("no {}", why.replace(['\t', '\n'], " ")),
+        };
+        let parts = match &line.parts {
+            None => "-".to_owned(),
+            Some(None) => "same".to_owned(),
+            Some(Some(at)) => format!("differ {at}"),
+        };
+        lines.push_str(&format!(
+            "{file}\t{}\ttoday: {today}\tcore: {core}\tadmitted: {admitted}\tterms: {parts}\n",
+            named(line.statement)
+        ));
+    }
+    lines
 }
 
 fn check_file(
@@ -916,14 +947,24 @@ fn check_file(
             }
         };
         if let Some(measure) = &measure {
-            for &index in &block.statements {
-                let today = elaborated
+            let today = |index: u32| {
+                elaborated
                     .diagnostics
                     .iter()
                     .find(|diagnostic| diagnostic.place.statement == index)
-                    .map(|diagnostic| (diagnostic.code, place(diagnostic.place)));
-                measured(measure, sources.path(file), &named(index).0, today);
-            }
+                    .map(|diagnostic| {
+                        let at = place(diagnostic.place);
+                        format!("{} at {}..{}", diagnostic.code, at.start, at.end)
+                    })
+            };
+            let core = luminus_elaboration::measure(
+                &statements,
+                &block.statements,
+                (&names, program),
+                elaborated.block.as_ref(),
+            );
+            let lines = measure_lines(sources.path(file), &|index| named(index).0, &today, &core);
+            measured(measure, &lines);
         }
         if !elaborated.whole {
             let (name, at) = named(block.statements[0]);
