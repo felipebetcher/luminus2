@@ -82,7 +82,9 @@ impl World<'_> {
             }
             return Ok(true);
         }
-        let wholes = region.freeze(&self.taken_from(self.refinements(context), level));
+        let wholes = self
+            .taken_from(region, self.refinements(context), level)
+            .await?;
         for &whole in wholes {
             if self.closed_variable(region, context, whole).await? {
                 return Ok(true);
@@ -186,11 +188,15 @@ pub(crate) fn value_form<'w, 'b>(
             } => {
                 let block = world.source(global.source);
                 let arguments = store.list(arguments);
-                match block.declaration(global.member) {
+                match reader.declaration_whole(global).await? {
                     // A constructor holds its fields in the program, past
                     // its parameters, which are types.
                     Some((Declaration::Constructor { type_, former, .. }, _)) => {
-                        let parameters = match block.declaration(former) {
+                        let former = Global {
+                            source: global.source,
+                            member: former,
+                        };
+                        let parameters = match reader.declaration_whole(former).await? {
                             Some((Declaration::Former { parameters, .. }, _)) => {
                                 parameters as usize
                             }
@@ -292,11 +298,11 @@ fn value_form_call<'w, 'b>(
         _ => {
             rest.is_empty()
                 && matches!(
-                    block.declaration(global.member),
+                    reader.declaration_whole(global).await?,
                     Some((Declaration::External { .. }, _))
                 )
                 && {
-                    let Some((declaration, source)) = reader.declaration(global) else {
+                    let Some((declaration, source)) = reader.declaration(global).await? else {
                         return Ok(false);
                     };
                     let type_ = reader

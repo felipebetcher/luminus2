@@ -19,7 +19,7 @@
 //! Time: one visit of each part of the arguments, the facts and the
 //! types of the variables they mention. Space: the values renamed.
 
-use luminus_terms::{Declaration, Form, Target, Term};
+use luminus_terms::{Declaration, Form, Member, Target, Term};
 
 use super::class::TypeClass;
 use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
@@ -71,9 +71,14 @@ pub(super) enum Visitor<'w> {
     Above { level: u32, found: bool },
     /// Whether `member` is met.
     Names { member: Global, found: bool },
-    /// Whether a `type` being declared is met, or a variable that
-    /// stands for a type that holds one.
-    Declared { found: bool },
+    /// Whether a variable that stands for a type that holds a `type`
+    /// being declared is met, and the members of the block in work met,
+    /// each once, of which the caller asks whether they name one
+    /// (`Walk::names_declared`), a question that waits.
+    Declared {
+        found: bool,
+        met: FrozenArray<'w, Member>,
+    },
 }
 
 impl<'w> Visitor<'w> {
@@ -82,7 +87,7 @@ impl<'w> Visitor<'w> {
         match self {
             Visitor::Above { found, .. }
             | Visitor::Names { found, .. }
-            | Visitor::Declared { found } => found,
+            | Visitor::Declared { found, .. } => found,
             Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => false,
         }
     }
@@ -122,7 +127,7 @@ impl<'w> Visitor<'w> {
                 Ok(level)
             }
             Visitor::Names { .. } => Ok(level),
-            Visitor::Declared { found } => {
+            Visitor::Declared { found, .. } => {
                 let stands = walk.world.stands(walk.asked.standing);
                 if stands
                     .iter()
@@ -136,10 +141,12 @@ impl<'w> Visitor<'w> {
     }
 
     /// A member a value names.
-    fn global(&mut self, walk: &Walk<'_, '_>, global: Global) {
+    fn global(&mut self, walk: &Walk<'w, '_>, global: Global) {
         match self {
             Visitor::Names { member, found } => *found |= global == *member,
-            Visitor::Declared { found } => *found |= walk.names_declared(global),
+            Visitor::Declared { met, .. } if global.source == Source::Work => {
+                met_member(walk, met, global.member);
+            }
             _ => {}
         }
     }
@@ -147,31 +154,43 @@ impl<'w> Visitor<'w> {
     /// The term of a closure, read under the values the visit gives it:
     /// a term of the block in work names a `type` being declared where it
     /// mentions it.
-    fn term(&mut self, walk: &Walk<'_, '_>, source: Source, term: Term) {
-        let Visitor::Declared { found } = self else {
+    fn term(&mut self, walk: &Walk<'w, '_>, source: Source, term: Term) {
+        let Visitor::Declared { found, met } = self else {
             return;
         };
         if source.members() != Source::Work || *found {
             return;
         }
-        let block = walk.world.source(source);
-        let mut stack = vec![term];
-        while let Some(term) = stack.pop() {
-            let form = block.form(term);
-            if let Form::Mention(Target::Own(member), _) = form
-                && walk.names_declared(Global {
-                    source: Source::Work,
-                    member,
-                })
-            {
-                *found = true;
-                return;
-            }
-            form.parts(|branch| block.branch_form(branch), &mut |part, _| {
-                stack.push(part)
-            });
+        for member in members_mentioned(walk.world.source(source), &[term]) {
+            met_member(walk, met, member);
         }
     }
+}
+
+/// Adds `member` to `met`, where it is not there yet.
+fn met_member<'w>(walk: &Walk<'w, '_>, met: &mut FrozenArray<'w, Member>, member: Member) {
+    if !met.read().contains(&member) {
+        *met = met.push(*walk, member);
+    }
+}
+
+/// The members of their own block `terms` mention, each once, in the
+/// order met.
+fn members_mentioned(block: crate::sources::SourceTerms<'_>, terms: &[Term]) -> Vec<Member> {
+    let mut found = Vec::new();
+    let mut stack = terms.to_vec();
+    while let Some(term) = stack.pop() {
+        let form = block.form(term);
+        if let Form::Mention(Target::Own(member), _) = form
+            && !found.contains(&member)
+        {
+            found.push(member);
+        }
+        form.parts(|branch| block.branch_form(branch), &mut |part, _| {
+            stack.push(part)
+        });
+    }
+    found
 }
 
 /// A key a `type` is asked at.
@@ -706,55 +725,58 @@ impl<'w, 'b> Walk<'w, 'b> {
 
     /// Whether a member is a `type` of the block in work: one of those
     /// being declared.
-    pub(super) fn being_declared(&self, global: Global) -> bool {
-        global.source == Source::Work
+    #[waits]
+    pub(super) fn being_declared(self, global: Global) -> Result<bool, Wrong> {
+        Ok(global.source == Source::Work
             && matches!(
-                self.world.declaration(global.member),
+                self.reader.declaration_whole(global).await?,
                 Some((Declaration::Former { .. }, _))
-            )
+            ))
     }
 
     /// Whether a member names a `type` being declared: it is one, or a
     /// definition of the block in work whose type or body mentions one,
     /// itself or through the definitions of the block it mentions.
-    fn names_declared(&self, global: Global) -> bool {
-        if self.being_declared(global) {
-            return true;
+    #[waits]
+    fn names_declared(self, global: Global) -> Result<bool, Wrong> {
+        if self.being_declared(global).await? {
+            return Ok(true);
         }
         if global.source != Source::Work {
-            return false;
+            return Ok(false);
         }
-        let mut seen = vec![global.member];
-        let mut members = vec![global.member];
-        while let Some(member) = members.pop() {
+        let mut seen = FrozenArray::of(self, &[global.member]);
+        let mut next = 0;
+        while next < seen.len() {
+            let member = seen.read()[next];
+            next += 1;
+            let at = Global {
+                source: Source::Work,
+                member,
+            };
             let Some((Declaration::Definition { type_, body }, source)) =
-                self.world.declaration(member)
+                self.reader.declaration_whole(at).await?
             else {
                 continue;
             };
-            let block = self.world.source(source);
-            let mut terms = vec![type_, body];
-            while let Some(term) = terms.pop() {
-                let form = block.form(term);
-                if let Form::Mention(Target::Own(named), _) = form {
-                    let named_global = Global {
-                        source: Source::Work,
-                        member: named,
-                    };
-                    if self.being_declared(named_global) {
-                        return true;
-                    }
-                    if !seen.contains(&named) {
-                        seen.push(named);
-                        members.push(named);
-                    }
+            let named = FrozenArray::of(
+                self,
+                &members_mentioned(self.world.source(source), &[type_, body]),
+            );
+            for &named in named.read() {
+                let named_global = Global {
+                    source: Source::Work,
+                    member: named,
+                };
+                if self.being_declared(named_global).await? {
+                    return Ok(true);
                 }
-                form.parts(|branch| block.branch_form(branch), &mut |part, _| {
-                    terms.push(part);
-                });
+                if !seen.read().contains(&named) {
+                    seen = seen.push(self, named);
+                }
             }
         }
-        false
+        Ok(false)
     }
 
     /// Whether a value names a `type` being declared, or a variable that
@@ -762,8 +784,29 @@ impl<'w, 'b> Walk<'w, 'b> {
     #[waits]
     pub(super) fn mentions_declared(self, value: Value) -> Result<bool, Wrong> {
         let (_, seen) = self
-            .visit(value, Visitor::Declared { found: false })
+            .visit(
+                value,
+                Visitor::Declared {
+                    found: false,
+                    met: FrozenArray::new(),
+                },
+            )
             .await?;
-        Ok(seen.found())
+        let Visitor::Declared { found, met } = seen else {
+            return Ok(seen.found());
+        };
+        if found {
+            return Ok(true);
+        }
+        for &member in met.read() {
+            let global = Global {
+                source: Source::Work,
+                member,
+            };
+            if self.names_declared(global).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }

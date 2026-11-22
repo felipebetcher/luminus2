@@ -852,11 +852,14 @@ fn constructed<'w, 'b>(
     value: Value,
 ) -> Result<Option<(u32, Vec<Value>)>, Wrong> {
     let value = reader.weak_head(value).await?;
-    let Some((global, _, arguments)) = reader.rigid_parts(value) else {
+    let Some((global, _, arguments)) = reader
+        .rigid_parts(value)
+        .map(|(global, instance, arguments)| (global, instance, reader.freeze(&arguments)))
+    else {
         return Ok(None);
     };
-    Ok(match reader.declaration(global) {
-        Some((Declaration::Constructor { number, .. }, _)) => Some((number, arguments)),
+    Ok(match reader.declaration(global).await? {
+        Some((Declaration::Constructor { number, .. }, _)) => Some((number, arguments.to_vec())),
         _ => None,
     })
 }
@@ -913,11 +916,13 @@ fn named_pieces<'w, 'b>(
 fn is_whole<'w, 'b>(reader: Reader<'w, 'b>, access: Value, part: Value) -> Result<bool, Wrong> {
     let access = reader.weak_head(access).await?;
     let (source, environment, instance, default) = {
-        let Some((former, instance, arguments)) = reader.applied(access) else {
+        let Some((former, instance, arguments)) = reader
+            .applied(access)
+            .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
+        else {
             return Ok(false);
         };
-        let block = reader.world.source(former.source);
-        let Some((declaration, source)) = block.declaration(former.member) else {
+        let Some((declaration, source)) = reader.declaration_whole(former).await? else {
             return Ok(false);
         };
         let Form::FunctionType { binders, .. } =
@@ -987,7 +992,7 @@ fn part_product<'w, 'b>(
     outer: Value,
     inner: Value,
 ) -> Result<bool, Wrong> {
-    let (first, second) = match reader.operation_of(value) {
+    let (first, second) = match reader.operation_of(value).await? {
         Some((Operation::Product { .. }, system, operands)) => {
             match (&operands[..], reader.known(system)) {
                 ([first, second], Some(Known::Fraction { .. })) => (*first, *second),
@@ -1012,7 +1017,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
         return Ok(false);
     };
     if !matches!(
-        reader.declaration(former),
+        reader.declaration(former).await?,
         Some((Declaration::External { .. }, _))
     ) {
         return Ok(false);

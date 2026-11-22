@@ -216,7 +216,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 Some((other, other_instance, other_arguments)),
             ) => {
                 let (Some(one_former), Some(other_former)) =
-                    (self.former_of(one), self.former_of(other))
+                    (self.former_of(one).await?, self.former_of(other).await?)
                 else {
                     return Ok(Step::Waits);
                 };
@@ -226,11 +226,11 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 if one != other {
                     return Ok(Step::Never);
                 }
-                let parameters = self.reader.parameters_of_constructor(one)? as usize;
+                let parameters = self.reader.parameters_of_constructor(one).await? as usize;
                 let (declared, declared_in) = self
-                    .world()
-                    .source(one.source)
-                    .declaration(one.member)
+                    .reader
+                    .declaration_whole(one)
+                    .await?
                     .ok_or(Wrong::Malformed)?;
                 let declared = declared.type_();
                 let left_closure = self
@@ -270,15 +270,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// The former of a constructor; none for a member that is none.
-    fn former_of(self, global: Global) -> Option<luminus_terms::Member> {
-        match self
-            .world()
-            .source(global.source)
-            .declaration(global.member)
-        {
+    #[waits]
+    fn former_of(self, global: Global) -> Result<Option<luminus_terms::Member>, Wrong> {
+        Ok(match self.reader.declaration_whole(global).await? {
             Some((Declaration::Constructor { former, .. }, _)) => Some(former),
             _ => None,
-        }
+        })
     }
 
     /// The closure of a declared type that is a function type; none for
@@ -370,7 +367,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Rigid {
                 global, arguments, ..
             } => {
-                let under = constructors && self.former_of(global).is_some();
+                let under = constructors && self.former_of(global).await?.is_some();
                 for &argument in store.list(arguments) {
                     let met;
                     (met, seen) = self.occurs(level, argument, under, seen).await?;

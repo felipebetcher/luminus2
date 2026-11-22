@@ -51,7 +51,7 @@ impl Question for FieldsFit {
 pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> Result<(), Refusal> {
     let (member, declaration, source) = *world.declarings.get(question.0);
     let block = world.block;
-    let malformed = || world.member_fault(member, Wrong::Malformed);
+    let malformed = move || world.member_fault(member, Wrong::Malformed);
     let (Declaration::Constructor { type_, former, .. }, Some(written)) =
         (declaration, block.written(member))
     else {
@@ -64,7 +64,16 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
             ..
         },
         former_source,
-    )) = world.declaration(former)
+    )) = crate::member_facts::whole_declaration_of(
+        crate::values::Global {
+            source: crate::values::Source::Work,
+            member: former,
+        },
+        crate::member_facts::MemberFact::Signature,
+        world,
+    )
+    .await?
+    .map_err(|wrong| world.member_fault(member, wrong))?
     else {
         return Err(malformed());
     };

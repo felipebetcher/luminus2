@@ -132,14 +132,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let mention = move |target| {
-            let (global, instance) = self.global(array.source, instance, target, None);
-            self.mention(global, instance)
-        };
-        let content = self.apply(mention(content)?, self.freeze(&[held])).await?;
-        self.apply(mention(list)?, self.freeze(&[content]))
-            .await
-            .map(Some)
+        let (content, content_instance) = self.global(array.source, instance, content, None);
+        let content = self.mention(content, content_instance).await?;
+        let content = self.apply(content, self.freeze(&[held])).await?;
+        let (list, list_instance) = self.global(array.source, instance, list, None);
+        let list = self.mention(list, list_instance).await?;
+        self.apply(list, self.freeze(&[content])).await.map(Some)
     }
 
     /// The value of an array where code runs (`Form::Array`): the list of
@@ -201,9 +199,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             let item = self
                 .evaluate(source, instance, environment, items.get(index))
                 .await?;
-            let mut arguments = held.to_vec();
-            arguments.push(item);
-            let each = self.constructed(initialized, content_instance, &arguments);
+            let arguments = {
+                let mut arguments = held.to_vec();
+                arguments.push(item);
+                self.freeze(&arguments)
+            };
+            let each = self
+                .constructed(initialized, content_instance, arguments)
+                .await?;
             values = self.with(values, each);
         }
         let count = if repeated {
@@ -222,16 +225,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         } else {
             values.len() as u64
         };
-        let mut value = self.constructed(empty, list_instance, list_arguments);
-        for index in (0..count).rev() {
+        let mut value = self
+            .constructed(empty, list_instance, list_arguments)
+            .await?;
+        for back in 0..count {
+            let index = count - 1 - back;
             let item = if repeated {
                 *values.first().ok_or(Wrong::Malformed)?
             } else {
                 values[index as usize]
             };
-            let mut arguments = list_arguments.to_vec();
-            arguments.extend([item, value]);
-            value = self.constructed(prepend, list_instance, &arguments);
+            let arguments = {
+                let mut arguments = list_arguments.to_vec();
+                arguments.extend([item, value]);
+                self.freeze(&arguments)
+            };
+            value = self.constructed(prepend, list_instance, arguments).await?;
         }
         Ok(value)
     }
@@ -345,9 +354,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let Some((unpack, at)) = packing(false) else {
                         return Ok(None);
                     };
-                    let unpacked = self
-                        .apply(self.mention(unpack, at)?, self.freeze(&[inner, value]))
-                        .await?;
+                    let unpack = self.mention(unpack, at).await?;
+                    let unpacked = self.apply(unpack, self.freeze(&[inner, value])).await?;
                     match self.frame_into(inner, Some(unpacked)).await?.map(
                         |(reader, parameters, binders)| (reader, parameters, self.freeze(&binders)),
                     ) {
@@ -363,12 +371,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                         let Some((pack, at)) = packing(true) else {
                             return Ok(None);
                         };
-                        let pack = self.mention(pack, at)?;
+                        let pack = self.mention(pack, at).await?;
                         binder.variable = self
                             .apply(pack, self.freeze(&[binder.type_, binder.variable]))
                             .await?;
                     }
-                    let former = self.mention(unaligned, instance)?;
+                    let former = self.mention(unaligned, instance).await?;
                     binder.type_ = self.apply(former, self.freeze(&[binder.type_])).await?;
                 }
                 binders = self.with(binders, binder);
@@ -505,7 +513,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 instance,
                 arguments,
             } => {
-                let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(global)
+                let Some((Declaration::Former { parameters, .. }, _)) =
+                    self.declaration(global).await?
                 else {
                     return Ok(None);
                 };
@@ -520,7 +529,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         let Some((constructor, ..)) = self.rigid_parts(value) else {
                             return Ok(None);
                         };
-                        match self.declaration(constructor) {
+                        match self.declaration(constructor).await? {
                             Some((Declaration::Constructor { former, .. }, _))
                                 if constructor.source == global.source
                                     && former == global.member => {}

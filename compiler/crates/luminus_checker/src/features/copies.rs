@@ -60,6 +60,7 @@
 //! a body still to read.
 
 use crate::evaluate::Reader;
+use crate::member_facts::{MemberFact, whole_declaration_of};
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
@@ -124,20 +125,23 @@ fn copy_of(
 
 /// The body of a definition whose value is a function that runs, with
 /// the source its terms are in.
-fn runs(world: &World<'_>, global: Global) -> Option<(Term, Source)> {
-    let Some((Declaration::Definition { body, .. }, source)) =
-        world.source(global.source).declaration(global.member)
-    else {
-        return None;
+#[rule]
+fn runs<'w, 'b>(
+    global: Global,
+    world: &'w World<'b>,
+) -> Result<Result<Option<(Term, Source)>, Wrong>, Refusal> {
+    let declared = whole_declaration_of(global, MemberFact::Body, world).await?;
+    let Ok(Some((Declaration::Definition { body, .. }, source))) = declared else {
+        return Ok(declared.map(|_| None));
     };
-    matches!(
+    Ok(Ok(matches!(
         world.source(source).form(body),
         Form::Function {
             kind: Kinded::Is(Kind::Runs),
             ..
         }
     )
-    .then_some((body, source))
+    .then_some((body, source))))
 }
 
 /// Whether a binder of a function type or a function is written a key,
@@ -558,7 +562,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         [Elimination::Apply(arguments)] => store.list(arguments),
         _ => return Err(world.block_fault(None, Wrong::Malformed)),
     };
-    let Some((body, source)) = runs(world, global) else {
+    let Some((body, source)) = runs(global, world)
+        .await?
+        .map_err(|wrong| world.block_fault(None, wrong))?
+    else {
         return Ok(());
     };
     let block = world.source(source);
@@ -775,12 +782,22 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 let Some(named) = named else {
                     continue;
                 };
-                let declaration = world.source(named.0.source).declaration(named.0.member);
-                match declaration {
+                let declaration = whole_declaration_of(named.0, MemberFact::Body, world)
+                    .await?
+                    .map_err(|wrong| world.fault(here.asked, wrong))?;
+                let runs_named = match declaration {
                     Some((Declaration::Definition { .. }, _))
-                        if instances.read(world).iter().any(Option::is_some)
-                            && runs(world, named.0).is_some() =>
+                        if instances.read(world).iter().any(Option::is_some) =>
                     {
+                        runs(named.0, world)
+                            .await?
+                            .map_err(|wrong| world.fault(here.asked, wrong))?
+                            .is_some()
+                    }
+                    _ => false,
+                };
+                match declaration {
+                    Some((Declaration::Definition { .. }, _)) if runs_named => {
                         // Instance arguments that name a variable wait
                         // for the copies of this definition.
                         let step =
@@ -884,15 +901,27 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                 {
                     return Err(refuse(Wrong::CopyFails));
                 }
-                if let Some((constructor, _, arguments)) = reader.rigid_parts(value)
-                    && let Some((Declaration::Constructor { number, .. }, _)) = world
-                        .source(constructor.source)
-                        .declaration(constructor.member)
+                let rigid = reader
+                    .rigid_parts(value)
+                    .map(|(constructor, _, arguments)| (constructor, Array::of(arguments, world)));
+                let declared = match rigid {
+                    Some((constructor, ..)) => {
+                        whole_declaration_of(constructor, MemberFact::Signature, world)
+                            .await?
+                            .map_err(refuse)?
+                    }
+                    None => None,
+                };
+                if let Some((_, arguments)) = rigid
+                    && let Some((Declaration::Constructor { number, .. }, _)) = declared
                 {
                     if let Some(branch) = branches.get(number).or(default) {
                         let form = block.branch_form(branch);
                         parts = parts.with(
-                            (form.body, known_branch(world, context, &arguments, form)),
+                            (
+                                form.body,
+                                known_branch(world, context, arguments.read(world), form),
+                            ),
                             world,
                         );
                     }
@@ -1004,18 +1033,23 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                             };
                             let taken;
                             (budget, taken) = computed(here.asked, budget, step, world).await?;
-                            let known =
-                                reader
-                                    .rigid_parts(taken)
-                                    .and_then(|(global, _, arguments)| {
-                                        match world.source(global.source).declaration(global.member)
-                                        {
-                                            Some((Declaration::Constructor { number, .. }, _)) => {
-                                                Some((number, Array::of(arguments, world)))
-                                            }
-                                            _ => None,
+                            let rigid = reader.rigid_parts(taken).map(|(global, _, arguments)| {
+                                (global, Array::of(arguments, world))
+                            });
+                            let known = match rigid {
+                                Some((global, arguments)) => {
+                                    match whole_declaration_of(global, MemberFact::Signature, world)
+                                        .await?
+                                        .map_err(|wrong| world.fault(here.asked, wrong))?
+                                    {
+                                        Some((Declaration::Constructor { number, .. }, _)) => {
+                                            Some((number, arguments))
                                         }
-                                    });
+                                        _ => None,
+                                    }
+                                }
+                                None => None,
+                            };
                             match known {
                                 Some((number, arguments)) if number == constructor => {
                                     let arguments = arguments.read(world);
@@ -1105,21 +1139,32 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
     Ok(())
 }
 
-impl World<'_> {
-    /// The own reading of `member` of the block in work, where it is a
-    /// definition that runs.
-    pub(crate) fn own_copy(&self, member: Member) -> Option<Copied> {
-        let global = Global {
-            source: Source::Work,
-            member,
-        };
-        let (body, source) = runs(self, global)?;
-        let Form::Function { binders, .. } = self.source(source).form(body) else {
-            return None;
-        };
-        let arguments: Vec<Value> = (0..binders.len() as u32)
-            .map(|level| self.store.variable(level))
-            .collect();
-        Some(Copied(copy_of(self, (global, Instance::OWN), &arguments)))
-    }
+/// The own reading of `member` of the block in work, where it is a
+/// definition that runs.
+#[rule]
+pub(crate) fn own_copy<'w, 'b>(
+    member: Member,
+    world: &'w World<'b>,
+) -> Result<Option<Copied>, Refusal> {
+    let global = Global {
+        source: Source::Work,
+        member,
+    };
+    let Some((body, source)) = runs(global, world)
+        .await?
+        .map_err(|wrong| world.member_fault(member, wrong))?
+    else {
+        return Ok(None);
+    };
+    let Form::Function { binders, .. } = world.source(source).form(body) else {
+        return Ok(None);
+    };
+    let arguments: Vec<Value> = (0..binders.len() as u32)
+        .map(|level| world.store.variable(level))
+        .collect();
+    Ok(Some(Copied(copy_of(
+        world,
+        (global, Instance::OWN),
+        &arguments,
+    ))))
 }

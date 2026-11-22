@@ -418,7 +418,22 @@ impl<'w> Walk<'w, '_> {
         let mut context = context;
         loop {
             let head = self.reader.weak_head(type_).await?;
-            match self.store().node(head) {
+            let node = self.store().node(head);
+            // A declared member at its head, stated with its class.
+            let declared = match node {
+                Node::Waits {
+                    head: crate::values::Head::Global(global, _),
+                    ..
+                } => matches!(
+                    self.reader.declaration(global).await?,
+                    Some((
+                        Declaration::External { .. } | Declaration::Declared { .. },
+                        _
+                    ))
+                ),
+                _ => false,
+            };
+            match node {
                 Node::Rigid {
                     global,
                     instance,
@@ -454,16 +469,11 @@ impl<'w> Walk<'w, '_> {
                 Node::Waits {
                     head: crate::values::Head::Global(global, instance),
                     ..
-                } if matches!(
-                    self.reader.declaration(global),
-                    Some((
-                        Declaration::External { .. } | Declaration::Declared { .. },
-                        _
-                    ))
-                ) && let Some(arguments) = self
-                    .reader
-                    .applied(head)
-                    .map(|(_, _, arguments)| self.store().values(&arguments)) =>
+                } if declared
+                    && let Some(arguments) = self
+                        .reader
+                        .applied(head)
+                        .map(|(_, _, arguments)| self.store().values(&arguments)) =>
                 {
                     return Ok(self.stated_class(global, instance, arguments).await?
                         == Some(Class::Proposition));
@@ -500,7 +510,8 @@ impl<'w> Walk<'w, '_> {
         if constructors.len() < 2 {
             return Ok(false);
         }
-        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(former)
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.reader.declaration(former).await?
         else {
             return Err(Wrong::Malformed);
         };

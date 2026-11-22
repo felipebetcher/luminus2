@@ -138,6 +138,15 @@ impl<'w, 'b> Reader<'w, 'b> {
         Ok(type_)
     }
 
+    /// A member `Equal` names (its `Unit` or its `Empty`), mentioned
+    /// where the `Equal` of `equality` is.
+    #[waits]
+    fn known_of(self, equality: Equality, target: luminus_terms::Target) -> Result<Value, Wrong> {
+        let (global, instance) =
+            self.global(equality.former.0.source, equality.former.1, target, None);
+        self.mention(global, instance).await
+    }
+
     /// What an `Equal` stands for, by the head of the type of its sides;
     /// none where it stays as written.
     #[waits]
@@ -145,11 +154,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let store = self.store();
         let Some(Known::Equal { unit, empty }) = self.known(equality.former.0) else {
             return Err(Wrong::Malformed);
-        };
-        let known = move |target| {
-            let (global, instance) =
-                self.global(equality.former.0.source, equality.former.1, target, None);
-            self.mention(global, instance)
         };
         let of = self.weak_head(equality.of).await?;
         match store.node(of) {
@@ -168,16 +172,20 @@ impl<'w, 'b> Reader<'w, 'b> {
                     self.type_head(equality.left).await?,
                     self.type_head(equality.right).await?,
                 );
+                if let (Some(left), Some(right)) = (left, right)
+                    && left != right
+                {
+                    return self.known_of(equality, empty).await.map(Some);
+                }
+                if let (Some(TypeHead::Former(former)), Some(_)) = (left, right)
+                    && !matches!(
+                        self.declaration(former).await?,
+                        Some((Declaration::Former { .. }, _))
+                    )
+                {
+                    return Ok(None);
+                }
                 return match (left, right) {
-                    (Some(left), Some(right)) if left != right => known(empty).map(Some),
-                    (Some(TypeHead::Former(former)), Some(_))
-                        if !matches!(
-                            self.declaration(former),
-                            Some((Declaration::Former { .. }, _))
-                        ) =>
-                    {
-                        Ok(None)
-                    }
                     (Some(_), Some(_)) => {
                         let Some(alike) = self.of_one_shape(equality).await? else {
                             return Ok(None);
@@ -187,7 +195,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         // apart, which the classes of the binders' types
                         // say; where one is not known, the equality stays.
                         match self.marks_apart(equality.left, equality.right).await? {
-                            Some(true) => known(empty).map(Some),
+                            Some(true) => self.known_of(equality, empty).await.map(Some),
                             Some(false) => Ok(Some(alike)),
                             None => Ok(None),
                         }
@@ -198,9 +206,20 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => {}
         }
         if self.is_proposition(of).await? {
-            return known(unit).map(Some);
+            return self.known_of(equality, unit).await.map(Some);
         }
-        match store.node(of) {
+        let node = store.node(of);
+        let external = match node {
+            Node::Waits {
+                head: Head::Global(global, _),
+                ..
+            } => matches!(
+                self.declaration(global).await?,
+                Some((Declaration::External { .. }, _))
+            ),
+            _ => false,
+        };
+        match node {
             Node::TupleType(closure) => {
                 let count = self.binders(closure) as u32;
                 self.fields_row(
@@ -226,7 +245,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                     if let (Node::Natural { .. }, Node::Natural { .. }) =
                         (store.node(left), store.node(right))
                     {
-                        return known(if left == right { unit } else { empty }).map(Some);
+                        return self
+                            .known_of(equality, if left == right { unit } else { empty })
+                            .await
+                            .map(Some);
                     }
                     // Two numbers that compute to closed ones, read past
                     // the successors each step gives.
@@ -239,10 +261,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                         }
                     };
                     if let Some(same) = closed {
-                        return known(if same { unit } else { empty }).map(Some);
+                        return self
+                            .known_of(equality, if same { unit } else { empty })
+                            .await
+                            .map(Some);
                     }
                 }
-                self.row_at_type(equality, (global, instance), arguments, known(empty)?)
+                let apart = self.known_of(equality, empty).await?;
+                self.row_at_type(equality, (global, instance), arguments, apart)
                     .await
             }
             Node::Waits {
@@ -261,20 +287,17 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let right = self.weak_head(equality.right).await?;
                 let (left, right) = (word(left), word(right));
                 match (left, right) {
-                    (Some(left), Some(right)) => {
-                        known(if left == right { unit } else { empty }).map(Some)
-                    }
+                    (Some(left), Some(right)) => self
+                        .known_of(equality, if left == right { unit } else { empty })
+                        .await
+                        .map(Some),
                     _ => self.of_numbers(equality, of).await,
                 }
             }
             Node::Waits {
                 head: Head::Global(global, _),
                 ..
-            } if matches!(
-                self.declaration(global),
-                Some((Declaration::External { .. }, _))
-            ) =>
-            {
+            } if external => {
                 // Two float literals are one where their bits are
                 // (`language/memory.md`, Floats).
                 if matches!(
@@ -290,7 +313,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                         (Some(left), Some(right)) => {
                             let left = self.weak_head(left).await?;
                             let right = self.weak_head(right).await?;
-                            known(if left == right { unit } else { empty }).map(Some)
+                            self.known_of(equality, if left == right { unit } else { empty })
+                                .await
+                                .map(Some)
                         }
                         _ => Ok(None),
                     };
@@ -393,8 +418,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::NoRule);
         };
         let (system, at) = self.global(reads.source, instance, system, None);
-        let system = self.mention(system, at)?;
-        let function = self.mention(reads, instance)?;
+        let system = self.mention(system, at).await?;
+        let function = self.mention(reads, instance).await?;
         // `natural(width, x)` and `integer(sign, width, x)`: the arguments
         // of the type, the sign aside where it is unsigned.
         let skipped = usize::from(!signed).min(arguments.len());
@@ -434,7 +459,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Err(Wrong::NoRule);
         }
         let declared = self.declared_type(view, instance).await?;
-        let mut view = self.mention(view, instance)?;
+        let mut view = self.mention(view, instance).await?;
         let mut type_ = declared;
         if !arguments.is_empty() {
             let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?)
@@ -594,7 +619,18 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.is_proposition(type_).await? {
             return Ok(None);
         }
-        Ok(match self.store().node(type_) {
+        let node = self.store().node(type_);
+        let external = match node {
+            Node::Waits {
+                head: Head::Global(global, _),
+                ..
+            } => matches!(
+                self.declaration(global).await?,
+                Some((Declaration::External { .. }, _))
+            ),
+            _ => false,
+        };
+        Ok(match node {
             Node::FunctionType { kind, closure } => {
                 Some(TypeHead::Function(kind, self.binders(closure)))
             }
@@ -603,13 +639,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::Waits {
                 head: Head::Global(global, _),
                 ..
-            } if matches!(
-                self.declaration(global),
-                Some((Declaration::External { .. }, _))
-            ) =>
-            {
-                Some(TypeHead::Former(global))
-            }
+            } if external => Some(TypeHead::Former(global)),
             _ => None,
         })
     }
@@ -659,7 +689,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                     ..
                 },
             ) => {
-                let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(global)
+                let Some((Declaration::Former { parameters, .. }, _)) =
+                    self.declaration(global).await?
                 else {
                     return Ok(None);
                 };
@@ -746,7 +777,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         empty: Value,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former).await?
+        else {
             return Ok(None);
         };
         let parameters = parameters as usize;
@@ -767,9 +799,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return Err(Wrong::Malformed);
             };
             let (equivalent, at) = self.global(former.source, instance, equivalent, None);
-            let mut given = arguments[..parameters.min(arguments.len())].to_vec();
-            given.extend([*one, *other]);
-            return Ok(Some(self.constructed(equivalent, at, &given)));
+            let given = {
+                let mut given = arguments[..parameters.min(arguments.len())].to_vec();
+                given.extend([*one, *other]);
+                self.freeze(&given)
+            };
+            return Ok(Some(self.constructed(equivalent, at, given).await?));
         }
         let constructors = block.constructors(former.member);
         let number = match (left, right) {
@@ -797,7 +832,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 let (unit, at) =
                     self.global(equality.former.0.source, equality.former.1, unit, None);
-                return self.mention(unit, at).map(Some);
+                return self.mention(unit, at).await.map(Some);
             }
         };
         let count = (self.binders(closure) - parameters) as u32;
@@ -820,26 +855,23 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn as_written(self, former: Global, side: Value) -> Result<Option<(u32, ValueList)>, Wrong> {
         let side = self.weak_head(side).await?;
         let store = self.store();
-        let Some((constructor, _, arguments)) = self.rigid_parts(side) else {
+        let Some((constructor, arguments)) = self
+            .rigid_parts(side)
+            .map(|(constructor, _, arguments)| (constructor, store.values(&arguments)))
+        else {
             return Ok(None);
         };
-        Ok(
-            match self
-                .world
-                .source(constructor.source)
-                .declaration(constructor.member)
-            {
-                Some((
-                    Declaration::Constructor {
-                        former: of, number, ..
-                    },
-                    _,
-                )) if constructor.source == former.source && of == former.member => {
-                    Some((number, store.values(&arguments)))
-                }
-                _ => None,
-            },
-        )
+        Ok(match self.declaration_whole(constructor).await? {
+            Some((
+                Declaration::Constructor {
+                    former: of, number, ..
+                },
+                _,
+            )) if constructor.source == former.source && of == former.member => {
+                Some((number, arguments))
+            }
+            _ => None,
+        })
     }
 
     /// The row of the fields of a tuple type or of a constructor: for
@@ -879,27 +911,40 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// its constructors. O(the formers its fields mention, each once).
     #[waits]
     fn reaches_itself(self, former: Global) -> Result<bool, Wrong> {
-        let mut seen: Vec<Global> = vec![former];
-        let mut pending = vec![former];
-        while let Some(at) = pending.pop() {
-            let block = self.world.source(at.source);
-            for &constructor in block.constructors(at.member) {
-                let Some((declaration, source)) = block.declaration(constructor) else {
+        let mut seen = FrozenArray::of(self, &[former]);
+        let mut next = 0;
+        while next < seen.len() {
+            let at = seen.read()[next];
+            next += 1;
+            for &member in self.world.source(at.source).constructors(at.member) {
+                let constructor = Global {
+                    source: at.source,
+                    member,
+                };
+                let Some((declaration, source)) = self.declaration_whole(constructor).await? else {
                     continue;
                 };
-                let fields = match self.world.source(source).form(declaration.type_()) {
-                    Form::FunctionType { binders, .. } => (0..binders.len())
-                        .map(|index| binders.get(index).type_)
-                        .collect::<Vec<_>>(),
-                    _ => Vec::new(),
+                let mentioned = {
+                    let fields = match self.world.source(source).form(declaration.type_()) {
+                        Form::FunctionType { binders, .. } => (0..binders.len())
+                            .map(|index| binders.get(index).type_)
+                            .collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    };
+                    self.freeze(&mentioned_members(self, at.source, &fields))
                 };
-                for global in mentioned_formers(self, at.source, &fields) {
+                for &global in mentioned {
+                    if !matches!(
+                        self.declaration_whole(global).await?,
+                        Some((Declaration::Former { .. }, _))
+                    ) {
+                        continue;
+                    }
                     if global == former {
                         return Ok(true);
                     }
-                    if !seen.contains(&global) {
-                        seen.push(global);
-                        pending.push(global);
+                    if !seen.read().contains(&global) {
+                        seen = seen.push(self, global);
                     }
                 }
             }
@@ -1052,18 +1097,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         if former != other {
             return Ok(None);
         }
-        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former).await?
+        else {
             return Ok(None);
         };
         let parameters = parameters as usize;
         let block = self.world.source(former.source);
         let (from_arguments, to_arguments) = (store.list(from_arguments), store.list(to_arguments));
         let value = self.weak_head(value).await?;
-        let written = self
+        let parts = self
             .rigid_parts(value)
-            .and_then(|(constructor, _, arguments)| {
+            .map(|(constructor, _, arguments)| (constructor, self.freeze(&arguments)));
+        let written = match parts {
+            Some((constructor, arguments)) => {
+                let declared = self.declaration_whole(constructor).await?;
                 matches!(
-                    self.world.source(constructor.source).declaration(constructor.member),
+                    declared,
                     Some((Declaration::Constructor { former: of, .. }, _))
                         if constructor.source == former.source && of == former.member
                 )
@@ -1073,7 +1122,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                         self.freeze(arguments.get(parameters..).unwrap_or(&[])),
                     )
                 })
-            });
+            }
+            None => None,
+        };
         let (constructor, fields) = match written {
             Some(written) => written,
             // A record is read by eta, as a tuple is: one constructor, no
@@ -1095,6 +1146,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 let count = self
                     .declared_binders(constructor)
+                    .await?
                     .unwrap_or(0)
                     .saturating_sub(parameters);
                 let mut fields: &[Value] = &[];
@@ -1134,7 +1186,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         if to_arguments.len() > parameters && !self.converts(gives, to).await? {
             return Ok(None);
         }
-        Ok(Some(self.constructed(constructor, to_instance, &others)))
+        Ok(Some(
+            self.constructed(constructor, to_instance, others.read())
+                .await?,
+        ))
     }
 
     /// The arguments a `match` on `scrutinee` takes the branch of the one
@@ -1163,7 +1218,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former) else {
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former).await?
+        else {
             return Ok(None);
         };
         let parameters = parameters as usize;
@@ -1235,9 +1291,9 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     }
 }
 
-/// The formers the terms `types` of a block mention, as the block reads
-/// them.
-fn mentioned_formers<R: Copy>(
+/// The members the terms `types` of a block mention, as the block reads
+/// them, each once.
+fn mentioned_members<R: Copy>(
     reader: Reader<'_, '_, R>,
     source: crate::values::Source,
     types: &[Term],
@@ -1249,14 +1305,7 @@ fn mentioned_formers<R: Copy>(
         match block.form(term) {
             Form::Mention(target, site) => {
                 let (global, _) = reader.global(source, Instance::OWN, target, site);
-                if matches!(
-                    reader
-                        .world
-                        .source(global.source)
-                        .declaration(global.member),
-                    Some((Declaration::Former { .. }, _))
-                ) && !found.contains(&global)
-                {
+                if !found.contains(&global) {
                     found.push(global);
                 }
             }

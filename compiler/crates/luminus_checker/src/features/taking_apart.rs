@@ -432,7 +432,11 @@ pub(crate) fn taken_apart<'w, 'b>(here: Here<'w, 'b>, type_: Value) -> Result<Ta
         }
         _ => return Err(here.refuse(Wrong::NotInductive)),
     };
-    let Some((Declaration::Former { parameters, .. }, _)) = reader.declaration(former) else {
+    let Some((Declaration::Former { parameters, .. }, _)) = reader
+        .declaration(former)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
+    else {
         return Err(here.refuse(Wrong::NotInductive));
     };
     let block = world.source(former.source);
@@ -459,10 +463,10 @@ fn declared_closure<'w, 'b, 'a>(
     global: Global,
 ) -> Result<Option<Closure>, Refusal> {
     let reader = here.reader();
-    let (declaration, source) = here
-        .world
-        .source(global.source)
-        .declaration(global.member)
+    let (declaration, source) = reader
+        .declaration_whole(global)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?
         .ok_or_else(|| here.refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(
@@ -519,9 +523,10 @@ fn constructed<'w, 'b, 'a>(
                 .map_err(refuse)?
         }
         None if taken.parameters == 0 => {
-            let (declaration, source) = world
-                .source(constructor.source)
-                .declaration(constructor.member)
+            let (declaration, source) = reader
+                .declaration_whole(constructor)
+                .await
+                .map_err(refuse)?
                 .ok_or_else(|| refuse(Wrong::Malformed))?;
             reader
                 .evaluate(
@@ -535,7 +540,10 @@ fn constructed<'w, 'b, 'a>(
         }
         None => return Err(refuse(Wrong::Malformed)),
     };
-    let value = reader.constructed(constructor, taken.instance, arguments.read());
+    let value = reader
+        .constructed(constructor, taken.instance, arguments.read())
+        .await
+        .map_err(refuse)?;
     let fields = fields.to_vec();
     Ok(Constructed {
         value,
@@ -1038,7 +1046,8 @@ pub(crate) fn record_binders<'w, 'b>(
     let world = here.world;
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
-    let Some((Declaration::Former { .. }, _)) = reader.declaration(former) else {
+    let Some((Declaration::Former { .. }, _)) = reader.declaration(former).await.map_err(refuse)?
+    else {
         return Err(refuse(Wrong::Malformed));
     };
     let block = world.source(former.source);
@@ -1067,13 +1076,15 @@ pub(crate) fn constructor_binders<'w, 'b, 'a>(
     let refuse = move |wrong| here.refuse(wrong);
     let parameters = reader
         .parameters_of_constructor(constructor)
+        .await
         .map_err(refuse)? as usize;
     let parameters = arguments
         .get(..parameters)
         .ok_or_else(|| refuse(Wrong::Malformed))?;
-    let (declaration, source) = world
-        .source(constructor.source)
-        .declaration(constructor.member)
+    let (declaration, source) = reader
+        .declaration_whole(constructor)
+        .await
+        .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Malformed))?;
     let declared = reader
         .evaluate(source, instance, Environment::EMPTY, declaration.type_())

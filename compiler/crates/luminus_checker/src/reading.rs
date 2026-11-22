@@ -573,7 +573,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     ) -> Result<(State<'w>, Option<(Value, &'w [Value])>), Wrong> {
         let mut value = goal;
         loop {
-            if self.is_goal_form(value) {
+            if self.is_goal_form(value).await? {
                 return Ok((state, None));
             }
             match self.store().node(value) {
@@ -619,19 +619,20 @@ impl<'w, 'b> Hole<'w, 'b> {
 
     /// Whether a value, as it stands, has the head of a goal form: an
     /// order of the `Natural`, an `Equal` or `Empty`.
-    fn is_goal_form(self, value: Value) -> bool {
+    #[waits]
+    fn is_goal_form(self, value: Value) -> Result<bool, Wrong> {
         if let Some((Operation::LessOrEqual { .. }, System::Natural, _)) =
-            self.reader.operation(value)
+            self.reader.operation(value).await?
         {
-            return true;
+            return Ok(true);
         }
-        match self.store().node(value) {
+        Ok(match self.store().node(value) {
             Node::Rigid { global, .. } => matches!(
                 self.reader.known(global),
                 Some(Known::Equal { .. } | Known::Empty)
             ),
             _ => false,
-        }
+        })
     }
 
     /// What a proposition says, read by its head, opened a step at a time
@@ -662,12 +663,13 @@ impl<'w, 'b> Hole<'w, 'b> {
         let store = self.store();
         match store.node(value) {
             Node::Waits { .. } => {
-                let order = self
-                    .reader
-                    .operation(value)
-                    .map(|(operation, system, operands)| {
-                        (operation, system, <[Value; 2]>::try_from(operands).ok())
-                    });
+                let order =
+                    self.reader
+                        .operation(value)
+                        .await?
+                        .map(|(operation, system, operands)| {
+                            (operation, system, <[Value; 2]>::try_from(operands).ok())
+                        });
                 if let Some((operation, system, operands)) = order {
                     let sort = match (operation, system) {
                         (Operation::LessOrEqual { .. }, System::Natural) => Sort::Natural,
@@ -730,7 +732,8 @@ impl<'w, 'b> Hole<'w, 'b> {
             } => (global, instance, store.list(arguments)),
             _ => return Ok(None),
         };
-        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(global)
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.reader.declaration(global).await?
         else {
             return Ok(None);
         };
@@ -741,7 +744,15 @@ impl<'w, 'b> Hole<'w, 'b> {
         if arguments.len() != parameters as usize {
             return Ok(None);
         }
-        let (declaration, source) = block.declaration(constructor).ok_or(Wrong::Malformed)?;
+        let constructor = crate::values::Global {
+            source: global.source,
+            member: constructor,
+        };
+        let (declaration, source) = self
+            .reader
+            .declaration_whole(constructor)
+            .await?
+            .ok_or(Wrong::Malformed)?;
         let declared = self
             .reader
             .evaluate(
@@ -909,7 +920,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                     return Ok((state, read));
                 }
                 Node::Rigid { .. } => {
-                    if let Some((number, field)) = self.reader.integer_constructor(value) {
+                    if let Some((number, field)) = self.reader.integer_constructor(value).await? {
                         let (state, field) = self.read_number(state, field, Sort::Natural).await?;
                         if number == 0 {
                             return Ok((state, field));
@@ -954,12 +965,13 @@ impl<'w, 'b> Hole<'w, 'b> {
                 }
                 None => {}
             }
-            let operation = self
-                .reader
-                .operation(value)
-                .map(|(operation, system, operands)| {
-                    (operation, system, self.reader.freeze(&operands))
-                });
+            let operation =
+                self.reader
+                    .operation(value)
+                    .await?
+                    .map(|(operation, system, operands)| {
+                        (operation, system, self.reader.freeze(&operands))
+                    });
             if let Some((operation, system, operands)) = operation {
                 let (read, number) = self.operation(state, operation, system, operands).await?;
                 state = read;
@@ -1060,7 +1072,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             return Ok((state, None));
         };
         if !matches!(
-            reader.declaration(former),
+            reader.declaration(former).await?,
             Some((Declaration::Former { .. }, _))
         ) || matches!(reader.known(former), Some(Known::Quotient { .. }))
             || reader.is_proposition(of).await?
@@ -1108,14 +1120,14 @@ impl<'w, 'b> Hole<'w, 'b> {
                 former: of_former, ..
             },
             _,
-        )) = reader.declaration(constructor)
+        )) = reader.declaration(constructor).await?
         else {
             return Ok((state, None));
         };
         if of_former != former.member || constructor.source != former.source {
             return Err(Wrong::Malformed);
         }
-        let parameters = reader.parameters_of_constructor(constructor)? as usize;
+        let parameters = reader.parameters_of_constructor(constructor).await? as usize;
         // The `nodes` of each field, added in order once all are read.
         let mut parts = FrozenArray::new();
         let declared = reader.declared_type(constructor, instance).await?;

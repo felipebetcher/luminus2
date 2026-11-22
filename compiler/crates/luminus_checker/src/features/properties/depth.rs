@@ -170,7 +170,7 @@ impl<'w> Walk<'w, '_> {
                 ..
             },
             _,
-        )) = self.reader.declaration(global)
+        )) = self.reader.declaration(global).await?
         {
             let position = usize::from(position);
             let bound = *list.get(position).ok_or(Wrong::Malformed)?;
@@ -191,14 +191,18 @@ impl<'w> Walk<'w, '_> {
             } else {
                 // The bound of a mask: `.Top`, of no field, or `.At(b)`.
                 let bound = self.reader.weak_head(bound).await?;
-                match self.reader.rigid_parts(bound) {
-                    Some((constructor, _, fields)) => {
+                match self
+                    .reader
+                    .rigid_parts(bound)
+                    .map(|(constructor, _, fields)| (constructor, self.reader.freeze(&fields)))
+                {
+                    Some((constructor, fields)) => {
                         let Some((Declaration::Constructor { number, .. }, _)) =
-                            self.reader.declaration(constructor)
+                            self.reader.declaration(constructor).await?
                         else {
                             return Err(Wrong::Malformed);
                         };
-                        match (number, &fields[..]) {
+                        match (number, fields) {
                             (0, []) => return Ok(Next::Answer(ATOM)),
                             (1, [level]) => bounds = Some(Bound::Number(*level)),
                             _ => return Err(Wrong::Malformed),
@@ -214,13 +218,15 @@ impl<'w> Walk<'w, '_> {
         let class = self.stated_class(global, instance, arguments).await?;
         let enters = !matches!(class, Some(Class::Ghost | Class::Proposition));
         let sorts = match enters {
-            true => self.sort_binders(global, instance, list).await?,
-            false => Vec::new(),
+            true => self
+                .reader
+                .freeze(&self.sort_binders(global, instance, list).await?),
+            false => &[],
         };
         let mut next = Parts::new(self, &[start]);
         if enters {
             let Some((Declaration::External { polarities, .. }, _)) =
-                self.reader.declaration(global)
+                self.reader.declaration(global).await?
             else {
                 return Err(Wrong::Malformed);
             };

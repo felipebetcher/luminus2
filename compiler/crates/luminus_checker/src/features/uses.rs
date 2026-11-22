@@ -2035,12 +2035,18 @@ pub(crate) fn branch_binders<'w, 'b>(
 ) -> Result<(Array<Binder>, bool), Refusal> {
     let depth = world.depth(context);
     let mut ended = false;
-    let marks = constructor.map_or_else(Array::new, |constructor| {
-        let block = world.source(constructor.source);
-        match block
-            .declaration(constructor.member)
-            .map(|(declared, source)| world.source(source).form(declared.type_()))
-        {
+    let declared = match constructor {
+        Some(constructor) => crate::member_facts::whole_declaration_of(
+            constructor,
+            crate::member_facts::MemberFact::Signature,
+            world,
+        )
+        .await?
+        .map_err(|wrong| world.fault(asked, wrong))?,
+        None => None,
+    };
+    let marks = constructor.map_or_else(Array::new, |_| {
+        match declared.map(|(declared, source)| world.source(source).form(declared.type_())) {
             Some(Form::FunctionType { binders, .. }) => Array::of(
                 (0..binders.len()).map(|index| binders.get(index).mark),
                 world,

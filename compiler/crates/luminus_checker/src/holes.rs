@@ -534,8 +534,12 @@ mod tests {
     /// one member of the block in work.
     fn placed(world: &World<'_>) -> Asked {
         let member = luminus_terms::Member::of_index(0);
+        let global = crate::values::Global {
+            source: Source::Work,
+            member,
+        };
         let (declaration, source) = world
-            .declaration(member)
+            .declaration_at_once(global)
             .expect("the block in work declares one member");
         Asked {
             term: declaration.type_(),

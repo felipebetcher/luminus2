@@ -206,7 +206,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Variable(index) => store.lookup(environment, index).ok_or(Wrong::Malformed)?,
             Form::Mention(target, site) => {
                 let (global, instance) = self.global(source, instance, target, site);
-                self.mention(global, instance)?
+                self.mention(global, instance).await?
             }
             Form::Sort(class, site) => {
                 let level = match site {
@@ -330,12 +330,13 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The value a mention of `global` stands for: a `type` or a
     /// constructor is a value of its own; anything else waits on it.
+    #[waits]
     pub fn mention(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
-        let (declaration, _) = self.declaration(global).ok_or(Wrong::Undeclared)?;
+        let (declaration, _) = self.declaration(global).await?.ok_or(Wrong::Undeclared)?;
         let store = self.store();
         Ok(match declaration {
             Declaration::Former { .. } | Declaration::Constructor { .. } => {
-                self.constructed(global, instance, &[])
+                self.constructed(global, instance, &[]).await?
             }
             _ => store.value(Node::Waits {
                 head: Head::Global(global, instance),
@@ -344,22 +345,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// Whether a definition unfolds: one of the block in work only once
-    /// its cycle is whole on the clock, and a lemma and an action never
-    /// (`language/theory.md`, Lemmas; rule 6 of Rules: a call of an
-    /// action never reduces).
+    /// Whether a definition unfolds for this reader (`World::unfolds`).
     pub(crate) fn unfolds(self, global: Global) -> bool {
-        let block = self.world.source(global.source);
-        if block.gives_proof(global.member) || block.acts(global.member).is_action() {
-            return false;
-        }
-        if global.source != Source::Work {
-            return true;
-        }
-        self.world
-            .block
-            .termination(global.member)
-            .is_some_and(|termination| termination.closed < self.clock.position)
+        self.world.unfolds(self.clock, global)
     }
 
     /// `function` given `arguments`.
@@ -384,9 +372,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 instance,
                 arguments: given,
             } => {
-                let mut all = store.list(given).to_vec();
-                all.extend_from_slice(arguments);
-                self.constructed(global, instance, &all)
+                let all = {
+                    let mut all = store.list(given).to_vec();
+                    all.extend_from_slice(arguments);
+                    self.freeze(&all)
+                };
+                self.constructed(global, instance, all).await?
             }
             Node::Waits { head, spine } => store.value(Node::Waits {
                 head,
@@ -427,7 +418,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::Rigid {
                 global, arguments, ..
             } => {
-                let parameters = self.parameters_of_constructor(global)?;
+                let parameters = self.parameters_of_constructor(global).await?;
                 *store
                     .list(arguments)
                     .get(parameters as usize + field as usize)
@@ -480,14 +471,18 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// How many parameters the `type` of a constructor has: the
     /// arguments of a value of it that are no fields.
+    #[waits]
     pub fn parameters_of_constructor(self, constructor: Global) -> Result<u32, Wrong> {
-        let block = self.world.source(constructor.source);
         let Some((Declaration::Constructor { former, .. }, _)) =
-            block.declaration(constructor.member)
+            self.declaration_whole(constructor).await?
         else {
             return Err(Wrong::Malformed);
         };
-        match block.declaration(former) {
+        let former = Global {
+            source: constructor.source,
+            member: former,
+        };
+        match self.declaration_whole(former).await? {
             Some((Declaration::Former { parameters, .. }, _)) => Ok(parameters),
             _ => Err(Wrong::Malformed),
         }
@@ -504,9 +499,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             .rigid_parts(scrutinee)
             .map(|(global, _, arguments)| (global, self.freeze(&arguments)));
         if let Some((global, arguments)) = parts {
-            let block = self.world.source(global.source);
             let Some((Declaration::Constructor { number, .. }, _)) =
-                block.declaration(global.member)
+                self.declaration_whole(global).await?
             else {
                 return Err(Wrong::Malformed);
             };
@@ -719,14 +713,17 @@ impl<'w, 'b> Reader<'w, 'b> {
                     };
                     let parts = match by_type {
                         Some((number, arguments)) => Some((number, arguments)),
-                        None => match self.rigid_parts(scrutinee) {
-                            Some((global, _, arguments)) => {
+                        None => match self
+                            .rigid_parts(scrutinee)
+                            .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
+                        {
+                            Some((global, arguments)) => {
                                 let Some((Declaration::Constructor { number, .. }, _)) =
-                                    self.world.source(global.source).declaration(global.member)
+                                    self.declaration_whole(global).await?
                                 else {
                                     return Err(Wrong::Malformed);
                                 };
-                                Some((number, self.freeze(&arguments)))
+                                Some((number, arguments))
                             }
                             None => None,
                         },
@@ -1032,45 +1029,55 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 }
 
-impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+impl<'w, 'b> Reader<'w, 'b> {
     /// How many binders the declared type of a member has: none where it
     /// is no function type.
-    pub fn declared_binders(self, global: Global) -> Option<usize> {
-        let block = self.world.source(global.source);
-        let (declaration, source) = block.declaration(global.member)?;
-        Some(match self.world.source(source).form(declaration.type_()) {
-            Form::FunctionType { binders, .. } => binders.len(),
-            _ => 0,
-        })
+    #[waits]
+    pub fn declared_binders(self, global: Global) -> Result<Option<usize>, Wrong> {
+        let Some((declaration, source)) = self.declaration_whole(global).await? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            match self.world.source(source).form(declaration.type_()) {
+                Form::FunctionType { binders, .. } => binders.len(),
+                _ => 0,
+            },
+        ))
     }
-}
 
-impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     /// How many fields a constructor has, where its `type` is a record:
     /// of one constructor and no index, and no quotient. Such a value
     /// converts with its constructor applied to its projections
     /// (`language/theory.md`, Eta).
-    pub fn record_fields(self, constructor: Global) -> Option<usize> {
+    #[waits]
+    pub fn record_fields(self, constructor: Global) -> Result<Option<usize>, Wrong> {
         let block = self.world.source(constructor.source);
         let Some((Declaration::Constructor { former, .. }, _)) =
-            block.declaration(constructor.member)
+            self.declaration_whole(constructor).await?
         else {
-            return None;
-        };
-        let Some((Declaration::Former { parameters, .. }, _)) = block.declaration(former) else {
-            return None;
+            return Ok(None);
         };
         let former_global = Global {
             source: constructor.source,
             member: former,
         };
-        let indexed = self.declared_binders(former_global)? != parameters as usize;
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.declaration_whole(former_global).await?
+        else {
+            return Ok(None);
+        };
+        let Some(binders) = self.declared_binders(former_global).await? else {
+            return Ok(None);
+        };
+        let indexed = binders != parameters as usize;
         let quotient = matches!(block.known(former), Some(Known::Quotient { .. }));
         if indexed || quotient || block.constructors(former).len() != 1 {
-            return None;
+            return Ok(None);
         }
-        self.declared_binders(constructor)?
-            .checked_sub(parameters as usize)
+        Ok(self
+            .declared_binders(constructor)
+            .await?
+            .and_then(|binders| binders.checked_sub(parameters as usize)))
     }
 }
 
@@ -1105,29 +1112,6 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
                 (Global { source, member }, instance)
             }
         }
-    }
-
-    /// The declaration of a member, as the clock lets the block in work
-    /// see it: a member not declared yet has none. With the source its
-    /// terms are in.
-    pub fn declaration(self, global: Global) -> Option<(Declaration, Source)> {
-        let block = self.world.source(global.source);
-        let (declaration, source) = block.declaration(global.member)?;
-        if global.source == Source::Work {
-            let written = block.written(global.member)?;
-            if global.member.index() >= self.clock.declared as usize
-                || written.declared > self.clock.position
-            {
-                return None;
-            }
-            return Some(match declaration {
-                Declaration::Former { type_, .. } if written.defined > self.clock.position => {
-                    (Declaration::Declared { type_ }, source)
-                }
-                declaration => (declaration, source),
-            });
-        }
-        Some((declaration, source))
     }
 
     /// The mark written on binder `index` of the form of a closure.

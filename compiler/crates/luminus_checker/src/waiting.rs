@@ -77,6 +77,8 @@ pub(crate) enum Wanted {
     Hole(luminus_rules::Cell),
     /// The hole a hole is pruned to (`rename.rs`).
     Prune(crate::rename::Prune),
+    /// A fact of a member of the block in work (`member_facts.rs`).
+    Member(crate::member_facts::MemberFact),
 }
 
 /// The answers a kept value read, in the order it read them, each once.
@@ -194,25 +196,7 @@ impl Reader<'_, '_> {
     /// of it is the rule's (`Wrong::Refused`).
     #[waits]
     pub(crate) fn reply(self, wanted: Wanted) -> Result<ValueId, Wrong> {
-        let world = self.world;
-        let (held, at) = self.region.state(|computing: &mut Computing| {
-            (computing.replies.get(&wanted, &world.kept), computing.at)
-        });
-        let answer = match held {
-            Some(answer) => answer,
-            None => {
-                self.region
-                    .state(|computing: &mut Computing| computing.waits_on = Some(wanted));
-                let answer = answer_of(at, wanted, world).await.map_err(Wrong::Refused)?;
-                self.region.state(|computing: &mut Computing| {
-                    computing.waits_on = None;
-                    computing.replies = computing.replies.insert(wanted, answer, world);
-                });
-                answer
-            }
-        };
-        READS.with(|reads| reads.borrow_mut().push(wanted));
-        Ok(answer)
+        self.world.reply(self.region, wanted).await
     }
 
     /// Reads again, in a run, the answers a kept value read, each as
@@ -224,6 +208,36 @@ impl Reader<'_, '_> {
             self.reply(read[index]).await?;
         }
         Ok(())
+    }
+}
+
+impl World<'_> {
+    /// The answer of `wanted`, in the run of `region`, as `Reader::reply`
+    /// reads it.
+    #[waits]
+    pub(crate) fn reply<'w>(
+        &'w self,
+        region: luminus_rules::Region<'w>,
+        wanted: Wanted,
+    ) -> Result<ValueId, Wrong> {
+        let world = self;
+        let (held, at) = region.state(|computing: &mut Computing| {
+            (computing.replies.get(&wanted, &world.kept), computing.at)
+        });
+        let answer = match held {
+            Some(answer) => answer,
+            None => {
+                region.state(|computing: &mut Computing| computing.waits_on = Some(wanted));
+                let answer = answer_of(at, wanted, world).await.map_err(Wrong::Refused)?;
+                region.state(|computing: &mut Computing| {
+                    computing.waits_on = None;
+                    computing.replies = computing.replies.insert(wanted, answer, world);
+                });
+                answer
+            }
+        };
+        READS.with(|reads| reads.borrow_mut().push(wanted));
+        Ok(answer)
     }
 }
 
@@ -445,6 +459,9 @@ pub(crate) fn answer_of<'b>(
                 .id()
         }
         Wanted::Prune(prune) => ask(prune).await?.id(),
+        Wanted::Member(fact) => final_value::<crate::member_facts::Told>(world.member_fact(fact))
+            .await
+            .id(),
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

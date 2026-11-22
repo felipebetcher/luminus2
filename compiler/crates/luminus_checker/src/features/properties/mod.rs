@@ -760,33 +760,43 @@ impl<'w, 'b> Walk<'w, 'b> {
 
     /// A `type` at its arguments: one being declared stands where
     /// positivity reads it, and is not read.
-    fn former_shape(&self, global: Global, instance: Instance, arguments: ValueList) -> Shape {
-        if self.whole(global)
-            && !(self.asked.property == Property::Positive && self.being_declared(global))
-        {
-            Shape::Former {
-                global,
-                instance,
-                arguments,
-            }
-        } else {
-            Shape::Ahead {
-                global,
-                instance,
-                arguments,
-            }
-        }
+    #[waits]
+    fn former_shape(
+        self,
+        global: Global,
+        instance: Instance,
+        arguments: ValueList,
+    ) -> Result<Shape, Wrong> {
+        Ok(
+            if self.whole(global).await?
+                && !(self.asked.property == Property::Positive
+                    && self.being_declared(global).await?)
+            {
+                Shape::Former {
+                    global,
+                    instance,
+                    arguments,
+                }
+            } else {
+                Shape::Ahead {
+                    global,
+                    instance,
+                    arguments,
+                }
+            },
+        )
     }
 
     /// The type at its weak head, and its shape.
     #[waits]
     fn shape(self, type_: Value) -> Result<(Value, Shape), Wrong> {
         let type_ = self.reader.weak_head(type_).await?;
-        self.shape_at_head(type_)
+        self.shape_at_head(type_).await
     }
 
     /// The shape of a type at its weak head, and the type.
-    fn shape_at_head(&self, type_: Value) -> Result<(Value, Shape), Wrong> {
+    #[waits]
+    fn shape_at_head(self, type_: Value) -> Result<(Value, Shape), Wrong> {
         let mut type_ = type_;
         let store = self.store();
         if let Node::Waits { head, spine } = store.node(type_)
@@ -820,9 +830,9 @@ impl<'w, 'b> Walk<'w, 'b> {
                 global,
                 instance,
                 arguments,
-            } => match self.reader.declaration(global) {
+            } => match self.reader.declaration(global).await? {
                 Some((Declaration::Former { .. }, _)) => {
-                    self.former_shape(global, instance, arguments)
+                    self.former_shape(global, instance, arguments).await?
                 }
                 _ => return Err(Wrong::NotAType),
             },
@@ -835,8 +845,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                     [Elimination::Apply(arguments)] => Some(arguments),
                     _ => None,
                 };
-                let whole = self.world.source(global.source).declaration(global.member);
-                match (self.reader.declaration(global), whole, arguments) {
+                let whole = self.reader.declaration_whole(global).await?;
+                match (self.reader.declaration(global).await?, whole, arguments) {
                     (Some((Declaration::External { .. }, _)), _, Some(arguments)) => {
                         Shape::Declared {
                             global,
@@ -861,7 +871,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                             instance,
                             arguments,
                         });
-                        self.former_shape(global, instance, arguments)
+                        self.former_shape(global, instance, arguments).await?
                     }
                     (None, ..) => {
                         return Err(Wrong::Undeclared);
@@ -1105,7 +1115,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         else {
             return self.waiting_leaf(type_).await;
         };
-        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(global)
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.reader.declaration(global).await?
         else {
             return self.waiting_leaf(type_).await;
         };
@@ -1199,10 +1210,19 @@ impl<'w, 'b> Walk<'w, 'b> {
     }
 
     /// Whether every constructor of a `type` is declared at the clock.
-    fn whole(&self, former: Global) -> bool {
-        self.constructors(former)
-            .into_iter()
-            .all(|constructor| self.reader.declaration(constructor).is_some())
+    #[waits]
+    fn whole(self, former: Global) -> Result<bool, Wrong> {
+        let constructors = self.world.source(former.source).constructors(former.member);
+        for &member in constructors {
+            let constructor = Global {
+                source: former.source,
+                member,
+            };
+            if self.reader.declaration(constructor).await?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The constructors of a `type`, in order.
@@ -1253,7 +1273,9 @@ impl<'w, 'b> Walk<'w, 'b> {
             }
         }
         Ok((
-            self.reader.constructed(constructor, instance, &arguments),
+            self.reader
+                .constructed(constructor, instance, arguments.read())
+                .await?,
             context,
         ))
     }
@@ -1351,7 +1373,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         instance: Instance,
         arguments: ValueList,
     ) -> Result<Vec<(Value, Polarity)>, Wrong> {
-        let Some((Declaration::External { polarities, .. }, _)) = self.reader.declaration(global)
+        let Some((Declaration::External { polarities, .. }, _)) =
+            self.reader.declaration(global).await?
         else {
             return Err(Wrong::Malformed);
         };
@@ -1581,7 +1604,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 return Ok(Next::Answer(depth::NOTHING));
             }
             Property::OneValue => {
-                if let Some(answer) = self.one_value_of_former(global, stated) {
+                if let Some(answer) = self.one_value_of_former(global, stated).await? {
                     return Ok(Next::Answer(answer));
                 }
             }
@@ -1608,7 +1631,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         (each, built): (Each, &'w [bool]),
     ) -> Result<Parts<'w>, Wrong> {
         let property = self.asked.property;
-        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(former)
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.reader.declaration(former).await?
         else {
             return Err(Wrong::Malformed);
         };

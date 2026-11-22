@@ -24,9 +24,13 @@ pub struct World<'b> {
     /// The members of the block in work, their names, sites and imports.
     pub(crate) block: crate::sources::Frozen<'b>,
     /// The declaration of each member of the block in work, with the
-    /// source its terms are in: filled from the block, or written by the
-    /// block's try where its terms are written as it runs.
+    /// source its terms are in, filled from a block whose terms are all
+    /// written; the elaborator's facts of its members give its own
+    /// (`member_facts.rs`).
     pub(crate) declarations: Filled<Member, (Declaration, crate::values::Source)>,
+    /// What the facts of the members of the block in work hold
+    /// (`member_facts.rs`).
+    pub(crate) told_members: Interned<Option<(Declaration, crate::values::Source)>>,
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
     /// Whether the block's question is the checker's or the elaborator's:
@@ -108,20 +112,24 @@ impl<'b> World<'b> {
         world.elaborating = false;
         for member in block.members() {
             if let Some(declaration) = block.declaration(member) {
-                world.declare(member, declaration, crate::values::Source::Work);
+                world
+                    .declarations
+                    .fill(member, (declaration, crate::values::Source::Work));
             }
         }
         world
     }
 
     /// The world of a block whose members `block` gives and whose
-    /// declarations are written as its try runs (`declare`): the
-    /// elaborator's, whose block's question is `ElaborateBlock`.
+    /// declarations its try tells as facts of its members as it runs
+    /// (`member_facts.rs`): the elaborator's, whose block's question is
+    /// `ElaborateBlock`.
     pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
         let mut world = World {
             block: crate::sources::Frozen::of(block),
             elaborating: true,
             declarations: Filled::new(),
+            told_members: Interned::new(),
             order,
             store: Store::new(),
             contexts: Interned::new(),
@@ -154,18 +162,6 @@ impl<'b> World<'b> {
         };
         world.rules = Rules::read(&world);
         world
-    }
-
-    /// The declaration of `member` of the block in work, with the source
-    /// its terms are in; none before it is written.
-    pub fn declaration(&self, member: Member) -> Option<(Declaration, crate::values::Source)> {
-        self.declarations.get(&member)
-    }
-
-    /// Writes the declaration of `member`, its terms in `source`. A
-    /// member is declared once.
-    pub fn declare(&self, member: Member, declaration: Declaration, source: crate::values::Source) {
-        self.declarations.fill(member, (declaration, source));
     }
 
     /// The fact of the block's levels, which its rules tell and its try
@@ -617,6 +613,10 @@ pub enum Wrong {
     Malformed,
     /// A mention of a member not declared where it is read.
     Undeclared,
+    /// A mention of a member of the block in work whose signature
+    /// failed: what reads it is not checked, and this is no error of its
+    /// own (`member_facts.rs`).
+    RestsOn(Member),
     /// A term of one type where another is asked: the type found, where
     /// the term has one, and the type asked.
     Mismatch {
@@ -943,10 +943,16 @@ impl World<'_> {
     /// Each variable whose solution in `refinements` holds the variable of
     /// `level` as a field: a constructor's past the parameters of its type, a
     /// tuple's, or the rest of a number above zero. O(the refinements).
-    pub(crate) fn taken_from(&self, refinements: Refinements, level: u32) -> Vec<u32> {
+    #[luminus_rules::waits]
+    pub(crate) fn taken_from<'w>(
+        &'w self,
+        region: luminus_rules::Region<'w>,
+        refinements: Refinements,
+        level: u32,
+    ) -> Result<&'w [u32], Wrong> {
         let store = &self.store;
         let field = store.variable(level);
-        let mut wholes = Vec::new();
+        let mut wholes = luminus_rules::FrozenArray::new();
         let mut at = refinements;
         while let Some(id) = at.0 {
             let node = *store.refinements.get(id);
@@ -955,10 +961,13 @@ impl World<'_> {
                 Node::Rigid {
                     global, arguments, ..
                 } => {
-                    let block = self.source(global.source);
-                    let parameters = match block.declaration(global.member) {
+                    let parameters = match self.declaration_whole(region, global).await? {
                         Some((Declaration::Constructor { former, .. }, _)) => {
-                            match block.declaration(former) {
+                            let former = crate::values::Global {
+                                source: global.source,
+                                member: former,
+                            };
+                            match self.declaration_whole(region, former).await? {
                                 Some((Declaration::Former { parameters, .. }, _)) => {
                                     parameters as usize
                                 }
@@ -978,10 +987,10 @@ impl World<'_> {
                 _ => false,
             };
             if holds {
-                wholes.push(node.level);
+                wholes = wholes.push(region, node.level);
             }
         }
-        wholes
+        Ok(wholes.read())
     }
 
     /// The type of a join point's name where `term` is one, read in

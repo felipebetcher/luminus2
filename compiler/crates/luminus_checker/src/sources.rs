@@ -9,11 +9,12 @@
 //! the block whose members it names: its own, and for a term of the
 //! store that grows, the block in work.
 //!
-//! The declaration of a member of the block in work is the world's
-//! (`World::declaration`), with the source its terms are in. The block in
-//! work is held as a `Frozen` block, which gives all it states but its
-//! declarations; an imported block's declarations are its own and are read
-//! here.
+//! A declaration is read through the one read of a declaration
+//! (`member_facts.rs`), which reads the table here
+//! (`SourceTerms::table_declaration`) where it does not wait: the block in
+//! work's is the world's, with the source its terms are in, and an
+//! imported block's is its own. The block in work is held as a `Frozen`
+//! block, which gives all it states but its declarations.
 //!
 //! Time: O(1) for each read.
 
@@ -29,10 +30,10 @@ use crate::values::Source;
 
 /// A frozen block, read for what it gives beside its declarations: its
 /// members, sites, clocks, imports and levels. Its declarations are read
-/// by `World::declaration` and `SourceTerms::declaration` alone, so that
-/// the block in work, whose declarations may not be the block's, is read
-/// one way. The field is private to this module, which is the one place
-/// a frozen block's declaration is read.
+/// by `SourceTerms::table_declaration` alone, so that the block in work,
+/// whose declarations may not be the block's, is read one way. The field
+/// is private to this module, which is the one place a frozen block's
+/// declaration is read.
 #[derive(Clone, Copy)]
 pub(crate) struct Frozen<'w> {
     block: &'w Block,
@@ -194,9 +195,11 @@ impl<'w> SourceTerms<'w> {
     }
 
     /// The declaration of a member of the block whose members the terms
-    /// name, with the source its terms are in. The block in work's is
-    /// `World::declaration`'s; an imported block's is the block's own.
-    pub(crate) fn declaration(self, member: Member) -> Option<(Declaration, Source)> {
+    /// name, with the source its terms are in, as the table holds it: the
+    /// block in work's is the world's, filled from a block whose terms are
+    /// all written; an imported block's is the block's own. Only the one
+    /// read of a declaration reads it (`member_facts.rs`).
+    pub(crate) fn table_declaration(self, member: Member) -> Option<(Declaration, Source)> {
         match self.members_source {
             Source::Imported(_) => Some((self.members.declaration(member)?, self.members_source)),
             Source::Work | Source::Written => self.work.get(&member),

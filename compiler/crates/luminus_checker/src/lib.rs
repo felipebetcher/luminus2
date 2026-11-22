@@ -23,7 +23,10 @@
 //!
 //! The terms a value reads are those of a source (`sources.rs`): the
 //! block in work, a block it imports, or the store of terms that grows,
-//! whose terms may mention holes of the engine. A value waits on a hole,
+//! whose terms may mention holes of the engine. A declaration is read
+//! through one read, which waits, where the elaborator writes the block
+//! as its try runs, on the fact of the member it reads
+//! (`member_facts.rs`). A value waits on a hole,
 //! and conversion that meets one requires `Unify` (`holes.rs`). A value
 //! is written into that store under the scope of a hole by the inversion
 //! of a pattern (`rename.rs`), for the rule for `Unify` to solve it.
@@ -46,6 +49,7 @@ mod holes;
 mod known_blocks;
 mod layout;
 mod measure;
+mod member_facts;
 mod number_values;
 mod propositions;
 mod questions;
@@ -82,6 +86,7 @@ pub use crate::features::block::{
 pub use crate::features::conversion::{Conversion, Unify, unify_rigid};
 pub use crate::features::typing::{same_at, same_solutions, typed_alone, value_at};
 pub use crate::holes::{Scope, Solution, Solved};
+pub use crate::member_facts::MemberFact;
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
 pub use crate::rename::{Prune, Pruning, Unification, pruned_scope, unification};
 pub use crate::table::Table;
@@ -188,6 +193,7 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
 pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
     NothingIn::new()
         .fact::<LevelsTold>()
+        .fact::<member_facts::MemberFact>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))
         .feature::<Blocks, _>(|blocks| {
             blocks

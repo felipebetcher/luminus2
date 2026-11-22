@@ -94,6 +94,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
+use crate::member_facts::declaration_of;
 use crate::number_values::NumberType;
 use crate::reading::Hole;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, ReadUnder, Spine, Value};
@@ -494,12 +495,12 @@ fn former<'w, 'b>(
         }
         _ => {}
     }
-    let Some((
+    let Ok(Some((
         Declaration::Former {
             parameters, tag, ..
         },
         _,
-    )) = reader.declaration(global)
+    ))) = declaration_of(reader.clock, global, world).await?
     else {
         // A declared type the table does not hold.
         return Ok((budget, Err(Stuck)));
@@ -641,9 +642,13 @@ fn table_row<'w, 'b>(
             return Ok((budget, laid));
         }
         (Some(Table::Float), 1) => {
-            let (budget, precision) =
-                head_answered(None, budget, reader.under(arguments[0]), world).await?;
-            let laid = match reader.constructor_number(precision.map_err(fault)?) {
+            let precision = arguments[0];
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(reader.in_run(region).head_constructor_number(precision))
+            };
+            let (budget, number) = driven(None, budget, step, world).await?;
+            let laid = match number.map_err(fault)? {
                 Some(0) => {
                     Ok(reader.scalar(words, ScalarKind::Number as usize, Some(false), 4, None))
                 }
@@ -1113,9 +1118,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         (global, instance): (Global, Instance),
         arguments: &'a [Value],
     ) -> Result<Found, Wrong> {
-        let type_ = self
-            .apply(self.mention(global, instance)?, arguments)
-            .await?;
+        let mentioned = self.mention(global, instance).await?;
+        let type_ = self.apply(mentioned, arguments).await?;
         Ok(match self.number_type(type_).await? {
             NumberType::Fixed { signed, bits } => Ok(self.scalar(
                 words,
@@ -1136,22 +1140,25 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
     ) -> Result<Option<(LayoutLink, Vec<Value>)>, Wrong> {
         let value = self.weak_head(value).await?;
+        let Some(number) = self.constructor_number(value).await? else {
+            return Ok(None);
+        };
         let Some((_, _, fields)) = self.rigid_parts(value) else {
             return Ok(None);
         };
-        let link = match self.constructor_number(value) {
-            Some(0) => LayoutLink::Scalar,
-            Some(1) => LayoutLink::Array,
-            Some(2) => LayoutLink::Unaligned,
-            Some(3) => LayoutLink::Record,
-            Some(4) => LayoutLink::Field,
-            Some(5) => LayoutLink::Erased,
-            Some(6) => LayoutLink::End,
-            Some(7) => LayoutLink::Tagged,
-            Some(8) => LayoutLink::Untagged,
-            Some(9) => LayoutLink::Choice,
-            Some(10) => LayoutLink::Last,
-            Some(11) => LayoutLink::Niche,
+        let link = match number {
+            0 => LayoutLink::Scalar,
+            1 => LayoutLink::Array,
+            2 => LayoutLink::Unaligned,
+            3 => LayoutLink::Record,
+            4 => LayoutLink::Field,
+            5 => LayoutLink::Erased,
+            6 => LayoutLink::End,
+            7 => LayoutLink::Tagged,
+            8 => LayoutLink::Untagged,
+            9 => LayoutLink::Choice,
+            10 => LayoutLink::Last,
+            11 => LayoutLink::Niche,
             _ => return Ok(None),
         };
         Ok(Some((link, fields)))
@@ -1575,7 +1582,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Node::Sort { class, .. } = store.node(sort) else {
                     return Ok(None);
                 };
-                match (class, self.declaration(global)) {
+                match (class, self.declaration(global).await?) {
                     (Some(class), _) => Ok(Some(held_of_class(class))),
                     (None, Some((Declaration::Former { parameters, .. }, _))) => {
                         self.held_by_constructors(
@@ -1837,14 +1844,26 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             }),
         })
     }
+}
 
+impl Reader<'_, '_> {
     /// The number of the constructor a value is of, at its weak head.
-    pub(crate) fn constructor_number(self, value: Value) -> Option<u32> {
-        let (global, _, _) = self.rigid_parts(value)?;
-        match self.world.source(global.source).declaration(global.member) {
+    #[waits]
+    pub(crate) fn constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
+        let Some((global, _, _)) = self.rigid_parts(value) else {
+            return Ok(None);
+        };
+        Ok(match self.declaration_whole(global).await? {
             Some((Declaration::Constructor { number, .. }, _)) => Some(number),
             _ => None,
-        }
+        })
+    }
+
+    /// The number of the constructor `value` is of, read at its weak head.
+    #[waits]
+    fn head_constructor_number(self, value: Value) -> Result<Option<u32>, Wrong> {
+        let head = self.weak_head(value).await?;
+        self.constructor_number(head).await
     }
 }
 
@@ -1860,7 +1879,8 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
             source: former.source,
             member: constructors[number],
         };
-        self.constructed(constructor, instance, fields)
+        // A `type` the layout table names is no `Natural`.
+        self.rigid(constructor, instance, fields)
     }
 
     fn number(self, words: Words<'_>, number: u128) -> Value {

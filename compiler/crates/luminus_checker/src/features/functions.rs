@@ -34,6 +34,7 @@
 
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
+use crate::member_facts::whole_declaration_of;
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, require, require_that, rule};
@@ -241,11 +242,29 @@ fn defaults_stand<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let here = Here::new(world, asked);
-    let parameters = match world.declaration(asked.member) {
+    let own = |member| crate::values::Global {
+        source: crate::values::Source::Work,
+        member,
+    };
+    let declared = whole_declaration_of(
+        own(asked.member),
+        crate::member_facts::MemberFact::Signature,
+        world,
+    )
+    .await?
+    .map_err(|wrong| here.refuse(wrong))?;
+    let parameters = match declared {
         Some((Declaration::Constructor { type_, former, .. }, _))
             if type_ == asked.term && asked.context == Context::EMPTY =>
         {
-            match world.declaration(former) {
+            match whole_declaration_of(
+                own(former),
+                crate::member_facts::MemberFact::Signature,
+                world,
+            )
+            .await?
+            .map_err(|wrong| here.refuse(wrong))?
+            {
                 Some((Declaration::Former { parameters, .. }, _)) => Some(parameters as usize),
                 _ => return Err(here.refuse(Wrong::Malformed)),
             }
@@ -337,9 +356,22 @@ pub(crate) fn check_function<'w, 'b>(
         }));
     }
     let bounds = Array::of(parameters(world, closure), world);
+    let declared = match asked.context == crate::world::Context::EMPTY {
+        true => whole_declaration_of(
+            crate::values::Global {
+                source: crate::values::Source::Work,
+                member: asked.member,
+            },
+            crate::member_facts::MemberFact::Signature,
+            world,
+        )
+        .await?
+        .map_err(|wrong| here.refuse(wrong))?,
+        false => None,
+    };
     let of_member = asked.context == crate::world::Context::EMPTY
         && matches!(
-            world.declaration(asked.member),
+            declared,
             Some((luminus_terms::Declaration::Definition { body: whole, .. }, _)) if whole == asked.term
         );
     function_kind(here, expected_kind, of_member)?;
@@ -538,7 +570,7 @@ pub(crate) fn infer_application<'w, 'b>(
             (type_, false)
         }
     };
-    let builds = builds(here, function);
+    let builds = builds(here, function, world).await?;
     // The level of the name of the join point called.
     let join_level = match (join, world.source(asked.source).form(function)) {
         (true, Form::Variable(index)) => Some(world.depth(asked.context) - 1 - index),
@@ -677,24 +709,46 @@ pub(crate) fn infer_application<'w, 'b>(
 }
 
 /// What a call of `function` builds.
-fn builds<R: Copy>(here: Here<'_, '_, R>, function: luminus_terms::Term) -> Builds {
-    let world = here.world;
+#[rule]
+fn builds<'w, 'b>(
+    here: Here<'w, 'b, ()>,
+    function: luminus_terms::Term,
+    world: &'w World<'b>,
+) -> Result<Builds, Refusal> {
     let source = here.asked.source;
     let Form::Mention(target, site) = world.source(source).form(function) else {
-        return Builds::Nothing;
+        return Ok(Builds::Nothing);
     };
     let (global, _) = here
         .reader()
         .global(source, crate::values::Instance::OWN, target, site);
-    let block = world.source(global.source);
-    match block.declaration(global.member) {
-        Some((Declaration::Former { .. }, _)) => Builds::Former,
-        Some((Declaration::Constructor { former, .. }, _)) => match block.declaration(former) {
-            Some((Declaration::Former { parameters, .. }, _)) => Builds::Constructor { parameters },
+    let read = move |member| {
+        whole_declaration_of(
+            crate::values::Global {
+                source: global.source,
+                member,
+            },
+            crate::member_facts::MemberFact::Signature,
+            world,
+        )
+    };
+    Ok(
+        match read(global.member)
+            .await?
+            .map_err(|wrong| here.refuse(wrong))?
+        {
+            Some((Declaration::Former { .. }, _)) => Builds::Former,
+            Some((Declaration::Constructor { former, .. }, _)) => {
+                match read(former).await?.map_err(|wrong| here.refuse(wrong))? {
+                    Some((Declaration::Former { parameters, .. }, _)) => {
+                        Builds::Constructor { parameters }
+                    }
+                    _ => Builds::Nothing,
+                }
+            }
             _ => Builds::Nothing,
         },
-        _ => Builds::Nothing,
-    }
+    )
 }
 
 /// Whether the binder `index` of the function type of `closure` is

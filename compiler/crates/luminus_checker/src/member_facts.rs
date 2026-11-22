@@ -1,0 +1,309 @@
+//! Members read each other through facts of the block
+//! (`scratchpad/kernel-on-machine/design.md`, The elaborator's core):
+//! the one read of a declaration, and the facts it waits on where the
+//! block's terms are written as its try runs.
+//!
+//! - **The facts.** Once a member's signature attempt is kept, the block's
+//!   try tells `Signature(member)` its declared type, every hole read
+//!   through; once its body attempt is kept, `Body(member)` its
+//!   definition, or only its declared type where the body failed. A
+//!   member whose signature failed is told no declaration: a reader of it
+//!   is not checked, naming it (`Wrong::RestsOn`). Each is told once, and
+//!   mentions no hole.
+//! - **The one read of a declaration** (`Reader::declaration`): what the
+//!   clock lets the reader see, then the declaration. A block whose terms
+//!   are all written answers at once, from the world's table; the block
+//!   in work of the elaborator waits on the fact: `Body` where the reader
+//!   unfolds the member (`Reader::unfolds`), `Signature` elsewhere. A
+//!   computation reads it as a reply (`Wanted::Member`), a rule as the
+//!   fact's `Final`, through the one function that names the fact.
+//! - A cycle closes after its bodies are written, so no two bodies wait
+//!   on each other.
+//!
+//! Time: O(1) for each read, besides the wait.
+
+use luminus_rules::{Fact, FactRef, Join, Once, Refusal, Value, ValueId, final_value, owned, rule};
+use luminus_structures::Handle;
+use luminus_terms::{Declaration, Member};
+
+use crate::World;
+use crate::evaluate::Reader;
+use crate::features::block::ElaborateBlock;
+use crate::values::Global;
+use crate::values::Source;
+use crate::world::{Clock, Wrong};
+
+/// A fact of the block in work about one of its members.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum MemberFact {
+    /// Its declared type.
+    Signature(Member),
+    /// Its definition, or its declared type where its body failed.
+    Body(Member),
+}
+
+impl Value for MemberFact {
+    fn id(self) -> ValueId {
+        let (member, body) = match self {
+            MemberFact::Signature(member) => (member, false),
+            MemberFact::Body(member) => (member, true),
+        };
+        (member.index() as u32 * 2 + u32::from(body)).id()
+    }
+    fn of(id: ValueId) -> MemberFact {
+        let word = u32::of(id);
+        let member = Member::of_index((word / 2) as usize);
+        match word % 2 {
+            0 => MemberFact::Signature(member),
+            _ => MemberFact::Body(member),
+        }
+    }
+}
+
+/// What a fact of a member holds: its declaration with the source its
+/// terms are in, or none where its signature failed; interned in the
+/// world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Told(Handle<Option<(Declaration, Source)>>);
+
+impl Value for Told {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Told {
+        Told(Handle::of(id))
+    }
+}
+
+impl Fact for MemberFact {
+    type Holds = Told;
+}
+
+impl<'b> Join<World<'b>> for MemberFact {
+    /// Told once.
+    fn join(self, old: Told, new: Told, _: &World<'b>) -> Option<Told> {
+        (old == new).then_some(old)
+    }
+    fn is_final(self, _: Told, _: &World<'b>) -> bool {
+        true
+    }
+    /// Written with every hole read through.
+    fn holds_a_hole(self, _: Told, _: &World<'b>) -> bool {
+        false
+    }
+}
+
+/// Where the one read of a declaration stands before the declaration is
+/// read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Reading {
+    /// Read: the declaration, or none the clock lets the reader see.
+    Read(Option<(Declaration, Source)>),
+    /// It waits on the fact of a member of the block in work.
+    Waits(MemberFact),
+}
+
+impl World<'_> {
+    /// The fact `fact` of the block in work.
+    pub(crate) fn member_fact(&self, fact: MemberFact) -> FactRef {
+        owned(ElaborateBlock(self.order), fact)
+    }
+
+    /// Tells `fact` the declaration `told` holds, with the source of its
+    /// terms, or that the member's signature failed: the block's try,
+    /// once for each fact.
+    pub fn tell_member(&self, fact: MemberFact, told: Option<(Declaration, Source)>) -> Once<()> {
+        luminus_rules::tells::<MemberFact>().tell(
+            ElaborateBlock(self.order),
+            fact,
+            Told(self.told_members.intern(told)),
+        )
+    }
+
+    /// What a fact of a member holds.
+    pub(crate) fn told(&self, told: Told) -> Option<(Declaration, Source)> {
+        *self.told_members.get(told.0)
+    }
+
+    /// The declaration a member of the block in work is read as, where
+    /// its fact holds `told`, and as the clock at `clock` lets it be seen.
+    fn seen(
+        &self,
+        member: Member,
+        clock: Clock,
+        told: Option<(Declaration, Source)>,
+    ) -> Result<(Declaration, Source), Wrong> {
+        let (declaration, source) = told.ok_or(Wrong::RestsOn(member))?;
+        let written = self.block.written(member).ok_or(Wrong::Undeclared)?;
+        Ok(match declaration {
+            Declaration::Former { type_, .. } if written.defined > clock.position => {
+                (Declaration::Declared { type_ }, source)
+            }
+            declaration => (declaration, source),
+        })
+    }
+}
+
+impl World<'_> {
+    /// The one read of a declaration by a reader at `clock`, up to the
+    /// wait: a member not declared yet on the clock has none; a member of
+    /// the block in work of the elaborator waits on its fact, `Body` where
+    /// the reader unfolds it and `Signature` elsewhere; any other is read
+    /// at once.
+    pub(crate) fn reading(&self, clock: Clock, global: Global) -> Reading {
+        let block = self.source(global.source);
+        if global.source != Source::Work {
+            return Reading::Read(block.table_declaration(global.member));
+        }
+        let Some(written) = block.written(global.member) else {
+            return Reading::Read(None);
+        };
+        if global.member.index() >= clock.declared as usize || written.declared > clock.position {
+            return Reading::Read(None);
+        }
+        if self.elaborating() {
+            return Reading::Waits(match self.unfolds(clock, global) {
+                true => MemberFact::Body(global.member),
+                false => MemberFact::Signature(global.member),
+            });
+        }
+        Reading::Read(
+            block
+                .table_declaration(global.member)
+                .and_then(|told| self.seen(global.member, clock, Some(told)).ok()),
+        )
+    }
+
+    /// Whether a definition unfolds for a reader at `clock`: one of the
+    /// block in work only once its cycle is whole on the clock, and a
+    /// lemma and an action never (`language/theory.md`, Lemmas; rule 6 of
+    /// Rules: a call of an action never reduces).
+    pub(crate) fn unfolds(&self, clock: Clock, global: Global) -> bool {
+        let block = self.source(global.source);
+        if block.gives_proof(global.member) || block.acts(global.member).is_action() {
+            return false;
+        }
+        if global.source != Source::Work {
+            return true;
+        }
+        self.block
+            .termination(global.member)
+            .is_some_and(|termination| termination.closed < clock.position)
+    }
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
+    /// The declaration of a member, as the clock lets the reader see it,
+    /// with the source its terms are in: none for a member not declared
+    /// yet. In a run, waiting on the fact where `World::reading` says so.
+    #[luminus_rules::waits]
+    pub fn declaration(self, global: Global) -> Result<Option<(Declaration, Source)>, Wrong> {
+        match self.world.reading(self.clock, global) {
+            Reading::Read(read) => Ok(read),
+            Reading::Waits(fact) => {
+                let told = Told::of(self.reply(crate::waiting::Wanted::Member(fact)).await?);
+                self.world
+                    .seen(global.member, self.clock, self.world.told(told))
+                    .map(Some)
+            }
+        }
+    }
+}
+
+impl World<'_> {
+    /// The one read of all a block states of a member, past the clock,
+    /// up to the wait: a member of the block in work of the elaborator
+    /// waits on the fact `fact` names, its signature where the reader may
+    /// stand anywhere in the block, its body where it reads only once the
+    /// bodies are written; any other is read at once.
+    /// All a block states of a member, past the clock, where the read
+    /// does not wait: what reads outside a run, the rules of computation
+    /// of imported lemmas as the world is made and the words of a fault,
+    /// which say nothing of a member whose fact they would wait on.
+    pub(crate) fn declaration_at_once(&self, global: Global) -> Option<(Declaration, Source)> {
+        match self.reading_whole(global, MemberFact::Signature) {
+            Reading::Read(read) => read,
+            Reading::Waits(_) => None,
+        }
+    }
+
+    pub(crate) fn reading_whole(&self, global: Global, fact: fn(Member) -> MemberFact) -> Reading {
+        if global.source == Source::Work && self.elaborating() {
+            return Reading::Waits(fact(global.member));
+        }
+        Reading::Read(self.source(global.source).table_declaration(global.member))
+    }
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
+    /// All a block states of a member, past the clock, with the source
+    /// its terms are in, waiting on its signature where it waits
+    /// (`World::reading_whole`).
+    #[luminus_rules::waits]
+    pub(crate) fn declaration_whole(
+        self,
+        global: Global,
+    ) -> Result<Option<(Declaration, Source)>, Wrong> {
+        self.world.declaration_whole(self.region, global).await
+    }
+}
+
+impl World<'_> {
+    /// `Reader::declaration_whole`, in the run of `region`.
+    #[luminus_rules::waits]
+    pub(crate) fn declaration_whole<'w>(
+        &'w self,
+        region: luminus_rules::Region<'w>,
+        global: Global,
+    ) -> Result<Option<(Declaration, Source)>, Wrong> {
+        match self.reading_whole(global, MemberFact::Signature) {
+            Reading::Read(read) => Ok(read),
+            Reading::Waits(fact) => {
+                let reply = self
+                    .reply(region, crate::waiting::Wanted::Member(fact))
+                    .await?;
+                Ok(Some(
+                    self.told(Told::of(reply))
+                        .ok_or(Wrong::RestsOn(global.member))?,
+                ))
+            }
+        }
+    }
+}
+
+/// The declaration of `global` as a reader at `clock` reads it, read by a
+/// rule: as `Reader::declaration`, the fact's `Final` where it waits.
+#[rule]
+pub(crate) fn declaration_of<'w, 'b>(
+    clock: Clock,
+    global: Global,
+    world: &'w World<'b>,
+) -> Result<Result<Option<(Declaration, Source)>, Wrong>, Refusal> {
+    Ok(match world.reading(clock, global) {
+        Reading::Read(read) => Ok(read),
+        Reading::Waits(fact) => {
+            let told: Told = final_value(world.member_fact(fact)).await;
+            world.seen(global.member, clock, world.told(told)).map(Some)
+        }
+    })
+}
+
+/// All a block states of `global`, past the clock, read by a rule, the
+/// fact `fact` names where it waits (`World::reading_whole`).
+#[rule]
+pub(crate) fn whole_declaration_of<'w, 'b>(
+    global: Global,
+    fact: fn(Member) -> MemberFact,
+    world: &'w World<'b>,
+) -> Result<Result<Option<(Declaration, Source)>, Wrong>, Refusal> {
+    Ok(match world.reading_whole(global, fact) {
+        Reading::Read(read) => Ok(read),
+        Reading::Waits(fact) => {
+            let told: Told = final_value(world.member_fact(fact)).await;
+            world
+                .told(told)
+                .ok_or(Wrong::RestsOn(global.member))
+                .map(Some)
+        }
+    })
+}

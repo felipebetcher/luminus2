@@ -11,8 +11,15 @@
 //!   hole is made inside the attempt that decides it: an attempt that
 //!   tells a hole made outside it waits for the store around to bind it,
 //!   and never settles.
-//! - Once every member has run, the declaration of each is written as it
-//!   stood (`World::declare`).
+//! - Members read each other through facts of the block
+//!   (`luminus_checker`, `member_facts.rs`): once a member's signature
+//!   attempt has ended, the try tells `Signature(member)` its declared
+//!   type, every hole read through, or that it failed; once its body
+//!   attempt has ended, `Body(member)` its definition, or its declared
+//!   type alone where the body failed. A term with its holes read through
+//!   is written again into the store that grows
+//!   (`GrowingTerms::written_through`), once each hole it reaches is
+//!   bound.
 //! - A member whose attempt fails is run again with its steps taken in
 //!   the order of the source (`attempt_in(Order::Source, ..)`): the
 //!   verdict is the same in every order, and the fault that run meets is
@@ -24,11 +31,16 @@
 //! The answer says, for each member, that it stands or its refusal.
 //!
 //! Time: two holes and two attempts for each member, and twice the steps
-//! of a member that fails.
+//! of a member that fails; a term read through once for each fact.
 
-use luminus_checker::{BlockEnds, ElaborateBlock, Elaborated, Source, Wrong, levels_settled};
-use luminus_rules::{Array, Cell, Order, Refusal, ask, attempt, attempt_in, indices, rule};
-use luminus_terms::{Declaration, Member};
+use luminus_checker::{
+    ElaborateBlock, Elaborated, MemberFact, Solution, Solved, Source, World, Wrong, levels_settled,
+};
+use luminus_rules::{
+    Array, Cell, FactRef, Order, Refusal, ask, attempt, attempt_in, final_value, indices, rule,
+};
+use luminus_structures::Dictionary;
+use luminus_terms::{Declaration, Member, Term};
 
 use crate::Elaborating;
 use crate::holes::{Stands, TypeOfHole, made};
@@ -45,59 +57,107 @@ pub(crate) fn elaborate_block<'w, 'b>(
 ) -> Result<Elaborated, Refusal> {
     let checker = &world.world;
     let count = world.syntax.members.len();
-    // Each member's signature, then each body of a member whose signature
-    // stood: the type hole of each, or its refusal; then the body hole.
-    let mut declared: Array<Result<Cell, Refusal>> = Array::new();
+    // Each member's signature: its type hole and its type read through,
+    // or its refusal. Its fact is told once its attempt has ended.
+    let mut declared: Array<Result<(Cell, Term), Refusal>> = Array::new();
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        declared = declared.with(stands(member, None, world).await?, checker);
-    }
-    let mut defined: Array<Result<Cell, Refusal>> = Array::new();
-    for index in indices(0..count) {
-        let member = Member::of_index(index);
-        let body = match declared.read(checker)[index] {
-            Ok(type_) => stands(member, Some(type_), world).await?,
+        let signature = match stands(member, None, world).await? {
+            Ok(hole) => Ok((
+                hole,
+                read_through(member, mention(checker, hole), world).await?,
+            )),
             Err(refused) => Err(refused),
         };
-        defined = defined.with(body, checker);
+        let told = signature.map(|(_, type_)| (Declaration::Declared { type_ }, Source::Written));
+        checker
+            .tell_member(MemberFact::Signature(member), told.ok())
+            .await;
+        declared = declared.with(signature, checker);
     }
-    // The declaration of each member as it stood: a member whose body
-    // failed keeps its declared type, and nothing reads its body.
-    let (ends, said) = {
-        let written = checker.growing();
-        let mention = |hole| {
-            written
-                .unknown(0, hole, &[])
-                .expect("a hole of no variable")
-        };
-        let mut said = Vec::with_capacity(count);
-        let mut stood = Vec::new();
-        for index in 0..count {
-            let member = Member::of_index(index);
-            let declaration = match (declared.read(checker)[index], defined.read(checker)[index]) {
-                (Ok(type_), Ok(body)) => {
-                    stood.push(member);
-                    Some(Declaration::Definition {
-                        type_: mention(type_),
-                        body: mention(body),
-                    })
+    // Each body of a member whose signature stood; its fact holds its
+    // definition, or its declared type where the body failed.
+    let mut said = Array::new();
+    let mut stood = Array::new();
+    for index in indices(0..count) {
+        let member = Member::of_index(index);
+        let (told, body) = match declared.read(checker)[index] {
+            Ok((hole, type_)) => match stands(member, Some(hole), world).await? {
+                Ok(body) => {
+                    let body = read_through(member, mention(checker, body), world).await?;
+                    stood = stood.with(member, checker);
+                    (Some(Declaration::Definition { type_, body }), None)
                 }
-                (Ok(type_), Err(_)) => Some(Declaration::Declared {
-                    type_: mention(type_),
-                }),
-                (Err(_), _) => None,
-            };
-            if let Some(declaration) = declaration {
-                checker.declare(member, declaration, Source::Written);
-            }
-            said.push(defined.read(checker)[index].err());
-        }
-        let ends: BlockEnds = checker.block_ends(&stood);
-        (ends, checker.elaborations_said(&said))
-    };
-    ask(ends).await?;
+                Err(refused) => (Some(Declaration::Declared { type_ }), Some(refused)),
+            },
+            Err(refused) => (None, Some(refused)),
+        };
+        let told = told.map(|declaration| (declaration, Source::Written));
+        checker.tell_member(MemberFact::Body(member), told).await;
+        said = said.with(body, checker);
+    }
+    ask(checker.block_ends(stood.read(checker))).await?;
     let levels = levels_settled(checker).await?;
-    Ok(checker.elaborated(said, levels))
+    Ok(checker.elaborated(checker.elaborations_said(said.read(checker)), levels))
+}
+
+/// The mention of `hole`, a hole of no variable.
+fn mention(checker: &World<'_>, hole: Cell) -> Term {
+    checker
+        .growing()
+        .unknown(0, hole, &[])
+        .expect("a hole of no variable")
+}
+
+/// `term`, a term of the store that grows under no binder, written again
+/// there with every hole it reaches read through: each hole's final
+/// solution, once the attempt that made it is kept, and the holes that
+/// mentions, each once. A hole still open is a group the engine refuses
+/// as stuck, so the walk meets none.
+///
+/// Time: O(the nodes that mention a hole, and the solutions read) to find
+/// the holes; then the walk (`GrowingTerms::written_through`).
+#[rule]
+fn read_through<'w, 'b>(
+    member: Member,
+    term: Term,
+    world: &'w Elaborating<'b>,
+) -> Result<Term, Refusal> {
+    let checker = &world.world;
+    let written = checker.growing();
+    let mut told: Dictionary<Cell, Solved> = Dictionary::new();
+    let mut pending = Array::of(written.unknowns(term), checker);
+    let mut next = 0;
+    while next < pending.len() {
+        let cell = pending.read(checker)[next];
+        next += 1;
+        if told.get(&cell, checker).is_some() {
+            continue;
+        }
+        let solved: Solved = final_value(FactRef::Made(cell)).await;
+        told = told.insert(cell, solved, checker);
+        if let Solution::Scoped(inner, _) = checker.solution(solved) {
+            pending = pending.extended(written.unknowns(inner), checker);
+        }
+    }
+    let solution = |cell| {
+        told.get(&cell, checker)
+            .map(|solved| checker.solution(solved))
+    };
+    written
+        .written_through(
+            0,
+            term,
+            &mut |cell| match solution(cell) {
+                Some(Solution::Scoped(term, _)) => Some(term),
+                _ => None,
+            },
+            &mut |cell| match solution(cell) {
+                Some(Solution::Kind(kind)) => Some(kind),
+                _ => None,
+            },
+        )
+        .map_err(|_| checker.member_fault(member, Wrong::Malformed))
 }
 
 /// Whether `member`'s signature stands, or its body where its type hole

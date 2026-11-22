@@ -348,19 +348,25 @@ pub(crate) fn event<'w, 'b>(
     Ok(acts)
 }
 
-impl World<'_> {
-    /// Whether `global` is stated an action, or is a declared function
-    /// whose type its call reads.
-    fn stated_action(&self, global: Global) -> bool {
-        let block = self.source(global.source);
-        matches!(
-            block.declaration(global.member),
-            Some((
-                Declaration::Definition { .. } | Declaration::Declared { .. },
-                _
-            ))
-        ) && block.acts(global.member).is_action()
+/// Whether `global` is stated an action, or is a declared function whose
+/// type its call reads.
+#[waits]
+fn stated_action<'w, 'b>(here: Here<'w, 'b>, global: Global) -> Result<bool, Wrong> {
+    if !here
+        .world
+        .source(global.source)
+        .acts(global.member)
+        .is_action()
+    {
+        return Ok(false);
     }
+    Ok(matches!(
+        here.reader().declaration_whole(global).await?,
+        Some((
+            Declaration::Definition { .. } | Declaration::Declared { .. },
+            _
+        ))
+    ))
 }
 
 impl<R: Copy> Here<'_, '_, R> {
@@ -407,7 +413,14 @@ fn mentioned<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<Acting, Refusal> {
     let block = world.source(global.source);
-    let reason = match (block.declaration(global.member), block.acts(global.member)) {
+    let declared = crate::member_facts::whole_declaration_of(
+        global,
+        crate::member_facts::MemberFact::Signature,
+        world,
+    )
+    .await?
+    .map_err(|wrong| world.fault(asked, wrong))?;
+    let reason = match (declared, block.acts(global.member)) {
         (
             Some((Declaration::Definition { .. } | Declaration::Declared { .. }, _)),
             luminus_terms::Acts::Yes { rank },
@@ -712,7 +725,15 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
         return Ok(world.variable(here.asked.context, index).acts.is_none());
     }
     let value = here.weak_head(callee.value).await?;
-    Ok(match world.store.node(value) {
+    let node = world.store.node(value);
+    let action = match node {
+        Node::Waits {
+            head: Head::Global(global, _),
+            ..
+        } => stated_action(here, global).await?,
+        _ => false,
+    };
+    Ok(match node {
         Node::Function { closure, .. } => match closure.source {
             // A function of another block is reached only through a
             // definition that is no action, whose body runs none.
@@ -722,7 +743,7 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
         Node::Waits { head, spine } => {
             let eliminations = world.store.eliminations(spine);
             match head {
-                Head::Global(global, _) => eliminations.is_empty() && !world.stated_action(global),
+                Head::Global(_, _) => eliminations.is_empty() && !action,
                 Head::Variable(level) => {
                     let depth = world.depth(here.asked.context);
                     let index = depth.checked_sub(level + 1);
@@ -765,8 +786,10 @@ fn holds_action<'w, 'b>(here: Here<'w, 'b>, value: Value) -> Result<bool, Wrong>
             Node::Waits {
                 head: Head::Global(global, _),
                 spine,
-            } if store.eliminations(spine).is_empty() && world.stated_action(global) => {
-                return Ok(true);
+            } => {
+                if store.eliminations(spine).is_empty() && stated_action(here, global).await? {
+                    return Ok(true);
+                }
             }
             _ => {}
         }

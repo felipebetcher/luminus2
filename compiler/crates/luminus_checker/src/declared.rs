@@ -88,7 +88,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         instance: Instance,
         arguments: &'w [Value],
     ) -> Result<Option<Value>, Wrong> {
-        let Some((declaration, source)) = self.declaration(global) else {
+        let Some((declaration, source)) = self.declaration(global).await? else {
             return Ok(None);
         };
         let declared = self
@@ -194,14 +194,16 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut found = None;
         for (one, other) in [(left, right), (right, left)] {
             let one = self.weak_head(one).await?;
-            let Some((constructor, parameters)) =
-                self.rigid_parts(one)
-                    .and_then(|(constructor, _, arguments)| {
-                        let parameters = self.parameters_of_constructor(constructor).ok()?;
-                        (arguments[parameters as usize..] == [named])
-                            .then_some((constructor, parameters))
-                    })
+            let Some((constructor, arguments)) = self
+                .rigid_parts(one)
+                .map(|(constructor, _, arguments)| (constructor, self.freeze(&arguments)))
             else {
+                continue;
+            };
+            let Ok(parameters) = self.parameters_of_constructor(constructor).await else {
+                continue;
+            };
+            if arguments.get(parameters as usize..) != Some(&[named][..]) {
                 continue;
             };
             let other = self.weak_head(other).await?;
@@ -242,7 +244,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !self.world.named(call).await?.is_empty() {
             return Ok(None);
         }
-        let Some((declaration, source)) = self.declaration(global) else {
+        let Some((declaration, source)) = self.declaration(global).await? else {
             return Ok(None);
         };
         let declared = self
@@ -288,14 +290,18 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             _ => made(&mut part),
         };
-        let mut given = parameters.to_vec();
-        given.push(payload);
+        let given = {
+            let mut given = parameters.to_vec();
+            given.push(payload);
+            self.freeze(&given)
+        };
         let some = Global {
             source: former.source,
             member: some,
         };
+        let made = self.constructed(some, former_instance, given).await?;
         let mut values = values.to_vec();
-        values.push(self.constructed(some, former_instance, &given));
+        values.push(made);
         Ok(Some(store.value(Node::Tuple(store.values(&values)))))
     }
 
@@ -353,7 +359,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         if !matches!(
-            self.declaration(from_bits),
+            self.declaration(from_bits).await?,
             Some((Declaration::External { .. }, _))
         ) {
             return Ok(None);
@@ -382,11 +388,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             negative: false,
             magnitude,
         });
+        let from_bits = self.mention(from_bits, instance).await?;
         let call = self
-            .apply(
-                self.mention(from_bits, instance)?,
-                self.freeze(&[precision, word]),
-            )
+            .apply(from_bits, self.freeze(&[precision, word]))
             .await?;
         let literal = self
             .eliminate(call, self.freeze(&[Elimination::Project(0)]))
@@ -528,7 +532,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 parameters: count, ..
             },
             _,
-        )) = block.declaration(former.member)
+        )) = self.declaration_whole(former).await?
         else {
             return Ok(None);
         };
@@ -541,7 +545,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 source: former.source,
                 member: *member,
             };
-            let Some((declaration, source)) = block.declaration(*member) else {
+            let Some((declaration, source)) = self.declaration_whole(constructor).await? else {
                 return Ok(None);
             };
             let declared = self
@@ -568,9 +572,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                     self.store().value(Node::Proof { proposition: field })
                 }
             };
-            let mut arguments = parameters.to_vec();
-            arguments.push(value);
-            return Ok(Some(self.constructed(constructor, instance, &arguments)));
+            let arguments = {
+                let mut arguments = parameters.to_vec();
+                arguments.push(value);
+                self.freeze(&arguments)
+            };
+            return Ok(Some(
+                self.constructed(constructor, instance, arguments).await?,
+            ));
         }
         Ok(None)
     }

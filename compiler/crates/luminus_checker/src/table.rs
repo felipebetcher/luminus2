@@ -380,10 +380,47 @@ type Leaving = (Node, u32, Option<Blame>);
 /// fact, where one did, and what is wrong.
 pub(crate) type Refused = (Option<Blame>, Wrong);
 
+/// The site of each `type` of the block in work defined as a `max`, the
+/// sort its former's type ends in, read through the one read of each
+/// member's declaration.
+#[luminus_rules::rule]
+pub(crate) fn formers_definable<'w, 'b>(
+    world: &'w World<'b>,
+) -> Result<luminus_structures::Array<Site>, luminus_rules::Refusal> {
+    let mut definable = luminus_structures::Array::new();
+    let count = world.block.members().count();
+    for index in luminus_rules::indices(0..count) {
+        let member = Member::of_index(index);
+        let global = crate::values::Global {
+            source: crate::values::Source::Work,
+            member,
+        };
+        let declared = crate::member_facts::whole_declaration_of(
+            global,
+            crate::member_facts::MemberFact::Signature,
+            world,
+        )
+        .await?;
+        // A member whose signature failed declares no `type`.
+        if let Ok(Some((Declaration::Former { type_, .. }, source))) = declared
+            && let Some(site) = former_sort(world.source(source), type_)
+        {
+            definable = definable.with(site, world);
+        }
+    }
+    Ok(definable)
+}
+
 /// The block's table, from what its rules told, or the fault: the
 /// question that needed a fact the levels cannot hold, and what is wrong.
-pub(crate) fn settle(world: &World<'_>, told: ToldSet) -> Result<Table, Refused> {
-    let mut settling = Settling::new(world);
+/// `definable` holds the site of each `type` defined as a `max`
+/// (`formers_definable`).
+pub(crate) fn settle(
+    world: &World<'_>,
+    told: ToldSet,
+    definable: &[Site],
+) -> Result<Table, Refused> {
+    let mut settling = Settling::new(world, definable);
     let mut facts = Vec::new();
     let mut ones = Vec::new();
     for told in told.items(world) {
@@ -493,17 +530,9 @@ struct Settling<'w, 'b> {
 }
 
 impl<'w, 'b> Settling<'w, 'b> {
-    fn new(world: &'w World<'b>) -> Self {
+    fn new(world: &'w World<'b>, definable: &[Site]) -> Self {
         let block = world.block;
-        let definable = block
-            .members()
-            .filter_map(|member| match world.declaration(member)? {
-                (Declaration::Former { type_, .. }, source) => {
-                    former_sort(world.source(source), type_)
-                }
-                _ => None,
-            })
-            .collect();
+        let definable = definable.to_vec();
         Settling {
             world,
             block,

@@ -142,8 +142,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         spine: Spine,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let body = match self.declaration(global) {
-            Some((Declaration::Definition { body, .. }, _)) if self.unfolds(global) => Some(body),
+        let body = match self.declaration(global).await? {
+            Some((Declaration::Definition { body, .. }, source)) if self.unfolds(global) => {
+                Some((body, source))
+            }
             _ => None,
         };
         let (eliminations, called) = {
@@ -159,19 +161,19 @@ impl<'w, 'b> Reader<'w, 'b> {
             (self.freeze(&eliminations), called)
         };
         let Some(arguments) = called else {
-            let Some(body) = body else {
+            let Some((body, source)) = body else {
                 return Ok(None);
             };
             let value = self
-                .evaluate(global.source, instance, Environment::EMPTY, body)
+                .evaluate(source, instance, Environment::EMPTY, body)
                 .await?;
             return self.eliminate(value, eliminations).await.map(Some);
         };
         let rest = &eliminations[1..];
         let unfolded = match body {
-            Some(body) => {
+            Some((body, source)) => {
                 let function = self
-                    .evaluate(global.source, instance, Environment::EMPTY, body)
+                    .evaluate(source, instance, Environment::EMPTY, body)
                     .await?;
                 let value = self.apply(function, arguments).await?;
                 let head = self.weak_head(value).await?;
@@ -364,32 +366,41 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn list_parts(self, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
         let list = self.weak_head(list).await?;
-        let Some((constructor, _, arguments)) = self.rigid_parts(list) else {
+        let Some((constructor, _, arguments)) =
+            self.rigid_parts(list)
+                .map(|(constructor, instance, arguments)| {
+                    (constructor, instance, self.freeze(&arguments))
+                })
+        else {
             return Ok(None);
         };
-        Ok(match (self.list_constructor(constructor), &arguments[..]) {
-            (Some(1), [_, head, tail]) => Some([*head, *tail]),
-            _ => None,
-        })
+        Ok(
+            match (self.list_constructor(constructor).await?, arguments) {
+                (Some(1), [_, head, tail]) => Some([*head, *tail]),
+                _ => None,
+            },
+        )
     }
 
     #[waits]
     fn is_nil(self, list: Value) -> Result<bool, Wrong> {
         let list = self.weak_head(list).await?;
-        Ok(self
-            .rigid_parts(list)
-            .is_some_and(|(constructor, _, _)| self.list_constructor(constructor) == Some(0)))
+        let Some((constructor, _, _)) = self.rigid_parts(list) else {
+            return Ok(false);
+        };
+        Ok(self.list_constructor(constructor).await? == Some(0))
     }
 
     /// The number of a constructor of the `List`.
-    fn list_constructor(self, constructor: Global) -> Option<u32> {
+    #[waits]
+    fn list_constructor(self, constructor: Global) -> Result<Option<u32>, Wrong> {
         let block = self.world.source(constructor.source);
         let Some((Declaration::Constructor { former, number, .. }, _)) =
-            block.declaration(constructor.member)
+            self.declaration_whole(constructor).await?
         else {
-            return None;
+            return Ok(None);
         };
-        (block.known(former) == Some(Known::List)).then_some(number)
+        Ok((block.known(former) == Some(Known::List)).then_some(number))
     }
 
     /// Whether two values convert, their levels aside: a rule is at every
@@ -409,7 +420,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
     /// `Computes`, where the left side is no call of a definition or a
     /// declared member, or where a binder is a condition.
     fn rule(self, lemma: Global, instance: Instance) -> Option<(Global, Rule)> {
-        let (declaration, source) = self.world.source(lemma.source).declaration(lemma.member)?;
+        let (declaration, source) = self.world.declaration_at_once(lemma)?;
         let block = self.world.source(source);
         let type_ = declaration.type_();
         let (binders, stated) = match block.form(type_) {
@@ -445,7 +456,7 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         };
         let (head, _) = self.global(source, instance, target, site);
         if !matches!(
-            self.world.source(head.source).declaration(head.member),
+            self.world.declaration_at_once(head),
             Some((
                 Declaration::Definition { .. }
                     | Declaration::External { .. }

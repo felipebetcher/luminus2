@@ -64,10 +64,10 @@ pub(crate) mod held;
 pub(crate) mod instances;
 
 use luminus_rules::Root;
-use luminus_rules::{InRun, waits};
+use luminus_rules::{FrozenArray, FrozenList, FrozenMap, InRun, waits};
 
 use luminus_rules::{Refusal, rule};
-use luminus_structures::{Array, Boxed, Handle, Set};
+use luminus_structures::{Array, Boxed, Handle};
 use luminus_terms::{Declaration, Form, Kind, Measure, Member, Target, Term};
 
 use self::held::{Below, Held};
@@ -646,38 +646,57 @@ impl Here<'_, '_> {
             true => opened,
             false => self.reader().weak_head(opened).await.map_err(refuse)?,
         };
-        let made = made_of_variable(read);
-        let Some((level, eliminations)) = made else {
-            return Ok(Passed(Box::default()));
-        };
         // Whether the value is below the variable, and whether it is so
         // only if that variable is a piece: it was applied.
-        let (strict, applied) = match eliminations.first() {
-            None => (false, false),
-            Some(Elimination::Project(_)) => (true, false),
-            Some(_) => (false, true),
+        let made = made_of_variable(read).map(|(level, eliminations)| {
+            let (strict, applied) = match eliminations.first() {
+                None => (false, false),
+                Some(Elimination::Project(_)) => (true, false),
+                Some(_) => (false, true),
+            };
+            (level, strict, applied)
+        });
+        let Some((level, strict, applied)) = made else {
+            return Ok(Passed(Box::default()));
         };
         // Each variable reached, and what each was taken out of: one loop
         // over the variables still to read, each read once.
         let refinements = world.refinements(self.asked.context);
-        let mut reads = Vec::new();
-        let mut seen: Set<(u32, bool, bool)> = Set::default();
-        let mut stack = vec![(level, strict, applied)];
-        while let Some((level, strict, applied)) = stack.pop() {
-            if !seen.insert((level, strict, applied)) {
+        let region = self.reader().region;
+        let mut reads = FrozenArray::new();
+        let mut seen: FrozenMap<(u32, bool, bool), ()> = FrozenMap::new();
+        // A stack: its first `size` items.
+        let mut stack = FrozenList::new().push(region, (level, strict, applied));
+        let mut size = 1;
+        while size > 0 {
+            size -= 1;
+            let (level, strict, applied) = stack.get(size).expect("an item of the stack");
+            if seen.get(&(level, strict, applied)).is_some() {
                 continue;
             }
+            seen = seen.insert(region, (level, strict, applied), ());
             if !applied {
-                reads.push(Origin {
-                    level,
-                    piece: strict,
-                });
+                reads = reads.push(
+                    region,
+                    Origin {
+                        level,
+                        piece: strict,
+                    },
+                );
             }
-            for whole in world.taken_from(refinements, level) {
-                stack.push((whole, true, false));
+            let wholes = world
+                .taken_from(region, refinements, level)
+                .await
+                .map_err(refuse)?;
+            for &whole in wholes {
+                stack = match size < stack.len() {
+                    true => stack.set(region, size, (whole, true, false)),
+                    false => stack.push(region, (whole, true, false)),
+                };
+                size += 1;
             }
         }
-        Ok(Passed(reads.into()))
+        Ok(Passed(reads.read().into()))
     }
 }
 
@@ -709,9 +728,17 @@ pub(crate) fn mentioned<'w, 'b>(
     let mut reaching = Reaching::default();
     // A `type` declared ahead reads as declared before its statement,
     // and the block holds it as the former it becomes.
+    let declared = match global.source {
+        Source::Work => here
+            .reader()
+            .declaration_whole(global)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?,
+        _ => None,
+    };
     let of_cycle = global.source == Source::Work
         && matches!(
-            block.declaration(global.member),
+            declared,
             Some((
                 Declaration::Definition { .. } | Declaration::Declared { .. },
                 _

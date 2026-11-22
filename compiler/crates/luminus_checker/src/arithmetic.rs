@@ -157,82 +157,98 @@ pub(crate) enum System {
 impl<'w, 'b> Reader<'w, 'b> {
     /// The operation a value is a call of, with its operands and the
     /// system it is of, where it is called with every argument.
-    pub(crate) fn operation(self, value: Value) -> Option<(Operation, System, Vec<Value>)> {
-        let (operation, system, arguments) = self.operation_of(value)?;
-        let system = match self.known(system)? {
-            Known::Natural => System::Natural,
-            Known::Integer { .. } => System::Integer,
-            Known::Fraction { .. } => System::Fraction,
-            _ => return None,
+    #[waits]
+    pub(crate) fn operation(
+        self,
+        value: Value,
+    ) -> Result<Option<(Operation, System, Vec<Value>)>, Wrong> {
+        let Some((operation, system, arguments)) = self.operation_of(value).await? else {
+            return Ok(None);
         };
-        Some((operation, system, arguments))
+        let system = match self.known(system) {
+            Some(Known::Natural) => System::Natural,
+            Some(Known::Integer { .. }) => System::Integer,
+            Some(Known::Fraction { .. }) => System::Fraction,
+            _ => return Ok(None),
+        };
+        Ok(Some((operation, system, arguments)))
     }
 
     /// The operation a value is a call of, with the member of the system
     /// it is stated of and its operands, where it is called with every
     /// argument.
-    pub(crate) fn operation_of(self, value: Value) -> Option<(Operation, Global, Vec<Value>)> {
+    #[waits]
+    pub(crate) fn operation_of(
+        self,
+        value: Value,
+    ) -> Result<Option<(Operation, Global, Vec<Value>)>, Wrong> {
         let Node::Waits {
             head: Head::Global(global, instance),
             ..
         } = self.store().node(value)
         else {
-            return None;
+            return Ok(None);
         };
         let Some(Known::Operation { operation, of }) = self.known(global) else {
-            return None;
+            return Ok(None);
         };
-        let (_, _, arguments) = self.applied(value)?;
-        if self.declared_binders(global) != Some(arguments.len()) {
-            return None;
+        let binders = self.declared_binders(global).await?;
+        let Some((_, _, arguments)) = self.applied(value) else {
+            return Ok(None);
+        };
+        if binders != Some(arguments.len()) {
+            return Ok(None);
         }
         let (system, _) = self.global(global.source, instance, of, None);
-        Some((operation, system, arguments))
+        Ok(Some((operation, system, arguments)))
     }
 
     /// Whether a value is a number by its head as it stands: a number of
     /// the `Natural`, a constructor of the `Integer`, or a call of an
     /// operation that gives a number.
-    pub fn is_number(self, value: Value) -> bool {
-        match self.store().node(value) {
+    #[waits]
+    pub fn is_number(self, value: Value) -> Result<bool, Wrong> {
+        Ok(match self.store().node(value) {
             Node::Natural { .. } | Node::Offset { .. } => true,
-            Node::Rigid { .. } => self.integer_constructor(value).is_some(),
-            Node::Waits { .. } => self.operation(value).is_some_and(|(operation, ..)| {
+            Node::Rigid { .. } => self.integer_constructor(value).await?.is_some(),
+            Node::Waits { .. } => self.operation(value).await?.is_some_and(|(operation, ..)| {
                 !matches!(operation, Operation::Less | Operation::LessOrEqual { .. })
             }),
             _ => false,
-        }
+        })
     }
 
     /// The constructor of the `Integer` a value is, by its number, with
     /// its field.
-    pub(crate) fn integer_constructor(self, value: Value) -> Option<(u32, Value)> {
+    #[waits]
+    pub(crate) fn integer_constructor(self, value: Value) -> Result<Option<(u32, Value)>, Wrong> {
         let Node::Rigid {
             global, arguments, ..
         } = self.store().node(value)
         else {
-            return None;
+            return Ok(None);
         };
         let block = self.world.source(global.source);
         let Some((Declaration::Constructor { former, number, .. }, _)) =
-            block.declaration(global.member)
+            self.declaration_whole(global).await?
         else {
-            return None;
+            return Ok(None);
         };
         if !matches!(block.known(former), Some(Known::Integer { .. })) {
-            return None;
+            return Ok(None);
         }
-        match *self.store().list(arguments) {
+        Ok(match *self.store().list(arguments) {
             [field] => Some((number, field)),
             _ => None,
-        }
+        })
     }
 
     /// What the head of a value, as it stands, is to a linear form.
-    fn linear_head(self, value: Value) -> Read {
+    #[waits]
+    fn linear_head(self, value: Value) -> Result<Read, Wrong> {
         let store = self.store();
         let one = || Rational::whole(Integer::ONE);
-        match store.node(value) {
+        Ok(match store.node(value) {
             Node::Natural { magnitude, .. } => Read::Parts(
                 Rational::whole(Integer::from_natural(store.words(magnitude))),
                 Vec::new(),
@@ -241,14 +257,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Rational::whole(Integer::from_natural(store.words(by))),
                 vec![(rest, one())],
             ),
-            Node::Rigid { .. } => match self.integer_constructor(value) {
+            Node::Rigid { .. } => match self.integer_constructor(value).await? {
                 Some((0, field)) => Read::Parts(Rational::ZERO, vec![(field, one())]),
                 Some((_, field)) => Read::Parts(one().negated(), vec![(field, one().negated())]),
                 None => Read::Atom,
             },
             Node::Waits { .. } => {
-                let Some((operation, system, operands)) = self.operation(value) else {
-                    return Read::Atom;
+                let Some((operation, system, operands)) = self.operation(value).await? else {
+                    return Ok(Read::Atom);
                 };
                 match (operation, system, &operands[..]) {
                     (Operation::Sum, _, [a, b]) => {
@@ -270,7 +286,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
             _ => Read::Atom,
-        }
+        })
     }
 
     /// `form` plus `value` times `scale`. A loop over the parts met,
@@ -287,7 +303,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut pending = Chain::EMPTY.with(self, (value, scale));
         while let Some(((value, scale), rest)) = pending.pop() {
             pending = rest;
-            let product = match self.linear_head(value) {
+            let product = match self.linear_head(value).await? {
                 Read::Parts(constant, parts) => {
                     let scale = scale.rational();
                     form = form.plus(self, &constant.times(&scale));
@@ -303,9 +319,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Some((a, b)) = product else {
                 // An operation not read linearly is an atom as written,
                 // unless it computes to a number.
-                let next = if self.operation(value).is_some() {
+                let next = if self.operation(value).await?.is_some() {
                     let head = self.weak_head(value).await?;
-                    (head != value && !matches!(self.linear_head(head), Read::Atom)).then_some(head)
+                    (head != value && !matches!(self.linear_head(head).await?, Read::Atom))
+                        .then_some(head)
                 } else {
                     self.open(value).await?
                 };
@@ -368,10 +385,10 @@ impl<'w> Comparing<'w, '_> {
         right: Value,
     ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = self.reader;
-        if !reader.is_number(left) && !reader.is_number(right) {
+        if !reader.is_number(left).await? && !reader.is_number(right).await? {
             let left_head = reader.weak_head(left).await?;
             let right_head = reader.weak_head(right).await?;
-            if !reader.is_number(left_head) && !reader.is_number(right_head) {
+            if !reader.is_number(left_head).await? && !reader.is_number(right_head).await? {
                 return Ok(None);
             }
         }

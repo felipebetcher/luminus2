@@ -235,16 +235,16 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     let count = world.block.members().count();
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        ask(world.declare_question(member, declared(member, world)?)).await?;
+        ask(world.declare_question(member, declared(member, world).await?)).await?;
     }
     for index in indices(0..count) {
         let member = Member::of_index(index);
-        ask(world.define_question(member, declared(member, world)?)).await?;
+        ask(world.define_question(member, declared(member, world).await?)).await?;
     }
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
     ask(ends).await?;
     let told: ToldSet = final_value(world.levels_fact()).await;
-    settle(world, told)
+    settle(world, told).await
 }
 
 /// What a block asks once its members stand, of the members that stood:
@@ -288,7 +288,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     let mut bodies = Array::new();
     for index in indices(0..count) {
         let member = member_at(index);
-        if let Some(body) = body_asked(member, declared(member, world)?, world).await? {
+        if let Some(body) = body_asked(member, declared(member, world).await?, world).await? {
             let typed = ask(world.check(body)).await?;
             bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
@@ -296,7 +296,7 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     termination::instances::grows(world, bodies.read(world))?;
     // Each copy the block reaches stands (`copies.rs`).
     for index in indices(0..count) {
-        if let Some(copy) = world.own_copy(member_at(index)) {
+        if let Some(copy) = crate::features::copies::own_copy(member_at(index), world).await? {
             ask(copy).await?;
         }
     }
@@ -312,8 +312,10 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
 /// The table of the block's levels, found from what its rules told of
 /// them (`told`, the block's `LevelsTold` read whole), or the fault that
 /// refuses the block.
-pub fn settle(world: &World<'_>, told: ToldSet) -> Result<Settled, Refusal> {
-    match table::settle(world, told) {
+#[rule]
+pub fn settle<'w, 'b>(world: &'w World<'b>, told: ToldSet) -> Result<Settled, Refusal> {
+    let definable = table::formers_definable(world).await?;
+    match table::settle(world, told, definable.read(world)) {
         Ok(table) => Ok(Settled(world.tables.push(table))),
         Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),
         Err((None, wrong)) => Err(world.block_fault(None, wrong)),
@@ -330,7 +332,7 @@ pub(crate) fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
 #[rule]
 pub fn levels_settled<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
     let told: ToldSet = final_value(world.levels_fact()).await;
-    settle(world, told)
+    settle(world, told).await
 }
 
 impl World<'_> {
@@ -352,10 +354,20 @@ impl World<'_> {
     }
 }
 
-/// The declaration of `member`, with the source its terms are in.
-fn declared(member: Member, world: &World<'_>) -> Result<(Declaration, Source), Refusal> {
-    world
-        .declaration(member)
+/// The declaration of `member`, its body where it has one, with the
+/// source its terms are in.
+#[rule]
+fn declared<'w, 'b>(
+    member: Member,
+    world: &'w World<'b>,
+) -> Result<(Declaration, Source), Refusal> {
+    let global = crate::values::Global {
+        source: Source::Work,
+        member,
+    };
+    crate::member_facts::whole_declaration_of(global, crate::member_facts::MemberFact::Body, world)
+        .await?
+        .map_err(|wrong| world.member_fault(member, wrong))?
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))
 }
 

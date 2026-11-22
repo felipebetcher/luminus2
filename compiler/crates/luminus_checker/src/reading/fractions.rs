@@ -198,9 +198,12 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut state = state;
         let reader = self.reader;
         let Some((operation, of, operands)) =
-            reader.operation_of(value).map(|(operation, of, operands)| {
-                (operation, of, <[Value; 2]>::try_from(operands).ok())
-            })
+            reader
+                .operation_of(value)
+                .await?
+                .map(|(operation, of, operands)| {
+                    (operation, of, <[Value; 2]>::try_from(operands).ok())
+                })
         else {
             return Ok((state, None));
         };
@@ -266,6 +269,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         let fraction = state.fraction(sort);
         let function = reader
             .operation_of(met)
+            .await?
             .and_then(|(function, of, operands)| {
                 (of == fraction.fraction
                 && arity(function, fraction.signed) == Some(operands.len())
@@ -292,7 +296,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         }
         // A value written with a constructor, by its top and bottom.
         let weak = reader.weak_head(met).await?;
-        if fraction.bottom_positive && self.is_constructor(weak) {
+        if fraction.bottom_positive && self.is_constructor(weak).await? {
             let top = member_called(reader, fraction.top, weak).await?;
             let bottom = member_called(reader, fraction.bottom, weak).await?;
             let top_closed = reader.own(reader.closed_number(top).await?);
@@ -324,14 +328,15 @@ impl<'w, 'b> Hole<'w, 'b> {
     }
 
     /// Whether a value at its weak head is a constructor applied.
-    fn is_constructor(self, value: Value) -> bool {
-        match self.store().node(value) {
+    #[waits]
+    fn is_constructor(self, value: Value) -> Result<bool, Wrong> {
+        Ok(match self.store().node(value) {
             Node::Rigid { global, .. } => matches!(
-                self.reader.declaration(global),
+                self.reader.declaration(global).await?,
                 Some((luminus_terms::Declaration::Constructor { .. }, _))
             ),
             _ => false,
-        }
+        })
     }
 
     /// A value of a fraction type as an atom: the value as it was met,
@@ -388,10 +393,10 @@ impl<'w, 'b> Hole<'w, 'b> {
         else {
             return Ok((state, None));
         };
-        let Some((declaration, source)) = reader.declaration(constructor) else {
+        let Some((declaration, source)) = reader.declaration(constructor).await? else {
             return Ok((state, None));
         };
-        let parameters = reader.parameters_of_constructor(constructor)? as usize;
+        let parameters = reader.parameters_of_constructor(constructor).await? as usize;
         let declared = reader
             .evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await?;
@@ -521,7 +526,7 @@ pub(crate) fn stated_law<'w, 'b>(
     let companion = |target| reader.global(fraction.source, Instance::OWN, target, None);
     let (former, top, bottom) = (companion(of), companion(top), companion(bottom));
     let number = if signed { Sort::Integer } else { Sort::Natural };
-    let of_type = reader.mention(former.0, former.1)?;
+    let of_type = reader.mention(former.0, former.1).await?;
     let type_ = reader.declared_type(law, Instance::OWN).await?;
     let Node::FunctionType { closure, .. } = reader.store().node(reader.weak_head(type_).await?)
     else {
@@ -581,7 +586,7 @@ pub(crate) fn stated_law<'w, 'b>(
                     return Ok(false);
                 }
             }
-            let function = reader.mention(fraction, Instance::OWN)?;
+            let function = reader.mention(fraction, Instance::OWN).await?;
             let made = reader.apply(function, reader.freeze(&[t, b])).await?;
             let top_made = member_called(reader, top, made).await?;
             let (state, top_made) = hole.read_number(state, top_made, number).await?;
@@ -708,7 +713,7 @@ fn member_called<'w, 'b>(
     (member, instance): (Global, Instance),
     value: Value,
 ) -> Result<Value, Wrong> {
-    let function = reader.mention(member, instance)?;
+    let function = reader.mention(member, instance).await?;
     reader.apply(function, reader.freeze(&[value])).await
 }
 

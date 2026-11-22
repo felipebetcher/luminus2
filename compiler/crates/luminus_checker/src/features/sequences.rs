@@ -624,11 +624,15 @@ fn record_constructor<'w, 'b>(
     let Node::Rigid { global, .. } = world.store.node(head) else {
         return Ok(None);
     };
+    let declared = here
+        .reader()
+        .declaration_whole(global)
+        .await
+        .map_err(|wrong| here.refuse(wrong))?;
     let block = world.source(global.source);
-    let (Some((luminus_terms::Declaration::Former { parameters, .. }, _)), [member]) = (
-        block.declaration(global.member),
-        block.constructors(global.member),
-    ) else {
+    let (Some((luminus_terms::Declaration::Former { parameters, .. }, _)), [member]) =
+        (declared, block.constructors(global.member))
+    else {
         return Ok(None);
     };
     Ok(Some((
@@ -745,7 +749,7 @@ fn opened<'w, 'b>(
                 member,
             };
             // A constructor whose type is no function type has no fields.
-            if reader.declared_binders(constructor) == Some(0) {
+            if reader.declared_binders(constructor).await.map_err(refuse)? == Some(0) {
                 return match names {
                     0 => Ok(here.asked.context),
                     _ => Err(refuse(Wrong::Malformed)),

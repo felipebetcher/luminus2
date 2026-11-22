@@ -1123,7 +1123,7 @@ fn has_shape<'w, 'b, 'a>(
     member: Global,
     shape: &'a Shape,
 ) -> Result<bool, Wrong> {
-    let Some((declaration, source)) = reader.declaration(member) else {
+    let Some((declaration, source)) = reader.declaration(member).await? else {
         return Ok(false);
     };
     let kind = match declaration {

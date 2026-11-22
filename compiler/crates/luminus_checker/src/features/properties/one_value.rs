@@ -77,15 +77,26 @@ impl Walk<'_, '_> {
     /// Whether a `type` at its key has one value by what it is, before
     /// its fields: a proposition has, and a `type` that is no record has
     /// not. None for a record, which has one where each field has.
-    pub(super) fn one_value_of_former(&self, former: Global, stated: Option<Class>) -> Option<u64> {
+    #[waits]
+    pub(super) fn one_value_of_former(
+        self,
+        former: Global,
+        stated: Option<Class>,
+    ) -> Result<Option<u64>, Wrong> {
         if stated == Some(Class::Proposition) {
-            return Some(1);
+            return Ok(Some(1));
         }
-        let record = match self.constructors(former)[..] {
-            [constructor] => self.reader.record_fields(constructor).is_some(),
+        let record = match self.world.source(former.source).constructors(former.member) {
+            [constructor] => {
+                let constructor = Global {
+                    source: former.source,
+                    member: *constructor,
+                };
+                self.reader.record_fields(constructor).await?.is_some()
+            }
             _ => false,
         };
-        (!record).then_some(0)
+        Ok((!record).then_some(0))
     }
 
     /// Whether a declared former is an `external` none of whose binders
@@ -94,7 +105,7 @@ impl Walk<'_, '_> {
     #[waits]
     fn token_former(self, global: Global, instance: Instance) -> Result<bool, Wrong> {
         if !matches!(
-            self.reader.declaration(global),
+            self.reader.declaration(global).await?,
             Some((Declaration::External { .. }, _))
         ) {
             return Ok(false);

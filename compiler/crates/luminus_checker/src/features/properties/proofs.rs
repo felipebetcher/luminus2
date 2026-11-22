@@ -212,7 +212,8 @@ impl<'w> Walk<'w, '_> {
             }
             _ => return Ok(None),
         };
-        let Some((Declaration::Former { parameters, .. }, _)) = self.reader.declaration(global)
+        let Some((Declaration::Former { parameters, .. }, _)) =
+            self.reader.declaration(global).await?
         else {
             return Ok(None);
         };
@@ -286,7 +287,7 @@ impl<'w> Walk<'w, '_> {
             return Ok(false);
         };
         if !matches!(
-            self.reader.declaration(global),
+            self.reader.declaration(global).await?,
             Some((Declaration::Constructor { .. }, _))
         ) {
             return Ok(false);

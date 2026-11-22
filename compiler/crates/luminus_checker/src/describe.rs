@@ -194,8 +194,7 @@ impl World<'_> {
                     Head::Variable(level) => format!("v{level}"),
                     Head::Global(global, _) => {
                         let form = self
-                            .source(global.source)
-                            .declaration(global.member)
+                            .declaration_at_once(global)
                             .map(|(declaration, source)| {
                                 match self.source(source).form(declaration.type_()) {
                                     Form::FunctionType { .. } => "fn",

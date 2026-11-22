@@ -9,6 +9,7 @@ use luminus_terms::Form;
 use crate::World;
 use crate::features::answers::{Event, Parts, answer, event};
 use crate::features::{Here, computed};
+use crate::member_facts::declaration_of;
 use crate::questions::Infer;
 use crate::values::{Environment, Instance};
 use crate::waiting::Budget;
@@ -29,8 +30,9 @@ pub(crate) fn infer_mention<'w, 'b>(
     };
     let reader = here.reader();
     let (global, instance) = reader.global(asked.source, Instance::OWN, target, site);
-    let (declaration, source) = reader
-        .declaration(global)
+    let (declaration, source) = declaration_of(reader.clock, global, world)
+        .await?
+        .map_err(|wrong| here.refuse(wrong))?
         .ok_or_else(|| here.refuse(Wrong::Undeclared))?;
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();

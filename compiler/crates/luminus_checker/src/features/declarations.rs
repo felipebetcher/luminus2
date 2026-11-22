@@ -160,7 +160,16 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                     ..
                 },
                 former_source,
-            )) = world.declaration(former)
+            )) = crate::member_facts::whole_declaration_of(
+                crate::values::Global {
+                    source: crate::values::Source::Work,
+                    member: former,
+                },
+                crate::member_facts::MemberFact::Signature,
+                world,
+            )
+            .await?
+            .map_err(refuse)?
             else {
                 return Err(malformed());
             };

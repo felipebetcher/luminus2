@@ -43,8 +43,8 @@
 //! path, O(places × path). Space: one leaf for each place, one node for
 //! each join.
 
-use luminus_rules::Refusal;
 use luminus_rules::waits;
+use luminus_rules::{FrozenArray, Refusal};
 use luminus_structures::{Handle, Set};
 use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Target, Term};
 
@@ -367,14 +367,26 @@ impl Here<'_, '_> {
                 _ => return Ok(None),
             },
             Node::Rigid { global, .. } => {
+                let reader = self.reader();
                 let block = world.source(global.source);
-                let (Some((Declaration::Former { parameters, .. }, _)), [constructor]) = (
-                    block.declaration(global.member),
-                    block.constructors(global.member),
-                ) else {
+                let declared = reader
+                    .declaration_whole(global)
+                    .await
+                    .map_err(|wrong| self.refuse(wrong))?;
+                let (Some((Declaration::Former { parameters, .. }, _)), [constructor]) =
+                    (declared, block.constructors(global.member))
+                else {
                     return Ok(None);
                 };
-                let Some((declaration, source)) = block.declaration(*constructor) else {
+                let constructor = Global {
+                    source: global.source,
+                    member: *constructor,
+                };
+                let Some((declaration, source)) = reader
+                    .declaration_whole(constructor)
+                    .await
+                    .map_err(|wrong| self.refuse(wrong))?
+                else {
                     return Ok(None);
                 };
                 match world.source(source).form(declaration.type_()) {
@@ -384,57 +396,72 @@ impl Here<'_, '_> {
             }
             _ => return Ok(None),
         };
-        let block = world.source(source);
         let count = binders.len().saturating_sub(skip);
-        let never = (0..count)
-            .filter(|&field| {
-                takes_or_gives_used_once(world, source, block, binders.get(skip + field).type_)
-            })
-            .map(|field| field as u32)
-            .collect();
-        Ok(Some((count as u32, never)))
+        let mut never = FrozenArray::new();
+        for field in 0..count {
+            let type_ = binders.get(skip + field).type_;
+            if self.takes_or_gives_used_once(source, type_).await? {
+                never = never.push(self.reader().region, field as u32);
+            }
+        }
+        Ok(Some((count as u32, never.to_vec())))
     }
-}
 
-/// Whether `term`, written in the block `source`, is a function type that
-/// runs and takes or gives a value used once.
-fn takes_or_gives_used_once(
-    world: &World<'_>,
-    source: Source,
-    block: crate::sources::SourceTerms<'_>,
-    term: Term,
-) -> bool {
-    let Form::FunctionType {
-        kind: Kinded::Is(Kind::Runs),
-        binders,
-        result,
-    } = block.form(term)
-    else {
-        return false;
-    };
-    let used_once = |term: Term| {
+    /// Whether `term`, written in the block `source`, is a function type
+    /// that runs and takes or gives a value used once.
+    #[waits]
+    fn takes_or_gives_used_once(self, source: Source, term: Term) -> Result<bool, Refusal> {
+        let block = self.world.source(source);
+        let Form::FunctionType {
+            kind: Kinded::Is(Kind::Runs),
+            binders,
+            result,
+        } = block.form(term)
+        else {
+            return Ok(false);
+        };
+        for index in 0..binders.len() {
+            let binder = binders.get(index);
+            if matches!(binder.mark, Some(Class::Linear | Class::Tracked))
+                || self.used_once(source, binder.type_).await?
+            {
+                return Ok(true);
+            }
+        }
+        self.used_once(source, result).await
+    }
+
+    /// Whether `term`, written in the block `source`, is a `type`
+    /// declared `linear` or `tracked`, alone or applied.
+    #[waits]
+    fn used_once(self, source: Source, term: Term) -> Result<bool, Refusal> {
+        let world = self.world;
+        let block = world.source(source);
         let former = match block.form(term) {
             Form::Mention(target, _) => target,
             Form::Application { function, .. } => match block.form(function) {
                 Form::Mention(target, _) => target,
-                _ => return false,
+                _ => return Ok(false),
             },
-            _ => return false,
+            _ => return Ok(false),
         };
         let global = world.resolved(source, former);
-        let declared = world.source(global.source);
-        let Some((Declaration::Former { type_, .. }, _)) = declared.declaration(global.member)
+        let Some((Declaration::Former { type_, .. }, declared_in)) = self
+            .reader()
+            .declaration_whole(global)
+            .await
+            .map_err(|wrong| self.refuse(wrong))?
         else {
-            return false;
+            return Ok(false);
         };
+        let declared = world.source(declared_in);
         let sort = match declared.form(type_) {
             Form::FunctionType { result, .. } => declared.form(result),
             form => form,
         };
-        matches!(sort, Form::Sort(Some(Class::Linear | Class::Tracked), _))
-    };
-    (0..binders.len()).any(|index| {
-        let binder = binders.get(index);
-        matches!(binder.mark, Some(Class::Linear | Class::Tracked)) || used_once(binder.type_)
-    }) || used_once(result)
+        Ok(matches!(
+            sort,
+            Form::Sort(Some(Class::Linear | Class::Tracked), _)
+        ))
+    }
 }

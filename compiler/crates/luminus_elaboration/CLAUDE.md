@@ -19,6 +19,10 @@ nothing.
 - **What a value is** is the checker's: the walks over values
   (`luminus_checker::unification`, `pruned_scope`, `rename`) are its, and
   this crate makes holes, keeps their entries and tells them.
+- **Members read each other through facts of the block**: the block's
+  try tells each member's `Signature` and `Body` once its attempt has
+  ended, every hole read through (`block.rs`); the checker's readers wait
+  on them (`luminus_checker`, `member_facts.rs`).
 - **A hole** is made inside the attempt that decides it, by `made`, which
   writes its entry. Only the rule for `Unify` tells a hole a term, and the
   rule for `Prune` the hole it prunes.

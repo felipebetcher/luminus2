@@ -42,7 +42,7 @@ impl<'w> Reader<'w, '_> {
     /// The declared type of a member, read under `instance`.
     #[waits]
     pub(crate) fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
-        let (declaration, source) = self.declaration(global).ok_or(Wrong::Undeclared)?;
+        let (declaration, source) = self.declaration(global).await?.ok_or(Wrong::Undeclared)?;
         self.evaluate(source, instance, Environment::EMPTY, declaration.type_())
             .await
     }
@@ -150,7 +150,8 @@ impl<'w> Reader<'w, '_> {
                 instance,
                 arguments,
             } => {
-                let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(global)
+                let Some((Declaration::Former { parameters, .. }, _)) =
+                    self.declaration(global).await?
                 else {
                     return Ok(None);
                 };
@@ -328,30 +329,28 @@ impl<'w> Reader<'w, '_> {
             return Ok(None);
         };
         let type_ = self.weak_head(type_).await?;
-        let Some((constructor, instance, values)) =
-            self.rigid_parts(type_)
-                .and_then(|(former, instance, arguments)| {
-                    let Some((Declaration::Former { parameters, .. }, _)) =
-                        self.declaration(former)
-                    else {
-                        return None;
-                    };
-                    let block = self.world.source(former.source);
-                    let (Some(member), Some(parameters)) = (
-                        block.constructors(former.member).get(number as usize),
-                        arguments.get(..parameters as usize),
-                    ) else {
-                        return None;
-                    };
-                    let constructor = Global {
-                        source: former.source,
-                        member: *member,
-                    };
-                    Some((constructor, instance, FrozenArray::of(self, parameters)))
-                })
+        let Some((former, instance, arguments)) = self
+            .rigid_parts(type_)
+            .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)))
         else {
             return Ok(None);
         };
+        let Some((Declaration::Former { parameters, .. }, _)) = self.declaration(former).await?
+        else {
+            return Ok(None);
+        };
+        let block = self.world.source(former.source);
+        let (Some(member), Some(parameters)) = (
+            block.constructors(former.member).get(number as usize),
+            arguments.get(..parameters as usize),
+        ) else {
+            return Ok(None);
+        };
+        let constructor = Global {
+            source: former.source,
+            member: *member,
+        };
+        let values = FrozenArray::of(self, parameters);
         let declared = self.declared_type(constructor, instance).await?;
         let declared = self.weak_head(declared).await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {

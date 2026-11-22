@@ -66,6 +66,34 @@ impl Layer {
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
+    /// A member of its own head applied to `arguments`, the parameters
+    /// of a constructor first: a constructor of the `Natural` applied is
+    /// the number it makes.
+    #[waits]
+    pub fn constructed<'a>(
+        self,
+        global: Global,
+        instance: Instance,
+        arguments: &'a [Value],
+    ) -> Result<Value, Wrong> {
+        let block = self.world.source(global.source);
+        if let Some((Declaration::Constructor { former, number, .. }, _)) =
+            self.declaration_whole(global).await?
+            && block.known(former) == Some(Known::Natural)
+        {
+            let natural = Global {
+                source: global.source,
+                member: former,
+            };
+            match (number, arguments) {
+                (0, []) => return Ok(self.natural_number(natural, &[])),
+                (1, [predecessor]) => return Ok(self.more(natural, &[1], *predecessor)),
+                _ => {}
+            }
+        }
+        Ok(self.rigid(global, instance, arguments))
+    }
+
     /// What a type, at its weak head, is to a number written at it.
     #[waits]
     pub fn number_type(self, type_: Value) -> Result<NumberType, Wrong> {
@@ -83,11 +111,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                     let of = [sign, width][position];
                     let (of, _) = self.global(global.source, instance, of, None);
                     let argument = self.weak_head(arguments[position]).await?;
-                    if let Some((constructor, _, _)) = self.rigid_parts(argument)
-                        && let Some((Declaration::Constructor { former, number, .. }, _)) = self
-                            .world
-                            .source(constructor.source)
-                            .declaration(constructor.member)
+                    let constructor = self
+                        .rigid_parts(argument)
+                        .map(|(constructor, ..)| constructor);
+                    let declared = match constructor {
+                        Some(constructor) => self.declaration_whole(constructor).await?,
+                        None => None,
+                    };
+                    if let Some(constructor) = constructor
+                        && let Some((Declaration::Constructor { former, number, .. }, _)) = declared
                         && constructor.source == of.source
                         && former == of.member
                     {
@@ -164,15 +196,18 @@ impl<'w, 'b> Reader<'w, 'b> {
                     member,
                 };
                 let (empty, prepend) = (constructor(*empty), constructor(*prepend));
-                let mut list = self.constructed(empty, list_instance, parameters);
+                let mut list = self.constructed(empty, list_instance, parameters).await?;
                 for back in 0..items.len() {
                     let index = items.len() - 1 - back;
                     let item = self
                         .evaluate(source, instance, environment, items.get(index))
                         .await?;
-                    let mut arguments = parameters.to_vec();
-                    arguments.extend([item, list]);
-                    list = self.constructed(prepend, list_instance, &arguments);
+                    let arguments = {
+                        let mut arguments = parameters.to_vec();
+                        arguments.extend([item, list]);
+                        self.freeze(&arguments)
+                    };
+                    list = self.constructed(prepend, list_instance, arguments).await?;
                 }
                 Ok(list)
             }
@@ -194,13 +229,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let known = self.known(global);
         let declared = matches!(
-            self.declaration(global),
+            self.declaration(global).await?,
             Some((Declaration::External { .. }, _))
         );
         if !declared && !matches!(known, Some(Known::Operation { .. })) {
             return Ok(None);
         }
-        let Some(binders) = self.declared_binders(global) else {
+        let Some(binders) = self.declared_binders(global).await? else {
             return Ok(None);
         };
         let store = self.store();
@@ -391,7 +426,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             member: *constructors.get(number)?,
         };
         let field = self.natural_number(natural, &field);
-        Some(self.constructed(constructor, instance, &[field]))
+        Some(self.rigid(constructor, instance, &[field]))
     }
 
     /// A value of the `Natural` at its weak head, one layer deep.
@@ -440,12 +475,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             layers = layers.push(self, self.own(layer));
         }
         let layers: &[&Layer] = layers.read();
-        let closed: Option<Vec<&[u32]>> = layers
+        let closed: Option<&[&[u32]]> = layers
             .iter()
             .map(|layer| layer.rest.is_none().then_some(&layer.closed[..]))
-            .collect();
+            .collect::<Option<Vec<&[u32]>>>()
+            .map(|closed| self.freeze(&closed));
         let number = |words: Vec<u32>| Some(self.natural_number(natural, &words));
-        let result = match (operation, layers, closed.as_deref()) {
+        let result = match (operation, layers, closed) {
             (Operation::Sum, _, Some([a, b])) => number(natural::sum(a, b)),
             // sum(k + x, b) is k more than sum(x, b), and sum(k, b) is
             // k more than b.
@@ -503,7 +539,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let target = if holds { unit } else { empty };
                 let (global, instance) =
                     self.global(call.global.source, call.instance, target, None);
-                Some(self.mention(global, instance)?)
+                Some(self.mention(global, instance).await?)
             }
             (Operation::LessOrEqual { unit, empty }, [a, b], None)
                 if a.is_zero() || (b.is_zero() && !a.closed.is_empty()) =>
@@ -511,7 +547,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let target = if a.is_zero() { unit } else { empty };
                 let (global, instance) =
                     self.global(call.global.source, call.instance, target, None);
-                Some(self.mention(global, instance)?)
+                Some(self.mention(global, instance).await?)
             }
             (Operation::SignedDifference { integer }, _, Some([a, b])) => {
                 let (integer, instance) =
@@ -607,26 +643,10 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         self.world.source(global.source).known(global.member)
     }
 
-    /// A member of its own head applied to `arguments`, the parameters
-    /// of a constructor first: a constructor of the `Natural` applied is
-    /// the number it makes.
-    pub fn constructed(self, global: Global, instance: Instance, arguments: &[Value]) -> Value {
+    /// A member of its own head applied to `arguments`, as it stands: a
+    /// constructor of a `type` that is no `Natural`, or a `type`.
+    pub fn rigid(self, global: Global, instance: Instance, arguments: &[Value]) -> Value {
         let store = self.store();
-        let block = self.world.source(global.source);
-        if let Some((Declaration::Constructor { former, number, .. }, _)) =
-            block.declaration(global.member)
-            && block.known(former) == Some(Known::Natural)
-        {
-            let natural = Global {
-                source: global.source,
-                member: former,
-            };
-            match (number, arguments) {
-                (0, []) => return self.natural_number(natural, &[]),
-                (1, [predecessor]) => return self.more(natural, &[1], *predecessor),
-                _ => {}
-            }
-        }
         store.value(Node::Rigid {
             global,
             instance,

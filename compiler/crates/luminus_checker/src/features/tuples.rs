@@ -132,8 +132,16 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
     };
     let (closure, given) = match record {
         Some(record) => record,
-        None if fields.is_empty() && no_field_record(reader, expected_head) => {
-            return answer(asked, (Parts::default(), expected), world).await;
+        None if fields.is_empty() => {
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(no_field_record(reader.in_run(region), expected_head))
+            };
+            let (_, no_field) = computed(asked, budget, step, world).await?;
+            return match no_field {
+                true => answer(asked, (Parts::default(), expected), world).await,
+                false => Err(mismatch()),
+            };
         }
         None => return Err(mismatch()),
     };
@@ -265,35 +273,36 @@ pub(crate) fn infer_projection<'w, 'b>(
 }
 
 /// The `type` a constructor builds a value of.
-fn constructor_of<R: Copy>(here: Here<'_, '_, R>, constructor: Global) -> Option<Global> {
-    match here
-        .world
-        .source(constructor.source)
-        .declaration(constructor.member)
-    {
+#[waits]
+fn constructor_of<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    constructor: Global,
+) -> Result<Option<Global>, Wrong> {
+    Ok(match reader.declaration_whole(constructor).await? {
         Some((Declaration::Constructor { former, .. }, _)) => Some(Global {
             source: constructor.source,
             member: former,
         }),
         _ => None,
-    }
+    })
 }
 
 /// Whether `type_`, at its weak head, is a `type` of one constructor with
 /// no field and no index, whose one value a tuple of no field is.
-fn no_field_record<R: Copy>(reader: Reader<'_, '_, R>, type_: Value) -> bool {
+#[waits]
+fn no_field_record<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wrong> {
     let Node::Rigid { global, .. } = reader.store().node(type_) else {
-        return false;
+        return Ok(false);
     };
     let block = reader.world.source(global.source);
     let [constructor] = *block.constructors(global.member) else {
-        return false;
+        return Ok(false);
     };
     let constructor = Global {
         source: global.source,
         member: constructor,
     };
-    reader.record_fields(constructor) == Some(0)
+    Ok(reader.record_fields(constructor).await? == Some(0))
 }
 
 /// The binders of the fields of a value of `expected`, at its weak head
@@ -326,11 +335,17 @@ fn whole_binders<'w, 'b>(
     head: Value,
     (global, instance, arguments): (Global, Instance, ValueList),
 ) -> Result<(Closure, Vec<Value>), Refusal> {
-    match reader
+    let constructor = reader
         .rigid_parts(head)
-        .map(|(constructor, _, _)| constructor)
-    {
-        Some(constructor) if constructor_of(here, constructor) == Some(global) => {
+        .map(|(constructor, _, _)| constructor);
+    let built = match constructor {
+        Some(constructor) => constructor_of(reader, constructor)
+            .await
+            .map_err(|wrong| here.refuse(wrong))?,
+        None => None,
+    };
+    match constructor {
+        Some(constructor) if built == Some(global) => {
             constructor_binders(
                 here,
                 constructor,

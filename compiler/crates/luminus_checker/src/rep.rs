@@ -120,26 +120,31 @@ impl<'w, 'b> Reader<'w, 'b> {
             (LayoutLink::Scalar, Some(Table::Byte), _) => {
                 // `List(Byte)`: the list of the byte alone.
                 let result = self.weak_head(result).await?;
-                let Some((list, instance, items)) = self.rigid_parts(result) else {
+                let Some((list, instance, items)) = self
+                    .rigid_parts(result)
+                    .map(|(list, instance, items)| (list, instance, self.freeze(&items)))
+                else {
                     return Ok(None);
                 };
                 let constructors = self.world.source(list.source).constructors(list.member);
                 let (Some(Known::List), [empty, prepend], [byte]) =
-                    (self.known(list), constructors, &items[..])
+                    (self.known(list), constructors, items)
                 else {
                     return Ok(None);
                 };
                 let byte = *byte;
-                let at = |member| Global {
+                let (empty, prepend) = (*empty, *prepend);
+                let at = move |member| Global {
                     source: list.source,
                     member,
                 };
-                let end = self.constructed(at(*empty), instance, &[byte]);
-                Ok(Some(self.constructed(
-                    at(*prepend),
-                    instance,
-                    &[byte, value, end],
-                )))
+                let end = self
+                    .constructed(at(empty), instance, self.freeze(&[byte]))
+                    .await?;
+                let list = self
+                    .constructed(at(prepend), instance, self.freeze(&[byte, value, end]))
+                    .await?;
+                Ok(Some(list))
             }
             (LayoutLink::Array, Some(Table::Array), Some((_, _, arguments))) => {
                 let [element, _] = *arguments else {
@@ -157,12 +162,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }) else {
                     return Ok(None);
                 };
-                let unpacked = self
-                    .apply(
-                        self.mention(unpack, instance)?,
-                        self.freeze(&[inner, value]),
-                    )
-                    .await?;
+                let unpack = self.mention(unpack, instance).await?;
+                let unpacked = self.apply(unpack, self.freeze(&[inner, value])).await?;
                 Ok(Some(self.rep_at(rep, inner, unpacked)))
             }
             (LayoutLink::Record, _, _) => {
@@ -245,7 +246,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         source: unit.source,
                         member: *constructor,
                     };
-                    break self.constructed(constructor, instance, &[]);
+                    break self.constructed(constructor, instance, &[]).await?;
                 }
                 Next::Erased(rest) => {
                     given = given.push(self, self.project(value, position).await?);
@@ -296,7 +297,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let value = self.weak_head(value).await?;
-        let Some(number) = self.constructor_number(value) else {
+        let Some(number) = self.constructor_number(value).await? else {
             return Ok(None);
         };
         // The `Result`s around the record, from the outside in.
@@ -390,7 +391,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             source: sides.source,
             member: self.world.source(sides.source).constructors(sides.member)[number],
         };
-        self.constructed(constructor, instance, &[this, other, value])
+        // A `type` of sides is no `Natural`.
+        self.rigid(constructor, instance, &[this, other, value])
     }
 
     /// A word of `rep` at its arguments, where the block states it reads
@@ -429,8 +431,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         {
             return Ok(None);
         }
-        self.apply(self.mention(read, instance)?, arguments)
-            .await
-            .map(Some)
+        let read = self.mention(read, instance).await?;
+        self.apply(read, arguments).await.map(Some)
     }
 }

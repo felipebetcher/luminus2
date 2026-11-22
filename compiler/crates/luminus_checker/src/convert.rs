@@ -741,10 +741,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 // A `type` fits another where its covariant levels are at
                 // most the other's; a constructor is one with another.
                 let former = matches!(
-                    reader
-                        .world
-                        .source(left_global.source)
-                        .declaration(left_global.member),
+                    reader.declaration_whole(left_global).await?,
                     Some((Declaration::Former { .. }, _))
                 );
                 let kind = if comparison == Comparison::Fits && former {
@@ -946,7 +943,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         arguments: &'w [Value],
         other: Value,
     ) -> Result<Option<Array<Need>>, Wrong> {
-        let Some(fields) = self.reader.record_fields(constructor) else {
+        let Some(fields) = self.reader.record_fields(constructor).await? else {
             return Ok(None);
         };
         if fields == 0 || fields > arguments.len() {
