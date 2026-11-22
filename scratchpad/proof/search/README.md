@@ -159,6 +159,12 @@ is the finding, and is made smaller, not given longer. It runs:
     the commit that fixes it.
   - each family below, cut to its share, checking criteria 3, 4 and 5
     and the invariants, with local confluence on `bare` and `witness`;
+    a difference from Design.v counts as a failure but where Design.v
+    follows the text, or where the machine refused as stuck what Design.v
+    ran on and the block went on past the refusal (`bare`, "Rounds"
+    below);
+  - the programs of the holes' store, by hand, 60 at random and 60
+    nesting attempts, trials and rounds at random (below);
   - a random search, seed 1, 200 draws: every verb, a try or none,
     rounds, holes made by the frame, checks beside, rules that go on
     after a refusal. Each draw is run in every order, with every check, up
@@ -168,30 +174,51 @@ is the finding, and is made smaller, not given longer. It runs:
 The full sweeps below, with local confluence on every pair, run only
 when a machine is handed to the prover as final, at `nice`.
 
-On Machine.v at the commit of this text, 48 seconds:
+On Machine.v at the commit of this text, over the minute the check is
+given: the parts before the random search take about 55 seconds, and
+`./wide random` runs the random search alone in 30. Every state reached
+is fingerprinted twice (as it is, and alike), and reading a store by its
+meaning solves its equations each time.
 
 | Part | Systems | States | Pairs | Seconds |
 |---|---|---|---|---|
-| build | | | | 1 |
-| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | 9 |
-| named programs | 17 | 6.7k | 18,924 | 0.4 |
-| witnesses in their own language | 7 | 225 | 151 | 0.0 |
-| family verbs | 46 | 38k | | 0.6 |
-| family blocks | 625 | 199k | | 2.2 |
-| family trials | 1,200 | 91k | | 0.4 |
-| family nested | 1,626 | 231k | | 2.1 |
-| family rounds | 160 | 13k | | 0.1 |
-| family witness | 140 | 101k | 328,274 | 6.2 |
-| family bare | 480 | 119k | 212,928 | 4.3 |
-| random, seed 1 | 240 | 155k | 600,269 | 20.8 |
+| build | | | | 2 |
+| catalogue: 143 same, 17 waits refused, 2 explained | 162 runs | | | 13 |
+| named programs | 23 | 7.4k | 19,754 | 0.6 |
+| witnesses in their own language | 8 | 181 | 105 | 0.0 |
+| facts read whole | 9 | 1.1k | 2,593 | 0.1 |
+| holes as a store of bindings | 42 | 51k | 321,806 | 4.5 |
+| holes, random | 60 | 39k | 206,858 | 4.7 |
+| holes nested, random | 60 | 52k | 508,267 | 12.0 |
+| family verbs | 46 | 38k | | 2.5 |
+| family blocks | 625 | 199k | | 7.6 |
+| family trials | 1,200 | 91k | | 1.4 |
+| family nested | 1,626 | 231k | | 9.6 |
+| family rounds | 160 | 13k | | 0.3 |
+| family witness | 140 | 101k | 328,274 | 19.8 |
+| family bare | 480 | 105k | 216,950 | 6.0 |
+| random, seed 1 | 200 | 133k | 539,962 | 30 |
 
-Nothing failed. On 4eaeac61 the random search found two defects, each
-now a named program:
+Nothing failed. `bare` holds 64 systems where the machine refuses a
+round as stuck and Design.v runs it again. On 4eaeac61 the random search
+found two defects, each now a named program:
 - a block without a try waits on its own fact, which only a try could
   tell: the block was left undecided;
 - a block waits on a name's cell, which no step tells: likewise.
 A block's facts are now made in its group, and a cell no step can tell
 counts as stable to wait on.
+
+A system whose two blocks read each other's facts, through their
+programs or the rules they reach, is not counted as failing check 5
+where it leaves them undecided. A file's blocks are the strongly
+connected parts of its mentions, each admitted after those it mentions
+(`../../../compiler/architecture.md`, "A block"), so two such blocks
+would be one. Each waits on a fact of a block that has not left, so
+neither block's group is stable, and Root takes no step; Design.v's
+conductor too keeps each block on the other's fact and reports both
+undecided. `SEED=2 DRAWS=1000` drew one: `block0 := ask AtLeast own1.1
+1 (ok -> Refused 1 | no -> Ok 2); block1 := ask AtLeast own0.0 2 (ok ->
+Ok 1 | no -> Refused 1)`, each in a try.
 
 ## The design against the machine (`wide.ml`)
 
@@ -209,12 +236,25 @@ The alphabet adds these to the one above:
 - trials inside trials.
 
 M is run in every order of its steps. Each state reached is kept by a
-fingerprint (its parts as bytes, each list sorted, each layer read as the
-facts it holds), so an order that meets a state already seen stops
-there. With `CONFLUENCE=1`, two more checks run from every state reached
-(rules/Independence.v):
-- `local_confluence`: two enabled steps meet again within one step each,
-  the log left out;
+fingerprint, so an order that meets a state already seen stops there.
+The fingerprint is the state's parts as bytes, each list sorted, each
+layer read as the latest value of each fact a block owns and its
+bindings of holes in the order it holds them: two states share one only
+where the order theorems say they step alike (lists as multisets, an
+owned fact by its latest value); `FINGERPRINT=exact` merges only states
+equal as data. Local confluence compares states alike: each group's
+store read by its meaning, the bindings of its chain and the tells the
+tasks there still have to make to take an equation apart, solved
+(`meaning`), those tasks left out. That is what the order proofs over
+the holes' store are to show, and every run checks it: two states
+reached that are alike but not the same reach the same endings
+(`alike_steps`). They need not take the same steps: one may still have
+an equation to take apart that the other has taken apart. The log is
+left out as `alike` leaves it. With `CONFLUENCE=1`, two more checks run
+from every state reached (rules/Independence.v):
+- `local_confluence`: two enabled steps meet again, the log left out; a
+  pair fails where it does not within 12 steps each, and how many meet
+  within one step each and how many need more is printed;
 - `settled_stays`: a step apart from a settled group leaves it settled
   and with a step.
 
@@ -244,6 +284,13 @@ Machine.v at 4f3bd6f9. These hold in every sweep, with 0 failures:
 Where A and M both decide, they agree: 141,207 verdicts, 0 differ. M
 decides every block A leaves undecided: 9,747 in all. No system was cut
 short at the cap of 1,000,000 states.
+
+On Machine.v at the commit of this text, the sweeps that make rounds or
+holes were run again in full (pairs, trials, nested, witness, rounds,
+and bare, 480 systems): the same states, the invariants on every one,
+and A and M agree on every verdict both decide but 64 of bare, where the
+machine refuses as stuck a round that Design.v runs again ("Rounds",
+below). verbs and blocks were run at their share in the quick check.
 
 | Sweep | States | Local confluence (pairs) | Settled stays (steps) | Seconds |
 |---|---|---|---|---|
@@ -365,3 +412,156 @@ The orders of items are where B3 shows. M takes items by the text, so
 the first and second B3 programs differ only by the text: answer, then
 refused. Under B3 the order would be the order the checks were kept. In
 the third program that follows the schedule, so the verdict would too.
+
+## The holes' store (`wide holes`)
+
+`./wide holes` runs, on the machine in every order, with local
+confluence and the invariants, the programs of the holes as a store of
+bindings, an equation of two values taken apart by the language's rule
+`equate` (`../Machine.v`, "the holes"; the rule is `lang.ml`'s). Values
+are terms: a head over arguments, one number for each term
+(`codes.ml`). The holes are given to checks, each a task beside the
+others, through slot 0 of the scope. By hand, each with its verdict:
+a trial of a later stage that decides a hole of its frame, alone (T1)
+or as the second of two trials, the first refused by a check of the
+frame (T2); two producers that agree below the head (`?a = List(?U)`, `?a =
+List(Nat)`), clashes at and below the head, chains of holes, cycles of
+one, two and three holes, a reader of the head of `?a.0` and `?a.1`
+before anything is known, entailment read by `AtLeast`, a part kept as
+the producer's own hole and reduced once the holes it reads have heads,
+and attempts: holes made in them against holes made outside, kept,
+refused, refused as stuck, producers inside on holes made inside or
+outside; a reader in a frame inside the frame that made a hole bound to
+it, beside a tell outside of the hole it is bound to (8, 8b); a trial
+that tells of a hole made outside its frame what a tell beside the frame
+refutes, which fails the trial alone in every order and leaves the frame
+to answer (10); and rounds (9 to 12), below.
+
+At random, two kinds, each with no verdict asked but one in every order,
+and with every check above:
+- `DRAWS` (400, seed 7): three holes, two producers of one or two
+  equations of atoms, `List`, `Pair` and the holes; half read a head
+  after them, against a reference unifier; half add a hole made in an
+  attempt and two producers inside it.
+- `NESTS` (400, seed 11): levels nested two deep. A level makes holes,
+  gives every hole made so far to up to two producers beside each other,
+  may make a check of stage 1 whose trial runs a level of its own, and
+  then reads the head of a hole or goes on in an attempt or a round
+  around a level inside. A round's first run is that level; its next
+  run, from what the first answered, may tell equations of its own. A
+  failure is shrunk to its smallest program.
+
+The rounds, q25 asking itself from 0, each run of it on the holes the
+try made:
+
+| Program | Verdict |
+|---|---|
+| 9: the round tells `?y = Bool` and reads its own `?x` through `?x = ?u`; the frame tells `?u = ?y` and `?u = Nat` | refused |
+| 9b: the round tells `?y = Bool`, which nothing else binds, and runs again | refused as stuck |
+| 9h: the same, the frame telling `?y = Bool` | `Bool` |
+| 9c: its first run tells `?y = Bool`, its second `?y = Nat` | refused as stuck |
+| 9g: the same, the first run reading `?y` through `?x = ?y` of its own `?x` | refused as stuck |
+| 9d: the first run tells `?x = ?u` and `?x = Bool` of its own `?x`, the second `?x = Nat` of its own `?x`, made at the same place | refused as stuck |
+| 9e: the same, the frame telling `?u = Nat` | refused |
+| 9f: the round reads its own `?x` through `?x = ?u`, the frame telling `?u = Nat` | `Nat` |
+| 11: the round tells `?y = Bool`, the frame `?y = ?w` and `?w = Nat`; a round inside it (q26) reads its own `?x = List(?w)` at least `List(Bool)` | refused |
+| 11b: the same, an attempt in place of the inner round | refused |
+| 12: the round tells `?x = ?u` and `?x = Bool` side by side, of its own `?x`, reads `?x` at least `Bool` and answers what it assumed | `Bool` |
+
+Design.v answers 9b (`Bool`), 9c, 9g (`Nat`) and 9d: its next run
+starts from the store before the round and forgets what the last run
+told. The machine refuses them as stuck: the first run told of a hole
+made outside the round what the store around never entails, and a round
+is not cleared to run again before it does (9h, where it does).
+
+On Machine.v at the commit of this text, with 200 nests in place of 400
+(70 seconds; 400 run past the minute): every program by hand and at
+random has one verdict in every order, the expected one; of 2,881,533
+pairs of steps, every one meets again: all but 1,199 within one step
+each, 1,103 within two, 96 within three; 130,707 pairs of states alike
+but not the same reach the same endings; the invariants hold on 289,545
+states. Of the nests, 31 are cut short at 5,000 states. The 400 draws
+alone, in 40 seconds: every verdict the reference unifier's, 1,519,285
+pairs, of which 837 meet within two steps each and 60 within three.
+
+A pair needs more than one step each where one order meets a
+contradiction at once and the other only once a task has taken an
+equation apart: `?b = List(?a)` told before `?b = List(Pair(?b, Bool))`
+makes a task whose tell `?a = Pair(?b, Bool)` meets the cycle, where the
+other order binds `?b` to the second value and meets it as the step
+ends. The same holds where a binding around a group meets the group's
+own: the group's task tells what the binding around adds.
+
+The checks fail where they should: an `equate` that tells nothing fails
+local confluence on 80 pairs and alike machines end apart on 261; an
+engine that makes no task where a binding around meets a group's own
+ends 7 programs by hand two ways (6c first) and 2 of 100 nests. `HOLE=8`
+runs only the programs whose name starts so.
+
+### Rounds
+
+A round reads what it told of the holes made outside it, and its answer
+seeds its next run. Machine.v makes a round answer for that as every
+attempt and trial does: its script is what its layer says of the holes
+made outside it, against the store around. It fails with the attempt
+around it in the step where the store around refutes the script, and is
+not cleared to run again before the store around entails it. Then what
+a run read of the outside is in the store around when the run goes, and
+every read joins the whole chain, whose layers agree as each step ends.
+
+The 64 `bare` systems are counted apart in the sweeps: the round tells
+the block's hole and answers what moves it, before the check that tells
+the hole runs. The machine refuses the round as stuck, the block goes on
+past the refusal and answers; Design.v keeps the round's next run, and
+the check then clashes with it.
+
+## `Asks` against its derived form (`asks.ml`)
+
+`./run.sh asks SWEEP` runs `Asks [q1, …, qn]` as the engine would, a
+step added to the extracted Machine.v, against its derived form, a
+program of Machine.v (`../../kernel-on-machine/waiting-and-threads.md`,
+section 1 and L1). `./run.sh asks named` runs seven programs by hand.
+Both are run in every order. A system passes where the primitive ends
+alike in every order (verdicts and facts, but where a fault follows the
+order), its endings are the derived form's (verdicts, facts, what a
+stuck block waited on, what a refused one met; a cell compared as a
+cell, since the derived form names its cells one level deeper), and no
+hole is made twice in any machine reached.
+
+Every order is not every path. A machine is kept by a fingerprint, the
+digests of its parts, and a part a step left alone keeps its digest from
+the machine before. Where a task can take a step that reads and changes
+nothing but itself (a reading of its scope, a put, a question entered,
+a return to its asker, a check made or one that agrees), only that step
+is taken there: no other step can see it, so every ending and every set
+of groups reached by the other orders is reached after it (the argument
+is at `explore`). `REDUCE=0` takes every step in every machine. The two give the same
+endings and the same answer on holes made twice, system by system, on
+named, blocks and rules, and on every tenth system of twice that every
+step can finish: in 4 of those 344, every step passes the cap of
+400,000 states, which the reduction stays far under. On a mutant whose
+holes of a block are all named alike, both find a hole made twice in the
+same 16,000 explorations of blocks.
+
+States are those reached with the reduction, and with `REDUCE=0`;
+seconds with it, and without it with the fingerprint of parts.
+
+| Sweep | What varies | Systems | States | States, every step | Failed | Seconds | Seconds, every step |
+|---|---|---|---|---|---|---|---|
+| blocks | block 0 every program of up to 3 nodes that asks at once; q6 up to 2; q7 one of two | 16,000 | 2.08M | 13.7M | 0 | 8 | 85 |
+| rules | two questions asked at once: q6 every rule of up to 3 nodes over asks, holes, attempts, later stages and rounds; q7 one of six | 17,490 | 2.70M | 31.5M | 0 | 11 | 278 |
+| twice | one question asked twice, a round beside a question, asks inside an attempt; q6 every fourth rule of up to 3 nodes | 3,438 | 2.16M | passes the cap | 0 | 25 | |
+
+With `VARIANT=first_asked` the derived form asks the first question
+itself after checking the others, so it runs at a place after theirs.
+It fails, the same with the reduction and without:
+- blocks: 2,000 systems differ, all only in the log;
+- rules: 2,597 differ, 20 in a verdict or the facts;
+- twice: 715 differ, all only in the log;
+- the programs by hand: none.
+
+The first that rules reports: `block0 := ask q60 (ok -> tell own0.0
+x1; tell own0.1 x0; Ok 0 | no -> Refused); q6 := check q7 0; Refused;
+q7 := attempt {tell own0.0 2; Ok 0} (ok -> Ok 1 | no -> Ok 3)`. Both
+refuse block 0; the primitive logs that it waited on own0.0 twice, the
+derived form once.

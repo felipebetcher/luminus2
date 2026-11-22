@@ -20,7 +20,7 @@ if [ "$(cat build/stamp 2>/dev/null)" != "$stamp" ]; then
   (cd build/catalogue && for file in $catalogue; do coqc -Q ../proof Proof -Q . Catalogue "$file.v"; done)
   echo "$stamp" > build/stamp
 fi
-cp ../Machine.v build/proof/
+cp ../Machine.v build/proof/Machine.v
 (cd build/proof && coqc -Q . Proof Machine.v 2>&1 | grep -v "^Warning\|register-all\|Scheme All\|nested using" || true)
 cp Library.v build/machine/
 python3 generate.py ../catalogue > build/machine/Cases.v

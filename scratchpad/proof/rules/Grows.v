@@ -22,6 +22,7 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
@@ -188,7 +189,7 @@ Qed.
 (* A told_in that stands leaves the machine, or tells into the group a
    value above what its layer held. *)
 Lemma told_in_cases m g c v m1 :
-  told_in improve m g c v = Some m1 ->
+  told_in improve shape_of m g c v = Some m1 ->
   m1 = m \/ exists x, m1 = tell_in m g c x /\ forall o, find (layer_of m g) c = Some o -> below c o x.
 Proof.
   unfold told_in. destruct (negb _); [discriminate |]. destruct (find (layer_of m g) c) as [o |] eqn:Fo.
@@ -223,7 +224,7 @@ Qed.
 Section Told.
 Variables (m m1 : machine) (g : list nat) (c v : nat).
 Hypotheses (N : names_once m) (J : reads_join m) (J1 : reads_join m1).
-Hypothesis T : m1 = m \/ told_in improve m g c v = Some m1.
+Hypothesis T : m1 = m \/ told_in improve shape_of m g c v = Some m1.
 
 Lemma told_held r f w : held m r f = Some w -> exists w', held m1 r f = Some w' /\ below f w w'.
 Proof.
@@ -264,7 +265,7 @@ Local Abbreviation looks_alike := (looks_alike improve final).
 Local Abbreviation tell_on := (tell_on improve cells_of).
 
 Lemma looks_told m0 m m1 g c v l :
-  names_once m -> reads_join m -> reads_join m1 -> (m1 = m \/ told_in improve m g c v = Some m1) ->
+  names_once m -> reads_join m -> reads_join m1 -> (m1 = m \/ told_in improve shape_of m g c v = Some m1) ->
   looks_alike m0 b1 m b2 l -> looks_alike m0 b1 m1 b2 l.
 Proof.
   intros N J J1 T. unfold Memory.looks_alike. destruct (lprog l) as [| [f w0 | f | | | | | | |] | | | |]; try exact (fun x => x).
@@ -276,13 +277,13 @@ Proof.
 Qed.
 
 Lemma tell_on_told m m1 g c v t f w :
-  names_once m -> reads_join m -> reads_join m1 -> (m1 = m \/ told_in improve m g c v = Some m1) ->
+  names_once m -> reads_join m -> reads_join m1 -> (m1 = m \/ told_in improve shape_of m g c v = Some m1) ->
   tell_on m t f w <> Waits -> tell_on m1 t f w <> Waits.
 Proof.
   intros N J J1 T. destruct (told_shape m m1 g c v N J1 T) as (Mh & Ma & Ib).
   unfold Memory.tell_on. rewrite Mh, Ma, Ib. cbv zeta.
   destruct (negb (holds_no_hole cells_of f w)); [discriminate |].
-  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve m1 _ _ _); discriminate |].
+  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve shape_of m1 _ _ _); discriminate |].
   destruct (_ || _); [discriminate |]. destruct (negb (made_around m (group_of t) (fact_code f))); [contradiction |].
   destruct (held m (group_of t) (fact_code f)) as [u |] eqn:Hu; [| contradiction].
   destruct (told_held m m1 g c v N J J1 T _ _ _ Hu) as (u' & Hu' & U). rewrite Hu'.
@@ -307,7 +308,7 @@ Fixpoint holds_at (m : machine) (es : list entry) : Prop :=
   end.
 
 Lemma holds_at_told m m1 g c v es :
-  names_once m -> reads_join m -> reads_join m1 -> (m1 = m \/ told_in improve m g c v = Some m1) ->
+  names_once m -> reads_join m -> reads_join m1 -> (m1 = m \/ told_in improve shape_of m g c v = Some m1) ->
   holds_at m es -> holds_at m1 es.
 Proof.
   intros N J J1 T. induction es as [| [m0 i l ls | l f w k | l r] es IH]; simpl; [tauto | | |].
@@ -316,26 +317,26 @@ Proof.
   - apply IH.
 Qed.
 
-Lemma tell_on_stands m t f v m1 : tell_on m t f v = Stands m1 -> m1 = m \/ told_in improve m (group_of t) (fact_code f) v = Some m1.
+Lemma tell_on_stands m t f v m1 : tell_on m t f v = Stands m1 -> m1 = m \/ told_in improve shape_of m (group_of t) (fact_code f) v = Some m1.
 Proof.
   unfold Memory.tell_on. cbv zeta. destruct (negb _); [discriminate |].
   destruct (made_here m (group_of t) (fact_code f)).
-  - destruct (told_in improve m _ _ _) as [x |] eqn:E; intro H; [injection H as <-; right; reflexivity | discriminate].
+  - destruct (told_in improve shape_of m _ _ _) as [x |] eqn:E; intro H; [injection H as <-; right; reflexivity | discriminate].
   - destruct (_ || _); [discriminate |]. destruct (negb _); [discriminate |].
     destruct (held m _ _); [| discriminate]. destruct (improve _ _ _); [| discriminate].
     destruct (Nat.eqb _ _); intro H; [injection H as <-; left; reflexivity | discriminate].
 Qed.
 
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
-Local Abbreviation reaches := (reaches improve final whole cells_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
+Local Abbreviation reaches := (reaches improve final whole cells_of shape_of rule declare).
 
 Lemma reached_reaches a b : reached a -> reaches a b -> reached b.
 Proof. intros (bl & gv & an & Gv & R) S. exists bl, gv, an. split; [exact Gv |]. eapply Memory.reaches_trans; eassumption. Qed.
 
 Lemma reached_parts m X : reached (with_tasks m X) -> names_once m /\ reads_join m.
 Proof.
-  intro R. split; [exact (proj1 (proj2 (reached_invariants improve final whole cells_of rule declare _ R))) |].
-  apply (reads_join_groups (with_tasks m X) m eq_refl). apply (reached_reads_join improve final whole cells_of rule declare _ R).
+  intro R. split; [exact (proj1 (proj2 (reached_invariants improve final whole cells_of shape_of rule declare _ R))) |].
+  apply (reads_join_groups (with_tasks m X) m eq_refl). apply (reached_reads_join improve final whole cells_of shape_of rule declare _ R).
 Qed.
 
 (* Taken where the Rust record holds (each read answering as it did, no
@@ -344,7 +345,7 @@ Qed.
    the reads after it see. *)
 Theorem takes m P es (X A R : list task) :
   sound_base b1 -> sound_base b2 -> bopen b2 <> [] -> group_of asker = bgroup b2 -> open_of asker = bopen b2 ->
-  reached (with_tasks m X) -> Forall sound_local P -> went improve final cells_of rule declare b1 P es -> holds_at m es ->
+  reached (with_tasks m X) -> Forall sound_local P -> went improve final cells_of shape_of rule declare b1 P es -> holds_at m es ->
   Permutation X (map (task_in b2) P ++ A ++ R) ->
   match take improve cells_of asker m es with
   | Took m1 rs => exists X1, reaches (with_tasks m X) (with_tasks m1 X1) /\
@@ -361,7 +362,7 @@ Proof.
     + destruct W as ((n & Hn & W) & Mk & Hi0 & S0 & K & Sls). destruct H as [Lk H]. simpl (take _ _ _ _ _).
       destruct (in_tasks_at b2 X P A R n l Pm Hn) as [i Hi].
       assert (Sl : sound_local l) by exact (forall_nth _ n P l SP Hn).
-      destruct (step_moves improve final cells_of rule declare m0 i0 b1 l _ (with_tasks m X) i b2 Sb1 Sb2 Sl K Hi0 Hi
+      destruct (step_moves improve final cells_of shape_of rule declare m0 i0 b1 l _ (with_tasks m X) i b2 Sb1 Sb2 Sl K Hi0 Hi
                   (looks_tasks improve final _ _ _ _ _ _ Lk) S0)
         as [(ls' & E1 & S1 & Sls') | [(f & v & k & Pt & _) | [(r & Pr & Ps & Pmn & _) | (q & a & r & rest & Pr & Ps & Ag & _)]]].
       * apply replace_inj in E1. apply (map_task_in_inj b1) in E1; [| exact Sb1 | exact Sls | exact Sls']. subst ls'.
@@ -379,7 +380,7 @@ Proof.
     + destruct W as ((n & Hn & W) & Pt). destruct H as [Wt H]. simpl.
       destruct (in_tasks_at b2 X P A R n l Pm Hn) as [i Hi].
       assert (Sl : sound_local l) by exact (forall_nth _ n P l SP Hn).
-      pose proof (tell_step improve final cells_of rule declare (with_tasks m X) i (task_in b2 l) f v k Pt) as St.
+      pose proof (tell_step improve final cells_of shape_of rule declare (with_tasks m X) i (task_in b2 l) f v k Pt) as St.
       rewrite tell_on_tasks, (tell_on_in improve cells_of m b2 l asker f v On2 Ga Oa) in St.
       destruct (tell_on m asker f v) as [m1 | |] eqn:T; simpl in St; [| | contradiction].
       * assert (Pm' : Permutation (task_in b2 (with_prog l k) :: without i X)
@@ -398,7 +399,7 @@ Proof.
       * exists X. eapply reaches_one; [exact Hi | exact St].
     + destruct W as ((n & Hn & W) & Pr & Ps & Pmn). simpl in H.
       destruct (in_tasks_at b2 X P A R n l Pm Hn) as [i Hi].
-      pose proof (answer_step improve final cells_of rule declare b2 asker (with_tasks m X) i l r Sb2 Pr Ps Pmn) as St.
+      pose proof (answer_step improve final cells_of shape_of rule declare b2 asker (with_tasks m X) i l r Sb2 Pr Ps Pmn) as St.
       assert (Pm' : Permutation (answer_of declare asker b2 r :: without i X)
                                 (map (task_in b2) (without n P) ++ (answer_of declare asker b2 r :: A) ++ R)).
       { eapply Permutation_trans; [apply perm_skip; eapply without_map_perm; eassumption |].

@@ -4,7 +4,7 @@
 open Engine
 
 (* A value: a literal, or the result of an ask so far (0 the latest). *)
-type value = Lit of int | Var of int
+type value = Lit of int | Var of int | Term of int * value list   (* a head over arguments *)
 (* A fact: owned by a block (its index) with a number, or a cell held
    (a result of an ask, a cell's name). *)
 type fact_e = Own of int * int | Cell of int | Coded of int   (* Coded: a cell read from a scope's value *)
@@ -39,7 +39,34 @@ type p =
 let block_kind i = 10 + i
 let block_key i = key_of (block_kind i) []
 
-let value env = function Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
+let rec value env = function
+  | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
+  | Term (h, args) -> Codes.make h (List.map (value env) args)
+(* A value as the holes' store reads it: a term, a hole, or an atom. *)
+let shape_of v =
+  if v >= Codes.term_base then (match Codes.parts v with Some (h, a) -> Rigid (h, a) | None -> Rigid (v, []))
+  else if Engine.is_hole v then Refers v else Rigid (v, [])
+(* The rule that takes an equation of two values apart (Machine.v,
+   `equate`), as the checker's conversion does: a hole on either side is
+   told the other side, two values alike are passed, two heads apart
+   refuse, and two values with one head are taken apart argument by
+   argument. It reads no hole: what a hole holds the engine meets when
+   the hole is told. *)
+let equate a b =
+  let rec go = function
+    | [] -> Ret (Ok 0)
+    | (a, b) :: rest when a = b -> go rest
+    | (a, b) :: rest when Engine.is_hole a -> Tell (Made a, b, go rest)
+    | (a, b) :: rest when Engine.is_hole b -> Tell (Made b, a, go rest)
+    | (a, b) :: rest -> (match shape_of a, shape_of b with
+        | Rigid (h, xs), Rigid (k, ys) when h = k && List.length xs = List.length ys -> go (List.combine xs ys @ rest)
+        | _ -> Ret (Refused 1)) in
+  go [ (a, b) ]
+(* The cells a value mentions: a cell's name, or those of a term's
+   arguments. *)
+let rec cells_of v =
+  if v >= Codes.term_base then (match Codes.parts v with Some (_, a) -> List.concat_map cells_of a | None -> [])
+  else if v >= Codes.offset then [ v ] else []
 let fact env = function
   | Own (b, n) -> Owned (block_key b, n)
   | Cell i -> Made (try List.nth env i with _ -> 0)
@@ -80,7 +107,9 @@ let rec size = function
 
 (* ------------------------------------------------------------ printing *)
 
-let pv = function Lit n -> string_of_int n | Var i -> "x" ^ string_of_int i
+let rec pv = function
+  | Lit n -> string_of_int n | Var i -> "x" ^ string_of_int i
+  | Term (h, args) -> Printf.sprintf "t%d(%s)" h (String.concat "," (List.map pv args))
 let pf = function Own (b, n) -> Printf.sprintf "own%d.%d" b n | Cell i -> "cell x" ^ string_of_int i | Coded i -> "cell (x" ^ string_of_int i ^ " - 1)"
 let pq = function
   | QFinal f -> "Final " ^ pf f

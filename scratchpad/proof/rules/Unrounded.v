@@ -14,6 +14,7 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 (* No question assumes anything of itself. *)
@@ -63,7 +64,7 @@ Proof.
   apply un_set_group; [simpl | exact U]. apply find_group_some in E as [Hin _]. apply U, Hin.
 Qed.
 
-Lemma un_told_in m g f v m' : told_in improve m g f v = Some m' -> unrounded m -> unrounded m'.
+Lemma un_told_in m g f v m' : told_in improve shape_of m g f v = Some m' -> unrounded m -> unrounded m'.
 Proof. intros T U. destruct (told_in_shape improve m g f v m' T) as [-> | [x ->]]; [exact U | apply un_tell_in, U]. Qed.
 
 Lemma un_cleared m g : unrounded m -> unrounded (cleared m g).
@@ -118,11 +119,11 @@ Proof.
   revert m1. induction xs as [| [f v] xs IH]; intros m1 E U; simpl in E.
   - injection E as <-. exact U.
   - destruct (joins improve m u xs) as [m0 |] eqn:E0; [| discriminate]. simpl in E.
-    destruct (told_in improve m0 u f v) as [m2 |] eqn:T; [| discriminate]. injection E as <-.
+    destruct (told_in improve shape_of m0 u f v) as [m2 |] eqn:T; [| discriminate]. injection E as <-.
     apply (un_told_in m0 u f v); [exact T | apply IH; auto].
 Qed.
 
-Lemma un_keep m g v : unrounded m -> unrounded (keep improve m g v).
+Lemma un_keep m g v : unrounded m -> unrounded (keep improve shape_of m g v).
 Proof.
   intro U. unfold keep. cbv zeta. rewrite join_into_joins.
   destruct (joins improve m (up_of m g) (rev (view_layer (layer_of m g)))) as [m1 | [f w]] eqn:E; [| apply un_conflict, U].
@@ -164,7 +165,7 @@ Proof.
 Qed.
 
 Lemma un_step_task m i t m' :
-  unrounded m -> step_task improve final cells_of rule declare m i t = Some m' -> unrounded m'.
+  unrounded m -> step_task improve final cells_of shape_of rule declare m i t = Some m' -> unrounded m'.
 Proof.
   intros U E. unfold step_task in E. cbv zeta in E.
   assert (Bt : forall r, unrounded (back_to improve declare m i t r)).
@@ -195,7 +196,7 @@ Proof.
       apply un_replace, un_set_group; [simpl | exact U]. apply find_group_some in Eh as [Hin _]. apply U, Hin.
   - destruct (negb (holds_no_hole cells_of f v)); [injection E as <-; apply un_conflict, U |].
     destruct (made_here m (group_of t) (fact_code f)).
-    + destruct (told_in improve m (group_of t) (fact_code f) v) as [m1 |] eqn:T; injection E as <-; [| apply un_conflict, U].
+    + destruct (told_in improve shape_of m (group_of t) (fact_code f) v) as [m1 |] eqn:T; injection E as <-; [| apply un_conflict, U].
       apply un_replace, (un_told_in m _ _ _ m1 T U).
     + destruct (_ || _); [injection E as <-; apply un_conflict, U |].
       destruct (negb _); [discriminate |]. destruct (held improve m (group_of t) (fact_code f)); [| discriminate].
@@ -209,10 +210,10 @@ Proof.
 Qed.
 
 Lemma un_group_step m g m' :
-  unrounded m -> group_step improve final whole cells_of rule declare m g = Some m' -> unrounded m'.
+  unrounded m -> group_step improve final whole cells_of shape_of rule declare m g = Some m' -> unrounded m'.
 Proof.
   intros U E.
-  destruct (group_step_shape improve final whole cells_of rule declare m g m' E) as
+  destruct (group_step_shape improve final whole cells_of shape_of rule declare m g m' E) as
     [(i & t & body & k & Hi & P & ->) | [(why & r & ->) | [(v & ->) | [(h & q & key & x & y & start & Fh & K & ->) | [(j & a & s & t & Hj & ->) | [(c & ->) | (c & ->)]]]]]].
   - apply un_attempted; [exact U | exact Logic.I].
   - apply un_ended, U.
@@ -231,11 +232,11 @@ Proof.
   apply in_map_iff in Hh as [e [<- _]]. exact Logic.I.
 Qed.
 
-Theorem reached_unrounded m : reached improve final whole cells_of rule declare m -> unrounded m.
+Theorem reached_unrounded m : reached improve final whole cells_of shape_of rule declare m -> unrounded m.
 Proof.
   intros (b & g & a & _ & R). remember (conductor b g a) as c eqn:Ec. assert (U : unrounded c) by (subst; apply un_conductor).
   clear Ec. induction R as [x | x y z E R IH | x y z E R IH]; [exact U | |]; apply IH.
-  - destruct (in_enabled improve final whole cells_of rule declare x y E) as
+  - destruct (in_enabled improve final whole cells_of shape_of rule declare x y E) as
       [(? & ? & ? & _ & ->) | [_ [[i [t [Hi St]]] | [h [_ [_ Gs]]]]]].
     + destruct U as [G _]. split; [| intros e []]. intros h Hh. apply filter_In in Hh as [Hh _]. apply G, Hh.
     + eapply un_step_task; eassumption.

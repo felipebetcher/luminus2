@@ -1,6 +1,6 @@
 (* What each theorem of this directory rests on. Each prints "Closed
    under the global context": no axiom, nothing admitted. *)
-From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction Relaxation Settled Stages Reached DRules Guarded Trials Fragment Memory.
+From Proof Require Import Runs Features Listing Readers Handing Trying Form Restriction Relaxation Settled Stages Reached DRules Guarded Trials Fragment Memory StoreOutcomes.
 
 Print Assumptions runs_agree.
 Print Assumptions extension.
@@ -49,3 +49,29 @@ Print Assumptions lockstep.
 Print Assumptions nothing_woken.
 Print Assumptions step_moves.
 Print Assumptions replays.
+Print Assumptions unify_correct.
+Print Assumptions unify_more.
+Print Assumptions unify_finishes.
+Print Assumptions unify_steps.
+Print Assumptions unify_fuel_enough.
+Print Assumptions walk_fuel_enough.
+Print Assumptions store_of_finishes.
+Print Assumptions free_holes_sound.
+Print Assumptions unify_order_free.
+Print Assumptions unify_permutation.
+Print Assumptions unify_grows.
+Print Assumptions entailed_adds_nothing.
+Print Assumptions entailed_grows.
+Print Assumptions head_grows.
+Print Assumptions occurs_order_free.
+Print Assumptions named_up_to_class.
+Print Assumptions fold_store_exact.
+Print Assumptions fold_store_order_free.
+Print Assumptions store_of_order_free.
+Print Assumptions store_of_grows.
+Print Assumptions hole_head_grows.
+Print Assumptions hole_entails_grows.
+Print Assumptions added_clash_grows.
+Print Assumptions hole_waits_up_to_class.
+Print Assumptions disagreeing_layers_follow_order.
+Print Assumptions waits_follow_order.

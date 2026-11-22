@@ -22,6 +22,7 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 (* Each fact's join is a join: a tell then keeps every stretch of layers
@@ -4262,11 +4263,11 @@ Qed.
 
 (* ------------------------------------------------------------ the induction *)
 
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation step_task := (step_task improve final cells_of rule declare).
-Local Abbreviation group_step := (group_step improve final whole cells_of rule declare).
-Local Abbreviation reaches := (reaches improve final whole cells_of rule declare).
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation step_task := (step_task improve final cells_of shape_of rule declare).
+Local Abbreviation group_step := (group_step improve final whole cells_of shape_of rule declare).
+Local Abbreviation reaches := (reaches improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
 
 
 Lemma conductor_layers_home blocks given answered : layers_on_way (conductor blocks given answered).
@@ -4283,7 +4284,7 @@ Proof.
   - apply (reaches_past _ _ _ _ _ _ m m0 m2 H0), IH, E.
 Qed.
 
-Lemma reached_past m m1 : reached m -> stepped improve final whole cells_of rule declare m m1 -> reached m1.
+Lemma reached_past m m1 : reached m -> stepped improve final whole cells_of shape_of rule declare m m1 -> reached m1.
 Proof.
   intros (b & g & a & Gv & H) E. exists b, g, a. split; [exact Gv |].
   clear Gv. induction H as [m | m m0 m2 H0 H IH | m m0 m2 H0 H IH].
@@ -4302,7 +4303,7 @@ Proof. intros (b & g & a & Gv & H) E. exists b, g, a. split; [exact Gv |]. apply
    needs `cleared`, the restoring of what a trial set aside (`sound`), and
    `resume`. *)
 Lemma step_conflict m g why :
-  reached m -> full m -> stepped improve final whole cells_of rule declare m (conflict m g why) -> full (conflict m g why).
+  reached m -> full m -> stepped improve final whole cells_of shape_of rule declare m (conflict m g why) -> full (conflict m g why).
 Admitted.
 
 (* A round whose rule answered what it assumed is kept as it answers.
@@ -4311,9 +4312,9 @@ Admitted.
 Lemma step_round_kept m i t r g h v :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (MainOf g) ->
   group_of t = g -> find_group m g = Some h ->
-  stepped improve final whole cells_of rule declare m
-    (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))) g v) ->
-  full (keep improve (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))) g v).
+  stepped improve final whole cells_of shape_of rule declare m
+    (keep improve shape_of (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))) g v) ->
+  full (keep improve shape_of (set_group (replace m i []) (Group (gid h) (up h) (kind h) (layer h) (made h) (Some r) (place_of t) (frozen h))) g v).
 Admitted.
 
 (* A block's question answers: the block leaves, its group kept into
@@ -4321,8 +4322,8 @@ Admitted.
 Lemma step_block_leaves m i t r b :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Ret r -> hd_error (stack t) = Some (BlockOf b) ->
   up_of m (group_of t) = [] ->
-  stepped improve final whole cells_of rule declare m (keep improve (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0) ->
-  full (keep improve (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0).
+  stepped improve final whole cells_of shape_of rule declare m (keep improve shape_of (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0) ->
+  full (keep improve shape_of (with_verdicts (replace m i []) ((b, r) :: verdicts m)) (group_of t) 0).
 Admitted.
 
 
@@ -5336,7 +5337,7 @@ Qed.
 Lemma full_tell m i t f v k m1 :
   reached m -> full m -> nth_error (tasks m) i = Some t -> prog_of t = Tell f v k -> step_task m i t = Some m1 -> full m1.
 Proof.
-  intros R Fm Hi P S. assert (En : stepped improve final whole cells_of rule declare m m1) by (left; exists i, t; split; assumption).
+  intros R Fm Hi P S. assert (En : stepped improve final whole cells_of shape_of rule declare m m1) by (left; exists i, t; split; assumption).
   pose proof (nth_error_In _ _ Hi) as Ht. destruct (task_facts m t Fm Ht) as (Sh & Ft). pose proof Fm as (I & _).
   assert (NR : forall r, prog_of t <> Ret r) by (intros r E; rewrite P in E; discriminate).
   assert (Ts : terminal_stack (stack t) = false) by (apply live_stack; [exact Sh | intros q us k' E; rewrite P in E; discriminate | exact NR]).
@@ -5346,7 +5347,7 @@ Proof.
   set (g := group_of t) in *. set (c := fact_code f) in *.
   destruct (negb (holds_no_hole cells_of f v)); [injection S as <-; apply (step_conflict m); assumption |].
   destruct (made_here m g c) eqn:Mh.
-  - destruct (told_in improve m g c v) as [m1' |] eqn:T; [| injection S as <-; apply (step_conflict m); assumption].
+  - destruct (told_in improve shape_of m g c v) as [m1' |] eqn:T; [| injection S as <-; apply (step_conflict m); assumption].
     injection S as <-. unfold told_in in T.
     destruct (match held_in improve m (upto_round m (chain m g)) c with
               | Some w => match improve c w v with Some _ => true | None => false end | None => true end) eqn:Fits;
@@ -5406,7 +5407,7 @@ Qed.
 Lemma step_task_full m i t m1 :
   reached m -> full m -> nth_error (tasks m) i = Some t -> step_task m i t = Some m1 -> full m1.
 Proof.
-  intros R Fm Hi S. assert (En : stepped improve final whole cells_of rule declare m m1) by (left; exists i, t; split; assumption).
+  intros R Fm Hi S. assert (En : stepped improve final whole cells_of shape_of rule declare m m1) by (left; exists i, t; split; assumption).
   pose proof (nth_error_In _ _ Hi) as Ht. destruct (task_facts m t Fm Ht) as (Sh & Ft).
   pose proof S as S0. unfold Machine.step_task in S.
   assert (Mv : forall t', stack t' = stack t -> open_of t' = open_of t -> group_of t' = group_of t -> stage_of t' = stage_of t ->
@@ -5485,7 +5486,7 @@ Lemma group_step_cases m g m1 :
   group_step m g = Some m1 ->
   (exists i t body k, nth_error (tasks m) i = Some t /\ prog_of t = Attempt body k /\ m1 = attempted m i t body k Trial) \/
   (exists why r, m1 = ended m g why r) \/
-  (exists v, m1 = keep improve m g v) \/
+  (exists v, m1 = keep improve shape_of m g v) \/
   (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
   (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
   (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
@@ -5540,7 +5541,7 @@ Lemma group_step_shape m g m1 :
   group_step m g = Some m1 ->
   (exists i t body k, nth_error (tasks m) i = Some t /\ prog_of t = Attempt body k /\ m1 = attempted m i t body k Trial) \/
   (exists why r, m1 = ended m g why r) \/
-  (exists v, m1 = keep improve m g v) \/
+  (exists v, m1 = keep improve shape_of m g v) \/
   (exists h q key x y start, find_group m g = Some h /\ kind h = Round q key x start /\ m1 = again m g q key y start) \/
   (exists j a s t, nth_error (items m) j = Some (a, s, t) /\ m1 = with_items (with_tasks m (t :: tasks m)) (without j (items m))) \/
   (exists c, m1 = drop (with_said m (waited m c ++ said m)) c None) \/
@@ -6707,7 +6708,7 @@ Admitted.
 Lemma gstep_ended why r : m1 = ended m (gid h) why r -> full m1.
 Admitted.
 
-Lemma gstep_keep v : m1 = keep improve m (gid h) v -> full m1.
+Lemma gstep_keep v : m1 = keep improve shape_of m (gid h) v -> full m1.
 Admitted.
 
 (* Restated with the round's kind, which [group_step] reads. *)
@@ -6857,7 +6858,7 @@ Qed.
 
 Lemma step_full m m1 : reached m -> full m -> In m1 (enabled m) -> full m1.
 Proof.
-  intros R Fm E. destruct (in_enabled improve final whole cells_of rule declare m m1 E) as
+  intros R Fm E. destruct (in_enabled improve final whole cells_of shape_of rule declare m m1 E) as
     [(y & f & x & _ & ->) | [_ [(i & t & Hi & S) | (h & Hin & Hne & S)]]]; [apply step_fault; assumption | |].
   - apply (step_task_full m i t); assumption.
   - apply (group_step_full m h); assumption.

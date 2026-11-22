@@ -30,10 +30,11 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
-Local Abbreviation step_task := (step_task improve final cells_of rule declare).
+Local Abbreviation step_task := (step_task improve final cells_of shape_of rule declare).
 Local Abbreviation seen := (seen improve).
 Local Abbreviation back_to := (back_to improve declare).
 
@@ -130,7 +131,7 @@ Definition with_prog (l : local) (p : prog) :=
 (* How a tell went: it stood, told in the group or already held, and the
    task goes on; or it failed, in the attempt around. *)
 Definition tell_went (m : machine) (j : nat) (t : task) (c v : nat) (t' : task) (m1 : machine) :=
-  (exists m0, (m0 = m \/ told_in improve m (group_of t) c v = Some m0) /\ m1 = replace m0 j [t']) \/
+  (exists m0, (m0 = m \/ told_in improve shape_of m (group_of t) c v = Some m0) /\ m1 = replace m0 j [t']) \/
   m1 = conflict m (group_of t) (Clash c v).
 
 (* ------------------------------------------------------------ lists *)
@@ -180,7 +181,7 @@ Proof.
   intros P S. unfold Machine.step_task in S. rewrite P in S. cbv zeta in S. unfold tell_went.
   destruct (negb (holds_no_hole cells_of f v)); [injection S as <-; right; reflexivity |].
   destruct (made_here m (group_of t) (fact_code f)).
-  - destruct (told_in improve m (group_of t) (fact_code f) v) as [m0 |] eqn:T; injection S as <-;
+  - destruct (told_in improve shape_of m (group_of t) (fact_code f) v) as [m0 |] eqn:T; injection S as <-;
       [left; exists m0; split; [right; reflexivity | reflexivity] | right; reflexivity].
   - destruct (_ || _); [injection S as <-; right; reflexivity |].
     destruct (negb (made_around m (group_of t) (fact_code f))); [discriminate |].
@@ -480,7 +481,7 @@ Definition tell_on (m : machine) (t : task) (f : fact) (v : nat) : tell_result :
   let c := fact_code f in
   if negb (holds_no_hole cells_of f v) then Fails
   else if made_here m g c then
-    match told_in improve m g c v with Some m1 => Stands m1 | None => Fails end
+    match told_in improve shape_of m g c v with Some m1 => Stands m1 | None => Fails end
   else
     let own := match f with Owned b _ => Nat.eqb b (block_of t) | Made c => is_hole c end in
     let outside_try := match f with Owned _ _ => is_block m (frame_of m g) | Made _ => false end in
@@ -504,7 +505,7 @@ Lemma tell_step m i t f v k :
 Proof.
   intro P. unfold Machine.step_task, tell_on. rewrite P. cbv zeta.
   destruct (negb (holds_no_hole cells_of f v)); [reflexivity |].
-  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve m (group_of t) (fact_code f) v); reflexivity |].
+  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve shape_of m (group_of t) (fact_code f) v); reflexivity |].
   destruct (_ || _); [reflexivity |]. destruct (negb (made_around m (group_of t) (fact_code f))); [reflexivity |].
   destruct (held improve m (group_of t) (fact_code f)) as [w |]; [| reflexivity].
   destruct (improve (fact_code f) w v) as [u |]; [| reflexivity]. destruct (Nat.eqb u w); reflexivity.
@@ -518,7 +519,7 @@ Proof. intros G B. unfold tell_on. rewrite G, B. reflexivity. Qed.
 Definition with_tasks_after ts r := match r with Stands m1 => Stands (with_tasks m1 ts) | r => r end.
 
 Lemma told_in_tasks m ts g f v :
-  told_in improve (with_tasks m ts) g f v = option_map (fun m1 => with_tasks m1 ts) (told_in improve m g f v).
+  told_in improve shape_of (with_tasks m ts) g f v = option_map (fun m1 => with_tasks m1 ts) (told_in improve shape_of m g f v).
 Proof.
   assert (G : groups (with_tasks m ts) = groups m) by reflexivity.
   unfold told_in. rewrite (chain_same _ _ G), (upto_round_same _ _ G), (held_in_same _ _ G), (layer_of_same _ _ G).
@@ -535,7 +536,7 @@ Proof.
   unfold tell_on. rewrite (made_here_same _ _ G), (is_block_same _ _ G), (frame_of_same _ _ G), (made_around_same _ _ G),
     (held_same _ _ G), told_in_tasks.
   destruct (negb (holds_no_hole cells_of f v)); [reflexivity |].
-  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve m (group_of t) (fact_code f) v); reflexivity |].
+  destruct (made_here m (group_of t) (fact_code f)); [destruct (told_in improve shape_of m (group_of t) (fact_code f) v); reflexivity |].
   destruct (_ || _); [reflexivity |]. destruct (negb (made_around m (group_of t) (fact_code f))); [reflexivity |].
   destruct (held improve m (group_of t) (fact_code f)) as [w |]; [| reflexivity].
   destruct (improve (fact_code f) w v) as [u |]; [| reflexivity]. destruct (Nat.eqb u w); reflexivity.
@@ -634,7 +635,7 @@ Fixpoint take (m : machine) (es : list entry) : taking :=
   | Answered _ r :: rest => match take m rest with Took m1 rs => Took m1 (r :: rs) | x => x end
   end.
 
-Local Abbreviation reaches := (reaches improve final whole cells_of rule declare).
+Local Abbreviation reaches := (reaches improve final whole cells_of shape_of rule declare).
 
 Lemma reaches_trans x y z : reaches x y -> reaches y z -> reaches x z.
 Proof.

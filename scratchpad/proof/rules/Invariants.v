@@ -42,16 +42,17 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
 
 (* A step of a task or of a group, whether or not a frozen fact has moved:
    the machine's step where none has. *)
 Definition stepped (m m1 : machine) :=
-  (exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of rule declare m i t = Some m1) \/
-  (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final whole cells_of rule declare m (gid h) = Some m1).
+  (exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of shape_of rule declare m i t = Some m1) \/
+  (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final whole cells_of shape_of rule declare m (gid h) = Some m1).
 
 (* Steps taken in any order, the fault included: where a write has moved
    a fact a group froze, the only step enabled is the fault, which leaves
@@ -197,8 +198,10 @@ Fixpoint join_all (f : nat) (vs : list nat) : option (option nat) :=
       | None => None
       end
   end.
+(* What the layers of [gs] hold of a fact a block owns. A hole's layers
+   hold equations, whose join is unification (`layers_agree`). *)
 Definition on_groups (m : machine) (gs : list (list nat)) f : list nat :=
-  flat_map (fun h => match find (layer_of m h) f with Some v => [v] | None => [] end) gs.
+  flat_map (fun h => match find (owned_part (layer_of m h)) f with Some v => [v] | None => [] end) gs.
 
 (* A tell is judged against the groups out to the innermost round, so
    no such stretch holds what its join refuses. *)
@@ -216,12 +219,15 @@ Definition wf (m : machine) :=
 Theorem reached_invariants m : reached m -> wf m.
 Admitted.
 
-(* Every fact in a group's layer, Root's aside, was made inside the
-   group's frame: a tell stands only on a fact made in the frame, and a
-   kept group brings its cells with its layer. So two groups apart hold
-   facts apart. The search checks it on every state reached. *)
+(* Every block's fact in a group's layer, Root's aside, was made inside
+   the group's frame: a tell of it stands only on a fact made in the
+   frame, and a kept group brings its facts with its layer. So two groups
+   apart hold block's facts apart. An equation of the holes stands in the
+   teller's group whichever holes it names (`equations_around` says
+   where they are made). The search checks it on every state reached. *)
 Definition layers_home (m : machine) :=
-  forall h f v, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> made_inside m (frame_of m (gid h)) f = true.
+  forall h f v b n, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> fact_of_code f = Owned b n ->
+  made_inside m (frame_of m (gid h)) f = true.
 
 Theorem reached_layers_home m : reached m -> layers_home m.
 Admitted.
@@ -242,10 +248,10 @@ Definition makes (x : group) (f : nat) : bool :=
   | Owned b _ => match kind x with Try b' => Nat.eqb b b' | Block q => Nat.eqb b (key_of q []) | _ => false end
   end.
 
-(* Stronger than layers_home: every fact in a group's layer, Root's
-   aside, was made on the group's own way up to its frame. *)
+(* Stronger than layers_home: every block's fact in a group's layer,
+   Root's aside, was made on the group's own way up to its frame. *)
 Definition layers_on_way (m : machine) :=
-  forall h f v, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v ->
+  forall h f v b n, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> fact_of_code f = Owned b n ->
   existsb (fun x => match find_group m x with Some y => makes y f | None => false end) (to_frame m (gid h)) = true.
 
 Theorem reached_shaped m : reached m -> shaped m.
@@ -303,9 +309,9 @@ Admitted.
 Definition still_beside_trials (m : machine) :=
   forall h, In h (groups m) -> kind h = Trial ->
   (forall i t, nth_error (tasks m) i = Some t -> within m (group_of t) (frame_of m (gid h)) = true ->
-               within m (group_of t) (up h) = false -> step_task improve final cells_of rule declare m i t = None) /\
+               within m (group_of t) (up h) = false -> step_task improve final cells_of shape_of rule declare m i t = None) /\
   (forall x, In x (groups m) -> gid x <> [] -> within m (gid x) (frame_of m (gid h)) = true ->
-             within m (gid x) (up h) = false -> group_step improve final whole cells_of rule declare m (gid x) = None).
+             within m (gid x) (up h) = false -> group_step improve final whole cells_of shape_of rule declare m (gid x) = None).
 
 Theorem reached_still_beside_trials m : reached m -> still_beside_trials m.
 Admitted.
@@ -376,5 +382,23 @@ Definition gives_back_inside (m : machine) :=
 
 Theorem reached_gives_back_inside m : reached m -> gives_back_inside m.
 Admitted.
+
+(* Of the holes. Each equation of a layer names only holes made around
+   it: a tell of one waits until they are, and a kept group brings its
+   holes with its layer. The search checks it on every state reached
+   (`equations around`). *)
+Definition equations_around (m : machine) :=
+  forall h x v, In h (groups m) -> In (x, v) (equations (layer h)) ->
+  made_around m (gid h) (hole_key x) = true /\
+  exists hs, holes_of shape_of v = Some hs /\ forall y, In y hs -> made_around m (gid h) (hole_key y) = true.
+
+(* The layers of every group's chain have a unifier as a step ends: the
+   group reads and is judged against them, and a group whose layer the
+   store around refutes fails at the end of the step (`refuted`). The
+   search checks it on every state reached (`layers agree`). *)
+Definition layers_agree (m : machine) :=
+  forall h, In h (groups m) ->
+  let eqs := map (fun e => equation (fst e) (snd e)) (flat_map (fun x => equations (layer_of m x)) (chain m (gid h))) in
+  exists s, unify shape_of (unify_fuel shape_of [] eqs) (depth_of m) [] eqs = Solved s.
 
 End Invariants.

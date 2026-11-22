@@ -24,17 +24,18 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation step_task := (step_task improve final cells_of rule declare).
-Local Abbreviation group_step := (group_step improve final whole cells_of rule declare).
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation settled := (settled improve final cells_of rule declare).
-Local Abbreviation stable := (stable improve final cells_of rule declare).
-Local Abbreviation deferring := (deferring improve final cells_of rule declare).
+Local Abbreviation step_task := (step_task improve final cells_of shape_of rule declare).
+Local Abbreviation group_step := (group_step improve final whole cells_of shape_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation settled := (settled improve final cells_of shape_of rule declare).
+Local Abbreviation stable := (stable improve final cells_of shape_of rule declare).
+Local Abbreviation deferring := (deferring improve final cells_of shape_of rule declare).
 
 (* A step, by the task at a position or the group by its name. *)
 Inductive does (m : machine) : machine -> Prop :=
@@ -46,7 +47,7 @@ Inductive does (m : machine) : machine -> Prop :=
 Lemma enabled_does m m' : moved_frozen improve whole m = None -> (In m' (enabled m) <-> does m m').
 Proof.
   intro M. split.
-  - intro H. destruct (in_enabled improve final whole cells_of rule declare m m' H) as
+  - intro H. destruct (in_enabled improve final whole cells_of shape_of rule declare m m' H) as
       [(? & ? & ? & M' & _) | [_ [[i [t [Hi St]]] | [h [Hin [Hr Gs]]]]]]; [rewrite M in M'; discriminate | |].
     + eapply does_task; eassumption.
     + eapply does_group; eassumption.
@@ -56,11 +57,11 @@ Proof.
 Qed.
 
 (* A step reaches what is reached. *)
-Lemma reached_does m m' : reached improve final whole cells_of rule declare m -> does m m' ->
-  reached improve final whole cells_of rule declare m'.
+Lemma reached_does m m' : reached improve final whole cells_of shape_of rule declare m -> does m m' ->
+  reached improve final whole cells_of shape_of rule declare m'.
 Proof.
   intros (b & g & a & Gv & H) E. exists b, g, a. split; [exact Gv |].
-  assert (S : stepped improve final whole cells_of rule declare m m').
+  assert (S : stepped improve final whole cells_of shape_of rule declare m m').
   { destruct E as [i t m'' Hi St | h m'' Hin Hr Gs]; [left; exists i, t | right; exists h]; auto. }
   clear Gv E. induction H as [m | m m0 m2 H0 H IH | m m0 m2 H0 H IH].
   - eapply reaches_past; [exact S | apply reaches_here].
@@ -75,12 +76,12 @@ Definition at_most_one (m m' : machine) := m' = m \/ does m m'.
 Definition meet (m1 m2 : machine) := exists m3 m4, at_most_one m1 m3 /\ at_most_one m2 m4 /\ alike m3 m4.
 
 Lemma meet_refl m : meet m m.
-Proof. exists m, m. split; [left; reflexivity | split; [left; reflexivity | apply (proj1 (alike_equiv whole cells_of rule declare))]]. Qed.
+Proof. exists m, m. split; [left; reflexivity | split; [left; reflexivity | apply (proj1 (alike_equiv whole cells_of shape_of rule declare))]]. Qed.
 
 Lemma meet_sym m1 m2 : meet m1 m2 -> meet m2 m1.
 Proof.
   intros (m3 & m4 & H1 & H2 & H). exists m4, m3. split; [assumption | split; [assumption |]].
-  apply (proj1 (proj2 (alike_equiv whole cells_of rule declare))). assumption.
+  apply (proj1 (proj2 (alike_equiv whole cells_of shape_of rule declare))). assumption.
 Qed.
 
 (* ------------------------------------------------------------ two replacements *)

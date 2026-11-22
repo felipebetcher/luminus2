@@ -10,7 +10,9 @@ language, before its speed is worked on.
 it, is in the crate's `CLAUDE.md`. The surveys this round reads:
 `kernel.md` (the kernel's checks), `elaborator.md` (the elaborator's
 mechanisms), `lean-rocq.md` (how Lean 4 and Rocq elaborate), each
-against the engine's channels.
+against the engine's channels. `waiting-and-threads.md` is a design for
+a decision: how a computation waits in place, and how the machine runs
+on many threads, with the searches of its protocols in `threads/`.
 
 ## Settled
 

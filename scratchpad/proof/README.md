@@ -443,13 +443,13 @@ condition hold by itself or a scan cost the size of a space:
   it is taken. Machine.v's `replays` holds with freezing in, but a
   freeze is a group's step, not a step of the run's task.
 
-`machine/quick.sh` checks it in about a minute: every case of the
-catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and
-the machine refuses the block and names what it waited on; 2
+`machine/quick.sh` checks it in about a minute and a half: every case
+of the catalogue against `Design.v` (143 alike; 17 where `Design.v`
+waits and the machine refuses the block and names what it waited on; 2
 explained), every counterexample found so far in every order, about
 4,000 systems of the search's families and a random search, each in
 every order, comparing verdicts with `Design.v` and checking every
-invariant below on each state, about 900 thousand, and on every machine
+invariant below on each state, about a million, and on every machine
 a set-aside trial gives back. Seven programs read a fact whole, each in
 every order: a total after three writers, a write after the freeze that
 changes nothing, two that move the total (both fault in every order),
@@ -460,12 +460,28 @@ checked on the pairs of steps that reach no moved frozen fact.
 `rules/check.sh` builds the proofs against Machine.v, in about a minute
 and a half.
 
+The theorems of this table are of Machine.v as it was at `f141ee57`,
+where a hole was a cell filled once. Since the holes became a store of
+equations, `rules/check.sh` builds to `rules/Alike.v`, with `alike`
+restated over the store: a layer's owned facts by their latest value,
+its equations as a multiset. `rules/Respect.v` stops at
+`layer_of_alike`, the first lemma that reads a layer whole. What the
+store gives is proved in `rules/StoreOutcomes.v`, and its fuel is
+enough for every unification (`unify_fuel_enough`). The search checks
+on every state it reaches that alike machines step alike, that the
+layers of every chain agree as a step ends, and local confluence, on
+every program of the holes' store by hand and at random, with
+attempts, trials and rounds nested (`search/README.md`, "The holes'
+store"); nothing fails. `rules/README.md`, "The holes' store", says
+what is left.
+
 | What | Theorem (file) | Rests on |
 |---|---|---|
 | alike machines step alike, for every rule, the freeze and the fault in | `alike_step` (rules/Respect.v) | nothing: closed |
 | two runs that end without taking the fault, end alike, for rules where no question assumes anything of itself (later stages, items and trials in) | `ends_alike_unrounded` (rules/Closing.v), from local confluence of `does` (rules/DiamondTasks.v, rules/DiamondGroups.v) and the tiling lemma (rules/Tiling.v); no run is asked to end | the invariants of a reached machine, admitted in rules/Invariants.v |
 | two runs that end without taking the fault, end alike, for every rule | `ends_alike` (rules/Closing.v), the cases of a round kept as its rule answers in rules/DiamondRounds.v | the same invariants |
 | such rules reach no round | `reached_unrounded` (rules/Unrounded.v) | nothing: closed |
+| two tasks never make one hole, and none makes a hole made already: two runs of one question at once, on any threads, make and fill holes apart | `holes_made_once` (rules/HolesMadeOnce.v), from `places_fresh` | the invariants of a reached machine (`reached_full`) |
 | the invariants of a reached machine | `reached_wf` and the others (rules/Preserved.v) | 7 step lemmas, admitted: a group cleared, kept or resumed, and a trial opened or given back; the freeze and the fault are proved (`gstep_freeze`, `step_fault`) |
 
 ## Not proved

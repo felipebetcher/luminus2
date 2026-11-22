@@ -15,6 +15,7 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
@@ -315,7 +316,7 @@ Qed.
 Definition opt_machines_alike (o o' : option machine) :=
   match o, o' with Some x, Some x' => machines_alike x x' | None, None => True | _, _ => False end.
 
-Lemma told_in_alike m m' g f v : machines_alike m m' -> opt_machines_alike (told_in improve m g f v) (told_in improve m' g f v).
+Lemma told_in_alike m m' g f v : machines_alike m m' -> opt_machines_alike (told_in improve shape_of m g f v) (told_in improve shape_of m' g f v).
 Proof.
   intro H. unfold told_in. rewrite (chain_alike m m' g H), (upto_round_alike m m' _ H), (held_in_alike m m' _ f H),
     (layer_of_alike m m' g f H).
@@ -643,7 +644,7 @@ Qed.
 
 (* A tell changes nothing a tell of another fact reads. *)
 Lemma told_in_shape m u f v m1 :
-  told_in improve m u f v = Some m1 -> m1 = m \/ exists x, m1 = tell_in m u f x.
+  told_in improve shape_of m u f v = Some m1 -> m1 = m \/ exists x, m1 = tell_in m u f x.
 Proof.
   unfold told_in. destruct (match held_in improve m (upto_round m (chain m u)) f with
                            | Some w => match improve f w v with Some _ => true | None => false end | None => true end);
@@ -669,7 +670,7 @@ Definition told_decision m u f v : option (option nat) :=
   end.
 
 Lemma told_in_decision m u f v :
-  told_in improve m u f v =
+  told_in improve shape_of m u f v =
   match told_decision m u f v with None => None | Some None => Some m | Some (Some x) => Some (tell_in m u f x) end.
 Proof.
   unfold told_in, told_decision.
@@ -784,11 +785,11 @@ Qed.
 Definition join_step u (e : nat * nat) (acc : machine + (nat * nat)) :=
   match acc with
   | inr x => inr x
-  | inl m' => let '(f, v) := e in match told_in improve m' u f v with Some m'' => inl m'' | None => inr (f, v) end
+  | inl m' => let '(f, v) := e in match told_in improve shape_of m' u f v with Some m'' => inl m'' | None => inr (f, v) end
   end.
 Definition joins m u xs := fold_right (join_step u) (inl m) xs.
 
-Lemma join_into_joins m u l : join_into improve m u l = joins m u (rev (view_layer l)).
+Lemma join_into_joins m u l : join_into improve shape_of m u l = joins m u (rev (view_layer l)).
 Proof. reflexivity. Qed.
 
 Definition joined_alike (a b : machine + (nat * nat)) :=
@@ -798,7 +799,7 @@ Lemma join_step_alike u e a b : joined_alike a b -> joined_alike (join_step u e 
 Proof.
   destruct a as [x |], b as [y |]; simpl; try tauto. destruct e as [f v]. intro H.
   pose proof (told_in_alike x y u f v H) as T.
-  destruct (told_in improve x u f v), (told_in improve y u f v); simpl in T; try contradiction; simpl; auto.
+  destruct (told_in improve shape_of x u f v), (told_in improve shape_of y u f v); simpl in T; try contradiction; simpl; auto.
 Qed.
 
 Lemma joins_same m m' u xs : machines_alike m m' -> joined_alike (joins m u xs) (joins m' u xs).
@@ -830,11 +831,11 @@ Qed.
 Lemma joined_alike_trans a b c : joined_alike a b -> joined_alike b c -> joined_alike a c.
 Proof.
   destruct a, b, c; simpl; try tauto. intros [H1 [N1 N2]] [H2 [N3 N4]].
-  split; [eapply (proj2 (proj2 (alike_equiv whole cells_of rule declare))); eassumption | split; assumption].
+  split; [eapply (proj2 (proj2 (alike_equiv whole cells_of shape_of rule declare))); eassumption | split; assumption].
 Qed.
 
 Lemma machines_alike_refl m : names_once m -> machines_alike m m.
-Proof. intro N. split; [apply (proj1 (alike_equiv whole cells_of rule declare)) | split; assumption]. Qed.
+Proof. intro N. split; [apply (proj1 (alike_equiv whole cells_of shape_of rule declare)) | split; assumption]. Qed.
 
 Lemma joins_perm xs ys : Permutation xs ys -> NoDup (map fst xs) ->
   forall m m' u, machines_alike m m' -> joined_alike (joins m u xs) (joins m' u ys).
@@ -913,7 +914,7 @@ Qed.
 
 Lemma join_into_alike m m' u l l' :
   machines_alike m m' -> (forall f, find l f = find l' f) ->
-  joined_alike (join_into improve m u l) (join_into improve m' u l').
+  joined_alike (join_into improve shape_of m u l) (join_into improve shape_of m' u l').
 Proof.
   intros H E. rewrite !join_into_joins. apply joins_perm; [apply view_layer_perm; assumption | | assumption].
   unfold keys. rewrite map_rev. apply NoDup_rev. apply view_layer_spec.
@@ -950,7 +951,7 @@ Proof.
   revert m1. induction xs as [| [f v] xs IH]; intros m1 E; simpl in E.
   - injection E as <-. repeat split; auto.
   - destruct (joins m u xs) as [m0 |] eqn:E0; [| discriminate]. simpl in E.
-    destruct (told_in improve m0 u f v) as [m2 |] eqn:T; [| discriminate]. injection E as <-.
+    destruct (told_in improve shape_of m0 u f v) as [m2 |] eqn:T; [| discriminate]. injection E as <-.
     destruct (IH m0 eq_refl) as (A & B & C & D & F & G).
     destruct (told_in_shape m0 u f v m2 T) as [-> | [x ->]]; [repeat split; assumption |].
     rewrite tasks_tell_in, awaiting_tell_in, items_tell_in, aside_tell_in, verdicts_tell_in. repeat split; try assumption.
@@ -965,13 +966,13 @@ Lemma filter_map_keys (g : list nat) (l : list waiter) (f : waiter -> waiter) :
   length (filter (fun e => same_path (fst (fst e)) g) (map f l)) = length (filter (fun e => same_path (fst (fst e)) g) l).
 Proof. intro Hf. induction l as [| e l IH]; simpl; [reflexivity |]. rewrite Hf. destruct (same_path _ g); simpl; congruence. Qed.
 
-Lemma keep_alike m m' g v : machines_alike m m' -> ready m -> alike (keep improve m g v) (keep improve m' g v).
+Lemma keep_alike m m' g v : machines_alike m m' -> ready m -> alike (keep improve shape_of m g v) (keep improve shape_of m' g v).
 Proof.
   intros H R. pose proof R as (Wo & Xo & Fr). unfold keep. cbv zeta.
   rewrite <- (up_of_alike m m' g H). set (u := up_of m g).
   pose proof (join_into_alike m m' u (layer_of m g) (layer_of m' g) H (fun f => layer_of_alike m m' g f H)) as J.
-  destruct (join_into improve m u (layer_of m g)) as [m1 | [f w]] eqn:E1,
-           (join_into improve m' u (layer_of m' g)) as [m1' | [f' w']] eqn:E1'; simpl in J; try contradiction.
+  destruct (join_into improve shape_of m u (layer_of m g)) as [m1 | [f w]] eqn:E1,
+           (join_into improve shape_of m' u (layer_of m' g)) as [m1' | [f' w']] eqn:E1'; simpl in J; try contradiction.
   - rewrite join_into_joins in E1. destruct (joins_parts _ _ _ _ E1) as (_ & Aw & _).
     assert (H2 : machines_alike (match find_group m1 u with
                                  | Some h => set_group m1 (Group (gid h) (up h) (kind h) (layer h) (made_of m g ++ made h) (main h) (ends h) (frozen h))
@@ -1255,10 +1256,10 @@ Proof.
   contradiction.
 Qed.
 
-Lemma tasks_told_in m u f v m1 : told_in improve m u f v = Some m1 -> tasks m1 = tasks m.
+Lemma tasks_told_in m u f v m1 : told_in improve shape_of m u f v = Some m1 -> tasks m1 = tasks m.
 Proof. intro T. destruct (told_in_shape m u f v m1 T) as [-> | [x ->]]; [reflexivity | apply tasks_tell_in]. Qed.
 
-Lemma awaiting_told_in m u f v m1 : told_in improve m u f v = Some m1 -> awaiting m1 = awaiting m /\ aside m1 = aside m.
+Lemma awaiting_told_in m u f v m1 : told_in improve shape_of m u f v = Some m1 -> awaiting m1 = awaiting m /\ aside m1 = aside m.
 Proof. intro T. destruct (told_in_shape m u f v m1 T) as [-> | [x ->]]; [auto | rewrite awaiting_tell_in, aside_tell_in; auto]. Qed.
 
 Lemma other_tasks_alike m m' i i' t (P P' : task -> bool) :
@@ -1272,7 +1273,7 @@ Qed.
 
 Theorem step_task_alike m m' i i' t :
   machines_alike m m' -> ready m -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
-  ostep_alike (step_task improve final cells_of rule declare m i t) (step_task improve final cells_of rule declare m' i' t).
+  ostep_alike (step_task improve final cells_of shape_of rule declare m i t) (step_task improve final cells_of shape_of rule declare m' i' t).
 Proof.
   intros H R Hi Hi'. pose proof (fun ts => proj1 (machines_alike_replace m m' i i' t ts H Hi Hi')) as Hr.
   unfold step_task. set (g := group_of t). destruct (prog_of t) as [r | q k | f v k | q us a k | p body k | body k] eqn:Ep.
@@ -1310,7 +1311,7 @@ Proof.
     rewrite (made_here_alike m m' g (fact_code f) H).
     destruct (made_here m' g (fact_code f)).
     + pose proof (told_in_alike m m' g (fact_code f) v H) as T.
-      destruct (told_in improve m g (fact_code f) v) as [m1 |] eqn:E1, (told_in improve m' g (fact_code f) v) as [m1' |] eqn:E1';
+      destruct (told_in improve shape_of m g (fact_code f) v) as [m1 |] eqn:E1, (told_in improve shape_of m' g (fact_code f) v) as [m1' |] eqn:E1';
         simpl in T; try contradiction; [| exact Hf].
       apply (machines_alike_replace m1 m1' i i' t _ T); [rewrite (tasks_told_in _ _ _ _ _ E1) | rewrite (tasks_told_in _ _ _ _ _ E1')]; assumption.
     + rewrite (is_block_alike m m' _ H), (frame_of_alike m m' g H), (held_alike m m' g _ H), (made_around_alike m m' g _ H).
@@ -1355,7 +1356,7 @@ Qed.
 
 Lemma can_step_alike m m' i i' t :
   machines_alike m m' -> ready m -> nth_error (tasks m) i = Some t -> nth_error (tasks m') i' = Some t ->
-  can_step improve final cells_of rule declare m i t = can_step improve final cells_of rule declare m' i' t.
+  can_step improve final cells_of shape_of rule declare m i t = can_step improve final cells_of shape_of rule declare m' i' t.
 Proof.
   intros H R Hi Hi'. pose proof (step_task_alike m m' i i' t H R Hi Hi') as S. unfold can_step.
   destruct (step_task _ _ _ _ _ m i t), (step_task _ _ _ _ _ m' i' t); simpl in S; tauto.
@@ -1366,13 +1367,13 @@ Proof. intro H. unfold has_left. destruct (fact_of_code f); [apply gone_alike; a
 
 Lemma stable_in_alike m m' g home :
   machines_alike m m' -> ready m ->
-  stable_in improve final cells_of rule declare m g home = stable_in improve final cells_of rule declare m' g home.
+  stable_in improve final cells_of shape_of rule declare m g home = stable_in improve final cells_of shape_of rule declare m' g home.
 Proof.
   intros H R. unfold stable_in.
   apply (forallb_indexed_alike
-           (fun i t => negb (within m (group_of t) g) || (negb (can_step improve final cells_of rule declare m i t) &&
+           (fun i t => negb (within m (group_of t) g) || (negb (can_step improve final cells_of shape_of rule declare m i t) &&
               (opener t || answering t || untold (waits_on t) || made_inside m home (waits_on t) || has_left m (waits_on t))))
-           (fun i t => negb (within m' (group_of t) g) || (negb (can_step improve final cells_of rule declare m' i t) &&
+           (fun i t => negb (within m' (group_of t) g) || (negb (can_step improve final cells_of shape_of rule declare m' i t) &&
               (opener t || answering t || untold (waits_on t) || made_inside m' home (waits_on t) || has_left m' (waits_on t))))).
   - apply up_to_eq, H.
   - intros i i' t Ei Ei'. rewrite (within_alike m m' _ g H), (can_step_alike m m' i i' t H R Ei Ei'),
@@ -1380,11 +1381,11 @@ Proof.
 Qed.
 
 Lemma stable_alike m m' g : machines_alike m m' -> ready m ->
-  stable improve final cells_of rule declare m g = stable improve final cells_of rule declare m' g.
+  stable improve final cells_of shape_of rule declare m g = stable improve final cells_of shape_of rule declare m' g.
 Proof. intros H R. unfold stable. rewrite (frame_of_alike m m' g H). apply stable_in_alike; assumption. Qed.
 
 Lemma stable_alone_alike m m' g : machines_alike m m' -> ready m ->
-  stable_alone improve final cells_of rule declare m g = stable_alone improve final cells_of rule declare m' g.
+  stable_alone improve final cells_of shape_of rule declare m g = stable_alone improve final cells_of shape_of rule declare m' g.
 Proof. intros H R. apply stable_in_alike; assumption. Qed.
 
 Lemma forallb_perm {A} (p : A -> bool) l l' : Permutation l l' -> forallb p l = forallb p l'.
@@ -1398,8 +1399,8 @@ Proof.
 Qed.
 
 Lemma inner_stable_alike m m' a : machines_alike m m' -> ready m ->
-  forallb (fun x => negb (strictly m (gid x) a) || negb (stable improve final cells_of rule declare m (gid x))) (groups m) =
-  forallb (fun x => negb (strictly m' (gid x) a) || negb (stable improve final cells_of rule declare m' (gid x))) (groups m').
+  forallb (fun x => negb (strictly m (gid x) a) || negb (stable improve final cells_of shape_of rule declare m (gid x))) (groups m) =
+  forallb (fun x => negb (strictly m' (gid x) a) || negb (stable improve final cells_of shape_of rule declare m' (gid x))) (groups m').
 Proof.
   intros H R. apply forallb_groups_alike; [assumption |].
   intros x x' (Hx & _). rewrite Hx, (strictly_alike m m' _ _ H), (stable_alike m m' _ H R). reflexivity.
@@ -1407,7 +1408,7 @@ Qed.
 
 Lemma deferring_alike m m' h h' :
   machines_alike m m' -> ready m -> group_alike h h' ->
-  deferring improve final cells_of rule declare m h = deferring improve final cells_of rule declare m' h'.
+  deferring improve final cells_of shape_of rule declare m h = deferring improve final cells_of shape_of rule declare m' h'.
 Proof.
   intros H R (Hg & Hu & Hk & Hm & [He Hfz] & Hl & Hc). unfold deferring, throws. rewrite Hk, Hm, Hg.
   destruct (kind h'); try reflexivity. destruct (main h') as [[v | d] |]; try reflexivity.
@@ -1415,7 +1416,7 @@ Proof.
 Qed.
 
 Lemma settled_alike m m' g : machines_alike m m' -> ready m ->
-  settled improve final cells_of rule declare m g = settled improve final cells_of rule declare m' g.
+  settled improve final cells_of shape_of rule declare m g = settled improve final cells_of shape_of rule declare m' g.
 Proof.
   intros H R. unfold settled. rewrite (stable_alike m m' g H R). f_equal.
   apply forallb_groups_alike; [assumption |]. intros h h' Hh. pose proof Hh as (Hg & _).
@@ -1704,7 +1705,7 @@ Qed.
 
 Theorem group_step_alike m m' g :
   machines_alike m m' -> ready m -> openers_apart m -> items_apart m ->
-  ostep_alike (group_step improve final whole cells_of rule declare m g) (group_step improve final whole cells_of rule declare m' g).
+  ostep_alike (group_step improve final whole cells_of shape_of rule declare m g) (group_step improve final whole cells_of shape_of rule declare m' g).
 Proof.
   intros H R Op It. pose proof H as [(A & G & W & I & X & V) [N N']].
   unfold group_step. rewrite (settled_alike m m' g H R). destruct (negb (settled _ _ _ _ _ m' g)); [exact Logic.I |].
@@ -1833,7 +1834,7 @@ Proof.
 Qed.
 
 Lemma machines_alike_sym m m' : machines_alike m m' -> machines_alike m' m.
-Proof. intros [A [N N']]. split; [apply (proj1 (proj2 (alike_equiv whole cells_of rule declare))); assumption | split; assumption]. Qed.
+Proof. intros [A [N N']]. split; [apply (proj1 (proj2 (alike_equiv whole cells_of shape_of rule declare))); assumption | split; assumption]. Qed.
 
 Lemma moved_frozen_alike m m' : machines_alike m m' -> (moved_frozen improve whole m = None <-> moved_frozen improve whole m' = None).
 Proof.
@@ -1850,11 +1851,11 @@ Qed.
 (* ------------------------------------------------------------ steps *)
 
 Lemma in_enabled m m1 :
-  In m1 (enabled improve final whole cells_of rule declare m) ->
+  In m1 (enabled improve final whole cells_of shape_of rule declare m) ->
   (exists y f x, moved_frozen improve whole m = Some (y, f, x) /\ m1 = faulted m (FedBack f y x)) \/
   (moved_frozen improve whole m = None /\
-  ((exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of rule declare m i t = Some m1) \/
-  (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final whole cells_of rule declare m (gid h) = Some m1))).
+  ((exists i t, nth_error (tasks m) i = Some t /\ step_task improve final cells_of shape_of rule declare m i t = Some m1) \/
+  (exists h, In h (groups m) /\ gid h <> [] /\ group_step improve final whole cells_of shape_of rule declare m (gid h) = Some m1))).
 Proof.
   unfold enabled. intro H. destruct (moved_frozen improve whole m) as [[[y f] x] |] eqn:Mf.
   { left. exists y, f, x. split; [reflexivity |]. destruct H as [<- | []]. reflexivity. }
@@ -1869,8 +1870,8 @@ Qed.
 
 Lemma enabled_task m i t m1 :
   moved_frozen improve whole m = None ->
-  nth_error (tasks m) i = Some t -> step_task improve final cells_of rule declare m i t = Some m1 ->
-  In m1 (enabled improve final whole cells_of rule declare m).
+  nth_error (tasks m) i = Some t -> step_task improve final cells_of shape_of rule declare m i t = Some m1 ->
+  In m1 (enabled improve final whole cells_of shape_of rule declare m).
 Proof.
   intros Mf Hi E. unfold enabled. rewrite Mf. apply in_app_iff. left. apply in_flat_map. exists (i, t).
   split; [apply nth_in_indexed; assumption | simpl; rewrite E; left; reflexivity].
@@ -1878,16 +1879,16 @@ Qed.
 
 Lemma enabled_group m h m1 :
   moved_frozen improve whole m = None ->
-  In h (groups m) -> gid h <> [] -> group_step improve final whole cells_of rule declare m (gid h) = Some m1 ->
-  In m1 (enabled improve final whole cells_of rule declare m).
+  In h (groups m) -> gid h <> [] -> group_step improve final whole cells_of shape_of rule declare m (gid h) = Some m1 ->
+  In m1 (enabled improve final whole cells_of shape_of rule declare m).
 Proof.
   intros Mf Hin Hr E. unfold enabled. rewrite Mf. apply in_app_iff. right. apply in_flat_map. exists h. split; [assumption |].
   destruct (same_path (gid h) []) eqn:Er; [apply same_path_true in Er; contradiction |]. rewrite E. left. reflexivity.
 Qed.
 
 Theorem alike_step m m' m1 :
-  wf improve m -> wf improve m' -> alike m m' -> In m1 (enabled improve final whole cells_of rule declare m) ->
-  exists m1', In m1' (enabled improve final whole cells_of rule declare m') /\ alike m1 m1'.
+  wf improve m -> wf improve m' -> alike m m' -> In m1 (enabled improve final whole cells_of shape_of rule declare m) ->
+  exists m1', In m1' (enabled improve final whole cells_of shape_of rule declare m') /\ alike m1 m1'.
 Proof.
   intros (_ & Nm & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & Fr & Op & It & _ & _) (_ & Nm' & _) H E.
   assert (Hm : machines_alike m m') by (split; [| split]; assumption).

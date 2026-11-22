@@ -12,13 +12,14 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
 Local Abbreviation alike := Independence.alike.
 
 (* A list related to another moved along a permutation of the other. *)
@@ -96,17 +97,32 @@ Qed.
 Ltac seven := split; [| split; [| split; [| split; [| split; [| split]]]]].
 Ltac six := split; [| split; [| split; [| split; [| split]]]].
 
+Lemma layer_alike_refl l : layer_alike l l.
+Proof. split; [reflexivity|apply Permutation_refl]. Qed.
+Lemma layer_alike_sym l l' : layer_alike l l' -> layer_alike l' l.
+Proof. intros [A B]. split; [intro f; symmetry; apply A|apply Permutation_sym; exact B]. Qed.
+Lemma layer_alike_trans l l' l'' : layer_alike l l' -> layer_alike l' l'' -> layer_alike l l''.
+Proof. intros [A B] [A' B']. split; [intro f; rewrite A; apply A'|eapply Permutation_trans; eauto]. Qed.
+
 Lemma group_alike_refl h : group_alike h h.
-Proof. unfold group_alike, layer_alike; seven; [.. | split | |]; intros; first [reflexivity | tauto]. Qed.
+Proof.
+  unfold group_alike. repeat split; try reflexivity; try tauto.
+  all: apply Permutation_refl.
+Qed.
 Lemma group_alike_sym h h' : group_alike h h' -> group_alike h' h.
 Proof.
-  unfold group_alike, layer_alike; intros (A & B & C & D & [E E'] & F & G); seven; [.. | split | |]; auto;
-    first [intro f; symmetry; apply F | intro c; rewrite G; tauto].
+  unfold group_alike; intros (A & B & C & D & [E E'] & F & G).
+  refine (conj (eq_sym A) (conj (eq_sym B) (conj (eq_sym C) (conj (eq_sym D) (conj (conj (eq_sym E) (eq_sym E')) (conj _ _)))))).
+  - apply layer_alike_sym; exact F.
+  - intro c; symmetry; apply G.
 Qed.
 Lemma group_alike_trans h h' h'' : group_alike h h' -> group_alike h' h'' -> group_alike h h''.
 Proof.
-  unfold group_alike, layer_alike; intros (A & B & C & D & [E E2] & F & G) (A' & B' & C' & D' & [E' E2'] & F' & G');
-    seven; [.. | split | |]; try congruence; first [intro f; rewrite F; apply F' | intro c; rewrite G, G'; tauto].
+  unfold group_alike; intros (A & B & C & D & [E E2] & F & G) (A' & B' & C' & D' & [E' E2'] & F' & G').
+  refine (conj (eq_trans A A') (conj (eq_trans B B') (conj (eq_trans C C') (conj (eq_trans D D')
+            (conj (conj (eq_trans E E') (eq_trans E2 E2')) (conj _ _)))))).
+  - apply (layer_alike_trans _ _ _ F F').
+  - intro c. rewrite G. apply G'.
 Qed.
 
 (* What is set aside nests: an induction that reaches every set-aside
