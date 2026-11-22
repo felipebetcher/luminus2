@@ -83,11 +83,11 @@ impl Question for Check {
 
 impl World<'_> {
     pub(crate) fn infer(&self, asked: Asked) -> Infer {
-        Infer(self.asked.intern(asked), self.tag(asked.term))
+        Infer(self.asked.intern(asked), self.tag(asked.source, asked.term))
     }
 
     pub(crate) fn check(&self, asked: Asked) -> Check {
-        Check(self.asked.intern(asked), self.tag(asked.term))
+        Check(self.asked.intern(asked), self.tag(asked.source, asked.term))
     }
 
     pub(crate) fn asked(&self, id: Handle<Asked>) -> Asked {

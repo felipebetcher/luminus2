@@ -51,7 +51,7 @@ use luminus_terms::Term;
 use crate::World;
 use crate::evaluate::Reader;
 use crate::features::properties::Property;
-use crate::values::{Instance, Level, Node, Source, Value};
+use crate::values::{Instance, Level, Node, Value};
 use crate::waiting::{Budget, driven, waited};
 use crate::world::{Asked, Context, Standing, Wrong};
 
@@ -110,13 +110,13 @@ impl<'w, 'b, R: Copy> Here<'w, 'b, R> {
 }
 
 impl<'w, 'b> Here<'w, 'b> {
-    /// The value of `term`, a term of the block in work read in
+    /// The value of `term`, a term of this question's source read in
     /// `context`.
     #[waits]
     pub(crate) fn evaluate(self, context: Context, term: Term) -> Result<Value, Wrong> {
         let environment = self.world.environment(context);
         self.reader_in(context)
-            .evaluate(Source::Work, Instance::OWN, environment, term)
+            .evaluate(self.asked.source, Instance::OWN, environment, term)
             .await
     }
 
@@ -226,7 +226,7 @@ pub(crate) fn evaluated<'w, 'b>(
         budget,
         move |root: Root<'_, 'w>| {
             let reader = here.in_run(root.region()).reader_in(context);
-            root.begin(reader.evaluate(Source::Work, Instance::OWN, environment, term))
+            root.begin(reader.evaluate(asked.source, Instance::OWN, environment, term))
         },
         world,
     )

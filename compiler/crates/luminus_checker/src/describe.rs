@@ -1,7 +1,7 @@
 //! A value written out, for whoever reads what the checker found while it
 //! is measured against the kernel (`scratchpad/kernel-on-machine/`).
 
-use luminus_terms::{Form, Read};
+use luminus_terms::Form;
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -14,7 +14,7 @@ impl World<'_> {
     pub fn describe(&self, fault: Fault) -> String {
         let at = fault
             .term
-            .map(|term| format!("{:?}", self.block.tag(term)))
+            .map(|(source, term)| format!("{:?}", self.source(source).tag(term)))
             .unwrap_or_default();
         let wrong = match fault.wrong {
             Wrong::Mismatch { found, expected } => format!(
@@ -209,6 +209,7 @@ impl World<'_> {
                     Head::Repeated(_) => "repeated".to_owned(),
                     Head::Moved(_) => "moved".to_owned(),
                     Head::Hole { .. } => "hole".to_owned(),
+                    Head::KindHole { .. } => "kind hole".to_owned(),
                     Head::Cast(cast) => format!(
                         "cast({}, {}, {})",
                         self.written(cast.from, depth, fuel - 1),

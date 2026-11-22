@@ -1,7 +1,7 @@
 //! The terms of a source, read as one (`scratchpad/kernel-on-machine/design.md`,
 //! The store of terms that grows): a block's, the block in work or one
 //! it imports, or those of the store of terms that grows, which the
-//! block's world holds (`World::written`). There is one `Form` for every
+//! block's store of values holds (`Store::written`). There is one `Form` for every
 //! source, whose unknown is a cell of the engine: a block holds none, by
 //! type, and a term of the store that grows mentions a hole as one.
 //!
@@ -42,7 +42,7 @@ impl<'b> World<'b> {
                 let block = &**self.store.held(held);
                 (Terms::Block(block), block)
             }
-            Source::Written => (Terms::Growing(&self.written), self.block),
+            Source::Written => (Terms::Growing(&self.store.written), self.block),
         };
         SourceTerms { terms, members }
     }
@@ -67,6 +67,14 @@ impl<'w> SourceTerms<'w> {
         match self.terms {
             Terms::Block(block) => block.free_range(term),
             Terms::Growing(growing) => growing.free_range(term),
+        }
+    }
+
+    /// The text of a name a binder of the source holds.
+    pub(crate) fn text(self, name: luminus_terms::Name) -> &'w str {
+        match self.terms {
+            Terms::Block(block) => block.text(name),
+            Terms::Growing(growing) => growing.text(name),
         }
     }
 

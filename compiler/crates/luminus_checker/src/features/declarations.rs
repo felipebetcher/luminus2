@@ -117,6 +117,7 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
     // A declared type is read where nothing runs.
     let at = move |context| Asked {
         term: declaration.type_(),
+        source: Source::Work,
         context,
         expected: None,
         member,

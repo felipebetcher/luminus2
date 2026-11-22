@@ -8,7 +8,7 @@
 
 use luminus_rules::{Refusal, Value as _, ValueId};
 use luminus_structures::{Arena, Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
-use luminus_terms::{Block, Class, Declaration, Form, Member, Read, Term};
+use luminus_terms::{Block, Class, Declaration, Form, Member, Term};
 
 use crate::computation::Rules;
 use crate::features::actions::{Acting, Reason};
@@ -25,11 +25,6 @@ pub struct World<'b> {
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
     pub(crate) store: Store,
-    /// The store of terms that grows, read as `Source::Written`
-    /// (`sources.rs`).
-    pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
-    /// Whether each value asked mentions a hole (`holes.rs`).
-    pub(crate) hole_mentions: crate::holes::Mentions,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
@@ -90,8 +85,6 @@ impl<'b> World<'b> {
             block,
             order,
             store: Store::new(),
-            written: luminus_terms::GrowingTerms::new(),
-            hole_mentions: crate::holes::Mentions::default(),
             contexts: Interned::new(),
             asked: Interned::new(),
             unifies: Interned::new(),
@@ -285,18 +278,14 @@ impl<'b> World<'b> {
     pub(crate) fn fault_at(&self, at: &Asked, wrong: Wrong) -> Fault {
         Fault {
             member: Some(at.member),
-            term: Some(at.term),
+            term: Some((at.source, at.term)),
             wrong,
         }
     }
 
-    /// A refusal for a fault where a question stood.
+    /// A refusal for a fault of the member whose question needed a fact.
     pub(crate) fn blamed(&self, at: crate::table::Blame, wrong: Wrong) -> Refusal {
-        self.refusal(Fault {
-            member: Some(at.member),
-            term: Some(at.term),
-            wrong,
-        })
+        self.member_fault(at.member, wrong)
     }
 
     pub(crate) fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
@@ -320,8 +309,8 @@ impl<'b> World<'b> {
         }
     }
 
-    pub(crate) fn tag(&self, term: Term) -> luminus_terms::Tag {
-        self.block.tag(term)
+    pub(crate) fn tag(&self, source: crate::values::Source, term: Term) -> luminus_terms::Tag {
+        self.source(source).tag(term)
     }
 }
 
@@ -443,6 +432,8 @@ pub enum Standing {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Asked {
     pub(crate) term: Term,
+    /// The terms `term` is read in: a part has its whole's.
+    pub(crate) source: crate::values::Source,
     pub(crate) context: Context,
     /// The type a term is checked against; none where it is inferred.
     pub(crate) expected: Option<Value>,
@@ -730,11 +721,11 @@ pub enum Missing {
 }
 
 /// A fault: the member where one is named, the term where one is named,
-/// and what is wrong.
+/// with the source it is read in, and what is wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Fault {
     pub member: Option<Member>,
-    pub term: Option<Term>,
+    pub(crate) term: Option<(crate::values::Source, Term)>,
     pub wrong: Wrong,
 }
 
@@ -784,7 +775,9 @@ impl World<'_> {
                             in_closure(statement.closure, statement.before, &mut stack)?;
                         }
                         Head::Cast(cast) => stack.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure) | Head::Moved(closure) => {
+                        Head::Repeated(closure)
+                        | Head::Moved(closure)
+                        | Head::KindHole { closure, .. } => {
                             in_closure(closure, 0, &mut stack)?;
                         }
                         Head::Hole { scope, .. } => {
@@ -865,8 +858,12 @@ impl World<'_> {
     /// The type of a join point's name where `term` is one, read in
     /// `context`: a variable whose value is a join point. Its name stands only
     /// as the function of a call, which asks this in place of its type.
-    pub(crate) fn join_point(&self, context: Context, term: Term) -> Option<Value> {
-        let Form::Variable(index) = self.block.form(term) else {
+    pub(crate) fn join_point(
+        &self,
+        context: Context,
+        (source, term): (crate::values::Source, Term),
+    ) -> Option<Value> {
+        let Form::Variable(index) = self.source(source).form(term) else {
             return None;
         };
         let value = self.store.lookup(self.environment(context), index)?;

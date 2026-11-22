@@ -34,7 +34,9 @@
 //! the run's region.
 
 use luminus_rules::{Chain, InRun, Region, waits};
-use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
+use luminus_terms::{
+    Declaration, Ends, Form, Kinded, Known, Read, SequenceStatement, Target, Term,
+};
 
 use crate::World;
 use crate::holes::{Holes, keeps};
@@ -215,13 +217,24 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 store.value(Node::Sort { class, level })
             }
-            Form::FunctionType { kind, .. } => store.value(Node::FunctionType {
-                kind: known_kind(kind)?,
-                closure,
-            }),
-            Form::Function { kind, .. } => store.value(Node::Function {
-                kind: known_kind(kind)?,
-                closure,
+            Form::FunctionType {
+                kind: Kinded::Is(kind),
+                ..
+            } => store.value(Node::FunctionType { kind, closure }),
+            Form::Function {
+                kind: Kinded::Is(kind),
+                ..
+            } => store.value(Node::Function { kind, closure }),
+            Form::FunctionType {
+                kind: Kinded::Waits(cell),
+                ..
+            }
+            | Form::Function {
+                kind: Kinded::Waits(cell),
+                ..
+            } => store.value(Node::Waits {
+                head: Head::KindHole { cell, closure },
+                spine: Spine::NONE,
             }),
             Form::Application {
                 function,
@@ -313,7 +326,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 head: Head::Moved(closure),
                 spine: Spine::NONE,
             }),
-            Form::Unknown { unknown, under } => self.hole(unknown, under, environment)?,
+            Form::Unknown { unknown, renaming } => self.hole(unknown, renaming, environment)?,
         })
     }
 
@@ -844,7 +857,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let stopped = matches!(
             store.node(at),
             Node::Waits {
-                head: Head::Hole { .. },
+                head: Head::Hole { .. } | Head::KindHole { .. },
                 ..
             }
         );
@@ -903,6 +916,12 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Hole { cell, scope } => {
                 return match holes {
                     Holes::Wait => self.hole_opened(cell, scope, spine).await.map(Some),
+                    Holes::Require => Ok(None),
+                };
+            }
+            Head::KindHole { cell, closure } => {
+                return match holes {
+                    Holes::Wait => self.kind_opened(cell, closure, spine).await.map(Some),
                     Holes::Require => Ok(None),
                 };
             }
@@ -1133,13 +1152,5 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         values.iter().fold(environment, |environment, value| {
             self.store().push(environment, *value)
         })
-    }
-}
-
-/// The kind a frozen term states.
-fn known_kind<U>(kind: luminus_terms::Kinded<U>) -> Result<luminus_terms::Kind, Wrong> {
-    match kind {
-        luminus_terms::Kinded::Is(kind) => Ok(kind),
-        luminus_terms::Kinded::Waits(_) => Err(Wrong::Malformed),
     }
 }

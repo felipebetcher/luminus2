@@ -10,7 +10,7 @@ use crate::store::{Node, StatementKind};
 /// zero there, and so it is for a structure that has no site. Two terms
 /// of one store are equal exactly when they are one structure with the
 /// same names and the same sites.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Term(pub(crate) Id<Node>, pub(crate) u32);
 
 impl Term {
@@ -1464,12 +1464,102 @@ pub enum Form<'t, U> {
         length: Term,
         statement: Term,
     },
-    /// An unknown, read in the scope it was made in: `under` binders were
-    /// opened since, and stand between that scope and this mention.
+    /// An unknown, mentioned with a variable where it stands for each
+    /// variable of its scope (`Renaming`): its value here is what it
+    /// stands for, each variable of its scope read as the one the
+    /// renaming gives.
     Unknown {
         unknown: U,
+        renaming: Renaming<'t>,
+    },
+}
+
+/// The variables a mention of an unknown gives the variables of its
+/// scope: for each, outermost first, the index of a variable where the
+/// mention stands. A builder mentions an unknown only under the binders
+/// it was made under, so its renaming is those binders, a prefix of
+/// where it stands; the store of terms that grows lists any.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Renaming<'t>(Renamed<'t>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Renamed<'t> {
+    /// The `scope` outermost binders, `under` binders opened since.
+    Prefix {
+        scope: u32,
         under: u32,
     },
+    Listed(&'t [u32]),
+}
+
+impl<'t> Renaming<'t> {
+    /// The binders of a scope of `scope` binders, read `under` binders
+    /// past it.
+    #[must_use]
+    pub fn prefix(scope: u32, under: u32) -> Renaming<'t> {
+        Renaming(Renamed::Prefix { scope, under })
+    }
+
+    /// The index of a variable where the mention stands for each variable
+    /// of the scope, outermost first.
+    #[must_use]
+    pub fn listed(indices: &'t [u32]) -> Renaming<'t> {
+        Renaming(Renamed::Listed(indices))
+    }
+
+    /// How many variables the scope has.
+    #[must_use]
+    pub fn len(self) -> u32 {
+        match self.0 {
+            Renamed::Prefix { scope, .. } => scope,
+            Renamed::Listed(indices) => indices.len() as u32,
+        }
+    }
+
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    /// The index where the mention stands of the variable of the scope at
+    /// `level`, counted from the outermost.
+    ///
+    /// # Panics
+    ///
+    /// When the scope has no variable at `level`.
+    #[must_use]
+    pub fn get(self, level: u32) -> u32 {
+        match self.0 {
+            Renamed::Prefix { scope, under } => {
+                assert!(level < scope, "a variable of the scope");
+                under + scope - 1 - level
+            }
+            Renamed::Listed(indices) => indices[level as usize],
+        }
+    }
+
+    /// The index of each variable of the scope, outermost first.
+    pub fn iter(self) -> impl Iterator<Item = u32> + use<'t> {
+        (0..self.len()).map(move |level| self.get(level))
+    }
+
+    /// How many binders stand between the scope and the mention, where the
+    /// renaming is the scope's binders as a prefix of where it stands.
+    #[must_use]
+    pub fn under(self) -> Option<u32> {
+        match self.0 {
+            Renamed::Prefix { under, .. } => Some(under),
+            Renamed::Listed(indices) => {
+                let scope = indices.len() as u32;
+                let under = indices.last().copied().unwrap_or(0);
+                indices
+                    .iter()
+                    .enumerate()
+                    .all(|(level, &index)| index == under + scope - 1 - level as u32)
+                    .then_some(under)
+            }
+        }
+    }
 }
 
 /// What a part of a term is to the term (`Form::parts_as`).
@@ -1820,9 +1910,9 @@ impl<'t, U> Form<'t, U> {
                 locals,
                 certificate,
             },
-            Self::Unknown { unknown, under } => Form::Unknown {
+            Self::Unknown { unknown, renaming } => Form::Unknown {
                 unknown: change(unknown),
-                under,
+                renaming,
             },
         }
     }

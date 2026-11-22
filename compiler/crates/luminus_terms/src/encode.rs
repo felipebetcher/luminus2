@@ -3,7 +3,9 @@
 //! builder, the store of terms that grows). Each encoder appends the
 //! words of its form to `out`, from where `out` ends, and gives the tag
 //! and the free range of the node; the store keeps the node as it keeps
-//! nodes. A store gives the free range of its nodes through `Ranges`.
+//! nodes. A store gives the free range of its nodes through `Ranges`,
+//! and whether each mentions an unknown, which the encoder joins over the
+//! parts as it reads their ranges (`Encoder::mentions_unknown`).
 //!
 //! A variable, a mention, a sort and an unknown are a node alone, which
 //! each store makes itself.
@@ -20,21 +22,29 @@ use crate::store::{
 };
 
 /// What a store says of its nodes that an encoder reads: the free range
-/// of each.
+/// of each, and whether it mentions an unknown, where the store keeps
+/// that.
 pub(crate) trait Ranges {
     fn free_range(&self, node: Id<Node>) -> u32;
+    fn mentions_unknown(&self, node: Id<Node>) -> bool;
 }
 
+/// A builder keeps no bit: its unknowns are read through its solutions.
 impl Ranges for Table<Node> {
     fn free_range(&self, node: Id<Node>) -> u32 {
         range_of(self[node])
     }
+    fn mentions_unknown(&self, _: Id<Node>) -> bool {
+        false
+    }
 }
 
-/// The words of one form, appended to `out`, read against `ranges`.
+/// The words of one form, appended to `out`, read against `ranges`, and
+/// whether a part read mentions an unknown.
 pub(crate) struct Encoder<'a, R: ?Sized> {
     pub(crate) ranges: &'a R,
     pub(crate) out: &'a mut Vec<u32>,
+    pub(crate) mentions_unknown: bool,
 }
 
 /// A node's tag and free range, its words written.
@@ -48,20 +58,25 @@ pub(crate) fn count(length: usize) -> u32 {
 }
 
 impl<R: Ranges + ?Sized> Encoder<'_, R> {
-    fn range(&self, term: Term) -> u32 {
-        self.ranges.free_range(term.0)
+    /// The free range of a part: the one read of a part, which notes
+    /// whether it mentions an unknown.
+    fn part(&mut self, node: Id<Node>) -> u32 {
+        self.mentions_unknown |= self.ranges.mentions_unknown(node);
+        self.ranges.free_range(node)
+    }
+
+    fn range(&mut self, term: Term) -> u32 {
+        self.part(term.0)
     }
 
     /// The free range of a term seen from outside `binders` binders.
-    fn under(&self, term: Term, binders: usize) -> u32 {
+    fn under(&mut self, term: Term, binders: usize) -> u32 {
         self.range(term).saturating_sub(count(binders))
     }
 
     /// The free range of a branch seen from outside `binders` binders.
-    fn branch_under(&self, branch: Branch, binders: usize) -> u32 {
-        self.ranges
-            .free_range(branch.0)
-            .saturating_sub(count(binders))
+    fn branch_under(&mut self, branch: Branch, binders: usize) -> u32 {
+        self.part(branch.0).saturating_sub(count(binders))
     }
 
     pub(crate) fn application(&mut self, function: Term, arguments: &[Term]) -> Encoded {
@@ -107,6 +122,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
             ));
         }
         if let Kinded::Waits(word) = kind {
+            self.mentions_unknown = true;
             self.out.push(word);
         }
         (tag, range)
@@ -404,7 +420,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
         default: Option<Branch>,
         respects: Option<Branch>,
     ) -> Encoded {
-        let mut range = self.range(scrutinee).max(self.ranges.free_range(motive.0));
+        let mut range = self.range(scrutinee).max(self.part(motive.0));
         self.out.extend([
             scrutinee.0.word(),
             motive.0.word(),
@@ -412,7 +428,7 @@ impl<R: Ranges + ?Sized> Encoder<'_, R> {
             respects.map_or(0, |branch| branch.0.word()),
         ]);
         for branch in [default, respects].into_iter().flatten() {
-            range = range.max(self.ranges.free_range(branch.0));
+            range = range.max(self.part(branch.0));
         }
         range = range.max(self.branches(branches, 0));
         (Tag::Match, range)

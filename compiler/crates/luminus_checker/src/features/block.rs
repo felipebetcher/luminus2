@@ -180,6 +180,7 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
 fn asked(member: Member, term: luminus_terms::Term, clock: Clock) -> Asked {
     Asked {
         term,
+        source: Source::Work,
         context: Context::EMPTY,
         expected: None,
         member,

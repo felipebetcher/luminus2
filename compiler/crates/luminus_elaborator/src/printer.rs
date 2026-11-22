@@ -252,13 +252,13 @@ impl<R: Read> Printer<'_, R> {
     ) {
         match self.terms.form(term) {
             Form::Variable(index) => then.push(Work::Owned(self.variable(index))),
-            Form::Unknown { unknown, under } => match solution(unknown) {
-                Some(solved) => {
+            Form::Unknown { unknown, renaming } => match (solution(unknown), renaming.under()) {
+                (Some(solved), Some(under)) => {
                     then.push(Work::Hide(under));
                     then.push(Work::Term(solved, around));
                     then.push(Work::Restore);
                 }
-                None => then.push(Work::Text("_")),
+                _ => then.push(Work::Text("_")),
             },
             Form::Mention(target, _) => {
                 let mentioned = self.naming.mention(target);

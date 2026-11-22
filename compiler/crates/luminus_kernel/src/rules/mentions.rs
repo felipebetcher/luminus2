@@ -542,10 +542,14 @@ impl<'s, R: Run<'s>> Check<'s, R> {
                 None => {}
             }
             match self.state.form(&self.run, instance, term) {
-                Form::Unknown { unknown, under } => match self.run.solution(unknown) {
-                    Some(solution) => work.push((solution, depth, raised + under)),
-                    None => mentions = mentions.and(Mentions::Waits(unknown)),
-                },
+                Form::Unknown { unknown, renaming } => {
+                    match (self.run.solution(unknown), renaming.under()) {
+                        (Some(solution), Some(under)) => {
+                            work.push((solution, depth, raised + under));
+                        }
+                        _ => mentions = mentions.and(Mentions::Waits(unknown)),
+                    }
+                }
                 _ => self
                     .state
                     .parts(&self.run, instance, term, &mut |part, binders| {

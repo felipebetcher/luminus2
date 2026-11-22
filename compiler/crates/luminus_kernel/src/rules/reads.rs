@@ -113,11 +113,13 @@ impl<'s, U: Copy + Eq + Ord + Hash + Debug> State<'s, U> {
                     }
                     _ => work.push((value, depth, raised)),
                 },
-                Form::Unknown { unknown, under } => {
+                Form::Unknown { unknown, renaming } => {
                     keeps = false;
-                    match run.solution(unknown) {
-                        Some(solution) => work.push((solution, depth, raised + under)),
-                        None => return Ok(None),
+                    match (run.solution(unknown), renaming.under()) {
+                        (Some(solution), Some(under)) => {
+                            work.push((solution, depth, raised + under));
+                        }
+                        _ => return Ok(None),
                     }
                 }
                 _ => push_parts(self, &mut work, term, depth, raised),

@@ -29,7 +29,7 @@ use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_rules::{FrozenArray, InRun, waits};
 use luminus_terms::Term;
-use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
+use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Terms};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -163,7 +163,7 @@ pub(crate) fn constructor_branches<'w, 'b>(
             (Entry::Omitted(entered), Some(branch)) => (entered, branch, false),
             (Entry::Fits(entered), Some(branch)) => (entered, branch, true),
         };
-        let form = world.block.branch_form(branch);
+        let form = world.source(here.asked.source).branch_form(branch);
         if form.fields() != entered.fields {
             return Err(here.refuse(Wrong::Hypothesis));
         }
@@ -311,7 +311,7 @@ pub(crate) fn default_branch<'w, 'b>(
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
     let mut parts = parent;
-    let form = world.block.branch_form(default);
+    let form = world.source(here.asked.source).branch_form(default);
     if form.fields() != 0 || !(form.hypotheses.is_empty() || form.hypotheses.len() == own.len()) {
         return Err(here.refuse(Wrong::Hypothesis));
     }
@@ -396,12 +396,7 @@ pub(crate) fn motive_at<'w, 'b>(
         .store
         .push(world.environment(here.asked.context), value);
     here.reader()
-        .evaluate(
-            crate::values::Source::Work,
-            Instance::OWN,
-            environment,
-            motive,
-        )
+        .evaluate(here.asked.source, Instance::OWN, environment, motive)
         .await
         .map_err(|wrong| here.refuse(wrong))
 }
@@ -956,7 +951,7 @@ pub(crate) fn respected<'w, 'b, 'a>(
     let refuse = move |wrong| here.refuse(wrong);
     let Form::Match {
         branches, default, ..
-    } = world.block.form(here.asked.term)
+    } = world.source(here.asked.source).form(here.asked.term)
     else {
         return Err(refuse(Wrong::Malformed));
     };
@@ -994,7 +989,7 @@ pub(crate) fn respected<'w, 'b, 'a>(
         .get(0)
         .or(default)
         .ok_or_else(|| refuse(Wrong::MissingBranch))?;
-    let form = world.block.branch_form(branch);
+    let form = world.source(here.asked.source).branch_form(branch);
     if !form.hypotheses.is_empty() {
         return Err(refuse(Wrong::Hypothesis));
     }
@@ -1008,12 +1003,7 @@ pub(crate) fn respected<'w, 'b, 'a>(
         };
         let environment = reader.extended(environment, fields);
         sides[side] = reader
-            .evaluate(
-                crate::values::Source::Work,
-                Instance::OWN,
-                environment,
-                form.body,
-            )
+            .evaluate(here.asked.source, Instance::OWN, environment, form.body)
             .await
             .map_err(refuse)?;
     }

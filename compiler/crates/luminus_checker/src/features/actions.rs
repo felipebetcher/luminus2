@@ -655,7 +655,11 @@ fn called<'w, 'b>(
             }
             false => {
                 here.bound_in_front(acting)?;
-                match callee.builds && matches!(world.block.form(given.term), Form::Mention(..)) {
+                match callee.builds
+                    && matches!(
+                        world.source(asked.source).form(given.term),
+                        Form::Mention(..)
+                    ) {
                     true => acting.held_as_name(),
                     false => acting,
                 }
@@ -727,7 +731,11 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
                         })
                 }
                 Head::Join(_) => true,
-                Head::Cast(_) | Head::Repeated(_) | Head::Moved(_) | Head::Hole { .. } => false,
+                Head::Cast(_)
+                | Head::Repeated(_)
+                | Head::Moved(_)
+                | Head::Hole { .. }
+                | Head::KindHole { .. } => false,
             }
         }
         _ => false,

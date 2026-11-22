@@ -72,18 +72,18 @@ use crate::world::{Asked, Wrong};
 /// it refuses.
 const STEPS: u64 = 1 << 22;
 
-/// Where the question that needed a fact stands, which a fault names.
+/// The member whose question needed a fact, which a fault names. A
+/// written term has no order, so a fact two questions of one member
+/// told is one fact of the member.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Blame {
     pub(crate) member: Member,
-    pub(crate) term: Term,
 }
 
 impl Blame {
     pub(crate) fn of(asked: &Asked) -> Blame {
         Blame {
             member: asked.member,
-            term: asked.term,
         }
     }
 }

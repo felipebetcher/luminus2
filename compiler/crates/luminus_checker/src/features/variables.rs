@@ -2,7 +2,7 @@
 //! the binder says to rule 6 (`actions.rs`).
 
 use luminus_rules::{Feature, Refusal, rule};
-use luminus_terms::{Form, Read};
+use luminus_terms::Form;
 
 use crate::World;
 use crate::features::Here;
@@ -17,10 +17,13 @@ impl Feature for Variables {}
 pub(crate) fn infer_variable<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
-    let Form::Variable(index) = world.block.form(asked.term) else {
+    let Form::Variable(index) = world.source(asked.source).form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
     };
-    if world.join_point(asked.context, asked.term).is_some() {
+    if world
+        .join_point(asked.context, (asked.source, asked.term))
+        .is_some()
+    {
         return Err(here.refuse(Wrong::JoinPoint));
     }
     let type_ = world

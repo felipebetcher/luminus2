@@ -2,8 +2,8 @@
 
 use luminus_structures::Set;
 use luminus_terms::{
-    Atom, Binder, Declaration, Default, Edge, Form, FreezeError, GrowingTerms, Kind, Levels, One,
-    OneKind, Place, Read, Target, TermBuilder, Variance,
+    Atom, Binder, Declaration, Default, Edge, Form, FreezeError, GrowingTerms, Kind, Kinded,
+    Levels, One, OneKind, Place, Read, Target, TermBuilder, Unwritten, Variance,
 };
 
 fn binder(type_: luminus_terms::Term) -> Binder {
@@ -582,9 +582,9 @@ fn under_a_and_x(
 fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
     let growing: GrowingTerms<u32> = GrowingTerms::new();
     let type_ = growing.sort(None, None);
-    let a = growing.variable(0);
+    let a = growing.variable(1, 0).unwrap();
     // The hole `7`, of the scope of `A`, read under `x`.
-    let hole = growing.unknown(7, 1, 1);
+    let hole = growing.unknown(2, 7, &[1]).unwrap();
     let written = growing.function_type(Kind::Runs, &[binder(type_), binder(a)], hole);
     let again = growing.function_type(Kind::Runs, &[binder(type_), binder(a)], hole);
     assert_eq!(written, again);
@@ -597,13 +597,10 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
         panic!("a function type is read as one");
     };
     assert_eq!(binders.len(), 2);
-    assert!(matches!(
-        growing.form(result),
-        Form::Unknown {
-            unknown: 7,
-            under: 1
-        }
-    ));
+    let Form::Unknown { unknown, renaming } = growing.form(result) else {
+        panic!("a mention of a hole is read as one");
+    };
+    assert_eq!((unknown, renaming.under()), (7, Some(1)));
 
     let freeze = |type_: luminus_terms::Term, mut builder: TermBuilder| {
         let member = builder.reserve();
@@ -611,11 +608,14 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
         builder.freeze().unwrap().shape()
     };
     let mut builder = TermBuilder::new();
-    let solution = growing.variable(0);
+    let solution = growing.variable(1, 0).unwrap();
     let read_through = growing
-        .write_into(&mut builder, written, &mut |hole| {
-            (hole == 7).then_some(solution)
-        })
+        .write_into(
+            &mut builder,
+            written,
+            &mut |hole| (hole == 7).then_some(solution),
+            &mut |_| None,
+        )
         .unwrap();
     let mut direct = TermBuilder::new();
     let expected = under_a_and_x(&mut direct, |builder, a| builder.variable(a));
@@ -624,7 +624,114 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
     // A hole with no term is said.
     let mut builder = TermBuilder::new();
     assert_eq!(
-        growing.write_into(&mut builder, written, &mut |_| None),
+        growing.write_into(&mut builder, written, &mut |_| None, &mut |_| None),
         Err(luminus_terms::WriteError::Untold(7))
+    );
+}
+
+/// A mention of a hole gives each variable of its scope a variable
+/// where it stands, in any order, and the term the hole stands for is
+/// written in its place with those: `function (A: Type, B: Type) ->
+/// ?8[B, A]`, `?8` told its innermost variable, is `function (A: Type,
+/// B: Type) -> A`.
+#[test]
+fn a_hole_is_read_through_by_its_renaming() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let type_ = growing.sort(None, None);
+    let hole = growing.unknown(2, 8, &[0, 1]).unwrap();
+    let Form::Unknown { renaming, .. } = growing.form(hole) else {
+        panic!("a mention of a hole is read as one");
+    };
+    assert_eq!(renaming.iter().collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(renaming.under(), None);
+    let written = growing.function_type(Kind::Runs, &[binder(type_), binder(type_)], hole);
+    let innermost = growing.variable(2, 0).unwrap();
+    let mut builder = TermBuilder::new();
+    let read_through = growing
+        .write_into(
+            &mut builder,
+            written,
+            &mut |hole| (hole == 8).then_some(innermost),
+            &mut |_| None,
+        )
+        .unwrap();
+    let mut direct = TermBuilder::new();
+    let sort = direct.sort(None, None);
+    let a = direct.bind();
+    let b = direct.bind();
+    let result = direct.variable(a);
+    let expected =
+        direct.function_type(Kind::Runs, &[(a, binder(sort)), (b, binder(sort))], result);
+    let freeze = |type_: luminus_terms::Term, mut builder: TermBuilder| {
+        let member = builder.reserve();
+        builder.external(member, type_);
+        builder.freeze().unwrap().shape()
+    };
+    assert!(freeze(read_through, builder) == freeze(expected, direct));
+}
+
+/// A write that names a variable refuses one past the binders it stands
+/// under, and a depth past what a node holds, and panics at neither.
+#[test]
+fn a_write_of_the_store_that_grows_refuses_past_its_binders() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    assert_eq!(growing.variable(1, 1), Err(Unwritten::OutsideBinders));
+    assert_eq!(
+        growing.unknown(2, 7, &[0, 2]),
+        Err(Unwritten::OutsideBinders)
+    );
+    assert_eq!(growing.variable(1 << 24, 0), Err(Unwritten::TooDeep));
+    assert_eq!(growing.unknown(1 << 24, 7, &[0]), Err(Unwritten::TooDeep));
+    assert!(growing.variable(1, 0).is_ok());
+}
+
+/// Whether a term of the store that grows mentions a hole is kept with
+/// it when it is written: a mention of one, or a term with a part that
+/// mentions one, at any depth.
+#[test]
+fn a_term_that_grows_says_whether_it_mentions_a_hole() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let type_ = growing.sort(None, None);
+    let hole = growing.unknown(1, 7, &[0]).unwrap();
+    let a = growing.variable(1, 0).unwrap();
+    assert!(growing.mentions_unknown(hole));
+    assert!(!growing.mentions_unknown(a));
+    let open = growing.function_type(Kind::Runs, &[binder(type_)], hole);
+    let closed = growing.function_type(Kind::Runs, &[binder(type_)], a);
+    assert!(growing.mentions_unknown(open));
+    assert!(!growing.mentions_unknown(closed));
+    let tuple = growing.tuple(&[type_, open]);
+    assert!(growing.mentions_unknown(tuple));
+    assert!(!growing.mentions_unknown(growing.tuple(&[type_, closed])));
+}
+
+/// A function type of the store that grows may hold an unknown for its
+/// kind: it is read as one, it mentions an unknown, and it is written
+/// into a builder with the kind the unknown stands for.
+#[test]
+fn a_kind_that_grows_waits_on_its_unknown() {
+    let growing: GrowingTerms<u32> = GrowingTerms::new();
+    let type_ = growing.sort(None, None);
+    let a = growing.variable(1, 0).unwrap();
+    let waits = growing.function_type(Kinded::Waits(9), &[binder(type_)], a);
+    let Form::FunctionType { kind, .. } = growing.form(waits) else {
+        panic!("a function type is read as one");
+    };
+    assert_eq!(kind, Kinded::Waits(9));
+    assert!(growing.mentions_unknown(waits));
+    let mut builder = TermBuilder::new();
+    let written = growing
+        .write_into(&mut builder, waits, &mut |_| None, &mut |kind| {
+            (kind == 9).then_some(Kind::Erased)
+        })
+        .unwrap();
+    let Form::FunctionType { kind, .. } = builder.form(written) else {
+        panic!("a function type is written as one");
+    };
+    assert_eq!(kind, Kinded::Is(Kind::Erased));
+    let mut builder = TermBuilder::new();
+    assert_eq!(
+        growing.write_into(&mut builder, waits, &mut |_| None, &mut |_| None),
+        Err(luminus_terms::WriteError::Untold(9))
     );
 }

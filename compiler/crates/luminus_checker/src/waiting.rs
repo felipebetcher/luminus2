@@ -435,11 +435,12 @@ pub(crate) fn answer_of<'b>(
             Err(Refusal::Reason(Reason::AsksItself)) => LaidOut::STUCK.id(),
             Err(refusal) => return Err(refusal),
         },
-        Wanted::Hole(cell) => {
-            final_value::<crate::holes::HoleTerm>(luminus_rules::FactRef::Made(cell))
-                .await
-                .id()
-        }
+        // What a hole was told, as its word: whoever waits on it reads a
+        // term (`HoleTerm`) or a kind (`KindTold`), as the hole stands
+        // for one.
+        Wanted::Hole(cell) => final_value::<u64>(luminus_rules::FactRef::Made(cell))
+            .await
+            .id(),
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

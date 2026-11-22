@@ -10,8 +10,8 @@ use crate::values::Value;
 use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, rule};
+use luminus_terms::Form;
 use luminus_terms::Term;
-use luminus_terms::{Form, Read};
 
 use crate::World;
 use crate::compile_time::decided;
@@ -40,7 +40,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         branches,
         default,
         respects,
-    } = world.block.form(asked.term)
+    } = world.source(asked.source).form(asked.term)
     else {
         return Err(here.refuse(Wrong::Malformed));
     };
@@ -65,7 +65,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let motive = world.block.branch_form(motive);
+    let motive = world.source(asked.source).branch_form(motive);
     if motive.names.len() != 1 || !motive.hypotheses.is_empty() {
         return Err(here.refuse(Wrong::Malformed));
     }
@@ -162,7 +162,7 @@ pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
         (false, None) => {}
         (true, None) if motive_class == Some(luminus_terms::Class::Proposition) => {}
         (true, Some(respects)) => {
-            let form = world.block.branch_form(respects);
+            let form = world.source(asked.source).branch_form(respects);
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }

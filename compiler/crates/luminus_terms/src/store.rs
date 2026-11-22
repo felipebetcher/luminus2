@@ -66,7 +66,7 @@ use luminus_structures::{Id, Names, Table};
 use crate::block::Block;
 use crate::form::{
     Binders, Branch, BranchForm, BranchNames, Branches, Class, Declaration, Default, Form, Kind,
-    Kinded, Member, Offsets, Site, Statements, Target, Term, Terms, Unknown,
+    Kinded, Member, Offsets, Renaming, Site, Statements, Target, Term, Terms, Unknown,
 };
 use crate::{Import, Read};
 
@@ -442,9 +442,10 @@ impl Store {
     pub(crate) fn form(&self, term: Term) -> Form<'_, Unknown> {
         let node = self.nodes[term.0];
         if node.tag() == Tag::Unknown {
+            let scope = self.unknowns[node.payload as usize];
             return Form::Unknown {
                 unknown: Unknown(node.payload),
-                under: node.field() - self.unknowns[node.payload as usize],
+                renaming: Renaming::prefix(scope, node.field() - scope),
             };
         }
         decode(

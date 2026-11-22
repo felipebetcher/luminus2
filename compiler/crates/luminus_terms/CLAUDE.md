@@ -8,10 +8,11 @@ only way to make one, and the block a finished one is frozen into.
   one `Term`. A variable is made from the `Variable` that `bind` gave and
   never from a number.
 - An unknown belongs to the binders open when it was made. A mention of it
-  says how many were opened since, its solution is a term under its own
-  binders, held by the builder, and `freeze` writes the solution where the
-  unknown stood. `detach` sets the open binders aside, to write a term at
-  another depth.
+  gives each variable of that scope a variable where it stands (`Renaming`):
+  in a builder those binders, with how many were opened since. Its
+  solution is a term under its own binders, held by the builder, and
+  `freeze` writes the solution where the unknown stood. `detach` sets the
+  open binders aside, to write a term at another depth.
 - A sequence is one term: statements that each bind names for those
   after them, then a result. A statement binds one name to a value of a
   type, or one name for each field of a value, or one name for each
@@ -146,10 +147,13 @@ only way to make one, and the block a finished one is frozen into.
 - `GrowingTerms` is the store of terms that grows: terms written while
   rules run, each node kept once by its shape and pushed through `&`,
   whose unknowns are whatever its writer names them by (the checker's
-  cells). It names the members and sites of the block it is written
-  for, states every kind, and leaves through `write_into`, which writes
-  a term again into a builder with each unknown read through by the
-  term it stands for. It and the builder read and write one layout:
+  cells). A mention of an unknown lists a variable for each variable of
+  its scope, in any order. A write that names a variable takes the depth
+  it writes at and refuses past it (`Unwritten`). It names the members
+  and sites of the block it is written for, states every kind, and
+  leaves through `write_into`, which writes a term again into a builder
+  with each mention of an unknown read through by the term it stands
+  for, in its place. It and the builder read and write one layout:
   `store.rs` reads it (`decode`), `encode.rs` writes it.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form

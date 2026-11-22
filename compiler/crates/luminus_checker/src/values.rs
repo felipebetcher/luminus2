@@ -29,6 +29,11 @@
 //! serves every branch, and a branch that solved a variable reads it
 //! solved.
 //!
+//! Whether a value mentions a hole is kept beside each structure of the
+//! store when the store keeps it, from its parts and from the terms of
+//! the store that grows its closures read (`Noted`): read in O(1)
+//! (`Store::mentions_hole`).
+//!
 //! A handle of the store has no order, as its number follows the order
 //! of the steps. What is ordered is ordered by what it is: a level's
 //! atoms by their blocks, instances and sites (`World::at_order`), a
@@ -54,7 +59,15 @@ use crate::world::{Clock, Context};
 
 /// A value: a handle into the store.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Value(pub(crate) Handle<Node>);
+pub struct Value(pub(crate) Handle<Noted<Node>>);
+
+/// A structure of the store, and whether it mentions a hole, which the
+/// structure determines.
+#[derive(PartialEq, Eq, Hash, Debug)]
+pub struct Noted<T> {
+    item: T,
+    mentions_hole: bool,
+}
 
 /// Where the terms a value reads are: the block in work, one it
 /// imports, at any depth, or the store of terms that grows, whose terms
@@ -126,6 +139,7 @@ pub struct EnvironmentNode {
     pub(crate) value: Value,
     pub(crate) parent: Environment,
     pub(crate) length: u32,
+    mentions_hole: bool,
 }
 
 impl Environment {
@@ -146,7 +160,7 @@ pub struct Closure {
 /// sequence that stopped at a statement that takes apart a value that
 /// waits.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Statement(pub(crate) Handle<StatementClosure>);
+pub struct Statement(pub(crate) Handle<Noted<StatementClosure>>);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct StatementClosure {
@@ -162,7 +176,7 @@ pub struct StatementClosure {
 /// A list of values, interned: the arguments of a call, the fields of a
 /// tuple.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Values(pub(crate) Option<Handle<Box<[Value]>>>);
+pub struct Values(pub(crate) Option<Handle<Noted<Box<[Value]>>>>);
 
 impl Values {
     pub const NONE: Values = Values(None);
@@ -220,6 +234,13 @@ pub enum Head {
     Hole {
         cell: luminus_rules::Cell,
         scope: Environment,
+    },
+    /// A function type or a function, the closure of its whole form,
+    /// whose kind waits on a hole: it opens to the function type or the
+    /// function of the kind the hole stands for (`holes.rs`).
+    KindHole {
+        cell: luminus_rules::Cell,
+        closure: Closure,
     },
 }
 
@@ -305,6 +326,7 @@ pub struct Spine(pub(crate) Option<Handle<SpineNode>>);
 pub struct SpineNode {
     pub(crate) elimination: Elimination,
     pub(crate) rest: Spine,
+    mentions_hole: bool,
 }
 
 impl Spine {
@@ -357,7 +379,7 @@ pub enum Node {
         right: Value,
     },
     /// A function no term writes (`Family`).
-    Family(Handle<Family>),
+    Family(Handle<Noted<Family>>),
     /// A closed number of the `Natural` that `natural` is, in binary
     /// (`number_values.rs`): `.Zero` and `.Successor` of a closed number are
     /// made as one.
@@ -444,17 +466,20 @@ impl<T> ReadUnder<T> {
 
 /// The store.
 pub struct Store {
-    pub(crate) nodes: Interned<Node>,
-    pub(crate) environments: Interned<EnvironmentNode>,
-    pub(crate) lists: Interned<Box<[Value]>>,
-    pub(crate) spines: Interned<SpineNode>,
+    /// The store of terms that grows, read as `Source::Written`
+    /// (`sources.rs`).
+    pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
+    nodes: Interned<Noted<Node>>,
+    environments: Interned<EnvironmentNode>,
+    lists: Interned<Noted<Box<[Value]>>>,
+    spines: Interned<SpineNode>,
     pub(crate) levels: Interned<Box<[LevelAtom]>>,
     pub(crate) instances: Interned<InstanceNode>,
     pub(crate) held: Interned<Held>,
     pub(crate) refinements: Interned<RefinementNode>,
-    pub(crate) statements: Interned<StatementClosure>,
+    statements: Interned<Noted<StatementClosure>>,
     pub(crate) magnitudes: Interned<Box<[u32]>>,
-    pub(crate) families: Interned<Family>,
+    families: Interned<Noted<Family>>,
     /// The value of each closure evaluated so far whose form computes,
     /// by what it was read under (`evaluate.rs`, `evaluate`), with the
     /// answers it read.
@@ -468,6 +493,7 @@ pub struct Store {
 impl Store {
     pub fn new() -> Store {
         Store {
+            written: luminus_terms::GrowingTerms::new(),
             nodes: Interned::new(),
             environments: Interned::new(),
             lists: Interned::new(),
@@ -486,11 +512,122 @@ impl Store {
     }
 
     pub fn value(&self, node: Node) -> Value {
-        Value(self.nodes.intern(node))
+        let mentions_hole = self.node_mentions_hole(node);
+        Value(self.nodes.intern(Noted {
+            item: node,
+            mentions_hole,
+        }))
     }
 
     pub fn node(&self, value: Value) -> Node {
-        *self.nodes.get(value.0)
+        self.nodes.get(value.0).item
+    }
+
+    /// Whether `value` mentions a hole: at a head, in a value it holds,
+    /// or in a term of the store that grows it reads. O(1).
+    pub fn mentions_hole(&self, value: Value) -> bool {
+        self.nodes.get(value.0).mentions_hole
+    }
+
+    /// Whether a node mentions a hole, from its parts. O(its parts).
+    fn node_mentions_hole(&self, node: Node) -> bool {
+        match node {
+            Node::Sort { .. } | Node::Natural { .. } => false,
+            Node::FunctionType { closure, .. }
+            | Node::Function { closure, .. }
+            | Node::TupleType(closure) => self.closure_mentions_hole(closure),
+            Node::Tuple(parts)
+            | Node::Rigid {
+                arguments: parts, ..
+            } => self.values_mention_hole(parts),
+            Node::Proof { proposition: value }
+            | Node::Offset { rest: value, .. }
+            | Node::Allocated { call: value, .. }
+            | Node::Word { type_: value, .. } => self.mentions_hole(value),
+            Node::Ap {
+                family,
+                left,
+                right,
+            } => [family, left, right]
+                .into_iter()
+                .any(|value| self.mentions_hole(value)),
+            Node::Family(family) => self.families.get(family).mentions_hole,
+            Node::Waits { head, spine } => {
+                let head = match head {
+                    Head::Hole { .. } | Head::KindHole { .. } => true,
+                    Head::Variable(_) | Head::Global(..) => false,
+                    Head::Join(statement) => self.statement_mentions_hole(statement),
+                    Head::Cast(cast) => [cast.from, cast.to, cast.value]
+                        .into_iter()
+                        .any(|value| self.mentions_hole(value)),
+                    Head::Repeated(closure) | Head::Moved(closure) => {
+                        self.closure_mentions_hole(closure)
+                    }
+                };
+                head || self.spine_mentions_hole(spine)
+            }
+        }
+    }
+
+    /// Whether a closure mentions a hole: in its environment, or in its
+    /// term where it is one of the store that grows. O(1).
+    pub(crate) fn closure_mentions_hole(&self, closure: Closure) -> bool {
+        self.environment_mentions_hole(closure.environment)
+            || (closure.source == Source::Written && self.written.mentions_unknown(closure.term))
+    }
+
+    fn environment_mentions_hole(&self, environment: Environment) -> bool {
+        environment
+            .0
+            .is_some_and(|id| self.environments.get(id).mentions_hole)
+    }
+
+    fn values_mention_hole(&self, values: Values) -> bool {
+        values.0.is_some_and(|id| self.lists.get(id).mentions_hole)
+    }
+
+    fn spine_mentions_hole(&self, spine: Spine) -> bool {
+        spine.0.is_some_and(|id| self.spines.get(id).mentions_hole)
+    }
+
+    fn statement_mentions_hole(&self, statement: Statement) -> bool {
+        self.statements.get(statement.0).mentions_hole
+    }
+
+    fn elimination_mentions_hole(&self, elimination: Elimination) -> bool {
+        match elimination {
+            Elimination::Apply(arguments) => self.values_mention_hole(arguments),
+            Elimination::Project(_) => false,
+            Elimination::Field { type_, .. } => self.mentions_hole(type_),
+            Elimination::Match(closure) => self.closure_mentions_hole(closure),
+            Elimination::Take(statement) => self.statement_mentions_hole(statement),
+        }
+    }
+
+    fn family_mentions_hole(&self, family: Family) -> bool {
+        match family {
+            Family::Binder { closure, given, .. } => {
+                self.closure_mentions_hole(closure) || self.values_mention_hole(given)
+            }
+            Family::Pointwise {
+                closure,
+                left,
+                right,
+                ..
+            } => {
+                self.closure_mentions_hole(closure)
+                    || self.mentions_hole(left)
+                    || self.mentions_hole(right)
+            }
+            Family::Part {
+                sort, left, right, ..
+            } => {
+                self.mentions_hole(sort)
+                    || [left, right].into_iter().any(|(closure, given)| {
+                        self.closure_mentions_hole(closure) || self.values_mention_hole(given)
+                    })
+            }
+        }
     }
 
     pub fn variable(&self, level: u32) -> Value {
@@ -504,11 +641,15 @@ impl Store {
         if values.is_empty() {
             return Values::NONE;
         }
-        Values(Some(self.lists.intern(values.into())))
+        let mentions_hole = values.iter().any(|&value| self.mentions_hole(value));
+        Values(Some(self.lists.intern(Noted {
+            item: values.into(),
+            mentions_hole,
+        })))
     }
 
     pub fn list(&self, values: Values) -> &[Value] {
-        values.0.map_or(&[], |id| self.lists.get(id))
+        values.0.map_or(&[], |id| &self.lists.get(id).item)
     }
 
     pub fn magnitude(&self, words: &[u32]) -> Magnitude {
@@ -524,10 +665,13 @@ impl Store {
 
     pub fn push(&self, environment: Environment, value: Value) -> Environment {
         let length = self.length(environment) + 1;
+        let mentions_hole =
+            self.mentions_hole(value) || self.environment_mentions_hole(environment);
         Environment(Some(self.environments.intern(EnvironmentNode {
             value,
             parent: environment,
             length,
+            mentions_hole,
         })))
     }
 
@@ -570,9 +714,12 @@ impl Store {
     }
 
     pub fn extend(&self, spine: Spine, elimination: Elimination) -> Spine {
+        let mentions_hole =
+            self.elimination_mentions_hole(elimination) || self.spine_mentions_hole(spine);
         Spine(Some(self.spines.intern(SpineNode {
             elimination,
             rest: spine,
+            mentions_hole,
         })))
     }
 
@@ -613,11 +760,15 @@ impl Store {
     }
 
     pub fn family(&self, family: Family) -> Value {
-        self.value(Node::Family(self.families.intern(family)))
+        let mentions_hole = self.family_mentions_hole(family);
+        self.value(Node::Family(self.families.intern(Noted {
+            item: family,
+            mentions_hole,
+        })))
     }
 
-    pub fn family_of(&self, id: Handle<Family>) -> Family {
-        *self.families.get(id)
+    pub fn family_of(&self, id: Handle<Noted<Family>>) -> Family {
+        self.families.get(id).item
     }
 
     pub(crate) fn reads(&self, reads: Vec<Wanted>) -> Reads {
@@ -632,11 +783,15 @@ impl Store {
     }
 
     pub fn statement(&self, statement: StatementClosure) -> Statement {
-        Statement(self.statements.intern(statement))
+        let mentions_hole = self.closure_mentions_hole(statement.closure);
+        Statement(self.statements.intern(Noted {
+            item: statement,
+            mentions_hole,
+        }))
     }
 
     pub fn statement_closure(&self, statement: Statement) -> StatementClosure {
-        *self.statements.get(statement.0)
+        self.statements.get(statement.0).item
     }
 
     /// The level that is the `max` of `atoms`, sorted as `World::level`
@@ -834,5 +989,81 @@ impl World<'_> {
 impl Default for Store {
     fn default() -> Self {
         Store::new()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    //! Whether a value mentions a hole is kept with it, from its parts
+    //! and from the terms of the store that grows its closures read.
+
+    use luminus_rules::{Cell, Value as _};
+    use luminus_terms::{Binder, Default, Kind};
+
+    use super::{Closure, Elimination, Environment, Head, Instance, Node, Source, Spine, Store};
+
+    /// A cell no engine made, for a test that reads values with holes and
+    /// runs no rule.
+    pub(crate) fn cell(word: u32) -> Cell {
+        Cell::of(word.id())
+    }
+
+    fn closure(term: luminus_terms::Term, environment: Environment) -> Closure {
+        Closure {
+            source: Source::Written,
+            instance: Instance::OWN,
+            term,
+            environment,
+        }
+    }
+
+    #[test]
+    fn a_value_mentions_a_hole_through_its_parts_and_its_terms() {
+        let store = Store::new();
+        let written = &store.written;
+        let cell = cell(7);
+        let sort = written.sort(None, None);
+        let binder = Binder {
+            type_: sort,
+            name: None,
+            mark: None,
+            constant: false,
+            default: Default::Written,
+        };
+        let mention = written.unknown(1, cell, &[0]).expect("under its binder");
+        let variable = written.variable(1, 0).expect("under its binder");
+        let open = written.function(Kind::Runs, &[binder], mention);
+        let closed = written.function(Kind::Runs, &[binder], variable);
+        let function = |term| {
+            store.value(Node::Function {
+                kind: Kind::Runs,
+                closure: closure(term, Environment::EMPTY),
+            })
+        };
+        // A closure whose term mentions a hole, and one whose does not.
+        assert!(store.mentions_hole(function(open)));
+        assert!(!store.mentions_hole(function(closed)));
+        // A value that waits on a hole, and what holds it: an
+        // environment, a list, a spine.
+        let hole = store.value(Node::Waits {
+            head: Head::Hole {
+                cell,
+                scope: Environment::EMPTY,
+            },
+            spine: Spine::NONE,
+        });
+        assert!(store.mentions_hole(hole));
+        let around = store.push(Environment::EMPTY, hole);
+        assert!(store.mentions_hole(store.value(Node::Function {
+            kind: Kind::Runs,
+            closure: closure(closed, around),
+        })));
+        assert!(store.mentions_hole(store.value(Node::Tuple(store.values(&[hole])))));
+        let applied = store.extend(Spine::NONE, Elimination::Apply(store.values(&[hole])));
+        assert!(store.mentions_hole(store.value(Node::Waits {
+            head: Head::Variable(0),
+            spine: applied,
+        })));
+        assert!(!store.mentions_hole(store.variable(0)));
     }
 }

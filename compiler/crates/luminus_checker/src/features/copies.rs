@@ -171,6 +171,7 @@ impl Reading {
     fn at(self, world: &World<'_>, term: Term, context: Context) -> Asked {
         Asked {
             term,
+            source: self.source,
             context,
             expected: None,
             member: self.member,

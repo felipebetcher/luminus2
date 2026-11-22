@@ -7,8 +7,17 @@
 //!   where it is mentioned is that term read under the values of its
 //!   scope there.
 //! - **A mention evaluates** to a value that waits on the hole
-//!   (`Head::Hole`), with the values of its scope where it stands: the
-//!   environment there, less the binders opened since the scope.
+//!   (`Head::Hole`), with the values of its scope where it stands: for
+//!   each variable of the scope, the value of the variable the mention's
+//!   renaming gives it.
+//! - **A kind may wait on a hole**: a function type or a function whose
+//!   term holds a hole for its kind evaluates to a value that waits on it
+//!   (`Head::KindHole`), and opens to the function type or the function
+//!   of the kind the hole is told (`KindTold`), read as a hole's head is.
+//!   The rule of a function type finds the kind where it waits, and the
+//!   rule of a function takes the kind of the type expected; each
+//!   requires the hole to be that kind by requiring the value with the
+//!   hole to be the value with the kind (`features/functions.rs`).
 //! - **Its head is read** through the hole's `Final`, which waits in
 //!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). A value
 //!   kept for every rule is never one that read a hole, nor one that
@@ -21,22 +30,19 @@
 //!   as a question `Unify` (`features/conversion.rs`). In the mode that
 //!   tells nothing (`Holes::Wait`), it reads the hole's head and waits.
 //!   Two calls of one definition are compared as written only where
-//!   neither mentions a hole (`mentions_hole`), so that shortcut never
-//!   decides one.
+//!   neither mentions a hole (`mentions_hole`, a bit the store keeps with
+//!   each value, `values.rs`), so that shortcut never decides one.
 //!
-//! Time: O(the values of a hole's scope) to read one where it is
-//! mentioned; `mentions_hole` O(the parts of a value) once for each
-//! value, kept. Space: one entry for each value asked.
+//! Time: O(the values of a hole's scope and the variables between the
+//! outermost one its mention names and the mention) to read one where it
+//! is mentioned; `mentions_hole` O(1).
 
 use luminus_rules::{Cell, Value as RuleValue, ValueId, waits};
-use luminus_structures::Filled;
-use luminus_terms::{Form, GrowingTerms, Term};
+use luminus_terms::{Form, GrowingTerms, Kind, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{
-    Closure, Elimination, Environment, Family, Head, Instance, Node, Source, Spine, Value,
-};
+use crate::values::{Closure, Environment, Head, Instance, Node, Source, Spine, Value};
 use crate::waiting::{Reads, Wanted};
 use crate::world::Wrong;
 
@@ -52,6 +58,31 @@ impl RuleValue for HoleTerm {
     }
     fn of(id: ValueId) -> HoleTerm {
         HoleTerm(GrowingTerms::<Cell>::term_of(u32::of(id)).expect("a hole stands for a term"))
+    }
+}
+
+/// What a hole that stands for a kind is told: the kind. It crosses to
+/// the engine as a word, compared for equality alone.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct KindTold(pub Kind);
+
+impl RuleValue for KindTold {
+    fn id(self) -> ValueId {
+        let word: u32 = match self.0 {
+            Kind::Runs => 0,
+            Kind::Erased => 1,
+            Kind::Tracked => 2,
+            Kind::Checked => 3,
+        };
+        word.id()
+    }
+    fn of(id: ValueId) -> KindTold {
+        KindTold(match u32::of(id) {
+            0 => Kind::Runs,
+            1 => Kind::Erased,
+            2 => Kind::Tracked,
+            _ => Kind::Checked,
+        })
     }
 }
 
@@ -77,24 +108,29 @@ pub(crate) fn keeps(world: &World<'_>, reads: Reads) -> bool {
         .any(|wanted| matches!(wanted, Wanted::Hole(_)))
 }
 
-/// Whether each value mentions a hole, kept once asked.
-#[derive(Default)]
-pub(crate) struct Mentions {
-    values: Filled<Value, bool>,
-    terms: Filled<Term, bool>,
-}
-
 impl<'w, 'b> Reader<'w, 'b> {
-    /// The value of a mention of the hole `cell`, `under` binders past
-    /// its scope, in `environment`.
+    /// The value of a mention of the hole `cell` with `renaming`, in
+    /// `environment`.
     pub(crate) fn hole(
         self,
         cell: Cell,
-        under: u32,
+        renaming: Renaming<'_>,
         environment: Environment,
     ) -> Result<Value, Wrong> {
         let store = self.store();
-        let scope = store.outside(environment, under).ok_or(Wrong::Malformed)?;
+        // The values of the variables out to the outermost one named,
+        // innermost first.
+        let reach = renaming.iter().max().map_or(0, |index| index + 1);
+        let mut around = Vec::with_capacity(reach as usize);
+        let mut at = environment;
+        for _ in 0..reach {
+            let value = store.lookup(at, 0).ok_or(Wrong::Malformed)?;
+            around.push(value);
+            at = store.outside(at, 1).ok_or(Wrong::Malformed)?;
+        }
+        let scope = renaming.iter().fold(Environment::EMPTY, |scope, index| {
+            store.push(scope, around[index as usize])
+        });
         Ok(store.value(Node::Waits {
             head: Head::Hole { cell, scope },
             spine: Spine::NONE,
@@ -117,133 +153,32 @@ impl<'w, 'b> Reader<'w, 'b> {
             .await?;
         self.eliminated(value, spine).await
     }
+
+    /// The function type or the function of `closure`, whose kind waits
+    /// on the hole `cell`, with the eliminations `spine`, opened: of the
+    /// kind the hole stands for, once it is told.
+    #[waits]
+    pub(crate) fn kind_opened(
+        self,
+        cell: Cell,
+        closure: Closure,
+        spine: Spine,
+    ) -> Result<Value, Wrong> {
+        let KindTold(kind) = KindTold::of(self.reply(Wanted::Hole(cell)).await?);
+        let node = match self.world.source(closure.source).form(closure.term) {
+            Form::FunctionType { .. } => Node::FunctionType { kind, closure },
+            Form::Function { .. } => Node::Function { kind, closure },
+            _ => return Err(Wrong::Malformed),
+        };
+        let value = self.store().value(node);
+        self.eliminated(value, spine).await
+    }
 }
 
 impl World<'_> {
-    /// Whether `value` mentions a hole: at a head, in a value it holds,
-    /// or in a term of the store that grows it reads. One loop over the
-    /// parts still to read; kept for each value asked.
+    /// Whether `value` mentions a hole: kept with it in the store. O(1).
     pub(crate) fn mentions_hole(&self, value: Value) -> bool {
-        let mentions = &self.hole_mentions;
-        if let Some(found) = mentions.values.get(&value) {
-            return found;
-        }
-        let store = &self.store;
-        let mut values = vec![value];
-        let mut closures: Vec<Closure> = Vec::new();
-        let found = 'found: loop {
-            if let Some(closure) = closures.pop() {
-                if closure.source == Source::Written && self.term_mentions_hole(closure.term) {
-                    break 'found true;
-                }
-                values.extend(store.environment_values(closure.environment));
-                continue;
-            }
-            let Some(at) = values.pop() else {
-                break 'found false;
-            };
-            if let Some(found) = mentions.values.get(&at) {
-                if found {
-                    break 'found true;
-                }
-                continue;
-            }
-            match store.node(at) {
-                Node::Sort { .. } | Node::Natural { .. } => {}
-                Node::FunctionType { closure, .. }
-                | Node::Function { closure, .. }
-                | Node::TupleType(closure) => closures.push(closure),
-                Node::Tuple(parts)
-                | Node::Rigid {
-                    arguments: parts, ..
-                } => {
-                    values.extend_from_slice(store.list(parts));
-                }
-                Node::Proof { proposition } => values.push(proposition),
-                Node::Ap {
-                    family,
-                    left,
-                    right,
-                } => values.extend([family, left, right]),
-                Node::Family(family) => match store.family_of(family) {
-                    Family::Binder { closure, given, .. } => {
-                        closures.push(closure);
-                        values.extend_from_slice(store.list(given));
-                    }
-                    Family::Pointwise {
-                        closure,
-                        left,
-                        right,
-                        ..
-                    } => {
-                        closures.push(closure);
-                        values.extend([left, right]);
-                    }
-                    Family::Part {
-                        sort, left, right, ..
-                    } => {
-                        values.push(sort);
-                        for (closure, given) in [left, right] {
-                            closures.push(closure);
-                            values.extend_from_slice(store.list(given));
-                        }
-                    }
-                },
-                Node::Offset { rest, .. } => values.push(rest),
-                Node::Allocated { call, .. } => values.push(call),
-                Node::Word { type_, .. } => values.push(type_),
-                Node::Waits { head, spine } => {
-                    match head {
-                        Head::Hole { .. } => break 'found true,
-                        Head::Variable(_) | Head::Global(..) => {}
-                        Head::Join(statement) => {
-                            closures.push(store.statement_closure(statement).closure);
-                        }
-                        Head::Cast(cast) => values.extend([cast.from, cast.to, cast.value]),
-                        Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
-                    }
-                    for elimination in store.eliminations(spine) {
-                        match elimination {
-                            Elimination::Apply(arguments) => {
-                                values.extend_from_slice(store.list(arguments));
-                            }
-                            Elimination::Project(_) => {}
-                            Elimination::Field { type_, .. } => values.push(type_),
-                            Elimination::Match(closure) => closures.push(closure),
-                            Elimination::Take(statement) => {
-                                closures.push(store.statement_closure(statement).closure);
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        mentions.values.fill(value, found);
-        found
-    }
-
-    /// Whether a term of the store that grows mentions a hole. One loop
-    /// over the parts still to read; kept for each term asked.
-    fn term_mentions_hole(&self, term: Term) -> bool {
-        let mentions = &self.hole_mentions;
-        if let Some(found) = mentions.terms.get(&term) {
-            return found;
-        }
-        let written = self.source(Source::Written);
-        let mut pending = vec![term];
-        let mut found = false;
-        while let Some(at) = pending.pop() {
-            let form = written.form(at);
-            if let Form::Unknown { .. } = form {
-                found = true;
-                break;
-            }
-            form.parts(|branch| written.branch_form(branch), &mut |part, _| {
-                pending.push(part);
-            });
-        }
-        mentions.terms.fill(term, found);
-        found
+        self.store.mentions_hole(value)
     }
 }
 
@@ -254,13 +189,13 @@ mod tests {
 
     use luminus_machine::{Ending, Machine};
     use luminus_rules::{
-        Cell, Feature, Question, Refusal, Root, Rules, Value as RuleValue, ValueId, asked, fill,
-        final_value, hole, require, require_that, rule,
+        Cell, Feature, Question, Refusal, Root, Rules, Value as RuleValue, ValueId, ask, asked,
+        fill, final_value, hole, require, require_that, rule,
     };
     use luminus_structures::Handle;
-    use luminus_terms::{Binder, Class, Default, Form, Kind, Term, TermBuilder};
+    use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
-    use super::HoleTerm;
+    use super::{HoleTerm, KindTold};
     use crate::World;
     use crate::evaluate::Reader;
     use crate::features::conversion::{Conversion, Unify};
@@ -355,6 +290,13 @@ mod tests {
         /// A term with a hole told a term, given back so that it is
         /// frozen.
         Freezes,
+        /// A function type whose kind waits on a hole: a test comparison
+        /// with one of a kind waits until the hole is told; or for good
+        /// where it is not.
+        KindWaits { told: bool },
+        /// The rule of a function type whose kind waits finds the kind
+        /// and requires the hole to be it, through `Unify`.
+        KindFound,
     }
 
     impl RuleValue for Scenario {
@@ -364,6 +306,8 @@ mod tests {
                 Scenario::Unifies => 2,
                 Scenario::Waits { told } => 3 + u32::from(told),
                 Scenario::Freezes => 5,
+                Scenario::KindWaits { told } => 6 + u32::from(told),
+                Scenario::KindFound => 8,
             };
             word.id()
         }
@@ -374,7 +318,10 @@ mod tests {
                 2 => Scenario::Unifies,
                 3 => Scenario::Waits { told: false },
                 4 => Scenario::Waits { told: true },
-                _ => Scenario::Freezes,
+                5 => Scenario::Freezes,
+                6 => Scenario::KindWaits { told: false },
+                7 => Scenario::KindWaits { told: true },
+                _ => Scenario::KindFound,
             }
         }
     }
@@ -456,19 +403,30 @@ mod tests {
     }
 
     /// The test's rule for `Unify`: a hole on either side is told the
-    /// term `Type`.
+    /// term `Type`, and a kind hole the kind of the other side.
     #[rule]
     fn unify_by_telling<'w, 'b>(question: Unify, world: &'w World<'b>) -> Result<(), Refusal> {
         let pair = world.unified(question);
-        let sort = world.written.sort(None, None);
+        let sort = world.store.written.sort(None, None);
         let (left, right) = pair.subject;
         for index in luminus_rules::indices(0..2) {
-            if let Node::Waits {
-                head: Head::Hole { cell, .. },
-                ..
-            } = world.store.node([left, right][index])
-            {
-                fill(cell, HoleTerm(sort)).await;
+            let [one, other] = [[left, right][index], [left, right][1 - index]];
+            match (world.store.node(one), world.store.node(other)) {
+                (
+                    Node::Waits {
+                        head: Head::Hole { cell, .. },
+                        ..
+                    },
+                    _,
+                ) => fill(cell, HoleTerm(sort)).await,
+                (
+                    Node::Waits {
+                        head: Head::KindHole { cell, .. },
+                        ..
+                    },
+                    Node::FunctionType { kind, .. } | Node::Function { kind, .. },
+                ) => fill(cell, KindTold(kind)).await,
+                _ => {}
             }
         }
         Ok(())
@@ -482,6 +440,7 @@ mod tests {
             .expect("the block in work declares one member");
         Asked {
             term: declaration.type_(),
+            source: Source::Work,
             context: Context::EMPTY,
             expected: None,
             member,
@@ -492,7 +451,7 @@ mod tests {
 
     #[rule]
     fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
-        let written = &world.written;
+        let written = &world.store.written;
         let cell: Cell = hole().await;
         let sort = written.sort(None, None);
         let told = HoleTerm(sort);
@@ -500,7 +459,7 @@ mod tests {
             Scenario::Opens { told: telling } => {
                 // `(function (x: Type) => ?h)(Type)`, `?h` of the scope of
                 // `x`, told `x`.
-                let mention = written.unknown(cell, 1, 0);
+                let mention = written.unknown(1, cell, &[0]).expect("under its binder");
                 let function = written.function(Kind::Runs, &[binder(sort)], mention);
                 let applied = written.application(function, &[sort]);
                 let value = evaluated(applied, world).await?;
@@ -515,12 +474,17 @@ mod tests {
                 assert_eq!(world.store.environment_values(scope), [type_]);
                 require(HeadOf(Valued(value)), &[], Valued(type_)).await;
                 if telling {
-                    fill(cell, HoleTerm(written.variable(0))).await;
+                    fill(
+                        cell,
+                        HoleTerm(written.variable(1, 0).expect("under its binder")),
+                    )
+                    .await;
                 }
                 Ok(0)
             }
             Scenario::Unifies => {
-                let value = evaluated(written.unknown(cell, 0, 0), world).await?;
+                let value =
+                    evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 let at = placed(world);
                 require_that(world.same_as(at, (Context::EMPTY, value, type_))).await;
@@ -528,7 +492,8 @@ mod tests {
                 Ok(0)
             }
             Scenario::Waits { told: telling } => {
-                let value = evaluated(written.unknown(cell, 0, 0), world).await?;
+                let value =
+                    evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 if telling {
@@ -536,11 +501,49 @@ mod tests {
                 }
                 Ok(0)
             }
+            Scenario::KindWaits { told: telling } => {
+                // `function (x: Type) -> Type`, its kind `?k`, against the
+                // one that runs.
+                let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
+                let value = evaluated(waits, world).await?;
+                let Node::Waits {
+                    head: Head::KindHole { closure, .. },
+                    ..
+                } = world.store.node(value)
+                else {
+                    panic!("a function type whose kind waits waits on its hole");
+                };
+                assert!(world.mentions_hole(value));
+                let runs = world.store.value(Node::FunctionType {
+                    kind: Kind::Runs,
+                    closure,
+                });
+                require(Converts(Valued(value), Valued(runs)), &[], true).await;
+                if telling {
+                    fill(cell, KindTold(Kind::Runs)).await;
+                }
+                Ok(0)
+            }
+            Scenario::KindFound => {
+                // `function (x: Type) -> Type`, its kind `?k`, is a type
+                // whose result is a type: erased.
+                let waits = written.function_type(Kinded::Waits(cell), &[binder(sort)], sort);
+                let asked = Asked {
+                    term: waits,
+                    source: Source::Written,
+                    ..placed(world)
+                };
+                ask(world.infer(asked)).await?;
+                let KindTold(kind) =
+                    final_value::<KindTold>(luminus_rules::FactRef::Made(cell)).await;
+                assert_eq!(kind, Kind::Erased);
+                Ok(0)
+            }
             Scenario::Freezes => {
                 // `function (A: Type, x: A) -> ?h`, `?h` of the scope of
                 // `A`, read under `x`, told `A`.
-                let a = written.variable(0);
-                let mention = written.unknown(cell, 1, 1);
+                let a = written.variable(1, 0).expect("under its binder");
+                let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 fill(cell, HoleTerm(a)).await;
                 let HoleTerm(stands) =
@@ -624,13 +627,38 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_that_waits_on_a_hole_opens_once_it_is_told() {
+        let block = block();
+        let world = World::new(&block, luminus_rules::Order::Any);
+        assert_eq!(
+            told(&world, Scenario::KindWaits { told: true }),
+            Some(Ok(0))
+        );
+        let world = World::new(&block, luminus_rules::Order::Any);
+        assert!(!matches!(
+            told(&world, Scenario::KindWaits { told: false }),
+            Some(Ok(_))
+        ));
+    }
+
+    #[test]
+    fn a_function_type_requires_its_kind_hole_to_be_the_kind_it_finds() {
+        let block = block();
+        let world = World::new(&block, luminus_rules::Order::Any);
+        assert_eq!(told_with_unify(&world, Scenario::KindFound), Some(Ok(0)));
+        // The checker gives `Unify` no rule.
+        let world = World::new(&block, luminus_rules::Order::Any);
+        assert!(!matches!(told(&world, Scenario::KindFound), Some(Ok(_))));
+    }
+
+    #[test]
     fn a_term_with_a_hole_is_frozen_with_the_hole_read_through() {
         let block = block();
         let world = World::new(&block, luminus_rules::Order::Any);
         let Some(Ok(word)) = told(&world, Scenario::Freezes) else {
             panic!("the try gives back its term");
         };
-        let written = &world.written;
+        let written = &world.store.written;
         let type_ = luminus_terms::GrowingTerms::<Cell>::term_of(word).expect("a term");
         let Form::FunctionType { result, .. } = written.form(type_) else {
             panic!("a function type");
@@ -638,7 +666,7 @@ mod tests {
         let Form::Unknown { unknown: cell, .. } = written.form(result) else {
             panic!("a hole");
         };
-        let a = written.variable(0);
+        let a = written.variable(1, 0).expect("under its binder");
         let freeze = |type_: Term, mut builder: TermBuilder| {
             let member = builder.reserve();
             builder.external(member, type_);
@@ -646,7 +674,12 @@ mod tests {
         };
         let mut builder = TermBuilder::new();
         let frozen = written
-            .write_into(&mut builder, type_, &mut |hole| (hole == cell).then_some(a))
+            .write_into(
+                &mut builder,
+                type_,
+                &mut |hole| (hole == cell).then_some(a),
+                &mut |_| None,
+            )
             .expect("the hole is told");
         let mut direct = TermBuilder::new();
         let sort = direct.sort(None, None);

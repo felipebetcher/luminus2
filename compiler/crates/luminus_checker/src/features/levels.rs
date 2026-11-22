@@ -69,6 +69,7 @@ pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> R
     };
     let at = move |term, context| Asked {
         term,
+        source: Source::Work,
         context,
         expected: None,
         member,
