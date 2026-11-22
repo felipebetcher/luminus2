@@ -195,18 +195,21 @@ impl<'w, 'b> Reader<'w, 'b> {
             at(content_former, *initialized),
         );
         let mut values: &[Value] = &[];
+        let initialized_natural = self.natural_of_constructor(initialized).await?;
         for index in 0..items.len() {
             let item = self
                 .evaluate(source, instance, environment, items.get(index))
                 .await?;
-            let arguments = {
+            let each = {
                 let mut arguments = held.to_vec();
                 arguments.push(item);
-                self.freeze(&arguments)
+                self.built(
+                    initialized,
+                    content_instance,
+                    &arguments,
+                    initialized_natural,
+                )
             };
-            let each = self
-                .constructed(initialized, content_instance, arguments)
-                .await?;
             values = self.with(values, each);
         }
         let count = if repeated {
@@ -228,19 +231,16 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut value = self
             .constructed(empty, list_instance, list_arguments)
             .await?;
-        for back in 0..count {
-            let index = count - 1 - back;
+        let prepend_natural = self.natural_of_constructor(prepend).await?;
+        for index in (0..count).rev() {
             let item = if repeated {
                 *values.first().ok_or(Wrong::Malformed)?
             } else {
                 values[index as usize]
             };
-            let arguments = {
-                let mut arguments = list_arguments.to_vec();
-                arguments.extend([item, value]);
-                self.freeze(&arguments)
-            };
-            value = self.constructed(prepend, list_instance, arguments).await?;
+            let mut arguments = list_arguments.to_vec();
+            arguments.extend([item, value]);
+            value = self.built(prepend, list_instance, &arguments, prepend_natural);
         }
         Ok(value)
     }

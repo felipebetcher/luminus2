@@ -244,7 +244,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         global: Global,
     ) -> Result<Option<(Declaration, Source)>, Wrong> {
-        self.world.declaration_whole(self.region, global).await
+        match self.world.reading_whole(global, MemberFact::Signature) {
+            Reading::Read(read) => Ok(read),
+            Reading::Waits(fact) => self.world.told_whole(self.region, global, fact).await,
+        }
     }
 }
 
@@ -258,16 +261,26 @@ impl World<'_> {
     ) -> Result<Option<(Declaration, Source)>, Wrong> {
         match self.reading_whole(global, MemberFact::Signature) {
             Reading::Read(read) => Ok(read),
-            Reading::Waits(fact) => {
-                let reply = self
-                    .reply(region, crate::waiting::Wanted::Member(fact))
-                    .await?;
-                Ok(Some(
-                    self.told(Told::of(reply))
-                        .ok_or(Wrong::RestsOn(global.member))?,
-                ))
-            }
+            Reading::Waits(fact) => self.told_whole(region, global, fact).await,
         }
+    }
+
+    /// What `fact`, a fact of the member `global` past the clock, holds,
+    /// waited for in the run of `region`.
+    #[luminus_rules::waits]
+    pub(crate) fn told_whole<'w>(
+        &'w self,
+        region: luminus_rules::Region<'w>,
+        global: Global,
+        fact: MemberFact,
+    ) -> Result<Option<(Declaration, Source)>, Wrong> {
+        let reply = self
+            .reply(region, crate::waiting::Wanted::Member(fact))
+            .await?;
+        Ok(Some(
+            self.told(Told::of(reply))
+                .ok_or(Wrong::RestsOn(global.member))?,
+        ))
     }
 }
 

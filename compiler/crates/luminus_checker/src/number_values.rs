@@ -35,6 +35,7 @@ use luminus_terms::{Declaration, Form, Known, NumberOf, Operation};
 use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
 use crate::evaluate::Reader;
+use crate::member_facts::{MemberFact, Reading};
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
 use crate::world::Wrong;
 
@@ -76,22 +77,51 @@ impl<'w, 'b> Reader<'w, 'b> {
         instance: Instance,
         arguments: &'a [Value],
     ) -> Result<Value, Wrong> {
+        let natural = self.natural_of_constructor(global).await?;
+        Ok(self.built(global, instance, arguments, natural))
+    }
+
+    /// The `Natural` and the number of the constructor `global` is, where
+    /// it is a constructor of the `Natural`: what `constructed` reads of a
+    /// member, read once by whoever builds many values of it.
+    #[waits]
+    pub(crate) fn natural_of_constructor(
+        self,
+        global: Global,
+    ) -> Result<Option<(Global, u32)>, Wrong> {
+        let declared = match self.world.reading_whole(global, MemberFact::Signature) {
+            Reading::Read(read) => read,
+            Reading::Waits(fact) => self.world.told_whole(self.region, global, fact).await?,
+        };
         let block = self.world.source(global.source);
-        if let Some((Declaration::Constructor { former, number, .. }, _)) =
-            self.declaration_whole(global).await?
-            && block.known(former) == Some(Known::Natural)
-        {
-            let natural = Global {
-                source: global.source,
-                member: former,
-            };
-            match (number, arguments) {
-                (0, []) => return Ok(self.natural_number(natural, &[])),
-                (1, [predecessor]) => return Ok(self.more(natural, &[1], *predecessor)),
-                _ => {}
+        Ok(match declared {
+            Some((Declaration::Constructor { former, number, .. }, _))
+                if block.known(former) == Some(Known::Natural) =>
+            {
+                let natural = Global {
+                    source: global.source,
+                    member: former,
+                };
+                Some((natural, number))
             }
+            _ => None,
+        })
+    }
+
+    /// `global` applied to `arguments`, where `natural` is what
+    /// `natural_of_constructor` read of it (`constructed`).
+    pub(crate) fn built(
+        self,
+        global: Global,
+        instance: Instance,
+        arguments: &[Value],
+        natural: Option<(Global, u32)>,
+    ) -> Value {
+        match (natural, arguments) {
+            (Some((natural, 0)), []) => self.natural_number(natural, &[]),
+            (Some((natural, 1)), [predecessor]) => self.more(natural, &[1], *predecessor),
+            _ => self.rigid(global, instance, arguments),
         }
-        Ok(self.rigid(global, instance, arguments))
     }
 
     /// What a type, at its weak head, is to a number written at it.
@@ -197,17 +227,15 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 let (empty, prepend) = (constructor(*empty), constructor(*prepend));
                 let mut list = self.constructed(empty, list_instance, parameters).await?;
+                let prepend_natural = self.natural_of_constructor(prepend).await?;
                 for back in 0..items.len() {
                     let index = items.len() - 1 - back;
                     let item = self
                         .evaluate(source, instance, environment, items.get(index))
                         .await?;
-                    let arguments = {
-                        let mut arguments = parameters.to_vec();
-                        arguments.extend([item, list]);
-                        self.freeze(&arguments)
-                    };
-                    list = self.constructed(prepend, list_instance, arguments).await?;
+                    let mut arguments = parameters.to_vec();
+                    arguments.extend([item, list]);
+                    list = self.built(prepend, list_instance, &arguments, prepend_natural);
                 }
                 Ok(list)
             }
