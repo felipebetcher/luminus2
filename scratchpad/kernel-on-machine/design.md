@@ -408,27 +408,23 @@ scope)`, interned.
   of its own, then each body in another, once every signature has
   ended. Each attempt makes the holes it decides: a hole is decided in
   the attempt that makes it.
-- **Members read each other's signatures through a question.** A
-  member's declared type is the answer of a question of the member
-  alone, whose rule is the signature's attempt: it makes the type hole
-  and asks `Declare`. The block asks it of each member; a body asks it
-  of each member it mentions, so mutual recursion is checked. The
-  checker's `Declare` is keyed by the declaration, which an asker does
-  not know, so the question is keyed by the member, and the checker
-  reads a member of the block in work through it:
-  - the rule of a mention (`features/mentions.rs`, `infer_mention`)
-    and every read of a declaration of the block in work
-    (`Reader::declaration`, `evaluate.rs`, read by unfolding, by
-    `declared_value` and by the shapes of constructors) read today the
-    frozen `Block` the world is made from, in `Source::Work`. In the
-    elaborator's world they ask the member's question, a `Wanted` where
-    a computation reads it, and read its answer in `Source::Written`.
-  - The memory keeps no run that made a hole, nor any run around one
-    (`luminus_machine/src/memory.rs`). So each asker runs the
-    signature again, with a type hole of its own, decided in its own
-    attempt. A signature's attempt settles only with its holes told, so
-    each run gives the same type, at the cost of the signature for each
-    asker.
+- **Members read each other's signatures through a fact of the block.**
+  Once a member's signature attempt settles, every hole it made is
+  bound. The block's try then writes the signature with those holes read
+  through, a term with no hole, and tells it as a fact of the block,
+  `Signature(member)`, once. A reader of a member of the block in work
+  waits on that fact with `Final`, so a body mentions any member,
+  mutual recursion is checked, and no signature runs twice.
+  - The checker reads every declaration of the block in work through
+    `World::declaration`. That read becomes a wait on the fact: a
+    `Wanted` where a computation reads it (`Reader::declaration`, read
+    by unfolding, by `declared_value` and by the shapes of
+    constructors), and `Final` where a rule reads it
+    (`features/mentions.rs`, `infer_mention`).
+  - Whether checking a body unfolds the body of another member of its
+    block is read from the checker before this is built. Where it does,
+    a body is a fact the same way, `Body(member)`, and a cycle of
+    unfoldings between bodies is a group the engine refuses as stuck.
 - **What a body sees of a member whose signature failed**: the
   question's refusal. The member binds its name to nothing
   (`language/errors.md`, What a run reports), and a body that mentions
