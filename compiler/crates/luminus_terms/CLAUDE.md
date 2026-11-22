@@ -153,7 +153,8 @@ only way to make one, and the block a finished one is frozen into.
   and sites of the block it is written for, states every kind, and
   leaves through `write_into`, which writes a term again into a builder
   with each mention of an unknown read through by the term it stands
-  for, in its place. It and the builder read and write one layout:
+  for, in its place; `written_through` writes the same walk into the
+  store itself. It and the builder read and write one layout:
   `store.rs` reads it (`decode`), `encode.rs` writes it.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form

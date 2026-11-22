@@ -912,7 +912,7 @@ impl TermBuilder {
         )
     }
 
-    fn close(&mut self, variables: impl ExactSizeIterator<Item = Variable>) {
+    pub(crate) fn close(&mut self, variables: impl ExactSizeIterator<Item = Variable>) {
         let outside = self
             .scope
             .len()
@@ -938,7 +938,7 @@ impl TermBuilder {
     }
 
     /// The node whose words `encode` writes at the end of `extra`.
-    fn encoded(
+    pub(crate) fn encoded(
         &mut self,
         encode: impl FnOnce(&mut Encoder<'_, Table<Node>>) -> crate::encode::Encoded,
     ) -> Id<Node> {
