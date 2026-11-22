@@ -431,8 +431,9 @@ an `UnknownForm`:
 - It asks the question it was asked, at the same context, standing and
   type, of that term (source `Written`), and answers what it answers.
 
-`NodeTerm`'s rule has one function for each form of the syntax. Each
-writes one layer: the form, and a new hole for each part, with the
+`NodeTerm` is answered by a rule for each form of the syntax, chosen by
+the node's kind, each in the feature of its form, as the checker's rules
+are. Each writes one layer: the form, and a new hole for each part, with the
 names in scope there. It reads the syntax, the names, and with `Final`
 the heads it needs:
 - the callee's type for a call, to place the entries;
@@ -447,8 +448,9 @@ expected, or a branch, decides it (`syntax.md`, The motive).
 - `Check { ?x, context, T }` requires the type hole to be `T` and
   answers `T`, with no use. A binder that runs is never left out, so it
   stands where nothing runs.
-- `Infer` of it waits on its value with `Final`, and asks `Infer` of
-  that term.
+- `Infer` of it answers its type hole, with no use, as `Check` does: it
+  does not wait on its value, which unification may need the type to
+  find.
 
 **How a term the elaborator wrote is checked.** By the checker's
 questions of it, and by nothing else. A solution `Unify` writes is no
@@ -466,24 +468,25 @@ is flexible.
   map.
   - It writes the folded form: a mention's neutral as the mention.
   - A variable the map lacks is a conflict where it stands rigid.
-  - A hole `?c` met is written as `Unknown { c, under }` where the map
-    sends `?c`'s scope to a prefix of the target. A term mentions a
-    hole only at a prefix of where it stands (`Unknown` substitutes
-    nothing).
+  - A hole `?c` met is written as its mention, with each variable of
+    `?c`'s scope sent through the map. A mention carries a variable for
+    each variable of the hole's scope, a renaming, as the terms' proofs
+    have it (`scratchpad/proof/terms/`, a mention with a term for each
+    variable of the scope); `Unknown { unknown, under }`, which reads
+    the scope as a prefix of where it stands, becomes that.
   - The solved hole met again is a conflict, once the neutral around it
     is unfolded.
   - The functions for the spine take their binders' types from the
     context, and their kind from the solved hole's type, read with
     `Final`.
   - Cost: O(the nodes written).
-- **Prune.** Where the map lacks a suffix of `?c`'s scope, a hole `?d`
-  is made at the prefix (its type the rename of `?c`'s), and `?c` is
-  told `?d`. Pruning renamings is the zoo's rule. Here it covers a
-  suffix only: where a variable must go and one after it stays, the
-  zoo prunes and the core waits.
+- **Prune.** Where the map lacks variables of `?c`'s scope, a hole `?d`
+  is made over the ones it keeps (its type the rename of `?c`'s), and
+  `?c` is told `?d` mentioned by that renaming. Pruning renamings is the
+  zoo's rule, whole.
 - **Flex-flex.** The hole made deeper is solved; where its spine is no
   pattern, the other is. One hole with two spines prunes the places
-  where they differ, as a suffix.
+  where they differ.
 - **Tell.** `fill(?a, solution)`, by this rule alone.
 - **What waits.** Anything else waits, with `Final`, on the holes that
   block it: the flexible hole, which another rule may tell, and each
@@ -534,7 +537,9 @@ library taken from the elaborator of today:
    `features/functions.rs:440`) reads `world.source(asked.source)`. A
    part has its whole's source (`Here::part`), and `World::declaration`
    gives a member's.
-2. **A writer refuses past its binders.** The writes of `GrowingTerms`
+2. **A mention carries a renaming**, and **a writer refuses past its
+   binders.** `Form::Unknown` holds a variable for each variable of
+   the hole's scope. The writes of `GrowingTerms`
    take the depth they write at and refuse a variable or a hole's
    mention past it, as `free_range` (`growing.rs:140`) already measures.
    `NodeTerm` reports it at its node.
