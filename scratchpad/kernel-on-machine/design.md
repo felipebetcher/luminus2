@@ -861,16 +861,50 @@ kernel of today:
         of two calls as written. The merge of step 2 costs the checker
         13.3G (226.1G to 239.4G) on programs that make no hole; this walk
         is the part of it that is plainly wrong, not measured apart.
-   4. **On that core, one session to a part**, the parts in files of
-      their own so that no two sessions change one file:
-      - the stages and the defaults;
-      - instances and operators;
-      - hypotheses, as trials;
-      - the deciders (`luminus_decide` inside a rule);
-      - tokens and moves;
-      - measures and termination;
-      - actions;
-      - the printer and the diagnostics.
+   4. **On that core, the rest of the elaborator.** Of the 53k lines of
+      `luminus_elaborator`:
+      - **8.4k go**: what the engine and the checker now do (waiting,
+        unknowns, the stage driver, undo logs, the count of uses).
+      - **7.3k move as they are**: names, resolution, roles,
+        attributes, printing.
+      - **18.9k keep their algorithm**: the deciders (9.4k), the token
+        search (3.8k), measures and termination (2.2k), meetings
+        (1.1k), the table of instances (1k), and the decision tree of
+        rows. Each is written against the kernel of today (`Check`,
+        `Typed`, `Value<Unknown>`, `Goal`), synchronously. The interface
+        they use is written once, over the checker and the engine, as
+        waiting functions, and each module moves onto it. The changes
+        that are mechanical are made by script, as the checker's
+        computations were made coroutines.
+      - **18.2k are translation, written again**, and smaller, since a
+        rule writes one layer and computes no type. Of 41 forms of the
+        syntax, 19 are core and 17 are sugar that needs the type
+        expected; 5 are sugar with none. They share six mechanisms,
+        each written once:
+        1. the entries of a call over the callee's binders: a call, a
+           constructor, a tuple, a lambda, a pattern;
+        2. a form chosen by the role of the head of the type expected,
+           read with `Final`: a number, a float, a string, a list, an
+           array, `.Name`, a tuple, a lambda, an operator, a comparison,
+           each a library member by role at that type;
+        3. a path through memory: a field, a dereference, an index, a
+           pointer;
+        4. a function bound by a statement and called at each end: a
+           `loop`, alternatives of a row, where paths meet;
+        5. one decision tree for patterns: a `match`, a binding by
+           pattern, a lambda's parameter, an `else`;
+        6. the moves in front of a statement.
+
+        Today each is spread over several modules: join points are
+        written in three, and a form chosen by the type expected in
+        five.
+      - **Order by the measure.** The measure counts apart each
+        definition stopped by a form no rule reads yet. The next
+        mechanism is the one whose forms stop the most.
+      - **Who does which.** The mechanisms and the interface go to Opus
+        sessions; the moves of modules onto the interface, and the
+        modules moved as they are, go to Sonnet sessions. Two run at a
+        time, in files of their own.
    5. **The switch turned.** The new elaborator and the checker are the
       compiler. The tests the two decisions of the language change are
       brought to them (When the stages run, Faults). `luminus_kernel`
