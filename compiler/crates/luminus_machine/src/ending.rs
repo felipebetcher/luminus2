@@ -76,6 +76,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
         }
         for inner in &inside {
+            self.uncount_script(*inner);
             self.touch_space(*inner);
             self.unindex_space(*inner);
             self.spaces.remove(*inner);
@@ -161,16 +162,29 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.fail(attempt, Some(why));
     }
 
-    /// A space committed: its layer joined into the space around, fact by
-    /// fact; its holes and what is still inside it go there (Machine.v
-    /// `keep`). Where a join refuses, the space around fails.
+    /// A space committed: its layer joined into the space around, a
+    /// block's facts fact by fact, then each hole it binds that the view
+    /// around leaves unbound; its holes and what is still inside it go
+    /// there (Machine.v `keep`, `join_into`). Where a join refuses, the
+    /// space around fails. A hole the view around binds already, the space
+    /// has equated with it by then: the binding around came after, and made
+    /// the task that equated the two in the space.
     pub(crate) fn keep(&mut self, space: SpaceId, value: ValueId) {
         let around = self.space(space).around.expect("Root never commits");
-        for (fact, told) in self.space(space).layer.entries() {
-            if !self.told_in(around, fact, told) {
+        let entries = self.space(space).layer.entries();
+        for (fact, told) in entries.iter().copied() {
+            if !matches!(fact, crate::Fact::Made(_)) && !self.told_in(around, fact, told) {
                 return self.conflict(around, Failure::Conflict(fact, told));
             }
         }
+        for (fact, told) in entries {
+            if let crate::Fact::Made(hole) = fact
+                && self.binding_seen(around, hole).is_none()
+            {
+                self.bound_in(around, hole, told, Some(space));
+            }
+        }
+        self.uncount_script(space);
         let made = std::mem::take(&mut self.space_mut(space).made);
         self.space_mut(around).made.extend(made.iter().copied());
         for cell in &made {
@@ -212,7 +226,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for inner in inner_spaces.iter().copied() {
             self.move_space(inner, around);
         }
-        self.name_around_instead(space, inner_spaces, around);
+        self.name_around_instead(space, inner_spaces.clone(), around);
         let choices = std::mem::take(&mut self.space_mut(space).choices);
         self.space_mut(around).choices.extend(choices);
         self.touch_space(space);
@@ -220,6 +234,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let committed = self.spaces.remove(space).expect("a live space");
         for id in inside {
             self.recount_anew(id);
+        }
+        for inner in inner_spaces {
+            self.recount_scripts_within(inner);
         }
         // A kept trial's copies go to the trial around it.
         if matches!(committed.kind, SpaceKind::Trial) {

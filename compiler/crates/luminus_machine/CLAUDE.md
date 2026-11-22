@@ -44,6 +44,19 @@ it is, and says where it replaces a scan of the machine by a structure
   earlier place takes it first, judged by Machine.v's scan, since tasks
   queued elsewhere are counted nowhere (`lib.rs`). It is a choice of the
   next step, so it changes no verdict, only which conflict is met first.
+- A hole is bound at most once in each layer, to a value or to another
+  hole, and a space reads the holes through its own layer first, then the
+  layers around it (`holes.rs`). The engine never unifies: where a tell
+  meets two values that are not one, a task in the teller's space asks
+  the language's equation of the two (`luminus_rules::Equation`), and a
+  refusal fails the attempt it is in; a language that declares none
+  reads each value as a head of its own, so two values conflict. What a
+  space binds of holes made outside it that the view around leaves
+  unbound is its script, which keeps it from being stable, and a binding
+  around of one of them gives the space an equation of the two values. A
+  final read of a hole reads the head at the root of its bindings. As a
+  step ends, a space whose view holds a cycle that the view around it
+  does not fails.
 - A trial gives its frame back by a trail (`trail.rs`), and the memory
   takes an answer again where what its run read still holds
   (`memory.rs`).
@@ -78,7 +91,7 @@ cost of its direct algorithm:
 | a loop until stable over a block (positivity) | local to one rule, or a round |
 | facts about levels, a cycle a refusal | one fact of the block that only grows, told in the space where each comparison runs, read whole once the block's try settles |
 | whether two mentions are one level | a choice, tried in a trial |
-| an unknown solved by unification | a hole, told a value once; another value told of it is a conflict. `Machine.v` binds a hole once in each layer and has the language's rule `equate` take two values apart; this crate does not yet |
+| an unknown solved by unification | a hole, bound once in each layer; two values a tell meets are taken apart by the language's equation, run as a rule |
 | work postponed until an unknown is solved | a rule waiting on what it read |
 | phases at the end (defaults, report what is stuck) | stages |
 | "is this unknown solved now?" answered "no" | a wait, a stage, or a read of what only grows |
@@ -137,7 +150,10 @@ compares each ending with Machine.v's: the verdict, the facts owned in
 Root, and the failures logged. The file is written by
 `scratchpad/proof/machine/dump.sh` from the search's quick check, and
 holds only systems whose every order ends alike on the machine, so a
-difference is a fault of the Rust. The corpus runs again in three orders drawn
+difference is a fault of the Rust. Among them are the search's programs
+of the holes' store: those written by hand and the random ones that end
+within its bound, with values that are terms over holes and the
+equation `lang.ml` gives. The corpus runs again in three orders drawn
 one step at a time (`Machine::draw_order`). `tests/freezing.rs` runs
 the search's programs of facts read whole, each in 201 orders: the runs
 that end without the fault end alike, and the fault comes in every

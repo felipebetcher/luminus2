@@ -17,6 +17,7 @@
 mod choosing;
 mod ending;
 mod freezing;
+mod holes;
 mod memory;
 mod names;
 mod spaces;
@@ -73,6 +74,9 @@ pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
     /// layer a step changed where one did: what is checked after the step.
     freezers: Map<Fact, Vec<SpaceId>>,
     written: Vec<Fact>,
+    /// The spaces that bound a hole in the step: the views inside them are
+    /// checked for a cycle as it ends.
+    binders: Vec<SpaceId>,
     /// The fault the run ended at: a write moved a frozen fact.
     fault: Option<Fault>,
     /// Where the tasks that may step are taken in a drawn order, the state
@@ -198,6 +202,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             holders: Map::new(),
             freezers: Map::new(),
             written: Vec::new(),
+            binders: Vec::new(),
             fault: None,
             drawn: None,
             in_order: Vec::new(),
@@ -243,6 +248,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             machine.enlist(id);
         }
         machine
+    }
+
+    /// What is checked as a step ends: a cycle in a view fails its space
+    /// (Machine.v `step_ends`), and a frozen fact that moved is the fault.
+    fn step_ends(&mut self) {
+        self.refute_cycles();
+        self.check_frozen();
     }
 
     /// Takes steps until none is left, or `limit` steps were taken.
@@ -358,7 +370,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             return false;
         }
         self.steps += 1;
-        self.check_frozen();
+        self.step_ends();
         true
     }
 
@@ -416,7 +428,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.steps += 1;
                     taken += 1;
                     self.step(id);
-                    self.check_frozen();
+                    self.step_ends();
                     match self.tasks.get(id) {
                         None => return true,
                         Some(task) if matches!(task.state, State::Waiting(_)) => {
@@ -431,10 +443,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 // A requirement running in place that cannot go on moves
                 // to a task of its own, and its requirer goes on.
                 Some(_) if self.set_apart(id) => continue,
-                Some(Wait::Fact(fact)) => {
-                    self.waiting.entry(fact).or_default().push(id);
-                    if let Fact::Owned { block, .. } = fact {
-                        self.waiting_by_block.entry(block).or_default().push(id);
+                // A task that waits on several holes is woken by a binding
+                // of any.
+                Some(Wait::Fact(_)) => {
+                    for fact in self.wait_facts(id) {
+                        self.waiting.entry(fact).or_default().push(id);
+                        if let Fact::Owned { block, .. } = fact {
+                            self.waiting_by_block.entry(block).or_default().push(id);
+                        }
                     }
                     break;
                 }
@@ -516,7 +532,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             }
             if self.step_space(id, lowest_blocking) {
                 self.steps += 1;
-                self.check_frozen();
+                self.step_ends();
                 return true;
             }
             if self.spaces.get(id).is_some() && !self.deferring(id) {
@@ -587,6 +603,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     ));
                 }
             }
+            // A hole's bindings are not joined: each view reads the
+            // innermost (`holes.rs`).
+            if matches!(fact, Fact::Made(_)) {
+                continue;
+            }
             for space in &spaces {
                 if self.held_upto_round(*space, *fact)
                     != self.held_in(&self.upto_round_by_walk(*space), *fact)
@@ -623,6 +644,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             {
                 return Err(format!(
                     "task {id:?} waits with a requirement running in place"
+                ));
+            }
+        }
+        for space in self.spaces.ids() {
+            if self.space(space).script != self.script_by_scan(space) {
+                return Err(format!(
+                    "space {space:?} keeps the script {:?}, and its layer says {:?}",
+                    self.space(space).script,
+                    self.script_by_scan(space)
                 ));
             }
         }
