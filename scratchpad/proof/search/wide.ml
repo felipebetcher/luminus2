@@ -9,7 +9,9 @@
    ./wide named                              the programs written by hand
        below, on A and on M in every order
    ./wide holes                              the programs of the holes'
-       store, by hand and DRAWS at random, on M in every order *)
+       store, by hand and DRAWS at random, on M in every order
+   ./wide random                             the random search of the quick
+       check alone, SEED and DRAWS *)
 open Engine
 open Lang
 open Designs
@@ -217,8 +219,11 @@ let check_settled l sys (m : machine) =
       end) gs
 
 (* Local confluence (rules/Independence.v, `local_confluence`): any two
-   steps enabled at a machine meet within one more step each, the log
-   left out. *)
+   steps enabled at a machine meet again, the log left out; a pair fails
+   where it does not within 12 steps each. How many meet within one step
+   each, and how many need more, is counted (`farther`): an equation
+   taken apart by a task finds a clash in as many steps as the order of
+   the tells left it to take apart, where another order met it at once. *)
 let confluence = ref (0, 0, None)
 (* What a step is, for the case analysis of `local_confluence`: a task's
    step by its verb and what it does, a group's step by which of a
@@ -315,13 +320,11 @@ let check_confluence l sys m es =
            moved, which only the fault follows, is quasi-confluent only *)
         let faulty x = is_faulted x || Engine.moved_frozen l.improve l.whole x <> None in
         if faulty es_a.(i) || faulty es_a.(j) then incr faulted_pairs else begin
-        let meet = List.exists (fun x -> List.mem x b) a in
-        if not meet then begin
+        let meet = List.exists (fun x -> List.mem x b) a || begin
           let rec find k = if k > 12 then 13 else
               let sa = within_steps k es_a.(i) and sb = within_steps k es_a.(j) in
               if Hashtbl.fold (fun f () acc -> acc || Hashtbl.mem sb f) sa false then k else find (k + 1) in
-          let k = find 2 in farther.(k) <- farther.(k) + 1
-        end;
+          let k = find 2 in farther.(k) <- farther.(k) + 1; k <= 12 end in
         confluence := (pairs + 1, (if meet then fails else fails + 1),
                        (if meet || first <> None then first else Some (show_sys sys)))
         end
@@ -1070,7 +1073,8 @@ let report () =
   (match !confluence with
    | (0, _, _) -> ()
    | (pairs, fails, first) ->
-       Printf.printf "  %-52s %9d pairs, %6d failures\n" "local confluence: two steps meet in one each" pairs fails;
+       Printf.printf "  %-52s %9d pairs, %6d failures\n" "local confluence: two steps meet again" pairs fails;
+       Array.iteri (fun k n -> if n > 0 then Printf.printf "    of them %d meet within %d steps each\n" n k) farther;
        if fails > 0 then
          Printf.printf "    of those, met within k steps each (k = 2..12, then not within 12): %s\n"
            (String.concat " " (List.map (fun k -> string_of_int farther.(k)) [2;3;4;5;6;7;8;9;10;11;12;13]));
@@ -2130,6 +2134,10 @@ let () =
   end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "quick" then quick ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
+  else if Array.length Sys.argv > 1 && Sys.argv.(1) = "random" then begin
+    checking := true;
+    let seed = try int_of_string (Sys.getenv "SEED") with _ -> 1 and count = try int_of_string (Sys.getenv "DRAWS") with _ -> 200 in
+    ignore (random_search seed count); report () end
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "holes" then begin
     checking := true;
     let draws = try int_of_string (Sys.getenv "DRAWS") with _ -> 400 in
