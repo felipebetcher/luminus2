@@ -27,7 +27,9 @@
 //! `write_into`: O(the nodes written again, the unknowns read through
 //! counted at each mention). Space: each distinct node once.
 
-use luminus_structures::{Handle, Id, Interned, Map, Name, Shareable};
+use luminus_structures::{
+    GrowingStack, Handle, Id, Interned, Map, Name, Shareable, Stacks, deeper,
+};
 
 use crate::builder::{Bound, JoinEnds, TermBuilder, Variable};
 use crate::encode::{Encoded, Encoder, Ranges};
@@ -298,18 +300,25 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     /// `term` written again into `builder` at its depth, every unknown read
     /// through: `holes` gives the term each stands for, under its scope,
     /// and each is written as an unknown of the builder solved to that
-    /// term, which the builder's freeze writes where it stood. The error
-    /// is an unknown `holes` gives no term for.
+    /// term, which the builder's freeze writes where it stood. Each level
+    /// of the walk runs on a stack that grows (`deeper`).
+    ///
+    /// # Errors
+    ///
+    /// An unknown `holes` gives no term for, or a term deeper than the
+    /// stacks may grow.
     pub fn write_into(
         &self,
         builder: &mut TermBuilder,
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
-    ) -> Result<Term, U> {
+    ) -> Result<Term, WriteError<U>> {
+        let stacks = Stacks::default();
         WritingInto {
             from: self,
             holes,
             unknowns: Map::default(),
+            stack: GrowingStack::new(stacks.first, stacks),
         }
         .term(builder, term)
     }
@@ -357,12 +366,22 @@ fn new_node(tag: Tag, field: u32, payload: u32) -> Node {
 /// stands inside them.
 type WrittenBinders = (Vec<(Variable, Binder)>, Option<Term>);
 
+/// Why a term was not written again (`GrowingTerms::write_into`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WriteError<U> {
+    /// An unknown no term was given for.
+    Untold(U),
+    /// The stacks of the walk may grow no more.
+    TooDeep,
+}
+
 /// A walk of `write_into`: the unknown of the builder each unknown of
-/// the store was written as.
+/// the store was written as, and the stacks of the walk.
 struct WritingInto<'g, U, H> {
     from: &'g GrowingTerms<U>,
     holes: &'g mut H,
     unknowns: Map<U, Unknown>,
+    stack: GrowingStack,
 }
 
 impl<U, H> WritingInto<'_, U, H>
@@ -376,11 +395,16 @@ where
 
     /// The unknown of the builder `unknown` is written as, made at its
     /// scope and solved where it is first met.
-    fn unknown(&mut self, builder: &mut TermBuilder, unknown: U, scope: u32) -> Result<Unknown, U> {
+    fn unknown(
+        &mut self,
+        builder: &mut TermBuilder,
+        unknown: U,
+        scope: u32,
+    ) -> Result<Unknown, WriteError<U>> {
         if let Some(&made) = self.unknowns.get(&unknown) {
             return Ok(made);
         }
-        let solution = (self.holes)(unknown).ok_or(unknown)?;
+        let solution = (self.holes)(unknown).ok_or(WriteError::Untold(unknown))?;
         let detached = builder.detach(scope);
         let (made, _) = builder.unknown();
         self.unknowns.insert(unknown, made);
@@ -394,7 +418,7 @@ where
         &mut self,
         builder: &mut TermBuilder,
         terms: impl Iterator<Item = Term>,
-    ) -> Result<Vec<Term>, U> {
+    ) -> Result<Vec<Term>, WriteError<U>> {
         terms.map(|term| self.term(builder, term)).collect()
     }
 
@@ -404,7 +428,7 @@ where
         builder: &mut TermBuilder,
         binders: Binders<'_>,
         inside: Option<Term>,
-    ) -> Result<WrittenBinders, U> {
+    ) -> Result<WrittenBinders, WriteError<U>> {
         let mut written = Vec::with_capacity(binders.len());
         for index in 0..binders.len() {
             let binder = binders.get(index);
@@ -430,7 +454,11 @@ where
         Ok((written, inside))
     }
 
-    fn branch(&mut self, builder: &mut TermBuilder, branch: Branch) -> Result<Branch, U> {
+    fn branch(
+        &mut self,
+        builder: &mut TermBuilder,
+        branch: Branch,
+    ) -> Result<Branch, WriteError<U>> {
         let BranchForm {
             names,
             hypotheses,
@@ -450,7 +478,17 @@ where
         Ok(builder.branch_with(&bound, &stated, body))
     }
 
-    fn term(&mut self, builder: &mut TermBuilder, term: Term) -> Result<Term, U> {
+    /// A term written again, one level of the walk.
+    fn term(&mut self, builder: &mut TermBuilder, term: Term) -> Result<Term, WriteError<U>> {
+        deeper(
+            &mut (self, builder),
+            |(walk, _)| &mut walk.stack,
+            |(walk, builder)| walk.level(builder, term),
+        )
+        .unwrap_or(Err(WriteError::TooDeep))
+    }
+
+    fn level(&mut self, builder: &mut TermBuilder, term: Term) -> Result<Term, WriteError<U>> {
         Ok(match self.from.form(term) {
             Form::Variable(index) => builder.at(builder.depth() - 1 - index),
             Form::Mention(target, site) => builder.mention(target, site),
@@ -615,7 +653,11 @@ where
         })
     }
 
-    fn four(&mut self, builder: &mut TermBuilder, parts: [Term; 4]) -> Result<[Term; 4], U> {
+    fn four(
+        &mut self,
+        builder: &mut TermBuilder,
+        parts: [Term; 4],
+    ) -> Result<[Term; 4], WriteError<U>> {
         let mut written = parts;
         for part in &mut written {
             *part = self.term(builder, *part)?;
@@ -631,7 +673,7 @@ where
         builder: &mut TermBuilder,
         statement: SequenceStatement<'_>,
         bound: &mut Vec<(Variable, Option<Name>)>,
-    ) -> Result<Bound, U> {
+    ) -> Result<Bound, WriteError<U>> {
         Ok(match statement {
             SequenceStatement::Bind {
                 type_,

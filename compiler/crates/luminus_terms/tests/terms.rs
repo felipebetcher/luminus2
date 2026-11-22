@@ -625,6 +625,6 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
     let mut builder = TermBuilder::new();
     assert_eq!(
         growing.write_into(&mut builder, written, &mut |_| None),
-        Err(7)
+        Err(luminus_terms::WriteError::Untold(7))
     );
 }

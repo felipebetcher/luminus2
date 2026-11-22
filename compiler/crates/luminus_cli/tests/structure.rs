@@ -1144,6 +1144,11 @@ const DECIDERS: &[Decider] = &[
                 "luminus_kernel/src/writer/quote.rs method of_neutral",
                 "a decided value written back, read again by `decided_reads`",
             ),
+            (
+                "luminus_terms/src/growing.rs method level",
+                "a decided term of the store that grows written again into the block it was \
+                 written for, whose rules and instances its reading read",
+            ),
         ],
     ),
 ];
@@ -1152,6 +1157,11 @@ const DECIDERS: &[Decider] = &[
 /// whether it bounds a check: what it refuses at, or why no answer
 /// depends on it.
 const CONSTANTS: &[(&str, &[&str], &str)] = &[
+    (
+        "luminus_terms/src/growing.rs",
+        &["HEAD"],
+        "the words of a node before its parts, a place in a layout: it bounds nothing",
+    ),
     (
         "luminus_structures/src/numbering.rs",
         &["NUMBERS"],
