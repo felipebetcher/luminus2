@@ -310,6 +310,7 @@ mod tests {
     impl Question for HeadOf {
         type Answer = Valued;
         type Owner = Testing;
+        const REQUIRED: bool = true;
         fn join(self, first: Valued, second: Valued) -> Option<Valued> {
             (first == second).then_some(first)
         }
@@ -332,6 +333,7 @@ mod tests {
     impl Question for Converts {
         type Answer = bool;
         type Owner = Testing;
+        const REQUIRED: bool = true;
         fn join(self, first: bool, second: bool) -> Option<bool> {
             (first == second).then_some(first)
         }

@@ -79,8 +79,28 @@ pub fn asked<Q: Question>(question: Q) -> Asked {
 }
 
 /// The answer of a question a rule answers, on the view of the variables
-/// at `uses`.
+/// at `uses`. A question whose every caller requires it is never asked
+/// (`Question::REQUIRED`):
+///
+/// ```compile_fail,E0080
+/// # use luminus_rules::*;
+/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// struct Fits;
+/// impl Value for Fits { fn id(self) -> ValueId { ().id() } fn of(_: ValueId) -> Fits { Fits } }
+/// impl Question for Fits {
+///     type Answer = ();
+///     const REQUIRED: bool = true;
+///     fn join(self, (): (), (): ()) -> Option<()> { Some(()) }
+/// }
+/// let _ = ask(Fits);
+/// ```
 pub fn ask_on<Q: Question>(question: Q, uses: &[u32]) -> Once<Result<Q::Answer, Refusal>> {
+    const {
+        assert!(
+            !Q::REQUIRED,
+            "a question that restricts is required, never asked: a refusal of it is a conflict"
+        )
+    };
     once(
         Verb::Ask(Asking::Ruled(asked(question), Uses::of(uses))),
         |reply| answer(reply).map(Q::Answer::of),

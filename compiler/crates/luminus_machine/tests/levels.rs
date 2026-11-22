@@ -282,6 +282,7 @@ impl Value for One {
 
 impl Question for One {
     type Answer = bool;
+    const REQUIRED: bool = true;
     fn join(self, first: bool, second: bool) -> Option<bool> {
         Some(first || second)
     }
@@ -353,6 +354,7 @@ impl Value for Settle {
 
 impl Question for Settle {
     type Answer = bool;
+    const REQUIRED: bool = true;
     fn join(self, first: bool, second: bool) -> Option<bool> {
         (first == second).then_some(first)
     }
@@ -546,6 +548,7 @@ thread_local! {
 
 impl Question for Holds {
     type Answer = bool;
+    const REQUIRED: bool = true;
     fn join(self, first: bool, second: bool) -> Option<bool> {
         (first == second).then_some(first)
     }

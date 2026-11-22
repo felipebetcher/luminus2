@@ -99,6 +99,7 @@ impl RuleValue for Unify {
 impl Question for Unify {
     type Answer = ();
     type Owner = Conversion;
+    const REQUIRED: bool = true;
     fn join(self, (): (), (): ()) -> Option<()> {
         Some(())
     }

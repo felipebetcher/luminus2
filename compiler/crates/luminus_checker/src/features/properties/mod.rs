@@ -448,6 +448,7 @@ impl Question for OfType {
 impl Question for Fits {
     type Answer = ();
     type Owner = Properties;
+    const REQUIRED: bool = true;
     fn join(self, (): (), (): ()) -> Option<()> {
         Some(())
     }
