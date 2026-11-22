@@ -67,7 +67,7 @@ use super::{HoldsNoValues, Thread, thread};
 
 /// The bytes of the first chunk of a region; each chunk after holds
 /// twice as many. Where items are placed, never what they are.
-const FIRST_CHUNK: usize = 512;
+const FIRST_CHUNK: usize = 128;
 
 /// The alignment of a chunk, the most an item frozen may want.
 const ALIGNMENT: usize = 16;
@@ -265,6 +265,58 @@ impl<'run> InRun<'run> for Region<'run> {
     }
 }
 
+/// A list frozen in a run's region one item at a time, the last first:
+/// what a frame grows across waits while other things are frozen
+/// between, where `with` would copy the slice each time. Each item is a
+/// link frozen once, so a push is O(1) and the chain is O(its items).
+pub struct Chain<'run, T> {
+    last: Option<&'run Link<'run, T>>,
+}
+
+/// An item of a chain, and the chain before it.
+struct Link<'run, T> {
+    item: T,
+    before: Chain<'run, T>,
+}
+
+impl<T> Clone for Chain<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Chain<'_, T> {}
+
+impl<T: Copy> Clone for Link<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Copy> Copy for Link<'_, T> {}
+
+impl<'run, T: Copy + Shareable> Chain<'run, T> {
+    /// The chain of no item.
+    pub const EMPTY: Self = Chain { last: None };
+
+    /// This chain, then `item`, frozen where `run` reads.
+    pub fn with(self, run: impl InRun<'run>, item: T) -> Self {
+        Chain {
+            last: Some(run.keep(Link { item, before: self })),
+        }
+    }
+
+    /// The items, the last first.
+    pub fn last_first(self) -> impl Iterator<Item = T> + 'run {
+        let mut at = self.last;
+        std::iter::from_fn(move || {
+            let link = at?;
+            at = link.before.last;
+            Some(link.item)
+        })
+    }
+}
+
 /// The fuel of a run is spent: its driver ends it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Spent;
@@ -283,6 +335,9 @@ pub(crate) struct Regions {
     pub(crate) measure: RegionMeasure,
     /// The bytes the run in work froze since it was opened or taken up.
     used: usize,
+    /// The bytes of chunks the regions of the runs in work hold, the
+    /// nested ones too.
+    held: u64,
 }
 
 /// Room filled from the start, freed with whoever holds it.
@@ -323,6 +378,10 @@ pub struct RegionMeasure {
     /// and how many of them its frames froze.
     pub kept_bytes: u64,
     pub kept_used: u64,
+    /// The most bytes of chunks held at once by the regions of the runs
+    /// in work on the thread and by the `Kept`s their pauses moved chunks
+    /// into, since the measure was last read.
+    pub most_held: u64,
 }
 
 /// The measure of this thread's regions since it was last read.
@@ -346,8 +405,10 @@ impl Regions {
                 most_bytes: 0,
                 kept_bytes: 0,
                 kept_used: 0,
+                most_held: 0,
             },
             used: 0,
+            held: 0,
         }
     }
 
@@ -397,6 +458,11 @@ impl Regions {
             Some(index) => self.spare.swap_remove(index),
             None => Chunk::new(wanted),
         };
+        self.held += chunk.bytes as u64;
+        self.measure.most_held = self
+            .measure
+            .most_held
+            .max(self.held + self.measure.kept_bytes);
         self.end = chunk.bytes;
         self.top = bytes;
         self.used += bytes;
@@ -425,6 +491,7 @@ impl Regions {
     pub(crate) fn close(&mut self, under: OpenRegion) {
         self.count_part();
         let ended = std::mem::replace(&mut self.chunks, under.chunks);
+        self.held -= ended.iter().map(|chunk| chunk.bytes as u64).sum::<u64>();
         self.spare.extend(ended);
         self.top = under.top;
         self.end = under.end;
@@ -438,7 +505,9 @@ impl Regions {
             return;
         }
         let chunks = std::mem::take(&mut self.chunks);
-        self.measure.kept_bytes += chunks.iter().map(|chunk| chunk.bytes as u64).sum::<u64>();
+        let bytes = chunks.iter().map(|chunk| chunk.bytes as u64).sum::<u64>();
+        self.held -= bytes;
+        self.measure.kept_bytes += bytes;
         self.measure.kept_used += self.used as u64;
         let _ = Boxed::new(KeptChunks(chunks), kept);
         self.top = 0;

@@ -116,7 +116,7 @@ pub use lists::{HoldsNoValues, Items, Values};
 use lists::{SavedStack, ValueStack};
 pub use owned::Owned;
 use region::Regions;
-pub use region::{InRun, Region, RegionMeasure, Spent, region_measure};
+pub use region::{Chain, InRun, Region, RegionMeasure, Spent, region_measure};
 
 /// How many frames may run in place, nested on the native stack, before
 /// a call waits for the driver: where frames run, never what they give.

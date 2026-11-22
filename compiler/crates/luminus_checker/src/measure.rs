@@ -19,7 +19,16 @@
 //!   the process, when the line was written;
 //! - `waited_in_place`, `trials`, `trial_instructions`: the waits of runs
 //!   in place, the trials of test builds, which take each pause up twice
-//!   from copies, and the instructions they took (`waiting.rs`, `driven`).
+//!   from copies, and the instructions they took (`waiting.rs`, `driven`);
+//! - `parts`, `parts_with_region`, `region_bytes`, `most_region_bytes`:
+//!   the parts of runs, from where each is opened or taken up to where it
+//!   ends or pauses, those that froze something, the bytes they froze,
+//!   and the most one froze (`luminus_rules::RegionMeasure`);
+//!   `kept_region_bytes`, `kept_region_used`: the chunks paused runs moved
+//!   into the world's `Kept`, and what was frozen in them;
+//!   `most_region_held`: the most bytes of chunks held at once;
+//! - `most_fuel_spent`: the most waiting calls the computations of one
+//!   rule began (`waiting.rs`, `STEPS`).
 //!
 //! The totals of a run, with the programs net as the example:
 //!
@@ -54,13 +63,18 @@ pub(crate) fn measure(
         rounds_again,
         answered_at_once,
     } = counts;
+    let regions = luminus_rules::region_measure();
+    let most_fuel_spent = crate::waiting::most_fuel_spent();
     let computed = &mut world.computed;
     let line = format!(
         "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
          steps={steps}\tcomputations={}\tstopped={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
-         waited_in_place={}\ttrials={}\ttrial_instructions={}\n",
+         waited_in_place={}\ttrials={}\ttrial_instructions={}\t\
+         parts={}\tparts_with_region={}\tregion_bytes={}\tmost_region_bytes={}\t\
+         kept_region_bytes={}\tkept_region_used={}\tmost_region_held={}\t\
+         most_fuel_spent={most_fuel_spent}\n",
         computed.computations.total(),
         computed.stopped.total(),
         time.as_micros(),
@@ -68,6 +82,13 @@ pub(crate) fn measure(
         computed.waited_in_place.total(),
         computed.trials.total(),
         computed.trial_instructions.total(),
+        regions.parts,
+        regions.parts_with_region,
+        regions.bytes,
+        regions.most_bytes,
+        regions.kept_bytes,
+        regions.kept_used,
+        regions.most_held,
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

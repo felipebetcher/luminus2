@@ -140,6 +140,18 @@ std::thread_local! {
     static READS: RefCell<Vec<Wanted>> = const { RefCell::new(Vec::new()) };
 }
 
+std::thread_local! {
+    /// The most waiting calls the computations of one rule began on this
+    /// thread since the measure last read it: no rule reads it.
+    static MOST_SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The most waiting calls the computations of one rule began since the
+/// last call, for the measure (`measure.rs`).
+pub(crate) fn most_fuel_spent() -> u64 {
+    MOST_SPENT.with(|most| most.replace(0))
+}
+
 fn reads_now() -> usize {
     READS.with(|reads| reads.borrow().len())
 }
@@ -383,13 +395,16 @@ fn ended<O: Outcome>(
 ) -> (Budget, O) {
     READS.with(|reads| reads.borrow_mut().truncate(floor));
     match ending {
-        Driven::Done(result, left, steps) => (
-            Budget {
-                steps,
-                replies: left.replies,
-            },
-            result,
-        ),
+        Driven::Done(result, left, steps) => {
+            MOST_SPENT.with(|most| most.set(most.get().max(STEPS - steps)));
+            (
+                Budget {
+                    steps,
+                    replies: left.replies,
+                },
+                result,
+            )
+        }
         Driven::Spent(left) => (
             Budget {
                 steps: 0,

@@ -33,7 +33,7 @@
 //! of the calls in progress, on the run's stacks, and what they froze, in
 //! the run's region.
 
-use luminus_rules::{InRun, Region, Values, waits};
+use luminus_rules::{Chain, InRun, Region, Values, waits};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -871,13 +871,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(kept.value);
         }
         let mark = self.read_mark();
-        let mut opened = self.freeze(&[(value, mark)]);
+        // The values opened past `value`, each with where its reads began.
+        let mut opened = Chain::EMPTY;
         let mut at = value;
         while let Some(next) = self.open(at).await? {
             at = next;
-            opened = self.with(opened, (at, self.read_mark()));
+            opened = opened.with(self, (at, self.read_mark()));
         }
-        for &(each, from) in &opened[1..] {
+        for (each, from) in opened.last_first() {
             let key = self.under(each);
             if store.heads.get(&key).is_none() {
                 let reads = self.read_since(from);
