@@ -1,7 +1,7 @@
 # Computations as coroutines: the design
 
 Kept true as the conversion is built, on `explore/waits-4-8`. Steps 1
-to 4 of the order below are built.
+to 5 of the order below are built.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
@@ -193,8 +193,8 @@ Each is **built** and tested by a program of
   `Call` that must be used … a waiting call runs only where it is
   awaited" (the project's lints make it an error).
 - **A loop whose body waits keeps a `Copy` iterator.** Over `iter()`:
-  "error[E0277]: a loop whose body waits goes over a range, a slice or
-  `indices`: `std::slice::Iter<'_, u32>` is none of them", with "go over
+  "error[E0277]: a loop whose body waits goes over a range, a slice, an
+  array or `indices`: `std::slice::Iter<'_, u32>` is none of them", with "go over
   the indices of the items, or over a slice of them".
 - **A closure cannot wait.** "error: a closure cannot wait: it runs as
   plain code. Write a loop, or a `#[waits]` function", at the `.await`.
@@ -497,6 +497,73 @@ the comparison makes of plain code (`type_of`, `is_proof`, `row`, a
 class, the cells of an array). Both shrink as the callers and the plain
 code are converted (step 5). Trials, which test builds run at each wait
 in place, cost 4.5G of the test count.
+
+## The large cycle as waiting functions (step 5)
+
+**Built.** `unify.rs`, `reading.rs` and `reading/fractions.rs`,
+`equality.rs`, `propositions.rs`, `number_values.rs`, `declared.rs`,
+`computation.rs`, `arithmetic.rs` and the level of a sort
+(`universes.rs`) are waiting functions, and `World::named` with them.
+What each of them called of the others through `Reader::plain` is
+awaited; what they call of step 6's files (layouts, properties, cells,
+`rep`) still goes through it.
+
+- **An owner across an `.await` is `Owned`** (`luminus_rules`,
+  `runs/owned.rs`), the sibling of `Values` for what is not `Copy`. The
+  reading of a hole keeps its state, a problem, polynomials, maps of
+  what it read, in one `Owned<State>` handed to each of its functions
+  and changed in place between waits (`state.with(run, |state| ...)`);
+  a polynomial read before an `.await` and used after it is an
+  `Owned<Polynomial>`. An owned value is dropped when the call that made
+  it ends, as a list is freed; where the run pauses, the values it owns
+  move into the `Kept`, and each copy taken up owns a clone of them, so
+  the two copies of a trial change values of their own. A slot is taken
+  out while it is lent, so a closure that reaches its own value again
+  panics ("an owned value is lent once at a time"), and the stack may
+  grow while one is lent. The macro reads `Owned` as it reads `Values`:
+  a parameter of it is a list's, and no call returns one. Miri, Stacked
+  Borrows and Tree Borrows, passes the tests of the run with it.
+  - The design had no place for an owner across a wait. The other way
+    was the world's `Kept`, as a rule keeps its state: persistent arrays,
+    dictionaries and boxes, and the keys of the maps (a monomial, a list
+    of forms) interned in the store. It changes nothing in the executor,
+    but every change of the state is a new version kept until the
+    block's check ends, and the algebra of the reading would have been
+    written again over handles. `Owned` changes in place and keeps the
+    algebra as it was.
+- **A function that counts steps and waits on nothing takes the run**
+  (`sort_level(run, ..)`, `step(run)?`) and stays a plain function: no
+  coroutine, no bridge. One with plain callers left is a waiting
+  function until they are converted (`World::named`).
+- **What a step splits into, or drops, keeps its order without
+  removal.** The equations of a unification are a list that only grows:
+  a step that splits one pushes the new ones after the others, and one
+  dropped is marked (`unify.rs`). A rule's parameters a match binds are
+  a list of pairs, the first for a binder its value (`computation.rs`).
+- **The last resume point goes** (`Call::Typed`, the type of a value
+  found). With it go `Frame`, `Call`, `Handed`, `Record`, `Mark`,
+  `Given`, `Recorded` and the frames of `settled`: a plain step that
+  stops is taken again from its start, with the reply.
+- **A loop whose body waits goes over an array of `Copy` items** too
+  (`indices.rs`, `Array`), as `for side in [left, right]` is written.
+- **The store's list and the run's list.** The macro reads any type
+  named `Values` as a run's list, so a file that names both imports the
+  store's as `ValueList` (`equality.rs`).
+
+**Measured.**
+
+| | Test | Release | Nested runs | Plain levels | Steps run again | Waits in place |
+|---|---|---|---|---|---|---|
+| Step 4 | 360.77G | 245.03G | 42.4M | 10.3M | 5.39M | 18,267 |
+| Step 5 | 364.87G | 243.98G | 29.0M | 0.78M | 5.42M | 18,267 |
+
+Verdicts unchanged on the three nets; the engine's counts those of step
+3, block by block. Nested runs shrink by a third and plain levels to a
+tenth: what the cycle called of itself waits in place. The callers of
+the cycle are the features' steps, which are plain until step 7, so the
+nested runs left are theirs and those of step 6's files, and a stop
+under them is still taken again from the step's start: steps run again
+stay where they were.
 
 ## How it fits the engine
 

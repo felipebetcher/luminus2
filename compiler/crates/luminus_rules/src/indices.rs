@@ -6,7 +6,8 @@
 //!
 //! In a `#[waits]` function, the macro makes each loop whose body awaits
 //! go over `loop_over` of what it was written over: a range goes over its
-//! `indices`, a slice over a `Slice`.
+//! `indices`, a slice over a `Slice`, an array of `Copy` items over its
+//! `Array`, which holds them.
 //!
 //! Time: O(1) a step.
 
@@ -65,10 +66,28 @@ impl<'a, T> Iterator for Slice<'a, T> {
     }
 }
 
+/// The items of an array of `Copy` items, in order, by a `Copy` iterator
+/// that holds them.
+#[derive(Clone, Copy, Debug)]
+pub struct Array<T, const N: usize> {
+    items: [T; N],
+    next: usize,
+}
+
+impl<T: Copy, const N: usize> Iterator for Array<T, N> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<T> {
+        let item = *self.items.get(self.next)?;
+        self.next += 1;
+        Some(item)
+    }
+}
+
 /// What a loop whose body waits may go over: what gives a `Copy`
 /// iterator.
 #[diagnostic::on_unimplemented(
-    message = "a loop whose body waits goes over a range, a slice or `indices`: `{Self}` is none of them",
+    message = "a loop whose body waits goes over a range, a slice, an array or `indices`: `{Self}` is none of them",
     label = "the loop keeps its iterator across the wait, so the iterator is `Copy`",
     note = "go over the indices of the items, or over a slice of them"
 )]
@@ -110,6 +129,17 @@ impl<'a, T, const N: usize> LoopOver for &'a [T; N] {
 
     fn loop_over(self) -> Slice<'a, T> {
         Slice {
+            items: self,
+            next: 0,
+        }
+    }
+}
+
+impl<T: Copy, const N: usize> LoopOver for [T; N] {
+    type Iterator = Array<T, N>;
+
+    fn loop_over(self) -> Array<T, N> {
+        Array {
             items: self,
             next: 0,
         }

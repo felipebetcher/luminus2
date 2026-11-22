@@ -23,19 +23,26 @@
 //! so a constructor with no unifier has no value at the type, and nothing
 //! is searched or undone.
 //!
+//! Each function that may read an answer waits in place for it
+//! (`#[waits]`). The equations in work are a list of the run that only
+//! grows: a step that splits one pushes the new equations after the
+//! others, and one dropped is marked, so the order is that of a list
+//! whose equations are removed.
+//!
 //! Time: each step one comparison, or one walk of the side a variable is
 //! solved as and of the types of the variables bound after it that it
 //! meets; a solution starts the list again, so O(solutions × equations)
 //! steps. Space: the equations.
 
+use luminus_rules::{Values, waits};
+use luminus_terms::{Declaration, Read as _};
+
 use crate::World;
 use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::{Context, Wrong};
-use luminus_terms::{Declaration, Read as _};
 
 /// Two values a branch takes to be one, each with its type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -47,15 +54,16 @@ pub struct Equation {
 }
 
 /// What one rule does with one equation.
+#[derive(Clone, Copy)]
 enum Step {
     /// No rule fits it now.
     Waits,
     Dropped,
-    /// Dropped, with a variable solved: an equation that waited may fit
-    /// a rule now.
-    Solved,
-    /// Replaced by these, which go after the others.
-    Split(Vec<Equation>),
+    /// Dropped, with a variable solved as these refinements say: an
+    /// equation that waited may fit a rule now.
+    Solved(Refinements),
+    /// Replaced by the equations pushed after the others.
+    Split,
     Never,
 }
 
@@ -71,6 +79,7 @@ enum Occurs {
 
 /// A unification in work: what it reads, its refinements growing as it
 /// solves, and the variables in scope.
+#[derive(Clone, Copy)]
 pub struct Unifying<'w, 'b> {
     pub reader: Reader<'w, 'b>,
     pub context: Context,
@@ -89,68 +98,101 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
     }
 
-    fn world(&self) -> &'w World<'b> {
+    fn world(self) -> &'w World<'b> {
         self.reader.world
     }
 
     /// What is solved so far.
-    pub fn refinements(&self) -> Refinements {
+    pub fn refinements(self) -> Refinements {
         self.reader.refinements
     }
 
-    /// The equations no rule fits, where they have a unifier; none where
+    /// The unification that solved `equations`, where they have a unifier,
+    /// with the equations no rule fits; none where they have none.
+    #[waits]
+    pub fn unified<'a>(
+        self,
+        equations: &'a [Equation],
+    ) -> Result<Option<(Unifying<'w, 'b>, Vec<Equation>)>, Wrong> {
+        let given = Values::of(run, equations);
+        let left = Values::new(run);
+        let unified = self.unify(given, left).await?;
+        Ok(unified.map(|unifying| (unifying, left.read(&run).to_vec())))
+    }
+
+    /// The unification that solved `equations`, where they have a
+    /// unifier, the equations no rule fits pushed to `left`; none where
     /// they have none.
+    #[waits]
     pub fn unify(
-        &mut self,
-        work: &mut Work<'_>,
-        mut equations: Vec<Equation>,
-    ) -> Result<Option<Vec<Equation>>, Wrong> {
+        self,
+        equations: Values<Equation>,
+        left: Values<Equation>,
+    ) -> Result<Option<Unifying<'w, 'b>>, Wrong> {
+        let all = Values::of(run, equations.read(&run));
+        // The indices of the equations dropped.
+        let dropped: Values<usize> = Values::new(run);
+        let mut unifying = self;
         let mut at = 0;
-        while at < equations.len() {
-            work.step()?;
-            match self.step(work, equations[at])? {
+        while at < all.len() {
+            if dropped.read(&run).contains(&at) {
+                at += 1;
+                continue;
+            }
+            step(run)?;
+            match unifying.step(all.get(at), all).await? {
                 Step::Waits => at += 1,
-                Step::Dropped => {
-                    equations.remove(at);
+                Step::Dropped | Step::Split => {
+                    dropped.push(run, at);
+                    at += 1;
                 }
-                Step::Solved => {
-                    equations.remove(at);
+                Step::Solved(refinements) => {
+                    unifying.reader.refinements = refinements;
+                    dropped.push(run, at);
                     at = 0;
-                }
-                Step::Split(more) => {
-                    equations.remove(at);
-                    equations.extend(more);
                 }
                 Step::Never => return Ok(None),
             }
         }
-        Ok(Some(equations))
+        for index in 0..all.len() {
+            if !dropped.read(&run).contains(&index) {
+                left.push(run, all.get(index));
+            }
+        }
+        Ok(Some(unifying))
     }
 
     /// Whether two values are one, under what is solved. Two values
     /// conversion does not show one are not, here: a rule that does not
     /// fit leaves the equation, which a branch then states. Their levels
     /// are aside: an equation is at every level.
-    pub fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
+    #[waits]
+    pub fn same(self, left: Value, right: Value) -> Result<bool, Wrong> {
         let depth = self.world().depth(self.context);
-        let same = self.reader.compare(depth, left, right, Comparison::Same);
-        match same.driven(work) {
+        match self
+            .reader
+            .compare(depth, left, right, Comparison::Same)
+            .await
+        {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,
         }
     }
 
-    fn step(&mut self, work: &mut Work<'_>, equation: Equation) -> Result<Step, Wrong> {
-        if !self.same(work, equation.left_type, equation.right_type)? {
+    /// What one rule does with `equation`; equations it is split into
+    /// are pushed to `more`.
+    #[waits]
+    fn step(self, equation: Equation, more: Values<Equation>) -> Result<Step, Wrong> {
+        if !self.same(equation.left_type, equation.right_type).await? {
             return Ok(Step::Waits);
         }
-        if self.same(work, equation.left, equation.right)? {
+        if self.same(equation.left, equation.right).await? {
             return Ok(Step::Dropped);
         }
-        let left = self.reader.weak_head(equation.left).driven(work)?;
-        let right = self.reader.weak_head(equation.right).driven(work)?;
+        let left = self.reader.weak_head(equation.left).await?;
+        let right = self.reader.weak_head(equation.right).await?;
         let store = self.reader.store();
-        let variable = |value: Value| match store.node(value) {
+        let variable = move |value: Value| match store.node(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine,
@@ -159,21 +201,30 @@ impl<'w, 'b> Unifying<'w, 'b> {
         };
         // Of two variables the one bound later is solved first: a
         // variable is bound after those its type mentions.
-        let sides = match (variable(left), variable(right)) {
-            (Some(one), Some(other)) if other > one => vec![(other, left), (one, right)],
-            (Some(one), Some(other)) => vec![(one, right), (other, left)],
-            (Some(one), None) => vec![(one, right)],
-            (None, Some(other)) => vec![(other, left)],
-            (None, None) => Vec::new(),
-        };
+        let sides: Values<(u32, Value)> = Values::new(run);
+        match (variable(left), variable(right)) {
+            (Some(one), Some(other)) if other > one => {
+                sides.push(run, (other, left));
+                sides.push(run, (one, right));
+            }
+            (Some(one), Some(other)) => {
+                sides.push(run, (one, right));
+                sides.push(run, (other, left));
+            }
+            (Some(one), None) => sides.push(run, (one, right)),
+            (None, Some(other)) => sides.push(run, (other, left)),
+            (None, None) => {}
+        }
         if !sides.is_empty() {
             for (level, value) in sides {
-                let mut seen = Vec::new();
-                match self.occurs(work, level, value, true, &mut seen)? {
+                let seen = Values::new(run);
+                match self.occurs(level, value, true, seen).await? {
                     Occurs::No => {
-                        self.reader.refinements =
-                            store.refine(self.reader.refinements, level, value);
-                        return Ok(Step::Solved);
+                        return Ok(Step::Solved(store.refine(
+                            self.reader.refinements,
+                            level,
+                            value,
+                        )));
                     }
                     Occurs::UnderConstructors => return Ok(Step::Never),
                     Occurs::Somewhere => {}
@@ -181,10 +232,14 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             return Ok(Step::Waits);
         }
-        match (
-            self.reader.rigid_parts(left),
-            self.reader.rigid_parts(right),
-        ) {
+        let rigid = move |value: Value| {
+            self.reader
+                .rigid_parts(value)
+                .map(|(global, instance, arguments)| {
+                    (global, instance, Values::of(run, &arguments))
+                })
+        };
+        match (rigid(left), rigid(right)) {
             (
                 Some((one, instance, one_arguments)),
                 Some((other, other_instance, other_arguments)),
@@ -201,44 +256,43 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     return Ok(Step::Never);
                 }
                 let parameters = self.reader.parameters_of_constructor(one)? as usize;
-                let declared = |instance| {
-                    let declaration = self
-                        .world()
-                        .source(one.source)
-                        .declaration(one.member)
-                        .ok_or(Wrong::Malformed)?;
-                    Ok::<_, Wrong>((one.source, instance, declaration.type_()))
-                };
-                let left_closure = self.declared_closure(work, declared(instance)?)?;
-                let right_closure = self.declared_closure(work, declared(other_instance)?)?;
+                let declared = self
+                    .world()
+                    .source(one.source)
+                    .declaration(one.member)
+                    .ok_or(Wrong::Malformed)?
+                    .type_();
+                let left_closure = self
+                    .declared_closure((one.source, instance, declared))
+                    .await?;
+                let right_closure = self
+                    .declared_closure((one.source, other_instance, declared))
+                    .await?;
                 let (Some(left_closure), Some(right_closure)) = (left_closure, right_closure)
                 else {
-                    return Ok(Step::Split(Vec::new()));
+                    return Ok(Step::Split);
                 };
-                Ok(Step::Split(self.pairs(
-                    work,
+                self.pairs(
                     (left_closure, right_closure),
                     parameters,
-                    &one_arguments,
-                    &other_arguments,
-                )?))
+                    (one_arguments, other_arguments),
+                    more,
+                )
+                .await?;
+                Ok(Step::Split)
             }
             _ => match (store.node(left), store.node(right)) {
                 (Node::Tuple(one), Node::Tuple(other)) => {
                     let Node::TupleType(closure) =
-                        store.node(self.reader.weak_head(equation.left_type).driven(work)?)
+                        store.node(self.reader.weak_head(equation.left_type).await?)
                     else {
                         return Ok(Step::Waits);
                     };
-                    let one = store.list(one).to_vec();
-                    let other = store.list(other).to_vec();
-                    Ok(Step::Split(self.pairs(
-                        work,
-                        (closure, closure),
-                        0,
-                        &one,
-                        &other,
-                    )?))
+                    let one = Values::of(run, store.list(one));
+                    let other = Values::of(run, store.list(other));
+                    self.pairs((closure, closure), 0, (one, other), more)
+                        .await?;
+                    Ok(Step::Split)
                 }
                 _ => Ok(Step::Waits),
             },
@@ -246,7 +300,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
     }
 
     /// The former of a constructor; none for a member that is none.
-    fn former_of(&self, global: Global) -> Option<luminus_terms::Member> {
+    fn former_of(self, global: Global) -> Option<luminus_terms::Member> {
         match self
             .world()
             .source(global.source)
@@ -259,9 +313,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// The closure of a declared type that is a function type; none for
     /// any other.
+    #[waits]
     fn declared_closure(
-        &self,
-        work: &mut Work<'_>,
+        self,
         (source, instance, type_): (
             crate::values::Source,
             crate::values::Instance,
@@ -271,7 +325,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let value = self
             .reader
             .evaluate(source, instance, crate::values::Environment::EMPTY, type_)
-            .driven(work)?;
+            .await?;
         Ok(match self.reader.store().node(value) {
             Node::FunctionType { closure, .. } => Some(closure),
             _ => None,
@@ -280,93 +334,83 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// An equation for each pair of arguments past the first
     /// `parameters`, each at the type its binder has under the arguments
-    /// before it, on its own side.
+    /// before it, on its own side, pushed to `equations`.
+    #[waits]
     fn pairs(
-        &self,
-        work: &mut Work<'_>,
+        self,
         (left_closure, right_closure): (Closure, Closure),
         parameters: usize,
-        one: &[Value],
-        other: &[Value],
-    ) -> Result<Vec<Equation>, Wrong> {
+        (one, other): (Values<Value>, Values<Value>),
+        equations: Values<Equation>,
+    ) -> Result<(), Wrong> {
         if one.len() != other.len() || one.len() > self.reader.binders(left_closure) {
             return Err(Wrong::Malformed);
         }
-        let mut equations = Vec::with_capacity(one.len().saturating_sub(parameters));
         for position in parameters..one.len() {
-            equations.push(Equation {
-                left: one[position],
-                right: other[position],
-                left_type: self
-                    .reader
-                    .binder_type_slice(left_closure, &one[..position])
-                    .driven(work)?,
-                right_type: self
-                    .reader
-                    .binder_type_slice(right_closure, &other[..position])
-                    .driven(work)?,
-            });
+            let before = Values::of(run, &one.read(&run)[..position]);
+            let left_type = self.reader.binder_type(left_closure, before).await?;
+            let before = Values::of(run, &other.read(&run)[..position]);
+            let right_type = self.reader.binder_type(right_closure, before).await?;
+            equations.push(
+                run,
+                Equation {
+                    left: one.get(position),
+                    right: other.get(position),
+                    left_type,
+                    right_type,
+                },
+            );
         }
-        Ok(equations)
+        Ok(())
     }
 
     /// Where the variable at `level` stands in `value`, read at its weak
     /// heads: a variable bound after it that the value mentions is read
     /// in its type too, once (`seen`). `constructors` says that only
     /// constructors stand above.
+    #[waits]
     fn occurs(
-        &self,
-        work: &mut Work<'_>,
+        self,
         level: u32,
         value: Value,
         constructors: bool,
-        seen: &mut Vec<u32>,
+        seen: Values<u32>,
     ) -> Result<Occurs, Wrong> {
-        work.nested(|work| self.occurs_in(work, level, value, constructors, seen))
-    }
-
-    fn occurs_in(
-        &self,
-        work: &mut Work<'_>,
-        level: u32,
-        value: Value,
-        constructors: bool,
-        seen: &mut Vec<u32>,
-    ) -> Result<Occurs, Wrong> {
-        work.step()?;
+        step(run)?;
         let store = self.reader.store();
-        let value = self.reader.weak_head(value).driven(work)?;
+        let value = self.reader.weak_head(value).await?;
         let mut found = Occurs::No;
         match store.node(value) {
             Node::Sort { .. } => {}
             Node::FunctionType { closure, .. }
             | Node::Function { closure, .. }
             | Node::TupleType(closure) => {
-                found = found.max(self.occurs_in_closure(work, level, closure, seen)?);
+                found = found.max(self.occurs_in_closure(level, closure, seen).await?);
             }
             Node::Tuple(fields) => {
-                for field in store.list(fields).to_vec() {
-                    found = found.max(self.occurs(work, level, field, constructors, seen)?);
+                for field in store.list(fields) {
+                    found = found.max(self.occurs(level, *field, constructors, seen).await?);
                 }
             }
             Node::Rigid {
                 global, arguments, ..
             } => {
                 let under = constructors && self.former_of(global).is_some();
-                for argument in store.list(arguments).to_vec() {
-                    found = found.max(self.occurs(work, level, argument, under, seen)?);
+                for argument in store.list(arguments) {
+                    found = found.max(self.occurs(level, *argument, under, seen).await?);
                 }
             }
             Node::Proof { proposition } => {
-                found = found.max(self.occurs(work, level, proposition, false, seen)?);
+                found = found.max(self.occurs(level, proposition, false, seen).await?);
             }
             Node::Ap {
                 family,
                 left,
                 right,
             } => {
-                for part in [family, left, right] {
-                    found = found.max(self.occurs(work, level, part, false, seen)?);
+                for index in 0..3 {
+                    let part = [family, left, right][index];
+                    found = found.max(self.occurs(level, part, false, seen).await?);
                 }
             }
             // A function no term writes stands only in the rows a type
@@ -374,16 +418,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Family(_) => found = Occurs::Somewhere,
             Node::Natural { .. } => {}
             Node::Offset { rest, .. } => {
-                found = found.max(self.occurs(work, level, rest, constructors, seen)?);
+                found = found.max(self.occurs(level, rest, constructors, seen).await?);
             }
             Node::Word { type_, .. } => {
-                found = found.max(self.occurs(work, level, type_, false, seen)?);
+                found = found.max(self.occurs(level, type_, false, seen).await?);
             }
             Node::Allocated { call, .. } => {
-                found = found.max(self.occurs(work, level, call, false, seen)?);
+                found = found.max(self.occurs(level, call, false, seen).await?);
             }
             Node::Waits { head, spine } => {
-                let eliminations = store.eliminations(spine);
+                let eliminations = Values::of(run, &store.eliminations(spine));
                 if let Head::Variable(other) = head {
                     if other == level {
                         return Ok(if constructors && eliminations.is_empty() {
@@ -392,42 +436,43 @@ impl<'w, 'b> Unifying<'w, 'b> {
                             Occurs::Somewhere
                         });
                     }
-                    if other > level && !seen.contains(&other) {
-                        seen.push(other);
+                    if other > level && !seen.read(&run).contains(&other) {
+                        seen.push(run, other);
                         let depth = self.world().depth(self.context);
                         let index = depth.checked_sub(other + 1).ok_or(Wrong::Malformed)?;
                         let type_ = self
                             .world()
                             .type_of(self.context, index)
                             .ok_or(Wrong::Malformed)?;
-                        if self.occurs(work, level, type_, false, seen)? != Occurs::No {
+                        if self.occurs(level, type_, false, seen).await? != Occurs::No {
                             found = Occurs::Somewhere;
                         }
                     }
                 }
                 if let Head::Join(statement) = head {
-                    found = found.max(self.occurs_in_statement(work, level, statement, seen)?);
+                    found = found.max(self.occurs_in_statement(level, statement, seen).await?);
                 }
                 if let Head::Cast(cast) = head {
-                    for part in [cast.from, cast.to, cast.value] {
-                        found = found.max(self.occurs(work, level, part, false, seen)?);
+                    for index in 0..3 {
+                        let part = [cast.from, cast.to, cast.value][index];
+                        found = found.max(self.occurs(level, part, false, seen).await?);
                     }
                 }
                 for elimination in eliminations {
                     let met = match elimination {
                         Elimination::Apply(arguments) => {
                             let mut met = Occurs::No;
-                            for argument in store.list(arguments).to_vec() {
-                                met = met.max(self.occurs(work, level, argument, false, seen)?);
+                            for argument in store.list(arguments) {
+                                met = met.max(self.occurs(level, *argument, false, seen).await?);
                             }
                             met
                         }
                         Elimination::Project(_) | Elimination::Field { .. } => Occurs::No,
                         Elimination::Match(closure) => {
-                            self.occurs_in_closure(work, level, closure, seen)?
+                            self.occurs_in_closure(level, closure, seen).await?
                         }
                         Elimination::Take(statement) => {
-                            self.occurs_in_statement(work, level, statement, seen)?
+                            self.occurs_in_statement(level, statement, seen).await?
                         }
                     };
                     found = found.max(met);
@@ -444,12 +489,12 @@ impl<'w, 'b> Unifying<'w, 'b> {
     /// Where the variable stands in what a statement of a sequence can
     /// see of its environment: the sequence's scope and the names before
     /// it.
+    #[waits]
     fn occurs_in_statement(
-        &self,
-        work: &mut Work<'_>,
+        self,
         level: u32,
         statement: Statement,
-        seen: &mut Vec<u32>,
+        seen: Values<u32>,
     ) -> Result<Occurs, Wrong> {
         let store = self.reader.store();
         let statement = store.statement_closure(statement);
@@ -460,7 +505,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            if self.occurs(work, level, value, false, seen)? != Occurs::No {
+            if self.occurs(level, value, false, seen).await? != Occurs::No {
                 found = Occurs::Somewhere;
             }
         }
@@ -469,25 +514,31 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// Where the variable stands in what a closure's term names of its
     /// environment.
+    #[waits]
     fn occurs_in_closure(
-        &self,
-        work: &mut Work<'_>,
+        self,
         level: u32,
         closure: Closure,
-        seen: &mut Vec<u32>,
+        seen: Values<u32>,
     ) -> Result<Occurs, Wrong> {
         let store = self.reader.store();
         let block = self.world().source(closure.source);
         let range = block.free_range(closure.term);
         // Only the variables the term names: one bound after them is in
         // its range and no part of it.
-        let named = crate::computation::parameters_named(block, closure.term, range);
+        let named = Values::of(
+            run,
+            &crate::computation::parameters_named(block, closure.term, range),
+        );
         let mut found = Occurs::No;
-        for index in (0..range).filter(|index| named[(range - index - 1) as usize]) {
+        for index in 0..range {
+            if !named.get((range - index - 1) as usize) {
+                continue;
+            }
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            if self.occurs(work, level, value, false, seen)? != Occurs::No {
+            if self.occurs(level, value, false, seen).await? != Occurs::No {
                 found = Occurs::Somewhere;
             }
         }

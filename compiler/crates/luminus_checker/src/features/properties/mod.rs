@@ -963,7 +963,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         instance: Instance,
         arguments: &[Value],
     ) -> Result<Vec<bool>, Wrong> {
-        let declared = self.declared_type(work, global, instance)?;
+        let declared = self.reader.declared_type(global, instance).driven(work)?;
         let Node::FunctionType { closure, .. } = self
             .store()
             .node(self.reader.weak_head(declared).driven(work)?)
@@ -983,16 +983,6 @@ impl<'w, 'b> Walk<'w, 'b> {
         Ok(sorts)
     }
 
-    /// The declared type of a member, read under `instance`.
-    fn declared_type(
-        &self,
-        work: &mut Work<'_>,
-        global: Global,
-        instance: Instance,
-    ) -> Result<Value, Wrong> {
-        self.reader.declared_type(work, global, instance)
-    }
-
     /// The class the sort that ends the declared type of a member writes,
     /// at its arguments. None where it writes none.
     fn stated_class(
@@ -1002,7 +992,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         instance: Instance,
         arguments: Values,
     ) -> Result<Option<Class>, Wrong> {
-        let mut sort = self.declared_type(work, global, instance)?;
+        let mut sort = self.reader.declared_type(global, instance).driven(work)?;
         let arguments = self.store().list(arguments).to_vec();
         // Applied to all it takes, of none where it takes none.
         if let Node::FunctionType { closure, .. } =
@@ -1183,7 +1173,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         constructor: Global,
         instance: Instance,
     ) -> Result<Option<Closure>, Wrong> {
-        let declared = self.declared_type(work, constructor, instance)?;
+        let declared = self
+            .reader
+            .declared_type(constructor, instance)
+            .driven(work)?;
         Ok(match self.store().node(declared) {
             Node::FunctionType { closure, .. } => Some(closure),
             _ => None,
@@ -1232,7 +1225,8 @@ impl<'w, 'b> Walk<'w, 'b> {
             refinements: self.world.refinements(context),
             ..self.reader
         }
-        .type_of(work, value)
+        .type_of(value)
+        .driven(work)
     }
 
     /// The class of the sort a value that waits, read in `context`,

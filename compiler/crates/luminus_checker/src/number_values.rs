@@ -32,10 +32,11 @@
 use luminus_structures::natural;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
 
+use luminus_rules::{Owned, Run, Values, waits};
+
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::Wrong;
 
 /// What a type is to a number written at it.
@@ -53,6 +54,7 @@ pub enum NumberType {
 
 /// A number of the `Natural` read one layer deep: its closed part, and
 /// the value that is more than, where it is not closed.
+#[derive(Clone)]
 struct Layer {
     closed: Vec<u32>,
     rest: Option<Value>,
@@ -203,17 +205,22 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// What a type, at its weak head, is to a number written at it.
-    pub fn number_type(self, work: &mut Work<'_>, type_: Value) -> Result<NumberType, Wrong> {
-        let Some((global, instance, arguments)) = self.applied(type_) else {
+    #[waits]
+    pub fn number_type(self, type_: Value) -> Result<NumberType, Wrong> {
+        let Some((global, instance, arguments)) = self
+            .applied(type_)
+            .map(|(global, instance, arguments)| (global, instance, Values::of(run, &arguments)))
+        else {
             return Ok(NumberType::Other);
         };
         Ok(match self.known(global) {
             Some(Known::Natural) if arguments.is_empty() => NumberType::Natural(global),
             Some(Known::FixedInteger { sign, width }) if arguments.len() == 2 => {
                 let mut numbers = [None; 2];
-                for (position, of) in [sign, width].into_iter().enumerate() {
+                for position in 0..2 {
+                    let of = [sign, width][position];
                     let (of, _) = self.global(global.source, instance, of, None);
-                    let argument = self.weak_head(arguments[position]).driven(work)?;
+                    let argument = self.weak_head(arguments.get(position)).await?;
                     if let Some((constructor, _, _)) = self.rigid_parts(argument)
                         && let Some(Declaration::Constructor { former, number, .. }) = self
                             .world
@@ -239,22 +246,21 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The value of a number, a number more than a value, or a list, as
     /// the type its term states makes it.
-    pub fn literal(self, work: &mut Work<'_>, closure: Closure) -> Result<Value, Wrong> {
+    #[waits]
+    pub fn literal(self, closure: Closure) -> Result<Value, Wrong> {
         let store = self.store();
         let block = self.world.source(closure.source);
-        let evaluate = |work: &mut Work<'_>, term| {
-            self.evaluate(closure.source, closure.instance, closure.environment, term)
-                .driven(work)
-        };
+        let (source, instance, environment) =
+            (closure.source, closure.instance, closure.environment);
         match block.form(closure.term) {
             Form::Number {
                 type_,
                 negative,
                 magnitude,
             } => {
-                let type_ = evaluate(work, type_)?;
-                let type_ = self.weak_head(type_).driven(work)?;
-                Ok(match self.number_type(work, type_)? {
+                let type_ = self.evaluate(source, instance, environment, type_).await?;
+                let type_ = self.weak_head(type_).await?;
+                Ok(match self.number_type(type_).await? {
                     NumberType::Natural(natural) if !negative => {
                         self.natural_number(natural, magnitude)
                     }
@@ -267,18 +273,23 @@ impl<'w, 'b> Reader<'w, 'b> {
                 })
             }
             Form::Offset { type_, by, rest } => {
-                let type_ = evaluate(work, type_)?;
-                let type_ = self.weak_head(type_).driven(work)?;
-                let NumberType::Natural(natural) = self.number_type(work, type_)? else {
+                let type_ = self.evaluate(source, instance, environment, type_).await?;
+                let type_ = self.weak_head(type_).await?;
+                let NumberType::Natural(natural) = self.number_type(type_).await? else {
                     return Err(Wrong::Malformed);
                 };
-                let rest = evaluate(work, rest)?;
+                let rest = self.evaluate(source, instance, environment, rest).await?;
                 Ok(self.more(natural, by, rest))
             }
             Form::List { type_, items } => {
-                let type_ = evaluate(work, type_)?;
-                let type_ = self.weak_head(type_).driven(work)?;
-                let Some((former, instance, parameters)) = self.rigid_parts(type_) else {
+                let type_ = self.evaluate(source, instance, environment, type_).await?;
+                let type_ = self.weak_head(type_).await?;
+                let Some((former, list_instance, parameters)) =
+                    self.rigid_parts(type_)
+                        .map(|(former, instance, parameters)| {
+                            (former, instance, Values::of(run, &parameters))
+                        })
+                else {
                     return Err(Wrong::Malformed);
                 };
                 let constructors = self.world.source(former.source).constructors(former.member);
@@ -290,13 +301,16 @@ impl<'w, 'b> Reader<'w, 'b> {
                     source: former.source,
                     member,
                 };
-                let mut list = self.constructed(constructor(*empty), instance, &parameters);
-                let mut arguments = parameters.clone();
-                for index in (0..items.len()).rev() {
-                    let item = evaluate(work, items.get(index))?;
-                    arguments.truncate(parameters.len());
+                let (empty, prepend) = (constructor(*empty), constructor(*prepend));
+                let mut list = self.constructed(empty, list_instance, parameters.read(&run));
+                for back in 0..items.len() {
+                    let index = items.len() - 1 - back;
+                    let item = self
+                        .evaluate(source, instance, environment, items.get(index))
+                        .await?;
+                    let mut arguments = parameters.read(&run).to_vec();
                     arguments.extend([item, list]);
-                    list = self.constructed(constructor(*prepend), instance, &arguments);
+                    list = self.constructed(prepend, list_instance, &arguments);
                 }
                 Ok(list)
             }
@@ -309,9 +323,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// first applications, which give every binder, computed, then what
     /// the rest of the spine does to it. None where the rules do not
     /// compute it, and the call opens as any other.
+    #[waits]
     pub fn computed(
         self,
-        work: &mut Work<'_>,
         global: Global,
         instance: Instance,
         spine: Spine,
@@ -325,55 +339,67 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let store = self.store();
-        let eliminations = store.eliminations(spine);
-        let mut arguments = Vec::with_capacity(binders);
-        let mut used = 0;
-        for elimination in &eliminations {
-            match elimination {
-                Elimination::Apply(given) if arguments.len() < binders => {
-                    arguments.extend_from_slice(store.list(*given));
-                    used += 1;
+        let (arguments, rest) = {
+            let eliminations = store.eliminations(spine);
+            let mut arguments = Vec::with_capacity(binders);
+            let mut used = 0;
+            for elimination in &eliminations {
+                match elimination {
+                    Elimination::Apply(given) if arguments.len() < binders => {
+                        arguments.extend_from_slice(store.list(*given));
+                        used += 1;
+                    }
+                    _ => break,
                 }
-                _ => break,
             }
-        }
-        if arguments.len() != binders || binders == 0 {
-            return Ok(None);
-        }
+            if arguments.len() != binders || binders == 0 {
+                return Ok(None);
+            }
+            (
+                Values::of(run, &arguments),
+                Values::of(run, &eliminations[used..]),
+            )
+        };
+        let reader = self;
         let called = match known {
             Some(known @ (Known::Operation { .. } | Known::NumberOf { .. })) => {
-                self.called(work, global, instance, known, &arguments)?
+                self.called(global, instance, known, arguments).await?
             }
             Some(Known::FromBits { .. }) => None,
-            Some(Known::Layout) => match arguments[..] {
-                [type_] => self.layout_call(work, (global, instance), type_)?,
-                _ => None,
-            },
-            Some(Known::Rep { layout }) => match arguments[..] {
-                [type_, value] => {
-                    self.rep_call(work, (global, instance), layout, [type_, value])?
+            Some(Known::Layout) => match *arguments.read(&run) {
+                [type_] => {
+                    reader
+                        .plain(move |work| reader.layout_call(work, (global, instance), type_))
+                        .await?
                 }
                 _ => None,
             },
-            Some(Known::Allocates) => self.allocated(work, global, instance, &arguments)?,
+            Some(Known::Rep { layout }) => match *arguments.read(&run) {
+                [type_, value] => {
+                    reader
+                        .plain(move |work| {
+                            reader.rep_call(work, (global, instance), layout, [type_, value])
+                        })
+                        .await?
+                }
+                _ => None,
+            },
+            Some(Known::Allocates) => self.allocated(global, instance, arguments).await?,
             // `outer` of the address of a field is the address of its
             // record (`language/memory.md`, The record of a field).
-            Some(Known::Outer) => match arguments[..] {
-                [_, _, field, _] => self.field_of(field).driven(work)?.map(|(record, _)| record),
+            Some(Known::Outer) => match *arguments.read(&run) {
+                [_, _, field, _] => self.field_of(field).await?.map(|(record, _)| record),
                 _ => None,
             },
-            Some(Known::Packing { packs, .. }) => match arguments[..] {
-                [_, item] => self.unpacked(work, packs, item)?,
+            Some(Known::Packing { packs, .. }) => match *arguments.read(&run) {
+                [_, item] => self.unpacked(packs, item).await?,
                 _ => None,
             },
-            _ if declared => self.declared_value(work, global, instance, &arguments)?,
+            _ if declared => self.declared_value(global, instance, arguments).await?,
             _ => None,
         };
         match called {
-            Some(value) => self
-                .eliminate_slice(value, &eliminations[used..])
-                .driven(work)
-                .map(Some),
+            Some(value) => self.eliminate(value, rest).await.map(Some),
             None => Ok(None),
         }
     }
@@ -381,13 +407,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `pack(T, unpack(U, x))` or `unpack(T, pack(U, x))` is `x`: each
     /// undoes the other, keeping the bytes (`language/memory.md`, Bytes;
     /// `luminus_terms`, `Known::Packing`). None for any other item.
-    fn unpacked(
-        self,
-        work: &mut Work<'_>,
-        packs: bool,
-        item: Value,
-    ) -> Result<Option<Value>, Wrong> {
-        let item = self.weak_head(item).driven(work)?;
+    #[waits]
+    fn unpacked(self, packs: bool, item: Value) -> Result<Option<Value>, Wrong> {
+        let item = self.weak_head(item).await?;
         let Some((inner, _, arguments)) = self.applied(item) else {
             return Ok(None);
         };
@@ -401,13 +423,13 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A call of an operation of the `Natural` or of the number of a
     /// word, computed where the rules compute it.
+    #[waits]
     fn called(
         self,
-        work: &mut Work<'_>,
         global: Global,
         instance: Instance,
         known: Known,
-        arguments: &[Value],
+        arguments: Values<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         match known {
@@ -421,17 +443,17 @@ impl<'w, 'b> Reader<'w, 'b> {
                     instance,
                     natural: system,
                 };
-                self.operate(work, call, operation, arguments)
+                self.operate(call, operation, arguments).await
             }
             Known::NumberOf { number, of } => {
-                let Some(&word) = arguments.last() else {
+                let Some(&word) = arguments.read(&run).last() else {
                     return Ok(None);
                 };
-                let mut word = self.weak_head(word).driven(work)?;
+                let mut word = self.weak_head(word).await?;
                 // The bits of a float literal are the word it is made of.
                 if number == NumberOf::Bits {
                     match self.float_literal(word) {
-                        Some(bits) => word = self.weak_head(bits).driven(work)?,
+                        Some(bits) => word = self.weak_head(bits).await?,
                         None => return Ok(None),
                     }
                 }
@@ -517,9 +539,10 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// A value of the `Natural` at its weak head, one layer deep.
-    fn layer(self, work: &mut Work<'_>, natural: Global, value: Value) -> Result<Layer, Wrong> {
+    #[waits]
+    fn layer(self, natural: Global, value: Value) -> Result<Layer, Wrong> {
         let store = self.store();
-        let value = self.weak_head(value).driven(work)?;
+        let value = self.weak_head(value).await?;
         Ok(match store.node(value) {
             Node::Natural {
                 natural: of,
@@ -546,20 +569,22 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// An operation of the `Natural` on its operands, by the equations
     /// it is stated to meet: computed where they are closed, and a step
     /// that peels a closed part where one is.
+    #[waits]
     fn operate(
         self,
-        work: &mut Work<'_>,
         call: Call,
         operation: Operation,
-        arguments: &[Value],
+        given: Values<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let natural = call.natural;
-        let mut layers = Vec::with_capacity(arguments.len());
-        for argument in arguments {
-            let layer = self.layer(work, natural, *argument)?;
-            charge(work, layer.closed.len())?;
-            layers.push(layer);
+        let layers = Owned::new(run, Vec::<Layer>::with_capacity(given.len()));
+        for argument in given {
+            let layer = self.layer(natural, argument).await?;
+            charge(run, layer.closed.len())?;
+            layers.with(run, |layers| layers.push(layer));
         }
+        let layers = layers.with(run, std::mem::take);
+        let arguments = given.read(&run);
         let closed: Option<Vec<&[u32]>> = layers
             .iter()
             .map(|layer| layer.rest.is_none().then_some(&layer.closed[..]))
@@ -589,7 +614,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 None,
             ) if !a.closed.is_empty() && !b.closed.is_empty() => Some(self.cancelled(call, a, b)),
             (Operation::Product { .. }, _, Some([a, b])) => {
-                charge(work, a.len() * b.len())?;
+                charge(run, a.len() * b.len())?;
                 number(natural::product(a, b))
             }
             (Operation::Product { .. }, [a, _], None) if a.is_zero() => number(Vec::new()),
@@ -598,18 +623,18 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Some(power) = natural::to_word(w) else {
                     return Err(Wrong::Bound);
                 };
-                charge(work, usize::try_from(power / 32).unwrap_or(usize::MAX))?;
+                charge(run, usize::try_from(power / 32).unwrap_or(usize::MAX))?;
                 number(natural::shifted_left(&[1], power))
             }
             (Operation::QuotientCount, _, Some([a, d, q, u])) => {
-                charge(work, a.len() * d.len())?;
+                charge(run, a.len() * d.len())?;
                 number(match counted(a, d, u) {
                     Some((quotients, _)) => natural::sum(q, &quotients),
                     None => q.to_vec(),
                 })
             }
             (Operation::RemainderCount, _, Some([a, d, u])) => {
-                charge(work, a.len() * d.len())?;
+                charge(run, a.len() * d.len())?;
                 number(match counted(a, d, u) {
                     Some((_, at)) => at,
                     None => natural::difference(u, a).unwrap_or_default(),
@@ -686,9 +711,9 @@ impl Call {
 }
 
 /// A step of the budget for each word a computation reads or makes.
-fn charge(work: &mut Work<'_>, words: usize) -> Result<(), Wrong> {
+fn charge(run: Run<'_, '_>, words: usize) -> Result<(), Wrong> {
     for _ in 0..words {
-        work.step()?;
+        step(run)?;
     }
     Ok(())
 }

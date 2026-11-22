@@ -170,10 +170,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sort(class, site) => {
                 let level = match site {
                     None => store.lowest(),
-                    Some(site) => {
-                        self.plain(move |work| self.sort_level(work, source, instance, site))
-                            .await?
-                    }
+                    Some(site) => self.sort_level(run, source, instance, site)?,
                 };
                 store.value(Node::Sort { class, level })
             }
@@ -230,7 +227,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .await?
             }
             Form::Number { .. } | Form::Offset { .. } | Form::List { .. } => {
-                self.plain(move |work| self.literal(work, closure)).await?
+                self.literal(closure).await?
             }
             // A proof nothing opens, of its goal, which is closed
             // (`features/decided.rs`).
@@ -417,11 +414,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 store.value(Node::Proof { proposition })
             }
             Node::Family(family) => {
-                let arguments = store.list(store.values(arguments.read(&run)));
-                self.plain(move |work| {
-                    self.family_applied(work, store.family_of(family), arguments)
-                })
-                .await?
+                self.family_applied(store.family_of(family), arguments)
+                    .await?
             }
             _ => return Err(Wrong::Malformed),
         })
@@ -609,9 +603,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// not found.
     #[waits]
     fn taken_by_type(self, scrutinee: Value, arguments: Values<Value>) -> Result<bool, Wrong> {
-        let taken = self
-            .plain(move |work| self.taken_by_its_type(work, scrutinee))
-            .await;
+        let taken = self.taken_by_its_type(scrutinee).await;
         Ok(match caught(taken)? {
             Ok(Some(taken)) => {
                 for argument in taken {
@@ -966,19 +958,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
                 None => None,
             },
-            Head::Global(global, instance) => {
-                self.plain(
-                    move |work| match self.computed(work, global, instance, spine)? {
-                        Some(computed) => Ok(Some(computed)),
-                        None => self.call_opened(work, global, instance, spine),
-                    },
-                )
-                .await?
-            }
-            Head::Cast(cast) => {
-                self.plain(move |work| self.cast_opened(work, cast, spine))
-                    .await?
-            }
+            Head::Global(global, instance) => match self.computed(global, instance, spine).await? {
+                Some(computed) => Some(computed),
+                None => self.call_opened(global, instance, spine).await?,
+            },
+            Head::Cast(cast) => self.cast_opened(cast, spine).await?,
             Head::Join(statement) => self.join_opened(statement, spine).await?,
             Head::Repeated(_) | Head::Moved(_) => None,
         };

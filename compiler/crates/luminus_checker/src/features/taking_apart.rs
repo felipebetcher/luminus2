@@ -567,17 +567,18 @@ pub(crate) fn enter(
         left_type: scrutinee_type,
         right_type: constructed.type_,
     };
-    let mut unifying = Unifying::new(here.reader(), constructed.context);
-    let fitted = match unifying.unify(work, indices.clone()).map_err(refuse)? {
-        Some(left) if left.is_empty() => unifying
-            .unify(work, vec![whole])
+    let unifying = Unifying::new(here.reader(), constructed.context);
+    let fitted = match unifying.unified(&indices).driven(work).map_err(refuse)? {
+        Some((unifying, left)) if left.is_empty() => unifying
+            .unified(&[whole])
+            .driven(work)
             .map_err(refuse)?
-            .map(|left| (left, constructed.value)),
-        Some(left) => Some((left, scrutinee)),
+            .map(|(unifying, left)| (unifying, left, constructed.value)),
+        Some((unifying, left)) => Some((unifying, left, scrutinee)),
         None => None,
     };
     let fields = constructed.fields.len();
-    let Some((left, at)) = fitted else {
+    let Some((unifying, left, at)) = fitted else {
         // No value of the constructor is at the type: its branch is
         // checked under the equations it began with, nothing solved.
         let mut began = indices;
@@ -587,7 +588,7 @@ pub(crate) fn enter(
             context: constructed.context,
             fields,
             equations: Array::of(
-                one_typed(&unifying, work, began).map_err(refuse)?,
+                one_typed(unifying, work, began).map_err(refuse)?,
                 here.world,
             ),
             at: scrutinee,
@@ -599,10 +600,7 @@ pub(crate) fn enter(
     Ok(Entry::Fits(Entered {
         context,
         fields,
-        equations: Array::of(
-            one_typed(&unifying, work, left).map_err(refuse)?,
-            here.world,
-        ),
+        equations: Array::of(one_typed(unifying, work, left).map_err(refuse)?, here.world),
         at,
     }))
 }
@@ -610,13 +608,16 @@ pub(crate) fn enter(
 /// The equations that are hypotheses: those whose two sides have one
 /// type.
 fn one_typed(
-    unifying: &Unifying<'_, '_>,
+    unifying: Unifying<'_, '_>,
     work: &mut Work<'_>,
     equations: Vec<Equation>,
 ) -> Result<Vec<Equation>, Wrong> {
     let mut kept = Vec::with_capacity(equations.len());
     for equation in equations {
-        if unifying.same(work, equation.left_type, equation.right_type)? {
+        if unifying
+            .same(equation.left_type, equation.right_type)
+            .driven(work)?
+        {
             kept.push(equation);
         }
     }
@@ -1017,9 +1018,10 @@ pub(crate) fn fitting_built<'b>(
         let step = move |work: &mut Work<'_>| {
             let constructed = constructed(here, work, &taken, number, asked.context)?;
             let indices = index_equations(here, work, &taken, constructed.type_)?;
-            let mut unifying = Unifying::new(here.reader(), constructed.context);
+            let unifying = Unifying::new(here.reader(), constructed.context);
             let fits = unifying
-                .unify(work, indices)
+                .unified(&indices)
+                .driven(work)
                 .map_err(|wrong| here.refuse(wrong))?;
             Ok((constructed, fits.is_some()))
         };

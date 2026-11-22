@@ -1,5 +1,5 @@
 //! A list returned to the caller: it is freed when the call that made it ends.
-//! refused: a waiting function returns no list: a list is freed when the call that made it ends
+//! refused: a waiting function returns no list and no owned value: each is freed when the call that made it ends
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, Values, ask, waits};

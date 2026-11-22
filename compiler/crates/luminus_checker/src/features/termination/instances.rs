@@ -94,7 +94,7 @@ pub(crate) fn handed(
                 grows: false,
             });
         }
-        for from in world.named(work, argument).map_err(refuse)? {
+        for from in world.named(argument).driven(work).map_err(refuse)? {
             if !itself.contains(&from) {
                 handed.push(Handed {
                     from,

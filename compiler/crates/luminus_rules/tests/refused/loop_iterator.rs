@@ -1,6 +1,6 @@
 //! A loop whose body waits over an iterator that is not `Copy`: the loop
 //! keeps it across the wait.
-//! refused: a loop whose body waits goes over a range, a slice or `indices`: `std::slice::Iter<'_, u32>` is none of them
+//! refused: a loop whose body waits goes over a range, a slice, an array or `indices`: `std::slice::Iter<'_, u32>` is none of them
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, ask, waits};

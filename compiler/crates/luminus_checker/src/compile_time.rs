@@ -77,7 +77,7 @@ impl World<'_> {
                 .lookup(node.environment, 0)
                 .ok_or(Wrong::Malformed)?;
             if value != self.store.variable(level) {
-                for name in self.named(work, value)? {
+                for name in self.named(value).driven(work)? {
                     if !self.closed_variable(work, context, name)? {
                         return Ok(false);
                     }
@@ -126,7 +126,7 @@ pub(crate) fn decided(
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
-    let names = world.named(work, value)?;
+    let names = world.named(value).driven(work)?;
     Ok(!names.is_empty() && world.all_closed(work, reader.context, names)?)
 }
 
@@ -166,7 +166,7 @@ pub(crate) fn value_form(
             Node::Offset { rest, .. } => stack.push((rest, None)),
             Node::Tuple(fields) => {
                 let read = type_
-                    .map(|type_| reader.read_type(work, type_))
+                    .map(|type_| reader.read_type(type_).driven(work))
                     .transpose()?;
                 let marks = match read {
                     Some(read) => match store.node(read) {
@@ -226,13 +226,13 @@ pub(crate) fn value_form(
                 // A proof nothing reads.
                 if let Head::Variable(level) = head
                     && let Some(node) = world.variable_node(context, level)
-                    && reader.is_proposition(work, node.type_)?
+                    && reader.is_proposition(node.type_).driven(work)?
                 {
                     continue;
                 }
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
-                let names = world.named(work, value)?;
+                let names = world.named(value).driven(work)?;
                 let constants = !names.is_empty() && world.all_closed(work, context, names)?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;

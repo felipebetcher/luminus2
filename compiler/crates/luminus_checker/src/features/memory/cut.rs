@@ -761,7 +761,7 @@ fn part_position(
     let Some((former, instance, arguments)) = reader.applied(type_) else {
         return Ok(None);
     };
-    let declared = reader.declared_type(work, former, instance)?;
+    let declared = reader.declared_type(former, instance).driven(work)?;
     let Node::FunctionType { closure, .. } = reader
         .store()
         .node(reader.weak_head(declared).driven(work)?)
@@ -816,7 +816,7 @@ fn token_former(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Re
     ) {
         return Ok(false);
     }
-    let declared = reader.declared_type(work, former, instance)?;
+    let declared = reader.declared_type(former, instance).driven(work)?;
     let mut head = reader.weak_head(declared).driven(work)?;
     let mut given = arguments;
     if let Node::FunctionType { closure, .. } = reader.store().node(head) {

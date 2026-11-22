@@ -105,7 +105,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let family_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let step = move |work: &mut Work<'_>| {
-        let family_type = reader.read_type(work, family_type)?;
+        let family_type = reader.read_type(family_type).driven(work)?;
         let Node::FunctionType { closure, .. } = world.store.node(family_type) else {
             return Err(Wrong::Malformed);
         };

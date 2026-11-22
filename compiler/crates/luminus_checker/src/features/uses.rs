@@ -1386,7 +1386,9 @@ fn fields_of(
 ) -> Result<Option<Vec<Field>>, Refusal> {
     let world = here.world;
     let head = here
-        .read_type(work, type_)
+        .reader()
+        .read_type(type_)
+        .driven(work)
         .map_err(|wrong| here.refuse(wrong))?;
     let (closure, mut values, skip) = match world.store.node(head) {
         Node::TupleType(closure) => (closure, Vec::new(), 0),
@@ -1859,7 +1861,9 @@ fn judged<'b>(
             let Some(fact) = world.type_of(context, index) else {
                 continue;
             };
-            if judgment_goal(reader, work, fact)?.is_some() || reader.is_proposition(work, fact)? {
+            if judgment_goal(reader, fact).driven(work)?.is_some()
+                || reader.is_proposition(fact).driven(work)?
+            {
                 facts.push(fact);
             }
         }

@@ -57,6 +57,7 @@
 
 use std::collections::BTreeMap;
 
+use luminus_rules::{Owned, Run, Values, waits};
 use luminus_structures::{Integer, Map, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
@@ -72,8 +73,7 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::features::properties::depth::{Bound, Reach};
 use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::Wrong;
 
 /// A polynomial: a coefficient for each product of unknowns, sorted;
@@ -101,6 +101,7 @@ enum Source {
 }
 
 /// What a proposition says.
+#[derive(Clone)]
 enum Said {
     /// Each form is at least zero.
     Facts(Vec<Form>),
@@ -170,9 +171,10 @@ impl Reading {
     }
 }
 
-/// The state of one reading: what it read so far, and where it reads.
-pub(crate) struct Hole<'w, 'b> {
-    reader: Reader<'w, 'b>,
+/// What one reading read so far, and where it reads: owned by the run
+/// that reads (`Owned`), and changed in place between its waits.
+#[derive(Clone)]
+pub(crate) struct State {
     /// The variables in scope: those of the goal, and those a binder
     /// read inside a proposition opened.
     depth: u32,
@@ -209,6 +211,25 @@ pub(crate) struct Hole<'w, 'b> {
     goal: bool,
 }
 
+/// A reading: where it reads. What it read so far is its `State`, which
+/// each of its waiting functions is handed.
+#[derive(Clone, Copy)]
+pub(crate) struct Hole<'w, 'b> {
+    reader: Reader<'w, 'b>,
+}
+
+/// What a value read as a number is, before it is read: a `depth` or a
+/// `nodes` the reading reads by its rule.
+#[derive(Clone, Copy)]
+enum Counted {
+    Depth((crate::values::Global, crate::values::Instance), Value),
+    Nodes(
+        (crate::values::Global, crate::values::Instance),
+        Value,
+        Value,
+    ),
+}
+
 /// The tags of the calls read as unknowns.
 const TRUNCATED: u8 = 0;
 const HALF: u8 = 1;
@@ -219,16 +240,11 @@ const EXACT_QUOTIENT: u8 = 4;
 /// (`cases_tag`).
 const CASES: u8 = 5;
 
-impl<'w, 'b> Hole<'w, 'b> {
+impl State {
     /// A reading under `depth` variables, the binders of a closed goal,
     /// given what the types a `depth` reads reach.
-    pub(crate) fn new(
-        reader: Reader<'w, 'b>,
-        depth: u32,
-        depths: Map<Value, Reach>,
-    ) -> Hole<'w, 'b> {
-        Hole {
-            reader,
+    fn new(depth: u32, depths: Map<Value, Reach>) -> State {
+        State {
             depth,
             bound: Vec::new(),
             depths,
@@ -249,87 +265,36 @@ impl<'w, 'b> Hole<'w, 'b> {
         }
     }
 
-    /// Reads the types of the hypotheses, in order, then the goal,
-    /// negated. None where the goal is no goal form. A reading that wants
-    /// what a type reaches is no reading, and says what it wants.
-    pub(crate) fn read_hole(
-        mut self,
-        work: &mut Work<'_>,
-        hypotheses: &[Value],
-        goal: Value,
-    ) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
-        let read = self.read_all(work, hypotheses, goal)?;
-        if self.wanted.is_empty() {
-            Ok(Ok(read.map(|()| Reading {
-                problem: self.problem,
-                atoms: self
-                    .atoms
-                    .iter()
-                    .map(|(atom, _, first)| (*atom, *first))
-                    .collect(),
-                facts: self.facts,
-                differences: self.differences,
-                guarded: self.guarded,
-            })))
-        } else {
-            Ok(Err(self.wanted))
-        }
-    }
-
-    /// Reads `facts`, each a hypothesis, and no goal: for what the facts
-    /// of a record leave its fields (`layout.rs`). A reading that wants
-    /// what a type reaches says what it wants.
-    pub(crate) fn read_facts(
-        mut self,
-        work: &mut Work<'_>,
-        facts: &[Value],
-    ) -> Result<Result<Reading, Vec<Wanted>>, Wrong> {
-        for (place, fact) in facts.iter().enumerate() {
-            self.source = Source::Hypothesis(place);
-            let said = self.proposition(work, *fact)?;
-            self.say(said);
-        }
+    /// The reading, where it read all it was given and wants nothing:
+    /// what it wants otherwise.
+    fn finished(&mut self) -> Result<Reading, Vec<Wanted>> {
         if !self.wanted.is_empty() {
-            return Ok(Err(self.wanted));
+            return Err(std::mem::take(&mut self.wanted));
         }
-        Ok(Ok(Reading {
-            problem: self.problem,
+        Ok(Reading {
+            problem: std::mem::take(&mut self.problem),
             atoms: self
                 .atoms
                 .iter()
                 .map(|(atom, _, first)| (*atom, *first))
                 .collect(),
-            facts: self.facts,
-            differences: self.differences,
-            guarded: self.guarded,
-        }))
+            facts: std::mem::take(&mut self.facts),
+            differences: std::mem::take(&mut self.differences),
+            guarded: std::mem::take(&mut self.guarded),
+        })
     }
 
-    fn read_all(
-        &mut self,
-        work: &mut Work<'_>,
-        hypotheses: &[Value],
-        goal: Value,
-    ) -> Result<Option<()>, Wrong> {
-        for (place, hypothesis) in hypotheses.iter().enumerate() {
-            self.source = Source::Hypothesis(place);
-            let said = self.proposition(work, *hypothesis)?;
-            self.say(said);
-        }
-        self.source = Source::Goal;
-        // The binders of a goal of function type are hypotheses read
-        // after every other, and its result is the goal.
-        let mut goal = goal;
-        while let Some((binders, result)) = self.goal_function(work, goal)? {
-            for binder in binders {
-                let said = self.proposition(work, binder)?;
-                self.say(said);
-            }
-            goal = result;
-        }
-        self.goal = true;
-        let said = facts_of(self.proposition(work, goal)?);
-        self.goal = false;
+    /// A new variable of `type_`, after those in scope.
+    fn variable(&mut self, store: &crate::values::Store, type_: Value) -> Value {
+        let variable = store.variable(self.depth);
+        self.depth += 1;
+        self.bound.push(type_);
+        variable
+    }
+
+    /// What a goal says, negated, stated: none where the goal is no goal
+    /// form.
+    fn goal_negated(&mut self, said: Said) -> Option<()> {
         match said {
             Said::Facts(forms) => match forms.as_slice() {
                 [form] => {
@@ -341,7 +306,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 }
                 // A guarded fact names the integer sort alone.
                 _ if forms.iter().any(|form| self.problem.of_rationals(form)) => {
-                    return Ok(None);
+                    return None;
                 }
                 _ => self.say(Said::Guarded(Guarded {
                     guards: forms,
@@ -353,7 +318,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                     let negated = self.negated(form, true);
                     self.say(negated);
                 }
-                _ => return Ok(None),
+                _ => return None,
             },
             // Each reading of one proposition is negated.
             Said::Same(each) => {
@@ -368,300 +333,46 @@ impl<'w, 'b> Hole<'w, 'b> {
                     read = true;
                 }
                 if !read {
-                    return Ok(None);
+                    return None;
                 }
             }
             Said::Empty => {}
             Said::Difference(_) | Said::Guarded(_) | Said::All(_) | Said::Holds | Said::Nothing => {
-                return Ok(None);
+                return None;
             }
         }
-        Ok(Some(()))
+        Some(())
     }
 
-    fn store(&self) -> &'w crate::values::Store {
-        self.reader.store()
-    }
-
-    /// A new variable of `type_`, after those in scope.
-    fn variable(&mut self, type_: Value) -> Value {
-        let variable = self.store().variable(self.depth);
-        self.depth += 1;
-        self.bound.push(type_);
-        variable
-    }
-
-    /// The binders and the result of a goal that is a function type to a
-    /// goal, each binder a new variable. None for a goal that is a goal
-    /// form as it stands, or that opens to no function type.
-    fn goal_function(
+    /// What a function type says, its binders read into `guards`,
+    /// `strict` and `differences`, its result saying `said`.
+    fn guarded(
         &mut self,
-        work: &mut Work<'_>,
-        goal: Value,
-    ) -> Result<Option<(Vec<Value>, Value)>, Wrong> {
-        let mut value = goal;
-        loop {
-            work.step()?;
-            if self.is_goal_form(value) {
-                return Ok(None);
-            }
-            match self.store().node(value) {
-                Node::FunctionType { closure, .. } => {
-                    let (binders, values) = self.opened(work, closure)?;
-                    let result = self.reader.result_slice(closure, &values).driven(work)?;
-                    return Ok(Some((binders, result)));
-                }
-                Node::Waits { .. } => match self.reader.open(value).driven(work)? {
-                    Some(next) => value = next,
-                    None => return Ok(None),
-                },
-                _ => return Ok(None),
-            }
-        }
-    }
-
-    /// The types of the binders of a function type or a tuple type, each
-    /// under a new variable for those before it, and those variables.
-    fn opened(
-        &mut self,
-        work: &mut Work<'_>,
-        closure: Closure,
-    ) -> Result<(Vec<Value>, Vec<Value>), Wrong> {
-        let count = self.reader.binders(closure);
-        let mut types = Vec::with_capacity(count);
-        let mut values = Vec::with_capacity(count);
-        for _ in 0..count {
-            let type_ = self
-                .reader
-                .binder_type_slice(closure, &values)
-                .driven(work)?;
-            types.push(type_);
-            values.push(self.variable(type_));
-        }
-        Ok((types, values))
-    }
-
-    /// Whether a value, as it stands, has the head of a goal form: an
-    /// order of the `Natural`, an `Equal` or `Empty`.
-    fn is_goal_form(&self, value: Value) -> bool {
-        if let Some((Operation::LessOrEqual { .. }, System::Natural, _)) =
-            self.reader.operation(value)
-        {
-            return true;
-        }
-        match self.store().node(value) {
-            Node::Rigid { global, .. } => matches!(
-                self.reader.known(global),
-                Some(Known::Equal { .. } | Known::Empty)
-            ),
-            _ => false,
-        }
-    }
-
-    /// What a proposition says, read by its head, opened a step at a time
-    /// until a head says something.
-    fn proposition(&mut self, work: &mut Work<'_>, type_: Value) -> Result<Said, Wrong> {
-        let mut value = type_;
-        loop {
-            work.step()?;
-            if let Some(said) = self.said_at(work, value)? {
-                return Ok(said);
-            }
-            match self.store().node(value) {
-                Node::Waits { .. } => match self.reader.open(value).driven(work)? {
-                    Some(next) => value = next,
-                    None => return Ok(Said::Nothing),
-                },
-                _ => return Ok(Said::Nothing),
-            }
-        }
-    }
-
-    /// What a proposition says at its head as it stands: none at a head
-    /// that says nothing yet, which is opened a step.
-    fn said_at(&mut self, work: &mut Work<'_>, value: Value) -> Result<Option<Said>, Wrong> {
-        let store = self.store();
-        match store.node(value) {
-            Node::Waits { .. } => {
-                if let Some((operation, system, operands)) = self.reader.operation(value) {
-                    let sort = match (operation, system) {
-                        (Operation::LessOrEqual { .. }, System::Natural) => Sort::Natural,
-                        (Operation::LessOrEqual { .. }, System::Integer) => Sort::Integer,
-                        (Operation::LessOrEqual { .. } | Operation::Less, System::Fraction) => {
-                            return self.fraction_order(work, value);
-                        }
-                        _ => return Ok(None),
-                    };
-                    let [low, high] = operands[..] else {
-                        return Ok(None);
-                    };
-                    let low = self.read_number(work, low, sort)?;
-                    let mut high = self.read_number(work, high, sort)?;
-                    add(&mut high, low, &Integer::from(-1));
-                    return Ok(Some(Said::Facts(vec![self.form(high)])));
-                }
-            }
-            Node::Rigid { global, .. } => match self.reader.known(global) {
-                Some(Known::Empty) => return Ok(Some(Said::Empty)),
-                Some(Known::Unit) => return Ok(Some(Said::Holds)),
-                Some(Known::Equal { .. }) => return self.equation(work, value).map(Some),
-                _ => {}
-            },
-            Node::FunctionType { closure, .. } => {
-                return work
-                    .nested(|work| self.guarded_fact(work, closure))
-                    .map(Some);
-            }
-            Node::TupleType(_) => {}
-            _ => return Ok(None),
-        }
-        match self.fields(work, value)? {
-            Some(fields) => work.nested(|work| self.read_fields(work, fields)).map(Some),
-            None => Ok(None),
-        }
-    }
-
-    /// The binders of the fields of a tuple type or of a `type` of one
-    /// constructor applied to its parameters, with the values they are
-    /// read under before the first field: none for a tuple type, the
-    /// parameters for a constructor. A `type` with an index is no record:
-    /// which constructor a value is of says what its indices are.
-    fn fields(
-        &self,
-        work: &mut Work<'_>,
-        value: Value,
-    ) -> Result<Option<(Closure, Vec<Value>)>, Wrong> {
-        let store = self.store();
-        let (global, instance, arguments) = match store.node(value) {
-            Node::TupleType(closure) => return Ok(Some((closure, Vec::new()))),
-            Node::Rigid {
-                global,
-                instance,
-                arguments,
-            } => (global, instance, store.list(arguments).to_vec()),
-            _ => return Ok(None),
-        };
-        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
-            return Ok(None);
-        };
-        let block = self.reader.world.source(global.source);
-        let [constructor] = *block.constructors(global.member) else {
-            return Ok(None);
-        };
-        if arguments.len() != parameters as usize {
-            return Ok(None);
-        }
-        let declaration = block.declaration(constructor).ok_or(Wrong::Malformed)?;
-        let declared = self
-            .reader
-            .evaluate(
-                global.source,
-                instance,
-                crate::values::Environment::EMPTY,
-                declaration.type_(),
-            )
-            .driven(work)?;
-        match store.node(declared) {
-            Node::FunctionType { closure, .. } => Ok(Some((closure, arguments))),
-            _ => Ok(None),
-        }
-    }
-
-    /// What the fields of a record of propositions say, each under a new
-    /// variable for those before it: all of it.
-    fn read_fields(
-        &mut self,
-        work: &mut Work<'_>,
-        (closure, before): (Closure, Vec<Value>),
-    ) -> Result<Said, Wrong> {
-        let mut values = before;
-        let mut each = Vec::new();
-        for _ in values.len()..self.reader.binders(closure) {
-            let field = self
-                .reader
-                .binder_type_slice(closure, &values)
-                .driven(work)?;
-            each.push(self.proposition(work, field)?);
-            values.push(self.variable(field));
-        }
-        Ok(Said::All(each))
-    }
-
-    /// What an `Equal` says: two facts at the `Natural` or the
-    /// `Integer`, and nothing at any other type.
-    fn equation(&mut self, work: &mut Work<'_>, value: Value) -> Result<Said, Wrong> {
-        let Node::Rigid { arguments, .. } = self.store().node(value) else {
-            return Ok(Said::Nothing);
-        };
-        let [of, left, right] = *self.store().list(arguments) else {
-            return Ok(Said::Nothing);
-        };
-        let of = self.reader.weak_head(of).driven(work)?;
-        let sort = match self.store().node(of) {
-            Node::Rigid { global, .. } => match self.reader.known(global) {
-                Some(Known::Natural) => Sort::Natural,
-                Some(Known::Integer { .. }) => Sort::Integer,
-                // A fraction type: two values of one ratio are one only by
-                // their one spelling.
-                _ => match self.fraction_sort(work, global)? {
-                    Some(sort) if !self.goal || self.fractions[sort as usize].one_spelling => {
-                        Sort::Fraction(sort)
-                    }
-                    _ => return Ok(Said::Nothing),
-                },
-            },
-            _ => return Ok(Said::Nothing),
-        };
-        let mut left = self.read_number(work, left, sort)?;
-        let right = self.read_number(work, right, sort)?;
-        add(&mut left, right, &Integer::from(-1));
-        let form = self.form(left);
-        Ok(Said::Facts(vec![form.negated(), form]))
-    }
-
-    /// What a function type says: where its binders are facts, a guarded
-    /// fact whose terms are what its result says; to `Empty` from one
-    /// fact, that fact's negation, and from one `Equal`, a difference.
-    fn guarded_fact(&mut self, work: &mut Work<'_>, closure: Closure) -> Result<Said, Wrong> {
-        let mut guards = Vec::new();
-        let mut strict = Vec::new();
-        let mut differences = Vec::new();
-        let mut values = Vec::new();
-        for _ in 0..self.reader.binders(closure) {
-            let binder = self
-                .reader
-                .binder_type_slice(closure, &values)
-                .driven(work)?;
-            match crossed(facts_of(self.proposition(work, binder)?)) {
-                Said::Facts(forms) => guards.extend(forms),
-                Said::Strict(forms) => strict.extend(forms),
-                Said::Difference(form) => differences.push(form),
-                _ => return Ok(Said::Nothing),
-            }
-            values.push(self.variable(binder));
-        }
-        let result = self.reader.result_slice(closure, &values).driven(work)?;
+        (guards, strict, differences): (Vec<Form>, Vec<Form>, Vec<Form>),
+        said: Said,
+    ) -> Said {
         // A strict fact is a guard of nothing: its negation alone is read.
         if !strict.is_empty() {
-            let said = facts_of(self.proposition(work, result)?);
-            return Ok(match (said, guards.as_slice(), strict.as_slice()) {
+            return match (facts_of(said), guards.as_slice(), strict.as_slice()) {
                 (Said::Empty, [], [fact]) => self.negated(fact, true),
                 _ => Said::Nothing,
-            });
+            };
         }
         // A guarded fact names the integer sort alone.
         if guards.iter().any(|guard| self.problem.of_rationals(guard)) {
-            let said = facts_of(self.proposition(work, result)?);
-            return Ok(match (said, guards.as_slice()) {
+            return match (facts_of(said), guards.as_slice()) {
                 (Said::Empty, [fact]) => self.negated(fact, false),
                 (Said::Empty, [one, other]) if *other == one.negated() => {
                     Said::Difference(one.clone())
                 }
                 _ => Said::Nothing,
-            });
+            };
         }
-        let said = crossed(facts_of(self.proposition(work, result)?));
-        Ok(match (said, guards.as_slice(), differences.as_slice()) {
+        match (
+            crossed(facts_of(said)),
+            guards.as_slice(),
+            differences.as_slice(),
+        ) {
             // A negation of a negation of a difference.
             (Said::Empty, [], [difference]) => {
                 Said::Facts(vec![difference.clone(), difference.negated()])
@@ -685,44 +396,412 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             (Said::Facts(terms), _, []) => Said::Guarded(Guarded { guards, terms }),
             _ => Said::Nothing,
-        })
+        }
+    }
+}
+
+impl<'w, 'b> Hole<'w, 'b> {
+    /// A reading by `reader`.
+    pub(crate) fn new(reader: Reader<'w, 'b>) -> Hole<'w, 'b> {
+        Hole { reader }
+    }
+
+    /// Reads the types of the hypotheses, in order, then the goal,
+    /// negated, under `depth` variables, the binders of a closed goal,
+    /// given what the types a `depth` reads reach. None where the goal is
+    /// no goal form. A reading that wants what a type reaches is no
+    /// reading, and says what it wants.
+    #[waits]
+    pub(crate) fn read_hole<'a>(
+        self,
+        (depth, depths): (u32, &'a Map<Value, Reach>),
+        hypotheses: &'a [Value],
+        goal: Value,
+    ) -> Result<Result<Option<Reading>, Vec<Wanted>>, Wrong> {
+        let state = Owned::new(run, State::new(depth, depths.clone()));
+        let read = self.read_all(state, hypotheses, goal).await?;
+        Ok(state.with(run, |state| {
+            state.finished().map(|reading| read.map(|()| reading))
+        }))
+    }
+
+    /// Reads `facts`, each a hypothesis, and no goal: for what the facts
+    /// of a record leave its fields (`layout.rs`). A reading that wants
+    /// what a type reaches says what it wants.
+    #[waits]
+    pub(crate) fn read_facts<'a>(
+        self,
+        facts: &'a [Value],
+    ) -> Result<Result<Reading, Vec<Wanted>>, Wrong> {
+        let state = Owned::new(run, State::new(self.reader.depth, Map::default()));
+        for place in 0..facts.len() {
+            state.with(run, |state| state.source = Source::Hypothesis(place));
+            let said = self.proposition(state, facts[place]).await?;
+            state.with(run, |state| state.say(said));
+        }
+        Ok(state.with(run, State::finished))
+    }
+
+    #[waits]
+    fn read_all<'a>(
+        self,
+        state: Owned<State>,
+        hypotheses: &'a [Value],
+        goal: Value,
+    ) -> Result<Option<()>, Wrong> {
+        for place in 0..hypotheses.len() {
+            state.with(run, |state| state.source = Source::Hypothesis(place));
+            let said = self.proposition(state, hypotheses[place]).await?;
+            state.with(run, |state| state.say(said));
+        }
+        state.with(run, |state| state.source = Source::Goal);
+        // The binders of a goal of function type are hypotheses read
+        // after every other, and its result is the goal.
+        let mut goal = goal;
+        loop {
+            let binders = Values::new(run);
+            let Some(result) = self.goal_function(state, goal, binders).await? else {
+                break;
+            };
+            for binder in binders {
+                let said = self.proposition(state, binder).await?;
+                state.with(run, |state| state.say(said));
+            }
+            goal = result;
+        }
+        state.with(run, |state| state.goal = true);
+        let said = facts_of(self.proposition(state, goal).await?);
+        Ok(state.with(run, |state| {
+            state.goal = false;
+            state.goal_negated(said)
+        }))
+    }
+
+    fn store(self) -> &'w crate::values::Store {
+        self.reader.store()
+    }
+
+    /// A new variable of `type_`, after those in scope.
+    fn variable(self, run: Run<'_, '_>, state: Owned<State>, type_: Value) -> Value {
+        let store = self.store();
+        state.with(run, |state| state.variable(store, type_))
+    }
+
+    /// The result of a goal that is a function type to a goal, its
+    /// binders pushed to `binders`, each binder a new variable. None for
+    /// a goal that is a goal form as it stands, or that opens to no
+    /// function type.
+    #[waits]
+    fn goal_function(
+        self,
+        state: Owned<State>,
+        goal: Value,
+        binders: Values<Value>,
+    ) -> Result<Option<Value>, Wrong> {
+        let mut value = goal;
+        loop {
+            step(run)?;
+            if self.is_goal_form(value) {
+                return Ok(None);
+            }
+            match self.store().node(value) {
+                Node::FunctionType { closure, .. } => {
+                    let values = Values::new(run);
+                    self.opened(state, closure, (binders, values)).await?;
+                    return Ok(Some(self.reader.result(closure, values).await?));
+                }
+                Node::Waits { .. } => match self.reader.open(value).await? {
+                    Some(next) => value = next,
+                    None => return Ok(None),
+                },
+                _ => return Ok(None),
+            }
+        }
+    }
+
+    /// The types of the binders of a function type or a tuple type, each
+    /// under a new variable for those before it, pushed to `types`, and
+    /// those variables, pushed to `values`.
+    #[waits]
+    fn opened(
+        self,
+        state: Owned<State>,
+        closure: Closure,
+        (types, values): (Values<Value>, Values<Value>),
+    ) -> Result<(), Wrong> {
+        let count = self.reader.binders(closure);
+        for _ in 0..count {
+            let type_ = self.reader.binder_type(closure, values).await?;
+            types.push(run, type_);
+            values.push(run, self.variable(run, state, type_));
+        }
+        Ok(())
+    }
+
+    /// Whether a value, as it stands, has the head of a goal form: an
+    /// order of the `Natural`, an `Equal` or `Empty`.
+    fn is_goal_form(self, value: Value) -> bool {
+        if let Some((Operation::LessOrEqual { .. }, System::Natural, _)) =
+            self.reader.operation(value)
+        {
+            return true;
+        }
+        match self.store().node(value) {
+            Node::Rigid { global, .. } => matches!(
+                self.reader.known(global),
+                Some(Known::Equal { .. } | Known::Empty)
+            ),
+            _ => false,
+        }
+    }
+
+    /// What a proposition says, read by its head, opened a step at a time
+    /// until a head says something.
+    #[waits]
+    fn proposition(self, state: Owned<State>, type_: Value) -> Result<Said, Wrong> {
+        let mut value = type_;
+        loop {
+            step(run)?;
+            if let Some(said) = self.said_at(state, value).await? {
+                return Ok(said);
+            }
+            match self.store().node(value) {
+                Node::Waits { .. } => match self.reader.open(value).await? {
+                    Some(next) => value = next,
+                    None => return Ok(Said::Nothing),
+                },
+                _ => return Ok(Said::Nothing),
+            }
+        }
+    }
+
+    /// What a proposition says at its head as it stands: none at a head
+    /// that says nothing yet, which is opened a step.
+    #[waits]
+    fn said_at(self, state: Owned<State>, value: Value) -> Result<Option<Said>, Wrong> {
+        let store = self.store();
+        match store.node(value) {
+            Node::Waits { .. } => {
+                let order = self
+                    .reader
+                    .operation(value)
+                    .map(|(operation, system, operands)| {
+                        (operation, system, <[Value; 2]>::try_from(operands).ok())
+                    });
+                if let Some((operation, system, operands)) = order {
+                    let sort = match (operation, system) {
+                        (Operation::LessOrEqual { .. }, System::Natural) => Sort::Natural,
+                        (Operation::LessOrEqual { .. }, System::Integer) => Sort::Integer,
+                        (Operation::LessOrEqual { .. } | Operation::Less, System::Fraction) => {
+                            return self.fraction_order(state, value).await;
+                        }
+                        _ => return Ok(None),
+                    };
+                    let Some([low, high]) = operands else {
+                        return Ok(None);
+                    };
+                    let low = Owned::new(run, self.read_number(state, low, sort).await?);
+                    let mut high = self.read_number(state, high, sort).await?;
+                    add(&mut high, low.with(run, std::mem::take), &Integer::from(-1));
+                    return Ok(Some(Said::Facts(vec![
+                        state.with(run, |state| state.form(high)),
+                    ])));
+                }
+            }
+            Node::Rigid { global, .. } => match self.reader.known(global) {
+                Some(Known::Empty) => return Ok(Some(Said::Empty)),
+                Some(Known::Unit) => return Ok(Some(Said::Holds)),
+                Some(Known::Equal { .. }) => return self.equation(state, value).await.map(Some),
+                _ => {}
+            },
+            Node::FunctionType { closure, .. } => {
+                return self.guarded_fact(state, closure).await.map(Some);
+            }
+            Node::TupleType(_) => {}
+            _ => return Ok(None),
+        }
+        let before = Values::new(run);
+        match self.fields(value, before).await? {
+            Some(closure) => self.read_fields(state, closure, before).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The binders of the fields of a tuple type or of a `type` of one
+    /// constructor applied to its parameters, with the values they are
+    /// read under before the first field pushed to `before`: none for a
+    /// tuple type, the parameters for a constructor. A `type` with an
+    /// index is no record: which constructor a value is of says what its
+    /// indices are.
+    #[waits]
+    fn fields(self, value: Value, before: Values<Value>) -> Result<Option<Closure>, Wrong> {
+        let store = self.store();
+        let (global, instance, arguments) = match store.node(value) {
+            Node::TupleType(closure) => return Ok(Some(closure)),
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => (global, instance, store.list(arguments)),
+            _ => return Ok(None),
+        };
+        let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(global) else {
+            return Ok(None);
+        };
+        let block = self.reader.world.source(global.source);
+        let [constructor] = *block.constructors(global.member) else {
+            return Ok(None);
+        };
+        if arguments.len() != parameters as usize {
+            return Ok(None);
+        }
+        let declaration = block.declaration(constructor).ok_or(Wrong::Malformed)?;
+        let declared = self
+            .reader
+            .evaluate(
+                global.source,
+                instance,
+                crate::values::Environment::EMPTY,
+                declaration.type_(),
+            )
+            .await?;
+        match store.node(declared) {
+            Node::FunctionType { closure, .. } => {
+                for argument in arguments {
+                    before.push(run, *argument);
+                }
+                Ok(Some(closure))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// What the fields of a record of propositions say, each under a new
+    /// variable for those before it, the first read under `values`: all
+    /// of it.
+    #[waits]
+    fn read_fields(
+        self,
+        state: Owned<State>,
+        closure: Closure,
+        values: Values<Value>,
+    ) -> Result<Said, Wrong> {
+        let each = Owned::new(run, Vec::<Said>::new());
+        for _ in values.len()..self.reader.binders(closure) {
+            let field = self.reader.binder_type(closure, values).await?;
+            let said = self.proposition(state, field).await?;
+            each.with(run, |each| each.push(said));
+            values.push(run, self.variable(run, state, field));
+        }
+        Ok(Said::All(each.with(run, std::mem::take)))
+    }
+
+    /// What an `Equal` says: two facts at the `Natural` or the
+    /// `Integer`, and nothing at any other type.
+    #[waits]
+    fn equation(self, state: Owned<State>, value: Value) -> Result<Said, Wrong> {
+        let Node::Rigid { arguments, .. } = self.store().node(value) else {
+            return Ok(Said::Nothing);
+        };
+        let [of, left, right] = *self.store().list(arguments) else {
+            return Ok(Said::Nothing);
+        };
+        let of = self.reader.weak_head(of).await?;
+        let reader = self.reader;
+        let sort = match self.store().node(of) {
+            Node::Rigid { global, .. } => match reader.known(global) {
+                Some(Known::Natural) => Sort::Natural,
+                Some(Known::Integer { .. }) => Sort::Integer,
+                // A fraction type: two values of one ratio are one only by
+                // their one spelling.
+                _ => match state.with(run, |state| {
+                    let sort = state.fraction_sort(reader, global);
+                    sort.filter(|sort| !state.goal || state.fractions[*sort as usize].one_spelling)
+                }) {
+                    Some(sort) => Sort::Fraction(sort),
+                    None => return Ok(Said::Nothing),
+                },
+            },
+            _ => return Ok(Said::Nothing),
+        };
+        let left = Owned::new(run, self.read_number(state, left, sort).await?);
+        let right = self.read_number(state, right, sort).await?;
+        let mut left = left.with(run, std::mem::take);
+        add(&mut left, right, &Integer::from(-1));
+        let form = state.with(run, |state| state.form(left));
+        Ok(Said::Facts(vec![form.negated(), form]))
+    }
+
+    /// What a function type says: where its binders are facts, a guarded
+    /// fact whose terms are what its result says; to `Empty` from one
+    /// fact, that fact's negation, and from one `Equal`, a difference.
+    #[waits]
+    fn guarded_fact(self, state: Owned<State>, closure: Closure) -> Result<Said, Wrong> {
+        let parts = Owned::new(
+            run,
+            (Vec::<Form>::new(), Vec::<Form>::new(), Vec::<Form>::new()),
+        );
+        let values = Values::new(run);
+        for _ in 0..self.reader.binders(closure) {
+            let binder = self.reader.binder_type(closure, values).await?;
+            let said = crossed(facts_of(self.proposition(state, binder).await?));
+            let fact = parts.with(run, |(guards, strict, differences)| {
+                match said {
+                    Said::Facts(forms) => guards.extend(forms),
+                    Said::Strict(forms) => strict.extend(forms),
+                    Said::Difference(form) => differences.push(form),
+                    _ => return false,
+                }
+                true
+            });
+            if !fact {
+                return Ok(Said::Nothing);
+            }
+            values.push(run, self.variable(run, state, binder));
+        }
+        let result = self.reader.result(closure, values).await?;
+        let said = self.proposition(state, result).await?;
+        let parts = parts.with(run, std::mem::take);
+        Ok(state.with(run, |state| state.guarded(parts, said)))
     }
 
     /// A number read at a sort, or what it was read as where it was met
     /// before.
+    #[waits]
     fn read_number(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        state: Owned<State>,
         value: Value,
         sort: Sort,
     ) -> Result<Polynomial, Wrong> {
-        if let Some(read) = self.read.get(&(value, sort)) {
-            return Ok(read.clone());
+        if let Some(read) = state.with(run, |state| state.read.get(&(value, sort)).cloned()) {
+            return Ok(read);
         }
-        let read = work.nested(|work| self.read_number_once(work, value, sort))?;
-        self.read.insert((value, sort), read.clone());
+        let read = self.read_number_once(state, value, sort).await?;
+        state.with(run, |state| state.read.insert((value, sort), read.clone()));
         Ok(read)
     }
 
+    #[waits]
     fn read_number_once(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        state: Owned<State>,
         met: Value,
         sort: Sort,
     ) -> Result<Polynomial, Wrong> {
         if let Sort::Fraction(fraction) = sort {
-            return self.read_fraction(work, met, fraction);
+            return self.read_fraction(state, met, fraction).await;
         }
         let mut value = met;
         loop {
-            work.step()?;
+            step(run)?;
             let store = self.store();
             match store.node(value) {
                 Node::Natural { magnitude, .. } => {
                     return Ok(constant(Integer::from_natural(store.words(magnitude))));
                 }
                 Node::Offset { by, rest, .. } => {
-                    let mut read = self.read_number(work, rest, sort)?;
+                    let mut read = self.read_number(state, rest, sort).await?;
                     add(
                         &mut read,
                         constant(Integer::from_natural(store.words(by))),
@@ -732,7 +811,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 }
                 Node::Rigid { .. } => {
                     if let Some((number, field)) = self.reader.integer_constructor(value) {
-                        let field = self.read_number(work, field, Sort::Natural)?;
+                        let field = self.read_number(state, field, Sort::Natural).await?;
                         if number == 0 {
                             return Ok(field);
                         }
@@ -743,88 +822,113 @@ impl<'w, 'b> Hole<'w, 'b> {
                 }
                 _ => {}
             }
-            if let Some((global, instance, arguments)) = self.reader.applied(value) {
-                match (self.reader.known(global), &arguments[..]) {
-                    (Some(Known::Depth { .. }), [of]) => {
-                        match self.read_depth(work, (global, instance), *of)? {
-                            Some(read) => return Ok(read),
-                            None => break,
+            let counted =
+                self.reader
+                    .applied(value)
+                    .and_then(|(global, instance, arguments)| {
+                        match (self.reader.known(global), &arguments[..]) {
+                            (Some(Known::Depth { .. }), [of]) => {
+                                Some(Counted::Depth((global, instance), *of))
+                            }
+                            (Some(Known::Nodes { .. }), [of, counted]) => {
+                                Some(Counted::Nodes((global, instance), *of, *counted))
+                            }
+                            _ => None,
                         }
+                    });
+            match counted {
+                Some(Counted::Depth(depth, of)) => match self.read_depth(state, depth, of).await? {
+                    Some(read) => return Ok(read),
+                    None => break,
+                },
+                Some(Counted::Nodes(nodes, of, counted)) => {
+                    match self.read_nodes(state, nodes, of, counted).await? {
+                        Some(read) => return Ok(read),
+                        None => break,
                     }
-                    (Some(Known::Nodes { .. }), [of, counted]) => {
-                        match self.read_nodes(work, (global, instance), *of, *counted)? {
-                            Some(read) => return Ok(read),
-                            None => break,
-                        }
-                    }
-                    _ => {}
                 }
+                None => {}
             }
-            if let Some((operation, system, operands)) = self.reader.operation(value)
-                && let Some(read) = self.operation(work, operation, system, &operands)?
+            let operation = self
+                .reader
+                .operation(value)
+                .map(|(operation, system, operands)| {
+                    (operation, system, Values::of(run, &operands))
+                });
+            if let Some((operation, system, operands)) = operation
+                && let Some(read) = self.operation(state, operation, system, operands).await?
             {
                 return Ok(read);
             }
-            match self.reader.open(value).driven(work)? {
+            match self.reader.open(value).await? {
                 Some(next) => value = next,
                 None => break,
             }
         }
-        self.atom(work, met, sort)
+        self.atom(state, met, sort).await
     }
 
     /// `depth(of)`, the member `depth` its head: the largest of the
     /// bounds `of` reaches, `0` where it reaches none. None where it is an
     /// atom: `of` reaches a bound above every level, or itself.
+    #[waits]
     fn read_depth(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        state: Owned<State>,
         depth: (crate::values::Global, crate::values::Instance),
         of: Value,
     ) -> Result<Option<Polynomial>, Wrong> {
-        let Some(reach) = self.depths.get(&of) else {
-            self.wanted.push(Wanted {
-                of,
-                bound: self.bound.clone(),
-            });
-            return Ok(Some(Polynomial::default()));
+        let bounds = match state.with(run, |state| state.depths.get(&of).cloned()) {
+            Some(Reach::Bounds(bounds)) => Values::of(run, &bounds),
+            Some(_) => return Ok(None),
+            None => {
+                state.with(run, |state| {
+                    let bound = state.bound.clone();
+                    state.wanted.push(Wanted { of, bound });
+                });
+                return Ok(Some(Polynomial::default()));
+            }
         };
-        let Reach::Bounds(bounds) = reach.clone() else {
-            return Ok(None);
-        };
-        let whole = self.reader.weak_head(of).driven(work)?;
-        let mut largest: Option<Form> = None;
+        let whole = self.reader.weak_head(of).await?;
+        let largest = Owned::new(run, None::<Form>);
         for bound in bounds {
             let read = match bound {
-                Bound::Number(number) => self.read_number(work, number, Sort::Natural)?,
+                Bound::Number(number) => self.read_number(state, number, Sort::Natural).await?,
                 Bound::Part(part) => {
-                    let same = self
+                    let at = state.with(run, |state| state.depth);
+                    if self
                         .reader
-                        .compare(self.depth, whole, part, Comparison::Same);
-                    if same.driven(work)? {
+                        .compare(at, whole, part, Comparison::Same)
+                        .await?
+                    {
                         return Ok(None);
                     }
                     // A part nothing computes reaches itself: its `depth`
                     // is an atom.
-                    self.depths.insert(part, Reach::Atom);
+                    state.with(run, |state| state.depths.insert(part, Reach::Atom));
                     let store = self.store();
                     let applied = Elimination::Apply(store.values(&[part]));
                     let part_depth = store.value(Node::Waits {
                         head: Head::Global(depth.0, depth.1),
                         spine: store.extend(Spine::NONE, applied),
                     });
-                    self.read_number(work, part_depth, Sort::Natural)?
+                    self.read_number(state, part_depth, Sort::Natural).await?
                 }
             };
-            let read = self.form(read);
-            largest = Some(match largest {
-                None => read,
-                Some(before) => self.natural_extreme(false, before, read),
+            largest.with(run, |largest| {
+                state.with(run, |state| {
+                    let read = state.form(read);
+                    *largest = Some(match largest.take() {
+                        None => read,
+                        Some(before) => state.natural_extreme(false, before, read),
+                    });
+                });
             });
         }
+        let largest = largest.with(run, Option::take);
         Ok(Some(match largest {
             None => Polynomial::default(),
-            Some(largest) => self.polynomial_of(&largest),
+            Some(largest) => state.with(run, |state| state.polynomial_of(&largest)),
         }))
     }
 
@@ -835,34 +939,34 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// whose two proofs are one value, or a quotient, whose related
     /// classes are), or `v` is written with none. The count of the
     /// constructors of a closed value is a model, so the reading is sound.
+    #[waits]
     fn read_nodes(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        state: Owned<State>,
         nodes: (crate::values::Global, crate::values::Instance),
         of: Value,
         counted: Value,
     ) -> Result<Option<Polynomial>, Wrong> {
         let store = self.store();
-        let of = self.reader.weak_head(of).driven(work)?;
+        let reader = self.reader;
+        let of = reader.weak_head(of).await?;
         let Node::Rigid { global: former, .. } = store.node(of) else {
             return Ok(None);
         };
-        if !matches!(
-            self.reader.declaration(former),
-            Some(Declaration::Former { .. })
-        ) || matches!(self.reader.known(former), Some(Known::Quotient { .. }))
-            || self.reader.is_proposition(work, of)?
+        if !matches!(reader.declaration(former), Some(Declaration::Former { .. }))
+            || matches!(reader.known(former), Some(Known::Quotient { .. }))
+            || reader.is_proposition(of).await?
         {
             return Ok(None);
         }
-        let nodes_of = |type_: Value, value: Value| {
+        let nodes_of = move |type_: Value, value: Value| {
             let applied = Elimination::Apply(store.values(&[type_, value]));
             store.value(Node::Waits {
                 head: Head::Global(nodes.0, nodes.1),
                 spine: store.extend(Spine::NONE, applied),
             })
         };
-        let counted = self.reader.weak_head(counted).driven(work)?;
+        let counted = reader.weak_head(counted).await?;
         match store.node(counted) {
             Node::Natural { magnitude, .. } => {
                 let mut read = constant(Integer::from_natural(store.words(magnitude)));
@@ -870,7 +974,9 @@ impl<'w, 'b> Hole<'w, 'b> {
                 return Ok(Some(read));
             }
             Node::Offset { by, rest, .. } => {
-                let mut read = self.read_number(work, nodes_of(of, rest), Sort::Natural)?;
+                let mut read = self
+                    .read_number(state, nodes_of(of, rest), Sort::Natural)
+                    .await?;
                 add(
                     &mut read,
                     constant(Integer::from_natural(store.words(by))),
@@ -880,46 +986,53 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             _ => {}
         }
-        let Some((constructor, instance, arguments)) = self.reader.rigid_parts(counted) else {
+        let Some((constructor, instance, arguments)) =
+            reader
+                .rigid_parts(counted)
+                .map(|(constructor, instance, arguments)| {
+                    (constructor, instance, Values::of(run, &arguments))
+                })
+        else {
             return Ok(None);
         };
         let Some(Declaration::Constructor {
             former: of_former, ..
-        }) = self.reader.declaration(constructor)
+        }) = reader.declaration(constructor)
         else {
             return Ok(None);
         };
         if of_former != former.member || constructor.source != former.source {
             return Err(Wrong::Malformed);
         }
-        let parameters = self.reader.parameters_of_constructor(constructor)? as usize;
-        let mut read = constant(Integer::ONE);
-        let declared = self.reader.declared_type(work, constructor, instance)?;
+        let parameters = reader.parameters_of_constructor(constructor)? as usize;
+        let read = Owned::new(run, constant(Integer::ONE));
+        let declared = reader.declared_type(constructor, instance).await?;
         if let Node::FunctionType { closure, .. } = store.node(declared) {
             for position in parameters..arguments.len() {
-                let field_type = self
-                    .reader
-                    .binder_type_slice(closure, &arguments[..position])
-                    .driven(work)?;
-                let part = self.read_number(
-                    work,
-                    nodes_of(field_type, arguments[position]),
-                    Sort::Natural,
-                )?;
-                add(&mut read, part, &Integer::ONE);
+                let before = Values::of(run, &arguments.read(&run)[..position]);
+                let field_type = reader.binder_type(closure, before).await?;
+                let part = self
+                    .read_number(
+                        state,
+                        nodes_of(field_type, arguments.get(position)),
+                        Sort::Natural,
+                    )
+                    .await?;
+                read.with(run, |read| add(read, part, &Integer::ONE));
             }
         }
-        Ok(Some(read))
+        Ok(Some(read.with(run, std::mem::take)))
     }
 
     /// A call of an operation of the `Natural` or the `Integer` read by
     /// its rule: none for one that is not, which is opened.
+    #[waits]
     fn operation(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        state: Owned<State>,
         operation: Operation,
         system: System,
-        operands: &[Value],
+        operands: Values<Value>,
     ) -> Result<Option<Polynomial>, Wrong> {
         let system = match system {
             System::Natural => Sort::Natural,
@@ -942,14 +1055,13 @@ impl<'w, 'b> Hole<'w, 'b> {
                 if operands.len() != arity {
                     return Ok(None);
                 }
-                let mut read = Vec::with_capacity(operands.len());
+                let read = Owned::new(run, Vec::<Polynomial>::with_capacity(operands.len()));
                 for operand in operands {
-                    read.push(self.read_number(work, *operand, Sort::Natural)?);
+                    let number = self.read_number(state, operand, Sort::Natural).await?;
+                    read.with(run, |read| read.push(number));
                 }
-                if let Some(read) = self.computed(operation, read) {
-                    return Ok(Some(read));
-                }
-                return Ok(None);
+                let read = read.with(run, std::mem::take);
+                return Ok(state.with(run, |state| state.computed(operation, read)));
             }
         }
         if matches!(operation, Operation::LessOrEqual { .. }) {
@@ -959,13 +1071,52 @@ impl<'w, 'b> Hole<'w, 'b> {
         else {
             return Ok(None);
         };
-        let mut read = Vec::with_capacity(operands.len());
-        for (operand, sort) in operands.iter().zip(sorts) {
-            read.push(self.read_number(work, *operand, *sort)?);
+        let read = Owned::new(run, Vec::<Polynomial>::with_capacity(operands.len()));
+        for index in 0..operands.len() {
+            let number = self
+                .read_number(state, operands.get(index), sorts[index])
+                .await?;
+            read.with(run, |read| read.push(number));
         }
-        Ok(Some(self.interpret(operation, system, read)))
+        let read = read.with(run, std::mem::take);
+        Ok(Some(state.with(run, |state| {
+            state.interpret(operation, system, read)
+        })))
     }
 
+    /// An atom: the value as it was met, one unknown with each atom of
+    /// its sort it converts with.
+    #[waits]
+    fn atom(self, state: Owned<State>, met: Value, sort: Sort) -> Result<Polynomial, Wrong> {
+        let (depth, atoms) = state.with(run, |state| (state.depth, Values::of(run, &state.atoms)));
+        let mut found = None;
+        for (atom, of, unknown) in atoms {
+            if of == sort
+                && self
+                    .reader
+                    .compare(depth, atom, met, Comparison::Same)
+                    .await?
+            {
+                found = Some(unknown);
+                break;
+            }
+        }
+        let first = match found {
+            Some(first) => first,
+            None => state.with(run, |state| {
+                let first = state.new_unknown(None);
+                if sort == Sort::Integer {
+                    state.new_unknown(None);
+                }
+                state.atoms.push((met, sort, first));
+                first
+            }),
+        };
+        Ok(atom_polynomial(first, sort))
+    }
+}
+
+impl State {
     /// What an operation the `Natural` computes gives of the polynomials
     /// of its operands; none where its rule reads no polynomial of them.
     fn computed(&mut self, operation: Operation, operands: Vec<Polynomial>) -> Option<Polynomial> {
@@ -1016,34 +1167,6 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             _ => None,
         }
-    }
-
-    /// An atom: the value as it was met, one unknown with each atom of
-    /// its sort it converts with.
-    fn atom(&mut self, work: &mut Work<'_>, met: Value, sort: Sort) -> Result<Polynomial, Wrong> {
-        let mut found = None;
-        for &(atom, of, unknown) in &self.atoms {
-            if of == sort
-                && (self.reader)
-                    .compare(self.depth, atom, met, Comparison::Same)
-                    .driven(work)?
-            {
-                found = Some(unknown);
-                break;
-            }
-        }
-        let first = match found {
-            Some(first) => first,
-            None => {
-                let first = self.new_unknown(None);
-                if sort == Sort::Integer {
-                    self.new_unknown(None);
-                }
-                self.atoms.push((met, sort, first));
-                first
-            }
-        };
-        Ok(atom_polynomial(first, sort))
     }
 
     fn new_unknown(&mut self, product: Option<Vec<u32>>) -> u32 {

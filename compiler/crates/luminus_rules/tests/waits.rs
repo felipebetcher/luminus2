@@ -6,8 +6,8 @@
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{
-    Asking, Driven, Kept, Paused, Question, Refusal, Reply, Value, ValueId, Values, Verb, ask,
-    drive, lists_alive, take_up, waits,
+    Asking, Driven, Kept, Owned, Paused, Question, Refusal, Reply, Value, ValueId, Values, Verb,
+    ask, drive, lists_alive, owned_alive, take_up, waits,
 };
 
 /// The question the tests wait on: its answer is ten times its number.
@@ -786,4 +786,80 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
             "a nested run has its own state, and the run's is back after it"
         );
     }
+}
+
+/// A callee that changes a value its caller owns, across its own waits,
+/// and owns one of its own, dropped when it ends.
+#[waits]
+fn appends(owned: Owned<Vec<u32>>, count: u32, waits: bool) -> u32 {
+    let mine = Owned::new(run, vec![7_u32; 3]);
+    for index in 0..count {
+        let asked = tenfold(index, waits).await;
+        owned.with(run, |items| items.push(asked));
+        mine.with(run, |items| items.push(asked));
+    }
+    mine.with(run, |items| items.len() as u32)
+}
+
+#[waits]
+fn appended(count: u32, waits: bool) -> u32 {
+    let owned = Owned::new(run, vec![1_u32, 2]);
+    let made = appends(owned, count, waits).await;
+    let after = tenfold(1, waits).await;
+    owned.with(run, |items| items.iter().sum::<u32>()) + made * 1000 + after
+}
+
+#[test]
+fn an_owned_value_crosses_awaits_and_is_dropped_with_its_frame() {
+    let kept = Kept::new();
+    for waits in [false, true] {
+        for count in [0, 1, 5] {
+            let (value, asked) = finished(&kept, drive(&kept, (), appended(count, waits)));
+            let items: u32 = 3 + (0..count).map(|index| index * 10).sum::<u32>();
+            assert_eq!(value, items + (3 + count) * 1000 + 10, "count {count}");
+            assert_eq!(asked.len(), if waits { count as usize + 1 } else { 0 });
+            assert_eq!(owned_alive(), 0, "the run's owned values are dropped");
+        }
+    }
+}
+
+/// An owned value changed before a pause and after it.
+#[waits]
+fn owned_across_pause(number: u32) -> u32 {
+    let owned = Owned::new(run, vec![number]);
+    let first = tenfold(number, true).await;
+    owned.with(run, |items| items.push(first));
+    let second = tenfold(number + 1, true).await;
+    owned.with(run, |items| items.push(second));
+    owned.get(run).iter().sum()
+}
+
+#[test]
+fn each_copy_of_a_paused_run_owns_its_values() {
+    let kept = Kept::new();
+    let Driven::Waits(_, paused) = drive(&kept, (), owned_across_pause(2)) else {
+        panic!("the run waits on its first question")
+    };
+    assert_eq!(
+        owned_alive(),
+        0,
+        "a pause leaves no owned value on the stacks"
+    );
+    for reply in [100, 7, 100] {
+        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        assert_eq!(finished(&kept, driven), (2 + reply + 30, vec![3]));
+        assert_eq!(owned_alive(), 0);
+    }
+}
+
+#[test]
+#[should_panic(expected = "an owned value is lent once at a time")]
+fn an_owned_value_is_lent_once_at_a_time() {
+    #[waits]
+    fn twice() -> u32 {
+        let owned = Owned::new(run, vec![1_u32]);
+        owned.with(run, |_| owned.with(run, |items| items.len() as u32))
+    }
+    let kept = Kept::new();
+    let _ = drive(&kept, (), twice());
 }

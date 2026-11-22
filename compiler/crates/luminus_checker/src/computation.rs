@@ -41,9 +41,9 @@ use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::{Clock, Context, Wrong};
+use luminus_rules::{Values, waits};
 
 /// A rule of computation, as its lemma states it.
 #[derive(Clone, Copy, Debug)]
@@ -200,9 +200,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// where it unfolds; where it then waits, or does not unfold, the
     /// call read by a rule of computation that matches it. None where
     /// neither opens it.
+    #[waits]
     pub(crate) fn call_opened(
         self,
-        work: &mut Work<'_>,
         global: Global,
         instance: Instance,
         spine: Spine,
@@ -212,12 +212,17 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(Declaration::Definition { body, .. }) if self.unfolds(global) => Some(body),
             _ => None,
         };
-        let eliminations = store.eliminations(spine);
-        let called = match (self.rules(), eliminations.first()) {
-            (Some(rules), Some(Elimination::Apply(arguments))) if !rules.on(global).is_empty() => {
-                Some(store.list(*arguments).to_vec())
-            }
-            _ => None,
+        let (eliminations, called) = {
+            let eliminations = store.eliminations(spine);
+            let called = match (self.rules(), eliminations.first()) {
+                (Some(rules), Some(Elimination::Apply(arguments)))
+                    if !rules.on(global).is_empty() =>
+                {
+                    Some(Values::of(run, store.list(*arguments)))
+                }
+                _ => None,
+            };
+            (Values::of(run, &eliminations), called)
         };
         let Some(arguments) = called else {
             let Some(body) = body else {
@@ -225,44 +230,41 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             let value = self
                 .evaluate(global.source, instance, Environment::EMPTY, body)
-                .driven(work)?;
-            return self
-                .eliminate_slice(value, &eliminations)
-                .driven(work)
-                .map(Some);
+                .await?;
+            return self.eliminate(value, eliminations).await.map(Some);
         };
-        let rest = &eliminations[1..];
+        let rest = Values::of(run, &eliminations.read(&run)[1..]);
         let unfolded = match body {
             Some(body) => {
                 let function = self
                     .evaluate(global.source, instance, Environment::EMPTY, body)
-                    .driven(work)?;
-                let value = self.apply_slice(function, &arguments).driven(work)?;
-                let head = self.weak_head(value).driven(work)?;
+                    .await?;
+                let value = self.apply(function, arguments).await?;
+                let head = self.weak_head(value).await?;
                 if !matches!(store.node(head), Node::Waits { .. }) {
-                    return self.eliminate_slice(head, rest).driven(work).map(Some);
+                    return self.eliminate(head, rest).await.map(Some);
                 }
                 Some(head)
             }
             None => None,
         };
-        let read = match self.read_by_rule(work, global, &arguments)? {
+        let read = match self.read_by_rule(global, arguments).await? {
             Some(read) => Some(read),
             None => unfolded,
         };
         match read {
-            Some(value) => self.eliminate_slice(value, rest).driven(work).map(Some),
+            Some(value) => self.eliminate(value, rest).await.map(Some),
             None => Ok(None),
         }
     }
 
     /// The call of `global` at `arguments` read by the first rule in
     /// force that matches it.
+    #[waits]
     fn read_by_rule(
         self,
-        work: &mut Work<'_>,
         global: Global,
-        arguments: &[Value],
+        arguments: Values<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let Some(rules) = self.rules() else {
             return Ok(None);
@@ -272,14 +274,22 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             }
             let block = self.world.source(rule.lemma.source);
-            let patterns: Vec<Term> = match block.form(rule.left) {
-                Form::Application { arguments, .. } => arguments.iter().collect(),
-                _ => Vec::new(),
+            let patterns: Values<Term> = match block.form(rule.left) {
+                Form::Application { arguments, .. } => {
+                    let patterns = Values::new(run);
+                    for pattern in arguments.iter() {
+                        patterns.push(run, pattern);
+                    }
+                    patterns
+                }
+                _ => Values::new(run),
             };
-            let mut bound = vec![None; rule.binders as usize];
+            // Each parameter met, with the value it is bound to.
+            let bound = Values::new(run);
             let mut all = true;
-            for (pattern, value) in patterns.into_iter().zip(arguments) {
-                if !work.nested(|work| self.matches(work, rule, pattern, *value, &mut bound))? {
+            for index in 0..patterns.len().min(arguments.len()) {
+                let (pattern, value) = (patterns.get(index), arguments.get(index));
+                if !self.matches(rule, pattern, value, bound).await? {
                     all = false;
                     break;
                 }
@@ -288,28 +298,29 @@ impl<'w, 'b> Reader<'w, 'b> {
                 continue;
             }
             let mut environment = Environment::EMPTY;
-            for value in bound {
-                environment = self.store().push(environment, value.ok_or(Wrong::NoRule)?);
+            for binder in 0..rule.binders as usize {
+                let value = bound_value(bound.read(&run), binder).ok_or(Wrong::NoRule)?;
+                environment = self.store().push(environment, value);
             }
             return self
                 .evaluate(rule.lemma.source, rule.instance, environment, rule.right)
-                .driven(work)
+                .await
                 .map(Some);
         }
         Ok(None)
     }
 
     /// Whether `value` matches `pattern`, a part of the left side of
-    /// `rule`, the parameters met so far in `bound`.
+    /// `rule`, the parameters met so far in `bound`, each with its value.
+    #[waits]
     fn matches(
         self,
-        work: &mut Work<'_>,
-        rule: &Rule,
+        rule: &'w Rule,
         pattern: Term,
         value: Value,
-        bound: &mut [Option<Value>],
+        bound: Values<(usize, Value)>,
     ) -> Result<bool, Wrong> {
-        work.step()?;
+        step(run)?;
         let block = self.world.source(rule.lemma.source);
         let source = rule.lemma.source;
         match block.form(pattern) {
@@ -318,33 +329,33 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .binders
                     .checked_sub(index + 1)
                     .ok_or(Wrong::Malformed)? as usize;
-                return match bound[binder] {
+                return match bound_value(bound.read(&run), binder) {
                     None => {
-                        bound[binder] = Some(value);
+                        bound.push(run, (binder, value));
                         Ok(true)
                     }
-                    Some(met) => self.converts(work, met, value),
+                    Some(met) => self.converts(met, value).await,
                 };
             }
             // A part that names no parameter is the value it is.
             _ if block.free_range(pattern) == 0 => {
                 let written = self
                     .evaluate(source, rule.instance, Environment::EMPTY, pattern)
-                    .driven(work)?;
-                return self.converts(work, written, value);
+                    .await?;
+                return self.converts(written, value).await;
             }
             Form::List { items, .. } => {
                 let mut rest = value;
-                for item in items.iter() {
-                    let Some([head, tail]) = self.list_parts(work, rest)? else {
+                for index in 0..items.len() {
+                    let Some([head, tail]) = self.list_parts(rest).await? else {
                         return Ok(false);
                     };
-                    if !work.nested(|work| self.matches(work, rule, item, head, bound))? {
+                    if !self.matches(rule, items.get(index), head, bound).await? {
                         return Ok(false);
                     }
                     rest = tail;
                 }
-                return Ok(self.list_parts(work, rest)?.is_none() && self.is_nil(work, rest)?);
+                return Ok(self.list_parts(rest).await?.is_none() && self.is_nil(rest).await?);
             }
             _ => {}
         }
@@ -352,42 +363,60 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Application {
                 function,
                 arguments,
-            } => (function, arguments.iter().collect::<Vec<_>>()),
-            _ => (pattern, Vec::new()),
+            } => {
+                let patterns = Values::new(run);
+                for pattern in arguments.iter() {
+                    patterns.push(run, pattern);
+                }
+                (function, patterns)
+            }
+            _ => (pattern, Values::new(run)),
         };
         let Form::Mention(target, site) = block.form(head) else {
             return Ok(false);
         };
         let (member, _) = self.global(source, rule.instance, target, site);
-        let Some(arguments) = self.applied_as(work, member, patterns.len(), value)? else {
+        let arguments = Values::new(run);
+        if !self
+            .applied_as(member, patterns.len(), value, arguments)
+            .await?
+        {
             return Ok(false);
-        };
-        for (pattern, argument) in patterns.into_iter().zip(arguments) {
-            if !work.nested(|work| self.matches(work, rule, pattern, argument, bound))? {
+        }
+        for index in 0..patterns.len().min(arguments.len()) {
+            let (pattern, argument) = (patterns.get(index), arguments.get(index));
+            if !self.matches(rule, pattern, argument, bound).await? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 
-    /// The arguments of `value` read as `member` applied to `count` of
-    /// them: the value read one step at a time until it is. None where it
-    /// never is.
+    /// Whether `value` reads as `member` applied to `count` arguments,
+    /// read one step at a time until it is: its arguments pushed to
+    /// `arguments`.
+    #[waits]
     fn applied_as(
         self,
-        work: &mut Work<'_>,
         member: Global,
         count: usize,
         value: Value,
-    ) -> Result<Option<Vec<Value>>, Wrong> {
+        arguments: Values<Value>,
+    ) -> Result<bool, Wrong> {
         let store = self.store();
         let mut value = value;
         loop {
-            if let Some((global, _, arguments)) = self.rigid_parts(value)
-                && global == member
-                && arguments.len() == count
-            {
-                return Ok(Some(arguments));
+            let found = match self.rigid_parts(value) {
+                Some((global, _, found)) if global == member && found.len() == count => {
+                    Some(Values::of(run, &found))
+                }
+                _ => None,
+            };
+            if let Some(found) = found {
+                for argument in found.read(&run) {
+                    arguments.push(run, *argument);
+                }
+                return Ok(true);
             }
             if let Node::Waits {
                 head: Head::Global(global, _),
@@ -395,25 +424,32 @@ impl<'w, 'b> Reader<'w, 'b> {
             } = store.node(value)
                 && global == member
             {
-                match store.eliminations(spine)[..] {
-                    [] if count == 0 => return Ok(Some(Vec::new())),
-                    [Elimination::Apply(arguments)] if store.list(arguments).len() == count => {
-                        return Ok(Some(store.list(arguments).to_vec()));
+                let given = match store.eliminations(spine)[..] {
+                    [] if count == 0 => Some(&[][..]),
+                    [Elimination::Apply(given)] if store.list(given).len() == count => {
+                        Some(store.list(given))
                     }
-                    _ => {}
+                    _ => None,
+                };
+                if let Some(given) = given {
+                    for argument in given {
+                        arguments.push(run, *argument);
+                    }
+                    return Ok(true);
                 }
             }
-            match self.open(value).driven(work)? {
+            match self.open(value).await? {
                 Some(opened) => value = opened,
-                None => return Ok(None),
+                None => return Ok(false),
             }
         }
     }
 
     /// The item and the rest of a list made with its `.Prepend`; none for
     /// any other value.
-    fn list_parts(self, work: &mut Work<'_>, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
-        let list = self.weak_head(list).driven(work)?;
+    #[waits]
+    fn list_parts(self, list: Value) -> Result<Option<[Value; 2]>, Wrong> {
+        let list = self.weak_head(list).await?;
         let Some((constructor, _, arguments)) = self.rigid_parts(list) else {
             return Ok(None);
         };
@@ -423,8 +459,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    fn is_nil(self, work: &mut Work<'_>, list: Value) -> Result<bool, Wrong> {
-        let list = self.weak_head(list).driven(work)?;
+    #[waits]
+    fn is_nil(self, list: Value) -> Result<bool, Wrong> {
+        let list = self.weak_head(list).await?;
         Ok(self
             .rigid_parts(list)
             .is_some_and(|(constructor, _, _)| self.list_constructor(constructor) == Some(0)))
@@ -443,20 +480,21 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// Whether two values convert, their levels aside: a rule is at every
     /// level of its lemma's mention.
-    pub(crate) fn converts(
-        self,
-        work: &mut Work<'_>,
-        one: Value,
-        other: Value,
-    ) -> Result<bool, Wrong> {
-        match self
-            .compare(self.depth, one, other, Comparison::Same)
-            .driven(work)
-        {
+    #[waits]
+    pub(crate) fn converts(self, one: Value, other: Value) -> Result<bool, Wrong> {
+        match self.compare(self.depth, one, other, Comparison::Same).await {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,
         }
     }
+}
+
+/// The value `bound` gives `binder`, where it gives one.
+fn bound_value(bound: &[(usize, Value)], binder: usize) -> Option<Value> {
+    bound
+        .iter()
+        .find(|(at, _)| *at == binder)
+        .map(|(_, value)| *value)
 }
 
 /// Which of the `binders` around it the term `left` names, the first

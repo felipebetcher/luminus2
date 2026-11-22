@@ -101,7 +101,7 @@ impl Walk<'_, '_> {
     ) -> Result<Option<usize>, Wrong> {
         let facts = self.store().list(self.asked.facts).to_vec();
         for (place, fact) in facts.into_iter().enumerate() {
-            if let Some((stated, of)) = judgment_goal(self.reader, work, fact)?
+            if let Some((stated, of)) = judgment_goal(self.reader, fact).driven(work)?
                 && judgment.answered_by(stated)
                 && self.same(work, of, part)?
             {
@@ -225,7 +225,7 @@ impl Walk<'_, '_> {
                 .reader
                 .binder_type_slice(closure, &values)
                 .driven(work)?;
-            match judgment_goal(self.reader, work, premise)? {
+            match judgment_goal(self.reader, premise).driven(work)? {
                 Some((premise_judgment, part)) => {
                     asks.push(self.part(Property::Judgment(premise_judgment), part, context))
                 }
@@ -289,7 +289,11 @@ impl Walk<'_, '_> {
             if !arguments.is_empty() {
                 return Err(Wrong::Malformed);
             }
-            return self.declared_type(work, global, instance).map(Some);
+            return self
+                .reader
+                .declared_type(global, instance)
+                .driven(work)
+                .map(Some);
         }
         Ok(None)
     }

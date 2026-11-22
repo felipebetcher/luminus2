@@ -28,9 +28,9 @@ use luminus_terms::{Class, Declaration, Judgment, Read};
 
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Call, Work};
+use crate::waiting::step;
 use crate::world::Wrong;
+use luminus_rules::{Values, waits};
 
 impl Reader<'_, '_> {
     /// The type of the variable at `level`, where the context gives it.
@@ -41,12 +41,8 @@ impl Reader<'_, '_> {
     }
 
     /// The declared type of a member, read under `instance`.
-    pub(crate) fn declared_type(
-        self,
-        work: &mut Work<'_>,
-        global: Global,
-        instance: Instance,
-    ) -> Result<Value, Wrong> {
+    #[waits]
+    pub(crate) fn declared_type(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
         let declaration = self.declaration(global).ok_or(Wrong::Undeclared)?;
         self.evaluate(
             global.source,
@@ -54,21 +50,13 @@ impl Reader<'_, '_> {
             Environment::EMPTY,
             declaration.type_(),
         )
-        .driven(work)
+        .await
     }
 
     /// The type of a value, where it is known with no type inferred: a
-    /// value that waits, a member applied, a proof. A resume point
-    /// (`waiting.rs`).
-    pub(crate) fn type_of(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
-        work.resume_point(
-            || Call::Typed(self.under(value)),
-            |work| self.typed(work, value),
-        )
-    }
-
-    /// The type of a value, as `type_of` finds it: the level of the call.
-    pub(crate) fn typed(self, work: &mut Work<'_>, value: Value) -> Result<Option<Value>, Wrong> {
+    /// value that waits, a member applied, a proof.
+    #[waits]
+    pub(crate) fn type_of(self, value: Value) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let (head, spine) = match store.node(value) {
             Node::Waits { head, spine } => (head, spine),
@@ -78,38 +66,48 @@ impl Reader<'_, '_> {
                 instance,
                 arguments,
             } => {
-                let declared = self.declared_type(work, global, instance)?;
-                let arguments = store.list(arguments).to_vec();
-                return self.applied_type(work, declared, &arguments);
+                let declared = self.declared_type(global, instance).await?;
+                let arguments = Values::of(run, store.list(arguments));
+                return self.applied_type(declared, arguments).await;
             }
             _ => return Ok(None),
         };
+        let reader = self;
         let mut type_ = match head {
             Head::Variable(level) => match self.variable_type(level) {
                 Some(type_) => type_,
                 None => return Ok(None),
             },
-            Head::Global(global, instance) => self.declared_type(work, global, instance)?,
+            Head::Global(global, instance) => self.declared_type(global, instance).await?,
             Head::Cast(cast) => cast.to,
             Head::Join(_) => return Ok(None),
-            Head::Repeated(closure) => self.repeated_type(work, closure)?,
-            Head::Moved(closure) => self.moved_type(work, closure)?,
+            Head::Repeated(closure) => {
+                reader
+                    .plain(move |work| reader.repeated_type(work, closure))
+                    .await?
+            }
+            Head::Moved(closure) => {
+                reader
+                    .plain(move |work| reader.moved_type(work, closure))
+                    .await?
+            }
         };
         let mut at = store.value(Node::Waits {
             head,
             spine: Spine::NONE,
         });
-        for elimination in store.eliminations(spine) {
-            work.step()?;
+        let eliminations = Values::of(run, &store.eliminations(spine));
+        for elimination in eliminations {
+            step(run)?;
             type_ = match elimination {
                 Elimination::Apply(arguments) => {
-                    let arguments = store.list(arguments).to_vec();
-                    match self.applied_type(work, type_, &arguments)? {
+                    let arguments = Values::of(run, store.list(arguments));
+                    match self.applied_type(type_, arguments).await? {
                         Some(type_) => type_,
                         None => return Ok(None),
                     }
                 }
-                Elimination::Project(field) => match self.field_type(work, type_, at, field)? {
+                Elimination::Project(field) => match self.field_type(type_, at, field).await? {
                     Some(type_) => type_,
                     None => return Ok(None),
                 },
@@ -126,29 +124,26 @@ impl Reader<'_, '_> {
                         environment,
                         block.branch_form(motive).body,
                     )
-                    .driven(work)?
+                    .await?
                 }
                 Elimination::Take(_) => return Ok(None),
             };
-            at = self.eliminate_slice(at, &[elimination]).driven(work)?;
+            at = self.eliminate(at, Values::of(run, &[elimination])).await?;
         }
         Ok(Some(type_))
     }
 
     /// The type of a call of a value of `type_` given `arguments`.
-    fn applied_type(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-        arguments: &[Value],
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn applied_type(self, type_: Value, arguments: Values<Value>) -> Result<Option<Value>, Wrong> {
         if arguments.is_empty() {
             return Ok(Some(type_));
         }
-        let type_ = self.read_type(work, type_)?;
+        let reader = self;
+        let type_ = reader.read_type(type_).await?;
         match self.store().node(type_) {
             Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len() => {
-                self.result_slice(closure, arguments).driven(work).map(Some)
+                self.result(closure, arguments).await.map(Some)
             }
             _ => Ok(None),
         }
@@ -156,17 +151,14 @@ impl Reader<'_, '_> {
 
     /// The type of the field `field` of `whole`, a value of `type_`: a
     /// tuple's, or a record's at the parameters of its type.
-    fn field_type(
-        self,
-        work: &mut Work<'_>,
-        type_: Value,
-        whole: Value,
-        field: u32,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn field_type(self, type_: Value, whole: Value, field: u32) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let type_ = self.read_type(work, type_)?;
-        let (closure, mut before) = match store.node(type_) {
-            Node::TupleType(closure) => (closure, Vec::new()),
+        let reader = self;
+        let type_ = reader.read_type(type_).await?;
+        let before = Values::new(run);
+        let closure = match store.node(type_) {
+            Node::TupleType(closure) => closure,
             Node::Rigid {
                 global,
                 instance,
@@ -183,7 +175,7 @@ impl Reader<'_, '_> {
                     source: global.source,
                     member: constructor,
                 };
-                let declared = self.declared_type(work, constructor, instance)?;
+                let declared = self.declared_type(constructor, instance).await?;
                 let Node::FunctionType { closure, .. } = store.node(declared) else {
                     return Ok(None);
                 };
@@ -191,7 +183,10 @@ impl Reader<'_, '_> {
                 let Some(parameters) = arguments.get(..parameters as usize) else {
                     return Ok(None);
                 };
-                (closure, parameters.to_vec())
+                for parameter in parameters {
+                    before.push(run, *parameter);
+                }
+                closure
             }
             _ => return Ok(None),
         };
@@ -199,31 +194,26 @@ impl Reader<'_, '_> {
             return Ok(None);
         }
         for index in 0..field {
-            before.push(self.project(whole, index).driven(work)?);
+            before.push(run, self.project(whole, index).await?);
         }
-        self.binder_type_slice(closure, &before)
-            .driven(work)
-            .map(Some)
+        self.binder_type(closure, before).await.map(Some)
     }
 
     /// Whether a type is known to be a proposition: a function type to
     /// one, a tuple type of them, and any type whose sort is `proposition
     /// Type`.
-    pub(crate) fn is_proposition(self, work: &mut Work<'_>, type_: Value) -> Result<bool, Wrong> {
-        work.nested(|work| self.is_proposition_at(work, type_))
-    }
-
-    fn is_proposition_at(self, work: &mut Work<'_>, type_: Value) -> Result<bool, Wrong> {
-        work.step()?;
+    #[waits]
+    pub(crate) fn is_proposition(self, type_: Value) -> Result<bool, Wrong> {
+        step(run)?;
         let store = self.store();
         // A call that waits has the sort its head's declared type ends in,
         // as it does at each step it is opened.
         let mut type_ = type_;
         while let Node::Waits { .. } = store.node(type_) {
-            if self.sort_is_proposition(work, type_)? {
+            if self.sort_is_proposition(type_).await? {
                 return Ok(true);
             }
-            match self.open(type_).driven(work)? {
+            match self.open(type_).await? {
                 Some(opened) => type_ = opened,
                 None => return Ok(false),
             }
@@ -231,38 +221,40 @@ impl Reader<'_, '_> {
         match store.node(type_) {
             Node::Sort { .. } | Node::Function { .. } | Node::Tuple(_) => Ok(false),
             Node::FunctionType { closure, .. } => {
-                let (inside, variables) = self.under_binders(work, closure)?;
-                let result = inside.result_slice(closure, &variables).driven(work)?;
-                inside.is_proposition(work, result)
+                let variables = Values::new(run);
+                let inside = self.under_each_binder(closure, variables).await?;
+                let result = inside.result(closure, variables).await?;
+                inside.is_proposition(result).await
             }
             // A tuple type of no field has one value, as a proposition
             // does.
             Node::TupleType(closure) => {
                 let count = self.binders(closure);
                 let mut reader = self;
-                let mut variables = Vec::with_capacity(count);
+                let variables = Values::new(run);
                 for _ in 0..count {
-                    let field = reader.binder_type_slice(closure, &variables).driven(work)?;
-                    if !reader.is_proposition(work, field)? {
+                    let field = reader.binder_type(closure, variables).await?;
+                    if !reader.is_proposition(field).await? {
                         return Ok(false);
                     }
                     let (inner, variable) = reader.bound(field);
                     reader = inner;
-                    variables.push(variable);
+                    variables.push(run, variable);
                 }
                 Ok(true)
             }
-            _ => self.sort_is_proposition(work, type_),
+            _ => self.sort_is_proposition(type_).await,
         }
     }
 
     /// Whether the type of `type_`, where it is known, is `proposition
     /// Type`.
-    fn sort_is_proposition(self, work: &mut Work<'_>, type_: Value) -> Result<bool, Wrong> {
-        let Some(sort) = self.type_of(work, type_)? else {
+    #[waits]
+    fn sort_is_proposition(self, type_: Value) -> Result<bool, Wrong> {
+        let Some(sort) = self.type_of(type_).await? else {
             return Ok(false);
         };
-        let sort = self.weak_head(sort).driven(work)?;
+        let sort = self.weak_head(sort).await?;
         Ok(matches!(
             self.store().node(sort),
             Node::Sort {
@@ -292,22 +284,35 @@ impl Reader<'_, '_> {
     }
 
     /// This reader under the binders of `closure`, a function type, a
-    /// function or a tuple type, and a variable for each.
-    pub(crate) fn under_binders(
+    /// function or a tuple type, a variable for each pushed to
+    /// `variables`.
+    #[waits]
+    pub(crate) fn under_each_binder(
         self,
-        work: &mut Work<'_>,
         closure: crate::values::Closure,
-    ) -> Result<(Self, Vec<Value>), Wrong> {
+        variables: Values<Value>,
+    ) -> Result<Self, Wrong> {
         let count = self.binders(closure);
         let mut reader = self;
-        let mut variables = Vec::with_capacity(count);
         for _ in 0..count {
-            let type_ = reader.binder_type_slice(closure, &variables).driven(work)?;
+            let type_ = reader.binder_type(closure, variables).await?;
             let (inner, variable) = reader.bound(type_);
             reader = inner;
-            variables.push(variable);
+            variables.push(run, variable);
         }
-        Ok((reader, variables))
+        Ok(reader)
+    }
+
+    /// This reader under the binders of `closure`, a function type, a
+    /// function or a tuple type, and a variable for each.
+    #[waits]
+    pub(crate) fn under_binders(
+        self,
+        closure: crate::values::Closure,
+    ) -> Result<(Self, Vec<Value>), Wrong> {
+        let variables = Values::new(run);
+        let reader = self.under_each_binder(closure, variables).await?;
+        Ok((reader, variables.read(&run).to_vec()))
     }
 
     /// This reader under the fields of the constructor `number` of the
@@ -316,87 +321,95 @@ impl Reader<'_, '_> {
     /// the depth and the type of `taken` is found, each field is bound
     /// with its type at the type's parameters; elsewhere the variables
     /// are past the context, which no longer reaches the depth.
+    #[waits]
     pub(crate) fn under_fields(
         self,
-        work: &mut Work<'_>,
         taken: Value,
         number: Option<u32>,
         fields: usize,
     ) -> Result<(Self, Vec<Value>), Wrong> {
         let store = self.store();
-        let variables: Vec<Value> = (0..fields as u32)
-            .map(|index| store.variable(self.depth + index))
-            .collect();
+        let variables = Values::new(run);
+        for index in 0..fields as u32 {
+            variables.push(run, store.variable(self.depth + index));
+        }
         let past = Reader {
             depth: self.depth + fields as u32,
             ..self
         };
-        let types = match number {
+        let types = Values::new(run);
+        let found = match number {
             Some(number) if fields > 0 && self.world.depth(self.context) == self.depth => {
-                self.field_types(work, taken, number, &variables)?
+                self.field_types(taken, number, variables, types).await?
             }
-            _ => None,
+            _ => false,
         };
-        let Some(types) = types else {
-            return Ok((past, variables));
-        };
-        let mut reader = self;
-        for type_ in types {
-            reader = reader.bound(type_).0;
+        if !found {
+            return Ok((past, variables.read(&run).to_vec()));
         }
-        Ok((reader, variables))
+        let mut reader = self;
+        for type_ in types.read(&run) {
+            reader = reader.bound(*type_).0;
+        }
+        Ok((reader, variables.read(&run).to_vec()))
     }
 
     /// The types of the fields of the constructor `number` of the `type`
     /// that `taken` is of, at its parameters and over `variables` for
-    /// the fields: none where the type is not found.
+    /// the fields, pushed to `types`: false where the type is not found.
+    #[waits]
     fn field_types(
         self,
-        work: &mut Work<'_>,
         taken: Value,
         number: u32,
-        variables: &[Value],
-    ) -> Result<Option<Vec<Value>>, Wrong> {
-        let Some(type_) = self.type_of(work, taken)? else {
-            return Ok(None);
+        variables: Values<Value>,
+        types: Values<Value>,
+    ) -> Result<bool, Wrong> {
+        let Some(type_) = self.type_of(taken).await? else {
+            return Ok(false);
         };
-        let type_ = self.weak_head(type_).driven(work)?;
-        let Some((former, instance, arguments)) = self.rigid_parts(type_) else {
-            return Ok(None);
+        let type_ = self.weak_head(type_).await?;
+        let Some((constructor, instance, values)) =
+            self.rigid_parts(type_)
+                .and_then(|(former, instance, arguments)| {
+                    let Some(Declaration::Former { parameters, .. }) = self.declaration(former)
+                    else {
+                        return None;
+                    };
+                    let block = self.world.source(former.source);
+                    let (Some(member), Some(parameters)) = (
+                        block.constructors(former.member).get(number as usize),
+                        arguments.get(..parameters as usize),
+                    ) else {
+                        return None;
+                    };
+                    let constructor = Global {
+                        source: former.source,
+                        member: *member,
+                    };
+                    Some((constructor, instance, Values::of(run, parameters)))
+                })
+        else {
+            return Ok(false);
         };
-        let Some(Declaration::Former { parameters, .. }) = self.declaration(former) else {
-            return Ok(None);
-        };
-        let block = self.world.source(former.source);
-        let (Some(member), Some(parameters)) = (
-            block.constructors(former.member).get(number as usize),
-            arguments.get(..parameters as usize),
-        ) else {
-            return Ok(None);
-        };
-        let constructor = Global {
-            source: former.source,
-            member: *member,
-        };
-        let declared = self.declared_type(work, constructor, instance)?;
-        let declared = self.weak_head(declared).driven(work)?;
+        let declared = self.declared_type(constructor, instance).await?;
+        let declared = self.weak_head(declared).await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
-            return Ok(None);
+            return Ok(false);
         };
-        if self.binders(closure) != parameters.len() + variables.len() {
-            return Ok(None);
+        if self.binders(closure) != values.len() + variables.len() {
+            return Ok(false);
         }
-        let mut values = parameters.to_vec();
-        let mut types = Vec::with_capacity(variables.len());
         for variable in variables {
-            types.push(self.binder_type_slice(closure, &values).driven(work)?);
-            values.push(*variable);
+            types.push(run, self.binder_type(closure, values).await?);
+            values.push(run, variable);
         }
-        Ok(Some(types))
+        Ok(true)
     }
 
     /// Whether a value is known to be a proof, with no type inferred.
-    pub(crate) fn is_proof(self, work: &mut Work<'_>, value: Value) -> Result<bool, Wrong> {
+    #[waits]
+    pub(crate) fn is_proof(self, value: Value) -> Result<bool, Wrong> {
         let store = self.store();
         match store.node(value) {
             Node::Proof { .. } | Node::Ap { .. } => Ok(true),
@@ -413,8 +426,8 @@ impl Reader<'_, '_> {
                 {
                     return Ok(true);
                 }
-                match self.type_of(work, value)? {
-                    Some(type_) => self.is_proposition(work, type_),
+                match self.type_of(value).await? {
+                    Some(type_) => self.is_proposition(type_).await,
                     None => Ok(false),
                 }
             }
@@ -424,15 +437,16 @@ impl Reader<'_, '_> {
 
     /// What a type ends in past the binders of every function type it
     /// is, at its weak head, and the reader under those binders.
-    pub(crate) fn ends_in(self, work: &mut Work<'_>, type_: Value) -> Result<(Self, Value), Wrong> {
+    #[waits]
+    pub(crate) fn ends_in(self, type_: Value) -> Result<(Self, Value), Wrong> {
         let mut reader = self;
-        let mut type_ = reader.weak_head(type_).driven(work)?;
+        let mut type_ = reader.weak_head(type_).await?;
         while let Node::FunctionType { closure, .. } = reader.store().node(type_) {
-            work.step()?;
-            let (inside, variables) = reader.under_binders(work, closure)?;
-            reader = inside;
-            let result = reader.result_slice(closure, &variables).driven(work)?;
-            type_ = reader.weak_head(result).driven(work)?;
+            step(run)?;
+            let variables = Values::new(run);
+            reader = reader.under_each_binder(closure, variables).await?;
+            let result = reader.result(closure, variables).await?;
+            type_ = reader.weak_head(result).await?;
         }
         Ok((reader, type_))
     }
@@ -446,9 +460,9 @@ impl Reader<'_, '_> {
 /// The judgment a goal is at its one argument, at its head or opened to
 /// it a step at a time: a call of a definition stated a judgment
 /// (`NoSize`, `Plain`) is its goal before it unfolds to what it states.
-pub(crate) fn judgment_goal(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn judgment_goal<'w, 'b>(
+    reader: Reader<'w, 'b>,
     goal: Value,
 ) -> Result<Option<(Judgment, Value)>, Wrong> {
     let mut value = goal;
@@ -459,7 +473,7 @@ pub(crate) fn judgment_goal(
         {
             return Ok(Some((judgment, argument)));
         }
-        match reader.open(value).driven(work)? {
+        match reader.open(value).await? {
             Some(next) => value = next,
             None => return Ok(None),
         }
@@ -469,18 +483,18 @@ pub(crate) fn judgment_goal(
 /// Whether an argument of what may not end stands at an erased binder,
 /// of `type_` written with `mark`: one marked `ghost`, or whose type is a
 /// proposition or a sort.
-pub(crate) fn erased_binder(
-    reader: Reader<'_, '_>,
-    work: &mut Work<'_>,
+#[waits]
+pub(crate) fn erased_binder<'w, 'b>(
+    reader: Reader<'w, 'b>,
     mark: Option<Class>,
     type_: Value,
 ) -> Result<bool, Wrong> {
     if matches!(mark, Some(Class::Ghost | Class::Proposition)) {
         return Ok(true);
     }
-    let head = reader.weak_head(type_).driven(work)?;
+    let head = reader.weak_head(type_).await?;
     if matches!(reader.world.store.node(head), Node::Sort { .. }) {
         return Ok(true);
     }
-    reader.is_proposition(work, type_)
+    reader.is_proposition(type_).await
 }

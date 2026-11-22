@@ -114,12 +114,6 @@ impl<'w, 'b> Here<'w, 'b> {
         self.reader().weak_head(value).driven(work)
     }
 
-    /// The type a value of `type_` is read as: its weak head, an `Equal`
-    /// read as what it stands for (`equality.rs`).
-    pub(crate) fn read_type(self, work: &mut Work<'_>, type_: Value) -> Result<Value, Wrong> {
-        self.reader().read_type(work, type_)
-    }
-
     /// The level of a type's type, where it is a sort.
     pub(crate) fn sort_level(self, work: &mut Work<'_>, type_: Value) -> Result<Level, Wrong> {
         let type_ = self.weak_head(work, type_)?;
@@ -213,7 +207,7 @@ pub(crate) fn read_type<'b>(
     computed(
         asked,
         budget,
-        move |work: &mut Work<'_>| here.read_type(work, type_),
+        move |work: &mut Work<'_>| here.reader().read_type(type_).driven(work),
         world,
     )
     .await
@@ -262,7 +256,7 @@ pub(crate) fn head_of<'b>(
         Budget::new(),
         move |work: &mut Work<'_>| match head {
             Head::Weak => reader.weak_head(value).driven(work),
-            Head::Type => reader.read_type(work, value),
+            Head::Type => reader.read_type(value).driven(work),
         },
         world,
     )

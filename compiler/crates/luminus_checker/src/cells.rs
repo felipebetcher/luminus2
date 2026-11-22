@@ -462,7 +462,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     _ => return Ok(None),
                 };
-                let declared = self.declared_type(work, constructor, instance)?;
+                let declared = self.declared_type(constructor, instance).driven(work)?;
                 let Node::FunctionType { closure, .. } = store.node(declared) else {
                     return Ok(None);
                 };

@@ -263,7 +263,7 @@ fn laid_out<'b>(
             } => world.closed_variable(work, context, level)?,
             _ => false,
         };
-        let names = world.named(work, type_)?;
+        let names = world.named(type_).driven(work)?;
         Ok(through || !names.is_empty() && world.all_closed(work, context, names)?)
     };
     let (_, waits) = computed(asked, budget, step, world).await?;
@@ -440,7 +440,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                 let step = move |work: &mut Work<'_>| {
                     Ok(match (store.node(callee), named) {
                         (_, Some((global, instance))) => {
-                            let declared = reader.declared_type(work, global, instance)?;
+                            let declared = reader.declared_type(global, instance).driven(work)?;
                             let declared = reader.weak_head(declared).driven(work)?;
                             match store.node(declared) {
                                 Node::FunctionType { kind, closure } => Some((kind, closure)),
@@ -545,7 +545,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                         let step = move |work: &mut Work<'_>| {
                             let mut known = true;
                             for value in instances.read(world).iter().flatten() {
-                                known &= world.named(work, *value)?.is_empty();
+                                known &= world.named(*value).driven(work)?.is_empty();
                             }
                             Ok(known)
                         };
@@ -659,7 +659,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     continue;
                 }
                 let step = move |work: &mut Work<'_>| {
-                    let names = world.named(work, value)?;
+                    let names = world.named(value).driven(work)?;
                     Ok(!names.is_empty() && world.all_closed(work, context, names)?)
                 };
                 let closed;
@@ -793,7 +793,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                 }
                                 None => {
                                     let step = move |work: &mut Work<'_>| {
-                                        let named = world.named(work, taken)?;
+                                        let named = world.named(taken).driven(work)?;
                                         Ok(!named.is_empty()
                                             && world.all_closed(work, inner, named)?)
                                     };

@@ -387,7 +387,7 @@ impl Walk<'_, '_> {
         }
         for parameter in parameters {
             if let Some((Judgment::Objective, of)) =
-                crate::propositions::judgment_goal(self.reader, work, parameter.type_)?
+                crate::propositions::judgment_goal(self.reader, parameter.type_).driven(work)?
                 && self.reader.weak_head(of).driven(work)? == type_
             {
                 return Ok(true);

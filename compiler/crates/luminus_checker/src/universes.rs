@@ -39,8 +39,9 @@ use luminus_terms::{Block, Member, OneKind, Place, Read, Site, Variance};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{At, Global, Instance, Level, LevelAtom, Source};
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::Wrong;
+use luminus_rules::Run;
 
 impl Reader<'_, '_> {
     /// The level of the sort at `site`, a site of `source` read under
@@ -48,7 +49,7 @@ impl Reader<'_, '_> {
     /// to the site at its end.
     pub fn sort_level(
         self,
-        work: &mut Work<'_>,
+        run: Run<'_, '_>,
         source: Source,
         instance: Instance,
         site: Site,
@@ -56,7 +57,7 @@ impl Reader<'_, '_> {
         let mut atoms = Vec::new();
         let mut pending = vec![(source, instance, site, 0)];
         while let Some((source, instance, site, steps)) = pending.pop() {
-            work.step()?;
+            step(run)?;
             let mut sites = sites_of(self.world.source(source), site)?;
             let last = sites.pop().ok_or(Wrong::Malformed)?;
             let (source, instance) = self.read_under(source, instance, &sites)?;

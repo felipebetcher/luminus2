@@ -18,7 +18,6 @@ use crate::features::uses::{Path, PathNode, Usage, Uses, UsesNode};
 use crate::values::{
     Closure, Elimination, Environment, Head, Node, Refinements, Source, Spine, Store, Value,
 };
-use crate::waiting::Work;
 
 /// The block in work, and what the rules share.
 pub struct World<'b> {
@@ -729,7 +728,8 @@ impl World<'_> {
     /// The variables `value` names, by level, read as it stands: nothing is
     /// computed, so what a value names is what was written into it. A loop
     /// over a stack of the values still to read, each read once.
-    pub(crate) fn named(&self, work: &mut Work<'_>, value: Value) -> Result<Vec<u32>, Wrong> {
+    #[luminus_rules::waits]
+    pub(crate) fn named<'w>(&'w self, value: Value) -> Result<Vec<u32>, Wrong> {
         let world = self;
         let store = &world.store;
         let mut levels = Vec::new();
@@ -751,7 +751,7 @@ impl World<'_> {
             if !seen.insert(value) {
                 continue;
             }
-            work.step()?;
+            crate::waiting::step(run)?;
             match store.node(value) {
                 Node::FunctionType { closure, .. }
                 | Node::Function { closure, .. }

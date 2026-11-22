@@ -20,7 +20,7 @@ use crate::features::taking_apart::{
 use crate::features::{Here, computed, evaluated, stepped, weak_head};
 use crate::questions::Infer;
 use crate::values::Node;
-use crate::waiting::{Budget, Work};
+use crate::waiting::{Budget, RunFromPlain, Work};
 use crate::world::{Asked, Standing, Typed, Wrong};
 
 pub struct Matches;
@@ -180,7 +180,8 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             let step = move |work: &mut Work<'_>| {
                 let at = motive_at(here, work, motive, scrutinee_value)?;
                 here.reader()
-                    .is_proposition(work, at)
+                    .is_proposition(at)
+                    .driven(work)
                     .map_err(|wrong| here.refuse(wrong))
             };
             let proposition;

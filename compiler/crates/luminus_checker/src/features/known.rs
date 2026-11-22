@@ -102,7 +102,7 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
             // arithmetic (`reading.rs`).
             Known::FractionLaw { law, of } if holds => {
                 let (fraction, _) = reader.global(itself.source, Instance::OWN, of, None);
-                stated_law(reader, work, itself, law, fraction)
+                stated_law(reader, itself, law, fraction).driven(work)
             }
             _ => Ok(holds),
         })
@@ -1078,7 +1078,7 @@ impl Matching<'_> {
             if shape.declared != Declared::Any && shape.declared != kind {
                 return Ok(false);
             }
-            let type_ = reader.declared_type(work, member, Instance::OWN)?;
+            let type_ = reader.declared_type(member, Instance::OWN).driven(work)?;
             if !self.matches(reader, work, member, type_, &shape.type_)? {
                 return Ok(false);
             }
@@ -1095,7 +1095,9 @@ impl Matching<'_> {
                         source: member.source,
                         member: *constructor,
                     };
-                    let type_ = reader.declared_type(work, constructor, Instance::OWN)?;
+                    let type_ = reader
+                        .declared_type(constructor, Instance::OWN)
+                        .driven(work)?;
                     if !self.matches(reader, work, member, type_, pattern)? {
                         return Ok(false);
                     }
@@ -1113,7 +1115,7 @@ impl Matching<'_> {
                 if let Node::FunctionType { closure, .. } =
                     reader.store().node(reader.weak_head(type_).driven(work)?)
                 {
-                    let (under, bound) = reader.under_binders(work, closure)?;
+                    let (under, bound) = reader.under_binders(closure).driven(work)?;
                     inside = under;
                     variables = bound;
                 }
@@ -1262,7 +1264,7 @@ impl Matching<'_> {
                 found == 1 && self.matches(inside, work, itself, returned, result)?
             }
             Pattern::Ends(result) => {
-                let (inside, at) = reader.ends_in(work, value)?;
+                let (inside, at) = reader.ends_in(value).driven(work)?;
                 self.matches(inside, work, itself, at, result)?
             }
             Pattern::Tuple { last, more } => {
@@ -1308,7 +1310,7 @@ impl Matching<'_> {
                 given,
             } => {
                 let of = self.companions[usize::from(*companion)];
-                let declared = reader.declared_type(work, of, Instance::OWN)?;
+                let declared = reader.declared_type(of, Instance::OWN).driven(work)?;
                 let Node::FunctionType { closure, .. } =
                     store.node(reader.weak_head(declared).driven(work)?)
                 else {
@@ -1323,7 +1325,7 @@ impl Matching<'_> {
             }
             Pattern::Over { companion, result } => {
                 let of = self.companions[usize::from(*companion)];
-                let declared = reader.declared_type(work, of, Instance::OWN)?;
+                let declared = reader.declared_type(of, Instance::OWN).driven(work)?;
                 // A former of no binder is given no argument.
                 let theirs = match store.node(reader.weak_head(declared).driven(work)?) {
                     Node::FunctionType { closure, .. } if reader.binders(closure) > 0 => {

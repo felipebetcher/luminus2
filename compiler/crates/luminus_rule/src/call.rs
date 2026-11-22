@@ -38,12 +38,13 @@
 //!   lifetimes of its `impl`.
 //! - `'call` is the call's own. The plain function is a function for
 //!   every `'call`, so no return type can name it: a call cannot return a
-//!   list it made (`Values<'call, T>`). A return type that names `Values`
-//!   is refused at once, with the reason.
-//! - LISTS are the parameters whose type names `Values`. Their lifetimes
-//!   are the plain function's own (`'given_` and the parameter's name),
-//!   and `Entry` says they outlive `'call`, so a frame may keep them, and
-//!   the call cannot store its own lists in them.
+//!   list it made (`Values<'call, T>`), nor a value it owns (`Owned<'call,
+//!   T>`). A return type that names either is refused at once, with the
+//!   reason.
+//! - LISTS are the parameters whose type names `Values` or `Owned`. Their
+//!   lifetimes are the plain function's own (`'given_` and the
+//!   parameter's name), and `Entry` says they outlive `'call`, so a frame
+//!   may keep them, and the call cannot store its own lists in them.
 //! - A lifetime elided in a parameter is named (`'lent_` and the
 //!   parameter's name), with no bound: such a borrow may be of a local of
 //!   the caller, which no frame may keep, and the error that refuses it
@@ -210,8 +211,9 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     if names_values(&returns) {
         return Err(syn::Error::new_spanned(
             &returns,
-            "a waiting function returns no list: a list is freed when the call that made it \
-             ends. Take a list from the caller and push into it, or return the items",
+            "a waiting function returns no list and no owned value: each is freed when the \
+             call that made it ends. Take a list from the caller and push into it, or \
+             return the items",
         ));
     }
     if let Some(target) = elision_target(&sig, &kept, &arguments, &lists) {
@@ -387,11 +389,17 @@ fn names_self(tokens: TokenStream) -> bool {
     })
 }
 
-/// Whether `ty` names `Values`.
+/// Whether `name` is the type of what a call holds of its run: a list
+/// (`Values`) or an owned value (`Owned`).
+fn of_run(name: &Ident) -> bool {
+    name == "Values" || name == "Owned"
+}
+
+/// Whether `ty` names `Values` or `Owned`.
 fn names_values(ty: &Type) -> bool {
     fn within(tokens: TokenStream) -> bool {
         tokens.into_iter().any(|token| match token {
-            TokenTree::Ident(ident) => ident == "Values",
+            TokenTree::Ident(ident) => of_run(&ident),
             TokenTree::Group(group) => within(group.stream()),
             _ => false,
         })
@@ -480,7 +488,7 @@ impl Lifetimes {
         impl VisitMut for Lists<'_> {
             fn visit_type_path_mut(&mut self, path: &mut syn::TypePath) {
                 if let Some(last) = path.path.segments.last_mut()
-                    && last.ident == "Values"
+                    && of_run(&last.ident)
                     && let PathArguments::AngleBracketed(arguments) = &mut last.arguments
                 {
                     let index = self.names.lists.len();
@@ -505,7 +513,8 @@ impl Lifetimes {
                         Some(GenericArgument::Lifetime(lifetime)) => {
                             self.error.get_or_insert(syn::Error::new(
                                 lifetime.span(),
-                                "the lifetime of a list is the macro's to name: write `Values<T>`",
+                                "the lifetime of a list or an owned value is the macro's to name: \
+                                 write `Values<T>` or `Owned<T>`",
                             ));
                             return;
                         }

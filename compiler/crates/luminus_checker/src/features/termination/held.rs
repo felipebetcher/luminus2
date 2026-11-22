@@ -51,7 +51,7 @@ use crate::World;
 use crate::features::Here;
 use crate::features::termination::Reached;
 use crate::values::{Global, Node, Source, Value};
-use crate::waiting::Work;
+use crate::waiting::{RunFromPlain, Work};
 use crate::world::Typed;
 
 /// What a value holds that may not end: nothing, or a node.
@@ -360,7 +360,9 @@ impl Here<'_, '_> {
     ) -> Result<Option<(u32, Vec<u32>)>, Refusal> {
         let world = self.world;
         let head = self
-            .read_type(work, type_)
+            .reader()
+            .read_type(type_)
+            .driven(work)
             .map_err(|wrong| self.refuse(wrong))?;
         let (source, binders, skip) = match world.store.node(head) {
             Node::TupleType(closure) => match world.source(closure.source).form(closure.term) {

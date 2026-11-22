@@ -74,7 +74,7 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         here.sort_level(work, goal_type)?;
         let goal = here.evaluate(work, Context::EMPTY, goal)?;
         let opened = opened(reader, work, goal, locals)?;
-        let judgment = judgment_goal(reader, work, opened.proved)?;
+        let judgment = judgment_goal(reader, opened.proved).driven(work)?;
         Ok((goal, opened, judgment))
     };
     let (mut budget, (goal, opened, judgment)) =
@@ -200,11 +200,11 @@ fn refuted(
         refinements: reader.world.refinements(opened.context),
         ..reader
     };
-    let reading =
-        match Hole::new(reader, count, depths.clone()).read_hole(work, hypotheses, proved)? {
-            Ok(reading) => reading.ok_or(Wrong::Unrefuted)?,
-            Err(wanted) => return Ok(wanted),
-        };
+    let read = Hole::new(reader).read_hole((count, depths), hypotheses, proved);
+    let reading = match read.driven(work)? {
+        Ok(reading) => reading.ok_or(Wrong::Unrefuted)?,
+        Err(wanted) => return Ok(wanted),
+    };
     let certificate = Certificate::from_words(certificate).ok_or(Wrong::Unrefuted)?;
     // Each place named is a hypothesis's, once: every one is named where
     // as many are.

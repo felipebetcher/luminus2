@@ -131,7 +131,9 @@ pub(crate) fn cell_stands(
     };
     let reader = frame.reader;
     let head = here
-        .read_type(work, cell)
+        .reader()
+        .read_type(cell)
+        .driven(work)
         .map_err(|wrong| here.refuse(wrong))?;
     let Node::TupleType(closure) = world_node(here, head) else {
         return Err(mismatch());
@@ -318,7 +320,11 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     fits(asked, (asked.context, array, list_type), world).await?;
     let step = move |work: &mut Work<'_>| {
         let list = here.evaluate(work, asked.context, cells).map_err(refuse)?;
-        let statement_type = here.read_type(work, statement_type).map_err(refuse)?;
+        let statement_type = here
+            .reader()
+            .read_type(statement_type)
+            .driven(work)
+            .map_err(refuse)?;
         let Node::FunctionType { closure, .. } = world.store.node(statement_type) else {
             return Err(refuse(Wrong::Malformed));
         };
@@ -424,7 +430,7 @@ pub(crate) fn outer_type<'b>(
         return Err(refuse(Wrong::Malformed));
     };
     let step = move |work: &mut Work<'_>| match reader.field_of(field).driven(work)? {
-        Some((record, _)) => reader.type_of(work, record),
+        Some((record, _)) => reader.type_of(record).driven(work),
         None => Ok(None),
     };
     let (_, type_) = computed(here.asked, Budget::new(), step, world).await?;

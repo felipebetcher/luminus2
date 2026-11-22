@@ -24,7 +24,7 @@ use crate::features::{Here, computed};
 use crate::number_values::{NumberType, fits};
 use crate::questions::Infer;
 use crate::values::Value;
-use crate::waiting::{Budget, Work};
+use crate::waiting::{Budget, RunFromPlain, Work};
 use crate::world::{Asked, Typed, Wrong};
 
 pub struct Numbers;
@@ -55,7 +55,7 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     let (parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let mut parts = parts;
     let reader = here.reader();
-    let step = move |work: &mut Work<'_>| reader.number_type(work, type_);
+    let step = move |work: &mut Work<'_>| reader.number_type(type_).driven(work);
     let (_, number_type) = computed(asked, Budget::new(), step, world).await?;
     let fits = match (number_type, rest) {
         (NumberType::Natural(_), _) => !negative,

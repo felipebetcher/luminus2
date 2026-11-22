@@ -318,7 +318,8 @@ pub(crate) fn place<'b>(
                     Role::Given => world.standing(typed),
                 };
                 if world.may_not_end(world.standing(typed))
-                    && erased_binder(here.reader(), work, at.mark, at.type_)
+                    && erased_binder(here.reader(), at.mark, at.type_)
+                        .driven(work)
                         .map_err(|wrong| here.refuse(wrong))?
                 {
                     let reached = match role {

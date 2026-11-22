@@ -23,16 +23,16 @@
 use luminus_structures::{Integer, Rational};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
 
-use luminus_rules::{Values, waits};
+use luminus_rules::{Owned, Values, waits};
 
 use crate::convert::{Comparing, Comparison, Need};
 use crate::evaluate::Reader;
-use crate::values::{Global, Head, Node, Value};
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::values::{Coefficient, Global, Head, Node, Value};
+use crate::waiting::step;
 use crate::world::Wrong;
 
 /// A constant plus atoms with coefficients.
+#[derive(Clone)]
 struct Linear {
     constant: Rational,
     /// Each atom once, by its handle.
@@ -204,64 +204,75 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// `value` times `scale`, added to `form`. A loop over the parts met,
     /// each opened one step at a time.
+    #[waits]
     fn read_linear(
         self,
-        work: &mut Work<'_>,
         value: Value,
-        scale: Rational,
-        form: &mut Linear,
+        scale: Coefficient,
+        form: Owned<Linear>,
     ) -> Result<(), Wrong> {
-        let mut pending = vec![(value, scale)];
-        while let Some((value, scale)) = pending.pop() {
-            work.step()?;
-            match self.linear_head(value) {
+        let store = self.store();
+        let pending = Owned::new(run, vec![(value, store.rational(scale).clone())]);
+        // The scale of the part in work.
+        let scale = Owned::new(run, Rational::ZERO);
+        while let Some(value) = pending.with(run, |pending| {
+            pending.pop().map(|(value, popped)| {
+                scale.with(run, |scale| *scale = popped);
+                value
+            })
+        }) {
+            step(run)?;
+            let product = match self.linear_head(value) {
                 Read::Parts(constant, parts) => {
-                    form.constant = form.constant.plus(&constant.times(&scale));
-                    pending.extend(
-                        parts
-                            .into_iter()
-                            .map(|(part, coefficient)| (part, coefficient.times(&scale))),
-                    );
+                    let scale = scale.get(run);
+                    form.with(run, |form| {
+                        form.constant = form.constant.plus(&constant.times(&scale));
+                    });
+                    pending.with(run, |pending| {
+                        pending.extend(
+                            parts
+                                .into_iter()
+                                .map(|(part, coefficient)| (part, coefficient.times(&scale))),
+                        );
+                    });
+                    continue;
                 }
-                Read::Product(a, b) => {
-                    let mut by = None;
-                    for (factor, other) in [(a, b), (b, a)] {
-                        let mut alone = Linear::default();
-                        work.nested(|work| {
-                            self.read_linear(
-                                work,
-                                factor,
-                                Rational::whole(Integer::ONE),
-                                &mut alone,
-                            )
-                        })?;
-                        if let Some(constant) = alone.closed() {
-                            by = Some((constant.clone(), other));
-                            break;
-                        }
+                Read::Product(a, b) => Some((a, b)),
+                Read::Atom => None,
+            };
+            let Some((a, b)) = product else {
+                // An operation not read linearly is an atom as written,
+                // unless it computes to a number.
+                let next = if self.operation(value).is_some() {
+                    let head = self.weak_head(value).await?;
+                    (head != value && !matches!(self.linear_head(head), Read::Atom)).then_some(head)
+                } else {
+                    self.open(value).await?
+                };
+                match next {
+                    Some(next) => {
+                        pending.with(run, |pending| pending.push((next, scale.get(run))));
                     }
-                    match by {
-                        Some((constant, other)) => pending.push((other, constant.times(&scale))),
-                        None => form.add_atom(value, scale),
-                    }
+                    None => form.with(run, |form| form.add_atom(value, scale.get(run))),
                 }
-                Read::Atom => {
-                    // An operation not read linearly is an atom as
-                    // written, unless it computes to a number.
-                    if self.operation(value).is_some() {
-                        let head = self.weak_head(value).driven(work)?;
-                        if head != value && !matches!(self.linear_head(head), Read::Atom) {
-                            pending.push((head, scale));
-                        } else {
-                            form.add_atom(value, scale);
-                        }
-                        continue;
-                    }
-                    match self.open(value).driven(work)? {
-                        Some(opened) => pending.push((opened, scale)),
-                        None => form.add_atom(value, scale),
-                    }
+                continue;
+            };
+            let by = Owned::new(run, None::<(Rational, Value)>);
+            for index in 0..2 {
+                let (factor, other) = [(a, b), (b, a)][index];
+                let alone = Owned::new(run, Linear::default());
+                let one = store.coefficient(Rational::whole(Integer::ONE));
+                self.read_linear(factor, one, alone).await?;
+                if let Some(constant) = alone.with(run, |alone| alone.closed().cloned()) {
+                    by.with(run, |by| *by = Some((constant, other)));
+                    break;
                 }
+            }
+            match by.with(run, Option::take) {
+                Some((constant, other)) => pending.with(run, |pending| {
+                    pending.push((other, constant.times(&scale.get(run))));
+                }),
+                None => form.with(run, |form| form.add_atom(value, scale.get(run))),
             }
         }
         Ok(())
@@ -271,14 +282,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 impl Reader<'_, '_> {
     /// The number a value is, where it is closed: its linear form has no
     /// atom.
-    pub fn closed_number(
-        self,
-        work: &mut Work<'_>,
-        value: Value,
-    ) -> Result<Option<Rational>, Wrong> {
-        let mut form = Linear::default();
-        self.read_linear(work, value, Rational::whole(Integer::ONE), &mut form)?;
-        Ok(form.closed().cloned())
+    #[waits]
+    pub fn closed_number(self, value: Value) -> Result<Option<Rational>, Wrong> {
+        let form = Owned::new(run, Linear::default());
+        let one = self.store().coefficient(Rational::whole(Integer::ONE));
+        self.read_linear(value, one, form).await?;
+        Ok(form.with(run, |form| form.closed().cloned()))
     }
 }
 
@@ -305,16 +314,13 @@ impl Comparing<'_, '_> {
             }
         }
         let store = reader.store();
+        let form = Owned::new(run, Linear::default());
+        let one = store.coefficient(Rational::whole(Integer::ONE));
+        reader.read_linear(left, one, form).await?;
+        let minus_one = store.coefficient(Rational::whole(Integer::ONE).negated());
+        reader.read_linear(right, minus_one, form).await?;
         let atoms = {
-            let form = reader
-                .plain(move |work| {
-                    let one = Rational::whole(Integer::ONE);
-                    let mut form = Linear::default();
-                    reader.read_linear(work, left, one.clone(), &mut form)?;
-                    reader.read_linear(work, right, one.negated(), &mut form)?;
-                    Ok(form)
-                })
-                .await?;
+            let form = form.with(run, std::mem::take);
             if !form.constant.is_zero() {
                 return Ok(false);
             }

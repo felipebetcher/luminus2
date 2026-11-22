@@ -310,7 +310,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let reader = self.reader;
         for index in 0..2 {
             let side = [left, right][index];
-            let found = reader.plain(move |work| reader.type_of(work, side)).await;
+            let found = reader.type_of(side).await;
             let Ok(Some(type_)) = caught(found)? else {
                 continue;
             };
@@ -353,17 +353,11 @@ impl<'w, 'b> Comparing<'w, 'b> {
         // What a side stands for: a side that is no equality, or whose
         // row does not open, as it is.
         let left_row = match one {
-            Some(equality) => reader
-                .plain(move |work| reader.row(work, equality))
-                .await?
-                .unwrap_or(left),
+            Some(equality) => reader.row(equality).await?.unwrap_or(left),
             None => left,
         };
         let right_row = match other {
-            Some(equality) => reader
-                .plain(move |work| reader.row(work, equality))
-                .await?
-                .unwrap_or(right),
+            Some(equality) => reader.row(equality).await?.unwrap_or(right),
             None => right,
         };
         if (left_row, right_row) == (left, right) {
@@ -386,7 +380,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn known_proof(self, value: Value) -> Result<bool, Wrong> {
         let reader = self.reader;
-        let proof = reader.plain(move |work| reader.is_proof(work, value)).await;
+        let proof = reader.is_proof(value).await;
         Ok(caught(proof)?.unwrap_or(false))
     }
 
@@ -893,9 +887,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         };
         let variables = Values::new(run);
         let inside = {
-            let (inside, found) = reader
-                .plain(move |work| reader.under_binders(work, closure))
-                .await?;
+            let (inside, found) = reader.under_binders(closure).await?;
             for variable in &found {
                 variables.push(run, *variable);
             }
@@ -1118,14 +1110,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let variables = Values::new(run);
         let inside = {
             let (inside, found) = Reader { depth, ..reader }
-                .plain(move |work| {
-                    Reader { depth, ..reader }.under_fields(
-                        work,
-                        taken,
-                        Some(left_constructor),
-                        left_fields,
-                    )
-                })
+                .under_fields(taken, Some(left_constructor), left_fields)
                 .await?;
             for variable in &found {
                 variables.push(run, *variable);
@@ -1255,7 +1240,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let variables = Values::new(run);
         let inside = {
             let (inside, found) = reader
-                .plain(move |work| reader.under_fields(work, arm.taken, arm.constructor, fields))
+                .under_fields(arm.taken, arm.constructor, fields)
                 .await?;
             for variable in &found {
                 variables.push(run, *variable);

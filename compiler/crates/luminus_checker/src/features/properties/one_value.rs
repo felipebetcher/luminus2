@@ -109,7 +109,7 @@ impl Walk<'_, '_> {
         ) {
             return Ok(false);
         }
-        let declared = self.declared_type(work, global, instance)?;
+        let declared = self.reader.declared_type(global, instance).driven(work)?;
         let Node::FunctionType { closure, .. } = self
             .store()
             .node(self.reader.weak_head(declared).driven(work)?)

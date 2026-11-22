@@ -201,7 +201,7 @@ impl Walk<'_, '_> {
         {
             let position = usize::from(position);
             let bound = *list.get(position).ok_or(Wrong::Malformed)?;
-            let declared = self.declared_type(work, global, instance)?;
+            let declared = self.reader.declared_type(global, instance).driven(work)?;
             let Node::FunctionType { closure, .. } = self
                 .store()
                 .node(self.reader.weak_head(declared).driven(work)?)

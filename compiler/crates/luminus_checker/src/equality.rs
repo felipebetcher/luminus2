@@ -58,11 +58,11 @@ use crate::evaluate::Reader;
 use crate::features::properties::class::TypeClass;
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Instance, Node, Spine, Value,
-    Values,
+    Values as ValueList,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::Wrong;
+use luminus_rules::{Owned, Values, waits};
 
 /// An `Equal` taken apart: its former, the type of its two sides, and
 /// the two sides.
@@ -87,9 +87,9 @@ enum Shape {
 }
 
 /// A run of the parts of two types of one shape: the two closures, each
-/// with the values given before its first binder, and the parts, by the
-/// index of the binder each is after.
-type Run = ((Closure, Values), (Closure, Values), Vec<u32>);
+/// with the values given before its first binder, and the range of the
+/// parts, each by the index of the binder it is after.
+type Stretch = ((Closure, ValueList), (Closure, ValueList), (u32, u32));
 
 /// The head of a type, for two types of two heads: none for a type that
 /// waits, a sort and a proposition.
@@ -143,11 +143,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The type a value of `type_` is read as: its weak head, an `Equal`
     /// read as its row as far as rows open.
-    pub(crate) fn read_type(self, work: &mut Work<'_>, type_: Value) -> Result<Value, Wrong> {
-        let mut type_ = self.weak_head(type_).driven(work)?;
+    #[waits]
+    pub(crate) fn read_type(self, type_: Value) -> Result<Value, Wrong> {
+        let mut type_ = self.weak_head(type_).await?;
         while let Some(equality) = self.as_equality(type_) {
-            match work.nested(|work| self.row(work, equality))? {
-                Some(row) => type_ = self.weak_head(row).driven(work)?,
+            match self.row(equality).await? {
+                Some(row) => type_ = self.weak_head(row).await?,
                 None => break,
             }
         }
@@ -156,38 +157,34 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// What an `Equal` stands for, by the head of the type of its sides;
     /// none where it stays as written.
-    pub(crate) fn row(
-        self,
-        work: &mut Work<'_>,
-        equality: Equality,
-    ) -> Result<Option<Value>, Wrong> {
-        work.step()?;
+    #[waits]
+    pub(crate) fn row(self, equality: Equality) -> Result<Option<Value>, Wrong> {
+        step(run)?;
         let store = self.store();
         let Some(Known::Equal { unit, empty }) = self.known(equality.former.0) else {
             return Err(Wrong::Malformed);
         };
-        let known = |target| {
+        let known = move |target| {
             let (global, instance) =
                 self.global(equality.former.0.source, equality.former.1, target, None);
             self.mention(global, instance)
         };
-        let of = self.weak_head(equality.of).driven(work)?;
+        let of = self.weak_head(equality.of).await?;
         match store.node(of) {
             Node::FunctionType { kind, closure } => {
-                return self.pointwise(work, equality, kind, closure).map(Some);
+                return self.pointwise(equality, kind, closure).await.map(Some);
             }
             Node::Sort { class, .. } => {
                 if class == Some(luminus_terms::Class::Proposition)
-                    || (self.is_proposition(work, equality.left)?
-                        && self.is_proposition(work, equality.right)?)
+                    || (self.is_proposition(equality.left).await?
+                        && self.is_proposition(equality.right).await?)
                 {
-                    return self
-                        .shaped(work, Shape::BothWays, &[equality.left, equality.right])
-                        .map(Some);
+                    let sides = Values::of(run, &[equality.left, equality.right]);
+                    return self.shaped(Shape::BothWays, sides).await.map(Some);
                 }
                 let (left, right) = (
-                    self.type_head(work, equality.left)?,
-                    self.type_head(work, equality.right)?,
+                    self.type_head(equality.left).await?,
+                    self.type_head(equality.right).await?,
                 );
                 return match (left, right) {
                     (Some(left), Some(right)) if left != right => known(empty).map(Some),
@@ -200,14 +197,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                         Ok(None)
                     }
                     (Some(_), Some(_)) => {
-                        let Some(alike) = self.of_one_shape(work, equality)? else {
+                        let Some(alike) = self.of_one_shape(equality).await? else {
                             return Ok(None);
                         };
                         // Two function types or tuple types whose binders
                         // hold their values apart by their marks are
                         // apart, which the classes of the binders' types
                         // say; where one is not known, the equality stays.
-                        match self.marks_apart(work, equality.left, equality.right)? {
+                        match self.marks_apart(equality.left, equality.right).await? {
                             Some(true) => known(empty).map(Some),
                             Some(false) => Ok(Some(alike)),
                             None => Ok(None),
@@ -218,19 +215,19 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             _ => {}
         }
-        if self.is_proposition(work, of)? {
+        if self.is_proposition(of).await? {
             return known(unit).map(Some);
         }
         match store.node(of) {
             Node::TupleType(closure) => {
                 let count = self.binders(closure) as u32;
                 self.fields_row(
-                    work,
                     equality,
-                    (closure, &[], &[]),
+                    (closure, Values::new(run), Values::new(run)),
                     count,
                     [equality.left, equality.right],
                 )
+                .await
                 .map(Some)
             }
             Node::Rigid {
@@ -238,11 +235,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 instance,
                 arguments,
             } => {
-                let arguments = store.list(arguments).to_vec();
+                let arguments = store.list(arguments);
                 if self.known(global) == Some(Known::Natural) {
                     let (left, right) = (
-                        self.weak_head(equality.left).driven(work)?,
-                        self.weak_head(equality.right).driven(work)?,
+                        self.weak_head(equality.left).await?,
+                        self.weak_head(equality.right).await?,
                     );
                     if let (Node::Natural { .. }, Node::Natural { .. }) =
                         (store.node(left), store.node(right))
@@ -251,40 +248,41 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     // Two numbers that compute to closed ones, read past
                     // the successors each step gives.
-                    if let (Some(left), Some(right)) = (
-                        self.closed_number(work, left)?,
-                        self.closed_number(work, right)?,
-                    ) {
-                        return known(if left == right { unit } else { empty }).map(Some);
+                    let closed = {
+                        let left = Owned::new(run, self.closed_number(left).await?);
+                        let right = self.closed_number(right).await?;
+                        match (left.with(run, Option::take), right) {
+                            (Some(left), Some(right)) => Some(left == right),
+                            _ => None,
+                        }
+                    };
+                    if let Some(same) = closed {
+                        return known(if same { unit } else { empty }).map(Some);
                     }
                 }
-                self.row_at_type(
-                    work,
-                    equality,
-                    (global, instance),
-                    &arguments,
-                    known(empty)?,
-                )
+                self.row_at_type(equality, (global, instance), arguments, known(empty)?)
+                    .await
             }
             Node::Waits {
                 head: Head::Global(global, _),
                 ..
             } if matches!(self.known(global), Some(Known::FixedInteger { .. })) => {
-                let word = |work: &mut Work<'_>, side| -> Result<_, Wrong> {
-                    Ok(match store.node(self.weak_head(side).driven(work)?) {
-                        Node::Word {
-                            negative,
-                            magnitude,
-                            ..
-                        } => Some((negative, magnitude)),
-                        _ => None,
-                    })
+                let word = move |side: Value| match store.node(side) {
+                    Node::Word {
+                        negative,
+                        magnitude,
+                        ..
+                    } => Some((negative, magnitude)),
+                    _ => None,
                 };
-                match (word(work, equality.left)?, word(work, equality.right)?) {
+                let left = self.weak_head(equality.left).await?;
+                let right = self.weak_head(equality.right).await?;
+                let (left, right) = (word(left), word(right));
+                match (left, right) {
                     (Some(left), Some(right)) => {
                         known(if left == right { unit } else { empty }).map(Some)
                     }
-                    _ => self.of_numbers(work, equality, of),
+                    _ => self.of_numbers(equality, of).await,
                 }
             }
             Node::Waits {
@@ -300,18 +298,18 @@ impl<'w, 'b> Reader<'w, 'b> {
                         ..
                     })
                 ) {
-                    let left = self.weak_head(equality.left).driven(work)?;
-                    let right = self.weak_head(equality.right).driven(work)?;
+                    let left = self.weak_head(equality.left).await?;
+                    let right = self.weak_head(equality.right).await?;
                     return match (self.float_literal(left), self.float_literal(right)) {
                         (Some(left), Some(right)) => {
-                            let left = self.weak_head(left).driven(work)?;
-                            let right = self.weak_head(right).driven(work)?;
+                            let left = self.weak_head(left).await?;
+                            let right = self.weak_head(right).await?;
                             known(if left == right { unit } else { empty }).map(Some)
                         }
                         _ => Ok(None),
                     };
                 }
-                self.of_view(work, equality, of)
+                self.of_view(equality, of).await
             }
             _ => Ok(None),
         }
@@ -324,17 +322,10 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// no binder is apart and a class is not known: not known whatever
     /// the type variables stand for, not given yet, or read past the
     /// context (`class_at_depth`).
-    fn marks_apart(
-        self,
-        work: &mut Work<'_>,
-        left: Value,
-        right: Value,
-    ) -> Result<Option<bool>, Wrong> {
+    #[waits]
+    fn marks_apart(self, left: Value, right: Value) -> Result<Option<bool>, Wrong> {
         let store = self.store();
-        let (left, right) = (
-            self.weak_head(left).driven(work)?,
-            self.weak_head(right).driven(work)?,
-        );
+        let (left, right) = (self.weak_head(left).await?, self.weak_head(right).await?);
         let (one, other) = match (store.node(left), store.node(right)) {
             (
                 Node::FunctionType { closure: one, .. },
@@ -344,7 +335,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => return Ok(Some(false)),
         };
         let count = self.binders(one).min(self.binders(other));
-        let marks = |index| (self.binder_mark(one, index), self.binder_mark(other, index));
+        let marks = move |index| (self.binder_mark(one, index), self.binder_mark(other, index));
         let Some(last) = (0..count).rev().find(|index| {
             let (one, other) = marks(*index);
             one != other
@@ -352,18 +343,20 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(Some(false));
         };
         let (mut one_reader, mut other_reader) = (self, self);
-        let mut variables = Vec::with_capacity(last + 1);
+        let variables = Values::new(run);
         let mut answer = Some(false);
-        for index in 0..=last {
-            let one_type = self.binder_type_slice(one, &variables).driven(work)?;
-            let other_type = self.binder_type_slice(other, &variables).driven(work)?;
+        for index in 0..last + 1 {
+            let one_type = self.binder_type(one, variables).await?;
+            let other_type = self.binder_type(other, variables).await?;
             let (one_mark, other_mark) = marks(index);
             if one_mark != other_mark {
-                let classes = (
-                    one_reader.class_at_depth(work, one_type)?,
-                    other_reader.class_at_depth(work, other_type)?,
-                );
-                let apart = match classes {
+                let one_class = one_reader
+                    .plain(move |work| one_reader.class_at_depth(work, one_type))
+                    .await?;
+                let other_class = other_reader
+                    .plain(move |work| other_reader.class_at_depth(work, other_type))
+                    .await?;
+                let apart = match (one_class, other_class) {
                     (Some(one_class), Some(other_class)) => {
                         TypeClass::apart((one_mark, one_class), (other_mark, other_class))
                     }
@@ -378,7 +371,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let (inside, variable) = one_reader.bound(one_type);
             one_reader = inside;
             other_reader = other_reader.bound(other_type).0;
-            variables.push(variable);
+            variables.push(run, variable);
         }
         Ok(answer)
     }
@@ -388,17 +381,16 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// of each where it is signed or its sign is not known. The member
     /// that reads the number is the one the block states it reads of the
     /// former; none where it states none.
-    fn of_numbers(
-        self,
-        work: &mut Work<'_>,
-        equality: Equality,
-        of: Value,
-    ) -> Result<Option<Value>, Wrong> {
-        let Some((former, _, arguments)) = self.applied(of) else {
+    #[waits]
+    fn of_numbers(self, equality: Equality, of: Value) -> Result<Option<Value>, Wrong> {
+        let Some((former, _, arguments)) = self
+            .applied(of)
+            .map(|(former, instance, arguments)| (former, instance, Values::of(run, &arguments)))
+        else {
             return Ok(None);
         };
         let signed = !matches!(
-            self.number_type(work, of)?,
+            self.number_type(of).await?,
             crate::number_values::NumberType::Fixed { signed: false, .. }
         );
         let stating = if signed {
@@ -423,14 +415,15 @@ impl<'w, 'b> Reader<'w, 'b> {
         let function = self.mention(reads, instance)?;
         // `natural(width, x)` and `integer(sign, width, x)`: the arguments
         // of the type, the sign aside where it is unsigned.
-        let keys = &arguments[usize::from(!signed).min(arguments.len())..];
-        let number = |work: &mut Work<'_>, side| {
-            let mut given = keys.to_vec();
-            given.push(side);
-            self.apply_slice(function, &given).driven(work)
-        };
-        let left = number(work, equality.left)?;
-        let right = number(work, equality.right)?;
+        let skipped = usize::from(!signed).min(arguments.len());
+        let numbers = Values::new(run);
+        for index in 0..2 {
+            let side = [equality.left, equality.right][index];
+            let given = Values::of(run, &arguments.read(&run)[skipped..]);
+            given.push(run, side);
+            numbers.push(run, self.apply(function, given).await?);
+        }
+        let (left, right) = (numbers.get(0), numbers.get(1));
         Ok(Some(self.equal_at(equality.former, system, left, right)))
     }
 
@@ -439,14 +432,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// instance of `View` the block states it reads of the former, at the
     /// arguments of the former; none where it states none, or where the
     /// system is no `Natural` or `Integer`.
-    fn of_view(
-        self,
-        work: &mut Work<'_>,
-        equality: Equality,
-        of: Value,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn of_view(self, equality: Equality, of: Value) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let Some((former, _, arguments)) = self.applied(of) else {
+        let Some((former, _, arguments)) = self
+            .applied(of)
+            .map(|(former, instance, arguments)| (former, instance, Values::of(run, &arguments)))
+        else {
             return Ok(None);
         };
         let Some((view, instance)) = self
@@ -461,26 +453,25 @@ impl<'w, 'b> Reader<'w, 'b> {
         if !matches!(self.known(view), Some(Known::ViewOf { .. })) {
             return Err(Wrong::NoRule);
         }
-        let declared = self.declared_type(work, view, instance)?;
+        let declared = self.declared_type(view, instance).await?;
         let mut view = self.mention(view, instance)?;
         let mut type_ = declared;
         if !arguments.is_empty() {
-            let Node::FunctionType { closure, .. } =
-                store.node(self.weak_head(declared).driven(work)?)
+            let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?)
             else {
                 return Ok(None);
             };
-            type_ = self.result_slice(closure, &arguments).driven(work)?;
-            view = self.apply_slice(view, &arguments).driven(work)?;
+            type_ = self.result(closure, arguments).await?;
+            view = self.apply(view, arguments).await?;
         }
-        let type_ = self.weak_head(type_).driven(work)?;
-        let Some((_, _, given)) = self.rigid_parts(type_) else {
+        let type_ = self.weak_head(type_).await?;
+        let Some(system) = self
+            .rigid_parts(type_)
+            .and_then(|(_, _, given)| given.get(1).copied())
+        else {
             return Ok(None);
         };
-        let Some(&system) = given.get(1) else {
-            return Ok(None);
-        };
-        let system_head = self.weak_head(system).driven(work)?;
+        let system_head = self.weak_head(system).await?;
         if !self.rigid_parts(system_head).is_some_and(|(global, _, _)| {
             matches!(
                 self.known(global),
@@ -489,52 +480,50 @@ impl<'w, 'b> Reader<'w, 'b> {
         }) {
             return Ok(None);
         }
-        let number = self.project(view, 0).driven(work)?;
-        let left = self.apply_slice(number, &[equality.left]).driven(work)?;
-        let right = self.apply_slice(number, &[equality.right]).driven(work)?;
+        let number = self.project(view, 0).await?;
+        let left = self
+            .apply(number, Values::of(run, &[equality.left]))
+            .await?;
+        let right = self
+            .apply(number, Values::of(run, &[equality.right]))
+            .await?;
         Ok(Some(self.equal_at(equality.former, system, left, right)))
     }
 
     /// The row at a function type: under its binders, the equality of
     /// the two sides called on them.
-    fn pointwise(
-        self,
-        work: &mut Work<'_>,
-        equality: Equality,
-        kind: Kind,
-        closure: Closure,
-    ) -> Result<Value, Wrong> {
+    #[waits]
+    fn pointwise(self, equality: Equality, kind: Kind, closure: Closure) -> Result<Value, Wrong> {
         let store = self.store();
         let count = self.binders(closure) as u32;
-        let mut parts = Vec::with_capacity(count as usize + 1);
+        let parts = Values::new(run);
         for index in 0..count {
-            parts.push(self.binder_family(work, closure, Values::NONE, index)?);
+            parts.push(
+                run,
+                self.binder_family(closure, ValueList::NONE, index).await?,
+            );
         }
-        parts.push(store.family(Family::Pointwise {
-            equal: equality.former,
-            closure,
-            left: equality.left,
-            right: equality.right,
-        }));
-        self.shaped(work, Shape::Over(kind, count), &parts)
+        parts.push(
+            run,
+            store.family(Family::Pointwise {
+                equal: equality.former,
+                closure,
+                left: equality.left,
+                right: equality.right,
+            }),
+        );
+        self.shaped(Shape::Over(kind, count), parts).await
     }
 
     /// The type of the binder `index` of `closure` after `given`, as the
     /// row of a shape reads it: the type itself for the first binder past
     /// those given, and a function of the binders before it for any
     /// other.
-    fn binder_family(
-        self,
-        work: &mut Work<'_>,
-        closure: Closure,
-        given: Values,
-        index: u32,
-    ) -> Result<Value, Wrong> {
+    #[waits]
+    fn binder_family(self, closure: Closure, given: ValueList, index: u32) -> Result<Value, Wrong> {
         let store = self.store();
         if index as usize == store.list(given).len() {
-            return self
-                .binder_type_slice(closure, store.list(given))
-                .driven(work);
+            return self.binder_type_slice(closure, store.list(given)).await;
         }
         Ok(store.family(Family::Binder {
             closure,
@@ -544,11 +533,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// A function no term writes, applied.
+    #[waits]
     pub(crate) fn family_applied(
         self,
-        work: &mut Work<'_>,
         family: Family,
-        arguments: &[Value],
+        arguments: Values<Value>,
     ) -> Result<Value, Wrong> {
         let store = self.store();
         match family {
@@ -557,12 +546,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                 given,
                 index,
             } => {
-                let mut before = store.list(given).to_vec();
-                before.extend_from_slice(arguments);
+                let before = Values::of(run, store.list(given));
+                for argument in arguments.read(&run) {
+                    before.push(run, *argument);
+                }
                 if before.len() != index as usize {
                     return Err(Wrong::Malformed);
                 }
-                self.binder_type_slice(closure, &before).driven(work)
+                self.binder_type(closure, before).await
             }
             Family::Pointwise {
                 equal,
@@ -570,9 +561,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 left,
                 right,
             } => {
-                let result = self.result_slice(closure, arguments).driven(work)?;
-                let left = self.apply_slice(left, arguments).driven(work)?;
-                let right = self.apply_slice(right, arguments).driven(work)?;
+                let result = self.result(closure, arguments).await?;
+                let left = self.apply(left, arguments).await?;
+                let right = self.apply(right, arguments).await?;
                 Ok(self.equal_at(equal, result, left, right))
             }
             Family::Part {
@@ -582,7 +573,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 right,
                 index,
             } => {
-                let (one, other) = self.parts_at(work, left, right, arguments, index)?;
+                let (one, other) = self.parts_at(left, right, arguments, index).await?;
                 Ok(self.equal_at(equal, sort, one, other))
             }
         }
@@ -591,42 +582,43 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The part `index` of two types of one shape, the left one at
     /// `arguments` as its binders before it and the right one at them
     /// cast, each binder from its own type to the other's.
+    #[waits]
     fn parts_at(
         self,
-        work: &mut Work<'_>,
-        (left, left_given): (Closure, Values),
-        (right, right_given): (Closure, Values),
-        arguments: &[Value],
+        (left, left_given): (Closure, ValueList),
+        (right, right_given): (Closure, ValueList),
+        arguments: Values<Value>,
         index: u32,
     ) -> Result<(Value, Value), Wrong> {
         let store = self.store();
-        let mut ones = store.list(left_given).to_vec();
-        let mut others = store.list(right_given).to_vec();
-        for &argument in arguments {
-            let from = self.binder_type_slice(left, &ones).driven(work)?;
-            let to = self.binder_type_slice(right, &others).driven(work)?;
-            ones.push(argument);
-            others.push(self.cast(from, to, argument));
+        let ones = Values::of(run, store.list(left_given));
+        let others = Values::of(run, store.list(right_given));
+        for argument in arguments {
+            let from = self.binder_type(left, ones).await?;
+            let to = self.binder_type(right, others).await?;
+            ones.push(run, argument);
+            others.push(run, self.cast(from, to, argument));
         }
         if ones.len() != index as usize {
             return Err(Wrong::Malformed);
         }
         if index as usize == self.binders(left) {
             return Ok((
-                self.result_slice(left, &ones).driven(work)?,
-                self.result_slice(right, &others).driven(work)?,
+                self.result(left, ones).await?,
+                self.result(right, others).await?,
             ));
         }
         Ok((
-            self.binder_type_slice(left, &ones).driven(work)?,
-            self.binder_type_slice(right, &others).driven(work)?,
+            self.binder_type(left, ones).await?,
+            self.binder_type(right, others).await?,
         ))
     }
 
     /// The head of a type, for two types of two heads.
-    fn type_head(self, work: &mut Work<'_>, type_: Value) -> Result<Option<TypeHead>, Wrong> {
-        let type_ = self.weak_head(type_).driven(work)?;
-        if self.is_proposition(work, type_)? {
+    #[waits]
+    fn type_head(self, type_: Value) -> Result<Option<TypeHead>, Wrong> {
+        let type_ = self.weak_head(type_).await?;
+        if self.is_proposition(type_).await? {
             return Ok(None);
         }
         Ok(match self.store().node(type_) {
@@ -650,30 +642,33 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// tuple types, for each field of each constructor of one `type` at
     /// two runs of arguments, the equality of the two parts under the
     /// parts before it. None for two applications of a declared former.
-    fn of_one_shape(self, work: &mut Work<'_>, equality: Equality) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn of_one_shape(self, equality: Equality) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let left = self.weak_head(equality.left).driven(work)?;
-        let right = self.weak_head(equality.right).driven(work)?;
-        let mut runs: Vec<Run> = Vec::new();
+        let left = self.weak_head(equality.left).await?;
+        let right = self.weak_head(equality.right).await?;
+        let stretches: Values<Stretch> = Values::new(run);
         match (store.node(left), store.node(right)) {
             (
                 Node::FunctionType { closure: one, .. },
                 Node::FunctionType { closure: other, .. },
             ) => {
                 let count = self.binders(one) as u32;
-                runs.push((
-                    (one, Values::NONE),
-                    (other, Values::NONE),
-                    (0..=count).collect(),
-                ));
+                stretches.push(
+                    run,
+                    (
+                        (one, ValueList::NONE),
+                        (other, ValueList::NONE),
+                        (0, count + 1),
+                    ),
+                );
             }
             (Node::TupleType(one), Node::TupleType(other)) => {
                 let count = self.binders(one) as u32;
-                runs.push((
-                    (one, Values::NONE),
-                    (other, Values::NONE),
-                    (0..count).collect(),
-                ));
+                stretches.push(
+                    run,
+                    ((one, ValueList::NONE), (other, ValueList::NONE), (0, count)),
+                );
             }
             (
                 Node::Rigid {
@@ -691,73 +686,87 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 };
                 let block = self.world.source(global.source);
-                let given = |arguments: Values| {
+                let given = move |arguments: ValueList| {
                     let arguments = store.list(arguments);
                     store.values(&arguments[..(parameters as usize).min(arguments.len())])
                 };
-                for &member in block.constructors(global.member) {
+                for member in block.constructors(global.member) {
                     let constructor = Global {
                         source: global.source,
-                        member,
+                        member: *member,
                     };
-                    let mut closure = |instance| -> Result<Option<Closure>, Wrong> {
-                        let declared = self.declared_type(&mut *work, constructor, instance)?;
-                        Ok(match store.node(declared) {
-                            Node::FunctionType { closure, .. } => Some(closure),
-                            _ => None,
-                        })
-                    };
-                    let one = closure(one_instance)?;
-                    let other = closure(other_instance)?;
-                    let (Some(one), Some(other)) = (one, other) else {
+                    let one = self.declared_type(constructor, one_instance).await?;
+                    let other = self.declared_type(constructor, other_instance).await?;
+                    let (
+                        Node::FunctionType { closure: one, .. },
+                        Node::FunctionType { closure: other, .. },
+                    ) = (store.node(one), store.node(other))
+                    else {
                         continue;
                     };
                     let count = self.binders(one) as u32;
-                    runs.push((
-                        (one, given(one_arguments)),
-                        (other, given(other_arguments)),
-                        (parameters..count).collect(),
-                    ));
+                    stretches.push(
+                        run,
+                        (
+                            (one, given(one_arguments)),
+                            (other, given(other_arguments)),
+                            (parameters, count),
+                        ),
+                    );
                 }
             }
             _ => return Ok(None),
         }
-        let mut parts = Vec::new();
-        for ((left, left_given), (right, right_given), indices) in runs {
+        let parts = Values::new(run);
+        for ((left, left_given), (right, right_given), (start, end)) in stretches {
             let first = store.list(left_given).len() as u32;
-            for index in indices {
+            for index in start..end {
                 if index == first {
-                    let (one, other) =
-                        self.parts_at(work, (left, left_given), (right, right_given), &[], index)?;
-                    parts.push(self.equal_at(equality.former, equality.of, one, other));
+                    let (one, other) = self
+                        .parts_at(
+                            (left, left_given),
+                            (right, right_given),
+                            Values::new(run),
+                            index,
+                        )
+                        .await?;
+                    parts.push(run, self.equal_at(equality.former, equality.of, one, other));
                     continue;
                 }
-                let mut over = Vec::with_capacity((index - first) as usize + 1);
+                let over = Values::new(run);
                 for binder in first..index {
-                    over.push(self.binder_family(work, left, left_given, binder)?);
+                    over.push(run, self.binder_family(left, left_given, binder).await?);
                 }
-                over.push(store.family(Family::Part {
-                    equal: equality.former,
-                    sort: equality.of,
-                    left: (left, left_given),
-                    right: (right, right_given),
-                    index,
-                }));
-                parts.push(self.shaped(work, Shape::Over(Kind::Erased, index - first), &over)?);
+                over.push(
+                    run,
+                    store.family(Family::Part {
+                        equal: equality.former,
+                        sort: equality.of,
+                        left: (left, left_given),
+                        right: (right, right_given),
+                        index,
+                    }),
+                );
+                parts.push(
+                    run,
+                    self.shaped(Shape::Over(Kind::Erased, index - first), over)
+                        .await?,
+                );
             }
         }
-        self.shaped(work, Shape::Fields(parts.len() as u32), &parts)
+        self.shaped(Shape::Fields(parts.len() as u32), parts)
+            .await
             .map(Some)
     }
 
     /// The row of an equality at a `type`, by how its two sides are
     /// written.
+    #[waits]
     fn row_at_type(
         self,
-        work: &mut Work<'_>,
         equality: Equality,
         (former, instance): (Global, Instance),
-        arguments: &[Value],
+        arguments: &'w [Value],
         empty: Value,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
@@ -766,38 +775,19 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let parameters = parameters as usize;
         let block = self.world.source(former.source);
-        let written = |work: &mut Work<'_>, side| -> Result<Option<(u32, Vec<Value>)>, Wrong> {
-            let side = self.weak_head(side).driven(work)?;
-            let Some((constructor, _, arguments)) = self.rigid_parts(side) else {
-                return Ok(None);
-            };
-            Ok(
-                match self
-                    .world
-                    .source(constructor.source)
-                    .declaration(constructor.member)
-                {
-                    Some(Declaration::Constructor {
-                        former: of, number, ..
-                    }) if constructor.source == former.source && of == former.member => {
-                        Some((number, arguments))
-                    }
-                    _ => None,
-                },
-            )
-        };
-        let (left, right) = (
-            written(work, equality.left)?,
-            written(work, equality.right)?,
-        );
+        let left = self.as_written(former, equality.left).await?;
+        let right = self.as_written(former, equality.right).await?;
         // Two classes of a quotient are equal where their values are
         // equivalent; a class is no record, so nothing else is read of
         // one.
         if let Some(Known::Quotient { equivalent }) = self.known(former) {
-            let (Some((_, left)), Some((_, right))) = (&left, &right) else {
+            let (Some((_, left)), Some((_, right))) = (left, right) else {
                 return Ok(None);
             };
-            let (Some(one), Some(other)) = (left.get(parameters), right.get(parameters)) else {
+            let (Some(one), Some(other)) = (
+                store.list(left).get(parameters),
+                store.list(right).get(parameters),
+            ) else {
                 return Err(Wrong::Malformed);
             };
             let (equivalent, at) = self.global(former.source, instance, equivalent, None);
@@ -806,11 +796,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(Some(self.constructed(equivalent, at, &given)));
         }
         let constructors = block.constructors(former.member);
-        let number = match (&left, &right) {
+        let number = match (left, right) {
             (Some((one, _)), Some((other, _))) if one != other => return Ok(Some(empty)),
-            (Some((one, _)), Some(_)) => *one,
+            (Some((one, _)), Some(_)) => one,
             _ if constructors.len() == 1 => {
-                if left.is_none() && right.is_none() && self.reaches_itself(work, former)? {
+                if left.is_none() && right.is_none() && self.reaches_itself(former).await? {
                     return Ok(None);
                 }
                 0
@@ -821,7 +811,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             source: former.source,
             member: constructors[number as usize],
         };
-        let declared = self.declared_type(work, constructor, instance)?;
+        let declared = self.declared_type(constructor, instance).await?;
         let closure = match store.node(declared) {
             Node::FunctionType { closure, .. } if self.binders(closure) > parameters => closure,
             // A constructor with no field: the two sides are one.
@@ -835,16 +825,42 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         };
         let count = (self.binders(closure) - parameters) as u32;
-        let given = &arguments[..parameters.min(arguments.len())];
-        let values = |written: Option<(u32, Vec<Value>)>, value| match written {
+        let given = Values::of(run, &arguments[..parameters.min(arguments.len())]);
+        let values = |written: Option<(u32, ValueList)>, value| match written {
             Some((_, arguments)) => store.value(Node::Tuple(
-                store.values(arguments.get(parameters..).unwrap_or(&[])),
+                store.values(store.list(arguments).get(parameters..).unwrap_or(&[])),
             )),
             None => value,
         };
         let sides = [values(left, equality.left), values(right, equality.right)];
-        self.fields_row(work, equality, (closure, given, given), count, sides)
+        self.fields_row(equality, (closure, given, given), count, sides)
+            .await
             .map(Some)
+    }
+
+    /// A side of an equality at `former` as written: the number of the
+    /// constructor of `former` it is written with, and its arguments.
+    #[waits]
+    fn as_written(self, former: Global, side: Value) -> Result<Option<(u32, ValueList)>, Wrong> {
+        let side = self.weak_head(side).await?;
+        let store = self.store();
+        let Some((constructor, _, arguments)) = self.rigid_parts(side) else {
+            return Ok(None);
+        };
+        Ok(
+            match self
+                .world
+                .source(constructor.source)
+                .declaration(constructor.member)
+            {
+                Some(Declaration::Constructor {
+                    former: of, number, ..
+                }) if constructor.source == former.source && of == former.member => {
+                    Some((number, store.values(&arguments)))
+                }
+                _ => None,
+            },
+        )
     }
 
     /// The row of the fields of a tuple type or of a constructor: for
@@ -852,41 +868,42 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// fields of the right side, of the field of the left side cast there
     /// and of the field of the right side. A side written is the tuple of
     /// its fields; any other is read by its projections, by eta.
+    #[waits]
     fn fields_row(
         self,
-        work: &mut Work<'_>,
         equality: Equality,
-        (closure, left_given, right_given): (Closure, &[Value], &[Value]),
+        (closure, left_given, right_given): (Closure, Values<Value>, Values<Value>),
         count: u32,
         [left, right]: [Value; 2],
     ) -> Result<Value, Wrong> {
-        let mut ones = left_given.to_vec();
-        let mut others = right_given.to_vec();
-        let mut parts = Vec::with_capacity(count as usize);
+        let ones = Values::of(run, left_given.read(&run));
+        let others = Values::of(run, right_given.read(&run));
+        let parts = Values::new(run);
         for field in 0..count {
-            let one = self.project(left, field).driven(work)?;
-            let other = self.project(right, field).driven(work)?;
-            let before = self.binder_type_slice(closure, &ones).driven(work)?;
-            let after = self.binder_type_slice(closure, &others).driven(work)?;
+            let one = self.project(left, field).await?;
+            let other = self.project(right, field).await?;
+            let before = self.binder_type(closure, ones).await?;
+            let after = self.binder_type(closure, others).await?;
             let seen = if before == after {
                 one
             } else {
                 self.cast(before, after, one)
             };
-            parts.push(self.equal_at(equality.former, after, seen, other));
-            ones.push(one);
-            others.push(other);
+            parts.push(run, self.equal_at(equality.former, after, seen, other));
+            ones.push(run, one);
+            others.push(run, other);
         }
-        self.shaped(work, Shape::Fields(count), &parts)
+        self.shaped(Shape::Fields(count), parts).await
     }
 
     /// Whether a `type` reaches itself through the types of the fields of
     /// its constructors. O(the formers its fields mention, each once).
-    fn reaches_itself(self, work: &mut Work<'_>, former: Global) -> Result<bool, Wrong> {
+    #[waits]
+    fn reaches_itself(self, former: Global) -> Result<bool, Wrong> {
         let mut seen: Vec<Global> = vec![former];
         let mut pending = vec![former];
         while let Some(at) = pending.pop() {
-            work.step()?;
+            step(run)?;
             let block = self.world.source(at.source);
             for &constructor in block.constructors(at.member) {
                 let Some(declaration) = block.declaration(constructor) else {
@@ -913,13 +930,14 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// A row of a shape, read under `values`.
-    fn shaped(self, work: &mut Work<'_>, shape: Shape, values: &[Value]) -> Result<Value, Wrong> {
+    #[waits]
+    fn shaped(self, shape: Shape, values: Values<Value>) -> Result<Value, Wrong> {
         let row = self.world.rows.of(shape);
         let source = self.store().source(&row.block);
         let function = self
             .evaluate(source, Instance::OWN, Environment::EMPTY, row.term)
-            .driven(work)?;
-        self.apply_slice(function, values).driven(work)
+            .await?;
+        self.apply(function, values).await
     }
 
     /// A value of `from` seen at `to`, as its rules open it where the
@@ -933,16 +951,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A cast given the eliminations of `spine`, opened by the rules of a
     /// cast: none where it waits.
-    pub(crate) fn cast_opened(
-        self,
-        work: &mut Work<'_>,
-        cast: Cast,
-        spine: Spine,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    pub(crate) fn cast_opened(self, cast: Cast, spine: Spine) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let eliminations = store.eliminations(spine);
-        let from = self.weak_head(cast.from).driven(work)?;
-        let to = self.weak_head(cast.to).driven(work)?;
+        let eliminations = Values::of(run, &store.eliminations(spine));
+        let from = self.weak_head(cast.from).await?;
+        let to = self.weak_head(cast.to).await?;
         let mut used = 0;
         let mut opened = None;
         if from == to {
@@ -951,7 +965,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             match (store.node(from), store.node(to)) {
                 (Node::Sort { .. }, Node::Sort { .. }) => opened = Some(cast.value),
                 (Node::TupleType(one), Node::TupleType(other)) => {
-                    opened = self.cast_fields(work, one, other, cast.value)?;
+                    opened = self.cast_fields(one, other, cast.value).await?;
                 }
                 (
                     Node::FunctionType {
@@ -963,80 +977,76 @@ impl<'w, 'b> Reader<'w, 'b> {
                         closure: other,
                     },
                 ) if one_kind == other_kind => {
-                    if let Some(Elimination::Apply(arguments)) = eliminations.first() {
-                        let arguments = store.list(*arguments).to_vec();
-                        opened = self.cast_called(work, (one, other), cast.value, &arguments)?;
+                    if let Some(&Elimination::Apply(arguments)) = eliminations.read(&run).first() {
+                        opened = self
+                            .cast_called((one, other), cast.value, store.list(arguments))
+                            .await?;
                         used = usize::from(opened.is_some());
                     }
                 }
                 (Node::Rigid { .. }, Node::Rigid { .. }) => {
-                    opened = self.cast_constructor(work, (from, to), cast.value)?;
+                    opened = self.cast_constructor((from, to), cast.value).await?;
                 }
                 _ => {}
             }
         }
-        if opened.is_none() && (self.is_proposition(work, to)? || self.converts(work, from, to)?) {
+        if opened.is_none() && (self.is_proposition(to).await? || self.converts(from, to).await?) {
             opened = Some(cast.value);
         }
         match opened {
-            Some(value) => self
-                .eliminate_slice(value, &eliminations[used..])
-                .driven(work)
-                .map(Some),
+            Some(value) => {
+                let rest = Values::of(run, &eliminations.read(&run)[used..]);
+                self.eliminate(value, rest).await.map(Some)
+            }
             None => Ok(None),
         }
     }
 
     /// A cast between two tuple types: field by field, each from its type
     /// under the fields before it to its type under those fields cast.
-    fn cast_fields(
-        self,
-        work: &mut Work<'_>,
-        from: Closure,
-        to: Closure,
-        value: Value,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn cast_fields(self, from: Closure, to: Closure, value: Value) -> Result<Option<Value>, Wrong> {
         let count = self.binders(from);
         if count != self.binders(to) {
             return Ok(None);
         }
-        let mut ones = Vec::with_capacity(count);
-        let mut others = Vec::with_capacity(count);
+        let ones = Values::new(run);
+        let others = Values::new(run);
         for field in 0..count {
-            let source = self.binder_type_slice(from, &ones).driven(work)?;
-            let target = self.binder_type_slice(to, &others).driven(work)?;
-            let projected = self.project(value, field as u32).driven(work)?;
-            ones.push(projected);
-            others.push(self.cast(source, target, projected));
+            let source = self.binder_type(from, ones).await?;
+            let target = self.binder_type(to, others).await?;
+            let projected = self.project(value, field as u32).await?;
+            ones.push(run, projected);
+            others.push(run, self.cast(source, target, projected));
         }
         let store = self.store();
-        Ok(Some(store.value(Node::Tuple(store.values(&others)))))
+        Ok(Some(
+            store.value(Node::Tuple(store.values(others.read(&run)))),
+        ))
     }
 
     /// A cast between two function types, called: each argument cast
     /// back, the function called, and its result cast forward.
+    #[waits]
     fn cast_called(
         self,
-        work: &mut Work<'_>,
         (from, to): (Closure, Closure),
         value: Value,
-        arguments: &[Value],
+        arguments: &'w [Value],
     ) -> Result<Option<Value>, Wrong> {
         let count = self.binders(from);
         if count != self.binders(to) || count != arguments.len() {
             return Ok(None);
         }
-        let mut back = Vec::with_capacity(count);
-        for (position, &argument) in arguments.iter().enumerate() {
-            let source = self.binder_type_slice(from, &back).driven(work)?;
-            let target = self
-                .binder_type_slice(to, &arguments[..position])
-                .driven(work)?;
-            back.push(self.cast(target, source, argument));
+        let back = Values::new(run);
+        for position in 0..arguments.len() {
+            let source = self.binder_type(from, back).await?;
+            let target = self.binder_type_slice(to, &arguments[..position]).await?;
+            back.push(run, self.cast(target, source, arguments[position]));
         }
-        let source = self.result_slice(from, &back).driven(work)?;
-        let target = self.result_slice(to, arguments).driven(work)?;
-        let called = self.apply_slice(value, &back).driven(work)?;
+        let source = self.result(from, back).await?;
+        let target = self.result_slice(to, arguments).await?;
+        let called = self.apply(value, back).await?;
         Ok(Some(self.cast(source, target, called)))
     }
 
@@ -1044,9 +1054,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// with a constructor or a record read by eta: the constructor at the
     /// parameters of the second type, each field cast, where the type the
     /// constructor then gives converts with the second type.
+    #[waits]
     fn cast_constructor(
         self,
-        work: &mut Work<'_>,
         (from, to): (Value, Value),
         value: Value,
     ) -> Result<Option<Value>, Wrong> {
@@ -1074,21 +1084,25 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let parameters = parameters as usize;
         let block = self.world.source(former.source);
-        let from_arguments = store.list(from_arguments).to_vec();
-        let to_arguments = store.list(to_arguments).to_vec();
-        let value = self.weak_head(value).driven(work)?;
-        let written = self.rigid_parts(value).filter(|(constructor, _, _)| {
-            matches!(
-                self.world.source(constructor.source).declaration(constructor.member),
-                Some(Declaration::Constructor { former: of, .. })
-                    if constructor.source == former.source && of == former.member
-            )
-        });
+        let (from_arguments, to_arguments) = (store.list(from_arguments), store.list(to_arguments));
+        let value = self.weak_head(value).await?;
+        let written = self
+            .rigid_parts(value)
+            .and_then(|(constructor, _, arguments)| {
+                matches!(
+                    self.world.source(constructor.source).declaration(constructor.member),
+                    Some(Declaration::Constructor { former: of, .. })
+                        if constructor.source == former.source && of == former.member
+                )
+                .then(|| {
+                    (
+                        constructor,
+                        Values::of(run, arguments.get(parameters..).unwrap_or(&[])),
+                    )
+                })
+            });
         let (constructor, fields) = match written {
-            Some((constructor, _, arguments)) => (
-                constructor,
-                arguments.get(parameters..).unwrap_or(&[]).to_vec(),
-            ),
+            Some(written) => written,
             // A record is read by eta, as a tuple is: one constructor, no
             // index, no quotient. Between two types that convert the cast
             // is its value, which the caller reads.
@@ -1102,7 +1116,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 };
                 if from_arguments.len() != parameters
                     || matches!(self.known(former), Some(Known::Quotient { .. }))
-                    || self.converts(work, from, to)?
+                    || self.converts(from, to).await?
                 {
                     return Ok(None);
                 }
@@ -1110,25 +1124,19 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .declared_binders(constructor)
                     .unwrap_or(0)
                     .saturating_sub(parameters);
-                let mut fields = Vec::with_capacity(count);
+                let fields = Values::new(run);
                 for field in 0..count {
-                    fields.push(self.project(value, field as u32).driven(work)?);
+                    fields.push(run, self.project(value, field as u32).await?);
                 }
                 (constructor, fields)
             }
         };
-        let to_parameters = to_arguments
-            .get(..parameters)
-            .ok_or(Wrong::Malformed)?
-            .to_vec();
-        let from_parameters = from_arguments
-            .get(..parameters)
-            .ok_or(Wrong::Malformed)?
-            .to_vec();
-        let declared = self.declared_type(work, constructor, instance)?;
-        let to_declared = self.declared_type(work, constructor, to_instance)?;
-        let mut ones = from_parameters;
-        let mut others = to_parameters;
+        let to_parameters = to_arguments.get(..parameters).ok_or(Wrong::Malformed)?;
+        let from_parameters = from_arguments.get(..parameters).ok_or(Wrong::Malformed)?;
+        let declared = self.declared_type(constructor, instance).await?;
+        let to_declared = self.declared_type(constructor, to_instance).await?;
+        let ones = Values::of(run, from_parameters);
+        let others = Values::of(run, to_parameters);
         let gives = match (store.node(declared), store.node(to_declared)) {
             (
                 Node::FunctionType { closure: one, .. },
@@ -1138,22 +1146,26 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Err(Wrong::Malformed);
                 }
                 for field in fields {
-                    let source = self.binder_type_slice(one, &ones).driven(work)?;
-                    let target = self.binder_type_slice(other, &others).driven(work)?;
-                    ones.push(field);
-                    others.push(self.cast(source, target, field));
+                    let source = self.binder_type(one, ones).await?;
+                    let target = self.binder_type(other, others).await?;
+                    ones.push(run, field);
+                    others.push(run, self.cast(source, target, field));
                 }
-                self.result_slice(other, &others).driven(work)?
+                self.result(other, others).await?
             }
             _ => to_declared,
         };
         // An index is what the constructor says it is: the constructor
         // stands at the second type only where the type it gives there
         // is that type.
-        if to_arguments.len() > parameters && !self.converts(work, gives, to)? {
+        if to_arguments.len() > parameters && !self.converts(gives, to).await? {
             return Ok(None);
         }
-        Ok(Some(self.constructed(constructor, to_instance, &others)))
+        Ok(Some(self.constructed(
+            constructor,
+            to_instance,
+            others.read(&run),
+        )))
     }
 
     /// The arguments a `match` on `scrutinee` takes the branch of the one
@@ -1161,11 +1173,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// where the type is a `type` of one constructor that has no field or
     /// is a proposition, once the indices convert, whatever the value
     /// is. Its fields are then proofs of what they state.
-    pub(crate) fn taken_by_its_type(
-        self,
-        work: &mut Work<'_>,
-        scrutinee: Value,
-    ) -> Result<Option<Vec<Value>>, Wrong> {
+    #[waits]
+    pub(crate) fn taken_by_its_type(self, scrutinee: Value) -> Result<Option<Vec<Value>>, Wrong> {
         let store = self.store();
         if !matches!(
             store.node(scrutinee),
@@ -1173,10 +1182,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         ) {
             return Ok(None);
         }
-        let Some(type_) = self.type_of(work, scrutinee)? else {
+        let Some(type_) = self.type_of(scrutinee).await? else {
             return Ok(None);
         };
-        let type_ = self.weak_head(type_).driven(work)?;
+        let type_ = self.weak_head(type_).await?;
         let Node::Rigid {
             global: former,
             instance,
@@ -1200,45 +1209,42 @@ impl<'w, 'b> Reader<'w, 'b> {
             source: former.source,
             member,
         };
-        let arguments = store.list(arguments).to_vec();
-        let mut given = arguments
-            .get(..parameters)
-            .ok_or(Wrong::Malformed)?
-            .to_vec();
-        let declared = self.declared_type(work, constructor, instance)?;
+        let arguments = store.list(arguments);
+        let given = Values::of(run, arguments.get(..parameters).ok_or(Wrong::Malformed)?);
+        let declared = self.declared_type(constructor, instance).await?;
         let gives = match store.node(declared) {
             Node::FunctionType { closure, .. } => {
                 let count = self.binders(closure);
-                if count > parameters && !self.is_proposition(work, type_)? {
+                if count > parameters && !self.is_proposition(type_).await? {
                     return Ok(None);
                 }
                 for _ in parameters..count {
-                    let field = self.binder_type_slice(closure, &given).driven(work)?;
-                    given.push(store.value(Node::Proof { proposition: field }));
+                    let field = self.binder_type(closure, given).await?;
+                    given.push(run, store.value(Node::Proof { proposition: field }));
                 }
-                self.result_slice(closure, &given).driven(work)?
+                self.result(closure, given).await?
             }
             _ => declared,
         };
         if arguments.len() > parameters {
-            let gives = self.weak_head(gives).driven(work)?;
+            let gives = self.weak_head(gives).await?;
             let Node::Rigid {
                 arguments: indices, ..
             } = store.node(gives)
             else {
                 return Ok(None);
             };
-            let indices = store.list(indices).to_vec();
+            let indices = store.list(indices);
             if indices.len() != arguments.len() {
                 return Ok(None);
             }
-            for (one, other) in arguments[parameters..].iter().zip(&indices[parameters..]) {
-                if !self.converts(work, *one, *other)? {
+            for index in parameters..arguments.len() {
+                if !self.converts(arguments[index], indices[index]).await? {
                     return Ok(None);
                 }
             }
         }
-        Ok(Some(given))
+        Ok(Some(given.read(&run).to_vec()))
     }
 }
 

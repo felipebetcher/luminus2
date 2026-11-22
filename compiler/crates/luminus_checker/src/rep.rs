@@ -51,7 +51,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(laid) = self.layout_call(work, layout, type_)? else {
             return Ok(None);
         };
-        let declared = self.declared_type(work, rep.0, rep.1)?;
+        let declared = self.declared_type(rep.0, rep.1).driven(work)?;
         let Node::FunctionType { closure, .. } =
             self.store().node(self.weak_head(declared).driven(work)?)
         else {
@@ -350,7 +350,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let declared = self.declared_type(work, read, instance)?;
+        let declared = self.declared_type(read, instance).driven(work)?;
         let Node::FunctionType { closure, .. } =
             self.store().node(self.weak_head(declared).driven(work)?)
         else {

@@ -59,9 +59,9 @@ use crate::number_values::{NumberType, fits};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Spine, Value,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::Work;
+use crate::waiting::step;
 use crate::world::Wrong;
+use luminus_rules::{Owned, Values, waits};
 
 /// How one side of an equation reads the number of the value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,7 +73,7 @@ enum Side {
 }
 
 /// A closed value as a proposition reads it: a number, or a word.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Closed {
     Number(luminus_structures::Rational),
     Word(bool, Vec<u32>),
@@ -82,12 +82,12 @@ enum Closed {
 impl<'w, 'b> Reader<'w, 'b> {
     /// What a call of the declared function `global` at every argument
     /// computes to, where its result names it; none where it does not.
+    #[waits]
     pub fn declared_value(
         self,
-        work: &mut Work<'_>,
         global: Global,
         instance: Instance,
-        arguments: &[Value],
+        arguments: Values<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let Some(declaration) = self.declaration(global) else {
             return Ok(None);
@@ -99,85 +99,84 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Environment::EMPTY,
                 declaration.type_(),
             )
-            .driven(work)?;
-        let declared = self.weak_head(declared).driven(work)?;
+            .await?;
+        let declared = self.weak_head(declared).await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let result = self.result_slice(closure, arguments).driven(work)?;
-        let result = self.weak_head(result).driven(work)?;
+        let result = self.result(closure, arguments).await?;
+        let result = self.weak_head(result).await?;
         match self.store().node(result) {
-            Node::TupleType(fields) => self.named_by_equation(work, fields),
-            Node::Rigid { .. } => self.one_side(work, result),
+            Node::TupleType(fields) => self.named_by_equation(fields).await,
+            Node::Rigid { .. } => self.one_side(result).await,
             _ => Ok(None),
         }
     }
 
     /// The value of a result type `(r: FixedInteger(s, w), same: P(r))`
     /// whose equation names `r`.
-    fn named_by_equation(
-        self,
-        work: &mut Work<'_>,
-        fields: Closure,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn named_by_equation(self, fields: Closure) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        if let Some(value) = self.named_by_constructor(work, fields)? {
+        if let Some(value) = self.named_by_constructor(fields).await? {
             return Ok(Some(value));
         }
         if self.binders(fields) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type_slice(fields, &[]).driven(work)?;
-        let word_type = self.weak_head(word_type).driven(work)?;
-        let NumberType::Fixed { signed, bits } = self.number_type(work, word_type)? else {
-            return self.float_by_equation(work, fields, word_type);
+        let word_type = self.binder_type(fields, Values::of(run, &[])).await?;
+        let word_type = self.weak_head(word_type).await?;
+        let NumberType::Fixed { signed, bits } = self.number_type(word_type).await? else {
+            return self.float_by_equation(fields, word_type).await;
         };
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type_slice(fields, &[named]).driven(work)?;
-        let Some([_, left, right]) = self.equality(work, equation)? else {
+        let equation = self.binder_type(fields, Values::of(run, &[named])).await?;
+        let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
         };
-        let (side, number) = match self.number_side(work, left, named, bits)? {
+        let (side, number) = match self.number_side(left, named, bits).await? {
             Some(side) => (side, right),
-            None => match self.number_side(work, right, named, bits)? {
+            None => match self.number_side(right, named, bits).await? {
                 Some(side) => (side, left),
                 None => return Ok(None),
             },
         };
-        let Some(Closed::Number(number)) = self.closed(work, number)? else {
-            return Ok(None);
-        };
-        if !number.is_whole() {
-            return Ok(None);
-        }
-        let (mut negative, mut magnitude) = number.numerator().parts();
-        // The number modulo the size of the range: within the range one
-        // value has it, the number itself below half the size and that
-        // less the size above.
-        if side == Side::Modulo {
-            let size = natural::shifted_left(&[1], u64::from(bits));
-            let half = natural::shifted_left(&[1], u64::from(bits - 1));
-            if negative || !natural::compare(&magnitude, &size).is_lt() {
+        let word = {
+            let Some(Closed::Number(number)) = self.closed(number).await? else {
+                return Ok(None);
+            };
+            if !number.is_whole() {
                 return Ok(None);
             }
-            if !natural::compare(&magnitude, &half).is_lt() {
-                magnitude = natural::difference(&size, &magnitude).ok_or(Wrong::Malformed)?;
-                negative = true;
+            let (mut negative, mut magnitude) = number.numerator().parts();
+            // The number modulo the size of the range: within the range one
+            // value has it, the number itself below half the size and that
+            // less the size above.
+            if side == Side::Modulo {
+                let size = natural::shifted_left(&[1], u64::from(bits));
+                let half = natural::shifted_left(&[1], u64::from(bits - 1));
+                if negative || !natural::compare(&magnitude, &size).is_lt() {
+                    return Ok(None);
+                }
+                if !natural::compare(&magnitude, &half).is_lt() {
+                    magnitude = natural::difference(&size, &magnitude).ok_or(Wrong::Malformed)?;
+                    negative = true;
+                }
             }
-        }
-        if !fits(signed, bits, negative, &magnitude) {
-            return Ok(None);
-        }
-        let word = store.value(Node::Word {
-            type_: word_type,
-            negative,
-            magnitude: store.magnitude(&magnitude),
-        });
-        let proposition = self.binder_type_slice(fields, &[word]).driven(work)?;
+            if !fits(signed, bits, negative, &magnitude) {
+                return Ok(None);
+            }
+            store.value(Node::Word {
+                type_: word_type,
+                negative,
+                magnitude: store.magnitude(&magnitude),
+            })
+        };
+        let proposition = self.binder_type(fields, Values::of(run, &[word])).await?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
     }
@@ -185,11 +184,8 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The value of a result type `(r: T, same: C(r) == e, ...)` whose
     /// equation names `r` as the field of `e`, a value of the constructor
     /// `C` of one field: the field, then a proof of each other field.
-    fn named_by_constructor(
-        self,
-        work: &mut Work<'_>,
-        fields: Closure,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn named_by_constructor(self, fields: Closure) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let count = self.binders(fields);
         if count < 2 {
@@ -197,23 +193,24 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type_slice(fields, &[named]).driven(work)?;
-        let Some([_, left, right]) = self.equality(work, equation)? else {
+        let equation = self.binder_type(fields, Values::of(run, &[named])).await?;
+        let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
         };
         let mut found = None;
         for (one, other) in [(left, right), (right, left)] {
-            let one = self.weak_head(one).driven(work)?;
-            let Some((constructor, _, arguments)) = self.rigid_parts(one) else {
+            let one = self.weak_head(one).await?;
+            let Some((constructor, parameters)) =
+                self.rigid_parts(one)
+                    .and_then(|(constructor, _, arguments)| {
+                        let parameters = self.parameters_of_constructor(constructor).ok()?;
+                        (arguments[parameters as usize..] == [named])
+                            .then_some((constructor, parameters))
+                    })
+            else {
                 continue;
             };
-            let Ok(parameters) = self.parameters_of_constructor(constructor) else {
-                continue;
-            };
-            if arguments[parameters as usize..] != [named] {
-                continue;
-            }
-            let other = self.weak_head(other).driven(work)?;
+            let other = self.weak_head(other).await?;
             if let Some((given, _, arguments)) = self.rigid_parts(other)
                 && given == constructor
                 && let [field] = arguments[parameters as usize..]
@@ -225,30 +222,35 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(field) = found else {
             return Ok(None);
         };
-        let mut values = vec![field];
+        let values = Values::of(run, &[field]);
         for _ in 1..count {
-            let proposition = self.binder_type_slice(fields, &values).driven(work)?;
-            values.push(store.value(Node::Proof { proposition }));
+            let proposition = self.binder_type(fields, values).await?;
+            values.push(run, store.value(Node::Proof { proposition }));
         }
-        Ok(Some(store.value(Node::Tuple(store.values(&values)))))
+        Ok(Some(
+            store.value(Node::Tuple(store.values(values.read(&run)))),
+        ))
     }
 
     /// What a call of an allocator at every argument computes to in the
     /// checker's memory, where the call names no variable: the second
     /// constructor of its last field, at a new address.
+    #[waits]
     pub fn allocated(
         self,
-        work: &mut Work<'_>,
         global: Global,
         instance: Instance,
-        arguments: &[Value],
+        arguments: Values<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         let call = store.value(Node::Waits {
             head: Head::Global(global, instance),
-            spine: store.extend(Spine::NONE, Elimination::Apply(store.values(arguments))),
+            spine: store.extend(
+                Spine::NONE,
+                Elimination::Apply(store.values(arguments.read(&run))),
+            ),
         });
-        if !self.world.named(work, call)?.is_empty() {
+        if !self.world.named(call).await?.is_empty() {
             return Ok(None);
         }
         let Some(declaration) = self.declaration(global) else {
@@ -261,55 +263,60 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Environment::EMPTY,
                 declaration.type_(),
             )
-            .driven(work)?;
-        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).driven(work)?)
-        else {
+            .await?;
+        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?) else {
             return Ok(None);
         };
-        let result = self.result_slice(closure, arguments).driven(work)?;
-        let Node::TupleType(fields) = store.node(self.weak_head(result).driven(work)?) else {
+        let result = self.result(closure, arguments).await?;
+        let Node::TupleType(fields) = store.node(self.weak_head(result).await?) else {
             return Ok(None);
         };
         let count = self.binders(fields);
+        // The parts made so far, each numbered by its place.
         let mut part = 0;
-        let mut made = |store: &crate::values::Store| {
-            part += 1;
+        let made = move |part: &mut u32| {
+            *part += 1;
             store.value(Node::Allocated {
                 call,
-                part: part - 1,
+                part: *part - 1,
             })
         };
-        let mut values = Vec::with_capacity(count);
+        let values = Values::new(run);
         for _ in 1..count {
-            values.push(made(store));
+            values.push(run, made(&mut part));
         }
-        let last = self.binder_type_slice(fields, &values).driven(work)?;
-        let last = self.weak_head(last).driven(work)?;
-        let Some((former, former_instance, parameters)) = self.rigid_parts(last) else {
+        let last = self.binder_type(fields, values).await?;
+        let last = self.weak_head(last).await?;
+        let Some((former, former_instance, parameters)) = self
+            .rigid_parts(last)
+            .map(|(former, instance, parameters)| (former, instance, Values::of(run, &parameters)))
+        else {
             return Ok(None);
         };
         let block = self.world.source(former.source);
         let Some(&some) = block.constructors(former.member).get(1) else {
             return Ok(None);
         };
-        let Some(&payload_type) = parameters.last() else {
+        let Some(&payload_type) = parameters.read(&run).last() else {
             return Ok(None);
         };
-        let payload = match store.node(self.weak_head(payload_type).driven(work)?) {
+        let payload = match store.node(self.weak_head(payload_type).await?) {
             Node::TupleType(inner) => {
-                let parts: Vec<Value> = (0..self.binders(inner)).map(|_| made(store)).collect();
+                let parts: Vec<Value> = (0..self.binders(inner)).map(|_| made(&mut part)).collect();
                 store.value(Node::Tuple(store.values(&parts)))
             }
-            _ => made(store),
+            _ => made(&mut part),
         };
-        let mut given = parameters.clone();
+        let mut given = parameters.read(&run).to_vec();
         given.push(payload);
         let some = Global {
             source: former.source,
             member: some,
         };
-        values.push(self.constructed(some, former_instance, &given));
-        Ok(Some(store.value(Node::Tuple(store.values(&values)))))
+        values.push(run, self.constructed(some, former_instance, &given));
+        Ok(Some(
+            store.value(Node::Tuple(store.values(values.read(&run)))),
+        ))
     }
 
     /// The value of a result type `(r: Float(p), same: P(r))` whose
@@ -317,45 +324,45 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// names `r` by a closed `n`: the float literal of `n`, made with the
     /// member the block states `from_bits` of that `bits_of`, where `n`
     /// fits the word of `p` (`language/memory.md`, Floats).
-    fn float_by_equation(
-        self,
-        work: &mut Work<'_>,
-        fields: Closure,
-        float: Value,
-    ) -> Result<Option<Value>, Wrong> {
+    #[waits]
+    fn float_by_equation(self, fields: Closure, float: Value) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let Some((former, _, precision)) = self.applied(float) else {
-            return Ok(None);
-        };
-        let (
-            &[precision],
-            Some(Known::Former {
-                table: Some(Table::Float),
-                ..
-            }),
-        ) = (&precision[..], self.known(former))
-        else {
+        let Some(precision) = self.applied(float).and_then(|(former, _, precision)| {
+            match (&precision[..], self.known(former)) {
+                (
+                    &[precision],
+                    Some(Known::Former {
+                        table: Some(Table::Float),
+                        ..
+                    }),
+                ) => Some(precision),
+                _ => None,
+            }
+        }) else {
             return Ok(None);
         };
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type_slice(fields, &[named]).driven(work)?;
-        let Some([_, left, right]) = self.equality(work, equation)? else {
+        let equation = self.binder_type(fields, Values::of(run, &[named])).await?;
+        let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
         };
-        let (bits_of, number) = match self.bits_side(work, left, named)? {
+        let (bits_of, number) = match self.bits_side(left, named).await? {
             Some(bits_of) => (bits_of, right),
-            None => match self.bits_side(work, right, named)? {
+            None => match self.bits_side(right, named).await? {
                 Some(bits_of) => (bits_of, left),
                 None => return Ok(None),
             },
         };
-        let Some(Closed::Number(number)) = self.closed(work, number)? else {
-            return Ok(None);
+        let magnitude = {
+            let Some(Closed::Number(number)) = self.closed(number).await? else {
+                return Ok(None);
+            };
+            let (negative, magnitude) = number.numerator().parts();
+            if !number.is_whole() || negative {
+                return Ok(None);
+            }
+            store.magnitude(&magnitude)
         };
-        let (negative, magnitude) = number.numerator().parts();
-        if !number.is_whole() || negative {
-            return Ok(None);
-        }
         let Some((from_bits, instance)) = self
             .world
             .rules
@@ -371,38 +378,44 @@ impl<'w, 'b> Reader<'w, 'b> {
         ) {
             return Ok(None);
         }
-        let declared = self.declared_type(work, from_bits, instance)?;
-        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).driven(work)?)
-        else {
+        let declared = self.declared_type(from_bits, instance).await?;
+        let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?) else {
             return Ok(None);
         };
         if self.binders(closure) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type_slice(closure, &[precision]).driven(work)?;
-        let word_type = self.weak_head(word_type).driven(work)?;
+        let word_type = self
+            .binder_type(closure, Values::of(run, &[precision]))
+            .await?;
+        let word_type = self.weak_head(word_type).await?;
         let NumberType::Fixed {
             signed: false,
             bits,
-        } = self.number_type(work, word_type)?
+        } = self.number_type(word_type).await?
         else {
             return Ok(None);
         };
-        if natural::bits(&magnitude) > u64::from(bits) {
+        if natural::bits(store.words(magnitude)) > u64::from(bits) {
             return Ok(None);
         }
         let word = store.value(Node::Word {
             type_: word_type,
             negative: false,
-            magnitude: store.magnitude(&magnitude),
+            magnitude,
         });
         let call = self
-            .apply_slice(self.mention(from_bits, instance)?, &[precision, word])
-            .driven(work)?;
+            .apply(
+                self.mention(from_bits, instance)?,
+                Values::of(run, &[precision, word]),
+            )
+            .await?;
         let literal = self
-            .eliminate_slice(call, &[Elimination::Project(0)])
-            .driven(work)?;
-        let proposition = self.binder_type_slice(fields, &[literal]).driven(work)?;
+            .eliminate(call, Values::of(run, &[Elimination::Project(0)]))
+            .await?;
+        let proposition = self
+            .binder_type(fields, Values::of(run, &[literal]))
+            .await?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(
             store.value(Node::Tuple(store.values(&[literal, proof]))),
@@ -412,15 +425,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The member stated the bits of a float, where one side of an
     /// equation reads them of `named`; each step the side opens to is
     /// looked at.
-    fn bits_side(
-        self,
-        work: &mut Work<'_>,
-        side: Value,
-        named: Value,
-    ) -> Result<Option<Global>, Wrong> {
+    #[waits]
+    fn bits_side(self, side: Value, named: Value) -> Result<Option<Global>, Wrong> {
         let mut at = side;
         loop {
-            work.step()?;
+            step(run)?;
             if let Some((global, _, arguments)) = self.applied(at)
                 && let Some(Known::NumberOf {
                     number: NumberOf::Bits,
@@ -430,7 +439,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             {
                 return Ok(Some(global));
             }
-            match self.open(at).driven(work)? {
+            match self.open(at).await? {
                 Some(opened) => at = opened,
                 None => return Ok(None),
             }
@@ -439,8 +448,9 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// The type and the two sides of an `Equal`, where a value is one at
     /// its weak head.
-    fn equality(self, work: &mut Work<'_>, value: Value) -> Result<Option<[Value; 3]>, Wrong> {
-        let value = self.weak_head(value).driven(work)?;
+    #[waits]
+    fn equality(self, value: Value) -> Result<Option<[Value; 3]>, Wrong> {
+        let value = self.weak_head(value).await?;
         let Some((global, _, arguments)) = self.rigid_parts(value) else {
             return Ok(None);
         };
@@ -457,29 +467,29 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `bits` bits: as it is, or modulo the size of the range of its
     /// type. Each step the side opens to is looked at. None for a side
     /// that reads it neither way.
-    fn number_side(
-        self,
-        work: &mut Work<'_>,
-        side: Value,
-        named: Value,
-        bits: u32,
-    ) -> Result<Option<Side>, Wrong> {
+    #[waits]
+    fn number_side(self, side: Value, named: Value, bits: u32) -> Result<Option<Side>, Wrong> {
         let mut at = side;
         loop {
-            work.step()?;
+            step(run)?;
             if self.reads_number_of(at, named) {
                 return Ok(Some(Side::Number));
             }
-            if let Some((global, _, arguments)) = self.applied(at)
-                && let Some(Known::Operation {
-                    operation: Operation::Modulo,
-                    ..
-                }) = self.known(global)
-                && let [read, by] = arguments[..]
-                && self.reads_number_of(read, named)
-            {
+            let modulo = self.applied(at).and_then(|(global, _, arguments)| {
+                match (self.known(global), &arguments[..]) {
+                    (
+                        Some(Known::Operation {
+                            operation: Operation::Modulo,
+                            ..
+                        }),
+                        &[read, by],
+                    ) if self.reads_number_of(read, named) => Some(by),
+                    _ => None,
+                }
+            });
+            if let Some(by) = modulo {
+                let by = self.closed(by).await?;
                 let size = natural::shifted_left(&[1], u64::from(bits));
-                let by = work.nested(|work| self.closed(work, by))?;
                 if by
                     == Some(Closed::Number(luminus_structures::Rational::whole(
                         Integer::from_natural(&size),
@@ -488,7 +498,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(Some(Side::Modulo));
                 }
             }
-            match self.open(at).driven(work)? {
+            match self.open(at).await? {
                 Some(opened) => at = opened,
                 None => return Ok(None),
             }
@@ -511,8 +521,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// A value as a closed number or a closed word, where it is one.
-    fn closed(self, work: &mut Work<'_>, value: Value) -> Result<Option<Closed>, Wrong> {
-        let head = self.weak_head(value).driven(work)?;
+    #[waits]
+    fn closed(self, value: Value) -> Result<Option<Closed>, Wrong> {
+        let head = self.weak_head(value).await?;
         if let Node::Word {
             negative,
             magnitude,
@@ -524,13 +535,17 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.store().words(magnitude).to_vec(),
             )));
         }
-        Ok(self.closed_number(work, value)?.map(Closed::Number))
+        Ok(self.closed_number(value).await?.map(Closed::Number))
     }
 
     /// The value of a result of a `type` of two constructors of one field
     /// each: the first whose field computes.
-    fn one_side(self, work: &mut Work<'_>, result: Value) -> Result<Option<Value>, Wrong> {
-        let Some((former, instance, parameters)) = self.rigid_parts(result) else {
+    #[waits]
+    fn one_side(self, result: Value) -> Result<Option<Value>, Wrong> {
+        let Some((former, instance, parameters)) = self
+            .rigid_parts(result)
+            .map(|(former, instance, parameters)| (former, instance, Values::of(run, &parameters)))
+        else {
             return Ok(None);
         };
         let block = self.world.source(former.source);
@@ -559,29 +574,29 @@ impl<'w, 'b> Reader<'w, 'b> {
                     Environment::EMPTY,
                     declaration.type_(),
                 )
-                .driven(work)?;
+                .await?;
             let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 return Ok(None);
             };
             if self.binders(closure) != parameters.len() + 1 {
                 return Ok(None);
             }
-            let field = self.binder_type_slice(closure, &parameters).driven(work)?;
-            let head = self.weak_head(field).driven(work)?;
+            let field = self.binder_type(closure, parameters).await?;
+            let head = self.weak_head(field).await?;
             let named = match self.store().node(head) {
-                Node::TupleType(fields) => {
-                    work.nested(|work| self.named_by_equation(work, fields))?
-                }
+                Node::TupleType(fields) => self.named_by_equation(fields).await?,
                 _ => None,
             };
             let value = match named {
                 Some(value) => value,
-                None if work.nested(|work| self.holds_closed(work, field, true))? => {
+                None => {
+                    if !self.holds_closed(field, true).await? {
+                        continue;
+                    }
                     self.store().value(Node::Proof { proposition: field })
                 }
-                None => continue,
             };
-            let mut arguments = parameters.clone();
+            let mut arguments = parameters.read(&run).to_vec();
             arguments.push(value);
             return Ok(Some(self.constructed(constructor, instance, &arguments)));
         }
@@ -590,71 +605,81 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// Whether a proposition holds (`wanted`) or fails on closed values
     /// alone, as the module's head says.
-    fn holds_closed(
-        self,
-        work: &mut Work<'_>,
-        proposition: Value,
-        wanted: bool,
-    ) -> Result<bool, Wrong> {
+    #[waits]
+    fn holds_closed(self, proposition: Value, wanted: bool) -> Result<bool, Wrong> {
         let store = self.store();
-        let head = self.weak_head(proposition).driven(work)?;
-        if let Some((global, _, arguments)) = self.rigid_parts(head) {
+        let head = self.weak_head(proposition).await?;
+        let rigid = self.rigid_parts(head).map(|(global, _, arguments)| {
             match (self.known(global), &arguments[..]) {
-                (Some(Known::Unit), []) => return Ok(wanted),
-                (Some(Known::Empty), []) => return Ok(!wanted),
-                (Some(Known::Equal { .. }), [_, left, right]) => {
-                    let left = self.closed(work, *left)?;
-                    let right = self.closed(work, *right)?;
-                    if let (Some(left), Some(right)) = (left, right) {
-                        return Ok((left == right) == wanted);
+                (Some(Known::Unit), []) => Ok(wanted),
+                (Some(Known::Empty), []) => Ok(!wanted),
+                (Some(Known::Equal { .. }), [_, left, right]) => Err((*left, *right)),
+                _ => Ok(false),
+            }
+        });
+        if let Some(rigid) = rigid {
+            match rigid {
+                Ok(holds) => return Ok(holds),
+                Err((left, right)) => {
+                    let settled = {
+                        let left = Owned::new(run, self.closed(left).await?);
+                        let right = self.closed(right).await?;
+                        match (left.with(run, Option::take), right) {
+                            (Some(left), Some(right)) => Some((left == right) == wanted),
+                            _ => None,
+                        }
+                    };
+                    if let Some(holds) = settled {
+                        return Ok(holds);
                     }
                     // Any other equality by what it stands for: two
                     // constructors that differ stand for the `Empty`.
                     let row = match self.as_equality(head) {
-                        Some(equality) => self.row(work, equality)?,
+                        Some(equality) => {
+                            let reader = self;
+                            reader.row(equality).await?
+                        }
                         None => None,
                     };
                     return match row {
-                        Some(row) => work.nested(|work| self.holds_closed(work, row, wanted)),
+                        Some(row) => self.holds_closed(row, wanted).await,
                         None => Ok(false),
                     };
                 }
-                _ => return Ok(false),
             }
         }
         match store.node(head) {
             Node::TupleType(closure) => {
-                let mut proofs = Vec::new();
+                let proofs = Values::new(run);
                 for _ in 0..self.binders(closure) {
-                    let field = self.binder_type_slice(closure, &proofs).driven(work)?;
-                    let field_holds = work.nested(|work| self.holds_closed(work, field, true))?;
+                    let field = self.binder_type(closure, proofs).await?;
+                    let field_holds = self.holds_closed(field, true).await?;
                     if wanted && !field_holds {
                         return Ok(false);
                     }
-                    if !wanted && work.nested(|work| self.holds_closed(work, field, false))? {
+                    if !wanted && self.holds_closed(field, false).await? {
                         return Ok(true);
                     }
-                    proofs.push(store.value(Node::Proof { proposition: field }));
+                    proofs.push(run, store.value(Node::Proof { proposition: field }));
                 }
                 Ok(wanted)
             }
             // `P -> Q`: it holds where `P` fails or `Q` holds, and fails
             // where `P` holds and `Q` fails; `Not(P)` is `P -> Empty`.
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let premise = self.binder_type_slice(closure, &[]).driven(work)?;
+                let premise = self.binder_type(closure, Values::of(run, &[])).await?;
                 let proof = store.value(Node::Proof {
                     proposition: premise,
                 });
-                let conclusion = self.result_slice(closure, &[proof]).driven(work)?;
-                let premise_settles =
-                    work.nested(|work| self.holds_closed(work, premise, !wanted))?;
+                let conclusion = self.result(closure, Values::of(run, &[proof])).await?;
+                let premise_settles = self.holds_closed(premise, !wanted).await?;
                 if wanted && premise_settles {
                     return Ok(true);
                 }
                 if !wanted && !premise_settles {
                     return Ok(false);
                 }
-                work.nested(|work| self.holds_closed(work, conclusion, wanted))
+                self.holds_closed(conclusion, wanted).await
             }
             _ => Ok(false),
         }

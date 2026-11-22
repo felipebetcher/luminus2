@@ -59,7 +59,9 @@
 //!   caller, whose frame may end, or be saved and taken up elsewhere,
 //!   while it waits.
 //! - A list (`Values`, `runs/lists.rs`) is freed when the call that made
-//!   it ends, and cannot be returned or stored past it.
+//!   it ends, and cannot be returned or stored past it. So is a value the
+//!   run owns (`Owned`, `runs/owned.rs`): what a frame keeps across an
+//!   `.await` that is not `Copy`, of which the frame holds the handle.
 //!
 //! The safety of the module stands on these facts:
 //!
@@ -83,9 +85,10 @@
 //!
 //! Time: per call, a reserve of its frame, its run in place, and a write
 //! of it where it yields. Per resume by the driver, a read and a write of the frame.
-//! Pausing and taking up copy the bytes of the run's frames and lists.
-//! Space: the frames and lists of the calls in progress; a paused run,
-//! its bytes.
+//! Pausing and taking up copy the bytes of the run's frames and lists,
+//! and move or clone the values it owns. Space: the frames, lists and
+//! owned values of the calls in progress; a paused run, its bytes and
+//! its owned values.
 
 #![allow(unsafe_code)]
 
@@ -102,9 +105,12 @@ use luminus_structures::{Array, Kept};
 use crate::verbs::{Reply, Verb};
 
 mod lists;
+mod owned;
 
 use lists::{Block, Saved, ValueStack};
 pub use lists::{HoldsNoValues, Items, Values};
+pub use owned::Owned;
+use owned::OwnedStack;
 
 /// How many frames may run in place, nested on the native stack, before
 /// a call waits for the driver: where frames run, never what they give.
@@ -185,6 +191,7 @@ fn mark_of(place: NonNull<RunStacks>) -> Mark {
     Mark {
         frames: stacks.frames.len() - stacks.floor,
         lists: stacks.values.mark(),
+        owned: stacks.owned.mark(),
         place,
     }
 }
@@ -302,6 +309,7 @@ fn stacks() -> NonNull<RunStacks> {
 pub struct Mark {
     frames: usize,
     lists: u32,
+    owned: u32,
     place: NonNull<RunStacks>,
 }
 
@@ -346,7 +354,9 @@ pub trait Waitable<'run>: Sized {
         if matches!(started, Start::Done(_)) {
             // SAFETY: no other borrow of the stacks is alive (`stacks`):
             // the call has ended.
-            unsafe { &mut (*place.as_ptr()).values }.free(mark.lists);
+            let stacks = unsafe { &mut *place.as_ptr() };
+            stacks.values.free(mark.lists);
+            stacks.owned.free(mark.owned);
         }
         started
     }
@@ -568,6 +578,24 @@ pub fn lists_alive() -> usize {
     unsafe { &*stacks().as_ptr() }.values.alive()
 }
 
+/// `operation` on this thread's owned stack, which it borrows alone: it
+/// runs no frame.
+fn owned_stack<R>(operation: impl FnOnce(&mut OwnedStack) -> R) -> R {
+    // SAFETY: no other borrow of the stacks is alive (`stacks`), and
+    // `operation` runs no frame.
+    let owned = unsafe { &mut (*stacks().as_ptr()).owned };
+    operation(owned)
+}
+
+/// How many values runs own on this thread: the tests count that a call
+/// drops what it made.
+#[doc(hidden)]
+#[must_use]
+pub fn owned_alive() -> usize {
+    // SAFETY: no other borrow of the stacks is alive (`stacks`).
+    unsafe { &*stacks().as_ptr() }.owned.alive()
+}
+
 /// After the bytes of each frame.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -577,9 +605,10 @@ struct Header {
     /// The bytes of the frame's coroutine.
     size: usize,
     serial: u64,
-    /// Where the lists of its call start, from the floor of the run: they
-    /// are freed when it ends.
+    /// Where the lists and the owned values of its call start, from the
+    /// floor of the run: they are freed when it ends.
     lists: u32,
+    owned: u32,
 }
 
 /// The stacks the runs of a thread work on: the frame stack, and what a
@@ -608,6 +637,8 @@ struct RunStacks {
     serial: u64,
     /// The lists of the runs.
     values: ValueStack,
+    /// The values the runs own.
+    owned: OwnedStack,
 }
 
 /// What a driven run came to: its value and its state, or the verb it
@@ -632,6 +663,7 @@ pub struct Paused<'run, T, S = ()> {
     frames: Array<MaybeUninit<u8>>,
     lists: Array<Saved>,
     items: Array<Block>,
+    owned: owned::Saved,
     serial: u64,
     root: Waiting<T>,
     state: S,
@@ -691,6 +723,7 @@ pub fn take_up<'run, T, S: Copy + 'static>(
     let stacks = unsafe { &mut *opened.place.as_ptr() };
     stacks.frames.extend_from_slice(paused.frames.read(kept));
     stacks.values.restore(kept, paused.lists, paused.items);
+    stacks.owned.restore(kept, paused.owned);
     stacks.serial = stacks.serial.max(paused.serial);
     stacks.reply = Some(reply);
     go_on(opened.place, kept, paused.root)
@@ -703,6 +736,7 @@ struct Opened {
     place: NonNull<RunStacks>,
     floor: usize,
     lists: usize,
+    owned: usize,
     nested: u32,
     /// The state of the run under it.
     state: State,
@@ -722,11 +756,13 @@ impl Opened {
             place,
             floor: stacks.floor,
             lists: stacks.values.floor,
+            owned: stacks.owned.floor,
             nested: stacks.nested,
             state,
         };
         stacks.floor = stacks.frames.len();
         stacks.values.floor += stacks.values.mark() as usize;
+        stacks.owned.floor += stacks.owned.mark() as usize;
         stacks.nested = 0;
         opened
     }
@@ -738,8 +774,10 @@ impl Drop for Opened {
         let stacks = unsafe { &mut *self.place.as_ptr() };
         stacks.frames.truncate(stacks.floor);
         stacks.values.free(0);
+        stacks.owned.free(0);
         stacks.floor = self.floor;
         stacks.values.floor = self.lists;
+        stacks.owned.floor = self.owned;
         stacks.nested = self.nested;
         stacks.waits = None;
         stacks.reply = None;
@@ -760,6 +798,7 @@ impl RunStacks {
             result_of: None,
             serial: 0,
             values: ValueStack::new(),
+            owned: OwnedStack::new(),
         }
     }
 
@@ -804,6 +843,7 @@ impl RunStacks {
                 size,
                 serial,
                 lists: mark.lists,
+                owned: mark.owned,
             });
         }
         serial
@@ -890,6 +930,7 @@ where
             );
             stacks.frames.truncate(at);
             stacks.values.free(header.lists);
+            stacks.owned.free(header.owned);
             stacks.put(header.serial, value);
             true
         }
@@ -912,6 +953,7 @@ fn go_on<'run, T, S: Copy + 'static>(
                 frames: Array::of(state.frames[state.floor..].iter().copied(), kept),
                 lists,
                 items,
+                owned: state.owned.save(kept),
                 serial: state.serial,
                 root,
                 state: state_now(),

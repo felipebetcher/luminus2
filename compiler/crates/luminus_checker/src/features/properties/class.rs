@@ -525,7 +525,7 @@ impl Walk<'_, '_> {
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
             return Err(Wrong::Malformed);
         };
-        let declared = self.declared_type(work, former, instance)?;
+        let declared = self.reader.declared_type(former, instance).driven(work)?;
         let closure = match self
             .store()
             .node(self.reader.weak_head(declared).driven(work)?)
@@ -564,8 +564,8 @@ impl Walk<'_, '_> {
             for second in first + 1..results.len() {
                 let equations =
                     self.index_equations(work, closure, results[first], results[second])?;
-                let mut unifying = Unifying::new(self.reader, context);
-                if unifying.unify(work, equations)?.is_some() {
+                let unifying = Unifying::new(self.reader, context);
+                if unifying.unified(&equations).driven(work)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -584,7 +584,10 @@ impl Walk<'_, '_> {
         (context, fields): (Context, u32),
     ) -> Result<Value, Wrong> {
         let Some(closure) = self.constructor_closure(work, constructor, instance)? else {
-            return self.declared_type(work, constructor, instance);
+            return self
+                .reader
+                .declared_type(constructor, instance)
+                .driven(work);
         };
         let depth = self.world.depth(context);
         let mut values = parameters.to_vec();

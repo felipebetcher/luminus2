@@ -606,7 +606,9 @@ fn record_constructor(
     type_: Value,
 ) -> Result<Option<(Global, usize)>, Refusal> {
     let head = here
-        .read_type(work, type_)
+        .reader()
+        .read_type(type_)
+        .driven(work)
         .map_err(|wrong| here.refuse(wrong))?;
     let Node::Rigid { global, .. } = world.store.node(head) else {
         return Ok(None);
@@ -666,7 +668,9 @@ fn opened(
     let refuse = move |wrong| here.refuse(wrong);
     // An `Equal` is taken apart as what it stands for.
     let head = here
-        .read_type(work, type_)
+        .reader()
+        .read_type(type_)
+        .driven(work)
         .map_err(|wrong| here.refuse(wrong))?;
     // The binders of the fields, the values read before the first, and
     // the value of a constructor applied to the fields.

@@ -638,7 +638,7 @@ fn built_at<'w, 'b>(
     world: &'w World<'b>,
 ) -> Result<(Budget, bool), Refusal> {
     let fault = move |wrong| world.block_fault(None, wrong);
-    let step = move |work: &mut Work<'_>| reader.declared_type(work, constructor, instance);
+    let step = move |work: &mut Work<'_>| reader.declared_type(constructor, instance).driven(work);
     let (mut budget, declared) = settled(None, budget, step, world).await?;
     let Node::FunctionType { closure, .. } = world.store.node(declared.map_err(fault)?) else {
         return Ok((budget, true));
@@ -781,7 +781,7 @@ fn record<'w, 'b>(
             }
             let step = move |work: &mut Work<'_>| {
                 let head = inner.weak_head(type_).driven(work)?;
-                inner.number_type(work, head)
+                inner.number_type(head).driven(work)
             };
             let number;
             (budget, number) = settled(None, budget, step, world).await?;
@@ -932,8 +932,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         work: &mut Work<'_>,
         call: (Global, Instance),
     ) -> Result<Option<Words<'w>>, Wrong> {
-        let declared = self.declared_type(work, call.0, call.1)?;
-        let (_, result) = self.ends_in(work, declared)?;
+        let declared = self.declared_type(call.0, call.1).driven(work)?;
+        let (_, result) = self.ends_in(declared).driven(work)?;
         let Some(layout) = self.former_and_constructors(result) else {
             return Ok(None);
         };
@@ -1001,7 +1001,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             source: former.source,
             member: *member,
         };
-        let declared = self.declared_type(work, constructor, instance)?;
+        let declared = self.declared_type(constructor, instance).driven(work)?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
@@ -1100,7 +1100,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let type_ = self
             .apply_slice(self.mention(global, instance)?, arguments)
             .driven(work)?;
-        Ok(match self.number_type(work, type_)? {
+        Ok(match self.number_type(type_).driven(work)? {
             NumberType::Fixed { signed, bits } => Ok(self.scalar(
                 words,
                 ScalarKind::Number as usize,
@@ -1291,14 +1291,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         constructor: Global,
         arguments: &[Value],
     ) -> Result<Option<(Closure, Vec<Value>, (Reader<'w, 'b>, Vec<Value>))>, Wrong> {
-        let declared = self.declared_type(work, constructor, instance)?;
+        let declared = self.declared_type(constructor, instance).driven(work)?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
         let Some(given) = arguments.get(..parameters) else {
             return Err(Wrong::Malformed);
         };
-        let former_type = self.declared_type(work, former, instance)?;
+        let former_type = self.declared_type(former, instance).driven(work)?;
         let former_type = self.weak_head(former_type).driven(work)?;
         let mut declared_reader = self;
         let mut declared_values = Vec::with_capacity(parameters);
@@ -1492,11 +1492,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         if read.is_empty() {
             return Ok(Some(left));
         }
-        let reading =
-            match Hole::new(self, self.depth, Default::default()).read_facts(work, &read)? {
-                Ok(reading) => reading,
-                Err(_) => return Ok(None),
-            };
+        let reading = match Hole::new(self).read_facts(&read).driven(work)? {
+            Ok(reading) => reading,
+            Err(_) => return Ok(None),
+        };
         // The field whose number each unknown is.
         let mut fields = vec![None; reading.problem.unknowns as usize];
         for (atom, unknown) in reading.atom_unknowns() {
@@ -1691,8 +1690,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     _ => {}
                 }
-                let declared = self.declared_type(work, global, instance)?;
-                let (_, sort) = self.ends_in(work, declared)?;
+                let declared = self.declared_type(global, instance).driven(work)?;
+                let (_, sort) = self.ends_in(declared).driven(work)?;
                 let Node::Sort { class, .. } = store.node(sort) else {
                     return Ok(None);
                 };
@@ -1710,7 +1709,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 }
             }
             Node::Waits { .. } => {
-                let Some(sort) = self.type_of(work, type_)? else {
+                let Some(sort) = self.type_of(type_).driven(work)? else {
                     return Ok(None);
                 };
                 let sort = self.weak_head(sort).driven(work)?;
@@ -1764,7 +1763,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 source: former.source,
                 member: *member,
             };
-            let declared = self.declared_type(work, constructor, instance)?;
+            let declared = self.declared_type(constructor, instance).driven(work)?;
             // A constructor of no binder has no field.
             let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 continue;

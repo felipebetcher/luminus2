@@ -476,7 +476,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
             let type_ = reader
                 .binder_type_slice(closure, values.read(world))
                 .driven(work)?;
-            let erased = read && erased_binder(here.reader(), work, mark, type_)?;
+            let erased = read && erased_binder(here.reader(), mark, type_).driven(work)?;
             Ok((type_, erased))
         };
         let (type_, erased_by_binder);
