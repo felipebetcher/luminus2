@@ -32,7 +32,6 @@ pub struct World<'b> {
     pub(crate) hole_mentions: crate::holes::Mentions,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
-    pub(crate) compares: Interned<crate::features::conversion::Compare>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
     pub(crate) unifies: Interned<crate::values::ReadUnder<(Value, Value)>>,
     pub(crate) typed: Interned<TypedNode>,
@@ -95,7 +94,6 @@ impl<'b> World<'b> {
             hole_mentions: crate::holes::Mentions::default(),
             contexts: Interned::new(),
             asked: Interned::new(),
-            compares: Interned::new(),
             unifies: Interned::new(),
             typed: Interned::new(),
             reached: Interned::new(),

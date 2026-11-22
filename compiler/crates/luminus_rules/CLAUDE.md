@@ -17,7 +17,8 @@ What a feature is written against, and all it sees of the engine:
   a fact's value may be a handle to what is interned there by its
   content.
 - The verbs, as requests a rule awaits (`requests.rs`): `ask`,
-  `require`, `at_least`, `final_value`, `hole`, `fill`, `symbol`,
+  `require`, `require_that` (a requirement of a computation: its body
+  runs in place, and a refusal of it is a conflict), `at_least`, `final_value`, `hole`, `fill`, `symbol`,
   `under`, `attempt` (`attempt_in` names the `Order` its steps are
   taken in; a block's question names its try's, `Question::order`), and
   `Tells`, the capability to tell one kind of fact.

@@ -3,7 +3,7 @@
 //! by inferring its type and fitting it where the type asked is. A type
 //! given for a marked sort belongs to it by its class (`properties`).
 
-use luminus_rules::{Refusal, ask, require, rule};
+use luminus_rules::{Refusal, ask, require, require_that, rule};
 
 use crate::World;
 use crate::features::answers::{Parts, Stands, answer, place};
@@ -37,12 +37,7 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
         parts.part(answered)
     };
     let found_type = found.type_(world);
-    require(
-        world.fits_where(asked, (asked.context, found_type, expected)),
-        &[],
-        (),
-    )
-    .await;
+    require_that(world.fits_where(asked, (asked.context, found_type, expected))).await;
     // A type given for a marked sort belongs to it by its class.
     let (budget, head) = weak_head(asked, Budget::new(), expected, world).await?;
     if let Node::Sort {

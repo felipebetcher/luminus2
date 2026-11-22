@@ -64,8 +64,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{Blocks, Settled};
 use crate::features::{
-    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
-    matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
+    block, casts, constants, copies, decided, declarations, functions, known, levels, matches,
+    memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -182,7 +182,6 @@ fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .rule(block::declare)
                 .rule(block::define)
         })
-        .feature::<conversion::Conversion, _>(|feature| feature.rule(conversion::compare))
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))
         .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))
@@ -255,8 +254,8 @@ fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
 }
 
 /// What refused the block: a conflict, where a requirement met it, is the
-/// refusal its question gave (`features/conversion.rs`), which the
-/// engine logs and no rule sees.
+/// refusal its question or its computation gave (`features/conversion.rs`),
+/// which the engine logs and no rule sees.
 fn met<'w, W: luminus_rules::Shareable + 'w, R: luminus_rules::Rules<'w, W>>(
     machine: &Machine<'w, W, R>,
     refusal: Refusal,
@@ -270,7 +269,8 @@ fn met<'w, W: luminus_rules::Shareable + 'w, R: luminus_rules::Rules<'w, W>>(
         .find_map(|(_, failure)| match failure {
             Failure::Unmet {
                 given: Err(given), ..
-            } => Some(*given),
+            }
+            | Failure::Required(given) => Some(*given),
             _ => None,
         })
         .unwrap_or(refusal)

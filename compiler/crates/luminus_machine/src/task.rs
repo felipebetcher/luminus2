@@ -13,6 +13,14 @@
 //! tells is part of the requirer's run, as a question's is; moved out, it
 //! records a run of its own, which the requirer's runs wait for.
 //!
+//! A requirement of a computation (`luminus_rules::require_that`) runs
+//! its body in place, inside its requirer's frame, at a place entered from
+//! the requirer's. Where it cannot go on, the frame that holds it is
+//! copied, as a trial copies a frame: the copy goes on with the body on a
+//! task of its own, and the requirer's frame goes on without it. Moved
+//! out, the copy records a run of its own as a requirement of a question
+//! does, and ends where the body ends.
+//!
 //! An attempt's body is written in its rule, so the task that opens it
 //! runs it: when it opens, the frame as it was is kept as the waiter's
 //! continuation (Machine.v's `awaiting`), and when the attempt ends, that
@@ -61,7 +69,7 @@ pub struct Dispatch {
     pub joined: Option<ValueId>,
 }
 
-/// A requirement: its question's answer must agree with the one
+/// A requirement of a question: its answer must agree with the one
 /// required.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Required {
@@ -78,6 +86,11 @@ pub enum Bottom {
         required: Required,
         own: Option<crate::memory::RecordingId>,
     },
+    /// A requirement of a computation that waited, moved to a task of its
+    /// own: the task ends where the body ends, in the copy of its
+    /// requirer's frame at the bottom, whose recording is the run it
+    /// records from there.
+    Computation,
     /// A block's question: its verdict.
     Block(Asked),
     /// A round's rule: the round's answer.
@@ -108,12 +121,22 @@ pub enum Opening {
         asker: Context,
     },
     /// A requirement running in place: the frames below `base` are its
-    /// requirer's, which goes on in `requirer` once it has answered.
+    /// requirer's, which goes on in `requirer` once it has answered. A
+    /// computation's body runs in the frame at `base`, its requirer's.
     Requirement {
         base: usize,
         requirer: Context,
-        required: Required,
+        of: Requirement,
     },
+}
+
+/// What a requirement requires.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Requirement {
+    /// That a question gives an answer.
+    Question(Required),
+    /// That a computation does not refuse.
+    Computation,
 }
 
 impl Opening {
@@ -144,14 +167,10 @@ impl Opening {
                 question: *question,
                 asker: *asker,
             },
-            Opening::Requirement {
-                base,
-                requirer,
-                required,
-            } => Opening::Requirement {
+            Opening::Requirement { base, requirer, of } => Opening::Requirement {
                 base: *base,
                 requirer: *requirer,
-                required: *required,
+                of: *of,
             },
         }
     }
@@ -483,7 +502,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     fn resume_top(&mut self, id: TaskId, reply: Reply) {
         let task = self.task(id);
-        if let Some(Opening::Requirement { base, .. }) = task.openings.last()
+        if let Some(Opening::Requirement {
+            base,
+            of: Requirement::Question(_),
+            ..
+        }) = task.openings.last()
             && *base == task.frames.len()
         {
             let answer = match reply {
@@ -653,7 +676,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.remember(id, frame.key, frame.recording, answer);
         let passed = self.passed(frame.question, answer);
         let task = self.task(id);
-        if let Some(Opening::Requirement { base, .. }) = task.openings.last()
+        if let Some(Opening::Requirement {
+            base,
+            of: Requirement::Question(_),
+            ..
+        }) = task.openings.last()
             && *base == task.frames.len()
         {
             return self.answered_in_place(id, passed);
@@ -681,10 +708,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     fn answered_in_place(&mut self, id: TaskId, answer: Answer) {
         let task = self.task_mut(id);
         let Some(Opening::Requirement {
-            requirer, required, ..
+            requirer,
+            of: Requirement::Question(required),
+            ..
         }) = task.openings.pop()
         else {
-            unreachable!("a requirement in place answers")
+            unreachable!("a requirement of a question in place answers")
         };
         task.context = requirer;
         task.state = State::Resume(Reply::Done);
@@ -719,7 +748,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// A requirement running in place on the task, which cannot go on,
     /// moves to a task of its own with its frames and what it opened; the
-    /// requirer goes on. False where none runs in place.
+    /// requirer goes on. A computation's moves with a copy of the frame
+    /// that holds it, and the requirer goes on from that frame. False where
+    /// none runs in place.
     pub(crate) fn set_apart(&mut self, id: TaskId) -> bool {
         let Some(at) = self
             .task(id)
@@ -731,15 +762,10 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         };
         let task = self.task_mut(id);
         let mut openings: Vec<Opening> = task.openings.drain(at..).collect();
-        let Opening::Requirement {
-            base,
-            requirer,
-            required,
-        } = openings.remove(0)
-        else {
+        let Opening::Requirement { base, requirer, of } = openings.remove(0) else {
             unreachable!("the opening found is a requirement")
         };
-        let frames = task.frames.split_off(base);
+        let mut frames = task.frames.split_off(base);
         // The frames an attempt opened from are counted from the
         // requirement's first.
         for opening in &mut openings {
@@ -747,7 +773,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 *caller -= base;
             }
         }
-        let state = std::mem::replace(&mut task.state, State::Resume(Reply::Done));
+        let reply = match of {
+            Requirement::Question(_) => Reply::Done,
+            Requirement::Computation => Reply::Apart,
+        };
+        let state = std::mem::replace(&mut task.state, State::Resume(reply));
         let (context, space) = (task.context, task.space);
         task.context = requirer;
         // The requirer stands where the first attempt the requirement
@@ -762,6 +792,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if task.space != space {
             self.enlist(id);
         }
+        if of == Requirement::Computation {
+            let holder = &frames[0];
+            let frame = Frame {
+                rule: self.rules.copy(&mut self.frames, holder.rule),
+                question: holder.question,
+                key: holder.key,
+                asker: holder.asker,
+                dispatch: holder.dispatch,
+                recording: holder.recording,
+            };
+            self.task_mut(id).frames.push(frame);
+        }
         let waited_for: Vec<SpaceId> = openings
             .iter()
             .filter_map(|opening| match opening {
@@ -773,6 +815,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         // it to pass.
         let belongs_to = self.requirement_runs(id);
         let own = Some(self.start_recording());
+        let bottom = match of {
+            Requirement::Question(required) => Bottom::Requirement { required, own },
+            Requirement::Computation => {
+                frames[0].recording = own;
+                Bottom::Computation
+            }
+        };
         let moved = self.add_task(Task {
             born: 0,
             queued: false,
@@ -780,7 +829,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             counted_for: None,
             belongs_to,
             frames,
-            bottom: Bottom::Requirement { required, own },
+            bottom,
             context,
             space,
             openings,
@@ -791,6 +840,70 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         self.ready(moved);
         true
+    }
+
+    /// A requirement of a computation begins, its body in the top frame:
+    /// it runs in place, at a place entered from its requirer's.
+    fn requires(&mut self, id: TaskId) {
+        let context = self.task(id).context;
+        let requirer = Context {
+            place: self.names.advance(context.place),
+            ..context
+        };
+        let place = self.names.enter(context.place);
+        let task = self.task_mut(id);
+        let base = task.frames.len() - 1;
+        task.openings.push(Opening::Requirement {
+            base,
+            requirer,
+            of: Requirement::Computation,
+        });
+        task.context.place = place;
+        task.state = State::Resume(Reply::Done);
+        // An order drawn may take the requirer's next step first, as where
+        // the body had waited.
+        if self.draw(2) == Some(1) {
+            self.set_apart(id);
+        }
+    }
+
+    /// The body of a requirement of a computation ended, refused or not:
+    /// in place, its requirer goes on; moved out, its task ends. A refusal
+    /// is a conflict.
+    fn computation_ended(&mut self, id: TaskId, holds: Result<(), luminus_rules::Refusal>) {
+        let task = self.task_mut(id);
+        let space = task.space;
+        let moved = match task.openings.last() {
+            Some(Opening::Requirement {
+                base,
+                requirer,
+                of: Requirement::Computation,
+            }) if *base + 1 == task.frames.len() => {
+                task.context = *requirer;
+                task.openings.pop();
+                task.state = State::Resume(Reply::Done);
+                None
+            }
+            _ => {
+                assert!(
+                    matches!(task.bottom, Bottom::Computation) && task.frames.len() == 1,
+                    "a computation's body ends in place or at the bottom of its task"
+                );
+                Some((
+                    task.frames[0].recording,
+                    std::mem::take(&mut task.belongs_to),
+                ))
+            }
+        };
+        if let Some((own, belongs_to)) = moved {
+            self.remove_task(id);
+            if holds.is_ok() {
+                self.requirement_passed(own, &belongs_to);
+            }
+        }
+        if let Err(refusal) = holds {
+            self.conflict(space, Failure::Required(refusal));
+        }
     }
 
     /// The frames have all returned: to a requirement, to a block, or to a
@@ -813,6 +926,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.keep(space, ().id());
             }
             Bottom::Equation { first, second } => self.equation_ended(id, first, second, answer),
+            Bottom::Computation => {
+                unreachable!("a computation's task ends where its body does")
+            }
             Bottom::Body(round) => {
                 let place = self.task(id).context.place;
                 self.remove_task(id);
@@ -930,7 +1046,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     task.openings.push(Opening::Requirement {
                         base,
                         requirer,
-                        required,
+                        of: Requirement::Question(required),
                     });
                     task.state = State::Perform(ask);
                     // An order drawn may take the requirer's next step
@@ -960,6 +1076,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.goes_on(id, Reply::Done);
                 }
             }
+            Verb::Requires => self.requires(id),
+            Verb::Holds(holds) => self.computation_ended(id, holds),
             Verb::Enter(change) => self.enter(id, change),
             Verb::Leave => {
                 let Some(Opening::Put { saved }) = self.task_mut(id).openings.pop() else {

@@ -104,6 +104,75 @@ pub fn require<Q: Question>(question: Q, uses: &[u32], answer: Q::Answer) -> Onc
     )
 }
 
+/// That `body` holds: a requirement of a computation. The body runs in
+/// place, on its requirer's frame; where it cannot go on, it goes on on a
+/// task of its own, and its requirer goes on without it. A refusal of it
+/// is a conflict, which no rule sees, as a requirement of a question's is;
+/// and nothing of it is kept for another asker, since it is no question.
+pub fn require_that<B>(body: B) -> RequireThat<B>
+where
+    B: Coroutine<Reply, Yield = Verb, Return = Result<(), Refusal>> + Copy + Unpin,
+{
+    RequireThat {
+        body,
+        state: Requiring::Start,
+    }
+}
+
+/// A requirement of a computation, as `require_that` makes it.
+#[derive(Clone, Copy)]
+pub struct RequireThat<B> {
+    body: B,
+    state: Requiring,
+}
+
+#[derive(Clone, Copy)]
+enum Requiring {
+    /// `Requires` is not handed yet.
+    Start,
+    /// `Requires` is handed: the engine replies whether the body runs here.
+    Handed,
+    /// The body runs here.
+    Running,
+    /// The body has ended here, or runs apart.
+    Ended,
+}
+
+impl<B> Coroutine<Reply> for RequireThat<B>
+where
+    B: Coroutine<Reply, Yield = Verb, Return = Result<(), Refusal>> + Unpin,
+{
+    type Yield = Verb;
+    type Return = ();
+
+    fn resume(self: Pin<&mut Self>, reply: Reply) -> CoroutineState<Verb, ()> {
+        let this = self.get_mut();
+        let reply = match (this.state, reply) {
+            (Requiring::Start, _) => {
+                this.state = Requiring::Handed;
+                return CoroutineState::Yielded(Verb::Requires);
+            }
+            (Requiring::Handed | Requiring::Running, Reply::Apart) | (Requiring::Ended, _) => {
+                this.state = Requiring::Ended;
+                return CoroutineState::Complete(());
+            }
+            (Requiring::Handed, Reply::Done) => Reply::Start,
+            (Requiring::Handed, other) => {
+                unreachable!("a requirement of a computation runs here or apart: {other:?}")
+            }
+            (Requiring::Running, reply) => reply,
+        };
+        this.state = Requiring::Running;
+        match Pin::new(&mut this.body).resume(reply) {
+            CoroutineState::Yielded(verb) => CoroutineState::Yielded(verb),
+            CoroutineState::Complete(holds) => {
+                this.state = Requiring::Ended;
+                CoroutineState::Yielded(Verb::Holds(holds))
+            }
+        }
+    }
+}
+
 /// A block's fact, by the block (the question it is asked as) and its form.
 /// Only a block's question names one (`Question::BLOCK`):
 ///

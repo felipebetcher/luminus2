@@ -25,7 +25,7 @@
 pub(crate) mod cut;
 
 use luminus_rules::Root;
-use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, require, rule};
+use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, require_that, rule};
 use luminus_rules::{InRun, waits};
 use luminus_structures::Handle;
 use luminus_terms::Term;
@@ -79,7 +79,7 @@ pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     for at in indices(0..needed.len()) {
         let (context, found, expected) = needed.read(world)[at];
-        require(world.fits_where(asked, (context, found, expected)), &[], ()).await;
+        require_that(world.fits_where(asked, (context, found, expected))).await;
     }
     let at = At::item(asked, address_type);
     let parts = place(asked, (parts, address, Stands::Binder(at)), world).await?;
@@ -264,12 +264,7 @@ pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
             }));
         }
     }
-    require(
-        world.fits_where(asked, (asked.context, array, stated[1])),
-        &[],
-        (),
-    )
-    .await;
+    require_that(world.fits_where(asked, (asked.context, array, stated[1]))).await;
     for item in indices(0..items_count) {
         let term = items.get(item);
         let typed = {
@@ -360,12 +355,7 @@ pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Resu
     };
     let list_type = list_typed.type_(world);
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
-    require(
-        world.fits_where(asked, (asked.context, array, list_type)),
-        &[],
-        (),
-    )
-    .await;
+    require_that(world.fits_where(asked, (asked.context, array, list_type))).await;
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
         root.begin(cells_proved(
