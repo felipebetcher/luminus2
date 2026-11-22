@@ -70,15 +70,67 @@ inside it are stable and not deferring; it is settled where it is
 stable and that count is zero, and it goes on the ready queue then.
 Each change is O(d).
 
+## The holes
+
+`Machine.v` keeps each layer's equations as told and solves them all
+again wherever the store is read (`store_of`, `unify`), and at the end
+of every step looks at every frame for a script the store around
+refutes (`step_ends`). An implementation keeps the solution instead,
+and touches only what a tell binds.
+
+- **A binding** ties a hole to another hole or to a value, which is a
+  handle: nothing is copied. It is written in the layer of the group
+  whose tell made it. Each hole keeps the layers that bind it, as each
+  fact keeps the layers that hold it, so the binding a group sees is
+  found in O(d).
+- **Of two holes, the local one is bound** (`unify`), and between two
+  holes of one group, the one of lower rank. A chain from a hole to its
+  root crosses at most `d` groups, and inside a group it has at most
+  O(log n) links, n the holes of the block. There is no path
+  compression: a link compressed into an outer layer would outlive a
+  failed attempt.
+- **A layer is dropped, not undone.** A failed attempt drops its layer
+  and its bindings with it. That is why no deunion is needed: union-find
+  with backtracking costs Ω(log n / log log n) an operation for any
+  pointer algorithm (Westbrook and Tarjan), and the layers avoid it at
+  the price of the O(d) lookup.
+
+| Machine | Replaced by | Cost |
+|---|---|---|
+| `resolve`, `walk`: where a hole leads | follow the bindings the group sees, to the root | O(d log n) |
+| `unify`, `added` (a tell): solve the layer's equations again | unify the two sides into the teller's layer, rigid against rigid by head and arity. A pair of handles met once in a tell is not met again in it (a set of pairs per tell), so a value shared in the DAG is visited once (Huet) | O(the pairs of nodes the tell visits · d log n) |
+| `occurs`: the occurs check of a binding | a search, from the holes of the value, of the holes their bindings reach, marked per tell | O(the holes reachable from the value · d log n) |
+| `Final` of a hole: its rigid head | resolve, then read the head of the value at the root | O(d log n) |
+| waking a reader of a hole's head | the reader waits on the root; a binding of the root moves its waiters to the new root, a list appended, or checks each again where the new root is rigid | O(1) a binding, O(d) a waiter checked |
+| `AtLeast` of a hole: does the store entail `x ≡ v` | unify `x` with `v` without binding: entailed where nothing needs binding, refused on a clash, else waiting on the holes it would bind | O(the pairs of nodes visited · d log n) |
+| the script of a frame, and `step_ends` | each binding a frame makes of a hole made outside it is listed on the holes it reads outside, and counted in the frame's `outside` count (Stability). A binding of one of those holes checks again only the script bindings listed on it: entailed, it stops counting; refused, the frame fails in that step | O(the script bindings listed on the hole · their check) a binding |
+| `join_into` of the holes (`keep`) | the frame's bindings of its own holes move into the layer around; its script bindings, entailed there, are dropped | O(the bindings of the layer · d) |
+| a part of a hole, read through holes of the reader's own | one hole and one binding for each node read | O(1) a node, as the tell |
+
+A block runs on one thread, so a block's store is touched by one thread
+at a time, and no tell needs to be atomic against another.
+
+The bound on the occurs check is per tell. Across a block, it may add
+up to the square of the bindings, where the holes a value reaches are
+searched again at each tell. The incremental cycle detection of
+Bender, Fineman, Gilbert and Tarjan bounds the whole at O(m^{3/2}) for
+m bindings, if a measure shows that the plain search costs.
+
 ## What this needs of the machine
 
-Nothing changes in `Machine.v`: each replacement computes what the
-definition it replaces computes, on every machine the invariants allow
-(`../rules/Invariants.v`). The ones that rest on an invariant:
+Each replacement computes what the definition it replaces computes, on
+every machine the invariants allow (`../rules/Invariants.v`). The ones
+that rest on an invariant:
 - the read walk stops at the maker: `layers_on_way`;
 - the opener and item heaps give the machine's least: `openers_apart`,
   `items_apart` (no two at one key);
 - the alias of a kept group: `names_once` and `tree`.
+
+The holes rest on one more: what every read of the store gives (a
+head, a clash, an entailment, a script refused) is a function of the
+multiset of equations the layers hold, whatever bindings an order of
+tells left. So an implementation may keep one solution, in any order of
+its bindings, in place of the equations.
 
 ## Sources
 
@@ -88,3 +140,17 @@ definition it replaces computes, on every machine the invariants allow
   merged into its parent when it commits, and copied for search.
 - Propagators (Radul, thesis 2009) and Constraint Handling Rules: wake
   only the waiters of what changed.
+- Huet's unification over a union-find (thesis, 1976), as Knight's
+  survey ("Unification: a multidisciplinary survey", 1989) gives it: a
+  pair of nodes equated once, so a shared value is visited once.
+- Westbrook and Tarjan, "Amortized analysis of algorithms for set union
+  with backtracking" (SIAM J. Comput. 1989): Θ(log n / log log n) an
+  operation for union-find with deunion, which the layers avoid.
+- Conchon and Filliâtre, "A persistent union-find data structure" (ML
+  2007), and "Snapshottable stores" (ICFP 2024): union-find kept across
+  backtracking by rerooting, the alternative to layers where `d` grows.
+- Oz computation spaces (Schulte, "Programming Constraint Services",
+  2002): a space binds its local variables first, and its bindings of
+  global ones are its script, entailed or refused by the space above.
+- Bender, Fineman, Gilbert and Tarjan, "A new approach to incremental
+  cycle detection" (TALG 2016): O(m^{3/2}) for m edges.
