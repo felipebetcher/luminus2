@@ -42,7 +42,7 @@
 //! another module is kept (`Elaborated::names_read`).
 
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use luminus_diagnostics::Diagnostic;
 use luminus_kernel::{Part, Rules, Symbol};
@@ -379,10 +379,11 @@ pub struct Names {
     /// writes, which belong to no module: their constructors are read
     /// through any module that writes them (`Program::add`).
     shapes: Map<usize, Arc<Block>>,
-    /// How the file writes each member a name of it reaches, made the
-    /// first time a message asks and forgotten when a block is added
-    /// (`written`).
-    written: OnceLock<Written>,
+    /// How the file writes each member a name of it reaches, offered
+    /// each name as it comes (`offer`): the bare modules' when the names
+    /// are made, and each name a block adds, with the names of a module
+    /// it binds.
+    written: Written,
 }
 
 /// How a file writes each member a name of it reaches, by the address of
@@ -412,7 +413,7 @@ impl Stands {
 impl Names {
     #[must_use]
     pub fn new(header: Header) -> Self {
-        Self {
+        let mut names = Self {
             header,
             entries: Map::default(),
             types: Map::default(),
@@ -426,7 +427,28 @@ impl Names {
             order: Map::default(),
             blocks: Vec::new(),
             shapes: Map::default(),
-            written: OnceLock::new(),
+            written: Written::default(),
+        };
+        let bare: Vec<Arc<Module>> = names.header.bare.clone();
+        for module in &bare {
+            for (address, member, name) in public_members(&module.names) {
+                names.offer((address, member), Reach::Bare, name);
+            }
+        }
+        names
+    }
+
+    /// `text` offered as how the file writes the member `key`, as near
+    /// as `reach`: kept where no name reaches it nearer, or as near and
+    /// shorter, or as near, as short and first in order.
+    fn offer(&mut self, key: (usize, Member), reach: Reach, text: String) {
+        let better =
+            |kept: &(Reach, String)| (reach, text.len(), &text) < (kept.0, kept.1.len(), &kept.1);
+        match self.written.get(&key) {
+            Some(kept) if !better(kept) => {}
+            _ => {
+                self.written.insert(key, (reach, text));
+            }
         }
     }
 
@@ -434,60 +456,11 @@ impl Names {
     /// is: one of its own names bare, a `public` name of a module bare in
     /// it, or one of a module it binds as `module.name`. Where two names
     /// reach it as near, the shorter is taken, then the first in order,
-    /// so the same file writes it the same way. The table is made the
-    /// first time it is asked, in O(the names of the file and of the
-    /// modules it binds or has bare), and each lookup is O(1) expected.
+    /// so the same file writes it the same way. The table grows with the
+    /// names, each offered once (`offer`), and each lookup is O(1)
+    /// expected.
     pub(crate) fn written(&self, block: &Arc<Block>, member: Member) -> Option<(Reach, &str)> {
-        let table = self.written.get_or_init(|| {
-            let mut table = Written::default();
-            let mut offer = |key: (usize, Member), reach: Reach, text: String| {
-                let better = |kept: &(Reach, String)| {
-                    (reach, text.len(), &text) < (kept.0, kept.1.len(), &kept.1)
-                };
-                match table.get(&key) {
-                    Some(kept) if !better(kept) => {}
-                    _ => {
-                        table.insert(key, (reach, text));
-                    }
-                }
-            };
-            let members = |names: &Names| -> Vec<(usize, Member, String, bool)> {
-                names
-                    .entries
-                    .iter()
-                    .filter_map(|(name, named)| match &named.stands {
-                        Stands::Member(block, member) => Some((
-                            Arc::as_ptr(block) as usize,
-                            *member,
-                            name.clone(),
-                            named.public,
-                        )),
-                        _ => None,
-                    })
-                    .collect()
-            };
-            for (address, member, name, _) in members(self) {
-                offer((address, member), Reach::Own, name);
-            }
-            for module in &self.header.bare {
-                for (address, member, name, public) in members(&module.names) {
-                    if public {
-                        offer((address, member), Reach::Bare, name);
-                    }
-                }
-            }
-            for (alias, named) in &self.entries {
-                if let Stands::Module(module) = &named.stands {
-                    for (address, member, name, public) in members(&module.names) {
-                        if public {
-                            offer((address, member), Reach::Behind, format!("{alias}.{name}"));
-                        }
-                    }
-                }
-            }
-            table
-        });
-        table
+        self.written
             .get(&(Arc::as_ptr(block) as usize, member))
             .map(|(reach, text)| (*reach, text.as_str()))
     }
@@ -495,7 +468,6 @@ impl Names {
     /// Adds the names a block gives. A name the file has already keeps
     /// what it stood for.
     pub fn add(&mut self, elaborated: &Elaborated) {
-        self.written = OnceLock::new();
         if let Some(block) = &elaborated.block {
             let place = self.order.len() as u32;
             self.order.insert(Arc::as_ptr(block) as usize, place);
@@ -564,13 +536,30 @@ impl Names {
                 }),
                 (Gives::Alias(stands), _) => stands.clone(),
             };
-            self.entries
-                .entry(export.name.clone())
-                .or_insert_with(|| Named {
+            if self.entries.contains_key(&export.name) {
+                continue;
+            }
+            match &stands {
+                Stands::Member(block, member) => {
+                    let key = (Arc::as_ptr(block) as usize, *member);
+                    self.offer(key, Reach::Own, export.name.clone());
+                }
+                Stands::Module(module) => {
+                    for (address, member, name) in public_members(&module.names) {
+                        let text = format!("{}.{name}", export.name);
+                        self.offer((address, member), Reach::Behind, text);
+                    }
+                }
+                Stands::Failed(_) => {}
+            }
+            self.entries.insert(
+                export.name.clone(),
+                Named {
                     statement: export.statement,
                     public: export.public,
                     stands,
-                });
+                },
+            );
         }
     }
 
@@ -608,6 +597,21 @@ impl Names {
     pub(crate) fn rules_below(&self) -> bool {
         self.header.below.rules
     }
+}
+
+/// The members the `public` names of `names` stand for, each with its
+/// name and the address of its block.
+fn public_members(names: &Names) -> Vec<(usize, Member, String)> {
+    names
+        .entries
+        .iter()
+        .filter_map(|(name, named)| match &named.stands {
+            Stands::Member(block, member) if named.public => {
+                Some((Arc::as_ptr(block) as usize, *member, name.clone()))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// A file that is checked: its names, frozen.

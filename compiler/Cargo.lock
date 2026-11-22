@@ -55,6 +55,7 @@ name = "luminus_elaboration"
 version = "0.0.0"
 dependencies = [
  "luminus_checker",
+ "luminus_elaborator",
  "luminus_machine",
  "luminus_rules",
  "luminus_structures",

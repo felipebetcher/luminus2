@@ -15,3 +15,4 @@ luminus_syntax = { workspace = true }
 luminus_rules = { workspace = true }
 luminus_machine = { workspace = true }
 luminus_checker = { workspace = true }
+luminus_elaborator = { workspace = true }

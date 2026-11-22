@@ -4,6 +4,7 @@
 //! block runs `ElaborateBlock` with a rule of the test's for `NodeTerm`.
 
 use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, same_at, value_at};
+use luminus_elaborator::{Below, Header, Names, Program};
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Cell, FactRef, Feature, Order, Question, Refusal, Rules, Value as RuleValue, ValueId, asked,
@@ -377,13 +378,29 @@ fn run<'w, 'b: 'w, Q: Question, R: Rules<'w, Elaborating<'b>>>(
         .map(|answer| answer.map(Q::Answer::of))
 }
 
+/// The names of a file of no block, under no root.
+fn names() -> Names {
+    Names::new(Header {
+        name: "test".to_owned(),
+        height: 0,
+        library: false,
+        role_module: None,
+        bare: Vec::new(),
+        below: Below::default(),
+        root_module: false,
+    })
+}
+
 fn unified(scenario: Scenario) -> Option<Result<u32, Refusal>> {
     let block = frame(1);
+    let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
         luminus_checker::World::in_work(&block, Order::Any),
         Syntax {
             statements: &[],
             members: &[],
+            names: &names,
+            program: &program,
         },
     );
     let language = language().feature::<Testing, _>(|feature| feature.block(scenario_try));
@@ -462,11 +479,14 @@ fn a_member_that_fails_is_named_and_the_others_stand() {
     let tree = luminus_syntax::parse("a = 1;\nb = 2;\nc = 3;\n".to_owned()).expect("a short text");
     let statements: Vec<_> = tree.statements().collect();
     let block = frame(3);
+    let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
         luminus_checker::World::in_work(&block, Order::Any),
         Syntax {
             statements: &statements,
             members: &[0, 1, 2],
+            names: &names,
+            program: &program,
         },
     );
     let question = block_question(Order::Any);
