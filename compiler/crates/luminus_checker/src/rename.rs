@@ -786,8 +786,9 @@ pub enum Unification {
     /// One hole met with two spines was pruned where they differ: read
     /// the pair again.
     Again,
-    /// Both sides have a head: compare them again (`unify_rigid`).
-    Rigid,
+    /// Both sides have a head, as they read with the holes known told
+    /// read through: compare these two again (`unify_rigid`).
+    Rigid(Value, Value),
     /// No rule fits until one of these holes is told: the flexible hole,
     /// and the hole at the head of each value of a scope or a spine that
     /// is no variable. Once any is told, the pair is read again with it
@@ -845,11 +846,11 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn unification_of(
         self,
-        (left, right): (Value, Value),
+        (written_left, written_right): (Value, Value),
         told: &'w [Cell],
     ) -> Result<Unification, Wrong> {
-        let left = self.opened_through(left, told).await?;
-        let right = self.opened_through(right, told).await?;
+        let left = self.opened_through(written_left, told).await?;
+        let right = self.opened_through(written_right, told).await?;
         if left == right {
             return Ok(Unification::Same);
         }
@@ -869,8 +870,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                     false => self.solve(second.0, second.1, told).await,
                 }
             }
-            (Some(one), None) => self.solve(one, right, told).await,
-            (None, Some(other)) => self.solve(other, left, told).await,
+            // The side solved for is renamed as it was given, so that a
+            // mention stays a mention where nothing below it must open.
+            (Some(one), None) => self.solve(one, written_right, told).await,
+            (None, Some(other)) => self.solve(other, written_left, told).await,
             (None, None) => Ok(match (store.node(left), store.node(right)) {
                 (
                     Node::Waits {
@@ -886,7 +889,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         ..
                     },
                 ) => Unification::Kind { hole: cell, kind },
-                _ => Unification::Rigid,
+                _ => Unification::Rigid(left, right),
             }),
         }
     }

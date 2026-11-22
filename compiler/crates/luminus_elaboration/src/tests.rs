@@ -57,6 +57,10 @@ enum Scenario {
     /// `?a` told `Type` and `(function (x: Type) => x)(Type)`, or `()`
     /// where `apart`.
     Equate { apart: bool },
+    /// `?f(?g[x0]) = (x0, x0)`, then `?f` told `function (y: Type) => (y,
+    /// y)`: both sides have a head once `?f` is read through, and the
+    /// pair compared as it then reads tells `?g` `x0`.
+    RigidTold,
 }
 
 impl RuleValue for Scenario {
@@ -73,6 +77,7 @@ impl RuleValue for Scenario {
             Scenario::FlexibleTold => 10,
             Scenario::SpineTold => 11,
             Scenario::PruneAgain => 12,
+            Scenario::RigidTold => 13,
         };
         word.id()
     }
@@ -90,7 +95,8 @@ impl RuleValue for Scenario {
             9 => Scenario::Equate { apart: true },
             10 => Scenario::FlexibleTold,
             11 => Scenario::SpineTold,
-            _ => Scenario::PruneAgain,
+            12 => Scenario::PruneAgain,
+            _ => Scenario::RigidTold,
         }
     }
 }
@@ -301,6 +307,17 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
             fill(f, checker.solved(Solution::Scoped(identity, closed))).await;
             assert_eq!(told(g, world).await?, Solution::Scoped(variable(1, 0), one));
         }
+        Scenario::RigidTold => {
+            let f = test_hole((closed, Some(arrow)), world).await?;
+            let g = test_hole((one, None), world).await?;
+            let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
+            let both = written.tuple(&[variable(1, 0), variable(1, 0)]);
+            same(one, (applied, both), world).await?;
+            let twice = written.tuple(&[variable(1, 0), variable(1, 0)]);
+            let doubles = written.function(Kind::Runs, &[binder(sort)], twice);
+            fill(f, checker.solved(Solution::Scoped(doubles, closed))).await;
+            assert_eq!(told(g, world).await?, Solution::Scoped(variable(1, 0), one));
+        }
         Scenario::SpineTold => {
             let pair = written.function_type(Kind::Runs, &[binder(sort), binder(sort)], sort);
             let f = test_hole((closed, Some(pair)), world).await?;
@@ -465,6 +482,11 @@ fn what_is_no_pattern_is_read_again_once_its_flexible_hole_is_told() {
 #[test]
 fn what_is_no_pattern_reads_through_every_hole_it_waited_on() {
     assert_eq!(unified(Scenario::SpineTold), Some(Ok(0)));
+}
+
+#[test]
+fn a_pair_read_again_with_both_heads_compares_as_it_then_reads() {
+    assert_eq!(unified(Scenario::RigidTold), Some(Ok(0)));
 }
 
 #[test]
@@ -669,6 +691,49 @@ fn unfolds<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Wri
 fn a_body_unfolds_the_body_of_a_member_whose_cycle_closed_before_it() {
     let (said, _) = said_of_two!(Clocked::InTurn, unfolds);
     assert_eq!(said, [None, None]);
+}
+
+/// `a: Type = ()`, its cycle closed, then `b: Type = a`.
+#[rule]
+fn mentions_earlier<'w, 'b>(
+    question: NodeTerm,
+    world: &'w Elaborating<'b>,
+) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    Ok(Written(match asked_of(question, world) {
+        (_, false) => written.sort(None, None),
+        (0, true) => written.tuple_type(&[]),
+        (_, true) => member_mention(world, 0),
+    }))
+}
+
+/// `b`'s body unfolds `a`, and is written as the mention it is: a
+/// solution keeps its folded form (`rename`).
+#[test]
+fn a_solution_writes_a_mention_as_the_mention() {
+    let tree = luminus_syntax::parse("a: A = 1;\nb: B = 2;\n".to_owned()).expect("a short text");
+    let statements: Vec<_> = tree.statements().collect();
+    let block = framed(two(Clocked::InTurn));
+    let (names, program) = (names(), Program::new());
+    let world = Elaborating::new(
+        luminus_checker::World::in_work(&block.block, Order::Any),
+        Syntax {
+            statements: &statements,
+            frame: &block,
+            names: &names,
+            program: &program,
+        },
+    );
+    let question = block_question(Order::Any);
+    let Some(Ok(_)) = run(by_hand(mentions_earlier), &world, question) else {
+        panic!("the block's try ends");
+    };
+    let Some(luminus_terms::Declaration::Definition { body, .. }) =
+        world.frozen(Member::of_index(1))
+    else {
+        panic!("b stands");
+    };
+    assert_eq!(body, member_mention(&world, 0));
 }
 
 /// The same block, with `a`'s body `(x: ())` in place of `()`: `b`'s

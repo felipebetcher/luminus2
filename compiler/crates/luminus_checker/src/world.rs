@@ -356,7 +356,7 @@ impl<'b> World<'b> {
     }
 
     /// The refusal that carries `fault`.
-    fn refusal(&self, fault: Fault) -> Refusal {
+    pub(crate) fn refusal(&self, fault: Fault) -> Refusal {
         Refusal::Data(self.faults.intern(fault).id())
     }
 

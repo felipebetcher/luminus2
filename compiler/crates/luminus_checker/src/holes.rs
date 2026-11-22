@@ -131,6 +131,20 @@ impl World<'_> {
         self.scope_where(self.bound(under.context, type_), under.clock, member)
     }
 
+    /// A refusal for a fault met at `hole`, read at `scope`: placed at its
+    /// mention where it stands, each variable of its scope in order, so it
+    /// names the node the hole stands for.
+    pub fn hole_fault(&self, hole: Cell, scope: Scope, wrong: Wrong) -> luminus_rules::Refusal {
+        let (under, member) = self.scope_parts(scope);
+        let renaming: Vec<u32> = (0..under.depth).rev().collect();
+        let term = self.growing().unknown(under.depth, hole, &renaming).ok();
+        self.refusal(crate::world::Fault {
+            member: Some(member),
+            term: term.map(|term| (Source::Written, term)),
+            wrong,
+        })
+    }
+
     pub(crate) fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
         *self.scopes.get(scope.0)
     }

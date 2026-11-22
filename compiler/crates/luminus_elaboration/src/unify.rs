@@ -2,9 +2,11 @@
 //! `Unify`): the rule for `Unify`, the rule for `Prune`, and the equation
 //! of two values of one hole.
 //!
-//! - **`Unify`.** The checker reads the pair at its weak heads and says
-//!   what to do (`luminus_checker::unification`): a pattern `?a(x̄) = v` is
-//!   solved by the inversion of `x̄` and one walk of `v` (`rename`); of two
+//! - **`Unify`.** The pair comes as the comparison met it, each side as
+//!   it stands. The checker reads it at its weak heads and says what to
+//!   do (`luminus_checker::unification`): a pattern `?a(x̄) = v` is solved
+//!   by the inversion of `x̄` and one walk of `v` as it stands, so a
+//!   mention stays a mention (`rename`); of two
 //!   holes the one whose scope is deeper is solved. This rule tells the
 //!   hole, and is the one rule that tells a hole a term: a solution that
 //!   is another hole of the solved hole's scope is told as that hole. A
@@ -13,9 +15,13 @@
 //! - **What waits.** A pair no rule fits names each hole that may
 //!   unblock it. It requires `Again` once for each: a requirement that
 //!   waits on its hole with `Final` and reads the pair again with that
-//!   hole, and every hole waited on before it, read through. What the
-//!   later ones tell the store already holds, and a pair told again
-//!   changes nothing. The engine needs nothing more.
+//!   hole, and every hole waited on before it, read through: a set,
+//!   kept in the order of the holes' names. Where both sides then have a
+//!   head, they are compared as they then read. What the later ones tell
+//!   the store already holds, and a pair told again changes nothing. The
+//!   engine needs nothing more.
+//! - **A conflict** is placed at the flexible hole's node: no rule sees
+//!   it, so the hole it would have solved is where it is said.
 //! - **`Prune`.** A hole met with variables the inversion lacks: a hole
 //!   is made over the variables it keeps, of the pruned hole's type
 //!   renamed over them (`luminus_checker::pruned_scope`), and the pruned
@@ -85,8 +91,9 @@ pub(crate) fn equate<'w, 'b>(question: Equate, world: &'w Elaborating<'b>) -> Re
 }
 
 /// That the pair of a `Unify` is one, read again once `waits_on` is told,
-/// with the holes `told` read through, `waits_on` among them: what a pair
-/// no rule fits requires, once for each hole that may unblock it.
+/// with the holes `told` read through, `waits_on` among them, in the order
+/// of their names: what a pair no rule fits requires, once for each hole
+/// that may unblock it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Again(Handle<(Unify, Cell, Box<[Cell]>)>);
 
@@ -131,19 +138,27 @@ fn unified<'w, 'b>(
         match unification(question, told, checker).await? {
             Unification::Same => return Ok(()),
             Unification::Again => {}
-            Unification::Rigid => return unify_rigid(question, checker).await,
+            // Both sides have a head once the holes waited on are read
+            // through: the first of them was the flexible one.
+            Unification::Rigid(left, right) => {
+                return unify_rigid(question, (left, right), checker)
+                    .await
+                    .map_err(|refused| placed(told.first().copied(), refused, world));
+            }
             Unification::Kind { hole, kind } => {
                 fill(hole, checker.solved(Solution::Kind(kind))).await;
                 return Ok(());
             }
             Unification::Solve { hole, spine, body } => {
-                let entry = world.hole(hole).ok_or_else(|| conflict(question, world))?;
+                let entry = world
+                    .hole(hole)
+                    .ok_or_else(|| conflict(question, Some(hole), world))?;
                 let type_ = match spine {
                     0 => None,
                     _ => Some(type_told(entry.type_, world).await?),
                 };
                 let solution = solution_of(hole, (spine, type_, body), world)
-                    .ok_or_else(|| conflict(question, world))?;
+                    .ok_or_else(|| conflict(question, Some(hole), world))?;
                 fill(hole, checker.solved(solution)).await;
                 return Ok(());
             }
@@ -155,29 +170,55 @@ fn unified<'w, 'b>(
                         if !more.contains(&waits_on) {
                             more.push(waits_on);
                         }
+                        // The holes read through are a set: kept in one
+                        // order, a set reached by two orders of telling
+                        // is one `Again`, read once.
+                        more.sort_by_key(|cell| cell.index());
                         Again(world.agains.intern((question, waits_on, more.into())))
                     };
                     require(again, &[], ()).await;
                 }
                 return Ok(());
             }
-            Unification::Conflict { .. } => return Err(conflict(question, world)),
+            Unification::Conflict { hole } => return Err(conflict(question, Some(hole), world)),
         }
     }
 }
 
-/// The refusal of a pair that cannot be one: a conflict of the member
-/// whose question compared it.
-fn conflict(question: Unify, world: &Elaborating<'_>) -> Refusal {
+/// The refusal of a pair that cannot be one: a conflict placed at its
+/// flexible hole's node (`placed`).
+fn conflict(question: Unify, flexible: Option<Cell>, world: &Elaborating<'_>) -> Refusal {
     let checker = &world.world;
     let (left, right) = checker.unified_sides(question);
-    checker.member_fault(
+    let refused = checker.member_fault(
         checker.unify_member(question),
         Wrong::Mismatch {
             found: Some(left),
             expected: right,
         },
-    )
+    );
+    placed(flexible, refused, world)
+}
+
+/// `refused`, a fault placed at no term, placed at the mention of
+/// `flexible`, where it is a hole with an entry: a conflict of `Unify` is
+/// no rule's to see, so the hole it solves is where it is placed.
+fn placed(flexible: Option<Cell>, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
+    let checker = &world.world;
+    let (Some(fault), Some(entry)) = (
+        checker.fault_of(refused),
+        flexible.and_then(|hole| world.hole(hole)),
+    ) else {
+        return refused;
+    };
+    match fault.written_term().is_some() || fault.member.is_none() {
+        true => refused,
+        false => checker.hole_fault(
+            flexible.expect("a hole with an entry"),
+            entry.scope,
+            fault.wrong,
+        ),
+    }
 }
 
 /// The type a hole is told, read with `Final`: a term at its scope.
