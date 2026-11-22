@@ -460,6 +460,13 @@ checked on the pairs of steps that reach no moved frozen fact.
 `rules/check.sh` builds the proofs against Machine.v, in about a minute
 and a half.
 
+The theorems of this table are of Machine.v as it was at `f141ee57`,
+where a hole was a cell filled once. Since the holes became a store of
+equations, `rules/check.sh` builds to `rules/Alike.v`: `rules/Respect.v`
+stops at `told_in_alike`, whose case of a hole needs two alike machines
+to read the same of the store whatever order its equations came in.
+`rules/README.md`, "The holes' store", says what the port needs.
+
 | What | Theorem (file) | Rests on |
 |---|---|---|
 | alike machines step alike, for every rule, the freeze and the fault in | `alike_step` (rules/Respect.v) | nothing: closed |

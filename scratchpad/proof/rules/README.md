@@ -5,7 +5,8 @@ a feature adds rules, how one rule text serves the kernel and the
 elaborator, and what a rule's form must be. Most files are over the
 engine of `../Model.v`; `Reached.v`, `DRules.v`, `Guarded.v` and
 `Trials.v` are over the final design, `../Design.v`. `./check.sh` builds every file in a directory of
-its own, in about a minute and a half, with Rocq 9.2 in the opam switch
+its own, in about a minute and a half where it reaches the end (today it
+stops at `Respect.v`: "The holes' store", below), with Rocq 9.2 in the opam switch
 `luminus-model`, against `../Machine.v` (below, "Facts read whole").
 `Axioms.v` prints what each theorem of the rules rests
 on: every one is closed under the global context. The order theorems over
@@ -154,6 +155,33 @@ way on a "no".
 | `Typing`, a rule over `Q: Typing` | `text` |
 | `Typing for Type`, `Typing for Elaborate` | `ktype`, `etype` |
 | `Pieced::stands` | `by_term` |
+
+## The holes' store
+
+The table above is of `../Machine.v` at `f141ee57`, where a hole was a
+cell filled once. Since the holes became a store of equations, the
+files build to `Alike.v`, and `Respect.v` stops at `told_in_alike`. The
+order theorems then need:
+- `alike` comparing a layer's owned facts by their latest value and its
+  equations as a multiset, as the search's fingerprint does;
+- the invariants of `wf` about a layer's facts (`layers_home`,
+  `layers_on_way`, `consistent`, `reads_join`) stated of owned facts,
+  and two of the equations: each names only holes made around its
+  layer, and the layers a read joins never disagree (a frame or a round
+  whose equations the store around refutes has failed);
+- unification over terms of finite size (`shape_of` well founded): what
+  a store gives (a clash, the head a hole leads to, whether the hole a
+  read leads to is made inside a group, entailment, a script's verdict)
+  depends on the multiset of its equations alone, and only grows with
+  it; and from the size, a fuel that never runs out in place of
+  `unify_fuel`;
+- what a blocked read or a script waits on, read as a set: `AtLeast` of
+  a hole is stable against a group where some hole its residual binds
+  is made inside the group, a script where every one is. Machine.v takes
+  the first, which follows the order of the equations and of the groups;
+- the case analyses by fact of `DiamondTasks.v`, `DiamondGroups.v` and
+  `DiamondRounds.v` redone over the store, with the failure of a refuted
+  frame or round at the end of a step.
 
 ## Facts read whole
 
