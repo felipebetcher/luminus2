@@ -355,8 +355,16 @@ a module, and writes nothing a rule of the checker writes.
   `body_asked` read `world.block.declaration`). The elaborator's block
   has no term before its rules run. So the block in work becomes a
   table of members and their declarations:
-  - the members, their names, kinds, clocks, sites and imports come
-    from the syntax, written before the run;
+  - the members, their names, kinds and clocks come from the syntax,
+    written before the run (`frame.rs`);
+  - the imports and the sites grow with the terms: a value written
+    again (`rename`) reaches members and levels no name of the
+    statement writes (`Sized`'s binder type reaches `Natural`). The
+    store that grows numbers each as it is first written (below,
+    Levels in the store that grows);
+  - the list each definition of a cycle goes down by is found from the
+    calls its body makes, a search of 8.4; until then the measure takes
+    today's;
   - each declaration's terms are in the growing store;
   - `World::declaration(member)` gives the declaration with its
     source. The kernel's world fills the table from a `Block`.
@@ -441,11 +449,17 @@ scope)`, interned.
     at once: a signature may unfold an earlier member's body (`a: Type =
     (); b: a = ()`), so a try that ran every signature first would wait
     for ever.
-  - A reader of the member it checks reads that member from its own
-    question, which carries the declaration (`Define`), never from its
-    facts: waiting on its own `Body` would wait for ever. Whether a
-    function is its member's whole body (`check_function`), and what a
-    member declares (`names_declared`), are read so.
+  - A reader of the member it checks never reads that member's facts:
+    waiting on its own `Body` would wait for ever. What it needs is a
+    property of where it is asked, carried by the question. Whether a
+    function is its member's whole body (`check_function`) compares
+    today the declaration's body with the term asked; in the core the
+    body is the hole `?b` and the term asked is the one written for
+    it, so the two never match. Where the body rule asks of the body,
+    the question says it is the whole body, and the question asked of
+    the term written for a hole keeps it (`Asked::of_term`). What a
+    member declares (`names_declared`) reads its own member the same
+    way.
   - Three reads never wait: the rules of computation read as the world
     is made (imported lemmas only), the words of a fault, and one test
     helper (`declaration_at_once`).
@@ -660,6 +674,44 @@ The section adds four:
     whose part declares one is refused when the listing is built, where
     today the one over the whole hides the part's (`Lifted`,
     `luminus_rules`).
+14. Found by the first measure (`explore/core-first-program`). Each is
+    a defect of the core that every form written on it would meet, so
+    each comes before the forms of 8.4:
+    - **A fault inside an attempt is lost.** A conflict ends an attempt
+      with one fixed refusal (`ending.rs`, `fail`; Machine.v `drop`),
+      and only a try logs what it met. A member run again in the order
+      of the source fails with no fault (207 definitions of the
+      programs net). An attempt that steps in the order of the source
+      meets its conflicts in one order, so its refusal can be the first
+      one's.
+    - **`four` and `sum` of `naturals.lus` never settle.** A required
+      `Again` asks itself while a `Unify` waits on the callee hole and
+      the argument hole of `Sized(.Successor(..))`.
+    - **`rename` writes the unfolded form.** `Unify` is given the pair
+      opened at its weak head, so a mention's neutral is gone before
+      `rename` meets it (`g: Natural = .Successor(two)` writes `two`
+      unfolded). Given the pair as it stands, `Unify` opens it under a
+      reader that may not unfold a member the asker may.
+    - **The whole body of a member** is read by where it is asked
+      (above, members read each other through facts).
+    - **Levels.** The core writes no site: below.
+    - **A binder with a default** is refused by `rename`: the store
+      that grows packs a default into its binder by the word of its
+      term, wider than the field. The store keeps a default as a part.
+
+**Levels in the store that grows.** A level of a block is a site
+(`luminus_terms/src/levels.rs`). The core writes every sort and mention
+with no site, and `rename` writes a value read under a mention of
+another block with none, so the frozen block states no level and the
+checker's admission judges what it can. The store that grows makes a
+site where a rule writes a sort or a mention of a member whose block
+has levels, numbered as it is first written, as it numbers its imports.
+A value read under a mention's instance is written again with the path
+of the site under that mention (`Frozen::path_site`). The checker's
+rules tell their facts of levels on these sites as on a frozen block's,
+and `levels_settled` finds the table at the end of the block, as for
+any block. Freezing numbers the sites by first appearance, as a
+builder does.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
@@ -675,7 +727,14 @@ crate.
   which is right; the line only finds the place.
 - A definition with a node no rule reads yet is counted apart.
 
-The programs net, run with the variable set, gives the table.
+The programs net, run with the variable set, gives the table. At
+`explore/core-first-program`, of 5447 definitions: 331 the same, 4700
+counted apart, 149 refused by the core where today stands (138 of them
+`Malformed`, mostly a call that leaves out a binder with a default),
+207 refused with no fault, 44 where both stand and the terms part, 47
+frozen blocks the checker does not admit. Counted apart the most: a
+function read as its signature (2778), a definition with no written
+type (1575).
 
 ### Nothing reads what is not known yet
 
