@@ -148,7 +148,7 @@ impl Reader<'_, '_> {
         let type_ = self.read_type(work, type_)?;
         match self.store().node(type_) {
             Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len() => {
-                self.result(closure, arguments).driven(work).map(Some)
+                self.result_slice(closure, arguments).driven(work).map(Some)
             }
             _ => Ok(None),
         }
@@ -201,7 +201,9 @@ impl Reader<'_, '_> {
         for index in 0..field {
             before.push(self.project(whole, index).driven(work)?);
         }
-        self.binder_type(closure, &before).driven(work).map(Some)
+        self.binder_type_slice(closure, &before)
+            .driven(work)
+            .map(Some)
     }
 
     /// Whether a type is known to be a proposition: a function type to
@@ -230,7 +232,7 @@ impl Reader<'_, '_> {
             Node::Sort { .. } | Node::Function { .. } | Node::Tuple(_) => Ok(false),
             Node::FunctionType { closure, .. } => {
                 let (inside, variables) = self.under_binders(work, closure)?;
-                let result = inside.result(closure, &variables).driven(work)?;
+                let result = inside.result_slice(closure, &variables).driven(work)?;
                 inside.is_proposition(work, result)
             }
             // A tuple type of no field has one value, as a proposition
@@ -240,7 +242,7 @@ impl Reader<'_, '_> {
                 let mut reader = self;
                 let mut variables = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let field = reader.binder_type(closure, &variables).driven(work)?;
+                    let field = reader.binder_type_slice(closure, &variables).driven(work)?;
                     if !reader.is_proposition(work, field)? {
                         return Ok(false);
                     }
@@ -300,7 +302,7 @@ impl Reader<'_, '_> {
         let mut reader = self;
         let mut variables = Vec::with_capacity(count);
         for _ in 0..count {
-            let type_ = reader.binder_type(closure, &variables).driven(work)?;
+            let type_ = reader.binder_type_slice(closure, &variables).driven(work)?;
             let (inner, variable) = reader.bound(type_);
             reader = inner;
             variables.push(variable);
@@ -387,7 +389,7 @@ impl Reader<'_, '_> {
         let mut values = parameters.to_vec();
         let mut types = Vec::with_capacity(variables.len());
         for variable in variables {
-            types.push(self.binder_type(closure, &values).driven(work)?);
+            types.push(self.binder_type_slice(closure, &values).driven(work)?);
             values.push(*variable);
         }
         Ok(Some(types))
@@ -429,7 +431,7 @@ impl Reader<'_, '_> {
             work.step()?;
             let (inside, variables) = reader.under_binders(work, closure)?;
             reader = inside;
-            let result = reader.result(closure, &variables).driven(work)?;
+            let result = reader.result_slice(closure, &variables).driven(work)?;
             type_ = reader.weak_head(result).driven(work)?;
         }
         Ok((reader, type_))

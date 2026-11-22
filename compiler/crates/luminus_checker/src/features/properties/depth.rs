@@ -152,12 +152,15 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
+                    let binder = self
+                        .reader
+                        .binder_type_slice(closure, &values)
+                        .driven(work)?;
                     next.ask(self.part(Property::Depth, binder, context), 0, None);
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, &values).driven(work)?;
+                let result = self.reader.result_slice(closure, &values).driven(work)?;
                 next.ask(self.part(Property::Depth, result, context), 0, None);
                 Ok(next.then(false, Ending::Nothing))
             }
@@ -207,7 +210,7 @@ impl Walk<'_, '_> {
             };
             let binder = self
                 .reader
-                .binder_type(closure, &list[..position])
+                .binder_type_slice(closure, &list[..position])
                 .driven(work)?;
             let binder = self.reader.weak_head(binder).driven(work)?;
             let natural = self

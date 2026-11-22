@@ -365,7 +365,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                     };
                     frame.push(work, closure, &mut values, *mark, given)?;
                 }
-                let inner = frame.reader.binder_type(closure, &values).driven(work)?;
+                let inner = frame
+                    .reader
+                    .binder_type_slice(closure, &values)
+                    .driven(work)?;
                 let inner = frame.reader.weak_head(inner).driven(work)?;
                 let inner_value = match value {
                     Some(value) => Some(self.project(value, (count - 1) as u32).driven(work)?),
@@ -578,7 +581,10 @@ impl Frame<'_, '_> {
         mark: Option<Class>,
         given: Option<Value>,
     ) -> Result<(), Wrong> {
-        let type_ = self.reader.binder_type(closure, values).driven(work)?;
+        let type_ = self
+            .reader
+            .binder_type_slice(closure, values)
+            .driven(work)?;
         let variable = match given {
             Some(given) => given,
             None => {

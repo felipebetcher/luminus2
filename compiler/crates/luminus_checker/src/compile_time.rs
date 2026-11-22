@@ -45,7 +45,7 @@ pub(crate) fn chosen_type(
             let variables: Vec<Value> = (0..reader.binders(closure) as u32)
                 .map(|index| store.variable(reader.depth + index))
                 .collect();
-            let result = reader.result(closure, &variables).driven(work)?;
+            let result = reader.result_slice(closure, &variables).driven(work)?;
             let result = reader.weak_head(result).driven(work)?;
             Ok(matches!(store.node(result), Node::Sort { .. }))
         }

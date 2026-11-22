@@ -201,7 +201,10 @@ impl Walk<'_, '_> {
                     let mut context = self.asked.context;
                     let mut fields = Vec::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let type_ = self.reader.binder_type(closure, &values).driven(work)?;
+                        let type_ = self
+                            .reader
+                            .binder_type_slice(closure, &values)
+                            .driven(work)?;
                         fields.push(Held {
                             type_,
                             context,
@@ -231,7 +234,10 @@ impl Walk<'_, '_> {
         let mut context = self.asked.context;
         let mut fields = Vec::new();
         for _ in values.len()..self.reader.binders(closure) {
-            let type_ = self.reader.binder_type(closure, &values).driven(work)?;
+            let type_ = self
+                .reader
+                .binder_type_slice(closure, &values)
+                .driven(work)?;
             let mut names = Names {
                 member: global,
                 found: false,
@@ -245,7 +251,7 @@ impl Walk<'_, '_> {
             values.push(variable);
             context = self.world.bind(context, type_, None);
         }
-        let result = self.reader.result(closure, &values).driven(work)?;
+        let result = self.reader.result_slice(closure, &values).driven(work)?;
         let indices = match store.node(self.reader.weak_head(result).driven(work)?) {
             Node::Rigid { arguments, .. } => store
                 .list(arguments)

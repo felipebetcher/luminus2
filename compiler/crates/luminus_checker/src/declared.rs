@@ -107,7 +107,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let result = self.result(closure, arguments).driven(work)?;
+        let result = self.result_slice(closure, arguments).driven(work)?;
         let result = self.weak_head(result).driven(work)?;
         match self.store().node(result) {
             Node::TupleType(fields) => self.named_by_equation(work, fields),
@@ -130,14 +130,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(fields) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type(fields, &[]).driven(work)?;
+        let word_type = self.binder_type_slice(fields, &[]).driven(work)?;
         let word_type = self.weak_head(word_type).driven(work)?;
         let NumberType::Fixed { signed, bits } = self.number_type(work, word_type)? else {
             return self.float_by_equation(work, fields, word_type);
         };
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(fields, &[named]).driven(work)?;
+        let equation = self.binder_type_slice(fields, &[named]).driven(work)?;
         let Some([_, left, right]) = self.equality(work, equation)? else {
             return Ok(None);
         };
@@ -177,7 +177,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             negative,
             magnitude: store.magnitude(&magnitude),
         });
-        let proposition = self.binder_type(fields, &[word]).driven(work)?;
+        let proposition = self.binder_type_slice(fields, &[word]).driven(work)?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
     }
@@ -197,7 +197,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(fields, &[named]).driven(work)?;
+        let equation = self.binder_type_slice(fields, &[named]).driven(work)?;
         let Some([_, left, right]) = self.equality(work, equation)? else {
             return Ok(None);
         };
@@ -227,7 +227,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut values = vec![field];
         for _ in 1..count {
-            let proposition = self.binder_type(fields, &values).driven(work)?;
+            let proposition = self.binder_type_slice(fields, &values).driven(work)?;
             values.push(store.value(Node::Proof { proposition }));
         }
         Ok(Some(store.value(Node::Tuple(store.values(&values)))))
@@ -266,7 +266,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let result = self.result(closure, arguments).driven(work)?;
+        let result = self.result_slice(closure, arguments).driven(work)?;
         let Node::TupleType(fields) = store.node(self.weak_head(result).driven(work)?) else {
             return Ok(None);
         };
@@ -283,7 +283,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         for _ in 1..count {
             values.push(made(store));
         }
-        let last = self.binder_type(fields, &values).driven(work)?;
+        let last = self.binder_type_slice(fields, &values).driven(work)?;
         let last = self.weak_head(last).driven(work)?;
         let Some((former, former_instance, parameters)) = self.rigid_parts(last) else {
             return Ok(None);
@@ -338,7 +338,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(fields, &[named]).driven(work)?;
+        let equation = self.binder_type_slice(fields, &[named]).driven(work)?;
         let Some([_, left, right]) = self.equality(work, equation)? else {
             return Ok(None);
         };
@@ -379,7 +379,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(closure) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type(closure, &[precision]).driven(work)?;
+        let word_type = self.binder_type_slice(closure, &[precision]).driven(work)?;
         let word_type = self.weak_head(word_type).driven(work)?;
         let NumberType::Fixed {
             signed: false,
@@ -402,7 +402,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let literal = self
             .eliminate_slice(call, &[Elimination::Project(0)])
             .driven(work)?;
-        let proposition = self.binder_type(fields, &[literal]).driven(work)?;
+        let proposition = self.binder_type_slice(fields, &[literal]).driven(work)?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(
             store.value(Node::Tuple(store.values(&[literal, proof]))),
@@ -566,7 +566,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if self.binders(closure) != parameters.len() + 1 {
                 return Ok(None);
             }
-            let field = self.binder_type(closure, &parameters).driven(work)?;
+            let field = self.binder_type_slice(closure, &parameters).driven(work)?;
             let head = self.weak_head(field).driven(work)?;
             let named = match self.store().node(head) {
                 Node::TupleType(fields) => {
@@ -626,7 +626,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::TupleType(closure) => {
                 let mut proofs = Vec::new();
                 for _ in 0..self.binders(closure) {
-                    let field = self.binder_type(closure, &proofs).driven(work)?;
+                    let field = self.binder_type_slice(closure, &proofs).driven(work)?;
                     let field_holds = work.nested(|work| self.holds_closed(work, field, true))?;
                     if wanted && !field_holds {
                         return Ok(false);
@@ -641,11 +641,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             // `P -> Q`: it holds where `P` fails or `Q` holds, and fails
             // where `P` holds and `Q` fails; `Not(P)` is `P -> Empty`.
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let premise = self.binder_type(closure, &[]).driven(work)?;
+                let premise = self.binder_type_slice(closure, &[]).driven(work)?;
                 let proof = store.value(Node::Proof {
                     proposition: premise,
                 });
-                let conclusion = self.result(closure, &[proof]).driven(work)?;
+                let conclusion = self.result_slice(closure, &[proof]).driven(work)?;
                 let premise_settles =
                     work.nested(|work| self.holds_closed(work, premise, !wanted))?;
                 if wanted && premise_settles {

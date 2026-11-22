@@ -30,32 +30,33 @@
 //! tuple types whose marks differ reads the classes the same way
 //! (`equality.rs`).
 //!
-//! **Stopping.** A comparison that reads an answer its rule holds no
-//! reply to stops there (`waiting.rs`). The comparison of two values, each
-//! way of it, and parts that must all hold are resume points: each records
-//! whether it held and the needs it made, and its call keeps all it reads
-//! under (`ComparisonCall`). Taken up, it compares again from its start, each
-//! comparison it made before the stop handed back. So a way after one
-//! that stopped is tried once that one failed, and a part after one that
-//! stopped once that one held, as when nothing stops.
+//! **Waiting.** Each function that may read an answer is a waiting
+//! function (`#[waits]`): a comparison that reads an answer its rule
+//! holds no reply to waits there in place for it (`waiting.rs`), and
+//! goes on with it. A comparison is a `Copy` value (`Comparing`): what it
+//! reads, and what it does with the facts about levels. The needs it
+//! makes and the pairs of equalities it compares by their rows are lists
+//! of the run (`Values`), handed down: a way that fails makes its needs
+//! in a list of its own, which is dropped.
 //!
 //! Time: O(the parts compared), with the computation each weak head
 //! costs; a question of a class for each binder whose two marks differ,
 //! and the type of the value two branches take apart, each read once.
 
-use crate::World;
+use luminus_rules::{Run, Value as _, Values, waits};
+use luminus_terms::{
+    Branch, Declaration, Form, OneKind, Read as _, SequenceStatement, StatementCursor, Terms,
+};
+
 use crate::evaluate::Reader;
 use crate::features::properties::{Answered, Property};
 use crate::universes::Pairing;
 use crate::values::{
-    Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement, Value,
+    Closure, Elimination, Global, Head, Instance, Level, Node, Spine, Statement, StatementClosure,
+    Value,
 };
-use crate::waiting::RunFromPlain;
-use crate::waiting::{Call, Given, Mark, Wanted, Work, caught};
+use crate::waiting::{Wanted, caught};
 use crate::world::Wrong;
-use luminus_rules::Value as _;
-use luminus_structures::{Array, Kept};
-use luminus_terms::{Branch, Declaration, Form, OneKind, Read as _, SequenceStatement};
 
 /// A fact about levels a comparison needs: `lower` at most `upper`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -92,26 +93,6 @@ pub enum Levels {
     Aside,
 }
 
-/// All a comparison reads under, kept in a frame.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Under {
-    read: ReadUnder<()>,
-    levels: Levels,
-    rows: Array<(Value, Value)>,
-}
-
-impl Under {
-    /// A comparison that reads under this, with no needs yet.
-    fn converting<'w, 'b>(self, world: &'w World<'b>, kept: &Kept) -> Converting<'w, 'b> {
-        Converting {
-            reader: Reader::of(world, self.read),
-            needs: Vec::new(),
-            levels: self.levels,
-            rows: self.rows.read(kept).to_vec(),
-        }
-    }
-}
-
 /// A part of a comparison whose parts must all hold, read at its depth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Part {
@@ -133,76 +114,11 @@ pub(crate) struct Arm {
     constructor: Option<u32>,
 }
 
-/// The call of a resume point of a comparison.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ComparisonCall {
-    /// Two values compared as `comparison` asks, at `depth`.
-    Values {
-        left: Value,
-        right: Value,
-        depth: u32,
-        comparison: Comparison,
-        under: Under,
-    },
-    /// One way of comparing two values.
-    Way {
-        stage: Stage,
-        left: Value,
-        right: Value,
-        depth: u32,
-        comparison: Comparison,
-        under: Under,
-    },
-    /// Parts that must all hold, at `depth`.
-    Parts {
-        parts: Array<Part>,
-        depth: u32,
-        under: Under,
-    },
-}
-
-impl ComparisonCall {
-    /// The comparison taken from its start: whether it holds, and the
-    /// needs it made.
-    pub(crate) fn run(
-        self,
-        world: &World<'_>,
-        work: &mut Work<'_>,
-    ) -> Result<(bool, Vec<Need>), Wrong> {
-        let kept = work.kept();
-        let (ComparisonCall::Values { under, .. }
-        | ComparisonCall::Way { under, .. }
-        | ComparisonCall::Parts { under, .. }) = self;
-        let mut converting = under.converting(world, kept);
-        let same = match self {
-            ComparisonCall::Values {
-                left,
-                right,
-                depth,
-                comparison,
-                ..
-            } => converting.compared(work, depth, (left, right), comparison)?,
-            ComparisonCall::Way {
-                stage,
-                left,
-                right,
-                depth,
-                comparison,
-                ..
-            } => converting.stage(work, stage, depth, (left, right), comparison)?,
-            ComparisonCall::Parts { parts, depth, .. } => {
-                converting.all_hold(work, depth, parts.read(kept))?
-            }
-        };
-        Ok((same, converting.needs))
-    }
-}
-
 /// The ways two values are shown one, tried in this order: as written,
 /// by their heads, as linear forms, by what an `Equal` stands for, as two
 /// proofs, and as values of a type of one value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Stage {
+enum Stage {
     Written,
     Heads,
     Linear,
@@ -230,53 +146,21 @@ pub enum Comparison {
     Fits,
 }
 
-/// A comparison in work: what it reads, what it needs, and the pairs of
-/// equalities it is comparing by their rows.
-pub struct Converting<'w, 'b> {
-    pub reader: Reader<'w, 'b>,
-    /// What the comparisons made need.
-    needs: Vec<Need>,
+/// A comparison in work: what it reads, and what it does with the facts
+/// about levels it meets. What it needs and the pairs of equalities it
+/// compares by their rows are lists of the run, handed to each call.
+#[derive(Clone, Copy)]
+pub(crate) struct Comparing<'w, 'b> {
+    pub(crate) reader: Reader<'w, 'b>,
     levels: Levels,
-    rows: Vec<(Value, Value)>,
 }
 
-impl<'w, 'b> Converting<'w, 'b> {
-    /// A comparison read by `reader`, which does with the facts about
-    /// levels it meets what `levels` says.
-    pub fn new(reader: Reader<'w, 'b>, levels: Levels) -> Self {
-        Converting {
-            reader,
-            needs: Vec::new(),
-            levels,
-            rows: Vec::new(),
-        }
-    }
-
-    /// What the comparisons made need.
-    pub fn needs(self) -> Vec<Need> {
-        self.needs
-    }
-}
-
-impl Converting<'_, '_> {
+impl<'w, 'b> Reader<'w, 'b> {
     /// Whether `left` and `right`, read at `depth` variables, compare as
-    /// `comparison` asks.
+    /// `comparison` asks, every fact about levels aside.
+    #[waits]
     pub fn compare(
-        &mut self,
-        work: &mut Work<'_>,
-        depth: u32,
-        left: Value,
-        right: Value,
-        comparison: Comparison,
-    ) -> Result<bool, Wrong> {
-        self.same(work, depth, left, right, comparison)
-    }
-
-    /// Whether `left` and `right`, read at `depth` variables, compare as
-    /// `comparison` asks: a resume point.
-    pub(crate) fn same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
         depth: u32,
         left: Value,
         right: Value,
@@ -285,179 +169,131 @@ impl Converting<'_, '_> {
         if left == right {
             return Ok(true);
         }
-        if let Some(handed) = work.handed_back() {
-            return self.taken(handed);
-        }
-        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
-        let same = self.compared(work, depth, (left, right), comparison);
-        self.left(work, (mark, around, read), same, |under| {
-            ComparisonCall::Values {
-                left,
-                right,
+        let comparing = Comparing::new(self, Levels::Aside);
+        comparing
+            .same(
+                Values::new(run),
+                Values::new(run),
                 depth,
+                (left, right),
                 comparison,
-                under,
-            }
-        })
+            )
+            .await
+    }
+}
+
+impl<'w, 'b> Comparing<'w, 'b> {
+    /// A comparison read by `reader`, which does with the facts about
+    /// levels it meets what `levels` says.
+    pub(crate) fn new(reader: Reader<'w, 'b>, levels: Levels) -> Self {
+        Comparing { reader, levels }
     }
 
-    /// What a comparison handed back gave: whether it holds, with the
-    /// needs it made added to these.
-    fn taken(&mut self, (gave, needs): (Result<Given, Wrong>, &[Need])) -> Result<bool, Wrong> {
-        let same = gave?.same();
-        self.needs.extend_from_slice(needs);
-        Ok(same)
+    /// This comparison, read by `reader`.
+    fn reading(self, reader: Reader<'w, 'b>) -> Self {
+        Comparing { reader, ..self }
     }
 
-    /// The end of the call of a resume point of a comparison, made at
-    /// `mark` with `around` needs before it, by `read`: what it gave
-    /// recorded, or, where it stopped, its frame noted, of the call `call`
-    /// makes of all it reads under.
-    fn left(
-        &mut self,
-        work: &mut Work<'_>,
-        (mark, around, read): (Mark, usize, Reader<'_, '_>),
-        same: Result<bool, Wrong>,
-        call: impl FnOnce(Under) -> ComparisonCall,
-    ) -> Result<bool, Wrong> {
-        match same {
-            Err(Wrong::Stopped) => {
-                let call = call(self.under(read, work.kept()));
-                work.stopped_in(mark, Call::Comparison(call));
-            }
-            same => work.ended(mark, same.map(Given::Same), &self.needs[around..]),
-        }
-        same
-    }
-
-    /// The comparison of two values by each way, in order, until one
-    /// shows them one.
-    fn compared(
-        &mut self,
-        work: &mut Work<'_>,
+    /// Whether `left` and `right`, read at `depth` variables, compare as
+    /// `comparison` asks: by each way, in order, until one shows them
+    /// one. What the way that does needs is added to `needs`; `rows` are
+    /// the pairs of equalities compared around it by their rows.
+    #[waits]
+    pub(crate) fn same(
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
     ) -> Result<bool, Wrong> {
-        let kept = self.kept();
-        for stage in STAGES {
-            self.reader.depth = depth;
-            if self.way(work, stage, depth, (left, right), comparison)? {
+        if left == right {
+            return Ok(true);
+        }
+        let comparing = self.reading(Reader {
+            depth,
+            ..self.reader
+        });
+        for index in 0..STAGES.len() {
+            // Every fact about levels aside, a way makes no need, so its
+            // needs need no list of their own.
+            let way = match self.levels {
+                Levels::Aside => needs,
+                Levels::Told => Values::new(run),
+            };
+            let same = comparing
+                .stage(way, rows, STAGES[index], depth, (left, right), comparison)
+                .await?;
+            if same {
+                if self.levels == Levels::Told {
+                    for need in way.read(&run) {
+                        needs.push(run, *need);
+                    }
+                }
                 return Ok(true);
             }
-            self.forget(kept);
         }
         Ok(false)
     }
 
-    /// One way two values may be shown one: a resume point.
-    fn way(
-        &mut self,
-        work: &mut Work<'_>,
-        stage: Stage,
-        depth: u32,
-        (left, right): (Value, Value),
-        comparison: Comparison,
-    ) -> Result<bool, Wrong> {
-        if let Some(handed) = work.handed_back() {
-            return self.taken(handed);
-        }
-        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
-        let same = self.stage(work, stage, depth, (left, right), comparison);
-        self.left(work, (mark, around, read), same, |under| {
-            ComparisonCall::Way {
-                stage,
-                left,
-                right,
-                depth,
-                comparison,
-                under,
-            }
-        })
-    }
-
     /// One way two values may be shown one; a way that fails having
     /// met a fault does not show them one.
+    #[waits]
     fn stage(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         stage: Stage,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
     ) -> Result<bool, Wrong> {
         let same = match stage {
-            Stage::Written => work.nested(|work| self.written_same(work, depth, left, right)),
-            Stage::Heads => work.nested(|work| self.heads(work, depth, left, right, comparison)),
-            Stage::Linear => work.nested(|work| self.linear_same(work, depth, left, right)),
-            Stage::Equalities => work.nested(|work| self.equalities(work, depth, left, right)),
+            Stage::Written => self.written_same(needs, rows, depth, left, right).await,
+            Stage::Heads => {
+                self.heads(needs, rows, depth, (left, right), comparison)
+                    .await
+            }
+            Stage::Linear => self.linear_same(needs, rows, depth, left, right).await,
+            Stage::Equalities => self.equalities(needs, rows, depth, left, right).await,
             // Two proofs of one proposition.
-            Stage::Proofs => self
-                .known_proof(work, left)
-                .and_then(|left| Ok(left && self.known_proof(work, right)?)),
+            Stage::Proofs => match self.known_proof(left).await {
+                Ok(true) => self.known_proof(right).await,
+                other => other,
+            },
             // Two values of a type of one value.
-            Stage::OneValue => self.one_value(work, left, right),
+            Stage::OneValue => self.one_value(left, right).await,
         };
         Ok(caught(same)?.unwrap_or(false))
     }
 
-    /// All this comparison reads under, read by `reader`.
-    fn under(&self, reader: Reader<'_, '_>, kept: &Kept) -> Under {
-        Under {
-            read: reader.under(()),
-            levels: self.levels,
-            rows: Array::of(self.rows.iter().copied(), kept),
-        }
-    }
-
-    /// Whether every part holds, in order: a resume point.
-    fn parts_same(
-        &mut self,
-        work: &mut Work<'_>,
-        depth: u32,
-        parts: &[Part],
-    ) -> Result<bool, Wrong> {
-        if let Some(handed) = work.handed_back() {
-            return self.taken(handed);
-        }
-        let (mark, around, read) = (work.mark(), self.kept(), self.reader);
-        let same = self.all_hold(work, depth, parts);
-        let kept = work.kept();
-        self.left(work, (mark, around, read), same, |under| {
-            ComparisonCall::Parts {
-                parts: Array::of(parts.iter().copied(), kept),
-                depth,
-                under,
-            }
-        })
-    }
-
     /// Whether every part holds, in order.
-    fn all_hold(&mut self, work: &mut Work<'_>, depth: u32, parts: &[Part]) -> Result<bool, Wrong> {
+    #[waits]
+    fn parts_same(
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
+        depth: u32,
+        parts: Values<Part>,
+    ) -> Result<bool, Wrong> {
         for part in parts {
-            let same = match *part {
+            let same = match part {
                 Part::Values(left, right) => {
-                    self.same(work, depth, left, right, Comparison::Same)?
+                    self.same(needs, rows, depth, (left, right), Comparison::Same)
+                        .await?
                 }
                 Part::Matches(taken, left, right) => {
-                    work.nested(|work| self.matches_same(work, depth, taken, left, right))?
+                    self.matches_same(needs, rows, depth, taken, (left, right))
+                        .await?
                 }
                 Part::Takes(taken, left, right) => {
-                    work.nested(|work| self.takes_same(work, depth, taken, left, right))?
+                    self.takes_same(needs, rows, depth, taken, (left, right))
+                        .await?
                 }
-                Part::Branches(arm, left, right) => work.nested(|work| {
-                    let (left_block, right_block) = (
-                        self.reader.world.source(left.0.source),
-                        self.reader.world.source(right.0.source),
-                    );
-                    self.branches_same(
-                        work,
-                        depth,
-                        arm,
-                        (left.0, left_block.branch_form(left.1)),
-                        (right.0, right_block.branch_form(right.1)),
-                    )
-                })?,
+                Part::Branches(arm, left, right) => {
+                    self.branches_same(needs, rows, depth, arm, (left, right))
+                        .await?
+                }
             };
             if !same {
                 return Ok(false);
@@ -469,18 +305,20 @@ impl Converting<'_, '_> {
     /// Whether two values are of a type of one value (`language/theory.md`,
     /// Eta and Tokens): the type of either, where it is found, as the
     /// property answered (`waiting.rs`). A type not found has more.
-    fn one_value(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        for side in [left, right] {
-            let Ok(Some(type_)) = caught(self.reader.type_of(work, side))? else {
+    #[waits]
+    fn one_value(self, left: Value, right: Value) -> Result<bool, Wrong> {
+        let reader = self.reader;
+        for index in 0..2 {
+            let side = [left, right][index];
+            let found = reader.plain(move |work| reader.type_of(work, side)).await;
+            let Ok(Some(type_)) = caught(found)? else {
                 continue;
             };
-            let question = self.reader.world.property(
-                Property::OneValue,
-                type_,
-                self.reader.context,
-                self.reader.clock,
-            );
-            let answer = self.reader.answered(work, Wanted::Property(question))?;
+            let question =
+                reader
+                    .world
+                    .property(Property::OneValue, type_, reader.context, reader.clock);
+            let answer = reader.reply(Wanted::Property(question)).await?;
             if Answered::of(answer).0 == 1 {
                 return Ok(true);
             }
@@ -493,63 +331,73 @@ impl Converting<'_, '_> {
     /// written by their rows, and an equality and any other value by its
     /// row. Two equalities met again inside their own rows are one: the
     /// rows are unfoldings, and no finite depth tells them apart.
+    #[waits]
     fn equalities(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         left: Value,
         right: Value,
     ) -> Result<bool, Wrong> {
-        let left = self.reader.weak_head(left).driven(work)?;
-        let right = self.reader.weak_head(right).driven(work)?;
-        let (one, other) = (
-            self.reader.as_equality(left),
-            self.reader.as_equality(right),
-        );
+        let reader = self.reader;
+        let left = reader.weak_head(left).await?;
+        let right = reader.weak_head(right).await?;
+        let (one, other) = (reader.as_equality(left), reader.as_equality(right));
         if one.is_none() && other.is_none() {
             return Ok(false);
         }
-        if self.rows.contains(&(left, right)) {
+        if rows.read(&run).contains(&(left, right)) {
             return Ok(true);
         }
         // What a side stands for: a side that is no equality, or whose
         // row does not open, as it is.
-        let mut row = |side, equality| match equality {
-            Some(equality) => Ok(self.reader.row(work, equality)?.unwrap_or(side)),
-            None => Ok::<_, Wrong>(side),
+        let left_row = match one {
+            Some(equality) => reader
+                .plain(move |work| reader.row(work, equality))
+                .await?
+                .unwrap_or(left),
+            None => left,
         };
-        let (left_row, right_row) = (row(left, one)?, row(right, other)?);
+        let right_row = match other {
+            Some(equality) => reader
+                .plain(move |work| reader.row(work, equality))
+                .await?
+                .unwrap_or(right),
+            None => right,
+        };
         if (left_row, right_row) == (left, right) {
             return Ok(false);
         }
-        self.rows.push((left, right));
-        let same = self.same(work, depth, left_row, right_row, Comparison::Same);
-        self.rows.pop();
-        same
+        let inside = Values::of(run, rows.read(&run));
+        inside.push(run, (left, right));
+        self.same(
+            needs,
+            inside,
+            depth,
+            (left_row, right_row),
+            Comparison::Same,
+        )
+        .await
     }
 
     /// Whether a value is known to be a proof; a value whose type is not
     /// found is not.
-    fn known_proof(&self, work: &mut Work<'_>, value: Value) -> Result<bool, Wrong> {
-        Ok(caught(self.reader.is_proof(work, value))?.unwrap_or(false))
-    }
-
-    /// How many needs the comparisons so far made.
-    fn kept(&self) -> usize {
-        self.needs.len()
-    }
-
-    /// Drops the needs a comparison that failed made past `kept`.
-    fn forget(&mut self, kept: usize) {
-        self.needs.truncate(kept);
+    #[waits]
+    fn known_proof(self, value: Value) -> Result<bool, Wrong> {
+        let reader = self.reader;
+        let proof = reader.plain(move |work| reader.is_proof(work, value)).await;
+        Ok(caught(proof)?.unwrap_or(false))
     }
 
     /// Two calls of one definition, as written: one where their
     /// arguments are one and their two mentions are one. A comparison
     /// that does not show it leaves them to be unfolded.
+    #[waits]
     fn written_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         left: Value,
         right: Value,
@@ -570,6 +418,8 @@ impl Converting<'_, '_> {
         };
         if left_global != right_global
             || !self.mentions_one(
+                run,
+                needs,
                 left_global,
                 (left_instance, left_spine),
                 (right_instance, right_spine),
@@ -577,13 +427,15 @@ impl Converting<'_, '_> {
         {
             return Ok(false);
         }
-        let same = self.spines_same(
-            work,
-            depth,
-            Head::Global(left_global, left_instance),
-            left_spine,
-            right_spine,
-        );
+        let same = self
+            .spines_same(
+                needs,
+                rows,
+                depth,
+                Head::Global(left_global, left_instance),
+                (left_spine, right_spine),
+            )
+            .await;
         Ok(caught(same)?.unwrap_or(false))
     }
 
@@ -591,7 +443,9 @@ impl Converting<'_, '_> {
     /// with what eliminates it, are one: as two calls where both are
     /// called, binder levels aside.
     fn mentions_one(
-        &mut self,
+        self,
+        run: Run<'_, '_>,
+        needs: Values<Need>,
         global: Global,
         (left, left_spine): (Instance, Spine),
         (right, right_spine): (Instance, Spine),
@@ -608,7 +462,7 @@ impl Converting<'_, '_> {
         } else {
             OneKind::Mentions
         };
-        self.one(global, left, right, kind)
+        self.one(run, needs, global, (left, right), kind)
     }
 
     /// Whether two mentions of `global`, under `left` and `right`, are one
@@ -616,10 +470,11 @@ impl Converting<'_, '_> {
     /// comparison relates is one where the block's levels make it so, which
     /// the block's table holds or refuses (`table.rs`).
     fn one(
-        &mut self,
+        self,
+        run: Run<'_, '_>,
+        needs: Values<Need>,
         global: Global,
-        left: Instance,
-        right: Instance,
+        (left, right): (Instance, Instance),
         kind: OneKind,
     ) -> Result<bool, Wrong> {
         if self.levels == Levels::Aside || left == right {
@@ -629,12 +484,15 @@ impl Converting<'_, '_> {
             match self.reader.world.mentions_one(global, left, right, kind)? {
                 Pairing::Free => true,
                 Pairing::Named => {
-                    self.needs.push(Need::One {
-                        global,
-                        left,
-                        right,
-                        kind,
-                    });
+                    needs.push(
+                        run,
+                        Need::One {
+                            global,
+                            left,
+                            right,
+                            kind,
+                        },
+                    );
                     true
                 }
                 Pairing::Unnamed => false,
@@ -642,30 +500,41 @@ impl Converting<'_, '_> {
         )
     }
 
-    /// `compare`, one level down: the two values at their weak heads.
+    /// `same`, one level down: the two values at their weak heads.
+    #[waits]
     fn heads(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        left: Value,
-        right: Value,
+        (left, right): (Value, Value),
         comparison: Comparison,
     ) -> Result<bool, Wrong> {
-        let left = self.reader.weak_head(left).driven(work)?;
-        let right = self.reader.weak_head(right).driven(work)?;
+        let reader = self.reader;
+        let left = reader.weak_head(left).await?;
+        let right = reader.weak_head(right).await?;
         if left == right {
             return Ok(true);
         }
         // An array fits the list of its cells (`language/memory.md`,
         // Arrays).
         if comparison == Comparison::Fits
-            && let Some((array, instance, [held, _])) = self.reader.array_parts(work, left)?
-            && self.reader.array_parts(work, right)?.is_none()
-            && let Some(cells) = self.reader.cells_type(work, array, instance, held)?
+            && let Some((array, instance, [held, _])) = reader
+                .plain(move |work| reader.array_parts(work, left))
+                .await?
+            && reader
+                .plain(move |work| reader.array_parts(work, right))
+                .await?
+                .is_none()
+            && let Some(cells) = reader
+                .plain(move |work| reader.cells_type(work, array, instance, held))
+                .await?
         {
-            return self.same(work, depth, cells, right, Comparison::Same);
+            return self
+                .same(needs, rows, depth, (cells, right), Comparison::Same)
+                .await;
         }
-        let store = self.reader.store();
+        let store = reader.store();
         match (store.node(left), store.node(right)) {
             (
                 Node::Sort {
@@ -684,15 +553,21 @@ impl Converting<'_, '_> {
                     return Ok(false);
                 }
                 if self.levels == Levels::Told {
-                    self.needs.push(Need::Level(AtMost {
-                        lower: left_level,
-                        upper: right_level,
-                    }));
+                    needs.push(
+                        run,
+                        Need::Level(AtMost {
+                            lower: left_level,
+                            upper: right_level,
+                        }),
+                    );
                     if comparison == Comparison::Same {
-                        self.needs.push(Need::Level(AtMost {
-                            lower: right_level,
-                            upper: left_level,
-                        }));
+                        needs.push(
+                            run,
+                            Need::Level(AtMost {
+                                lower: right_level,
+                                upper: left_level,
+                            }),
+                        );
                     }
                 }
                 Ok(true)
@@ -710,61 +585,76 @@ impl Converting<'_, '_> {
                 if left_kind != right_kind {
                     return Ok(false);
                 }
-                let kept = self.reader;
-                let (binders, variables) =
-                    self.binders_same(work, depth, left_closure, right_closure)?;
-                let same = if binders {
-                    let left_result = self.reader.result(left_closure, &variables).driven(work)?;
-                    let right_result =
-                        self.reader.result(right_closure, &variables).driven(work)?;
-                    self.same(
-                        work,
+                let variables = Values::new(run);
+                let (binders, inside) = self
+                    .binders_same(needs, rows, depth, (left_closure, right_closure), variables)
+                    .await?;
+                if !binders {
+                    return Ok(false);
+                }
+                let left_result = inside.result(left_closure, variables).await?;
+                let right_result = inside.result(right_closure, variables).await?;
+                self.reading(inside)
+                    .same(
+                        needs,
+                        rows,
                         depth + variables.len() as u32,
-                        left_result,
-                        right_result,
+                        (left_result, right_result),
                         comparison,
-                    )?
-                } else {
-                    false
-                };
-                self.reader = kept;
-                Ok(same)
+                    )
+                    .await
             }
             (Node::TupleType(left_closure), Node::TupleType(right_closure)) => {
-                let kept = self.reader;
-                let (same, _) = self.binders_same(work, depth, left_closure, right_closure)?;
-                self.reader = kept;
+                let variables = Values::new(run);
+                let (same, _) = self
+                    .binders_same(needs, rows, depth, (left_closure, right_closure), variables)
+                    .await?;
                 Ok(same)
             }
             (Node::Function { closure, .. }, _) => {
-                self.eta(work, depth, closure, left, right, false)
+                self.eta(needs, rows, depth, closure, (left, right), false)
+                    .await
             }
             (_, Node::Function { closure, .. }) => {
-                self.eta(work, depth, closure, right, left, true)
+                self.eta(needs, rows, depth, closure, (right, left), true)
+                    .await
             }
             (Node::Tuple(left_fields), Node::Tuple(right_fields)) => {
-                let left_fields = store.list(left_fields).to_vec();
-                let right_fields = store.list(right_fields).to_vec();
-                self.all_same(work, depth, &left_fields, &right_fields)
+                self.all_same(
+                    needs,
+                    rows,
+                    depth,
+                    store.list(left_fields),
+                    store.list(right_fields),
+                )
+                .await
             }
             (Node::Tuple(fields), Node::Waits { .. }) => {
-                self.tuple_eta(work, depth, store.list(fields).to_vec(), right)
+                self.tuple_eta(needs, rows, depth, store.list(fields), right)
+                    .await
             }
             (Node::Waits { .. }, Node::Tuple(fields)) => {
-                self.tuple_eta(work, depth, store.list(fields).to_vec(), left)
+                self.tuple_eta(needs, rows, depth, store.list(fields), left)
+                    .await
             }
             (
                 Node::Rigid {
                     global, arguments, ..
                 },
                 Node::Waits { .. },
-            ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), right),
+            ) => {
+                self.record_eta(needs, rows, depth, global, store.list(arguments), right)
+                    .await
+            }
             (
                 Node::Waits { .. },
                 Node::Rigid {
                     global, arguments, ..
                 },
-            ) => self.record_eta(work, depth, global, store.list(arguments).to_vec(), left),
+            ) => {
+                self.record_eta(needs, rows, depth, global, store.list(arguments), left)
+                    .await
+            }
             (
                 Node::Word {
                     type_: left_type,
@@ -780,7 +670,14 @@ impl Converting<'_, '_> {
                 if left_negative != right_negative || left_magnitude != right_magnitude {
                     return Ok(false);
                 }
-                self.same(work, depth, left_type, right_type, Comparison::Same)
+                self.same(
+                    needs,
+                    rows,
+                    depth,
+                    (left_type, right_type),
+                    Comparison::Same,
+                )
+                .await
             }
             (
                 Node::Proof {
@@ -789,13 +686,16 @@ impl Converting<'_, '_> {
                 Node::Proof {
                     proposition: right_proposition,
                 },
-            ) => self.same(
-                work,
-                depth,
-                left_proposition,
-                right_proposition,
-                Comparison::Same,
-            ),
+            ) => {
+                self.same(
+                    needs,
+                    rows,
+                    depth,
+                    (left_proposition, right_proposition),
+                    Comparison::Same,
+                )
+                .await
+            }
             (
                 Node::Rigid {
                     global: left_global,
@@ -811,20 +711,23 @@ impl Converting<'_, '_> {
                 if left_global != right_global {
                     return Ok(false);
                 }
-                let left_arguments = store.list(left_arguments).to_vec();
-                let right_arguments = store.list(right_arguments).to_vec();
+                let (left_arguments, right_arguments) =
+                    (store.list(left_arguments), store.list(right_arguments));
                 // An equality is at every level (`language/theory.md`,
                 // Universes): two are one at any levels.
-                if self.reader.as_equality(left).is_some() {
-                    let kept = std::mem::replace(&mut self.levels, Levels::Aside);
-                    let same = self.all_same(work, depth, &left_arguments, &right_arguments);
-                    self.levels = kept;
-                    return same;
+                if reader.as_equality(left).is_some() {
+                    let aside = Comparing {
+                        levels: Levels::Aside,
+                        ..self
+                    };
+                    return aside
+                        .all_same(needs, rows, depth, left_arguments, right_arguments)
+                        .await;
                 }
                 // A `type` fits another where its covariant levels are at
                 // most the other's; a constructor is one with another.
                 let former = matches!(
-                    self.reader
+                    reader
                         .world
                         .source(left_global.source)
                         .declaration(left_global.member),
@@ -835,10 +738,17 @@ impl Converting<'_, '_> {
                 } else {
                     OneKind::Mentions
                 };
-                if !self.one(left_global, left_instance, right_instance, kind)? {
+                if !self.one(
+                    run,
+                    needs,
+                    left_global,
+                    (left_instance, right_instance),
+                    kind,
+                )? {
                     return Ok(false);
                 }
-                self.all_same(work, depth, &left_arguments, &right_arguments)
+                self.all_same(needs, rows, depth, left_arguments, right_arguments)
+                    .await
             }
             (
                 Node::Waits {
@@ -859,32 +769,56 @@ impl Converting<'_, '_> {
                     ) => {
                         left_global == right_global
                             && self.mentions_one(
+                                run,
+                                needs,
                                 left_global,
                                 (left_instance, left_spine),
                                 (right_instance, right_spine),
                             )?
                     }
                     (Head::Join(left), Head::Join(right)) => {
-                        self.statements_same(work, depth, left, right)?
+                        self.statements_same(needs, rows, depth, (left, right))
+                            .await?
                     }
                     // Two casts that wait, by their types and their
                     // values: no rule reads the proof.
                     (Head::Cast(left), Head::Cast(right)) => {
-                        self.same(work, depth, left.from, right.from, Comparison::Same)?
-                            && self.same(work, depth, left.to, right.to, Comparison::Same)?
-                            && self.same(work, depth, left.value, right.value, Comparison::Same)?
+                        self.same(
+                            needs,
+                            rows,
+                            depth,
+                            (left.from, right.from),
+                            Comparison::Same,
+                        )
+                        .await?
+                            && self
+                                .same(needs, rows, depth, (left.to, right.to), Comparison::Same)
+                                .await?
+                            && self
+                                .same(
+                                    needs,
+                                    rows,
+                                    depth,
+                                    (left.value, right.value),
+                                    Comparison::Same,
+                                )
+                                .await?
                     }
                     (left, right) => left == right,
                 };
                 if !same_head {
-                    return self.proofs_matched(
-                        work,
-                        depth,
-                        (left_head, left_spine),
-                        (right_head, right_spine),
-                    );
+                    return self
+                        .proofs_matched(
+                            needs,
+                            rows,
+                            depth,
+                            (left_head, left_spine),
+                            (right_head, right_spine),
+                        )
+                        .await;
                 }
-                self.spines_same(work, depth, left_head, left_spine, right_spine)
+                self.spines_same(needs, rows, depth, left_head, (left_spine, right_spine))
+                    .await
             }
             _ => Ok(false),
         }
@@ -892,101 +826,122 @@ impl Converting<'_, '_> {
 
     /// The binders of two function or tuple types compared one by one,
     /// each under a variable for those before it, by its type and its
-    /// mark, and the variables.
+    /// mark: whether they are one, and the reader under them. The
+    /// variables are pushed to `variables`.
+    #[waits]
     fn binders_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        left: Closure,
-        right: Closure,
-    ) -> Result<(bool, Vec<Value>), Wrong> {
+        (left, right): (Closure, Closure),
+        variables: Values<Value>,
+    ) -> Result<(bool, Reader<'w, 'b>), Wrong> {
         let count = self.reader.binders(left);
         if count != self.reader.binders(right) {
-            return Ok((false, Vec::new()));
+            return Ok((false, self.reader));
         }
-        let mut variables = Vec::with_capacity(count);
+        let mut reader = self.reader;
         for index in 0..count {
-            let left_type = self.reader.binder_type(left, &variables).driven(work)?;
-            let right_type = self.reader.binder_type(right, &variables).driven(work)?;
+            let left_type = reader.binder_type(left, variables).await?;
+            let right_type = reader.binder_type(right, variables).await?;
             let at = depth + index as u32;
-            let same = self.same(work, at, left_type, right_type, Comparison::Same)?;
+            let same = self
+                .reading(reader)
+                .same(needs, rows, at, (left_type, right_type), Comparison::Same)
+                .await?;
             if !same {
-                return Ok((false, variables));
+                return Ok((false, reader));
             }
-            self.reader.depth = at;
+            reader.depth = at;
             let marks = (
-                self.reader.binder_mark(left, index),
-                self.reader.binder_mark(right, index),
+                reader.binder_mark(left, index),
+                reader.binder_mark(right, index),
             );
             // Two marks are one where they hold a value of the type
             // alike, which the class of the type says.
-            if marks.0 != marks.1
-                && !self
-                    .reader
-                    .class_at_depth(work, left_type)?
-                    .is_some_and(|class| class.alike(marks.0, marks.1))
-            {
-                return Ok((false, variables));
+            if marks.0 != marks.1 {
+                let class = reader
+                    .plain(move |work| reader.class_at_depth(work, left_type))
+                    .await?;
+                if !class.is_some_and(|class| class.alike(marks.0, marks.1)) {
+                    return Ok((false, reader));
+                }
             }
-            let (inside, variable) = self.reader.bound(left_type);
-            self.reader = inside;
-            variables.push(variable);
+            let (inside, variable) = reader.bound(left_type);
+            reader = inside;
+            variables.push(run, variable);
         }
-        Ok((true, variables))
+        Ok((true, reader))
     }
 
     /// A function compared with a value by eta: both applied to new
     /// variables.
+    #[waits]
     fn eta(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         closure: Closure,
-        function: Value,
-        other: Value,
+        (function, other): (Value, Value),
         swapped: bool,
     ) -> Result<bool, Wrong> {
-        let kept = self.reader;
-        self.reader.depth = depth;
-        let (inside, variables) = self.reader.under_binders(work, closure)?;
-        self.reader = inside;
+        let reader = Reader {
+            depth,
+            ..self.reader
+        };
+        let variables = Values::new(run);
+        let inside = {
+            let (inside, found) = reader
+                .plain(move |work| reader.under_binders(work, closure))
+                .await?;
+            for variable in &found {
+                variables.push(run, *variable);
+            }
+            inside
+        };
         let count = variables.len() as u32;
-        let applied = self.reader.apply_slice(function, &variables).driven(work)?;
-        let other = self.reader.apply_slice(other, &variables).driven(work)?;
-        let (left, right) = if swapped {
+        let applied = inside.apply(function, variables).await?;
+        let other = inside.apply(other, variables).await?;
+        let pair = if swapped {
             (other, applied)
         } else {
             (applied, other)
         };
-        let same = self.same(work, depth + count, left, right, Comparison::Same);
-        self.reader = kept;
-        same
+        self.reading(inside)
+            .same(needs, rows, depth + count, pair, Comparison::Same)
+            .await
     }
 
+    #[waits]
     fn tuple_eta(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        fields: Vec<Value>,
+        fields: &'w [Value],
         other: Value,
     ) -> Result<bool, Wrong> {
-        let mut parts = Vec::with_capacity(fields.len());
-        for (index, field) in fields.into_iter().enumerate() {
-            let projected = self.reader.project(other, index as u32).driven(work)?;
-            parts.push(Part::Values(field, projected));
+        let parts = Values::new(run);
+        for index in 0..fields.len() {
+            let projected = self.reader.project(other, index as u32).await?;
+            parts.push(run, Part::Values(fields[index], projected));
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same(needs, rows, depth, parts).await
     }
 
     /// A value of a record compared with a value that waits: field by
     /// field with its projections. A constructor of any other `type` is
     /// no value that waits.
+    #[waits]
     fn record_eta(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        constructor: crate::values::Global,
-        arguments: Vec<Value>,
+        constructor: Global,
+        arguments: &'w [Value],
         other: Value,
     ) -> Result<bool, Wrong> {
         let Some(fields) = self.reader.record_fields(constructor) else {
@@ -996,24 +951,25 @@ impl Converting<'_, '_> {
             return Ok(false);
         }
         let first = arguments.len() - fields;
-        let mut parts = Vec::with_capacity(fields);
-        for (index, field) in arguments[first..].iter().enumerate() {
-            let projected = self.reader.project(other, index as u32).driven(work)?;
-            parts.push(Part::Values(*field, projected));
+        let parts = Values::new(run);
+        for index in 0..fields {
+            let projected = self.reader.project(other, index as u32).await?;
+            parts.push(run, Part::Values(arguments[first + index], projected));
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same(needs, rows, depth, parts).await
     }
 
     /// Two statements of sequences, each under the names before it: one
     /// where they are the same statement of one term and the values of
     /// what the term can read of its scope are one. A join point or the
     /// rest of a sequence of two terms is another.
+    #[waits]
     fn statements_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        left: Statement,
-        right: Statement,
+        (left, right): (Statement, Statement),
     ) -> Result<bool, Wrong> {
         if left == right {
             return Ok(true);
@@ -1032,7 +988,7 @@ impl Converting<'_, '_> {
         }
         let block = self.reader.world.source(left.closure.source);
         let range = block.free_range(left.closure.term) + left.before;
-        let mut parts = Vec::with_capacity(range as usize);
+        let parts = Values::new(run);
         for index in 0..range {
             let (Some(one), Some(other)) = (
                 store.lookup(left.closure.environment, index),
@@ -1040,9 +996,9 @@ impl Converting<'_, '_> {
             ) else {
                 return Err(Wrong::Malformed);
             };
-            parts.push(Part::Values(one, other));
+            parts.push(run, Part::Values(one, other));
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same(needs, rows, depth, parts).await
     }
 
     /// Two sequences stopped at a statement that takes apart one value.
@@ -1051,25 +1007,30 @@ impl Converting<'_, '_> {
     /// for the same constructor and have branches for the same others,
     /// and each pair of branches, and the two rests, give one value over
     /// the same new variables.
+    #[waits]
     fn takes_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         taken: Value,
-        left: Statement,
-        right: Statement,
+        (left, right): (Statement, Statement),
     ) -> Result<bool, Wrong> {
-        if self.statements_same(work, depth, left, right)? {
+        if self
+            .statements_same(needs, rows, depth, (left, right))
+            .await?
+        {
             return Ok(true);
         }
-        let store = self.reader.store();
+        let reader = self.reader;
+        let store = reader.store();
         let (left, right) = (
             store.statement_closure(left),
             store.statement_closure(right),
         );
         let (left_block, right_block) = (
-            self.reader.world.source(left.closure.source),
-            self.reader.world.source(right.closure.source),
+            reader.world.source(left.closure.source),
+            reader.world.source(right.closure.source),
         );
         let (
             Form::Sequence {
@@ -1117,29 +1078,23 @@ impl Converting<'_, '_> {
         else {
             return Err(Wrong::Malformed);
         };
-        let arms = |others: luminus_terms::Branches<'_>, default: Option<luminus_terms::Branch>| {
-            others
-                .iter()
-                .map(|(number, branch)| (Some(number), branch))
-                .chain(default.map(|branch| (None, branch)))
-                .collect::<Vec<_>>()
-        };
-        let left_arms = arms(left_others, left_default);
-        let right_arms = arms(right_others, right_default);
+        let (left_names, right_names) = (left_names.len(), right_names.len());
         // A statement binds its fields, then a proof of each hypothesis.
-        let fields = |names: usize, hypotheses: luminus_terms::Terms<'_>| {
+        let fields = |names: usize, hypotheses: Terms<'_>| {
             names.checked_sub(hypotheses.len()).ok_or(Wrong::Malformed)
         };
-        let left_fields = fields(left_names.len(), left_hypotheses)?;
+        let left_fields = fields(left_names, left_hypotheses)?;
+        let left_arms = arms(run, left_others.iter(), left_default);
+        let right_arms = arms(run, right_others.iter(), right_default);
         if left_constructor != right_constructor
-            || left_fields != fields(right_names.len(), right_hypotheses)?
+            || left_fields != fields(right_names, right_hypotheses)?
             || left_arms.len() != right_arms.len()
         {
             return Ok(false);
         }
-        for ((left_number, left_arm), (right_number, right_arm)) in
-            left_arms.into_iter().zip(right_arms)
-        {
+        for index in 0..left_arms.len() {
+            let ((left_number, left_arm), (right_number, right_arm)) =
+                (left_arms.get(index), right_arms.get(index));
             if left_number != right_number {
                 return Ok(false);
             }
@@ -1147,61 +1102,89 @@ impl Converting<'_, '_> {
                 taken,
                 constructor: left_number,
             };
-            let same = self.branches_same(
-                work,
-                depth,
-                arm,
-                (left.closure, left_block.branch_form(left_arm)),
-                (right.closure, right_block.branch_form(right_arm)),
-            )?;
+            let same = self
+                .branches_same(
+                    needs,
+                    rows,
+                    depth,
+                    arm,
+                    ((left.closure, left_arm), (right.closure, right_arm)),
+                )
+                .await?;
             if !same {
                 return Ok(false);
             }
         }
-        let (inside, variables) = Reader {
-            depth,
-            ..self.reader
-        }
-        .under_fields(work, taken, Some(left_constructor), left_fields)?;
-        let rest = |statement: crate::values::StatementClosure,
-                    (hypotheses, names): (luminus_terms::Terms<'_>, usize),
-                    next: luminus_terms::StatementCursor,
-                    work: &mut Work<'_>| {
-            let environment =
-                self.reader
-                    .with_fields(statement.closure, &variables, left_fields)?;
-            let environment = self
-                .reader
-                .proofs(statement.closure, environment, hypotheses)
-                .driven(work)?;
-            self.reader
-                .sequence_from(
-                    Closure {
-                        environment,
-                        ..statement.closure
-                    },
-                    (next.word(), statement.before + names as u32),
-                    None,
-                )
-                .driven(work)
+        let variables = Values::new(run);
+        let inside = {
+            let (inside, found) = Reader { depth, ..reader }
+                .plain(move |work| {
+                    Reader { depth, ..reader }.under_fields(
+                        work,
+                        taken,
+                        Some(left_constructor),
+                        left_fields,
+                    )
+                })
+                .await?;
+            for variable in &found {
+                variables.push(run, *variable);
+            }
+            inside
         };
-        let one = rest(left, (left_hypotheses, left_names.len()), left_next, work)?;
-        let other = rest(
-            right,
-            (right_hypotheses, right_names.len()),
-            right_next,
-            work,
-        )?;
-        let kept = std::mem::replace(&mut self.reader, inside);
-        let same = self.same(
-            work,
-            depth + left_fields as u32,
-            one,
-            other,
-            Comparison::Same,
-        );
-        self.reader = kept;
-        same
+        let one = self
+            .rest(
+                left,
+                (left_hypotheses, left_names, left_fields),
+                left_next,
+                variables,
+            )
+            .await?;
+        let other = self
+            .rest(
+                right,
+                (right_hypotheses, right_names, left_fields),
+                right_next,
+                variables,
+            )
+            .await?;
+        self.reading(inside)
+            .same(
+                needs,
+                rows,
+                depth + left_fields as u32,
+                (one, other),
+                Comparison::Same,
+            )
+            .await
+    }
+
+    /// The rest of a sequence after a statement that takes a value apart
+    /// into `fields` of `variables`, binding `names` with a proof of each
+    /// of `hypotheses`.
+    #[waits]
+    fn rest(
+        self,
+        statement: StatementClosure,
+        (hypotheses, names, fields): (Terms<'w>, usize, usize),
+        next: StatementCursor,
+        variables: Values<Value>,
+    ) -> Result<Value, Wrong> {
+        let reader = self.reader;
+        let environment = reader.with_fields(statement.closure, variables.read(&run), fields)?;
+        let environment = reader
+            .proofs(statement.closure, environment, hypotheses)
+            .await?;
+        reader
+            .sequence_from(
+                Closure {
+                    environment,
+                    ..statement.closure
+                },
+                (next.word(), statement.before + names as u32),
+                None,
+            )
+            .await
     }
 
     /// Two `match`es that wait on one value (`language/theory.md`,
@@ -1210,83 +1193,120 @@ impl Converting<'_, '_> {
     /// variable read only through fields at those fields. Of two terms,
     /// where they have branches for the same constructors and each pair of
     /// branches gives one value over the same new variables (`branches_same`).
+    #[waits]
     fn matches_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         taken: Value,
-        left: Closure,
-        right: Closure,
+        (left, right): (Closure, Closure),
     ) -> Result<bool, Wrong> {
-        if left.source == right.source && left.term.structure() == right.term.structure() {
-            let block = self.reader.world.source(left.source);
-            let store = self.reader.store();
-            let mut parts = Vec::new();
-            for (index, field) in branches_read(block, left.term) {
-                let (Some(mut one), Some(mut other)) = (
-                    store.lookup(left.environment, index),
-                    store.lookup(right.environment, index),
-                ) else {
-                    return Err(Wrong::Malformed);
-                };
-                if let Some(field) = field {
-                    one = self.reader.project(one, field).driven(work)?;
-                    other = self.reader.project(other, field).driven(work)?;
-                }
-                parts.push(Part::Values(one, other));
-            }
-            return self.parts_same(work, depth, &parts);
+        if left.source != right.source || left.term.structure() != right.term.structure() {
+            return self
+                .arms_same(needs, rows, depth, taken, (left, right))
+                .await;
         }
-        self.arms_same(work, depth, taken, left, right)
+        let store = self.reader.store();
+        let read = {
+            let read = branches_read(self.reader.world.source(left.source), left.term);
+            Values::of(run, &read)
+        };
+        let parts = Values::new(run);
+        for (index, field) in read {
+            let (Some(mut one), Some(mut other)) = (
+                store.lookup(left.environment, index),
+                store.lookup(right.environment, index),
+            ) else {
+                return Err(Wrong::Malformed);
+            };
+            if let Some(field) = field {
+                one = self.reader.project(one, field).await?;
+                other = self.reader.project(other, field).await?;
+            }
+            parts.push(run, Part::Values(one, other));
+        }
+        self.parts_same(needs, rows, depth, parts).await
     }
 
     /// Two branches, each read as evaluation reads a branch taken: its
     /// fields new variables, one for one, bound with their types where
     /// those are found (`Reader::under_fields`), and each hypothesis a
     /// proof of what it states, which no rule reads.
+    #[waits]
     fn branches_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         arm: Arm,
-        (left, left_form): (Closure, luminus_terms::BranchForm<'_>),
-        (right, right_form): (Closure, luminus_terms::BranchForm<'_>),
+        ((left, left_branch), (right, right_branch)): ((Closure, Branch), (Closure, Branch)),
     ) -> Result<bool, Wrong> {
+        let reader = Reader {
+            depth,
+            ..self.reader
+        };
+        let left_form = reader.world.source(left.source).branch_form(left_branch);
+        let right_form = reader.world.source(right.source).branch_form(right_branch);
         let fields = left_form.fields();
         if fields != right_form.fields() {
             return Ok(false);
         }
-        let (inside, variables) = Reader {
-            depth,
-            ..self.reader
-        }
-        .under_fields(work, arm.taken, arm.constructor, fields)?;
-        let read = |closure: Closure, form: luminus_terms::BranchForm<'_>, work: &mut Work<'_>| {
-            let environment = self.reader.with_fields(closure, &variables, fields)?;
-            let environment = self
-                .reader
-                .proofs(closure, environment, form.hypotheses)
-                .driven(work)?;
-            self.reader
-                .evaluate(closure.source, closure.instance, environment, form.body)
-                .driven(work)
+        let variables = Values::new(run);
+        let inside = {
+            let (inside, found) = reader
+                .plain(move |work| reader.under_fields(work, arm.taken, arm.constructor, fields))
+                .await?;
+            for variable in &found {
+                variables.push(run, *variable);
+            }
+            inside
         };
-        let one = read(left, left_form, work)?;
-        let other = read(right, right_form, work)?;
-        let kept = std::mem::replace(&mut self.reader, inside);
-        let same = self.same(work, depth + fields as u32, one, other, Comparison::Same);
-        self.reader = kept;
-        same
+        let one = self
+            .branch_value(left, left_branch, variables, fields)
+            .await?;
+        let other = self
+            .branch_value(right, right_branch, variables, fields)
+            .await?;
+        self.reading(inside)
+            .same(
+                needs,
+                rows,
+                depth + fields as u32,
+                (one, other),
+                Comparison::Same,
+            )
+            .await
+    }
+
+    /// The value of the body of `branch` of `closure`, its fields the
+    /// last `fields` of `variables`, and a proof of each hypothesis.
+    #[waits]
+    fn branch_value(
+        self,
+        closure: Closure,
+        branch: Branch,
+        variables: Values<Value>,
+        fields: usize,
+    ) -> Result<Value, Wrong> {
+        let reader = self.reader;
+        let form = reader.world.source(closure.source).branch_form(branch);
+        let environment = reader.with_fields(closure, variables.read(&run), fields)?;
+        let environment = reader.proofs(closure, environment, form.hypotheses).await?;
+        reader
+            .evaluate(closure.source, closure.instance, environment, form.body)
+            .await
     }
 
     /// Two `match`es of two terms, branch by branch.
+    #[waits]
     fn arms_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         taken: Value,
-        left: Closure,
-        right: Closure,
+        (left, right): (Closure, Closure),
     ) -> Result<bool, Wrong> {
         let left_block = self.reader.world.source(left.source);
         let right_block = self.reader.world.source(right.source);
@@ -1305,23 +1325,15 @@ impl Converting<'_, '_> {
         else {
             return Err(Wrong::Malformed);
         };
-        let left_arms: Vec<(Option<u32>, luminus_terms::Branch)> = left_branches
-            .iter()
-            .map(|(number, branch)| (Some(number), branch))
-            .chain(left_default.map(|branch| (None, branch)))
-            .collect();
-        let right_arms: Vec<(Option<u32>, luminus_terms::Branch)> = right_branches
-            .iter()
-            .map(|(number, branch)| (Some(number), branch))
-            .chain(right_default.map(|branch| (None, branch)))
-            .collect();
+        let left_arms = arms(run, left_branches.iter(), left_default);
+        let right_arms = arms(run, right_branches.iter(), right_default);
         if left_arms.len() != right_arms.len() {
             return Ok(false);
         }
-        let mut parts = Vec::with_capacity(left_arms.len());
-        for ((left_number, left_arm), (right_number, right_arm)) in
-            left_arms.into_iter().zip(right_arms)
-        {
+        let parts = Values::new(run);
+        for index in 0..left_arms.len() {
+            let ((left_number, left_arm), (right_number, right_arm)) =
+                (left_arms.get(index), right_arms.get(index));
             if left_number != right_number {
                 return Ok(false);
             }
@@ -1329,147 +1341,191 @@ impl Converting<'_, '_> {
                 taken,
                 constructor: left_number,
             };
-            parts.push(Part::Branches(arm, (left, left_arm), (right, right_arm)));
+            parts.push(
+                run,
+                Part::Branches(arm, (left, left_arm), (right, right_arm)),
+            );
         }
-        self.parts_same(work, depth, &parts)
+        self.parts_same(needs, rows, depth, parts).await
     }
 
+    #[waits]
     fn all_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        left: &[Value],
-        right: &[Value],
+        left: &'w [Value],
+        right: &'w [Value],
     ) -> Result<bool, Wrong> {
         if left.len() != right.len() {
             return Ok(false);
         }
-        let parts: Vec<Part> = left
-            .iter()
-            .zip(right)
-            .map(|(left, right)| Part::Values(*left, *right))
-            .collect();
-        self.parts_same(work, depth, &parts)
+        let parts = Values::new(run);
+        for (left, right) in left.iter().zip(right) {
+            parts.push(run, Part::Values(*left, *right));
+        }
+        self.parts_same(needs, rows, depth, parts).await
     }
 
     /// Two `match`es on proofs of one proposition, by their motives and
     /// branches only: each value that waits at its first `match` on a
     /// proof, and what is done to each after it.
+    #[waits]
     fn proofs_matched(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         (left_head, left_spine): (Head, Spine),
         (right_head, right_spine): (Head, Spine),
     ) -> Result<bool, Wrong> {
         let store = self.reader.store();
-        let left = store.eliminations(left_spine);
-        let right = store.eliminations(right_spine);
         let first = |eliminations: &[Elimination]| {
             eliminations
                 .iter()
                 .position(|elimination| matches!(elimination, Elimination::Match(_)))
-        };
-        let (Some(left_at), Some(right_at)) = (first(&left), first(&right)) else {
-            return Ok(false);
         };
         let before = |eliminations: &[Elimination]| {
             eliminations.iter().fold(Spine::NONE, |spine, elimination| {
                 store.extend(spine, *elimination)
             })
         };
-        let (left_before, right_before) = (before(&left[..left_at]), before(&right[..right_at]));
+        // Each side's spine up to its first `match`, and the
+        // eliminations from it.
+        let split = |spine: Spine| {
+            let eliminations = store.eliminations(spine);
+            first(&eliminations).map(|at| {
+                (
+                    before(&eliminations[..at]),
+                    Values::of(run, &eliminations[at..]),
+                )
+            })
+        };
+        let (Some((left_before, left_rest)), Some((right_before, right_rest))) =
+            (split(left_spine), split(right_spine))
+        else {
+            return Ok(false);
+        };
         let scrutinee = |head, spine| store.value(Node::Waits { head, spine });
-        if !self.known_proof(work, scrutinee(left_head, left_before))?
-            || !self.known_proof(work, scrutinee(right_head, right_before))?
+        if !self.known_proof(scrutinee(left_head, left_before)).await?
+            || !self
+                .known_proof(scrutinee(right_head, right_before))
+                .await?
         {
             return Ok(false);
         }
         self.eliminations_same(
-            work,
+            needs,
+            rows,
             depth,
             (left_head, left_before),
-            &left[left_at..],
-            &right[right_at..],
+            (left_rest, right_rest),
         )
+        .await
     }
 
     /// Two spines of two values that wait, the left on `head`.
+    #[waits]
     fn spines_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         head: Head,
-        left: Spine,
-        right: Spine,
+        (left, right): (Spine, Spine),
     ) -> Result<bool, Wrong> {
         let store = self.reader.store();
-        let left = store.eliminations(left);
-        let right = store.eliminations(right);
-        self.eliminations_same(work, depth, (head, Spine::NONE), &left, &right)
+        let left = Values::of(run, &store.eliminations(left));
+        let right = Values::of(run, &store.eliminations(right));
+        self.eliminations_same(needs, rows, depth, (head, Spine::NONE), (left, right))
+            .await
     }
 
     /// Two lists of eliminations, one for one; the left one done to the
     /// value that waits on `head` with `spine` done to it, which each
     /// `match` and each statement that takes a value apart takes apart
-    /// as it stands there.
+    /// as it stands there. The parts before two that differ are
+    /// compared, and then the two are not one.
+    #[waits]
     fn eliminations_same(
-        &mut self,
-        work: &mut Work<'_>,
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
-        (head, mut spine): (Head, Spine),
-        left: &[Elimination],
-        right: &[Elimination],
+        (head, spine): (Head, Spine),
+        (left, right): (Values<Elimination>, Values<Elimination>),
     ) -> Result<bool, Wrong> {
         let store = self.reader.store();
         if left.len() != right.len() {
             return Ok(false);
         }
-        let eliminations = left;
-        let mut parts = Vec::new();
-        // The value each elimination is done to, made only where one
-        // takes it apart: `spine` holds the eliminations before `built`.
-        let mut built = 0;
-        let mut taken = |at: usize| {
-            for elimination in &eliminations[built..at] {
-                spine = store.extend(spine, *elimination);
-            }
-            built = at;
-            store.value(Node::Waits { head, spine })
-        };
-        for (at, (&left, &right)) in left.iter().zip(right).enumerate() {
-            let one = match (left, right) {
-                (Elimination::Apply(left), Elimination::Apply(right))
-                    if store.list(left).len() == store.list(right).len() =>
-                {
-                    let pairs = store.list(left).iter().zip(store.list(right));
-                    parts.extend(pairs.map(|(left, right)| Part::Values(*left, *right)));
-                    true
+        let parts = Values::new(run);
+        let mut one = true;
+        {
+            let eliminations = left.read(&run);
+            // The value each elimination is done to, made only where one
+            // takes it apart: `spine` holds the eliminations before
+            // `built`.
+            let (mut spine, mut built) = (spine, 0);
+            let mut taken = |at: usize| {
+                for elimination in &eliminations[built..at] {
+                    spine = store.extend(spine, *elimination);
                 }
-                (Elimination::Project(left), Elimination::Project(right)) => left == right,
-                (
-                    Elimination::Field { field: left, .. },
-                    Elimination::Field { field: right, .. },
-                ) => left == right,
-                (Elimination::Match(left), Elimination::Match(right)) => {
-                    parts.push(Part::Matches(taken(at), left, right));
-                    true
-                }
-                (Elimination::Take(left), Elimination::Take(right)) => {
-                    parts.push(Part::Takes(taken(at), left, right));
-                    true
-                }
-                _ => false,
+                built = at;
+                store.value(Node::Waits { head, spine })
             };
-            // The parts before two that differ are compared, and then
-            // the two are not one.
-            if !one {
-                self.parts_same(work, depth, &parts)?;
-                return Ok(false);
+            for (at, (&left, &right)) in eliminations.iter().zip(right.read(&run)).enumerate() {
+                one = match (left, right) {
+                    (Elimination::Apply(left), Elimination::Apply(right))
+                        if store.list(left).len() == store.list(right).len() =>
+                    {
+                        let pairs = store.list(left).iter().zip(store.list(right));
+                        for (left, right) in pairs {
+                            parts.push(run, Part::Values(*left, *right));
+                        }
+                        true
+                    }
+                    (Elimination::Project(left), Elimination::Project(right)) => left == right,
+                    (
+                        Elimination::Field { field: left, .. },
+                        Elimination::Field { field: right, .. },
+                    ) => left == right,
+                    (Elimination::Match(left), Elimination::Match(right)) => {
+                        parts.push(run, Part::Matches(taken(at), left, right));
+                        true
+                    }
+                    (Elimination::Take(left), Elimination::Take(right)) => {
+                        parts.push(run, Part::Takes(taken(at), left, right));
+                        true
+                    }
+                    _ => false,
+                };
+                if !one {
+                    break;
+                }
             }
         }
-        self.parts_same(work, depth, &parts)
+        let same = self.parts_same(needs, rows, depth, parts).await?;
+        Ok(one && same)
     }
+}
+
+/// The arms of a `match`, each branch with the constructor it is for,
+/// then the default, with none.
+fn arms<'call>(
+    run: Run<'_, 'call>,
+    branches: impl Iterator<Item = (u32, Branch)>,
+    default: Option<Branch>,
+) -> Values<'call, (Option<u32>, Branch)> {
+    let arms = Values::new(run);
+    for (number, branch) in branches {
+        arms.push(run, (Some(number), branch));
+    }
+    if let Some(branch) = default {
+        arms.push(run, (None, branch));
+    }
+    arms
 }
 
 /// The variables of its scope the branches of a `match` read, by index

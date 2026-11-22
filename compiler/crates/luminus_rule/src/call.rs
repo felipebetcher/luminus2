@@ -293,7 +293,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     let plain_function = quote! {
         #[doc(hidden)]
         #[inline]
-        #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value, elided_lifetimes_in_paths)]
+        #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value, clippy::type_complexity, elided_lifetimes_in_paths)]
         #(#lint_attributes)*
         fn #plain_name #plain_impl (
             #receiver,
@@ -350,6 +350,8 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     Ok(quote! {
         #(#outer_attributes)*
         #[deny(elided_lifetimes_in_paths)]
+        // The type of the call is the macro's, never written by hand.
+        #[allow(clippy::type_complexity)]
         #vis #constness #safety fn #ident #called_impl (#(#inputs),*)
             -> ::luminus_rules::Call<
                 for<#frame, #(#bound_lists),*> fn(

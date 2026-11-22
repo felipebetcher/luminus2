@@ -509,7 +509,9 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                     let before = values.prefix(index + 1);
                     let step = move |work: &mut Work<'_>| {
                         let before = before.read(world);
-                        let type_ = reader.binder_type(closure, &before[..index]).driven(work)?;
+                        let type_ = reader
+                            .binder_type_slice(closure, &before[..index])
+                            .driven(work)?;
                         let chosen = key || chosen_type(reader, work, type_)?;
                         if chosen && !own {
                             value_form(here.reader(), work, before[index], Some(type_))?;
@@ -580,11 +582,12 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                             let (_, mark) = binder_of(world, closure, index);
                             let (at, before) = (values.prefix(index), variables);
                             let step = move |work: &mut Work<'_>| {
-                                let at_copy =
-                                    reader.binder_type(closure, at.read(world)).driven(work)?;
+                                let at_copy = reader
+                                    .binder_type_slice(closure, at.read(world))
+                                    .driven(work)?;
                                 let declared_type = here
                                     .reader_in(as_declared)
-                                    .binder_type(closure, before.read(world))
+                                    .binder_type_slice(closure, before.read(world))
                                     .driven(work)?;
                                 Ok((at_copy, declared_type))
                             };
@@ -833,7 +836,7 @@ pub(crate) fn copied<'b>(question: Copied, world: &World<'b>) -> Result<(), Refu
                                             {
                                                 Some(
                                                     here.reader_in(inner)
-                                                        .binder_type(closure, &variables)
+                                                        .binder_type_slice(closure, &variables)
                                                         .driven(work)?,
                                                 )
                                             }

@@ -6,15 +6,16 @@
 //! A computation reads an answer in one of two ways, by how it is
 //! written.
 //!
-//! **A waiting computation** (`#[waits]`: `evaluate.rs`) runs on the
-//! frame stack of a run (`luminus_rules::runs`). It reads an answer as a
-//! reply its rule received, or, where the rule holds none, asks the
-//! question and waits in place for the answer (`Reader::reply`). The run
-//! carries the rule's budget and replies (`Computing`, its state). A rule
-//! that drives a run (`waited`) hands the engine the verb the run waits
-//! on and takes the run up with the reply, its frames kept meanwhile as
-//! bytes in the world's `Kept`: nothing in it runs twice. Test builds take
-//! each pause up twice more from copies, which must end alike.
+//! **A waiting computation** (`#[waits]`: `evaluate.rs`, `convert.rs`)
+//! runs on the frame stack of a run (`luminus_rules::runs`). It reads an
+//! answer as a reply its rule received, or, where the rule holds none,
+//! asks the question and waits in place for the answer
+//! (`Reader::reply`). The run carries the rule's budget and replies
+//! (`Computing`, its state). A rule that drives a run (`waited`) hands
+//! the engine the verb the run waits on and takes the run up with the
+//! reply, its frames kept meanwhile as bytes in the world's `Kept`:
+//! nothing in it runs twice. Test builds take each pause up twice more
+//! from copies, which must end alike.
 //!
 //! **A plain computation** asks nothing: it runs inside a step of its
 //! rule (`settled`), and nowhere else, on a `Work` that holds the rule's
@@ -32,9 +33,8 @@
 //! again from its start.
 //!
 //! **Resume points.** A call of a resume point (`Work::resume_point`)
-//! records what it gave for the level around it: a comparison
-//! (`convert.rs`), the type of a value found (`propositions.rs`), and the
-//! step of a rule, around them all. A stop that crosses one notes
+//! records what it gave for the level around it: the type of a value
+//! found (`propositions.rs`), and the step of a rule, around it. A stop that crosses one notes
 //! its frame: its call, which holds all its level reads but the replies,
 //! and what the calls of resume points it made before the stop gave
 //! (`Frame`). The rule asks the question, adds its reply, and takes the
@@ -78,7 +78,6 @@ use luminus_rules::{
 use luminus_structures::{Array, Dictionary, GrowingStack, Handle, Kept, Stacks, Tally, deeper};
 
 use crate::World;
-use crate::convert::{ComparisonCall, Need};
 use crate::evaluate::Reader;
 use crate::features::properties::OfType;
 use crate::layout::{LaidOut, Laying};
@@ -103,6 +102,32 @@ pub(crate) struct Computed {
     pub(crate) waited_in_place: Tally,
     pub(crate) trials: Tally,
     pub(crate) trial_instructions: Tally,
+    /// Waiting computations run from plain code (`Work::driven`), and
+    /// plain levels run from waiting ones (`Reader::plain`).
+    pub(crate) nested_runs: Tally,
+    pub(crate) plain_levels: Tally,
+}
+
+impl Computed {
+    fn crossed(&self, crossings: Crossings) {
+        self.nested_runs.add(crossings.nested_runs);
+        self.plain_levels.add(crossings.plain_levels);
+    }
+}
+
+/// The crossings between plain and waiting code a computation made,
+/// counted for the measure.
+#[derive(Clone, Copy, Default, Debug)]
+struct Crossings {
+    nested_runs: u64,
+    plain_levels: u64,
+}
+
+impl Crossings {
+    fn add(&mut self, other: Crossings) {
+        self.nested_runs += other.nested_runs;
+        self.plain_levels += other.plain_levels;
+    }
 }
 
 /// A question a computation reads the answer of.
@@ -125,78 +150,54 @@ pub(crate) struct Frame {
 }
 
 /// What a call of a resume point gave, with the answers it read in the
-/// order it read them and the needs of levels it made: handed back to the
-/// call made again, which reads them again and makes them again.
+/// order it read them: handed back to the call made again, which reads
+/// them again.
 #[derive(Clone, Copy, Debug)]
 struct Handed {
     gave: Result<Given, Wrong>,
     reads: Array<Wanted>,
-    needs: Array<Need>,
 }
 
 /// What a call of a resume point gave, in the run: the answers it read
-/// and the needs it made are those of the run in these ranges.
+/// are those of the run in this range.
 #[derive(Clone, Copy, Debug)]
 struct Record {
     gave: Result<Given, Wrong>,
     reads: (usize, usize),
-    needs: (usize, usize),
 }
 
-/// Where the records, the answers read and the needs of a call of a
-/// resume point start.
+/// Where the records and the answers read of a call of a resume point
+/// start.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Mark {
     records: usize,
     reads: usize,
-    needs: usize,
 }
 
 /// The call of a resume point, with all its level reads but the replies:
 /// what takes its level again from its start.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Call {
-    Comparison(ComparisonCall),
     /// The type of a value found where it is read.
     Typed(ReadUnder<Value>),
 }
 
 impl Call {
-    /// What the level of this call gives, taken from its start, and the
-    /// needs of levels it made.
-    fn run(self, world: &World<'_>, work: &mut Work<'_>) -> (Result<Given, Wrong>, Vec<Need>) {
-        let gave = match self {
-            Call::Comparison(call) => {
-                return match call.run(world, work) {
-                    Ok((same, needs)) => (Ok(Given::Same(same)), needs),
-                    Err(wrong) => (Err(wrong), Vec::new()),
-                };
-            }
+    /// What the level of this call gives, taken from its start.
+    fn run(self, world: &World<'_>, work: &mut Work<'_>) -> Result<Given, Wrong> {
+        match self {
             Call::Typed(read) => Reader::of(world, read)
                 .typed(work, read.subject)
                 .map(Given::Found),
-        };
-        (gave, Vec::new())
+        }
     }
 }
 
 /// What the call of a resume point gives.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Given {
-    /// Whether two values compare.
-    Same(bool),
     /// A value, where one is found.
     Found(Option<Value>),
-}
-
-impl Given {
-    /// What a comparison gave.
-    pub(crate) fn same(self) -> bool {
-        match self {
-            Given::Same(same) => same,
-            _ => unreachable!("a comparison handed back what another call gave"),
-        }
-    }
 }
 
 /// What the level of a resume point gives, recorded as `Given`.
@@ -212,10 +213,8 @@ impl Recorded for Option<Value> {
     }
 
     fn taken(given: Given) -> Option<Value> {
-        match given {
-            Given::Found(found) => found,
-            _ => unreachable!("a search handed back what another call gave"),
-        }
+        let Given::Found(found) = given;
+        found
     }
 }
 
@@ -280,10 +279,10 @@ impl Budget {
             frames: Vec::new(),
             records: Vec::new(),
             gave,
-            needs: Vec::new(),
             handed: 0,
             again,
             steps_again: 0,
+            crossings: Crossings::default(),
         }
     }
 }
@@ -314,12 +313,10 @@ pub struct Work<'a> {
     /// What the calls of the frame this run takes up gave, and how many
     /// of them are handed back.
     gave: Array<Handed>,
-    /// The needs of levels the calls recorded made, in the ranges of
-    /// their records.
-    needs: Vec<Need>,
     handed: usize,
     again: Option<Again>,
     steps_again: u64,
+    crossings: Crossings,
 }
 
 impl<'a> Work<'a> {
@@ -352,71 +349,61 @@ impl<'a> Work<'a> {
         call: impl FnOnce() -> Call,
         level: impl FnOnce(&mut Self) -> Result<T, Wrong>,
     ) -> Result<T, Wrong> {
-        if let Some((gave, _)) = self.handed_back() {
+        if let Some(gave) = self.handed_back() {
             return gave.map(T::taken);
         }
         let mark = self.mark();
         let result = level(self);
         match result {
             Err(Wrong::Stopped) => self.stopped_in(mark, call()),
-            result => self.ended(mark, result.map(T::given), &[]),
+            result => self.ended(mark, result.map(T::given)),
         }
         result
     }
 
-    /// What the next call of a resume point gave, and the needs it made,
-    /// where this run takes up a frame whose level made it before it
-    /// stopped: the answers it read are read again, and it is recorded
-    /// again for the level around it.
-    pub(crate) fn handed_back(&mut self) -> Option<(Result<Given, Wrong>, &'a [Need])> {
+    /// What the next call of a resume point gave, where this run takes up
+    /// a frame whose level made it before it stopped: the answers it read
+    /// are read again, and it is recorded again for the level around it.
+    fn handed_back(&mut self) -> Option<Result<Given, Wrong>> {
         if self.handed == self.gave.len() {
             return None;
         }
-        let Handed { gave, reads, needs } = self.gave.read(self.kept)[self.handed];
+        let Handed { gave, reads } = self.gave.read(self.kept)[self.handed];
         self.handed += 1;
         if self.handed == self.gave.len() && matches!(self.again, Some(Again::Handing)) {
             self.again = None;
         }
-        let from = (self.reads.len(), self.needs.len());
-        let needs = needs.read(self.kept);
+        let from = self.reads.len();
         self.reads.extend_from_slice(reads.read(self.kept));
-        self.needs.extend_from_slice(needs);
         self.records.push(Record {
             gave,
-            reads: (from.0, self.reads.len()),
-            needs: (from.1, self.needs.len()),
+            reads: (from, self.reads.len()),
         });
-        Some((gave, needs))
+        Some(gave)
     }
 
-    /// Where the records, the reads and the needs of a call of a resume
-    /// point start.
-    pub(crate) fn mark(&self) -> Mark {
+    /// Where the records and the reads of a call of a resume point start.
+    fn mark(&self) -> Mark {
         Mark {
             records: self.records.len(),
             reads: self.reads.len(),
-            needs: self.needs.len(),
         }
     }
 
-    /// A call of a resume point that ended, made at `mark`, making
-    /// `needs`: what its own calls gave is dropped, and what it gave
-    /// recorded.
-    pub(crate) fn ended(&mut self, mark: Mark, gave: Result<Given, Wrong>, needs: &[Need]) {
+    /// A call of a resume point that ended, made at `mark`: what its own
+    /// calls gave is dropped, and what it gave recorded.
+    fn ended(&mut self, mark: Mark, gave: Result<Given, Wrong>) {
         self.records.truncate(mark.records);
-        self.needs.truncate(mark.needs);
-        self.needs.extend_from_slice(needs);
         self.records.push(Record {
             gave,
             reads: (mark.reads, self.reads.len()),
-            needs: (mark.needs, self.needs.len()),
         });
     }
 
     /// A stop crossed the call of a resume point made at `mark`: its frame
     /// is noted, with what its own calls gave. The innermost is noted
     /// first.
-    pub(crate) fn stopped_in(&mut self, mark: Mark, call: Call) {
+    fn stopped_in(&mut self, mark: Mark, call: Call) {
         debug_assert!(
             self.stopped.is_some(),
             "a frame noted where nothing stopped"
@@ -428,18 +415,12 @@ impl<'a> Work<'a> {
     /// The records from `from` on, with the answers each read, as a frame
     /// hands them back.
     fn handed_from(&mut self, from: usize) -> Array<Handed> {
-        let (kept, reads, needs) = (self.kept, &self.reads, &self.needs);
+        let (kept, reads) = (self.kept, &self.reads);
         let handed = self.records.drain(from..).map(|record| Handed {
             gave: record.gave,
             reads: Array::of(reads[record.reads.0..record.reads.1].iter().copied(), kept),
-            needs: Array::of(needs[record.needs.0..record.needs.1].iter().copied(), kept),
         });
         Array::of(handed, kept)
-    }
-
-    /// The store the frames of this run keep their arrays in.
-    pub(crate) fn kept(&self) -> &'a Kept {
-        self.kept
     }
 
     /// `call`, a waiting computation, run from plain code on the budget
@@ -463,6 +444,7 @@ impl<'a> Work<'a> {
             again: self.again,
             steps_again: 0,
             taken_again: 0,
+            crossings: Crossings::default(),
         };
         let (result, left) = match drive(self.kept, carried, call) {
             Driven::Done(result, left) => (result, left),
@@ -472,6 +454,8 @@ impl<'a> Work<'a> {
         self.budget.steps = left.budget.steps;
         self.again = left.again;
         self.steps_again += left.steps_again;
+        self.crossings.add(left.crossings);
+        self.crossings.nested_runs += 1;
         if matches!(result, Err(Wrong::Stopped)) {
             debug_assert!(
                 left.waits_on.is_some(),
@@ -530,6 +514,7 @@ pub(crate) struct Computing {
     again: Option<Again>,
     steps_again: u64,
     taken_again: u64,
+    crossings: Crossings,
 }
 
 std::thread_local! {
@@ -578,6 +563,8 @@ impl Computing {
         let mut work = self.budget.work(kept, Array::new(), self.again);
         let result = level(&mut work);
         let (stopped, again, steps_again) = (work.stopped, work.again, work.steps_again);
+        self.crossings.add(work.crossings);
+        self.crossings.plain_levels += 1;
         READS.with(|reads| reads.borrow_mut().extend_from_slice(&work.reads));
         drop(work);
         self.again = again;
@@ -704,6 +691,7 @@ struct RunOfLevel<T> {
     reads: Vec<Wanted>,
     /// Steps it ran again before it was back where it stopped.
     steps_again: u64,
+    crossings: Crossings,
     /// Where it stopped: the question, the frames of the resume points
     /// the stop crossed, innermost first, and what the level's own calls
     /// of resume points gave.
@@ -729,6 +717,7 @@ fn run<T>(
         gave,
         reads: std::mem::take(&mut work.reads),
         steps_again: work.steps_again,
+        crossings: work.crossings,
         stop,
     }
 }
@@ -737,7 +726,7 @@ fn run<T>(
 /// call gave.
 enum Ran<T> {
     Step(T),
-    Frame(Result<Given, Wrong>, Vec<Need>),
+    Frame(Result<Given, Wrong>),
 }
 
 /// What `step` gives, a computation of a rule, on the rule's budget and
@@ -781,14 +770,12 @@ where
                 &world.kept,
                 (gave, again),
                 |work| match frame {
-                    Some(frame) => {
-                        let (gave, needs) = frame.call.run(world, work);
-                        Ran::Frame(gave, needs)
-                    }
+                    Some(frame) => Ran::Frame(frame.call.run(world, work)),
                     None => Ran::Step(step(work)),
                 },
             );
             world.computed.steps_again.add(run.steps_again);
+            world.computed.crossed(run.crossings);
             // The frame taken up is done with; a stop notes its new frame,
             // then puts the new frames in front of those left.
             frames = frames.prefix(frames.len().saturating_sub(1));
@@ -828,11 +815,10 @@ where
                 }
                 return Ok((budget, result));
             }
-            Ran::Frame(gave, needs) => {
+            Ran::Frame(gave) => {
                 handed = Some(Handed {
                     gave,
                     reads: Array::of(reads, world),
-                    needs: Array::of(needs, world),
                 });
                 again = Some(Again::Handing);
                 if frames.is_empty() {
@@ -936,6 +922,7 @@ where
         again: None,
         steps_again: 0,
         taken_again: 0,
+        crossings: Crossings::default(),
     };
     let mut driven = drive(&world.kept, carried, begin());
     let mut stopped = false;
@@ -945,6 +932,7 @@ where
                 READS.with(|reads| reads.borrow_mut().truncate(floor));
                 world.computed.steps_again.add(left.steps_again);
                 world.computed.taken_again.add(left.taken_again);
+                world.computed.crossed(left.crossings);
                 debug_assert!(
                     !matches!(result, Err(Wrong::Stopped)),
                     "a run that waits in place does not stop"

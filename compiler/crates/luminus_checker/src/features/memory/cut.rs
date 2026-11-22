@@ -36,7 +36,7 @@ use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Oper
 
 use super::cell_stands;
 use crate::World;
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::features::answers::{At, Event, Parts, Stands, answer, event, place};
 use crate::features::conversion::fits;
@@ -131,7 +131,7 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
         let step = move |work: &mut Work<'_>| {
             let binder = here
                 .reader_in(context)
-                .binder_type(closure, values.read(world))
+                .binder_type_slice(closure, values.read(world))
                 .driven(work)
                 .map_err(refuse)?;
             Ok((
@@ -160,7 +160,7 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
     let step = move |work: &mut Work<'_>| {
         let shell = here
             .reader_in(context)
-            .binder_type(closure, values.read(world))
+            .binder_type_slice(closure, values.read(world))
             .driven(work)
             .map_err(refuse)?;
         shell_stands(here, work, context, shell, accessed, named.read(world))
@@ -745,13 +745,9 @@ fn as_it_stands(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::new(reader, Levels::Aside).compare(
-        work,
-        reader.depth,
-        left,
-        right,
-        Comparison::Same,
-    )
+    reader
+        .compare(reader.depth, left, right, Comparison::Same)
+        .driven(work)
 }
 
 /// The place of the part among the arguments of a token type: the first
@@ -774,7 +770,9 @@ fn part_position(
     };
     let count = reader.binders(closure).min(arguments.len());
     for at in 0..count {
-        let binder = reader.binder_type(closure, &arguments[..at]).driven(work)?;
+        let binder = reader
+            .binder_type_slice(closure, &arguments[..at])
+            .driven(work)?;
         let binder = reader.weak_head(binder).driven(work)?;
         if let Some((global, _, _)) = reader.applied(binder)
             && reader.known(global) == Some(Known::Part)
@@ -825,7 +823,9 @@ fn token_former(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Re
         let count = reader.binders(closure);
         given.truncate(count);
         for at in 0..given.len() {
-            let binder = reader.binder_type(closure, &given[..at]).driven(work)?;
+            let binder = reader
+                .binder_type_slice(closure, &given[..at])
+                .driven(work)?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
@@ -837,7 +837,7 @@ fn token_former(reader: Reader<'_, '_>, work: &mut Work<'_>, type_: Value) -> Re
         if given.len() != count {
             return Ok(false);
         }
-        head = reader.result(closure, &given).driven(work)?;
+        head = reader.result_slice(closure, &given).driven(work)?;
         head = reader.weak_head(head).driven(work)?;
     }
     Ok(matches!(

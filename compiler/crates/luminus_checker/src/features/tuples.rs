@@ -144,8 +144,11 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     };
     for index in indices(0..fields.len()) {
         let field = fields.get(index);
-        let step =
-            move |work: &mut Work<'_>| reader.binder_type(closure, values.read(world)).driven(work);
+        let step = move |work: &mut Work<'_>| {
+            reader
+                .binder_type_slice(closure, values.read(world))
+                .driven(work)
+        };
         let type_;
         (budget, type_) = computed(asked, budget, step, world).await?;
         let mark = world.binder_mark(closure, first + index);
@@ -228,7 +231,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
         for index in 0..field {
             before.push(reader.project(whole, index).driven(work)?);
         }
-        reader.binder_type(closure, &before).driven(work)
+        reader.binder_type_slice(closure, &before).driven(work)
     };
     let (_, field_type) = computed(asked, budget, step, world).await?;
     // A field of a proof is read only where it is a proposition.

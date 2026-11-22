@@ -1412,7 +1412,7 @@ fn fields_of(
     let mut fields = Vec::with_capacity(count);
     for field in 0..count {
         let type_ = reader
-            .binder_type(closure, &values)
+            .binder_type_slice(closure, &values)
             .driven(work)
             .map_err(|wrong| here.refuse(wrong))?;
         let value = reader

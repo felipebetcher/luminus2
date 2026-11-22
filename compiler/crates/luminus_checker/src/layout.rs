@@ -649,8 +649,11 @@ fn built_at<'w, 'b>(
     let mut inner = reader;
     let mut values = Array::of(given.iter().copied(), world);
     for _ in indices(parameters..reader.binders(closure)) {
-        let step =
-            move |work: &mut Work<'_>| inner.binder_type(closure, values.read(world)).driven(work);
+        let step = move |work: &mut Work<'_>| {
+            inner
+                .binder_type_slice(closure, values.read(world))
+                .driven(work)
+        };
         let type_;
         (budget, type_) = settled(None, budget, step, world).await?;
         let type_ = type_.map_err(fault)?;
@@ -725,11 +728,11 @@ fn record<'w, 'b>(
         // The field's type, and its type as its `type` declares it.
         let step = move |work: &mut Work<'_>| {
             let type_ = inner
-                .binder_type(closure, values.read(world))
+                .binder_type_slice(closure, values.read(world))
                 .driven(work)?;
             let class_type = match declared {
                 Some((at, at_values)) => at
-                    .binder_type(closure, at_values.read(world))
+                    .binder_type_slice(closure, at_values.read(world))
                     .driven(work)?,
                 None => type_,
             };
@@ -1006,7 +1009,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut types = Vec::new();
         for index in 0..self.binders(closure) {
             let before = vec![unnamed; index];
-            let type_ = self.binder_type(closure, &before).driven(work)?;
+            let type_ = self.binder_type_slice(closure, &before).driven(work)?;
             types.push(self.weak_head(type_).driven(work)?);
         }
         Ok(Some(types))
@@ -1306,7 +1309,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         {
             for _ in 0..parameters {
                 let type_ = declared_reader
-                    .binder_type(former_closure, &declared_values)
+                    .binder_type_slice(former_closure, &declared_values)
                     .driven(work)?;
                 let (inside, variable) = declared_reader.bound(type_);
                 declared_reader = inside;
@@ -1421,7 +1424,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let mut inner = reader;
                 let mut values = Vec::new();
                 for _ in 0..reader.binders(closure) {
-                    let field = inner.binder_type(closure, &values).driven(work)?;
+                    let field = inner.binder_type_slice(closure, &values).driven(work)?;
                     stack.push((inner, field));
                     let (inside, variable) = inner.bound(field);
                     inner = inside;
@@ -1585,9 +1588,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         let fact = self.weak_head(fact).driven(work)?;
         let (equal, equation) = match store.node(fact) {
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let binder = self.binder_type(closure, &[]).driven(work)?;
+                let binder = self.binder_type_slice(closure, &[]).driven(work)?;
                 let (inside, variable) = self.bound(binder);
-                let result = inside.result(closure, &[variable]).driven(work)?;
+                let result = inside.result_slice(closure, &[variable]).driven(work)?;
                 let result = inside.weak_head(result).driven(work)?;
                 match store.node(result) {
                     Node::Rigid { global, .. }
@@ -1808,7 +1811,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut values = given.to_vec();
         let mut held = Some(Held::Ghost);
         for mark in marks.iter().skip(given.len()) {
-            let type_ = reader.binder_type(closure, &values).driven(work)?;
+            let type_ = reader.binder_type_slice(closure, &values).driven(work)?;
             let field = match mark {
                 Some(Class::Ghost | Class::Proposition) => Some(Held::Ghost),
                 Some(Class::Tracked) => Some(Held::Token),

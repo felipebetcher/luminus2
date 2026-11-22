@@ -297,7 +297,7 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         }
         let step = move |work: &mut Work<'_>| {
             reader
-                .binder_type(closure, variables.read(world))
+                .binder_type_slice(closure, variables.read(world))
                 .driven(work)
         };
         let asked_type;
@@ -352,8 +352,11 @@ pub(crate) fn check_function<'b>(question: Check, world: &World<'b>) -> Result<T
         };
         bound = bound.with(binder, world);
     }
-    let step =
-        move |work: &mut Work<'_>| reader.result(closure, variables.read(world)).driven(work);
+    let step = move |work: &mut Work<'_>| {
+        reader
+            .result_slice(closure, variables.read(world))
+            .driven(work)
+    };
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
@@ -471,7 +474,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
                 || matches!(role, Role::Former | Role::Parameter));
         let step = move |work: &mut Work<'_>| {
             let type_ = reader
-                .binder_type(closure, values.read(world))
+                .binder_type_slice(closure, values.read(world))
                 .driven(work)?;
             let erased = read && erased_binder(here.reader(), work, mark, type_)?;
             Ok((type_, erased))
@@ -540,7 +543,7 @@ pub(crate) fn infer_application<'b>(question: Infer, world: &World<'b>) -> Resul
         let outer = world.outer_result(reader, work, asked, (value, given))?;
         let result = match outer {
             Some(_) => None,
-            None => Some(reader.result(closure, given).driven(work)?),
+            None => Some(reader.result_slice(closure, given).driven(work)?),
         };
         Ok((value, outer, result))
     };

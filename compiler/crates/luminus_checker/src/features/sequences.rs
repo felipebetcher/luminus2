@@ -360,7 +360,7 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         for index in indices(0..count) {
                             let step = move |work: &mut Work<'_>| {
                                 reader
-                                    .binder_type(closure, variables.read(world))
+                                    .binder_type_slice(closure, variables.read(world))
                                     .driven(work)
                             };
                             let type_;
@@ -392,7 +392,9 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
                         let step = move |work: &mut Work<'_>| {
-                            reader.result(closure, variables.read(world)).driven(work)
+                            reader
+                                .result_slice(closure, variables.read(world))
+                                .driven(work)
                         };
                         let rest;
                         (budget, rest) = computed(inside.asked, budget, step, world).await?;
@@ -715,7 +717,7 @@ fn opened(
     let first = values.len();
     for field in 0..names as u32 {
         let field_type = reader
-            .binder_type(closure, &values)
+            .binder_type_slice(closure, &values)
             .driven(work)
             .map_err(refuse)?;
         let value = match fresh {

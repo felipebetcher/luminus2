@@ -413,8 +413,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 if self.binders(closure) != arguments.len() {
                     return Err(Wrong::Malformed);
                 }
-                let binders = store.list(store.values(arguments.read(&run)));
-                let proposition = self.result(closure, binders).await?;
+                let proposition = self.result(closure, arguments).await?;
                 store.value(Node::Proof { proposition })
             }
             Node::Family(family) => {
@@ -1083,7 +1082,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The type of binder `index` of a function type or a tuple type, with
     /// `before` the values of the binders before it.
     #[waits]
-    pub fn binder_type<'a>(self, closure: Closure, before: &'a [Value]) -> Result<Value, Wrong> {
+    pub fn binder_type(self, closure: Closure, before: Values<Value>) -> Result<Value, Wrong> {
         let block = self.world.source(closure.source);
         let binders = match block.form(closure.term) {
             Form::FunctionType { binders, .. }
@@ -1092,21 +1091,39 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => return Err(Wrong::Malformed),
         };
         let binder = binders.get(before.len());
-        let environment = self.extended(closure.environment, before);
+        let environment = self.extended(closure.environment, before.read(&run));
         self.evaluate(closure.source, closure.instance, environment, binder.type_)
             .await
     }
 
+    /// `binder_type`, with `before` a slice its caller holds.
+    #[waits]
+    pub fn binder_type_slice<'a>(
+        self,
+        closure: Closure,
+        before: &'a [Value],
+    ) -> Result<Value, Wrong> {
+        let list = Values::of(run, before);
+        self.binder_type(closure, list).await
+    }
+
     /// The result of a function type, given the value of every binder.
     #[waits]
-    pub fn result<'a>(self, closure: Closure, binders: &'a [Value]) -> Result<Value, Wrong> {
+    pub fn result(self, closure: Closure, binders: Values<Value>) -> Result<Value, Wrong> {
         let block = self.world.source(closure.source);
         let Form::FunctionType { result, .. } = block.form(closure.term) else {
             return Err(Wrong::Malformed);
         };
-        let environment = self.extended(closure.environment, binders);
+        let environment = self.extended(closure.environment, binders.read(&run));
         self.evaluate(closure.source, closure.instance, environment, result)
             .await
+    }
+
+    /// `result`, with `binders` a slice its caller holds.
+    #[waits]
+    pub fn result_slice<'a>(self, closure: Closure, binders: &'a [Value]) -> Result<Value, Wrong> {
+        let list = Values::of(run, binders);
+        self.result(closure, list).await
     }
 
     /// The mark written on binder `index` of the form of a closure.

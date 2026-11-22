@@ -355,8 +355,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut variables = Vec::with_capacity(last + 1);
         let mut answer = Some(false);
         for index in 0..=last {
-            let one_type = self.binder_type(one, &variables).driven(work)?;
-            let other_type = self.binder_type(other, &variables).driven(work)?;
+            let one_type = self.binder_type_slice(one, &variables).driven(work)?;
+            let other_type = self.binder_type_slice(other, &variables).driven(work)?;
             let (one_mark, other_mark) = marks(index);
             if one_mark != other_mark {
                 let classes = (
@@ -470,7 +470,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             else {
                 return Ok(None);
             };
-            type_ = self.result(closure, &arguments).driven(work)?;
+            type_ = self.result_slice(closure, &arguments).driven(work)?;
             view = self.apply_slice(view, &arguments).driven(work)?;
         }
         let type_ = self.weak_head(type_).driven(work)?;
@@ -532,7 +532,9 @@ impl<'w, 'b> Reader<'w, 'b> {
     ) -> Result<Value, Wrong> {
         let store = self.store();
         if index as usize == store.list(given).len() {
-            return self.binder_type(closure, store.list(given)).driven(work);
+            return self
+                .binder_type_slice(closure, store.list(given))
+                .driven(work);
         }
         Ok(store.family(Family::Binder {
             closure,
@@ -560,7 +562,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 if before.len() != index as usize {
                     return Err(Wrong::Malformed);
                 }
-                self.binder_type(closure, &before).driven(work)
+                self.binder_type_slice(closure, &before).driven(work)
             }
             Family::Pointwise {
                 equal,
@@ -568,7 +570,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 left,
                 right,
             } => {
-                let result = self.result(closure, arguments).driven(work)?;
+                let result = self.result_slice(closure, arguments).driven(work)?;
                 let left = self.apply_slice(left, arguments).driven(work)?;
                 let right = self.apply_slice(right, arguments).driven(work)?;
                 Ok(self.equal_at(equal, result, left, right))
@@ -601,8 +603,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut ones = store.list(left_given).to_vec();
         let mut others = store.list(right_given).to_vec();
         for &argument in arguments {
-            let from = self.binder_type(left, &ones).driven(work)?;
-            let to = self.binder_type(right, &others).driven(work)?;
+            let from = self.binder_type_slice(left, &ones).driven(work)?;
+            let to = self.binder_type_slice(right, &others).driven(work)?;
             ones.push(argument);
             others.push(self.cast(from, to, argument));
         }
@@ -611,13 +613,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         if index as usize == self.binders(left) {
             return Ok((
-                self.result(left, &ones).driven(work)?,
-                self.result(right, &others).driven(work)?,
+                self.result_slice(left, &ones).driven(work)?,
+                self.result_slice(right, &others).driven(work)?,
             ));
         }
         Ok((
-            self.binder_type(left, &ones).driven(work)?,
-            self.binder_type(right, &others).driven(work)?,
+            self.binder_type_slice(left, &ones).driven(work)?,
+            self.binder_type_slice(right, &others).driven(work)?,
         ))
     }
 
@@ -864,8 +866,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         for field in 0..count {
             let one = self.project(left, field).driven(work)?;
             let other = self.project(right, field).driven(work)?;
-            let before = self.binder_type(closure, &ones).driven(work)?;
-            let after = self.binder_type(closure, &others).driven(work)?;
+            let before = self.binder_type_slice(closure, &ones).driven(work)?;
+            let after = self.binder_type_slice(closure, &others).driven(work)?;
             let seen = if before == after {
                 one
             } else {
@@ -1001,8 +1003,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut ones = Vec::with_capacity(count);
         let mut others = Vec::with_capacity(count);
         for field in 0..count {
-            let source = self.binder_type(from, &ones).driven(work)?;
-            let target = self.binder_type(to, &others).driven(work)?;
+            let source = self.binder_type_slice(from, &ones).driven(work)?;
+            let target = self.binder_type_slice(to, &others).driven(work)?;
             let projected = self.project(value, field as u32).driven(work)?;
             ones.push(projected);
             others.push(self.cast(source, target, projected));
@@ -1026,12 +1028,14 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let mut back = Vec::with_capacity(count);
         for (position, &argument) in arguments.iter().enumerate() {
-            let source = self.binder_type(from, &back).driven(work)?;
-            let target = self.binder_type(to, &arguments[..position]).driven(work)?;
+            let source = self.binder_type_slice(from, &back).driven(work)?;
+            let target = self
+                .binder_type_slice(to, &arguments[..position])
+                .driven(work)?;
             back.push(self.cast(target, source, argument));
         }
-        let source = self.result(from, &back).driven(work)?;
-        let target = self.result(to, arguments).driven(work)?;
+        let source = self.result_slice(from, &back).driven(work)?;
+        let target = self.result_slice(to, arguments).driven(work)?;
         let called = self.apply_slice(value, &back).driven(work)?;
         Ok(Some(self.cast(source, target, called)))
     }
@@ -1134,12 +1138,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Err(Wrong::Malformed);
                 }
                 for field in fields {
-                    let source = self.binder_type(one, &ones).driven(work)?;
-                    let target = self.binder_type(other, &others).driven(work)?;
+                    let source = self.binder_type_slice(one, &ones).driven(work)?;
+                    let target = self.binder_type_slice(other, &others).driven(work)?;
                     ones.push(field);
                     others.push(self.cast(source, target, field));
                 }
-                self.result(other, &others).driven(work)?
+                self.result_slice(other, &others).driven(work)?
             }
             _ => to_declared,
         };
@@ -1209,10 +1213,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 }
                 for _ in parameters..count {
-                    let field = self.binder_type(closure, &given).driven(work)?;
+                    let field = self.binder_type_slice(closure, &given).driven(work)?;
                     given.push(store.value(Node::Proof { proposition: field }));
                 }
-                self.result(closure, &given).driven(work)?
+                self.result_slice(closure, &given).driven(work)?
             }
             _ => declared,
         };

@@ -38,7 +38,7 @@ impl Walk<'_, '_> {
         let mut values = Vec::new();
         let mut reader = self.reader;
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type(closure, &values).driven(work)?;
+            let binder = reader.binder_type_slice(closure, &values).driven(work)?;
             if chosen_type(reader, work, binder)? {
                 return Ok(Next::Answer(1));
             }

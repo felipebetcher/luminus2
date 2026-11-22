@@ -74,7 +74,7 @@ pub(crate) fn handed(
     for (index, &argument) in arguments.iter().enumerate() {
         let instance = key(world, closure, index) || {
             let type_ = reader
-                .binder_type(closure, &arguments[..index])
+                .binder_type_slice(closure, &arguments[..index])
                 .driven(work)
                 .map_err(refuse)?;
             chosen_type(here.reader(), work, type_).map_err(|wrong| here.refuse(wrong))?

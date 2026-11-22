@@ -104,8 +104,9 @@ impl World<'_> {
                 let mut binders = Vec::new();
                 let mut variables = Vec::new();
                 for index in 0..count {
-                    let type_ =
-                        for_words(|work| reader.binder_type(closure, &variables).driven(work));
+                    let type_ = for_words(|work| {
+                        reader.binder_type_slice(closure, &variables).driven(work)
+                    });
                     let Ok(type_) = type_ else {
                         return "fn(?)".to_owned();
                     };
@@ -116,10 +117,11 @@ impl World<'_> {
                     binders.push(format!("{mark}{written}"));
                     variables.push(self.store.variable(depth + index as u32));
                 }
-                let result = for_words(|work| reader.result(closure, &variables).driven(work))
-                    .map_or("?".to_owned(), |result| {
-                        self.written(result, depth + count as u32, fuel - 1)
-                    });
+                let result =
+                    for_words(|work| reader.result_slice(closure, &variables).driven(work))
+                        .map_or("?".to_owned(), |result| {
+                            self.written(result, depth + count as u32, fuel - 1)
+                        });
                 format!("fn{kind:?}({}) -> {result}", binders.join(", "))
             }
             Node::Function { closure, .. } => {

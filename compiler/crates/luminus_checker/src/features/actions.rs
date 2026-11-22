@@ -454,8 +454,11 @@ pub(crate) fn takes_or_gives<'b>(
         if mark == Some(Class::Tracked) {
             return Ok(true);
         }
-        let step =
-            move |work: &mut Work<'_>| reader.binder_type(closure, values.read(world)).driven(work);
+        let step = move |work: &mut Work<'_>| {
+            reader
+                .binder_type_slice(closure, values.read(world))
+                .driven(work)
+        };
         let binder;
         (budget, binder) = computed(asked, budget, step, world).await?;
         if used_once(asked, (binder, inner, mark), world).await? {
@@ -464,7 +467,11 @@ pub(crate) fn takes_or_gives<'b>(
         values = values.with(world.store.variable(world.depth(inner)), world);
         inner = world.bind(inner, binder, None);
     }
-    let step = move |work: &mut Work<'_>| reader.result(closure, values.read(world)).driven(work);
+    let step = move |work: &mut Work<'_>| {
+        reader
+            .result_slice(closure, values.read(world))
+            .driven(work)
+    };
     let (_, result) = computed(asked, budget, step, world).await?;
     used_once(asked, (result, inner, None), world).await
 }

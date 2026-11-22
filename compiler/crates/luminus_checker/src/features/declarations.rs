@@ -93,7 +93,7 @@ impl Telescope {
         before: &[Value],
     ) -> Result<Value, Wrong> {
         let (_, closure) = self.closure.ok_or(Wrong::Malformed)?;
-        reader.binder_type(closure, before).driven(work)
+        reader.binder_type_slice(closure, before).driven(work)
     }
 
     /// The result, every binder given.
@@ -104,7 +104,7 @@ impl Telescope {
         binders: &[Value],
     ) -> Result<Value, Wrong> {
         match self.closure {
-            Some((_, closure)) => reader.result(closure, binders).driven(work),
+            Some((_, closure)) => reader.result_slice(closure, binders).driven(work),
             None => Ok(self.whole),
         }
     }

@@ -40,7 +40,7 @@ use luminus_terms::{
 };
 
 use crate::World;
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::reading::stated_law;
 use crate::values::{
@@ -1226,7 +1226,7 @@ impl Matching<'_> {
                 let mut inside = reader;
                 let mut variables = Vec::with_capacity(count);
                 for index in 0..count {
-                    let type_ = inside.binder_type(closure, &variables).driven(work)?;
+                    let type_ = inside.binder_type_slice(closure, &variables).driven(work)?;
                     if let Some(binder) = binders.get(index)
                         && !self.matches(inside, work, itself, type_, binder)?
                     {
@@ -1236,7 +1236,7 @@ impl Matching<'_> {
                     inside = under;
                     variables.push(variable);
                 }
-                let returned = inside.result(closure, &variables).driven(work)?;
+                let returned = inside.result_slice(closure, &variables).driven(work)?;
                 self.matches(inside, work, itself, returned, result)?
             }
             Pattern::OneBinder { count, of, result } => {
@@ -1250,7 +1250,7 @@ impl Matching<'_> {
                 let mut variables = Vec::with_capacity(*count);
                 let mut found = 0;
                 for _ in 0..*count {
-                    let type_ = inside.binder_type(closure, &variables).driven(work)?;
+                    let type_ = inside.binder_type_slice(closure, &variables).driven(work)?;
                     if self.matches(inside, work, itself, type_, of)? {
                         found += 1;
                     }
@@ -1258,7 +1258,7 @@ impl Matching<'_> {
                     inside = under;
                     variables.push(variable);
                 }
-                let returned = inside.result(closure, &variables).driven(work)?;
+                let returned = inside.result_slice(closure, &variables).driven(work)?;
                 found == 1 && self.matches(inside, work, itself, returned, result)?
             }
             Pattern::Ends(result) => {
@@ -1277,7 +1277,7 @@ impl Matching<'_> {
                 let mut inside = reader;
                 let mut variables = Vec::with_capacity(count);
                 for index in 0..count {
-                    let type_ = inside.binder_type(closure, &variables).driven(work)?;
+                    let type_ = inside.binder_type_slice(closure, &variables).driven(work)?;
                     if index >= before
                         && !self.matches(inside, work, itself, type_, &last[index - before])?
                     {
@@ -1318,7 +1318,7 @@ impl Matching<'_> {
                     return Ok(false);
                 }
                 let before: Vec<Value> = given.iter().map(|level| store.variable(*level)).collect();
-                let asked = reader.binder_type(closure, &before).driven(work)?;
+                let asked = reader.binder_type_slice(closure, &before).driven(work)?;
                 same(reader, work, value, asked)?
             }
             Pattern::Over { companion, result } => {
@@ -1344,8 +1344,8 @@ impl Matching<'_> {
                 let mut inside = reader;
                 let mut variables = Vec::with_capacity(count);
                 for _ in 0..count {
-                    let type_ = inside.binder_type(ours, &variables).driven(work)?;
-                    let asked = inside.binder_type(theirs, &variables).driven(work)?;
+                    let type_ = inside.binder_type_slice(ours, &variables).driven(work)?;
+                    let asked = inside.binder_type_slice(theirs, &variables).driven(work)?;
                     if !same(inside, work, type_, asked)? {
                         return Ok(false);
                     }
@@ -1353,7 +1353,7 @@ impl Matching<'_> {
                     inside = under;
                     variables.push(variable);
                 }
-                let returned = inside.result(ours, &variables).driven(work)?;
+                let returned = inside.result_slice(ours, &variables).driven(work)?;
                 self.matches(inside, work, itself, returned, result)?
             }
         })
@@ -1422,13 +1422,9 @@ fn same(
     left: Value,
     right: Value,
 ) -> Result<bool, Wrong> {
-    Converting::new(reader, Levels::Aside).compare(
-        work,
-        reader.depth,
-        left,
-        right,
-        Comparison::Same,
-    )
+    reader
+        .compare(reader.depth, left, right, Comparison::Same)
+        .driven(work)
 }
 
 #[cfg(test)]

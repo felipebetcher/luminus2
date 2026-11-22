@@ -11,15 +11,16 @@
 //!
 //! Time: one comparison, then one tell of what it needs.
 
-use luminus_rules::{Refusal, rule, tells};
+use luminus_rules::{Refusal, Values, rule, tells, waits};
 
 use crate::World;
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::{Comparing, Comparison, Levels};
+use crate::evaluate::Reader;
+use crate::features::Here;
 use crate::features::block::AdmitBlock;
-use crate::features::{Here, computed};
 use crate::table::{LevelsTold, ToldSet};
 use crate::values::Value as Valued;
-use crate::waiting::{Budget, Work};
+use crate::waiting::{Budget, waited};
 use crate::world::{Asked, Context, Wrong};
 
 /// Tells the block what a comparison needs of its levels, where it needs
@@ -58,7 +59,7 @@ pub(crate) fn same<'b>(
 }
 
 /// What the comparison of `found` with `expected` at `context` needs,
-/// where it holds: one step of the rule (`waiting.rs`, `settled`).
+/// where it holds: a run that waits in place (`waiting.rs`, `waited`).
 #[rule]
 fn compared<'b>(
     asked: Asked,
@@ -68,19 +69,38 @@ fn compared<'b>(
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    let step = move |work: &mut Work<'_>| {
-        let mut converting = Converting::new(reader, Levels::Told);
-        let same = converting.compare(work, depth, found, expected, comparison)?;
-        Ok(same.then(|| converting.needs()))
-    };
-    let (_, holds) = computed(asked, Budget::new(), step, world).await?;
-    let needs = holds.ok_or_else(|| {
+    let compared = move || held(reader, asked, depth, (found, expected), comparison);
+    let (_, holds) = waited(Some(asked), Budget::new(), compared, world).await?;
+    let holds = holds.map_err(|wrong| world.fault(asked, wrong))?;
+    holds.ok_or_else(|| {
         here.refuse(Wrong::Mismatch {
             found: Some(found),
             expected,
         })
-    })?;
-    Ok(world.told_of(asked, &needs))
+    })
+}
+
+/// What the comparison of `found` with `expected` needs, told by the
+/// question `asked`, where it holds.
+#[waits]
+fn held<'w, 'b>(
+    reader: Reader<'w, 'b>,
+    asked: Asked,
+    depth: u32,
+    (found, expected): (Valued, Valued),
+    comparison: Comparison,
+) -> Result<Option<Option<ToldSet>>, Wrong> {
+    let needs = Values::new(run);
+    let same = Comparing::new(reader, Levels::Told)
+        .same(
+            needs,
+            Values::new(run),
+            depth,
+            (found, expected),
+            comparison,
+        )
+        .await?;
+    Ok(same.then(|| reader.world.told_of(asked, needs.read(&run))))
 }
 
 #[cfg(test)]

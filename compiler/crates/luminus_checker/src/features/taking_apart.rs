@@ -29,7 +29,7 @@ use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
 use crate::World;
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::features::answers::{Event, Fields, Holding, Parts, Stands, event, place};
 use crate::features::{Here, never_built, stepped};
 use crate::unify::{Equation, Unifying};
@@ -462,7 +462,7 @@ fn constructed(
             }
             for _ in taken.parameters..count {
                 let field_type = reader
-                    .binder_type(closure, &arguments)
+                    .binder_type_slice(closure, &arguments)
                     .driven(work)
                     .map_err(refuse)?;
                 arguments.push(store.variable(world.depth(context)));
@@ -470,7 +470,7 @@ fn constructed(
                 context = world.bind_variable(context, (field_type, None), taken.fields);
             }
             reader
-                .result(closure, &arguments)
+                .result_slice(closure, &arguments)
                 .driven(work)
                 .map_err(refuse)?
         }
@@ -537,11 +537,11 @@ fn index_equations(
             left: taken.arguments(world)[position],
             right: other[position],
             left_type: reader
-                .binder_type(closure, &taken.arguments(world)[..position])
+                .binder_type_slice(closure, &taken.arguments(world)[..position])
                 .driven(work)
                 .map_err(refuse)?,
             right_type: reader
-                .binder_type(closure, &other[..position])
+                .binder_type_slice(closure, &other[..position])
                 .driven(work)
                 .map_err(refuse)?,
         });
@@ -623,10 +623,18 @@ fn one_typed(
     Ok(kept)
 }
 
-/// A comparison read in `context`, its levels aside: what a branch
-/// states is at every level.
-fn converting<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Converting<'w, 'b> {
-    Converting::new(here.reader_in(context), Levels::Aside)
+/// Whether `left` and `right` are one, read in `context` at `depth`,
+/// their levels aside: what a branch states is at every level.
+fn same(
+    here: Here<'_, '_>,
+    work: &mut Work<'_>,
+    context: Context,
+    depth: u32,
+    (left, right): (Value, Value),
+) -> Result<bool, Wrong> {
+    (here.reader_in(context))
+        .compare(depth, left, right, Comparison::Same)
+        .driven(work)
 }
 
 /// The type, the left and the right side of an `Equal`, where `value`
@@ -672,16 +680,12 @@ pub(crate) fn states_equation(
     let Some(sides) = equality(here, work, context, stated)? else {
         return Ok(false);
     };
-    let mut converting = converting(here, context);
     let depth = here.world.depth(context);
     for (stated, own) in sides
         .into_iter()
         .zip([equation.left_type, equation.left, equation.right])
     {
-        if !converting
-            .compare(work, depth, stated, own, Comparison::Same)
-            .map_err(|wrong| here.refuse(wrong))?
-        {
+        if !same(here, work, context, depth, (stated, own)).map_err(|wrong| here.refuse(wrong))? {
             return Ok(false);
         }
     }
@@ -723,15 +727,12 @@ fn states_exclusion(
     let variables: Vec<Value> = (0..=fields as u32)
         .map(|index| store.variable(depth + index))
         .collect();
-    let mut converting = converting(here, context);
-    let mut same = |work: &mut Work<'_>, at: u32, left: Value, right: Value| {
-        converting
-            .compare(work, at, left, right, Comparison::Same)
-            .map_err(refuse)
+    let same = |work: &mut Work<'_>, at: u32, left: Value, right: Value| {
+        same(here, work, context, at, (left, right)).map_err(refuse)
     };
     for (index, field_type) in constructed.fields.iter().enumerate() {
         let binder = reader
-            .binder_type(closure, &variables[..index])
+            .binder_type_slice(closure, &variables[..index])
             .driven(work)
             .map_err(refuse)?;
         if !same(work, depth + index as u32, binder, *field_type)? {
@@ -739,11 +740,11 @@ fn states_exclusion(
         }
     }
     let equation = reader
-        .binder_type(closure, &variables[..fields])
+        .binder_type_slice(closure, &variables[..fields])
         .driven(work)
         .map_err(refuse)?;
     let result = reader
-        .result(closure, &variables)
+        .result_slice(closure, &variables)
         .driven(work)
         .map_err(refuse)?;
     let inside = depth + fields as u32 + 1;
@@ -793,11 +794,11 @@ fn states_exclusion(
     for index in 0..indices {
         let at = inside + index as u32;
         let binder = reader
-            .binder_type(tuple, &bound)
+            .binder_type_slice(tuple, &bound)
             .driven(work)
             .map_err(refuse)?;
         let own = reader
-            .binder_type(former_closure, &of_former)
+            .binder_type_slice(former_closure, &of_former)
             .driven(work)
             .map_err(refuse)?;
         if !same(work, at, binder, own)? {
@@ -808,7 +809,7 @@ fn states_exclusion(
         of_former.push(variable);
     }
     let last = reader
-        .binder_type(tuple, &bound)
+        .binder_type_slice(tuple, &bound)
         .driven(work)
         .map_err(refuse)?;
     let family = store.value(Node::Rigid {
@@ -892,10 +893,7 @@ pub(crate) fn respected(
     };
     let at_one = motive_at(here, work, motive, classed(one))?;
     let at_other = motive_at(here, work, motive, classed(other))?;
-    let mut converting = converting(here, inside);
-    let one_motive = converting
-        .compare(work, depth + 3, at_one, at_other, Comparison::Same)
-        .map_err(refuse)?;
+    let one_motive = same(here, work, inside, depth + 3, (at_one, at_other)).map_err(refuse)?;
     let branch = branches
         .get(0)
         .or(default)

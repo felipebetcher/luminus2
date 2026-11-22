@@ -23,7 +23,9 @@
 use luminus_structures::{Integer, Rational};
 use luminus_terms::{Declaration, Known, Operation, Read as _};
 
-use crate::convert::{Comparison, Converting};
+use luminus_rules::{Values, waits};
+
+use crate::convert::{Comparing, Comparison, Need};
 use crate::evaluate::Reader;
 use crate::values::{Global, Head, Node, Value};
 use crate::waiting::RunFromPlain;
@@ -280,55 +282,88 @@ impl Reader<'_, '_> {
     }
 }
 
-impl Converting<'_, '_> {
+impl Comparing<'_, '_> {
     /// Whether two values that do not compare as they stand are one
     /// linear form: not where neither is a number by its head, as it
-    /// stands or at its weak head.
-    pub fn linear_same(
-        &mut self,
-        work: &mut Work<'_>,
+    /// stands or at its weak head. Two atoms are one where they compare,
+    /// each compared with those after it that no atom before took.
+    #[waits]
+    pub(crate) fn linear_same(
+        self,
+        needs: Values<Need>,
+        rows: Values<(Value, Value)>,
         depth: u32,
         left: Value,
         right: Value,
     ) -> Result<bool, Wrong> {
         let reader = self.reader;
         if !reader.is_number(left) && !reader.is_number(right) {
-            let left_head = reader.weak_head(left).driven(work)?;
-            let right_head = reader.weak_head(right).driven(work)?;
+            let left_head = reader.weak_head(left).await?;
+            let right_head = reader.weak_head(right).await?;
             if !reader.is_number(left_head) && !reader.is_number(right_head) {
                 return Ok(false);
             }
         }
-        let one = Rational::whole(Integer::ONE);
-        let mut form = Linear::default();
-        reader.read_linear(work, left, one.clone(), &mut form)?;
-        reader.read_linear(work, right, one.negated(), &mut form)?;
-        if !form.constant.is_zero() {
-            return Ok(false);
-        }
-        let mut atoms = form.atoms;
-        atoms.retain(|(_, coefficient)| !coefficient.is_zero());
-        let mut at = 0;
-        while at < atoms.len() {
-            let mut other = at + 1;
-            while other < atoms.len() {
-                let pair = (atoms[at].0, atoms[other].0);
+        let store = reader.store();
+        let atoms = {
+            let form = reader
+                .plain(move |work| {
+                    let one = Rational::whole(Integer::ONE);
+                    let mut form = Linear::default();
+                    reader.read_linear(work, left, one.clone(), &mut form)?;
+                    reader.read_linear(work, right, one.negated(), &mut form)?;
+                    Ok(form)
+                })
+                .await?;
+            if !form.constant.is_zero() {
+                return Ok(false);
+            }
+            let atoms = Values::new(run);
+            for (atom, coefficient) in form.atoms {
+                if !coefficient.is_zero() {
+                    atoms.push(run, (atom, store.coefficient(coefficient)));
+                }
+            }
+            atoms
+        };
+        // Each atom taken by one before it, by their indices.
+        let taken: Values<(usize, usize)> = Values::new(run);
+        for at in 0..atoms.len() {
+            if is_taken(taken.read(&run), at) {
+                continue;
+            }
+            for other in at + 1..atoms.len() {
+                if is_taken(taken.read(&run), other) {
+                    continue;
+                }
+                let pair = (atoms.get(at).0, atoms.get(other).0);
                 // The two values themselves, each its one atom, are what
                 // is being compared: they were found not one as they
                 // stand.
                 let asked = pair == (left, right) || pair == (right, left);
-                if !asked && self.same(work, depth, pair.0, pair.1, Comparison::Same)? {
-                    let (_, coefficient) = atoms.remove(other);
-                    atoms[at].1 = atoms[at].1.plus(&coefficient);
-                } else {
-                    other += 1;
+                if !asked
+                    && self
+                        .same(needs, rows, depth, pair, Comparison::Same)
+                        .await?
+                {
+                    taken.push(run, (at, other));
                 }
             }
-            if !atoms[at].1.is_zero() {
+            let mut sum = store.rational(atoms.get(at).1).clone();
+            for (by, atom) in taken.read(&run) {
+                if *by == at {
+                    sum = sum.plus(store.rational(atoms.get(*atom).1));
+                }
+            }
+            if !sum.is_zero() {
                 return Ok(false);
             }
-            at += 1;
         }
         Ok(true)
     }
+}
+
+/// Whether an atom was taken by one before it.
+fn is_taken(taken: &[(usize, usize)], atom: usize) -> bool {
+    taken.iter().any(|(_, other)| *other == atom)
 }

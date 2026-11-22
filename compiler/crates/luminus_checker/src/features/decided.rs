@@ -167,7 +167,7 @@ fn opened(
     let mut hypotheses = Vec::with_capacity(count - locals as usize);
     let mut context = reader.context;
     for place in 0..count {
-        let type_ = reader.binder_type(closure, &values).driven(work)?;
+        let type_ = reader.binder_type_slice(closure, &values).driven(work)?;
         if place >= locals as usize {
             hypotheses.push(type_);
         }
@@ -177,7 +177,7 @@ fn opened(
     Ok(Opened {
         context,
         hypotheses: store.values(&hypotheses),
-        proved: reader.result(closure, &values).driven(work)?,
+        proved: reader.result_slice(closure, &values).driven(work)?,
     })
 }
 

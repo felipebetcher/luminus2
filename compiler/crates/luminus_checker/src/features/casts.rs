@@ -15,7 +15,7 @@ use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Form, Read};
 
 use crate::World;
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::equality::Equality;
 use crate::features::answers::{Parts, Stands, answer, place};
 use crate::features::{Here, computed};
@@ -112,7 +112,10 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
         if reader.binders(closure) != 1 {
             return Err(Wrong::Malformed);
         }
-        Ok((closure, reader.binder_type(closure, &[]).driven(work)?))
+        Ok((
+            closure,
+            reader.binder_type_slice(closure, &[]).driven(work)?,
+        ))
     };
     let (closure, binder);
     (budget, (closure, binder)) = computed(asked, budget, step, world).await?;
@@ -136,7 +139,7 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let sides = [sides.read(world)[0], sides.read(world)[1]];
     let left_side = sides[0];
     let step = move |work: &mut Work<'_>| {
-        let sort = reader.result(closure, &[left_side]).driven(work)?;
+        let sort = reader.result_slice(closure, &[left_side]).driven(work)?;
         here.sort_level(work, sort)?;
         Ok(sort)
     };
@@ -186,11 +189,11 @@ fn proves(
     };
     let depth = here.world.depth(context);
     for (one, other) in [(left, right), (right, left)] {
-        let mut converting = Converting::new(reader, Levels::Aside);
         let mut same = true;
         for (stated, side) in [(equality.left, one), (equality.right, other)] {
-            if !converting
-                .compare(work, depth, stated, side, Comparison::Same)
+            if !reader
+                .compare(depth, stated, side, Comparison::Same)
+                .driven(work)
                 .map_err(refuse)?
             {
                 same = false;

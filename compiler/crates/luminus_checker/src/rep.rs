@@ -29,7 +29,7 @@
 
 use luminus_terms::{Known, Read as _, RepWord, Stating, Table, Target};
 
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
@@ -57,7 +57,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let result = self.result(closure, &[type_, value]).driven(work)?;
+        let result = self.result_slice(closure, &[type_, value]).driven(work)?;
         let type_ = self.weak_head(type_).driven(work)?;
         let applied = self.applied(type_);
         let table = applied
@@ -202,7 +202,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     chain = *rest;
                 }
                 (LayoutLink::Field, [_, _, rest]) => {
-                    let field_type = self.binder_type(closure, &given).driven(work)?;
+                    let field_type = self.binder_type_slice(closure, &given).driven(work)?;
                     let field = self.project(value, position).driven(work)?;
                     given.push(field);
                     let head = self.rep_at(rep, field_type, field);
@@ -216,7 +216,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     if self.binders(pair) != 2 {
                         return Ok(None);
                     }
-                    result = self.binder_type(pair, &[head]).driven(work)?;
+                    result = self.binder_type_slice(pair, &[head]).driven(work)?;
                     position += 1;
                     chain = *rest;
                 }
@@ -359,16 +359,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let gives = self.result(closure, arguments).driven(work)?;
+        let gives = self.result_slice(closure, arguments).driven(work)?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
-        if !Converting::new(self, Levels::Aside).compare(
-            work,
-            self.depth,
-            gives,
-            result,
-            Comparison::Same,
-        )? {
+        if !self
+            .compare(self.depth, gives, result, Comparison::Same)
+            .driven(work)?
+        {
             return Ok(None);
         }
         self.apply_slice(self.mention(read, instance)?, arguments)

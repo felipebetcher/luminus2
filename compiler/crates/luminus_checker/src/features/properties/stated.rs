@@ -112,7 +112,7 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
             let variables: Vec<_> = (0..count)
                 .map(|level| world.store.variable(level))
                 .collect();
-            let under = reader.result(closure, &variables).driven(work)?;
+            let under = reader.result_slice(closure, &variables).driven(work)?;
             result = reader.weak_head(under).driven(work)?;
         }
         Ok((head, result))
@@ -192,7 +192,7 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         };
         let step = move |work: &mut Work<'_>| {
             reader
-                .binder_type(closure, variables.read(world))
+                .binder_type_slice(closure, variables.read(world))
                 .driven(work)
         };
         let type_;
@@ -223,8 +223,11 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         depth: binders.len() as u32,
         ..reader
     };
-    let step =
-        move |work: &mut Work<'_>| reader.result(closure, variables.read(world)).driven(work);
+    let step = move |work: &mut Work<'_>| {
+        reader
+            .result_slice(closure, variables.read(world))
+            .driven(work)
+    };
     let (_, result) = settled(Some(at), budget, step, world).await?;
     let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {

@@ -860,7 +860,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         let binders = self.world.binder_marks(closure);
         for index in 0..self.reader.binders(closure) {
             let mark = binders.get(index).and_then(|mark| *mark);
-            let type_ = self.reader.binder_type(closure, &values).driven(work)?;
+            let type_ = self
+                .reader
+                .binder_type_slice(closure, &values)
+                .driven(work)?;
             self.field(
                 &mut next,
                 FieldAt {
@@ -972,7 +975,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         for position in 0..count {
             let binder = self
                 .reader
-                .binder_type(closure, &arguments[..position])
+                .binder_type_slice(closure, &arguments[..position])
                 .driven(work)?;
             let binder = self.reader.weak_head(binder).driven(work)?;
             sorts.push(matches!(self.store().node(binder), Node::Sort { .. }));
@@ -1005,7 +1008,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         if let Node::FunctionType { closure, .. } =
             self.store().node(self.reader.weak_head(sort).driven(work)?)
         {
-            sort = self.reader.result(closure, &arguments).driven(work)?;
+            sort = self.reader.result_slice(closure, &arguments).driven(work)?;
         } else if !arguments.is_empty() {
             return Err(Wrong::Malformed);
         }
@@ -1201,7 +1204,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut context = context;
         if let Some(closure) = self.constructor_closure(work, constructor, instance)? {
             for _ in parameters.len()..self.reader.binders(closure) {
-                let type_ = self.reader.binder_type(closure, &arguments).driven(work)?;
+                let type_ = self
+                    .reader
+                    .binder_type_slice(closure, &arguments)
+                    .driven(work)?;
                 arguments.push(self.store().variable(self.world.depth(context)));
                 context = self.world.bind(context, type_, None);
             }
@@ -1574,7 +1580,10 @@ impl<'w, 'b> Walk<'w, 'b> {
                 let mut values = parameters.to_vec();
                 let mut context = self.asked.context;
                 for index in parameters.len()..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type(closure, &values).driven(work)?;
+                    let type_ = self
+                        .reader
+                        .binder_type_slice(closure, &values)
+                        .driven(work)?;
                     let mark = marks.get(index).and_then(|mark| *mark);
                     each(
                         self,

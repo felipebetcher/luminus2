@@ -33,7 +33,7 @@
 use luminus_terms::{AtDeclared, Class, Form, Judgment, Known, Read, Target};
 
 use super::{Next, Property, Shape, Then, Walk};
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::propositions::judgment_goal;
 use crate::values::{Environment, Global, Instance, Node, Source, Value, Values};
 use crate::waiting::RunFromPlain;
@@ -124,8 +124,10 @@ impl Walk<'_, '_> {
 
     /// Whether two values convert, their levels aside.
     fn same(&self, work: &mut Work<'_>, left: Value, right: Value) -> Result<bool, Wrong> {
-        let mut converting = Converting::new(self.reader, Levels::Aside);
-        match converting.compare(work, self.depth(), left, right, Comparison::Same) {
+        let same = self
+            .reader
+            .compare(self.depth(), left, right, Comparison::Same);
+        match same.driven(work) {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,
         }
@@ -219,7 +221,10 @@ impl Walk<'_, '_> {
         let mut start = Judged::HOLDS;
         let mut asks = Vec::new();
         for _ in values.len()..count {
-            let premise = self.reader.binder_type(closure, &values).driven(work)?;
+            let premise = self
+                .reader
+                .binder_type_slice(closure, &values)
+                .driven(work)?;
             match judgment_goal(self.reader, work, premise)? {
                 Some((premise_judgment, part)) => {
                     asks.push(self.part(Property::Judgment(premise_judgment), part, context))

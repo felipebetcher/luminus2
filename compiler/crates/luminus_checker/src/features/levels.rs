@@ -93,7 +93,7 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
                     let variables: Vec<_> = (depth..depth + count)
                         .map(|level| store.variable(level))
                         .collect();
-                    sort = reader.result(closure, &variables).driven(work)?;
+                    sort = reader.result_slice(closure, &variables).driven(work)?;
                     depth += count;
                 }
                 Node::Sort { level, .. } => break Ok(level),

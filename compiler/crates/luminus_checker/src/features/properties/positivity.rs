@@ -51,14 +51,17 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
+                    let binder = self
+                        .reader
+                        .binder_type_slice(closure, &values)
+                        .driven(work)?;
                     if self.mentions_declared(work, binder)? {
                         return Ok(Next::Answer(0));
                     }
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, &values).driven(work)?;
+                let result = self.reader.result_slice(closure, &values).driven(work)?;
                 let mut next = Parts::new(vec![1]);
                 next.ask(self.part(Property::Positive, result, context), 0, None);
                 Ok(next.then(false, super::Ending::Nothing))
@@ -316,7 +319,7 @@ fn fields_of(
     let mut fields = Vec::new();
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        let field_type = reader.binder_type(closure, &values).driven(work)?;
+        let field_type = reader.binder_type_slice(closure, &values).driven(work)?;
         let variable = world.store.variable(world.depth(context));
         fields.push(Field {
             term: binder.type_,
@@ -328,7 +331,7 @@ fn fields_of(
         values.push(variable);
         context = world.bind(context, field_type, None);
     }
-    Ok((fields, reader.result(closure, &values).driven(work)?))
+    Ok((fields, reader.result_slice(closure, &values).driven(work)?))
 }
 
 /// The class the sort that ends the declared type of a `type` writes.
@@ -350,7 +353,7 @@ fn stated_sort(
                 let variables: Vec<_> = (depth..depth + count)
                     .map(|level| world.store.variable(level))
                     .collect();
-                sort = reader.result(closure, &variables).driven(work)?;
+                sort = reader.result_slice(closure, &variables).driven(work)?;
                 depth += count;
             }
             Node::Sort { class, .. } => return Ok(class),

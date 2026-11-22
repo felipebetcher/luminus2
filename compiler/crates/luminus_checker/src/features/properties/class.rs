@@ -352,11 +352,14 @@ impl Walk<'_, '_> {
                 let mut values = Vec::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, &values).driven(work)?;
+                    let binder = self
+                        .reader
+                        .binder_type_slice(closure, &values)
+                        .driven(work)?;
                     values.push(self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, &values).driven(work)?;
+                let result = self.reader.result_slice(closure, &values).driven(work)?;
                 let result = self.reader.weak_head(result).driven(work)?;
                 if let Node::Rigid { .. } = self.store().node(result) {
                     TypeClass {
@@ -443,17 +446,23 @@ impl Walk<'_, '_> {
                 Node::FunctionType { closure, .. } => {
                     let mut values = Vec::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let binder = self.reader.binder_type(closure, &values).driven(work)?;
+                        let binder = self
+                            .reader
+                            .binder_type_slice(closure, &values)
+                            .driven(work)?;
                         values.push(self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, binder, None);
                     }
-                    type_ = self.reader.result(closure, &values).driven(work)?;
+                    type_ = self.reader.result_slice(closure, &values).driven(work)?;
                 }
                 // A tuple of propositions is one.
                 Node::TupleType(closure) => {
                     let mut values = Vec::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let field = self.reader.binder_type(closure, &values).driven(work)?;
+                        let field = self
+                            .reader
+                            .binder_type_slice(closure, &values)
+                            .driven(work)?;
                         if !work.nested(|work| self.known_proposition(work, field, context))? {
                             return Ok(false);
                         }
@@ -530,7 +539,10 @@ impl Walk<'_, '_> {
         let mut context = Context::EMPTY;
         let mut variables = Vec::new();
         for _ in 0..parameters {
-            let binder = self.reader.binder_type(closure, &variables).driven(work)?;
+            let binder = self
+                .reader
+                .binder_type_slice(closure, &variables)
+                .driven(work)?;
             variables.push(self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, binder, None);
         }
@@ -579,7 +591,7 @@ impl Walk<'_, '_> {
         for at in 0..fields {
             values.push(self.store().variable(depth - fields + at));
         }
-        self.reader.result(closure, &values).driven(work)
+        self.reader.result_slice(closure, &values).driven(work)
     }
 
     /// The equations of the arguments of two applications of a `type`,
@@ -608,11 +620,11 @@ impl Walk<'_, '_> {
                 right: right[position],
                 left_type: self
                     .reader
-                    .binder_type(closure, &left[..position])
+                    .binder_type_slice(closure, &left[..position])
                     .driven(work)?,
                 right_type: self
                     .reader
-                    .binder_type(closure, &right[..position])
+                    .binder_type_slice(closure, &right[..position])
                     .driven(work)?,
             });
         }

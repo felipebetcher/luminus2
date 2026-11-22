@@ -37,7 +37,7 @@ use luminus_terms::{FractionLaw, FractionLawKind, Known, Operation, Stating};
 use super::{
     EXACT_QUOTIENT, Hole, Polynomial, Said, Sort, add, constant, facts_of, multiplied, single,
 };
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{Environment, Global, Instance, Node, Value};
 use crate::waiting::RunFromPlain;
@@ -296,10 +296,11 @@ impl Hole<'_, '_> {
         met: Value,
         sort: u32,
     ) -> Result<Polynomial, Wrong> {
-        let mut converting = Converting::new(self.reader, Levels::Aside);
         for &(atom, of, unknown) in &self.atoms {
             if of == Sort::Fraction(sort)
-                && converting.compare(work, self.depth, atom, met, Comparison::Same)?
+                && (self.reader)
+                    .compare(self.depth, atom, met, Comparison::Same)
+                    .driven(work)?
             {
                 return Ok(single(unknown));
             }
@@ -347,7 +348,7 @@ impl Hole<'_, '_> {
         let count = reader.binders(closure).min(arguments.len());
         let mut values: Vec<Value> = arguments.iter().take(parameters).copied().collect();
         for &field in arguments.iter().take(count).skip(parameters) {
-            let field_type = reader.binder_type(closure, &values).driven(work)?;
+            let field_type = reader.binder_type_slice(closure, &values).driven(work)?;
             values.push(field);
             let field_type = reader.weak_head(field_type).driven(work)?;
             let Node::Rigid { global, .. } = self.store().node(field_type) else {
@@ -468,10 +469,11 @@ pub(crate) fn stated_law(
     };
     let mut hole = Hole::new(reader, reader.depth, luminus_structures::Map::default());
     let (types, values) = hole.opened(work, closure)?;
-    let result = reader.result(closure, &values).driven(work)?;
-    let mut converting = Converting::new(reader, Levels::Aside);
-    let mut same = |work: &mut Work<'_>, depth, left, right| {
-        converting.compare(work, depth, left, right, Comparison::Same)
+    let result = reader.result_slice(closure, &values).driven(work)?;
+    let same = |work: &mut Work<'_>, depth, left, right| {
+        reader
+            .compare(depth, left, right, Comparison::Same)
+            .driven(work)
     };
     // What a binder or the result says, as facts.
     let says = |hole: &mut Hole<'_, '_>, work: &mut Work<'_>, value| -> Result<_, Wrong> {

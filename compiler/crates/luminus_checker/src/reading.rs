@@ -68,7 +68,7 @@ pub(crate) use self::fractions::stated_law;
 
 use crate::arithmetic::System;
 use crate::certificate::Read;
-use crate::convert::{Comparison, Converting, Levels};
+use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::features::properties::depth::{Bound, Reach};
 use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
@@ -408,7 +408,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             match self.store().node(value) {
                 Node::FunctionType { closure, .. } => {
                     let (binders, values) = self.opened(work, closure)?;
-                    let result = self.reader.result(closure, &values).driven(work)?;
+                    let result = self.reader.result_slice(closure, &values).driven(work)?;
                     return Ok(Some((binders, result)));
                 }
                 Node::Waits { .. } => match self.reader.open(value).driven(work)? {
@@ -431,7 +431,10 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut types = Vec::with_capacity(count);
         let mut values = Vec::with_capacity(count);
         for _ in 0..count {
-            let type_ = self.reader.binder_type(closure, &values).driven(work)?;
+            let type_ = self
+                .reader
+                .binder_type_slice(closure, &values)
+                .driven(work)?;
             types.push(type_);
             values.push(self.variable(type_));
         }
@@ -574,7 +577,10 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut values = before;
         let mut each = Vec::new();
         for _ in values.len()..self.reader.binders(closure) {
-            let field = self.reader.binder_type(closure, &values).driven(work)?;
+            let field = self
+                .reader
+                .binder_type_slice(closure, &values)
+                .driven(work)?;
             each.push(self.proposition(work, field)?);
             values.push(self.variable(field));
         }
@@ -622,7 +628,10 @@ impl<'w, 'b> Hole<'w, 'b> {
         let mut differences = Vec::new();
         let mut values = Vec::new();
         for _ in 0..self.reader.binders(closure) {
-            let binder = self.reader.binder_type(closure, &values).driven(work)?;
+            let binder = self
+                .reader
+                .binder_type_slice(closure, &values)
+                .driven(work)?;
             match crossed(facts_of(self.proposition(work, binder)?)) {
                 Said::Facts(forms) => guards.extend(forms),
                 Said::Strict(forms) => strict.extend(forms),
@@ -631,7 +640,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             values.push(self.variable(binder));
         }
-        let result = self.reader.result(closure, &values).driven(work)?;
+        let result = self.reader.result_slice(closure, &values).driven(work)?;
         // A strict fact is a guard of nothing: its negation alone is read.
         if !strict.is_empty() {
             let said = facts_of(self.proposition(work, result)?);
@@ -789,8 +798,10 @@ impl<'w, 'b> Hole<'w, 'b> {
             let read = match bound {
                 Bound::Number(number) => self.read_number(work, number, Sort::Natural)?,
                 Bound::Part(part) => {
-                    let mut converting = Converting::new(self.reader, Levels::Aside);
-                    if converting.compare(work, self.depth, whole, part, Comparison::Same)? {
+                    let same = self
+                        .reader
+                        .compare(self.depth, whole, part, Comparison::Same);
+                    if same.driven(work)? {
                         return Ok(None);
                     }
                     // A part nothing computes reaches itself: its `depth`
@@ -888,7 +899,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             for position in parameters..arguments.len() {
                 let field_type = self
                     .reader
-                    .binder_type(closure, &arguments[..position])
+                    .binder_type_slice(closure, &arguments[..position])
                     .driven(work)?;
                 let part = self.read_number(
                     work,
@@ -1011,9 +1022,12 @@ impl<'w, 'b> Hole<'w, 'b> {
     /// its sort it converts with.
     fn atom(&mut self, work: &mut Work<'_>, met: Value, sort: Sort) -> Result<Polynomial, Wrong> {
         let mut found = None;
-        let mut converting = Converting::new(self.reader, Levels::Aside);
         for &(atom, of, unknown) in &self.atoms {
-            if of == sort && converting.compare(work, self.depth, atom, met, Comparison::Same)? {
+            if of == sort
+                && (self.reader)
+                    .compare(self.depth, atom, met, Comparison::Same)
+                    .driven(work)?
+            {
                 found = Some(unknown);
                 break;
             }

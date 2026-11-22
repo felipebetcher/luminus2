@@ -150,7 +150,7 @@ pub(crate) fn cell_stands(
             return Err(mismatch());
         }
         let stated = reader
-            .binder_type(closure, &values)
+            .binder_type_slice(closure, &values)
             .driven(work)
             .map_err(refuse)?;
         needed.push((context, named.type_, stated));
@@ -160,7 +160,7 @@ pub(crate) fn cell_stands(
         return Err(mismatch());
     }
     let stated = reader
-        .binder_type(closure, &values)
+        .binder_type_slice(closure, &values)
         .driven(work)
         .map_err(refuse)?;
     needed.push((context, binder.type_, stated));
@@ -326,7 +326,7 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
             return Err(refuse(Wrong::Malformed));
         }
         reader
-            .result(closure, &[held, count, list])
+            .result_slice(closure, &[held, count, list])
             .driven(work)
             .map_err(refuse)
     };
