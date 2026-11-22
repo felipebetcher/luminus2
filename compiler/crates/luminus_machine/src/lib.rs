@@ -55,6 +55,10 @@ pub struct Counts {
     /// Questions asked and answered at once, by a question open on the
     /// asker.
     pub answered_at_once: u64,
+    /// Requirements made, and those that stopped to wait at least once
+    /// before they ended.
+    pub requirements: u64,
+    pub requirements_waited: u64,
 }
 
 pub struct Machine<'w, W: Shareable + 'w, R: Rules<'w, W>> {
@@ -316,11 +320,15 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     self.check_frozen();
                     match self.tasks.get(id) {
                         None => return true,
-                        Some(task) if matches!(task.state, State::Waiting(_)) => break,
+                        Some(task) if matches!(task.state, State::Waiting(_)) => {
+                            self.requirement_waits(id);
+                            break;
+                        }
                         Some(_) => continue,
                     }
                 }
                 Some(Wait::Fact(fact)) => {
+                    self.requirement_waits(id);
                     self.waiting.entry(fact).or_default().push(id);
                     if let Fact::Owned { block, .. } = fact {
                         self.waiting_by_block.entry(block).or_default().push(id);
@@ -328,10 +336,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     break;
                 }
                 Some(Wait::Answering) => {
+                    self.requirement_waits(id);
                     self.answering.push(id);
                     break;
                 }
-                Some(Wait::Waiter | Wait::Opener) => break,
+                Some(Wait::Waiter | Wait::Opener) => {
+                    self.requirement_waits(id);
+                    break;
+                }
             }
         }
         if let Some(task) = self.tasks.get(id)
@@ -343,6 +355,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         self.recount(id);
         true
+    }
+
+    /// A requirement's task stops to wait: marked, once.
+    fn requirement_waits(&mut self, id: TaskId) {
+        let task = self.task_mut(id);
+        if matches!(task.bottom, Bottom::Requirement { .. }) {
+            task.waited = true;
+        }
     }
 
     /// The task may step: it goes on the queue. What it waited on may have

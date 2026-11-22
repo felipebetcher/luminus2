@@ -33,7 +33,7 @@ use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
+use luminus_rules::{Array, Feature, Refusal, ask, indices, require, rule};
 use luminus_terms::Term;
 use luminus_terms::{Binders, Class, Declaration, Default, Form, Kind, Read, SequenceStatement};
 
@@ -43,7 +43,6 @@ use crate::computation::{calls_through, parameters_named};
 use crate::features::answers::{
     At, Binder, Body, Builds, Call, Event, Hold, Parts, Role, Stands, answer, event, hold_of, place,
 };
-use crate::features::conversion::same;
 use crate::features::properties::class::TypeClass;
 use crate::features::properties::{Fit, Property};
 use crate::features::{Here, computed, evaluated, never_built, read_type, sort_level, stepped};
@@ -99,7 +98,7 @@ pub(crate) fn infer_function_type<'w, 'b>(
         levels = levels.with(level, world);
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
+            require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
         }
         if keyed && binder.constant {
             running.key(here, (binders, index))?;
@@ -301,7 +300,7 @@ pub(crate) fn check_function<'w, 'b>(
         (budget, (type_, closed)) = stepped(asked, budget, step, world).await?;
         if let Some(mark) = binder.mark {
             let at = here.part(binder.type_, context, None);
-            ask(world.fits(at, type_, context, Fit::Mark(mark))).await?;
+            require(world.fits(at, type_, context, Fit::Mark(mark)), &[], ()).await;
         }
         let step = move |root: Root<'_, 'w>| {
             let region = root.region();
@@ -314,12 +313,12 @@ pub(crate) fn check_function<'w, 'b>(
         let asked_type;
         (budget, asked_type) = computed(asked, budget, step, world).await?;
         let depth = world.depth(context);
-        same(asked, (context, type_, asked_type), world).await?;
+        require(world.same_as(asked, (context, type_, asked_type)), &[], ()).await;
         let asked_mark = world.binder_mark(closure, index);
         if binder.mark != asked_mark {
             let at = here.part(binder.type_, context, None);
             let alike = Fit::Alike(binder.mark, asked_mark);
-            ask(world.fits(at, type_, context, alike)).await?;
+            require(world.fits(at, type_, context, alike), &[], ()).await;
         }
         let hold = match standing {
             Standing::Erased => Hold::Ghost,
@@ -329,7 +328,7 @@ pub(crate) fn check_function<'w, 'b>(
         // (`properties/chooses.rs`).
         if standing == Standing::Runs && hold != Hold::Ghost && !closed {
             let at = here.part(binder.type_, context, None);
-            ask(world.fits(at, type_, context, Fit::InProgram)).await?;
+            require(world.fits(at, type_, context, Fit::InProgram), &[], ()).await;
         }
         // A binder of a type no value of which can be built ends every
         // path of the body.
@@ -370,7 +369,12 @@ pub(crate) fn check_function<'w, 'b>(
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
     if standing == Standing::Runs && expected_kind == Kind::Runs {
-        ask(world.fits(here.asked, result, context, Fit::InProgram)).await?;
+        require(
+            world.fits(here.asked, result, context, Fit::InProgram),
+            &[],
+            (),
+        )
+        .await;
     }
     let mut parts = event(asked, (parts, Event::Binds(bound)), world).await?;
     let typed = {

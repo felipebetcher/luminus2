@@ -21,7 +21,7 @@
 use luminus_rules::InRun;
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
+use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, require, rule};
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
 
 use super::class::{Answer, TypeClass};
@@ -107,7 +107,12 @@ pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(
         _ => return Ok(()),
     };
     if let Some(mark) = mark {
-        ask(world.fits(at, type_, Context::EMPTY, Fit::Mark(mark))).await?;
+        require(
+            world.fits(at, type_, Context::EMPTY, Fit::Mark(mark)),
+            &[],
+            (),
+        )
+        .await;
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.

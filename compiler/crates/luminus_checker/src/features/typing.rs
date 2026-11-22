@@ -3,11 +3,10 @@
 //! by inferring its type and fitting it where the type asked is. A type
 //! given for a marked sort belongs to it by its class (`properties`).
 
-use luminus_rules::{Refusal, ask, rule};
+use luminus_rules::{Refusal, ask, require, rule};
 
 use crate::World;
 use crate::features::answers::{Parts, Stands, answer, place};
-use crate::features::conversion::fits;
 use crate::features::properties::Fit;
 use crate::features::{evaluated, weak_head};
 use crate::questions::{Check, Infer};
@@ -38,7 +37,12 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
         parts.part(answered)
     };
     let found_type = found.type_(world);
-    fits(asked, (asked.context, found_type, expected), world).await?;
+    require(
+        world.fits_where(asked, (asked.context, found_type, expected)),
+        &[],
+        (),
+    )
+    .await;
     // A type given for a marked sort belongs to it by its class.
     let (budget, head) = weak_head(asked, Budget::new(), expected, world).await?;
     if let Node::Sort {
@@ -47,7 +51,12 @@ pub(crate) fn check_by_type<'b>(question: Check, world: &World<'b>) -> Result<Ty
     {
         let read = (asked.context, asked.term);
         let (_, type_) = evaluated(asked, budget, read, world).await?;
-        ask(world.fits(asked, type_, asked.context, Fit::Sort(sort))).await?;
+        require(
+            world.fits(asked, type_, asked.context, Fit::Sort(sort)),
+            &[],
+            (),
+        )
+        .await;
     }
     let parts = place(asked, (parts, found, Stands::Value), world).await?;
     answer(asked, (parts, expected), world).await

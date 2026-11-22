@@ -57,8 +57,8 @@ use luminus_terms::Block;
 
 use crate::features::block::{AdmitBlock, Blocks, Settled};
 use crate::features::{
-    block, casts, constants, copies, decided, declarations, functions, known, levels, matches,
-    memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
+    block, casts, constants, conversion, copies, decided, declarations, functions, known, levels,
+    matches, memory, mentions, numbers, properties, sequences, sorts, tuples, typing, variables,
 };
 use crate::questions::{
     ApForm, ApplicationForm, ArrayForm, CastForm, CutForm, DecidedForm, FieldForm, FunctionForm,
@@ -126,6 +126,7 @@ fn admit_with_room(block: &Block) -> (Verdict, String, Option<Table>) {
                 .rule(block::declare)
                 .rule(block::define)
         })
+        .feature::<conversion::Conversion, _>(|feature| feature.rule(conversion::compare))
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))
         .feature::<layout::Layouts, _>(|feature| feature.rule(layout::laid_out))

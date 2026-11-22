@@ -158,6 +158,8 @@ pub struct Task {
     /// belongs to.
     pub bottom_recording: Option<crate::memory::RecordingId>,
     pub belongs_to: Vec<crate::memory::RecordingId>,
+    /// Whether a requirement has stopped to wait.
+    pub waited: bool,
     /// The spaces it is counted as active in, each with when it was made,
     /// and what it was counted for: its space and what it waited on.
     pub counted: Vec<(SpaceId, u64)>,
@@ -181,6 +183,7 @@ impl Task {
             counted_for: None,
             bottom_recording: self.bottom_recording,
             belongs_to: self.belongs_to.clone(),
+            waited: self.waited,
             frames: self
                 .frames
                 .iter()
@@ -209,6 +212,7 @@ impl Task {
             counted_for: None,
             bottom_recording: None,
             belongs_to: Vec::new(),
+            waited: false,
             frames: Vec::new(),
             bottom,
             context,
@@ -553,6 +557,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     Err(_) => false,
                 };
                 let space = self.task(id).space;
+                self.counts.requirements_waited += u64::from(self.task(id).waited);
                 let (own, belongs_to) = (
                     self.task(id).bottom_recording,
                     self.task(id).belongs_to.clone(),
@@ -678,6 +683,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                     context,
                     space,
                 );
+                self.counts.requirements += 1;
                 if stage == Stage::PROPAGATION {
                     let mut checking = checking;
                     checking.belongs_to = self.requirement_runs(id);

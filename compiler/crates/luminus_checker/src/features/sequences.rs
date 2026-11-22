@@ -55,7 +55,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Boxed, Feature, InRun, Refusal, ask, indices, rule};
+use luminus_rules::{Array, Boxed, Feature, InRun, Refusal, ask, indices, require, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 
 use crate::World;
@@ -63,7 +63,6 @@ use crate::compile_time::decided;
 use crate::features::answers::{
     Binder, Event, Fields, Hold, Holding, Parts, Stands, absorb, answer, event, hold_of, place,
 };
-use crate::features::conversion::fits;
 use crate::features::properties::Fit;
 use crate::features::properties::proofs::Reading;
 use crate::features::taking_apart::{
@@ -157,7 +156,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 parts = placed;
                 if let Some(mark) = mark {
                     let at = inside.part(type_, context, None);
-                    ask(world.fits(at, declared, context, Fit::Mark(mark))).await?;
+                    require(world.fits(at, declared, context, Fit::Mark(mark)), &[], ()).await;
                 }
                 // A `ghost` binding is erased, and the checker computes a
                 // constant: nothing is counted in either.
@@ -181,7 +180,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                 };
                 if standing == Standing::Runs && hold != Hold::Ghost && !constant {
                     let at = inside.part(type_, context, None);
-                    ask(world.fits(at, declared, context, Fit::InProgram)).await?;
+                    require(world.fits(at, declared, context, Fit::InProgram), &[], ()).await;
                 }
                 let ghost = mark == Some(luminus_terms::Class::Ghost);
                 let stands = Stands::Bound {
@@ -445,7 +444,12 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                         rest: motive,
                     },
                     Ending::Checked { sequence, rest } => {
-                        fits(inside.asked, (context, motive, rest), world).await?;
+                        require(
+                            world.fits_where(inside.asked, (context, motive, rest)),
+                            &[],
+                            (),
+                        )
+                        .await;
                         Ending::Checked {
                             sequence,
                             rest: motive,

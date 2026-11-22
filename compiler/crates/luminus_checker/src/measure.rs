@@ -66,6 +66,8 @@ pub(crate) fn measure(
         rounds,
         rounds_again,
         answered_at_once,
+        requirements,
+        requirements_waited,
     } = counts;
     let regions = luminus_rules::region_measure();
     let most_fuel_spent = crate::waiting::most_fuel_spent();
@@ -73,6 +75,7 @@ pub(crate) fn measure(
     let line = format!(
         "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
+         requirements={requirements}\trequirements_waited={requirements_waited}\t\
          steps={steps}\tcomputations={}\tstopped={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
          waited_in_place={}\ttrials={}\ttrial_instructions={}\t\

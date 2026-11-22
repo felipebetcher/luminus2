@@ -20,14 +20,13 @@
 
 use luminus_rules::Root;
 use luminus_rules::{
-    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, rule,
+    Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, require, rule,
 };
 use luminus_rules::{InRun, waits};
 use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Read, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::features::conversion::fits;
 use crate::features::stepped;
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Value,
@@ -183,7 +182,12 @@ pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(),
                 let (context, found, expected) = pairs.read(world)[pair];
                 for side in indices(0..2) {
                     let (found, expected) = [(found, expected), (expected, found)][side];
-                    fits(at(context), (context, found, expected), world).await?;
+                    require(
+                        world.fits_where(at(context), (context, found, expected)),
+                        &[],
+                        (),
+                    )
+                    .await;
                 }
             }
             let step = move |root: Root<'_, 'w>| {
