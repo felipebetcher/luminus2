@@ -26,8 +26,9 @@ let steps = ref 0
 let tick () = incr steps
 
 (* Terms: a head over arguments, numbered from [term_base] up, one number
-   for each term (equal by its shape, the same number). A number below it
-   is a literal, an atom of its own, or a cell's name. *)
+   for each term (equal by its shape, the same number), 16 apart as codes
+   are, so one more than a term is no term. A number below it is a
+   literal, an atom of its own, or a cell's name. *)
 let term_base = 1 lsl 40
 let terms : (int * int list, int) Hashtbl.t = Hashtbl.create 64
 let term_back : (int, int * int list) Hashtbl.t = Hashtbl.create 64
@@ -35,5 +36,5 @@ let term_next = ref term_base
 let make h args =
   match Hashtbl.find_opt terms (h, args) with
   | Some n -> n
-  | None -> let n = !term_next in incr term_next; Hashtbl.add terms (h, args) n; Hashtbl.add term_back n (h, args); n
+  | None -> let n = !term_next in term_next := !term_next + 16; Hashtbl.add terms (h, args) n; Hashtbl.add term_back n (h, args); n
 let parts v = if v >= term_base then Hashtbl.find_opt term_back v else None

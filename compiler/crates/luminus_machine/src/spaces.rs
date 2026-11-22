@@ -26,7 +26,7 @@ pub enum Fact {
         block: Key,
         form: ValueId,
     },
-    /// A hole's filling.
+    /// A hole's binding, in each layer that binds it.
     Made(Cell),
     /// A cell named by a value no step made: nothing tells it.
     Unmade(ValueId),
@@ -81,8 +81,12 @@ pub enum Failure {
     /// The refusal its body answered.
     Refused(Refusal),
     /// What a task of a space refused as stuck waited on, where it waited
-    /// on a fact.
+    /// on a fact, or a hole its script waited for the store around to bind.
     Stuck(Option<Fact>),
+    /// An equation of two values the language's rule found apart.
+    Unequal(ValueId, ValueId),
+    /// A binding whose value reaches its own hole.
+    Cycle(Cell, ValueId),
 }
 
 /// Each fact's value in a space, and the order the facts came in.
@@ -203,6 +207,11 @@ pub struct Space {
     /// they were listed: one that has moved on since is passed over where
     /// they are read (`freezing.rs`).
     pub whole_readers: luminus_structures::Set<TaskId>,
+    /// The holes made outside it that it binds and the view around it
+    /// leaves unbound (`holes.rs`), and the spaces it is counted active in
+    /// for them, each with when it was made.
+    pub script: Vec<Cell>,
+    pub script_counted: Vec<(SpaceId, u64)>,
 }
 
 impl Space {
@@ -231,6 +240,8 @@ impl Space {
             choices: std::collections::BinaryHeap::new(),
             frozen: Vec::new(),
             whole_readers: luminus_structures::Set::new(),
+            script: Vec::new(),
+            script_counted: Vec::new(),
         }
     }
 }

@@ -126,16 +126,19 @@ impl Words<'_> {
     }
 }
 
-/// A value a program names: a literal, or what its `index`-th latest ask
-/// gave (lang.ml `value`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// A value a program names: a literal, what its `index`-th latest ask
+/// gave, a head over arguments, or an argument of the term whose code a
+/// latest ask gave (lang.ml `value`).
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Value {
     Literal(u32),
     Latest(u32),
+    Term(u32, Vec<Value>),
+    Part(u32, u32),
 }
 
 /// A fact a program names (lang.ml `fact_e`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Fact {
     /// A block's fact, by the block's index and its number.
     Owned { block: u32, number: u32 },
@@ -144,10 +147,12 @@ pub enum Fact {
     /// The cell whose code, plus one, a latest ask gave (`ValueAt` of a
     /// defined variable reads a value's code).
     Coded(u32),
+    /// The cell a value is.
+    Named(Value),
 }
 
 /// What a program asks (lang.ml `question_e`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Question {
     Final(Fact),
     AtLeast(Fact, Value),
@@ -158,6 +163,8 @@ pub enum Question {
     InForce,
     ValueAt,
     RuledOnSlot(u32),
+    /// A question asked on the view of the variable at a level.
+    RuledAt(u32, u32),
 }
 
 /// How a put changes the scope (lang.ml `put_e`).
@@ -181,6 +188,16 @@ pub enum Program {
     Attempt(Box<Program>, Box<Program>, Box<Program>),
     Define(Value, Box<Program>, Box<Program>),
     Put(Change, Box<Program>, Box<Program>),
+    /// An answer, or a refusal, that carries a value.
+    Give(Value),
+    RefuseOf(Value),
+    /// Where two values are one, the first; else the second.
+    Same(Value, Value, Box<Program>, Box<Program>),
+    /// A check on the view of the variable at a level.
+    CheckAt(u32, u32, Value, Box<Program>),
+    /// A body with a value in slot 0 of its scope; then one way on its
+    /// answer, another on its refusal.
+    DefineOr(Value, Box<Program>, Box<Program>, Box<Program>),
 }
 
 /// What a block ended with.
@@ -322,6 +339,11 @@ fn value_of(expression: &Expression) -> Result<Value, String> {
     match expression.tagged()? {
         ("lit", [n]) => Ok(Value::Literal(n.number()?)),
         ("var", [i]) => Ok(Value::Latest(i.number()?)),
+        ("term", [head, arguments @ ..]) => Ok(Value::Term(
+            head.number()?,
+            arguments.iter().map(value_of).collect::<Result<_, _>>()?,
+        )),
+        ("part", [i, j]) => Ok(Value::Part(i.number()?, j.number()?)),
         _ => Err(format!("not a value: `{expression}`")),
     }
 }
@@ -334,6 +356,7 @@ fn fact_of(expression: &Expression) -> Result<Fact, String> {
         }),
         ("cell", [i]) => Ok(Fact::Cell(i.number()?)),
         ("coded", [i]) => Ok(Fact::Coded(i.number()?)),
+        ("named", [value]) => Ok(Fact::Named(value_of(value)?)),
         _ => Err(format!("not a fact: `{expression}`")),
     }
 }
@@ -354,6 +377,7 @@ fn question_of(expression: &Expression) -> Result<Question, String> {
         ("at-least", [fact, value]) => Ok(Question::AtLeast(fact_of(fact)?, value_of(value)?)),
         ("ruled", [kind]) => Ok(Question::Ruled(kind.number()?)),
         ("ruled-in", [kind]) => Ok(Question::RuledOnSlot(kind.number()?)),
+        ("ruled-at", [kind, level]) => Ok(Question::RuledAt(kind.number()?, level.number()?)),
         _ => Err(format!("not a question: `{expression}`")),
     }
 }
@@ -409,14 +433,42 @@ pub fn program_of(expression: &Expression) -> Result<Program, String> {
             };
             Ok(Program::Put(change, boxed(body)?, boxed(then)?))
         }
+        ("give", [value]) => Ok(Program::Give(value_of(value)?)),
+        ("refuse-of", [value]) => Ok(Program::RefuseOf(value_of(value)?)),
+        ("same", [first, second, then, otherwise]) => Ok(Program::Same(
+            value_of(first)?,
+            value_of(second)?,
+            boxed(then)?,
+            boxed(otherwise)?,
+        )),
+        ("check-at", [kind, level, value, then]) => Ok(Program::CheckAt(
+            kind.number()?,
+            level.number()?,
+            value_of(value)?,
+            boxed(then)?,
+        )),
+        ("define-or", [value, body, then, otherwise]) => Ok(Program::DefineOr(
+            value_of(value)?,
+            boxed(body)?,
+            boxed(then)?,
+            boxed(otherwise)?,
+        )),
         _ => Err(format!("not a program: `{expression}`")),
     }
 }
 
 fn value_expression(value: &Value) -> Expression {
+    let word = |text: &str| Expression::Word(text.to_string());
     match value {
-        Value::Literal(n) => Expression::List(vec![Expression::Word("lit".into()), number(*n)]),
-        Value::Latest(i) => Expression::List(vec![Expression::Word("var".into()), number(*i)]),
+        Value::Literal(n) => Expression::List(vec![word("lit"), number(*n)]),
+        Value::Latest(i) => Expression::List(vec![word("var"), number(*i)]),
+        Value::Term(head, arguments) => Expression::List(
+            [word("term"), number(*head)]
+                .into_iter()
+                .chain(arguments.iter().map(value_expression))
+                .collect(),
+        ),
+        Value::Part(i, j) => Expression::List(vec![word("part"), number(*i), number(*j)]),
     }
 }
 
@@ -428,6 +480,7 @@ fn fact_expression(fact: &Fact) -> Expression {
         }
         Fact::Cell(i) => Expression::List(vec![word("cell"), number(*i)]),
         Fact::Coded(i) => Expression::List(vec![word("coded"), number(*i)]),
+        Fact::Named(value) => Expression::List(vec![word("named"), value_expression(value)]),
     }
 }
 
@@ -447,6 +500,9 @@ fn question_expression(question: &Question) -> Expression {
         Question::InForce => word("force"),
         Question::ValueAt => word("value"),
         Question::RuledOnSlot(kind) => Expression::List(vec![word("ruled-in"), number(*kind)]),
+        Question::RuledAt(kind, level) => {
+            Expression::List(vec![word("ruled-at"), number(*kind), number(*level)])
+        }
     }
 }
 
@@ -501,6 +557,29 @@ fn program_expression(program: &Program) -> Expression {
             }),
             program_expression(body),
             program_expression(then),
+        ]),
+        Program::Give(value) => list(vec![word("give"), value_expression(value)]),
+        Program::RefuseOf(value) => list(vec![word("refuse-of"), value_expression(value)]),
+        Program::Same(first, second, then, otherwise) => list(vec![
+            word("same"),
+            value_expression(first),
+            value_expression(second),
+            program_expression(then),
+            program_expression(otherwise),
+        ]),
+        Program::CheckAt(kind, level, value, then) => list(vec![
+            word("check-at"),
+            number(*kind),
+            number(*level),
+            value_expression(value),
+            program_expression(then),
+        ]),
+        Program::DefineOr(value, body, then, otherwise) => list(vec![
+            word("define-or"),
+            value_expression(value),
+            program_expression(body),
+            program_expression(then),
+            program_expression(otherwise),
         ]),
     }
 }

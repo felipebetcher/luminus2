@@ -8,7 +8,9 @@ What a feature is written against, and all it sees of the engine:
   made of the `Value`s this crate gives them, a pair among them, since
   the word of a handle is numbered by the order of the steps.
 - `Question` (its answer, its law, its stage, how two answers join, what
-  it assumes of itself, whether it is a block's) and `Fact` (what it holds, and where it is read
+  it assumes of itself, whether it is a block's), `Equation` (the question
+  that takes apart two values of holes, what a value's shape is, and the
+  value of a hole: a language declares one with `equation`) and `Fact` (what it holds, and where it is read
   whole, the value it starts from, and its order, by which a space
   freezes facts of one kind read whole). Each names the `Feature` that owns it. `Join` is how a tell of
   a fact joins and when it is final, given the language's shared state:

@@ -14,17 +14,25 @@ const CORPUS: &str = include_str!("corpus/quick.txt");
 /// itself (2) or every contribution (3, which asks 2): a program
 /// `ends_alike_unrounded` covers.
 fn unrounded(program: &Program) -> bool {
-    let rounded = |kind: &u32| matches!(kind, 2 | 3);
+    let rounded = |kind: &u32| matches!(kind, 2 | 3 | 25 | 26 | 40..=49);
     match program {
-        Program::Answer(_) | Program::Refused | Program::Refuse(_) => true,
+        Program::Answer(_)
+        | Program::Refused
+        | Program::Refuse(_)
+        | Program::Give(_)
+        | Program::RefuseOf(_) => true,
         Program::Ask(question, then, otherwise) => {
-            !matches!(question, Question::Ruled(kind) | Question::RuledOnSlot(kind) if rounded(kind))
+            !matches!(question, Question::Ruled(kind) | Question::RuledOnSlot(kind) | Question::RuledAt(kind, _) if rounded(kind))
                 && unrounded(then)
                 && unrounded(otherwise)
         }
         Program::Tell(_, _, then) => unrounded(then),
-        Program::Check(kind, _, then) | Program::CheckOnSlot(kind, _, then) => {
-            !rounded(kind) && unrounded(then)
+        Program::Check(kind, _, then)
+        | Program::CheckOnSlot(kind, _, then)
+        | Program::CheckAt(kind, _, _, then) => !rounded(kind) && unrounded(then),
+        Program::Same(_, _, then, otherwise) => unrounded(then) && unrounded(otherwise),
+        Program::DefineOr(_, body, then, otherwise) => {
+            unrounded(body) && unrounded(then) && unrounded(otherwise)
         }
         Program::Attempt(body, then, otherwise) => {
             unrounded(body) && unrounded(then) && unrounded(otherwise)
@@ -52,7 +60,7 @@ fn every_case_reads_and_prints_back_as_it_was() {
         assert_eq!(case.expression().to_string(), line, "line {number}");
         count += 1;
     }
-    assert_eq!(count, 4471);
+    assert_eq!(count, 4627);
 }
 
 fn tagged(head: &str, items: Vec<Expression>) -> String {
@@ -81,16 +89,15 @@ fn compare(
         ran += 1;
         let system: &'static [(u32, Program)] = Box::leak(case.rules.clone().into_boxed_slice());
         let world = luminus_rules::Kept::new();
-        let mut machine = Machine::conduct(
-            language::language(system),
-            &world,
-            &[asked(FIRST_BLOCK), asked(FIRST_BLOCK + 1)],
-        );
+        let blocks: Vec<_> = (0..case.verdicts.len() as u32)
+            .map(|block| asked(FIRST_BLOCK + block))
+            .collect();
+        let mut machine = Machine::conduct(language::language(system), &world, &blocks);
         machine.remembers(remembers);
         if let Some(seed) = seed {
             machine.draw_order(seed);
         }
-        let written = language::run(&mut machine);
+        let written = language::run(&mut machine, blocks.len() as u32);
         taken += machine.answers_taken();
         let mut wrong = Vec::new();
         if tagged("verdicts", written.verdicts.clone())

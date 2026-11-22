@@ -209,6 +209,27 @@ impl Names {
         a.len() < b.len()
     }
 
+    /// Whether hole `a` was made before hole `b` in the text: the earlier
+    /// place, the outermost step first. Of two holes made in one space the
+    /// later is bound to the earlier (`holes.rs`).
+    pub fn made_earlier(&self, a: luminus_rules::Cell, b: luminus_rules::Cell) -> bool {
+        let steps = |cell| match self.cell_name(cell) {
+            CellName::Hole { place, .. } => {
+                let mut steps = self.named_steps(place);
+                steps.reverse();
+                steps
+            }
+            CellName::Name { .. } => Vec::new(),
+        };
+        let (a, b) = (steps(a), steps(b));
+        for (x, y) in a.iter().zip(&b) {
+            if x != y {
+                return x < y;
+            }
+        }
+        a.len() < b.len()
+    }
+
     // ------------------------------------------------------------ scopes
 
     pub fn depth(&self, scope: List<Binding>) -> usize {

@@ -1,0 +1,524 @@
+//! The holes (Machine.v "the holes"; ALGORITHM.md "The holes").
+//!
+//! A layer binds a hole at most once: to a value, as first told in the view
+//! of the space that told it, or to another hole. A binding is a fact of
+//! the layer, `Fact::Made`, so the spaces that bind a hole are its holders,
+//! as for every fact. A space's view of the holes is its own layer first,
+//! then the layers around it: the innermost holder on its chain.
+//!
+//! The engine never unifies. A tell `x = v` leads each side to an unbound
+//! hole or to a value with a head (`lead`); it binds the unbound hole, of
+//! two the one made deeper, or of two made in one space the one made later
+//! in the text to the earlier (`Names::made_earlier`). Where both sides lead to values that are not one value, a
+//! task in the teller's space asks the language's equation of the two
+//! (`Rules::equating`), and its refusal fails the attempt the space is in.
+//!
+//! What a space binds of the holes made outside it, which the view around
+//! it leaves unbound, is its script (`Space::script`): it keeps the space
+//! from being stable, as a task waiting on such a hole does, and is
+//! counted in the spaces around it as a task is (`recount_script`). Where
+//! a layer around comes to bind a hole a space inside binds too, the space
+//! inside gets an equation of the two values (`bound_in`).
+//!
+//! As a step ends, a space whose view holds a cycle that the view around
+//! it does not fails, the earliest in the text first (`refute_cycles`).
+//! The cycles are Machine.v's `cycle_in`: a binding to a value with a head
+//! that reaches its own hole, every binding on the chain counted, an inner
+//! one's shadowed one too.
+//!
+//! Time: a lead crosses O(d) layers for each link it follows; a binding is
+//! O(1) and an equation task for each holder of the hole inside the binder;
+//! a read of entailment visits each pair of values once (Huet). The check
+//! for cycles, after a step that bound a hole, scans the views of the
+//! spaces inside each binder: O(those spaces · the bindings each sees · a
+//! search), which ALGORITHM.md's search bounds tighter but misses a cycle
+//! through a shadowed binding.
+
+use luminus_rules::{Cell, Reason, Refusal, Rules, Shape, Shareable, ValueId};
+use luminus_structures::Set;
+
+use crate::names::Context;
+use crate::spaces::{Fact, Failure};
+use crate::task::{Bottom, Frame, State, Task};
+use crate::{Machine, SpaceId, TaskId};
+
+/// Where a hole or a value leads in a view: an unbound hole, or a value
+/// with a head.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Lead {
+    Hole(Cell),
+    Term(ValueId),
+}
+
+/// A hole and a value compared in a view (Machine.v `compared`): the same
+/// term once every hole is followed; not yet, with the unbound holes where
+/// they differ; or apart, with two heads that differ.
+pub(crate) enum Compared {
+    Same,
+    Unsettled(Vec<Cell>),
+    Apart,
+}
+
+impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
+    /// The head of `value`, its arguments pushed onto `parts`.
+    pub(crate) fn shape(&self, value: ValueId, parts: &mut Vec<ValueId>) -> Shape {
+        self.rules.shape(value, self.world, parts)
+    }
+
+    /// The innermost space on `space`'s chain whose layer holds `fact`.
+    pub(crate) fn innermost_holder(&self, space: SpaceId, fact: Fact) -> Option<SpaceId> {
+        self.holders
+            .get(&fact)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|holder| self.within(space, *holder))
+            .reduce(|inner, other| {
+                if self.within(other, inner) {
+                    other
+                } else {
+                    inner
+                }
+            })
+    }
+
+    /// What `space`'s view binds `hole` to.
+    pub(crate) fn binding_seen(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
+        let holder = self.innermost_holder(space, Fact::Made(hole))?;
+        self.space(holder).layer.get(Fact::Made(hole))
+    }
+
+    /// Where `hole` leads in `space`'s view.
+    pub(crate) fn lead_hole(&self, space: SpaceId, mut hole: Cell) -> Lead {
+        let mut parts = Vec::new();
+        loop {
+            let Some(bound) = self.binding_seen(space, hole) else {
+                return Lead::Hole(hole);
+            };
+            parts.clear();
+            match self.shape(bound, &mut parts) {
+                Shape::Refers(next) => hole = next,
+                Shape::Rigid(_) => return Lead::Term(bound),
+            }
+        }
+    }
+
+    /// Where `value` leads in `space`'s view.
+    pub(crate) fn lead_value(&self, space: SpaceId, value: ValueId) -> Lead {
+        match self.shape(value, &mut Vec::new()) {
+            Shape::Refers(hole) => self.lead_hole(space, hole),
+            Shape::Rigid(_) => Lead::Term(value),
+        }
+    }
+
+    /// The holes `value` names, read as it was told: what a tell of it
+    /// waits to be made around the teller.
+    pub(crate) fn holes_named(&self, value: ValueId) -> Vec<Cell> {
+        let mut holes = Vec::new();
+        let mut seen = Set::new();
+        let mut pending = vec![value];
+        let mut parts = Vec::new();
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            parts.clear();
+            match self.shape(value, &mut parts) {
+                Shape::Refers(hole) => holes.push(hole),
+                Shape::Rigid(_) => pending.extend(parts.iter().rev()),
+            }
+        }
+        holes
+    }
+
+    /// `hole` and `value` compared in `space`'s view, each pair of values
+    /// met once (Machine.v `hole_compared`).
+    pub(crate) fn compare(&self, space: SpaceId, hole: Cell, value: ValueId) -> Compared {
+        let mut unsettled = Vec::new();
+        let mut seen = Set::new();
+        let mut pending = vec![(self.lead_hole(space, hole), self.lead_value(space, value))];
+        let (mut first, mut second) = (Vec::new(), Vec::new());
+        while let Some(pair) = pending.pop() {
+            match pair {
+                (Lead::Hole(a), Lead::Hole(b)) => {
+                    if a != b {
+                        unsettled.extend([a, b]);
+                    }
+                }
+                (Lead::Hole(a), Lead::Term(_)) | (Lead::Term(_), Lead::Hole(a)) => {
+                    unsettled.push(a)
+                }
+                (Lead::Term(a), Lead::Term(b)) => {
+                    if a == b || !seen.insert((a, b)) {
+                        continue;
+                    }
+                    first.clear();
+                    second.clear();
+                    let (Shape::Rigid(head), Shape::Rigid(other)) =
+                        (self.shape(a, &mut first), self.shape(b, &mut second))
+                    else {
+                        unreachable!("a lead to a term is a value with a head")
+                    };
+                    if head != other || first.len() != second.len() {
+                        return Compared::Apart;
+                    }
+                    for (a, b) in first.iter().zip(&second).rev() {
+                        pending.push((self.lead_value(space, *a), self.lead_value(space, *b)));
+                    }
+                }
+            }
+        }
+        if unsettled.is_empty() {
+            Compared::Same
+        } else {
+            Compared::Unsettled(unsettled)
+        }
+    }
+
+    /// What a read of `hole` at least `value` waits on (Machine.v
+    /// `hole_waits`): the unbound holes where the two differ, or the hole
+    /// itself where they are the same or apart.
+    pub(crate) fn hole_waits(&self, space: SpaceId, hole: Cell, value: ValueId) -> Vec<Fact> {
+        match self.compare(space, hole, value) {
+            Compared::Same | Compared::Apart => vec![Fact::Made(hole)],
+            Compared::Unsettled(holes) => holes.into_iter().map(Fact::Made).collect(),
+        }
+    }
+
+    /// The head `hole` has in `space`'s view, once it has one.
+    pub(crate) fn hole_head(&self, space: SpaceId, hole: Cell) -> Option<ValueId> {
+        if !hole.is_hole() {
+            return None;
+        }
+        match self.lead_hole(space, hole) {
+            Lead::Term(value) => match self.shape(value, &mut Vec::new()) {
+                Shape::Rigid(head) => Some(head),
+                Shape::Refers(_) => unreachable!("a lead to a term is a value with a head"),
+            },
+            Lead::Hole(_) => None,
+        }
+    }
+
+    /// The equation `hole = value` told in `space` (Machine.v `equated`).
+    pub(crate) fn equated(&mut self, space: SpaceId, hole: Cell, value: ValueId) {
+        match (self.lead_hole(space, hole), self.lead_value(space, value)) {
+            (Lead::Hole(a), Lead::Hole(b)) => {
+                if a == b {
+                    return;
+                }
+                let (made_a, made_b) = (self.makers[&a], self.makers[&b]);
+                let a_deeper = if made_a == made_b {
+                    self.names.made_earlier(b, a)
+                } else {
+                    self.within(made_a, made_b)
+                };
+                let (bound, to) = if a_deeper { (a, b) } else { (b, a) };
+                let to = self.rules.hole_value(to);
+                self.bound_in(space, bound, to, None);
+            }
+            (Lead::Hole(a), Lead::Term(term)) | (Lead::Term(term), Lead::Hole(a)) => {
+                self.bound_in(space, a, term, None)
+            }
+            (Lead::Term(a), Lead::Term(b)) => {
+                if a != b {
+                    self.add_equation(space, a, b);
+                }
+            }
+        }
+    }
+
+    /// `hole` bound to `value` in `space`'s layer (Machine.v `bound_in`).
+    /// Each space inside it, but those inside `skip`, that binds the hole
+    /// too gets a task that equates the two values: what `space` binds
+    /// now stands around its own binding.
+    pub(crate) fn bound_in(
+        &mut self,
+        space: SpaceId,
+        hole: Cell,
+        value: ValueId,
+        skip: Option<SpaceId>,
+    ) {
+        let fact = Fact::Made(hole);
+        let unbound_around = self
+            .space(space)
+            .around
+            .is_some_and(|around| self.binding_seen(around, hole).is_none());
+        let inside: Vec<SpaceId> = self
+            .holders
+            .get(&fact)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|holder| {
+                self.strictly(*holder, space) && skip.is_none_or(|skip| !self.within(*holder, skip))
+            })
+            .collect();
+        debug_assert!(
+            self.space(space).layer.get(fact).is_none(),
+            "a layer binds a hole once"
+        );
+        self.space_mut(space).layer.set(fact, value);
+        self.holders.entry(fact).or_default().push(space);
+        self.binders.push(space);
+        if unbound_around && !self.made_inside(space, fact) {
+            self.space_mut(space).script.push(hole);
+            self.recount_script(space);
+        }
+        let holders: Vec<SpaceId> = self
+            .holders
+            .get(&fact)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|holder| self.strictly(*holder, space))
+            .collect();
+        for holder in holders {
+            let script = &self.space(holder).script;
+            if script.contains(&hole) {
+                self.space_mut(holder).script.retain(|named| *named != hole);
+                self.recount_script(holder);
+            }
+        }
+        for holder in inside {
+            let own = self
+                .space(holder)
+                .layer
+                .get(fact)
+                .expect("a holder binds the hole");
+            self.add_equation(holder, own, value);
+        }
+        self.wake(fact);
+    }
+
+    /// A task in `space` that asks the language's equation of `first` and
+    /// `second` (Machine.v `equating`): a refusal of it fails the attempt
+    /// the space is in. Where the language declares none, the task refuses.
+    pub(crate) fn add_equation(&mut self, space: SpaceId, first: ValueId, second: ValueId) {
+        let context = Context {
+            scope: None,
+            forces: None,
+            open: crate::Open::NONE,
+            place: self.space(space).name,
+            stage: luminus_rules::Stage::PROPAGATION,
+        };
+        let bottom = Bottom::Equation { first, second };
+        let mut task = Task::asking(luminus_rules::Verb::Leave, bottom, context, space);
+        let started = self.rules.equating(first, second).and_then(|question| {
+            let declared = self.rules.declared(question)?;
+            let (rule, dispatch) = self.first_rule(question, declared)?;
+            Some(Frame {
+                rule,
+                question,
+                key: self.names.key(question, None),
+                asker: context,
+                dispatch,
+                recording: None,
+            })
+        });
+        task.state = match started {
+            Some(frame) => {
+                task.frames.push(frame);
+                State::Resume(luminus_rules::Reply::Start)
+            }
+            None => State::Return(Err(Refusal::Reason(Reason::NoEntry))),
+        };
+        let id = self.add_task(task);
+        self.ready(id);
+    }
+
+    /// An equation's task ended with `answer` (Machine.v `back_to`,
+    /// `EquateOf`).
+    pub(crate) fn equation_ended(
+        &mut self,
+        id: TaskId,
+        first: ValueId,
+        second: ValueId,
+        answer: luminus_rules::Answer,
+    ) {
+        let space = self.task(id).space;
+        self.remove_task(id);
+        if answer.is_err() {
+            self.conflict(space, Failure::Unequal(first, second));
+        }
+    }
+
+    // ------------------------------------------------------------ scripts
+
+    /// What `space` binds of the holes made outside it that the view around
+    /// it leaves unbound (Machine.v `script_of`), by a scan of its layer:
+    /// what the audit holds `Space::script` to.
+    pub(crate) fn script_by_scan(&self, space: SpaceId) -> Vec<Cell> {
+        let Some(around) = self.space(space).around else {
+            return Vec::new();
+        };
+        self.space(space)
+            .layer
+            .entries()
+            .into_iter()
+            .filter_map(|(fact, _)| match fact {
+                Fact::Made(hole)
+                    if !self.made_inside(space, fact)
+                        && self.binding_seen(around, hole).is_none() =>
+                {
+                    Some(hole)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The spaces `space`'s script keeps from being stable, from its own
+    /// out: those whose frame does not hold the maker of a hole it names.
+    fn script_active_in(&self, space: SpaceId) -> Vec<SpaceId> {
+        let script = &self.space(space).script;
+        let mut spaces = Vec::new();
+        let mut at = Some(space);
+        while let Some(outer) = at
+            && script
+                .iter()
+                .any(|hole| !self.made_inside(self.frame_of(outer), Fact::Made(*hole)))
+        {
+            spaces.push(outer);
+            at = self.space(outer).around;
+        }
+        spaces
+    }
+
+    /// The script of `space` counted again in the spaces it keeps from
+    /// being stable.
+    pub(crate) fn recount_script(&mut self, space: SpaceId) {
+        self.uncount_script(space);
+        let active: Vec<(SpaceId, u64)> = self
+            .script_active_in(space)
+            .into_iter()
+            .map(|outer| (outer, self.space(outer).born))
+            .collect();
+        for (outer, _) in &active {
+            self.counted_space(*outer).active += 1;
+        }
+        self.counted_space(space).script_counted = active;
+    }
+
+    /// A space whose counts change: as a task's counts do, they go by no
+    /// trail, since a trial that fails counts again what it gives back.
+    fn counted_space(&mut self, id: SpaceId) -> &mut crate::spaces::Space {
+        self.spaces.get_mut(id).expect("a live space")
+    }
+
+    /// The script of `space` counted in no space; a space gone, or made
+    /// again at its handle, is passed over.
+    pub(crate) fn uncount_script(&mut self, space: SpaceId) {
+        let counted = std::mem::take(&mut self.counted_space(space).script_counted);
+        for (outer, born) in counted {
+            if let Some(counted) = self.spaces.get_mut(outer)
+                && counted.born == born
+            {
+                counted.active -= 1;
+                if counted.active == 0 {
+                    self.mark_stable(outer);
+                }
+            }
+        }
+    }
+
+    /// The scripts of `space` and every space inside it counted again: what
+    /// is around them, or what made their holes, changed.
+    pub(crate) fn recount_scripts_within(&mut self, space: SpaceId) {
+        for inner in self.subtree(space) {
+            self.recount_script(inner);
+        }
+    }
+
+    // ------------------------------------------------------------ cycles
+
+    /// Whether `hole` is reached from `value` in `space`'s view, `hole`'s
+    /// own bindings left out (Machine.v `occurs`).
+    fn reaches(&self, space: SpaceId, value: ValueId, hole: Cell) -> bool {
+        let mut seen = Set::new();
+        let mut pending = vec![value];
+        let mut parts = Vec::new();
+        while let Some(value) = pending.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            parts.clear();
+            match self.shape(value, &mut parts) {
+                Shape::Refers(reached) if reached == hole => return true,
+                Shape::Refers(reached) => pending.extend(self.binding_seen(space, reached)),
+                Shape::Rigid(_) => pending.extend(parts.iter().copied()),
+            }
+        }
+        false
+    }
+
+    /// A binding of `space`'s view to a value with a head that reaches its
+    /// own hole (Machine.v `cycle_in`): the layers from `space` out, each
+    /// latest first.
+    fn cycle_in(&self, space: SpaceId) -> Option<(Cell, ValueId)> {
+        self.chain(space).into_iter().find_map(|holder| {
+            let layer = &self.space(holder).layer;
+            layer
+                .entries()
+                .into_iter()
+                .rev()
+                .find_map(|(fact, value)| match fact {
+                    Fact::Made(hole)
+                        if matches!(self.shape(value, &mut Vec::new()), Shape::Rigid(_))
+                            && self.reaches(space, value, hole) =>
+                    {
+                        Some((hole, value))
+                    }
+                    _ => None,
+                })
+        })
+    }
+
+    /// As a step ends, every space whose view holds a cycle that the view
+    /// around it does not fails, the earliest in the text first (Machine.v
+    /// `refuted`). Only the views inside a space that bound a hole in the
+    /// step can hold a new cycle.
+    pub(crate) fn refute_cycles(&mut self) {
+        if self.binders.is_empty() {
+            return;
+        }
+        let binders = std::mem::take(&mut self.binders);
+        let mut views: Vec<SpaceId> = Vec::new();
+        let mut seen = Set::new();
+        for binder in binders {
+            if self.spaces.get(binder).is_none() {
+                continue;
+            }
+            for inner in self.subtree(binder) {
+                if seen.insert(inner) {
+                    views.push(inner);
+                }
+            }
+        }
+        loop {
+            let refuted = views
+                .iter()
+                .copied()
+                .filter(|space| self.spaces.get(*space).is_some() && *space != self.root)
+                .filter_map(|space| {
+                    let cycle = self.cycle_in(space)?;
+                    let around = self.space(space).around.expect("a space inside Root");
+                    self.cycle_in(around).is_none().then_some((space, cycle))
+                })
+                .reduce(|least, other| {
+                    if self
+                        .names
+                        .earlier(self.space(other.0).name, self.space(least.0).name)
+                    {
+                        other
+                    } else {
+                        least
+                    }
+                });
+            let Some((space, (hole, value))) = refuted else {
+                break;
+            };
+            self.conflict(space, Failure::Cycle(hole, value));
+        }
+        self.binders.clear();
+    }
+}

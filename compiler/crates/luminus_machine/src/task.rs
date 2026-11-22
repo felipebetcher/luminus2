@@ -23,8 +23,8 @@
 
 use luminus_rules::Shareable;
 use luminus_rules::{
-    Answer, Asked, Asking, CellKind, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange, Stage,
-    Step, Value as _, ValueId, Verb,
+    Answer, Asked, Asking, Cell, CellKind, FactRef, FrameRef, Reason, Reply, Rules, ScopeChange,
+    Stage, Step, Value as _, ValueId, Verb,
 };
 
 use crate::memory::Event;
@@ -82,6 +82,9 @@ pub enum Bottom {
     Block(Asked),
     /// A round's rule: the round's answer.
     Body(SpaceId),
+    /// The equation of two values, asked of the language's rule: a refusal
+    /// fails the attempt its space is in (`holes.rs`).
+    Equation { first: ValueId, second: ValueId },
 }
 
 /// A bracket the top frame is inside.
@@ -303,21 +306,32 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             State::Perform(verb) => match verb {
                 Verb::Ask(Asking::AtLeast(fact, value)) => {
                     let fact = self.fact_seen(fact);
-                    match self.seen(id, fact) {
-                        Some(held) if self.at_least(fact, value, held) => None,
-                        _ => Some(Wait::Fact(fact)),
+                    if self.at_least_seen(id, fact, value) {
+                        None
+                    } else if let Fact::Made(hole) = fact {
+                        Some(Wait::Fact(self.hole_waits(task.space, hole, value)[0]))
+                    } else {
+                        Some(Wait::Fact(fact))
                     }
                 }
-                Verb::Ask(Asking::Final(fact)) => {
-                    let fact = self.fact_seen(fact);
-                    match self.seen(id, fact) {
+                Verb::Ask(Asking::Final(fact)) => match self.fact_seen(fact) {
+                    Fact::Made(hole) => match self.hole_head(task.space, hole) {
+                        Some(_) => None,
+                        None => Some(Wait::Fact(self.final_waits(task.space, hole))),
+                    },
+                    fact => match self.seen(id, fact) {
                         Some(held) if self.is_final(fact, held) => None,
                         _ => Some(Wait::Fact(fact)),
-                    }
-                }
-                Verb::Tell(fact, value) => self
-                    .tell_waits(id, self.fact_seen(fact), value)
-                    .map(Wait::Fact),
+                    },
+                },
+                Verb::Tell(fact, value) => match self.fact_seen(fact) {
+                    Fact::Made(hole) if hole.is_hole() => self
+                        .tell_hole_waits(task.space, hole, value)
+                        .first()
+                        .copied()
+                        .map(Wait::Fact),
+                    fact => self.tell_waits(id, fact, value).map(Wait::Fact),
+                },
                 Verb::Open(_) if task.context.stage > Stage::PROPAGATION => Some(Wait::Opener),
                 _ => None,
             },
@@ -335,6 +349,76 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             },
             FactRef::Made(cell) => Fact::Made(cell),
             FactRef::Unmade(value) => Fact::Unmade(value),
+        }
+    }
+
+    /// What a final read of `fact` answers, where it steps: a hole's head,
+    /// or what the store holds of any other fact.
+    pub(crate) fn final_seen(&self, id: TaskId, fact: Fact) -> Option<ValueId> {
+        match fact {
+            Fact::Made(hole) => self.hole_head(self.task(id).space, hole),
+            _ => self.seen(id, fact),
+        }
+    }
+
+    /// Whether a read of `fact` at least `value` steps: a hole's view makes
+    /// the two the same term, or what the store holds is at least `value`.
+    pub(crate) fn at_least_seen(&self, id: TaskId, fact: Fact, value: ValueId) -> bool {
+        match fact {
+            Fact::Made(hole) => {
+                hole.is_hole()
+                    && matches!(
+                        self.compare(self.task(id).space, hole, value),
+                        crate::holes::Compared::Same
+                    )
+            }
+            _ => self
+                .seen(id, fact)
+                .is_some_and(|held| self.at_least(fact, value, held)),
+        }
+    }
+
+    /// What a read of `hole` final waits on: the hole it leads to.
+    fn final_waits(&self, space: SpaceId, hole: Cell) -> Fact {
+        match self.lead_hole(space, hole) {
+            crate::holes::Lead::Hole(root) if hole.is_hole() => Fact::Made(root),
+            _ => Fact::Made(hole),
+        }
+    }
+
+    /// The holes a tell of `hole` waits to be made around `space`: the
+    /// hole and those `value` names (Machine.v `waits_on`, `Tell`).
+    pub(crate) fn tell_hole_waits(&self, space: SpaceId, hole: Cell, value: ValueId) -> Vec<Fact> {
+        std::iter::once(hole)
+            .chain(self.holes_named(value))
+            .map(Fact::Made)
+            .filter(|fact| !self.made_around(space, *fact))
+            .collect()
+    }
+
+    /// Every fact a task that cannot step waits on (Machine.v `waits_on`):
+    /// one, but a read of entailment of a hole, which waits on the holes
+    /// where the two differ, and a tell of a hole, on those not yet made
+    /// around it. Empty where it waits on no fact.
+    pub(crate) fn wait_facts(&self, id: TaskId) -> Vec<Fact> {
+        let task = self.task(id);
+        match (self.waits(id), task.state.shallow()) {
+            (Some(Wait::Fact(_)), State::Perform(Verb::Ask(Asking::AtLeast(fact, value)))) => {
+                match self.fact_seen(fact) {
+                    Fact::Made(hole) => self.hole_waits(task.space, hole, value),
+                    fact => vec![fact],
+                }
+            }
+            (Some(Wait::Fact(_)), State::Perform(Verb::Tell(fact, value))) => {
+                match self.fact_seen(fact) {
+                    Fact::Made(hole) if hole.is_hole() => {
+                        self.tell_hole_waits(task.space, hole, value)
+                    }
+                    fact => vec![fact],
+                }
+            }
+            (Some(Wait::Fact(fact)), _) => vec![fact],
+            _ => Vec::new(),
         }
     }
 
@@ -560,7 +644,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let frame = self.task_mut(id).frames.pop().expect("a frame returned");
         self.rules.remove(&mut self.frames, frame.rule);
         let task = self.task(id);
-        if task.frames.is_empty() && matches!(task.bottom, Bottom::Body(_)) {
+        if task.frames.is_empty()
+            && matches!(task.bottom, Bottom::Body(_) | Bottom::Equation { .. })
+        {
             self.task_mut(id).state = State::Return(answer);
             return;
         }
@@ -726,6 +812,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 self.wake_block(self.block_key_of(block));
                 self.keep(space, ().id());
             }
+            Bottom::Equation { first, second } => self.equation_ended(id, first, second, answer),
             Bottom::Body(round) => {
                 let place = self.task(id).context.place;
                 self.remove_task(id);
@@ -901,7 +988,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             Asking::Final(fact) => {
                 let fact = self.fact_seen(fact);
                 let held = self
-                    .seen(id, fact)
+                    .final_seen(id, fact)
                     .expect("a final read steps where the fact is held");
                 self.note(id, Event::Final(fact, held));
                 self.stays(id, Reply::Answer(Ok(held)));
@@ -1108,6 +1195,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// taken, false where it conflicted and the task's attempt failed.
     pub(crate) fn tell_fact(&mut self, id: TaskId, fact: Fact, value: ValueId) -> bool {
         let space = self.task(id).space;
+        // A tell of a hole is an equation, told in the teller's space
+        // (`holes.rs`); a name is never told, and conflicts below.
+        if let Fact::Made(hole) = fact
+            && hole.is_hole()
+        {
+            self.equated(space, hole, value);
+            return true;
+        }
         if !self.holds_no_hole(fact, value) {
             self.conflict(space, Failure::Conflict(fact, value));
             return false;

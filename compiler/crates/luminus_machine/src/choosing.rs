@@ -27,6 +27,8 @@ use crate::{Machine, SpaceId, TaskId};
 impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// Nothing inside `space` can step, and every task blocked inside it
     /// waits on what nothing outside `home` can tell, or to open a trial.
+    /// A space whose script waits counts as a task that waits on the holes
+    /// it names, every one of which must be made inside `home`.
     fn stable_in(&self, space: SpaceId, home: SpaceId) -> bool {
         self.tasks_within(space).into_iter().all(|id| {
             if matches!(self.task(id).state, State::Waiting(_)) {
@@ -35,10 +37,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             match self.waits(id) {
                 None => false,
                 Some(Wait::Answering | Wait::Waiter | Wait::Opener) => true,
-                Some(Wait::Fact(fact)) => {
+                Some(Wait::Fact(_)) => self.wait_facts(id).into_iter().any(|fact| {
                     self.untold(fact) || self.made_inside(home, fact) || self.has_left(fact)
-                }
+                }),
             }
+        }) && self.subtree(space).into_iter().all(|inner| {
+            self.script_by_scan(inner)
+                .into_iter()
+                .all(|hole| self.made_inside(home, crate::Fact::Made(hole)))
         })
     }
 
@@ -58,20 +64,25 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         if matches!(task.state, State::Waiting(_)) {
             return Vec::new();
         }
-        match self.waits(id) {
-            Some(Wait::Fact(fact)) if !self.untold(fact) && !self.has_left(fact) => {
-                let mut spaces = Vec::new();
-                let mut at = Some(task.space);
-                while let Some(space) = at
-                    && !self.made_inside(self.frame_of(space), fact)
-                {
-                    spaces.push(space);
-                    at = self.space(space).around;
-                }
-                spaces
-            }
-            None | Some(_) => Vec::new(),
+        let facts = self.wait_facts(id);
+        if facts.is_empty()
+            || facts
+                .iter()
+                .any(|fact| self.untold(*fact) || self.has_left(*fact))
+        {
+            return Vec::new();
         }
+        let mut spaces = Vec::new();
+        let mut at = Some(task.space);
+        while let Some(space) = at
+            && !facts
+                .iter()
+                .any(|fact| self.made_inside(self.frame_of(space), *fact))
+        {
+            spaces.push(space);
+            at = self.space(space).around;
+        }
+        spaces
     }
 
     /// The task counted again in the spaces it is active in, where its
@@ -217,19 +228,54 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     /// What the tasks of a space refused as stuck waited on, by the block
     /// each works for; a block's question that has answered works for no
     /// question open, and is not logged.
+    /// Then what the scripts of the spaces inside it, itself included,
+    /// wait for the store around to bind, by the block each works for.
     fn waited(&self, space: SpaceId) -> Vec<(crate::Key, Failure)> {
-        self.tasks_within(space)
+        let tasks = self
+            .tasks_within(space)
             .into_iter()
             .filter(|id| !matches!(self.task(*id).state, State::Waiting(_)))
-            .filter_map(|id| {
-                let block = self.names.outermost(self.task(id).context.open)?;
-                let fact = match self.waits(id) {
-                    Some(Wait::Fact(fact)) => Some(fact),
-                    _ => None,
+            .flat_map(|id| {
+                let block = self.names.outermost(self.task(id).context.open);
+                let facts = self.wait_facts(id);
+                let stuck: Vec<Failure> = if facts.is_empty() {
+                    vec![Failure::Stuck(None)]
+                } else {
+                    facts
+                        .into_iter()
+                        .map(|fact| Failure::Stuck(Some(fact)))
+                        .collect()
                 };
-                Some((block, Failure::Stuck(fact)))
+                block.into_iter().flat_map(move |block| {
+                    stuck
+                        .clone()
+                        .into_iter()
+                        .map(move |failure| (block, failure))
+                })
+            });
+        let scripts = self.subtree(space).into_iter().flat_map(|inner| {
+            let block = self.block_around(inner);
+            self.space(inner)
+                .script
+                .clone()
+                .into_iter()
+                .filter_map(move |hole| {
+                    Some((block?, Failure::Stuck(Some(crate::Fact::Made(hole)))))
+                })
+        });
+        tasks.chain(scripts).collect()
+    }
+
+    /// The block whose work `space` is: the block of its try or of its
+    /// space.
+    fn block_around(&self, space: SpaceId) -> Option<crate::Key> {
+        self.chain(space)
+            .into_iter()
+            .find_map(|inner| match self.space(inner).kind {
+                SpaceKind::Try(block) => Some(block),
+                SpaceKind::Block(question) => Some(self.block_key_of(question)),
+                _ => None,
             })
-            .collect()
     }
 
     /// The step of a settled space; false where it has none.
@@ -475,6 +521,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         for id in inside {
             self.recount_anew(id);
         }
+        self.recount_scripts_within(trial);
         // The opener's body runs in the trial, under it; the opener waits.
         let caller = self.task(opener).frames.len() - 1;
         let live = self.task(opener).frames[caller].rule;

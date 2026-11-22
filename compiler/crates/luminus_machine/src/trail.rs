@@ -258,6 +258,9 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     pub(crate) fn fail_trial(&mut self, trial: SpaceId) {
         let trail = self.trails.remove(&trial).expect("a trial has a trail");
         let region = self.subtree(trial);
+        for id in &region {
+            self.uncount_script(*id);
+        }
         let tasks = self.tasks_within(trial);
         // The trials opened inside it end with it.
         let inner: Vec<Trail> = self.take_trails(|inner| region.contains(&inner));
@@ -280,9 +283,12 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 kept.push(id);
             }
         }
+        // The trial itself goes once what it held has moved back: a space
+        // that moves finds the trials around it through it.
         for id in &region {
             let space = self.space(*id);
-            if *id == trial || space.born > trail.spaces_before || trail.touched_spaces.contains(id)
+            if *id != trial
+                && (space.born > trail.spaces_before || trail.touched_spaces.contains(id))
             {
                 self.unindex_space(*id);
                 self.spaces.remove(*id);
@@ -314,7 +320,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let spaces: Vec<SpaceId> = region
             .iter()
             .copied()
-            .filter(|id| self.spaces.get(*id).is_some())
+            .filter(|id| *id != trial && self.spaces.get(*id).is_some())
             .collect();
         for id in &spaces {
             if self.space(*id).around == Some(trial) {
@@ -334,6 +340,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             })
             .collect();
         self.name_around_instead(trial, back, frame);
+        self.unindex_space(trial);
+        self.spaces.remove(trial);
         // No answer kept while the trial ran, read through a space of it,
         // is taken again: each is made anew.
         for id in spaces {
@@ -348,6 +356,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         self.space_mut(frame).choices = trail.choices;
         for inner in trail.trails {
             self.trails.insert(inner.trial, inner);
+        }
+        // The scripts of what came back are counted anew: what a copy
+        // counted was uncounted with the space it was copied from.
+        for id in self.subtree(frame).into_iter().skip(1) {
+            if let Some(space) = self.spaces.get_mut(id) {
+                space.script_counted = Vec::new();
+            }
+            self.recount_script(id);
         }
         for id in kept {
             if let Some(task) = self.tasks.get_mut(id) {

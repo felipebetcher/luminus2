@@ -451,15 +451,18 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         let task = self.task(id);
         let context = task.context;
         self.memory.events(record.noted).all(|noted| match noted {
-            Noted::AtLeast(fact, value) => self
-                .seen(id, fact)
-                .is_some_and(|held| self.at_least(fact, value, held)),
-            Noted::Final(fact, value) => self.seen(id, fact) == Some(value),
+            Noted::AtLeast(fact, value) => self.at_least_seen(id, fact, value),
+            Noted::Final(fact, value) => self.final_seen(id, fact) == Some(value),
             Noted::Force(slot, value) => {
                 self.names.in_force(context.forces, slot).flatten() == value
             }
             Noted::Open(key, assumed) => self.names.assumed(context.open, key) == assumed,
-            Noted::Tell(fact, value) => self.tell_waits(id, fact, value).is_none(),
+            Noted::Tell(fact, value) => match fact {
+                Fact::Made(hole) if hole.is_hole() => {
+                    self.tell_hole_waits(task.space, hole, value).is_empty()
+                }
+                _ => self.tell_waits(id, fact, value).is_none(),
+            },
             Noted::Segment(_) => unreachable!("segments are opened by `events`"),
         })
     }

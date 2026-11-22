@@ -15,7 +15,7 @@ use std::pin::Pin;
 use luminus_machine::{CellName, Fact, Failure, Key, Machine};
 use luminus_rules::{
     Answer, Array, Asked, Asking, Cell, CellKind, FactRef, Kept, NothingIn, Refusal, Reply, Rules,
-    ScopeChange, Stage, Uses, Value, ValueId, Verb,
+    ScopeChange, Shape, Stage, Uses, Value, ValueId, Verb,
 };
 use luminus_structures::{Id, Interner};
 
@@ -33,6 +33,14 @@ pub enum Tree {
     /// One less than a code that is not a number.
     Before(Code),
     Cell(Cell),
+    /// A head over arguments (lang.ml `Term`): the arguments a list of
+    /// `Nil` and `Cons`.
+    Term {
+        head: u64,
+        arguments: Code,
+    },
+    Nil,
+    Cons(Code, Code),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -68,6 +76,42 @@ impl Code {
             Tree::Number(n) => Code::number(n.saturating_sub(1)),
             Tree::After(code) => code,
             _ => Code::of_tree(Tree::Before(self)),
+        }
+    }
+
+    /// The term `head` over `arguments`.
+    pub fn term(head: u64, arguments: &[Code]) -> Code {
+        let arguments = arguments
+            .iter()
+            .rev()
+            .fold(Code::of_tree(Tree::Nil), |rest, first| {
+                Code::of_tree(Tree::Cons(*first, rest))
+            });
+        Code::of_tree(Tree::Term { head, arguments })
+    }
+
+    /// The head and the arguments of a term.
+    pub fn parts(self) -> Option<(u64, Vec<Code>)> {
+        let Tree::Term {
+            head,
+            mut arguments,
+        } = self.tree()
+        else {
+            return None;
+        };
+        let mut parts = Vec::new();
+        while let Tree::Cons(first, rest) = arguments.tree() {
+            parts.push(first);
+            arguments = rest;
+        }
+        Some((head, parts))
+    }
+
+    /// The hole the code is.
+    pub fn hole(self) -> Option<Cell> {
+        match self.tree() {
+            Tree::Cell(cell) if cell.is_hole() => Some(cell),
+            _ => None,
         }
     }
 
@@ -113,8 +157,12 @@ impl Value for Code {
     fn of(id: ValueId) -> Code {
         Code(Id::from_index(u64::of(id) as usize))
     }
+    /// A hole, or a term over one (lang.ml `cells_of`).
     fn holds_a_hole(self) -> bool {
-        matches!(self.tree(), Tree::Cell(cell) if cell.is_hole())
+        match self.parts() {
+            Some((_, parts)) => parts.into_iter().any(Value::holds_a_hole),
+            None => self.hole().is_some(),
+        }
     }
 }
 
@@ -135,8 +183,9 @@ impl Value for Kind {
 
 impl luminus_rules::Question for Kind {
     type Answer = Code;
+    /// 1, 4, 30 and 50 to 59 are of stage 1 (`wide.ml`, `declare`).
     fn stage(self) -> Stage {
-        if matches!(self.0, 1 | 4) {
+        if matches!(self.0, 1 | 4 | 30 | 50..=59) {
             Stage(1)
         } else {
             Stage::PROPAGATION
@@ -149,9 +198,15 @@ impl luminus_rules::Question for Kind {
             Some(first.max(second))
         }
     }
+    /// 2, 25, 26 and 40 to 49 ask themselves, assuming 0.
     fn assumption(self) -> Option<Code> {
-        (self.0 == 2).then(|| Code::number(0))
+        matches!(self.0, 2 | 25 | 26 | 40..=49).then(|| Code::number(0))
     }
+}
+
+/// Whether a kind is a block's question (lang.ml `is_block`).
+pub fn is_block(kind: u32) -> bool {
+    (FIRST_BLOCK..FIRST_BLOCK + 10).contains(&kind)
 }
 
 pub fn asked(kind: u32) -> Asked {
@@ -243,13 +298,17 @@ enum Waiting {
         otherwise: &'static Program,
         results: Results,
     },
+    /// A put entered, which goes on to `then` on its body's answer and to
+    /// `otherwise` on its refusal.
     Entered {
         body: &'static Program,
-        next: &'static Program,
+        then: &'static Program,
+        otherwise: &'static Program,
         results: Results,
     },
     Left {
-        next: &'static Program,
+        then: &'static Program,
+        otherwise: &'static Program,
         results: Results,
         answer: Answer,
     },
@@ -278,7 +337,8 @@ enum Reads {
 enum Work {
     AttemptBody,
     PutBody {
-        next: &'static Program,
+        then: &'static Program,
+        otherwise: &'static Program,
         results: Results,
     },
 }
@@ -302,7 +362,7 @@ impl<'w> Interpreter<'w> {
             .iter()
             .any(|(key, program)| *key == BARE && *program == Program::Refused);
         let now = match program {
-            Some(program) if kind.0 >= FIRST_BLOCK && !bare => {
+            Some(program) if is_block(kind.0) && !bare => {
                 Now::Wait(Waiting::BlockOpened { body: program })
             }
             Some(program) => Now::Run(program, Array::new()),
@@ -327,10 +387,22 @@ fn latest(results: &[Code], index: u32) -> Code {
         .map_or(Code::number(0), |at| results[at])
 }
 
-fn value(results: &[Code], value: ValueName) -> Code {
-    match value {
-        ValueName::Literal(n) => Code::number(u64::from(n)),
-        ValueName::Latest(index) => latest(results, index),
+fn value(results: &[Code], named: &ValueName) -> Code {
+    match named {
+        ValueName::Literal(n) => Code::number(u64::from(*n)),
+        ValueName::Latest(index) => latest(results, *index),
+        ValueName::Term(head, arguments) => Code::term(
+            u64::from(*head),
+            &arguments
+                .iter()
+                .map(|argument| value(results, argument))
+                .collect::<Vec<_>>(),
+        ),
+        ValueName::Part(index, at) => latest(results, *index)
+            .before()
+            .parts()
+            .and_then(|(_, parts)| parts.get(*at as usize).copied())
+            .unwrap_or(Code::number(0)),
     }
 }
 
@@ -341,15 +413,16 @@ fn cell_fact(code: Code) -> FactRef {
     }
 }
 
-fn fact(results: &[Code], fact: FactName) -> FactRef {
+fn fact(results: &[Code], fact: &FactName) -> FactRef {
     match fact {
         FactName::Owned { block, number } => FactRef::Owned {
             kind: TypeId::of::<Numbered>(),
             block: asked(FIRST_BLOCK + block),
-            form: Numbered(number).id(),
+            form: Numbered(*number).id(),
         },
-        FactName::Cell(index) => cell_fact(latest(results, index)),
-        FactName::Coded(index) => cell_fact(latest(results, index).before()),
+        FactName::Cell(index) => cell_fact(latest(results, *index)),
+        FactName::Coded(index) => cell_fact(latest(results, *index).before()),
+        FactName::Named(cell) => cell_fact(value(results, cell)),
     }
 }
 
@@ -381,9 +454,14 @@ impl Coroutine<Reply> for Interpreter<'_> {
                         this.now = Now::Wait(Waiting::Closed);
                         return CoroutineState::Yielded(Verb::Close(answer));
                     }
-                    Some(Work::PutBody { next, results }) => {
+                    Some(Work::PutBody {
+                        then,
+                        otherwise,
+                        results,
+                    }) => {
                         this.now = Now::Wait(Waiting::Left {
-                            next,
+                            then,
+                            otherwise,
                             results,
                             answer,
                         });
@@ -400,6 +478,21 @@ impl Coroutine<Reply> for Interpreter<'_> {
 }
 
 impl Interpreter<'_> {
+    /// Goes on to `then` with an answer, to `otherwise` with a refusal,
+    /// what it gave the latest value.
+    fn branch(
+        &self,
+        answer: Answer,
+        then: &'static Program,
+        otherwise: &'static Program,
+        results: Results,
+    ) -> Now {
+        match answer_code(answer) {
+            Ok(code) => Now::Run(then, results.with(code, self.kept)),
+            Err(code) => Now::Run(otherwise, results.with(code, self.kept)),
+        }
+    }
+
     /// The work on top, taken off.
     fn pop(&mut self) -> Option<Work> {
         let top = self.work.read(self.kept).last().copied()?;
@@ -459,28 +552,28 @@ impl Interpreter<'_> {
             },
             Waiting::Entered {
                 body,
-                next,
+                then,
+                otherwise,
                 results,
             } => match reply {
                 Reply::Run => {
-                    self.push(Work::PutBody { next, results });
+                    self.push(Work::PutBody {
+                        then,
+                        otherwise,
+                        results,
+                    });
                     Now::Run(body, results)
                 }
-                Reply::Ended(answer) => Now::Run(
-                    next,
-                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.kept),
-                ),
+                Reply::Ended(answer) => self.branch(answer, then, otherwise, results),
                 other => unreachable!("a put is answered `Run` or `Ended`: {other:?}"),
             },
             Waiting::Left {
-                next,
+                then,
+                otherwise,
                 results,
                 answer,
             } => match reply {
-                Reply::Done => Now::Run(
-                    next,
-                    results.with(answer_code(answer).unwrap_or_else(|code| code), self.kept),
-                ),
+                Reply::Done => self.branch(answer, then, otherwise, results),
                 other => unreachable!("a put's end is answered `Done`: {other:?}"),
             },
             Waiting::Closed => unreachable!("an attempt goes on from the frame as it opened"),
@@ -540,40 +633,50 @@ impl Interpreter<'_> {
 
     /// Runs `program` until it yields a verb or gives an answer.
     fn run(&mut self, program: &'static Program, results: Results) -> Option<Verb> {
+        let read = results.read(self.kept);
+        let give = |this: &mut Self, answer: Answer| {
+            this.now = Now::Give(answer);
+            None
+        };
+        let refuse = |code: Code| Err(Refusal::Data(code.id()));
+        let entered = |body, then, otherwise| Waiting::Entered {
+            body,
+            then,
+            otherwise,
+            results,
+        };
         let (verb, waiting) = match program {
-            Program::Answer(value) => {
-                self.now = Now::Give(Ok(Code::number(u64::from(*value)).id()));
-                return None;
-            }
-            Program::Refused => {
-                self.now = Now::Give(Err(Refusal::Data(Code::number(0).id())));
-                return None;
-            }
-            Program::Refuse(data) => {
-                self.now = Now::Give(Err(Refusal::Data(Code::number(u64::from(*data)).id())));
+            Program::Answer(value) => return give(self, Ok(Code::number(u64::from(*value)).id())),
+            Program::Refused => return give(self, refuse(Code::number(0))),
+            Program::Refuse(data) => return give(self, refuse(Code::number(u64::from(*data)))),
+            Program::Give(given) => return give(self, Ok(value(read, given).id())),
+            Program::RefuseOf(given) => return give(self, refuse(value(read, given))),
+            Program::Same(first, second, then, otherwise) => {
+                let same = value(read, first) == value(read, second);
+                self.now = Now::Run(if same { then } else { otherwise }, results);
                 return None;
             }
             Program::Ask(question, then, otherwise) => {
-                let (asking, reads) = match *question {
-                    QuestionName::Final(fact_name) => (
-                        Asking::Final(fact(results.read(self.kept), fact_name)),
-                        Reads::Value,
-                    ),
+                let (asking, reads) = match question {
+                    QuestionName::Final(fact_name) => {
+                        (Asking::Final(fact(read, fact_name)), Reads::Value)
+                    }
                     QuestionName::AtLeast(fact_name, at) => (
-                        Asking::AtLeast(
-                            fact(results.read(self.kept), fact_name),
-                            value(results.read(self.kept), at).id(),
-                        ),
+                        Asking::AtLeast(fact(read, fact_name), value(read, at).id()),
                         Reads::Done,
                     ),
                     QuestionName::Hole => (Asking::NewCell(CellKind::Hole), Reads::Cell),
                     QuestionName::Name => (Asking::NewCell(CellKind::Name), Reads::Cell),
                     QuestionName::Ruled(kind) => {
-                        (Asking::Ruled(asked(kind), Uses::NONE), Reads::Value)
+                        (Asking::Ruled(asked(*kind), Uses::NONE), Reads::Value)
                     }
                     QuestionName::RuledOnSlot(kind) => {
-                        (Asking::Ruled(asked(kind), Uses::of(&[0])), Reads::Value)
+                        (Asking::Ruled(asked(*kind), Uses::of(&[0])), Reads::Value)
                     }
+                    QuestionName::RuledAt(kind, level) => (
+                        Asking::Ruled(asked(*kind), Uses::of(&[*level])),
+                        Reads::Value,
+                    ),
                     QuestionName::Depth => (Asking::Depth, Reads::Count),
                     QuestionName::InForce => (Asking::InForce(0), Reads::CodeOf),
                     QuestionName::ValueAt => (Asking::ValueAt(0), Reads::CodeOf),
@@ -589,23 +692,22 @@ impl Interpreter<'_> {
                 )
             }
             Program::Tell(fact_name, told, next) => (
-                Verb::Tell(
-                    fact(results.read(self.kept), *fact_name),
-                    value(results.read(self.kept), *told).id(),
-                ),
+                Verb::Tell(fact(read, fact_name), value(read, told).id()),
                 Waiting::Then { next, results },
             ),
-            Program::Check(kind, told, next) | Program::CheckOnSlot(kind, told, next) => {
-                let uses = if matches!(program, Program::Check(..)) {
-                    Uses::NONE
-                } else {
-                    Uses::of(&[0])
+            Program::Check(kind, told, next)
+            | Program::CheckOnSlot(kind, told, next)
+            | Program::CheckAt(kind, _, told, next) => {
+                let uses = match program {
+                    Program::Check(..) => Uses::NONE,
+                    Program::CheckAt(_, level, ..) => Uses::of(&[*level]),
+                    _ => Uses::of(&[0]),
                 };
                 (
                     Verb::Require {
                         question: asked(*kind),
                         uses,
-                        answer: value(results.read(self.kept), *told).id(),
+                        answer: value(read, told).id(),
                     },
                     Waiting::Then { next, results },
                 )
@@ -619,37 +721,131 @@ impl Interpreter<'_> {
                     results,
                 },
             ),
-            Program::Define(defined, body, next) => {
-                let change = ScopeChange::Define(
+            Program::Define(defined, body, next) => (
+                Verb::Enter(ScopeChange::Define(
                     Code::number(0).id(),
-                    value(results.read(self.kept), *defined).id(),
-                );
-                (
-                    Verb::Enter(change),
-                    Waiting::Entered {
-                        body,
-                        next,
-                        results,
-                    },
-                )
-            }
+                    value(read, defined).id(),
+                )),
+                entered(body, next, next),
+            ),
+            Program::DefineOr(defined, body, then, otherwise) => (
+                Verb::Enter(ScopeChange::Define(
+                    Code::number(0).id(),
+                    value(read, defined).id(),
+                )),
+                entered(body, then, otherwise),
+            ),
             Program::Put(change, body, next) => {
                 let change = match change {
                     Change::Bind => ScopeChange::Bind(Code::number(0).id()),
                     Change::Context => ScopeChange::Enforce(0, Some(Code::number(1).id())),
                 };
-                (
-                    Verb::Enter(change),
-                    Waiting::Entered {
-                        body,
-                        next,
-                        results,
-                    },
-                )
+                (Verb::Enter(change), entered(body, next, next))
             }
         };
         self.now = Now::Wait(waiting);
         Some(verb)
+    }
+}
+
+// ------------------------------------------------------------ the equation
+
+/// The equation of two values of holes (`lang.ml`, `equate`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Equate(Code, Code);
+
+impl Value for Equate {
+    fn id(self) -> ValueId {
+        (self.0, self.1).id()
+    }
+    fn of(id: ValueId) -> Equate {
+        let (first, second) = <(Code, Code)>::of(id);
+        Equate(first, second)
+    }
+}
+
+impl luminus_rules::Question for Equate {
+    type Answer = Code;
+    fn join(self, first: Code, second: Code) -> Option<Code> {
+        (first == second).then_some(first)
+    }
+}
+
+impl<W: ?Sized> luminus_rules::Equation<W> for Equate {
+    fn equating(first: ValueId, second: ValueId) -> Equate {
+        Equate(Code::of(first), Code::of(second))
+    }
+    fn hole(hole: Cell) -> ValueId {
+        Code::of_tree(Tree::Cell(hole)).id()
+    }
+    /// A term, a hole, or an atom of its own (`lang.ml`, `shape_of`).
+    fn shape(value: ValueId, _: &W, parts: &mut Vec<ValueId>) -> Shape {
+        let code = Code::of(value);
+        if let Some((head, arguments)) = code.parts() {
+            parts.extend(arguments.into_iter().map(Code::id));
+            return Shape::Rigid(Code::number(head).id());
+        }
+        match code.hole() {
+            Some(hole) => Shape::Refers(hole),
+            None => Shape::Rigid(value),
+        }
+    }
+}
+
+/// The rule of the equation, as the checker's conversion: a hole on
+/// either side is told the other side, two values alike are passed, two
+/// heads apart refuse, and two values with one head are taken apart
+/// argument by argument. It reads no hole: what a hole holds the engine
+/// meets when the hole is told.
+#[derive(Clone, Copy)]
+pub struct Equating<'w> {
+    kept: &'w Kept,
+    /// The equations left, the next last.
+    pending: Array<(Code, Code)>,
+}
+
+impl<'w> Equating<'w> {
+    pub fn new(question: Equate, kept: &'w Kept) -> Equating<'w> {
+        Equating {
+            kept,
+            pending: Array::new().with((question.0, question.1), kept),
+        }
+    }
+}
+
+impl Coroutine<Reply> for Equating<'_> {
+    type Yield = Verb;
+    type Return = Result<Code, Refusal>;
+
+    fn resume(self: Pin<&mut Self>, _: Reply) -> CoroutineState<Verb, Result<Code, Refusal>> {
+        let this = self.get_mut();
+        while let Some(&(first, second)) = this.pending.read(this.kept).last() {
+            this.pending = this.pending.prefix(this.pending.len() - 1);
+            if first == second {
+                continue;
+            }
+            let told = match (first.hole(), second.hole()) {
+                (Some(hole), _) => Some((hole, second)),
+                (None, Some(hole)) => Some((hole, first)),
+                (None, None) => None,
+            };
+            if let Some((hole, value)) = told {
+                return CoroutineState::Yielded(Verb::Tell(FactRef::Made(hole), value.id()));
+            }
+            // A term's head is its number; any other value is its own.
+            let shape = |code: Code| match code.parts() {
+                Some((head, parts)) => (Code::number(head), parts),
+                None => (code, Vec::new()),
+            };
+            let ((head, firsts), (other, seconds)) = (shape(first), shape(second));
+            if head != other || firsts.len() != seconds.len() {
+                return CoroutineState::Complete(Err(Refusal::Data(Code::number(1).id())));
+            }
+            for pair in firsts.into_iter().zip(seconds).rev() {
+                this.pending = this.pending.with(pair, this.kept);
+            }
+        }
+        CoroutineState::Complete(Ok(Code::number(0)))
     }
 }
 
@@ -659,7 +855,9 @@ impl Interpreter<'_> {
 pub fn language<'w>(system: System) -> impl Rules<'w, Kept> {
     NothingIn::<Kept>::new()
         .fact::<Numbered>()
+        .equation::<Equate>()
         .rule(move |kind: Kind, kept: &'w Kept| Interpreter::new(system, kind, kept))
+        .rule(Equating::new)
 }
 
 /// How the machine ends a system, written as the corpus writes it.
@@ -682,13 +880,15 @@ fn list(items: Vec<Expression>) -> Expression {
     Expression::List(items)
 }
 
+/// How the machine ends the blocks numbered `blocks`, from 0.
 pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
     machine: &mut Machine<'w, W, R>,
+    blocks: u32,
 ) -> Written {
     machine
         .run_checking(200_000, Machine::audit)
         .unwrap_or_else(|error| panic!("{error}"));
-    let blocks = [0u32, 1];
+    let blocks: Vec<u32> = (0..blocks).collect();
     let verdicts = blocks
         .iter()
         .map(|block| {
@@ -756,6 +956,23 @@ pub fn run<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
                 word("gave"),
                 tree(machine, Code::of_refusal(*refusal)),
             ])),
+            // The two values in the order of their text, as the corpus
+            // writes them.
+            Failure::Unequal(first, second) => {
+                let mut values = [
+                    tree(machine, Code::of(*first)),
+                    tree(machine, Code::of(*second)),
+                ];
+                values.sort_by_key(|value| value.to_string());
+                let [first, second] = values;
+                met.push(list(vec![block, word("unequal"), first, second]))
+            }
+            Failure::Cycle(hole, value) => met.push(list(vec![
+                block,
+                word("cycle"),
+                cell_tree(machine, *hole),
+                tree(machine, Code::of(*value)),
+            ])),
         }
     }
     sort(&mut waited);
@@ -802,6 +1019,16 @@ fn tree<'w, W: luminus_rules::Shareable + 'w, R: Rules<'w, W>>(
         Tree::After(code) => list(vec![word("s"), tree(machine, code)]),
         Tree::Before(code) => list(vec![word("before"), tree(machine, code)]),
         Tree::Cell(cell) => cell_tree(machine, cell),
+        Tree::Term { .. } => {
+            let (head, parts) = code.parts().expect("a term has parts");
+            list(
+                [word("term"), number(head)]
+                    .into_iter()
+                    .chain(parts.into_iter().map(|part| tree(machine, part)))
+                    .collect(),
+            )
+        }
+        Tree::Nil | Tree::Cons(..) => unreachable!("a list of arguments is inside a term"),
     }
 }
 
