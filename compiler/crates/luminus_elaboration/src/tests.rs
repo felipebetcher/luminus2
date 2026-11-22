@@ -7,7 +7,7 @@ use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, same_at, 
 use luminus_machine::{Ending, Machine};
 use luminus_rules::{
     Cell, FactRef, Feature, Order, Question, Refusal, Rules, Value as RuleValue, ValueId, asked,
-    fill, final_value, require_that, rule, symbol,
+    attempt, fill, final_value, require_that, rule, symbol,
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Term, TermBuilder};
 
@@ -38,6 +38,9 @@ enum Scenario {
     /// `x1`: neither alone makes a pattern, and `?f` is told
     /// `function (a: Type, b: Type) => a`.
     SpineTold,
+    /// `?a[x0] = (?c[x0, x1], x0)`, then in an attempt `?e[x0] = (?c[x0,
+    /// x1], x0)`, which asks the same `Prune` again in another space.
+    PruneAgain,
     /// `?a[x0] = x1`: `x1` escapes.
     Escapes,
     /// `?a[x0] = (?a[x0], x0)`: `?a` occurs in what it would be.
@@ -60,6 +63,7 @@ impl RuleValue for Scenario {
             Scenario::Equate { apart } => 8 + u32::from(apart),
             Scenario::FlexibleTold => 10,
             Scenario::SpineTold => 11,
+            Scenario::PruneAgain => 12,
         };
         word.id()
     }
@@ -76,7 +80,8 @@ impl RuleValue for Scenario {
             8 => Scenario::Equate { apart: false },
             9 => Scenario::Equate { apart: true },
             10 => Scenario::FlexibleTold,
-            _ => Scenario::SpineTold,
+            11 => Scenario::SpineTold,
+            _ => Scenario::PruneAgain,
         }
     }
 }
@@ -171,6 +176,45 @@ fn told<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Solution, Refu
     Ok(world.world().solution(solved))
 }
 
+/// The hole `hole`'s solution `(?d[x0], x0)` names.
+#[rule]
+fn pruned_to<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
+    let written = world.world().growing();
+    let Solution::Scoped(term, _) = told(hole, world).await? else {
+        panic!("a pair is told");
+    };
+    let Form::Tuple { fields } = written.form(term) else {
+        panic!("a pair is told: {:?}", written.form(term));
+    };
+    let Form::Unknown { unknown, .. } = written.form(fields.get(0)) else {
+        panic!("the pair's first field is the hole pruned to");
+    };
+    Ok(unknown)
+}
+
+/// `?e[x0] = (?c[x0, x1], x0)`, `?e` made here: the hole `?c` is pruned to.
+#[rule]
+fn pruned_in_attempt<'w, 'b>(
+    (one, two): (Scope, Scope),
+    c: Cell,
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let written = world.world().growing();
+    let e = test_hole((one, None), world).await?;
+    let pair = written.tuple(&[
+        written.unknown(2, c, &[1, 0]).expect("under its binders"),
+        written.variable(2, 1).expect("under its binders"),
+    ]);
+    let mention = written.unknown(2, e, &[1]).expect("under its binders");
+    same(two, (mention, pair), world).await?;
+    pruned_to(e, world).await
+}
+
+#[test]
+fn a_prune_asked_again_in_another_space_makes_its_hole_there() {
+    assert_eq!(unified(Scenario::PruneAgain), Some(Ok(0)));
+}
+
 #[rule]
 fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Result<u32, Refusal> {
     let checker = world.world();
@@ -262,6 +306,22 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
             fill(h, checker.solved(Solution::Scoped(variable(2, 0), two))).await;
             let first = written.function(Kind::Runs, &[binder(sort), binder(sort)], variable(2, 1));
             assert_eq!(told(f, world).await?, Solution::Scoped(first, closed));
+        }
+        Scenario::PruneAgain => {
+            let a = test_hole((one, None), world).await?;
+            let c = test_hole((two, Some(sort)), world).await?;
+            let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
+            same(two, (mention(2, a, &[1]), pair), world).await?;
+            let pruned = pruned_to(a, world).await?;
+            let again = attempt(pruned_in_attempt((one, two), c, world)).await?;
+            // The memory keeps no run that made a hole, so `Prune` ran
+            // again there: it made a hole and told `c` it, which the
+            // engine equated with the hole of the try.
+            assert_ne!(again, pruned);
+            assert_eq!(
+                world.hole(again).map(|entry| entry.stands),
+                Some(Stands::PrunedFrom(c))
+            );
         }
         Scenario::Escapes => {
             let a = test_hole((one, None), world).await?;

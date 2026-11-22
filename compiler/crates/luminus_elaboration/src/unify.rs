@@ -21,7 +21,9 @@
 //!   renamed over them (`luminus_checker::pruned_scope`), and the pruned
 //!   hole told the new one by that renaming, under a function for its
 //!   spine where it is pruned with one. Renamings only, as the
-//!   elaboration-zoo prunes.
+//!   elaboration-zoo prunes. The memory keeps no run that made a hole,
+//!   nor any run around one, so a `Prune` asked in another space runs
+//!   there: it makes its hole and tells the pruned one there too.
 //! - **`Equate`**, the language's `Equation`: two values of one hole, at
 //!   its one scope, are the same value (`luminus_checker::same_solutions`).
 //!
