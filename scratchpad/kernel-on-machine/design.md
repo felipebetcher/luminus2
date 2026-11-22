@@ -332,9 +332,13 @@ a module, and writes nothing a rule of the checker writes.
 **The world.**
 - The elaborator's rules share `Elaborating<'b>`:
   - the checker's `World<'b>`;
-  - the statements of the block, and the module's `Names`
-    (`luminus_elaborator/src/names.rs`), which is no rule of typing
-    and moves into this crate when the elaborator of today goes;
+  - the statements of the block, the module's `Names`
+    (`luminus_elaborator/src/names.rs`) and the run's `Program`, which
+    are no rule of typing and move into this crate when the elaborator
+    of today goes. What a name stands for reads only the syntax and the
+    modules, so each table is complete before the run, and a rule reads
+    it by lookups. `Names` holds no cache: how the file writes each
+    member grows with its names, so it is `Shareable`;
   - the holes, the scopes and the solutions (below), each in a store
     that only grows.
 - The checker's rules take a `&World<'b>`, and a language has one world
@@ -400,10 +404,37 @@ scope)`, interned.
 
 **What a definition asks.** The elaborator's block question
 `ElaborateBlock` (a `BLOCK` question). Its rule:
-- makes, in the order of the text, a hole for each member's type and
-  one for its body, and writes the declarations;
-- asks each member's `Declare` in an attempt of its own, then its
-  `Define` in another, so the signature ends before the body;
+- asks, in the order of the text, each member's signature in an attempt
+  of its own, then each body in another, once every signature has
+  ended. Each attempt makes the holes it decides: a hole is decided in
+  the attempt that makes it.
+- **Members read each other's signatures through a question.** A
+  member's declared type is the answer of a question of the member
+  alone, whose rule is the signature's attempt: it makes the type hole
+  and asks `Declare`. The block asks it of each member; a body asks it
+  of each member it mentions, so mutual recursion is checked. The
+  checker's `Declare` is keyed by the declaration, which an asker does
+  not know, so the question is keyed by the member, and the checker
+  reads a member of the block in work through it:
+  - the rule of a mention (`features/mentions.rs`, `infer_mention`)
+    and every read of a declaration of the block in work
+    (`Reader::declaration`, `evaluate.rs`, read by unfolding, by
+    `declared_value` and by the shapes of constructors) read today the
+    frozen `Block` the world is made from, in `Source::Work`. In the
+    elaborator's world they ask the member's question, a `Wanted` where
+    a computation reads it, and read its answer in `Source::Written`.
+  - The memory keeps no run that made a hole, nor any run around one
+    (`luminus_machine/src/memory.rs`). So each asker runs the
+    signature again, with a type hole of its own, decided in its own
+    attempt. A signature's attempt settles only with its holes told, so
+    each run gives the same type, at the cost of the signature for each
+    asker.
+- **What a body sees of a member whose signature failed**: the
+  question's refusal. The member binds its name to nothing
+  (`language/errors.md`, What a run reports), and a body that mentions
+  it is not checked, naming it, with no error of its own. A member whose
+  body failed keeps its declared type: the question answers its
+  signature alone, so its body's failure is not seen.
 - runs a member that fails again with `attempt_in(Order::Source, ..)`,
   whose first fault is the member's;
 - answers, for each member, that it stands or its fault.
@@ -483,7 +514,11 @@ is flexible.
     context, and their kind from the solved hole's type, read with
     `Final`.
   - Cost: O(the nodes written).
-- **Prune.** Where the map lacks variables of `?c`'s scope, a hole `?d`
+- **Prune** keeps the refinements of `?c`'s scope on the variables it
+  keeps, renamed over them, where the value of each names only those.
+  Its run makes a hole, so the memory never takes its answer: a `Prune`
+  asked in another space runs there, makes its hole and tells `?c`.
+- Where the map lacks variables of `?c`'s scope, a hole `?d`
   is made over the ones it keeps (its type the rename of `?c`'s), and
   `?c` is told `?d` mentioned by that renaming. Pruning renamings is the
   zoo's rule, whole.
@@ -491,9 +526,15 @@ is flexible.
   pattern, the other is. One hole with two spines prunes the places
   where they differ.
 - **Tell.** `fill(?a, solution)`, by this rule alone.
-- **What waits.** Anything else waits, with `Final`, on the holes that
-  block it: the flexible hole, which another rule may tell, and each
-  hole of a scope value or spine argument that is no variable.
+- **What waits.** Anything else is required again once for each hole
+  that may unblock it (`Again`): the flexible hole, which another rule
+  may tell, the hole at the head of each scope value or spine argument
+  that is no variable, and a hole met in the other side whose scope
+  holds one. Each requirement waits on its hole with `Final`, then reads
+  the pair again with every hole it waited on read through; no other
+  hole is read, and nothing waits in place. What the later ones tell
+  the store already holds, and a pair told again changes nothing. The
+  engine needs no change.
 - Inversion of a function defined by `match` and the last try of two
   calls of one function are items of the stages (8.4).
 
