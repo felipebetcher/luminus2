@@ -485,6 +485,12 @@ place. A block the checker cannot read yet (a form with no rule) is
 counted apart. The report is per block, and a difference names the
 member. The suite's programs and the oracle's mutants are the blocks.
 
+The elaborator is measured the same way against the elaborator of
+today: for each definition, the code and place of its fault, or that it
+stands, and the block it writes admitted by the checker. A difference
+the language's two decisions make on purpose is listed per program; any
+other is a defect of the new one.
+
 ## The order of the work
 
 Each step is judged by the blocks it lets the checker read, against the
@@ -500,12 +506,45 @@ kernel of today:
 5. Memory: cells, paths, arrays, addresses.
 6. Actions, termination, what may not end, copies, positivity.
 7. Judgments, decided holes, certificates; rules of computation.
-8. The elaborator on the checker (above), in this order: the checker
-   at parity with the kernel on the suite and on the oracle's mutants;
-   in the checker, the store of terms that grows, holes in values,
-   conversion that fills, quote; the machine's join of a fill by
-   conversion; the admission of a block and `luminus_decide` moved to
-   the checker; the elaborator's core on the machine, all at once (its
-   1044 functions over the kernel's `Check` change together); its
-   searches, deciders, printer and diagnostics ported on that core in
-   parallel; the kernel of today deleted.
+8. The elaborator on the checker (above). The checker is at parity with
+   the kernel on the suite and on the oracle's mutants. Then, in this
+   order:
+   1. **The engine's holes.** Holes as bindings, with the language's
+      `equate` (`explore/engine-holes`). After that, since both touch
+      the path of a requirement: a requirement of a computation, which
+      takes back the +2.7%, and `Question::REQUIRED`, so a restriction
+      cannot be asked.
+   2. **Holes in the checker's values.** This adds:
+      - `Head::Hole`;
+      - `Form::Unknown` evaluated, with a head read through `Final`;
+      - conversion that requires `Unify` where it meets a hole;
+      - the mode `Holes::Wait` for tests;
+      - quote, with holes read through;
+      - the store of terms that grows, read with `Unknown = Cell`.
+
+      No hole is made yet, so every net stays as it is. Tests of the
+      checker on terms whose holes the test fills cover the rest.
+   3. **The elaborator's core**, in a crate of its own,
+      `luminus_elaboration`, beside the elaborator of today:
+      - a rule for each kind of node, which reads the node against the
+        type asked, writes its term and requires the hole to be it;
+      - the rule for `Unify`, ported from `luminus_elaborator/src/unify.rs`;
+      - the node of each hole, kept beside it, for faults;
+      - a definition that fails run again in the order of the source.
+
+      It runs beside the elaborator of today under a switch of the
+      tests, as the checker ran beside the kernel.
+   4. **On that core, one session to a part**, the parts in files of
+      their own so that no two sessions change one file:
+      - the stages and the defaults;
+      - instances and operators;
+      - hypotheses, as trials;
+      - the deciders (`luminus_decide` inside a rule);
+      - tokens and moves;
+      - measures and termination;
+      - actions;
+      - the printer and the diagnostics.
+   5. **The switch turned.** The new elaborator and the checker are the
+      compiler. The tests the two decisions of the language change are
+      brought to them (When the stages run, Faults). `luminus_kernel`
+      and `luminus_elaborator` are deleted.
