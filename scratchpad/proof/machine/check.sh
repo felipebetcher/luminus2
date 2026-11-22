@@ -20,7 +20,10 @@ if [ "$(cat build/stamp 2>/dev/null)" != "$stamp" ]; then
   (cd build/catalogue && for file in $catalogue; do coqc -Q ../proof Proof -Q . Catalogue "$file.v"; done)
   echo "$stamp" > build/stamp
 fi
-cp ../Machine.v build/proof/
+# The machine's fuel is enough for every unification but too large to
+# compute; the cases run with a constant, where cutting short only blocks.
+sed -e 's/ : nat := enough_steps s eqs\./ : nat := 4096./' -e 's/ : nat := enough_walk s x\./ : nat := 4096./' ../Machine.v > build/proof/Machine.v
+[ "$(grep -c ' : nat := 4096\.' build/proof/Machine.v)" = 2 ]
 (cd build/proof && coqc -Q . Proof Machine.v 2>&1 | grep -v "^Warning\|register-all\|Scheme All\|nested using" || true)
 cp Library.v build/machine/
 python3 generate.py ../catalogue > build/machine/Cases.v

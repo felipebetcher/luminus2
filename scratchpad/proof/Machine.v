@@ -645,7 +645,48 @@ Fixpoint unify binder (fuel : nat) (depth : var -> nat) (s : list (var * bound))
           end
       end
   end.
-Definition unify_fuel := 4096.
+(* The fuel, from what a unification reads. A value's size as a tree,
+   where its parts were made before it and so have smaller codes; the
+   widest value of a store and of equations; how much a store can
+   multiply a term's size as it resolves it. Martelli and Montanari's
+   measure falls at every step (rules/StoreOutcomes.v,
+   `unify_fuel_enough`): a binding takes one of the variables the
+   equations name, which are no more than their size, and every other
+   step shortens the equations, which a binding lengthens by at most what
+   the store multiplies. So a unification finishes within `steps_for` of
+   those. The fuel is exponential in the store, but no evaluation
+   computes it: the search runs with a constant, where cutting short
+   only blocks. *)
+Fixpoint tree_size (fuel v : nat) : nat :=
+  match fuel with
+  | 0 => 1
+  | S n => match shape_of v with Refers _ => 1 | Rigid _ a => S (list_sum (map (tree_size n) a)) end
+  end.
+Definition value_size (v : nat) : nat := tree_size (S v) v.
+Definition side_size (x : side) : nat := match x with Of_hole _ => 1 | Of_value _ v => value_size v end.
+Definition widest (s : list (var * bound)) (eqs : list (side * side)) : nat :=
+  S (list_max (map (fun e => side_size (side_of (snd e))) s ++ flat_map (fun e => [side_size (fst e); side_size (snd e)]) eqs)).
+Fixpoint growth (n : nat) (s : list (var * bound)) : nat :=
+  match s with [] => 1 | _ :: r => growth n r * growth n r * n end.
+(* Steps enough for [k] variables left, equations of size [w], values of
+   size [n], a store that multiplies a size by [p]. *)
+Fixpoint steps_for (n k w p : nat) : nat :=
+  match k with
+  | 0 => S w
+  | S k' => S w + S (n * p) + steps_for n k' (w * (2 * (n * (p * p * n)))) (p * p * n)
+  end.
+Definition enough_steps (s : list (var * bound)) (eqs : list (side * side)) : nat :=
+  let n := widest s eqs in
+  let p := growth n s in
+  let w := length eqs * (2 * (n * p)) in
+  steps_for n w w p.
+(* Enough for a walk of the terms of [x] resolved under [s]. *)
+Definition enough_walk (s : list (var * bound)) (x : side) : nat :=
+  let n := widest s [(x, x)] in S (n * growth n s).
+(* The fuels the machine runs with. A run evaluated in full (the
+   catalogue, the search) puts a constant in their place. *)
+Definition unify_fuel (s : list (var * bound)) (eqs : list (side * side)) : nat := enough_steps s eqs.
+Definition walk_fuel (s : list (var * bound)) (x : side) : nat := enough_walk s x.
 
 (* Each of [l], or None where one is. *)
 Fixpoint all_of {A} (l : list (option (list A))) : option (list A) :=
@@ -666,7 +707,7 @@ Fixpoint free_holes binder (fuel : nat) (s : list (var * bound)) (x : side) : op
   end.
 (* A proof reads what unification gives through its theorems, never by
    running it. *)
-Global Opaque unify_fuel unify free_holes.
+Global Opaque unify_fuel walk_fuel unify free_holes.
 
 (* The store of the machine names only its own holes. *)
 Definition nowhere : runs -> nat -> runs := fun _ _ => [].
@@ -675,7 +716,8 @@ Definition equation (x v : nat) : side * side := (Of_hole (live x), Of_value [] 
 
 (* The bindings equations add to [s]. *)
 Definition added (depth : var -> nat) (s : list (var * bound)) (eqs : list (nat * nat)) : unified :=
-  match unify nowhere unify_fuel depth s (map (fun e => equation (fst e) (snd e)) eqs) with
+  let eqs' := map (fun e => equation (fst e) (snd e)) eqs in
+  match unify nowhere (unify_fuel s eqs') depth s eqs' with
   | Solved s' => Solved (firstn (length s' - length s) s')
   | u => u
   end.
@@ -686,9 +728,9 @@ Definition added (depth : var -> nat) (s : list (var * bound)) (eqs : list (nat 
    (rules/StoreOutcomes.v). *)
 Definition named (s d : list (var * bound)) : option (list nat) :=
   option_map (nodup Nat.eq_dec)
-    (all_of (map (fun e => option_map (fun hs => snd (fst e) :: map snd hs) (free_holes nowhere unify_fuel (d ++ s) (side_of (snd e)))) d)).
+    (all_of (map (fun e => option_map (fun hs => snd (fst e) :: map snd hs) (free_holes nowhere (walk_fuel (d ++ s) (side_of (snd e))) (d ++ s) (side_of (snd e)))) d)).
 (* The holes a value names, read as it was told; None where cut short. *)
-Definition holes_of (v : nat) : option (list nat) := option_map (map snd) (free_holes nowhere unify_fuel [] (Of_value [] v)).
+Definition holes_of (v : nat) : option (list nat) := option_map (map snd) (free_holes nowhere (walk_fuel [] (Of_value [] v)) [] (Of_value [] v)).
 
 (* The equations a layer holds, the earliest first; and what it holds of
    the other facts. *)
@@ -712,7 +754,7 @@ Definition var_depth (m : machine) (c : var) : nat :=
 Definition store_of (m : machine) (gs : list (list nat)) : option (list (var * bound)) :=
   fold_left (fun acc g => fold_left (fun acc e => match acc with
                                                   | None => None
-                                                  | Some s => match unify nowhere unify_fuel (var_depth m) s [equation (fst e) (snd e)] with
+                                                  | Some s => match unify nowhere (unify_fuel s [equation (fst e) (snd e)]) (var_depth m) s [equation (fst e) (snd e)] with
                                                               | Solved s' => Some s' | Clashes => Some s | Spent => None end
                                                   end)
                                     (equations (layer_of m g)) acc) gs (Some []).
@@ -818,7 +860,8 @@ Definition binder_of (os : list owed) (p : runs) (c : nat) : runs := binder_in o
 Definition agree (m : machine) (gs : list group) (os : list owed) : option bool :=
   let told := map (fun e => equation (fst e) (snd e)) (flat_map (fun h => equations (layer h)) gs) in
   let owed_by o := map (fun e => (Of_hole (binder_of os (owed_run o) (fst e), fst e), Of_value (owed_run o) (snd e))) (owed_eqs o) in
-  match unify (binder_of os) unify_fuel (var_depth m) [] (told ++ flat_map owed_by os) with
+  let eqs := told ++ flat_map owed_by os in
+  match unify (binder_of os) (unify_fuel [] eqs) (var_depth m) [] eqs with
   | Solved _ => Some true | Clashes => Some false | Spent => None
   end.
 
@@ -854,7 +897,7 @@ Definition owing_refuted (m : machine) (h : group) : bool :=
 (* An equation [x = v] told in [g], against what [g] is judged against;
    Spent where that was cut short. *)
 Definition tell_outcome (m : machine) g (x v : nat) : unified :=
-  match tell_store m g with Some s => unify nowhere unify_fuel (var_depth m) s [equation x v] | None => Spent end.
+  match tell_store m g with Some s => unify nowhere (unify_fuel s [equation x v]) (var_depth m) s [equation x v] | None => Spent end.
 
 (* [v] told of [f] in [g]: refused where it conflicts with what the
    groups it is judged against hold of [f]; else [g]'s layer holds the

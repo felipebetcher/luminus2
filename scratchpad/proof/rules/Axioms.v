@@ -52,6 +52,11 @@ Print Assumptions replays.
 Print Assumptions unify_correct.
 Print Assumptions unify_more.
 Print Assumptions unify_finishes.
+Print Assumptions unify_steps.
+Print Assumptions unify_fuel_enough.
+Print Assumptions walk_fuel_enough.
+Print Assumptions store_of_finishes.
+Print Assumptions free_holes_sound.
 Print Assumptions unify_order_free.
 Print Assumptions unify_permutation.
 Print Assumptions unify_grows.

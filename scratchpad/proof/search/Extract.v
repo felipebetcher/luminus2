@@ -24,5 +24,10 @@ Extract Constant Cantor.of_nat => "Codes.of_nat".
 (* The parity of a fact's code, natively: the unary one costs the code. *)
 Extract Constant fact_of_code =>
   "(fun k -> if k mod 2 = 1 then Made (k / 2) else let (b, n) = Codes.of_nat (k / 2) in Owned (b, n))".
+(* The fuel of unification is a constant here: Machine.v's is enough for
+   every unification but grows too fast to compute, and a unification the
+   constant cuts short only blocks. *)
+Extract Constant Machine.unify_fuel => "fun _ _ _ -> 4096".
+Extract Constant Machine.walk_fuel => "fun _ _ _ -> 4096".
 
 Extraction "engine.ml" go fact_code fact_of_code at_start key_of cell_name code verdict_of Machine.run Machine.conductor.

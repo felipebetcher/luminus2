@@ -808,8 +808,30 @@ let dump_system sys was_cut =
 
 (* `alike_steps`: two machines reached, alike but not the same, step to
    alike machines and end alike. The first machine of each class is kept
-   with what it steps to. *)
+   with what it steps to. The log is left out, as `alike` leaves it: which
+   equation a refuted group is logged with follows the order of its
+   layer. *)
 let alike_steps = ref (0, 0, None)
+(* A machine as text, for a pair that does not step alike. *)
+let show_machine (m : machine) =
+  let ints l = "[" ^ String.concat ";" (List.map string_of_int l) ^ "]" in
+  let kind = function Root -> "root" | Block q -> "block" ^ string_of_int q | Try b -> "try" ^ string_of_int b
+    | Frame -> "frame" | Trial -> "trial" | Round (q, _, x, _) -> Printf.sprintf "round%d(%d)" q x in
+  let eqs l = String.concat " " (List.map (fun (f, v) -> match fact_of_code f with
+      | Made x -> Printf.sprintf "?%d=%d" x v | Owned (b, n) -> Printf.sprintf "own%d.%d=%d" b n v) l) in
+  let res = function Some (Ok v) -> "ok " ^ string_of_int v | Some (Refused d) -> "refused " ^ string_of_int d | None -> "-" in
+  let prog = function Ret _ -> "ret" | Ask _ -> "ask" | Tell (Made x, v, _) -> Printf.sprintf "tell ?%d=%d" x v | Tell _ -> "tell"
+    | Check _ -> "check" | Put _ -> "put" | Attempt _ -> "attempt" in
+  String.concat "\n" (
+    List.map (fun g -> Printf.sprintf "  group %s up %s %s made %s main %s layer %s owes %d" (ints g.gid) (ints g.up) (kind g.kind) (ints g.made) (res g.main) (eqs g.layer) (List.length g.owes)) m.groups
+    @ List.map (fun t -> Printf.sprintf "  task in %s at %s: %s" (ints t.group_of) (ints t.place_of) (prog t.prog_of)) m.tasks
+    @ [Printf.sprintf "  awaiting %d items %d aside %d" (List.length m.awaiting) (List.length m.items) (List.length m.aside)])
+let debug_alike m1 next1 m2 next2 =
+  let f = fingerprint ~log:false ~alike:true in
+  let k1 = List.map f next1 and k2 = List.map f next2 in
+  Printf.printf "ALIKE PAIR\nfirst:\n%s\nsecond:\n%s\n" (show_machine m1) (show_machine m2);
+  List.iter2 (fun k m -> if not (List.mem k k2) then Printf.printf "only after the first:\n%s\n" (show_machine m)) k1 next1;
+  List.iter2 (fun k m -> if not (List.mem k k1) then Printf.printf "only after the second:\n%s\n" (show_machine m)) k2 next2
 let checking = ref (Sys.getenv_opt "CONFLUENCE" <> None)
 let cap = ref 1_000_000
 (* Every ending of every order, and whether the search was cut short. *)
@@ -826,14 +848,15 @@ and explore_with l name sys blocks order start =
         Hashtbl.add seen k ();
         check_invariants ~l name m;
         let next = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m in
-        let a = fingerprint ~alike:true m in
-        let after = (List.sort_uniq compare (List.map (fingerprint ~alike:true) next),
-                     if next = [] then Some (ending_of blocks m) else None) in
+        let a = fingerprint ~log:false ~alike:true m in
+        let after = (List.sort_uniq compare (List.map (fingerprint ~log:false ~alike:true) next),
+                     if next = [] then Some { (ending_of blocks m) with waited = []; clashes = [] } else None) in
         (match Hashtbl.find_opt classes a with
-         | None -> Hashtbl.add classes a after
-         | Some before ->
+         | None -> Hashtbl.add classes a (after, m, next)
+         | Some (before, m1, next1) ->
              let runs, fails, first = !alike_steps in
              let ok = before = after in
+             if not ok && first = None && Sys.getenv_opt "ALIKE_DEBUG" <> None then debug_alike m1 next1 m next;
              alike_steps := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (Lazy.force name))));
         match next with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
