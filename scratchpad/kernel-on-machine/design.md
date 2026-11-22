@@ -582,8 +582,9 @@ kernel of today:
       - whether a value mentions a hole is a bit of the value, set where
         it is kept from the bits of its parts and read in O(1). Today
         `World::mentions_hole` walks the whole value at each comparison
-        of two calls as written, and the checker pays 13.3G of 239.4G for
-        it on programs that make no hole.
+        of two calls as written. The merge of step 2 costs the checker
+        13.3G (226.1G to 239.4G) on programs that make no hole; this walk
+        is the part of it that is plainly wrong, not measured apart.
    4. **On that core, one session to a part**, the parts in files of
       their own so that no two sessions change one file:
       - the stages and the defaults;
