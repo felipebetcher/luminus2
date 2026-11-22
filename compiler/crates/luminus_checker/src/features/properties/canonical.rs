@@ -35,7 +35,7 @@ use crate::world::{Context, Wrong};
 /// from the innermost, in order.
 fn free_indices(
     region: Region<'_>,
-    block: &luminus_terms::Block,
+    block: crate::sources::SourceTerms<'_>,
     term: Term,
 ) -> Result<Vec<u32>, Wrong> {
     let mut read = Vec::new();
@@ -151,10 +151,10 @@ impl<'w> Visitor<'w> {
         let Visitor::Declared { found } = self else {
             return;
         };
-        if source != Source::Work || *found {
+        if source.members() != Source::Work || *found {
             return;
         }
-        let block = walk.world.block;
+        let block = walk.world.source(source);
         let mut stack = vec![term];
         while let Some(term) = stack.pop() {
             let form = block.form(term);
@@ -364,6 +364,19 @@ impl<'w, 'b> Walk<'w, 'b> {
                         let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
                         visitor = after;
                         Head::Repeated(closure)
+                    }
+                    Head::Hole { cell, scope } => {
+                        let values = self.freeze(&store.environment_values(scope));
+                        let mut rebuilt = Environment::EMPTY;
+                        for &value in values {
+                            let (value, after) = self.visit(value, visitor).await?;
+                            visitor = after;
+                            rebuilt = store.push(rebuilt, value);
+                        }
+                        Head::Hole {
+                            cell,
+                            scope: rebuilt,
+                        }
                     }
                 };
                 let eliminations = self.freeze(&store.eliminations(spine));

@@ -30,7 +30,7 @@
 //! the result.
 
 use luminus_structures::natural;
-use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
+use luminus_terms::{Declaration, Form, Known, NumberOf, Operation};
 
 use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 

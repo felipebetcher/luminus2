@@ -53,16 +53,16 @@ impl Reader<'_, '_> {
         site: Site,
     ) -> Result<Level, Wrong> {
         let mut atoms = Vec::new();
-        let mut pending = vec![(source, instance, site, 0)];
+        let mut pending = vec![(source.members(), instance, site, 0)];
         while let Some((source, instance, site, steps)) = pending.pop() {
             self.region.spend(1).map_err(|Spent| Wrong::Bound)?;
-            let mut sites = sites_of(self.world.source(source), site)?;
+            let mut sites = sites_of(self.world.source(source).members(), site)?;
             let last = sites.pop().ok_or(Wrong::Malformed)?;
             let (source, instance) = self.read_under(source, instance, &sites)?;
             // The block in work states no table: the `max` its sorts of
             // `type`s stand at is found once its rules are done (`table.rs`).
             let defined = match source {
-                Source::Work => None,
+                Source::Work | Source::Written => None,
                 Source::Imported(_) => self.world.source(source).defined(last),
             };
             match defined {
@@ -99,8 +99,9 @@ impl<R: Copy> Reader<'_, '_, R> {
         sites: &[Site],
     ) -> Result<(Source, Instance), Wrong> {
         let store = self.store();
+        source = source.members();
         for mention in sites {
-            let (read, _) = block_at(self.world.source(source), *mention)?;
+            let (read, _) = block_at(self.world.source(source).members(), *mention)?;
             instance = store.instance(instance, Some(*mention));
             source = store.source(read);
         }
@@ -115,7 +116,8 @@ impl<R: Copy> Reader<'_, '_, R> {
     /// mention of its own.
     pub fn under_mention(self, source: Source, instance: Instance, site: Site) -> Instance {
         let store = self.store();
-        let Ok(mut sites) = sites_of(self.world.source(source), site) else {
+        let source = source.members();
+        let Ok(mut sites) = sites_of(self.world.source(source).members(), site) else {
             return store.instance(instance, Some(site));
         };
         let last = sites.pop().unwrap_or(site);
@@ -137,7 +139,7 @@ impl World<'_> {
         for mention in &sites[..sites.len() - 1] {
             block = block_at(block, *mention).ok()?.0;
         }
-        std::ptr::eq(block, self.source(source)).then_some(sites)
+        std::ptr::eq(block, self.source(source).members()).then_some(sites)
     }
 
     /// The sites of the mentions from the block in work down to an
@@ -169,12 +171,12 @@ impl World<'_> {
     ) -> Result<Pairing, Wrong> {
         // A mention inside the block stands at the block's levels.
         if left == right
-            || global.source == Source::Work
-            || !self.source(global.source).has_levels()
+            || global.source.members() == Source::Work
+            || !self.source(global.source).members().has_levels()
         {
             return Ok(Pairing::Free);
         }
-        let read = self.source(global.source).levels();
+        let read = self.source(global.source).members().levels();
         if read
             .places()
             .iter()

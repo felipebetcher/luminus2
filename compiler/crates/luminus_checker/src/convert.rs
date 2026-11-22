@@ -16,6 +16,14 @@
 //! (`Levels::Aside`; `language/theory.md`, Universes). A comparison that
 //! fails needs nothing. That is the one way two comparisons differ.
 //!
+//! **Holes.** A comparison that requires (`Holes::Require`) opens each
+//! side no further than a hole at its head; where it meets one, it needs
+//! the two sides to be one (`Need::Unify`), which the rule that asked
+//! requires as `Unify`, and goes on: it solves nothing itself. A
+//! comparison that tests (`Holes::Wait`) reads the hole's head and waits
+//! until the hole is told (`holes.rs`). Two calls are compared as
+//! written only where neither mentions a hole.
+//!
 //! **Properties.** What a comparison reads of a type it reads as the
 //! reply its rule received (`waiting.rs`): two values are one where
 //! their type has one value, and two marks written differently on one
@@ -47,15 +55,16 @@
 
 use luminus_rules::{Array, FrozenArray, InRun, Region, Value as _, waits};
 use luminus_terms::{
-    Branch, Declaration, Form, OneKind, Read as _, SequenceStatement, StatementCursor, Terms,
+    Branch, Declaration, Form, OneKind, SequenceStatement, StatementCursor, Terms,
 };
 
 use crate::evaluate::Reader;
 use crate::features::properties::{Answered, Property};
+use crate::holes::Holes;
 use crate::universes::Pairing;
 use crate::values::{
-    Closure, Elimination, Global, Head, Instance, Level, Node, Spine, Statement, StatementClosure,
-    Value,
+    Closure, Elimination, Global, Head, Instance, Level, Node, ReadUnder, Spine, Statement,
+    StatementClosure, Value,
 };
 use crate::waiting::{Wanted, caught};
 use crate::world::Wrong;
@@ -82,6 +91,9 @@ pub enum Need {
         right: Instance,
         kind: OneKind,
     },
+    /// That two values, one at least a hole whose head was not read, are
+    /// one where the comparison met them (`holes.rs`).
+    Unify(ReadUnder<(Value, Value)>),
 }
 
 /// What a comparison does with the facts about levels it meets.
@@ -155,6 +167,7 @@ pub enum Comparison {
 pub(crate) struct Comparing<'w, 'b> {
     pub(crate) reader: Reader<'w, 'b>,
     levels: Levels,
+    holes: Holes,
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
@@ -171,7 +184,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if left == right {
             return Ok(true);
         }
-        let comparing = Comparing::new(self, Levels::Aside);
+        let comparing = Comparing::new(self, Levels::Aside, Holes::Wait);
         let same = comparing
             .same(Array::new(), &[], depth, (left, right), comparison)
             .await?;
@@ -187,9 +200,14 @@ impl<'w> InRun<'w> for Comparing<'w, '_> {
 
 impl<'w, 'b> Comparing<'w, 'b> {
     /// A comparison read by `reader`, which does with the facts about
-    /// levels it meets what `levels` says.
-    pub(crate) fn new(reader: Reader<'w, 'b>, levels: Levels) -> Self {
-        Comparing { reader, levels }
+    /// levels it meets what `levels` says, and with the holes it meets
+    /// what `holes` says.
+    pub(crate) fn new(reader: Reader<'w, 'b>, levels: Levels, holes: Holes) -> Self {
+        Comparing {
+            reader,
+            levels,
+            holes,
+        }
     }
 
     /// This comparison, read by `reader`.
@@ -218,6 +236,27 @@ impl<'w, 'b> Comparing<'w, 'b> {
             depth,
             ..self.reader
         });
+        if self.holes == Holes::Require {
+            let reader = comparing.reader;
+            let opened = (
+                reader.weak_head_where(left, Holes::Require).await?,
+                reader.weak_head_where(right, Holes::Require).await?,
+            );
+            let store = reader.store();
+            let at_hole = |value| {
+                matches!(
+                    store.node(value),
+                    Node::Waits {
+                        head: Head::Hole { .. },
+                        ..
+                    }
+                )
+            };
+            if at_hole(opened.0) || at_hole(opened.1) {
+                let need = Need::Unify(reader.under(opened));
+                return Ok(Some(needs.with(need, &reader.world.kept)));
+            }
+        }
         for index in 0..STAGES.len() {
             // A way that fails gives back none: what it pushed to `needs`
             // is no part of the array the next way extends.
@@ -410,7 +449,9 @@ impl<'w, 'b> Comparing<'w, 'b> {
         else {
             return Ok(None);
         };
-        if left_global != right_global {
+        // The shortcut never decides a hole (`holes.rs`).
+        let world = self.reader.world;
+        if left_global != right_global || world.mentions_hole(left) || world.mentions_hole(right) {
             return Ok(None);
         }
         let Some(needs) = self.mentions_one(
@@ -1488,7 +1529,7 @@ fn arms<'w>(
 ///
 /// Time: O(the nodes of the branches). Space: the variables read.
 fn branches_read(
-    block: &luminus_terms::Block,
+    block: crate::sources::SourceTerms<'_>,
     term: luminus_terms::Term,
 ) -> Vec<(u32, Option<u32>)> {
     let mut pending: Vec<(luminus_terms::Term, u32)> = Vec::new();

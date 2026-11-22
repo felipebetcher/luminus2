@@ -26,7 +26,7 @@
 //! array, each a step.
 
 use luminus_structures::natural;
-use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Stating, Table};
+use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Stating, Table};
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
@@ -592,6 +592,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                             closures.push(store.statement_closure(statement).closure);
                         }
                         Head::Repeated(closure) | Head::Moved(closure) => closures.push(closure),
+                        Head::Hole { scope, .. } => {
+                            parts.extend(store.environment_values(scope));
+                        }
                     }
                     for elimination in store.eliminations(spine) {
                         match elimination {

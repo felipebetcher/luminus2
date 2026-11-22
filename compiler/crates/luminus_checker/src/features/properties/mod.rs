@@ -63,7 +63,7 @@ use luminus_rules::{
     indices, rule, waits,
 };
 use luminus_structures::{Boxed, Handle, Interned};
-use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
+use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Table, Term};
 
 use crate::World;
 use crate::evaluate::Reader;

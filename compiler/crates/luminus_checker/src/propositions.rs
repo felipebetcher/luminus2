@@ -24,7 +24,7 @@
 //! context); the fields of a branch, the type of what it takes apart and
 //! a binder read for each field.
 
-use luminus_terms::{Class, Declaration, Judgment, Read};
+use luminus_terms::{Class, Declaration, Judgment};
 
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
@@ -81,6 +81,8 @@ impl<'w> Reader<'w, '_> {
             Head::Join(_) => return Ok(None),
             Head::Repeated(closure) => reader.repeated_type(closure).await?,
             Head::Moved(closure) => reader.moved_type(closure).await?,
+            // A hole's type is what the rule that made it was asked.
+            Head::Hole { .. } => return Ok(None),
         };
         let mut at = store.value(Node::Waits {
             head,

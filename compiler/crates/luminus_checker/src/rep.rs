@@ -27,7 +27,7 @@
 //! Time: O(the links of the layout read), each field a call of `rep`
 //! that waits until it is opened. Space: a value for each link.
 
-use luminus_terms::{Known, Read as _, RepWord, Stating, Table, Target};
+use luminus_terms::{Known, RepWord, Stating, Table, Target};
 
 use crate::convert::Comparison;
 use crate::evaluate::Reader;

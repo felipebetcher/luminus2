@@ -9,7 +9,7 @@ crate depends on one below it.
 | `luminus_rule` | `#[answers]` and `#[waits]`: a function with `.await` as a coroutine, the rule the machine resumes or a call that waits in place | nothing |
 | `luminus_rules` | what a rule is written against: values, questions, facts, the verbs, the listing of a language, the runs computations wait in | rule, structures |
 | `luminus_machine` | the engine that runs any listing of rules (`scratchpad/proof/Machine.v`) | rules, structures |
-| `luminus_terms` | core terms, their constructors, the frozen block | structures |
+| `luminus_terms` | core terms, their constructors, the frozen block, the store of terms that grows | structures |
 | `luminus_kernel` | the rules of the language, once, and the check of a finished block | terms, structures |
 | `luminus_diagnostics` | errors as data, and how one is written | structures |
 | `luminus_syntax` | tokens and the tree of the source | diagnostics, structures |

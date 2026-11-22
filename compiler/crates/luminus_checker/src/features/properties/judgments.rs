@@ -280,7 +280,7 @@ impl Walk<'_, '_> {
     /// `former`.
     fn states_instance(&self, mention: Term, judgment: Judgment, former: Global) -> bool {
         let block = self.world.block;
-        let former_block = self.world.source(former.source);
+        let former_block = self.world.source(former.source).members();
         let Form::Mention(Target::Imported(import), _) = block.form(mention) else {
             return false;
         };

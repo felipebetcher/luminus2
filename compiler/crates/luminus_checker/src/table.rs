@@ -264,6 +264,8 @@ impl World<'_> {
                     kind,
                     at: at(),
                 }),
+                // Required by the rule that compared (`features/conversion.rs`).
+                Need::Unify(_) => None,
             })
             .collect();
         (!told.is_empty()).then(|| ToldSet::of(told, self))

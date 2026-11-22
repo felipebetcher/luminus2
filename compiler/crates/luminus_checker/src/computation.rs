@@ -33,7 +33,7 @@
 
 use luminus_structures::{Map, Set};
 
-use luminus_terms::{Block, Declaration, Form, Known, Read, Stating, Target, Term, Terms};
+use luminus_terms::{Declaration, Form, Known, Read, Stating, Target, Term, Terms};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -487,7 +487,7 @@ fn bound_value(bound: &[(usize, Value)], binder: usize) -> Option<Value> {
 /// names, whose others are its conditions; the binders before a key its
 /// type names (`features/constants.rs`). A walk on a stack of its own.
 pub(crate) fn parameters_named(
-    block: &luminus_terms::Block,
+    block: crate::sources::SourceTerms<'_>,
     left: Term,
     binders: u32,
 ) -> Vec<bool> {
@@ -513,7 +513,7 @@ pub(crate) fn parameters_named(
 /// a call whose callee is the binder. One loop over the parts still to
 /// read, each with the binders of the type before it and its own binders
 /// opened around it.
-pub(crate) fn calls_through(block: &Block, term: Term) -> Vec<u32> {
+pub(crate) fn calls_through(block: crate::sources::SourceTerms<'_>, term: Term) -> Vec<u32> {
     let Form::FunctionType {
         binders, result, ..
     } = block.form(term)

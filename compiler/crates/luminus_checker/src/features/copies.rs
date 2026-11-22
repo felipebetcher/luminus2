@@ -578,7 +578,7 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
         // A fault of a copy of another block is placed again at the call
         // that demanded it.
         member: match global.source {
-            Source::Work => global.member,
+            Source::Work | Source::Written => global.member,
             Source::Imported(_) => Member::of_index(0),
         },
     };

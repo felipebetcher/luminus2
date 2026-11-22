@@ -52,7 +52,7 @@
 //! equation. Space: the values those make.
 
 use luminus_structures::{Integer, natural};
-use luminus_terms::{Declaration, Known, NumberOf, Operation, Read as _, Stating, Table};
+use luminus_terms::{Declaration, Known, NumberOf, Operation, Stating, Table};
 
 use crate::evaluate::Reader;
 use crate::number_values::{NumberType, fits};

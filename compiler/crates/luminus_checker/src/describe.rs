@@ -35,7 +35,7 @@ impl World<'_> {
     /// block by the least way to it through the imports (`import_way`).
     fn written_source(&self, source: Source) -> String {
         match source {
-            Source::Work => "w".to_owned(),
+            Source::Work | Source::Written => "w".to_owned(),
             Source::Imported(held) => match self.import_way(held) {
                 Some(way) => {
                     let slots: Vec<String> = self
@@ -208,6 +208,7 @@ impl World<'_> {
                     Head::Join(_) => "join".to_owned(),
                     Head::Repeated(_) => "repeated".to_owned(),
                     Head::Moved(_) => "moved".to_owned(),
+                    Head::Hole { .. } => "hole".to_owned(),
                     Head::Cast(cast) => format!(
                         "cast({}, {}, {})",
                         self.written(cast.from, depth, fuel - 1),

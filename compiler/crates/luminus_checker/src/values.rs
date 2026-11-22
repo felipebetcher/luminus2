@@ -56,12 +56,25 @@ use crate::world::{Clock, Context};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Value(pub(crate) Handle<Node>);
 
-/// A block whose terms a value reads: the block in work, or one it
-/// imports, at any depth.
+/// Where the terms a value reads are: the block in work, one it
+/// imports, at any depth, or the store of terms that grows, whose terms
+/// name the members of the block in work (`sources.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Source {
     Work,
     Imported(Handle<Held>),
+    Written,
+}
+
+impl Source {
+    /// The source whose members and sites the terms of this one name:
+    /// the block in work for the store of terms that grows.
+    pub(crate) fn members(self) -> Source {
+        match self {
+            Source::Written => Source::Work,
+            source => source,
+        }
+    }
 }
 
 /// A block another imports, compared by its address: one block is one
@@ -201,6 +214,13 @@ pub enum Head {
     /// A cut or a mend (`features/memory/cut.rs`): it gives new tokens, which
     /// nothing opens, of the type its term states.
     Moved(Closure),
+    /// A hole of the engine where it is mentioned, with the values of its
+    /// scope there, as a move waits on its closure: it opens to the term
+    /// the hole stands for, read under them (`holes.rs`).
+    Hole {
+        cell: luminus_rules::Cell,
+        scope: Environment,
+    },
 }
 
 /// A value kept for every rule, with the answers computing it read
@@ -527,6 +547,28 @@ impl Store {
         at.0.map(|id| self.environments.get(id).value)
     }
 
+    /// The values of `environment`, outermost first. O(its length).
+    pub fn environment_values(&self, environment: Environment) -> Vec<Value> {
+        let mut values = Vec::new();
+        let mut at = environment;
+        while let Some(id) = at.0 {
+            let node = self.environments.get(id);
+            values.push(node.value);
+            at = node.parent;
+        }
+        values.reverse();
+        values
+    }
+
+    /// `environment` without its `count` innermost values. O(count).
+    pub fn outside(&self, environment: Environment, count: u32) -> Option<Environment> {
+        let mut at = environment;
+        for _ in 0..count {
+            at = self.environments.get(at.0?).parent;
+        }
+        Some(at)
+    }
+
     pub fn extend(&self, spine: Spine, elimination: Elimination) -> Spine {
         Spine(Some(self.spines.intern(SpineNode {
             elimination,
@@ -727,14 +769,15 @@ impl World<'_> {
         sites(first).cmp(&sites(second))
     }
 
-    /// Sources by what they are: the block in work first, then each block
+    /// Sources by what they are: the block in work first, then the store
+    /// of terms that grows, then each block
     /// by the least way to it through the imports from the block in work
     /// (`import_way`), then a block no import reaches.
     pub(crate) fn source_order(&self, first: Source, second: Source) -> Ordering {
         match (first, second) {
-            (Source::Work, Source::Work) => Ordering::Equal,
-            (Source::Work, Source::Imported(_)) => Ordering::Less,
-            (Source::Imported(_), Source::Work) => Ordering::Greater,
+            (Source::Work, Source::Work) | (Source::Written, Source::Written) => Ordering::Equal,
+            (Source::Work, _) | (Source::Written, Source::Imported(_)) => Ordering::Less,
+            (_, Source::Work) | (Source::Imported(_), Source::Written) => Ordering::Greater,
             (Source::Imported(first), Source::Imported(second)) if first == second => {
                 Ordering::Equal
             }

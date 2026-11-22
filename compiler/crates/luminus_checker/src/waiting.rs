@@ -41,8 +41,8 @@
 use std::cell::RefCell;
 
 use luminus_rules::{
-    Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive, handed,
-    rule, take_up, waits,
+    Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive,
+    final_value, handed, rule, take_up, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept, Tally};
 
@@ -73,6 +73,8 @@ pub(crate) struct Computed {
 pub(crate) enum Wanted {
     Layout(Laying),
     Property(OfType),
+    /// What a hole stands for, once it is told (`holes.rs`).
+    Hole(luminus_rules::Cell),
 }
 
 /// The answers a kept value read, in the order it read them, each once.
@@ -433,6 +435,11 @@ pub(crate) fn answer_of<'b>(
             Err(Refusal::Reason(Reason::AsksItself)) => LaidOut::STUCK.id(),
             Err(refusal) => return Err(refusal),
         },
+        Wanted::Hole(cell) => {
+            final_value::<crate::holes::HoleTerm>(luminus_rules::FactRef::Made(cell))
+                .await
+                .id()
+        }
         Wanted::Property(property) => {
             let answer = ask(property).await;
             answer

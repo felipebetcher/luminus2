@@ -18,18 +18,15 @@
 
 use std::sync::Arc;
 
-use luminus_structures::{Id, InternTable, Name, hash_words};
+use luminus_structures::{Id, InternTable, Name, Table, hash_words};
 
 use crate::block::Block;
+use crate::encode::Encoder;
 use crate::form::{
-    Acts, Binder, Branch, BranchForm, Class, Declaration, Default, Ending, Form, Import, Kind,
-    Kinded, Known, Member, Polarities, Read, Site, Stated, Target, Term, Termination, Unknown,
-    Written,
+    Acts, Binder, Branch, BranchForm, Class, Declaration, Ending, Form, Import, Kind, Kinded,
+    Known, Member, Polarities, Read, Site, Stated, Target, Term, Termination, Unknown, Written,
 };
-use crate::store::{
-    Entry, Node, OPEN, Store, TAKE, Tag, WAITS, pack_class, pack_kind, pack_mark,
-    pack_mark_and_default, pack_target, read_store,
-};
+use crate::store::{Entry, Node, Store, Tag, pack_class, pack_target, read_store};
 use luminus_structures::Map;
 
 /// A binder that `bind` opened, until a constructor closes it.
@@ -646,15 +643,10 @@ impl TermBuilder {
 
     /// A call of `function` that gives every argument.
     pub fn application(&mut self, function: Term, arguments: &[Term]) -> Term {
-        let start = self.store.extra.len();
-        let mut range = self.store.free_range(function.0);
-        self.store.extra.push(function.0.word());
-        self.store.extra.push(count(arguments.len()));
-        for argument in arguments {
-            range = range.max(self.store.free_range(argument.0));
-            self.store.extra.push(argument.0.word());
-        }
-        Term(self.large(Tag::Application, range, start), 0)
+        Term(
+            self.encoded(|encoder| encoder.application(function, arguments)),
+            0,
+        )
     }
 
     /// A function type, which closes its binders.
@@ -718,14 +710,7 @@ impl TermBuilder {
 
     /// A value of a tuple type, one term for each field.
     pub fn tuple(&mut self, fields: &[Term]) -> Term {
-        let start = self.store.extra.len();
-        let mut range = 0;
-        self.store.extra.push(count(fields.len()));
-        for field in fields {
-            range = range.max(self.store.free_range(field.0));
-            self.store.extra.push(field.0.word());
-        }
-        Term(self.large(Tag::Tuple, range, start), 0)
+        Term(self.encoded(|encoder| encoder.tuple(fields)), 0)
     }
 
     /// A number of a type: a magnitude with no zero word at its high
@@ -735,15 +720,10 @@ impl TermBuilder {
     ///
     /// Where the magnitude ends in a zero word, or zero is negative.
     pub fn number(&mut self, type_: Term, negative: bool, magnitude: &[u32]) -> Term {
-        assert!(magnitude.last() != Some(&0), "a number has one spelling");
-        assert!(!negative || !magnitude.is_empty(), "zero has no sign");
-        let start = self.store.extra.len();
-        let range = self.store.free_range(type_.0);
-        self.store
-            .extra
-            .extend([type_.0.word(), u32::from(negative), count(magnitude.len())]);
-        self.store.extra.extend_from_slice(magnitude);
-        Term(self.large(Tag::Number, range, start), 0)
+        Term(
+            self.encoded(|encoder| encoder.number(type_, negative, magnitude)),
+            0,
+        )
     }
 
     /// A closed number above zero more than a value, at the type of
@@ -753,145 +733,83 @@ impl TermBuilder {
     ///
     /// Where the number is zero or ends in a zero word.
     pub fn offset(&mut self, type_: Term, by: &[u32], rest: Term) -> Term {
-        assert!(
-            by.last().is_some_and(|&high| high != 0),
-            "a number above zero, in its one spelling"
-        );
-        let start = self.store.extra.len();
-        let range = self
-            .store
-            .free_range(type_.0)
-            .max(self.store.free_range(rest.0));
-        self.store
-            .extra
-            .extend([type_.0.word(), rest.0.word(), count(by.len())]);
-        self.store.extra.extend_from_slice(by);
-        Term(self.large(Tag::Offset, range, start), 0)
+        Term(self.encoded(|encoder| encoder.offset(type_, by, rest)), 0)
     }
 
     /// The list of some values, at a type.
     pub fn list(&mut self, type_: Term, items: &[Term]) -> Term {
-        let start = self.store.extra.len();
-        let mut range = self.store.free_range(type_.0);
-        self.store
-            .extra
-            .extend([type_.0.word(), count(items.len())]);
-        for item in items {
-            range = range.max(self.store.free_range(item.0));
-            self.store.extra.push(item.0.word());
-        }
-        Term(self.large(Tag::List, range, start), 0)
+        Term(self.encoded(|encoder| encoder.list(type_, items)), 0)
     }
 
     /// The values of an array where code runs, at its type, with the
     /// type of its cells; where `repeated`, one item taken as many times
     /// as the type's length.
     pub fn array(&mut self, type_: Term, cells: Term, items: &[Term], repeated: bool) -> Term {
-        let start = self.store.extra.len();
-        let mut range = self
-            .store
-            .free_range(type_.0)
-            .max(self.store.free_range(cells.0));
-        self.store.extra.extend([
-            type_.0.word(),
-            cells.0.word(),
-            count(items.len()) << 1 | u32::from(repeated),
-        ]);
-        for item in items {
-            range = range.max(self.store.free_range(item.0));
-            self.store.extra.push(item.0.word());
-        }
-        Term(self.large(Tag::Array, range, start), 0)
+        Term(
+            self.encoded(|encoder| encoder.array(type_, cells, items, repeated)),
+            0,
+        )
     }
 
     /// A list of cells seen as an array, with the proof of its length
     /// and the mention of `array_length` that states it.
     pub fn sized(&mut self, type_: Term, cells: Term, length: Term, statement: Term) -> Term {
-        Term(self.four(Tag::Sized, [type_, cells, length, statement]), 0)
+        Term(
+            self.encoded(|encoder| encoder.four(Tag::Sized, [type_, cells, length, statement])),
+            0,
+        )
     }
 
     /// The field `field`, counted from zero, of a value.
     pub fn projection(&mut self, value: Term, field: u32) -> Term {
-        let start = self.store.extra.len();
-        let range = self.store.free_range(value.0);
-        self.store.extra.extend([value.0.word(), field]);
-        Term(self.large(Tag::Projection, range, start), 0)
+        Term(self.encoded(|encoder| encoder.projection(value, field)), 0)
     }
 
     /// The address of a field of the record in the cell at `at`, of the
     /// type `type_`.
     pub fn field(&mut self, at: Term, type_: Term, field: u32) -> Term {
-        let start = self.store.extra.len();
-        let range = self
-            .store
-            .free_range(at.0)
-            .max(self.store.free_range(type_.0));
-        self.store
-            .extra
-            .extend([at.0.word(), type_.0.word(), field]);
-        Term(self.large(Tag::Field, range, start), 0)
+        Term(self.encoded(|encoder| encoder.field(at, type_, field)), 0)
     }
 
     /// The cut of an access to a record, its pieces of the type stated.
     pub fn cut(&mut self, access: Term, pieces: Term) -> Term {
-        let start = self.store.extra.len();
-        let range = self
-            .store
-            .free_range(access.0)
-            .max(self.store.free_range(pieces.0));
-        self.store.extra.extend([access.0.word(), pieces.0.word()]);
-        Term(self.large(Tag::Cut, range, start), 0)
+        Term(self.encoded(|encoder| encoder.cut(access, pieces)), 0)
     }
 
     /// The mend of an access to a record, of the type stated, from its
     /// shell and its pieces.
     pub fn mend(&mut self, type_: Term, shell: Term, pieces: &[Term]) -> Term {
-        let start = self.store.extra.len();
-        let mut range = self
-            .store
-            .free_range(type_.0)
-            .max(self.store.free_range(shell.0));
-        self.store
-            .extra
-            .extend([type_.0.word(), shell.0.word(), count(pieces.len())]);
-        for piece in pieces {
-            range = range.max(self.store.free_range(piece.0));
-            self.store.extra.push(piece.0.word());
-        }
-        Term(self.large(Tag::Mend, range, start), 0)
+        Term(
+            self.encoded(|encoder| encoder.mend(type_, shell, pieces)),
+            0,
+        )
     }
 
     /// A value of the type `from` seen at the type `to`, along a proof
     /// that the two are equal.
     pub fn cast(&mut self, from: Term, to: Term, proof: Term, value: Term) -> Term {
-        Term(self.four(Tag::Cast, [from, to, proof, value]), 0)
+        Term(
+            self.encoded(|encoder| encoder.four(Tag::Cast, [from, to, proof, value])),
+            0,
+        )
     }
 
     /// The proof that a family gives equal types at two equal values.
     pub fn ap(&mut self, family: Term, left: Term, right: Term, proof: Term) -> Term {
-        Term(self.four(Tag::Ap, [family, left, right, proof]), 0)
+        Term(
+            self.encoded(|encoder| encoder.four(Tag::Ap, [family, left, right, proof])),
+            0,
+        )
     }
 
     /// A hole the checker decided (`language/proofs.md`, Proofs): its
     /// closed goal, the function type over the `locals` it reads and its
     /// hypotheses, and the words of the certificate (`arithmetic.rs`).
     pub fn decided(&mut self, goal: Term, locals: u32, certificate: &[u32]) -> Term {
-        let start = self.store.extra.len();
-        let range = self.store.free_range(goal.0);
-        self.store.extra.extend([goal.0.word(), locals]);
-        self.store.extra.push(count(certificate.len()));
-        self.store.extra.extend_from_slice(certificate);
-        Term(self.large(Tag::Decided, range, start), 0)
-    }
-
-    fn four(&mut self, tag: Tag, parts: [Term; 4]) -> Id<Node> {
-        let start = self.store.extra.len();
-        let mut range = 0;
-        for part in parts {
-            range = range.max(self.store.free_range(part.0));
-            self.store.extra.push(part.0.word());
-        }
-        self.large(tag, range, start)
+        Term(
+            self.encoded(|encoder| encoder.decided(goal, locals, certificate)),
+            0,
+        )
     }
 
     /// A sequence, which closes the binders of its names. `names` holds
@@ -910,123 +828,11 @@ impl TermBuilder {
         result: Term,
     ) -> Term {
         self.close(names.iter().map(|(variable, _)| *variable));
-        let start = self.store.extra.len();
-        let mut range = self.under(result, names.len());
-        self.store.extra.extend([
-            count(names.len()),
-            result.0.word(),
-            count(statements.len()),
+        let names: Vec<Option<Name>> = names.iter().map(|(_, name)| *name).collect();
+        Term(
+            self.encoded(|encoder| encoder.sequence(statements, &names, result)),
             0,
-        ]);
-        let mut before = 0;
-        for statement in statements {
-            match *statement {
-                Bound::Take {
-                    value,
-                    type_,
-                    constructor,
-                    count: fields,
-                    ref hypotheses,
-                    ref others,
-                    default,
-                } => {
-                    range = range
-                        .max(self.under(value, before))
-                        .max(self.under(type_, before));
-                    self.store.extra.extend([
-                        crate::store::head_word(fields, TAKE),
-                        value.0.word(),
-                        constructor,
-                        default.map_or(0, |branch| branch.0.word()),
-                        count(hypotheses.len()),
-                        type_.0.word(),
-                    ]);
-                    if let Some(default) = default {
-                        range = range.max(self.branch_under(default, before));
-                    }
-                    range = range.max(self.branches(others, before));
-                    for (_, name) in &names[before..before + fields as usize] {
-                        self.store.extra.push(name.map_or(0, Id::word));
-                    }
-                    let first = before + fields as usize - hypotheses.len();
-                    for (position, type_) in hypotheses.iter().enumerate() {
-                        range = range.max(self.under(*type_, first + position));
-                        self.store.extra.push(type_.0.word());
-                    }
-                    before += fields as usize;
-                }
-                Bound::Bind {
-                    type_,
-                    mark,
-                    constant,
-                    value,
-                } => {
-                    range = range
-                        .max(self.under(type_, before))
-                        .max(self.under(value, before));
-                    let name = names[before].1.map_or(0, Id::word);
-                    self.store.extra.extend([
-                        crate::store::head_word(0, crate::store::BIND),
-                        type_.0.word(),
-                        name,
-                        pack_mark(mark, constant),
-                        value.0.word(),
-                    ]);
-                    before += 1;
-                }
-                Bound::Join {
-                    type_,
-                    value,
-                    ref ends,
-                } => {
-                    range = range
-                        .max(self.under(type_, before))
-                        .max(self.under(value, before + 1));
-                    let name = names[before].1.map_or(0, Id::word);
-                    let (flag, words): (u32, Vec<u32>) = match ends {
-                        JoinEnds::Order(order) => (crate::store::ORDERED, order.clone()),
-                        JoinEnds::Unbounded => (crate::store::UNBOUNDED, Vec::new()),
-                        // The names of its parameters, which follow its
-                        // own.
-                        &JoinEnds::Rest(parameters) => (
-                            crate::store::LABEL,
-                            names[before + 1..before + 1 + parameters as usize]
-                                .iter()
-                                .map(|(_, name)| name.map_or(0, Id::word))
-                                .collect(),
-                        ),
-                    };
-                    self.store.extra.extend([
-                        crate::store::head_word(count(words.len()), crate::store::JOIN),
-                        type_.0.word(),
-                        name,
-                        flag,
-                        value.0.word(),
-                    ]);
-                    self.store.extra.extend(words);
-                    before += 1;
-                    if let &JoinEnds::Rest(parameters) = ends {
-                        before += parameters as usize;
-                    }
-                }
-                Bound::Open {
-                    value,
-                    count: fields,
-                } => {
-                    range = range.max(self.under(value, before));
-                    self.store
-                        .extra
-                        .extend([crate::store::head_word(fields, OPEN), value.0.word()]);
-                    for (_, name) in &names[before..before + fields as usize] {
-                        self.store.extra.push(name.map_or(0, Id::word));
-                    }
-                    before += fields as usize;
-                }
-            }
-        }
-        assert!(before == names.len(), "the statements bind the names given");
-        self.store.extra[start + 3] = count(self.store.extra.len() - start - 4);
-        Term(self.large(Tag::Sequence, range, start), 0)
+        )
     }
 
     fn binding(
@@ -1037,35 +843,10 @@ impl TermBuilder {
         inside: Option<Term>,
     ) -> Id<Node> {
         self.close(binders.iter().map(|(variable, _)| *variable));
-        let start = self.store.extra.len();
-        let mut range = inside.map_or(0, |inside| self.under(inside, binders.len()));
-        let stated = match kind {
-            Kinded::Is(kind) => pack_kind(kind),
-            Kinded::Waits(_) => WAITS,
-        };
-        self.store
-            .extra
-            .push(crate::store::head_word(count(binders.len()), stated));
-        self.store
-            .extra
-            .push(inside.map_or(0, |inside| inside.0.word()));
-        for (position, (_, binder)) in binders.iter().enumerate() {
-            range = range.max(self.under(binder.type_, position));
-            if let Default::Given(default) = binder.default {
-                range = range.max(self.under(default, position));
-            }
-            self.store.extra.push(binder.type_.0.word());
-            self.store.extra.push(binder.name.map_or(0, Id::word));
-            self.store.extra.push(pack_mark_and_default(
-                binder.mark,
-                binder.constant,
-                binder.default,
-            ));
-        }
-        if let Kinded::Waits(unknown) = kind {
-            self.store.extra.push(unknown.0);
-        }
-        self.large(tag, range, start)
+        let kind = kind.with_unknown(|unknown| unknown.0);
+        self.encoded(|encoder| {
+            encoder.binding(tag, kind, binders.iter().map(|(_, binder)| *binder), inside)
+        })
     }
 
     /// A branch of a `match` or its motive, which closes the binders of its
@@ -1087,23 +868,11 @@ impl TermBuilder {
         body: Term,
     ) -> Branch {
         self.close(names.iter().map(|(variable, _)| *variable));
-        let start = self.store.extra.len();
-        let mut range = self.under(body, names.len());
-        let fields = names
-            .len()
-            .checked_sub(hypotheses.len())
-            .expect("the hypotheses are among the names");
-        self.store
-            .extra
-            .extend([count(names.len()), count(hypotheses.len()), body.0.word()]);
-        for (_, name) in names {
-            self.store.extra.push(name.map_or(0, Id::word));
-        }
-        for (position, type_) in hypotheses.iter().enumerate() {
-            range = range.max(self.under(*type_, fields + position));
-            self.store.extra.push(type_.0.word());
-        }
-        Branch(self.large(Tag::Branch, range, start), 0)
+        let names: Vec<Option<Name>> = names.iter().map(|(_, name)| *name).collect();
+        Branch(
+            self.encoded(|encoder| encoder.branch(&names, hypotheses, body)),
+            0,
+        )
     }
 
     /// A `match`: the branch of each constructor that has one, by the
@@ -1137,53 +906,10 @@ impl TermBuilder {
         default: Option<Branch>,
         respects: Option<Branch>,
     ) -> Term {
-        let start = self.store.extra.len();
-        let mut range = self
-            .store
-            .free_range(scrutinee.0)
-            .max(self.store.free_range(motive.0));
-        self.store.extra.extend([
-            scrutinee.0.word(),
-            motive.0.word(),
-            default.map_or(0, |branch| branch.0.word()),
-            respects.map_or(0, |branch| branch.0.word()),
-        ]);
-        for branch in [default, respects].into_iter().flatten() {
-            range = range.max(self.store.free_range(branch.0));
-        }
-        range = range.max(self.branches(branches, 0));
-        Term(self.large(Tag::Match, range, start), 0)
-    }
-
-    /// Writes the count of some branches, then each with the number of
-    /// its constructor, in the order of the numbers. The answer is their
-    /// free range seen from outside `binders` binders.
-    fn branches(&mut self, branches: &[(u32, Branch)], binders: usize) -> u32 {
-        let mut sorted = branches.to_vec();
-        sorted.sort_unstable_by_key(|(number, _)| *number);
-        assert!(
-            sorted.windows(2).all(|pair| pair[0].0 != pair[1].0),
-            "a constructor has one branch"
-        );
-        self.store.extra.push(count(sorted.len()));
-        let mut range = 0;
-        for (number, branch) in sorted {
-            range = range.max(self.branch_under(branch, binders));
-            self.store.extra.extend([number, branch.0.word()]);
-        }
-        range
-    }
-
-    /// The free range of a branch seen from outside `binders` binders.
-    fn branch_under(&self, branch: Branch, binders: usize) -> u32 {
-        self.store
-            .free_range(branch.0)
-            .saturating_sub(count(binders))
-    }
-
-    /// The free range of a term seen from outside `binders` binders.
-    fn under(&self, term: Term, binders: usize) -> u32 {
-        self.store.free_range(term.0).saturating_sub(count(binders))
+        Term(
+            self.encoded(|encoder| encoder.match_(scrutinee, motive, branches, default, respects)),
+            0,
+        )
     }
 
     fn close(&mut self, variables: impl ExactSizeIterator<Item = Variable>) {
@@ -1209,6 +935,19 @@ impl TermBuilder {
             self.too_large = true;
             Node::new(tag, 0, payload).expect("a field of zero fits")
         })
+    }
+
+    /// The node whose words `encode` writes at the end of `extra`.
+    fn encoded(
+        &mut self,
+        encode: impl FnOnce(&mut Encoder<'_, Table<Node>>) -> crate::encode::Encoded,
+    ) -> Id<Node> {
+        let start = self.store.extra.len();
+        let (tag, range) = encode(&mut Encoder {
+            ranges: &self.store.nodes,
+            out: &mut self.store.extra,
+        });
+        self.large(tag, range, start)
     }
 
     fn small(&mut self, node: Node) -> Term {
@@ -1253,13 +992,6 @@ impl std::default::Default for TermBuilder {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn count(length: usize) -> u32 {
-    u32::try_from(length)
-        .ok()
-        .filter(|length| *length < 1 << 24)
-        .expect("a form holds fewer than 2^24 parts")
 }
 
 impl Read for TermBuilder {
