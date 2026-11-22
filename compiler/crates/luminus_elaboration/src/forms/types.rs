@@ -67,7 +67,7 @@ pub(crate) fn type_signature<'w, 'b>(
 ) -> Result<Written, Refusal> {
     let written = world.world.growing();
     let (at, parameters) = around(question, world)?;
-    let sort = written.sort(None, None);
+    let sort = written.sort(None, crate::forms::mentions::written_at(at));
     if parameters.is_empty() {
         return Ok(Written(sort));
     }
@@ -141,7 +141,7 @@ fn self_at(
         .frame
         .named(at.index)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
-    let mention = written.mention(Target::Own(former), None);
+    let mention = written.mention_at(Target::Own(former), None);
     if parameters == 0 {
         return Ok(mention);
     }

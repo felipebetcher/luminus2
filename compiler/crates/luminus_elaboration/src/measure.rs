@@ -17,7 +17,9 @@ use luminus_elaborator::{Names, Program};
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{Order, Refusal, Value as _, asked};
 use luminus_syntax::Statement;
-use luminus_terms::{Block, Declaration, Form, Measure, Member, Read, Target, Term, TermBuilder};
+use luminus_terms::{
+    Block, Declaration, Form, Measure, Member, Read, Target, Term, TermBuilder, WrittenSites,
+};
 
 use crate::frame::{Frame, Laying};
 use crate::holes::Stands;
@@ -247,9 +249,11 @@ fn freeze(
     let declarations: Vec<Declaration> = (0..frame.members.len())
         .map(|index| world.frozen(Member::of_index(index)))
         .collect::<Option<_>>()?;
-    let write = |builder: &mut TermBuilder, term: Term| {
+    // The sites of the store, numbered as freezing first meets each.
+    let mut sites = WrittenSites::default();
+    let write = |into: (&mut TermBuilder, &mut WrittenSites), term: Term| {
         growing
-            .write_into(builder, term, &mut |_| None, &mut |_| None)
+            .write_into(into, term, &mut |_| None, &mut |_| None)
             .ok()
     };
     for (index, declaration) in declarations.iter().enumerate() {
@@ -260,11 +264,11 @@ fn freeze(
                 parameters,
                 tag,
             } => {
-                let type_ = write(&mut builder, type_)?;
+                let type_ = write((&mut builder, &mut sites), type_)?;
                 builder.former(member, type_, parameters, tag);
             }
             Declaration::Constructor { type_, former, .. } => {
-                let type_ = write(&mut builder, type_)?;
+                let type_ = write((&mut builder, &mut sites), type_)?;
                 builder.constructor(member, former, type_);
             }
             _ => {}
@@ -290,17 +294,23 @@ fn freeze(
         0 => {}
         1 => {
             let (member, type_, body, _) = definitions[0];
-            let (type_, body) = (write(&mut builder, type_)?, write(&mut builder, body)?);
+            let (type_, body) = (
+                write((&mut builder, &mut sites), type_)?,
+                write((&mut builder, &mut sites), body)?,
+            );
             builder.define(member, type_, body);
             builder.close_cycle(&[ending(0)]);
         }
         _ => {
             for &(member, type_, _, _) in &definitions {
-                let type_ = write(&mut builder, type_)?;
+                let type_ = write((&mut builder, &mut sites), type_)?;
                 builder.declare_ahead(member, type_);
             }
             for &(member, type_, body, _) in &definitions {
-                let (type_, body) = (write(&mut builder, type_)?, write(&mut builder, body)?);
+                let (type_, body) = (
+                    write((&mut builder, &mut sites), type_)?,
+                    write((&mut builder, &mut sites), body)?,
+                );
                 builder.define(member, type_, body);
             }
             let cycle: Vec<_> = (0..definitions.len()).map(ending).collect();

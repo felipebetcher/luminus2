@@ -20,7 +20,7 @@ pub use form::{
     SequenceStatement, Site, Stated, StatementCursor, Statements, Stating, Table, Target, Term,
     Termination, Terms, Unknown, Written,
 };
-pub use growing::{GrowingTerms, Unwritten, WriteError};
+pub use growing::{GrowingTerms, SourcePlace, Unwritten, WriteError, WrittenSites};
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
 pub use store::Tag;

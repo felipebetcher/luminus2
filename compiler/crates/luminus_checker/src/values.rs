@@ -1045,7 +1045,7 @@ pub(crate) mod tests {
         let store = Store::new();
         let written = &store.written;
         let cell = cell(7);
-        let sort = written.sort(None, None);
+        let sort = written.sort_at(None, None);
         let binder = Binder {
             type_: sort,
             name: None,

@@ -150,11 +150,15 @@ only way to make one, and the block a finished one is frozen into.
   cells). A mention of an unknown lists a variable for each variable of
   its scope, in any order. A write that names a variable takes the depth
   it writes at and refuses past it (`Unwritten`). It names the members
-  and sites of the block it is written for, states every kind, and
-  leaves through `write_into`, which writes a term again into a builder
-  with each mention of an unknown read through by the term it stands
-  for, in its place; `written_through` writes the same walk into the
-  store itself. It and the builder read and write one layout:
+  of the block it is written for, and numbers by place the members of
+  other blocks it imports and the sites of the block: a site for each
+  sort and each mention of a block with levels, by the place in the
+  source it is written at (`SourcePlace`), and a path for a site of
+  another block read under one. It states every kind, and leaves
+  through `write_into`, which writes a term again into a builder with
+  each mention of an unknown read through by the term it stands for, in
+  its place, and each site as a site of the builder (`WrittenSites`);
+  `written_through` writes the same walk into the store itself. It and the builder read and write one layout:
   `store.rs` reads it (`decode`), `encode.rs` writes it.
 - `Read` is how a builder and a block are read alike, one form at a time.
   A reader of a block sees no unknown, by type. `Read::tag` is the form

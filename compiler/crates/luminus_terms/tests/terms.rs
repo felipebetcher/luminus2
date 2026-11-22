@@ -3,7 +3,7 @@
 use luminus_structures::Set;
 use luminus_terms::{
     Atom, Binder, Declaration, Default, Edge, Form, FreezeError, GrowingTerms, Kind, Kinded,
-    Levels, One, OneKind, Place, Read, Target, TermBuilder, Unwritten, Variance,
+    Levels, One, OneKind, Place, Read, Target, TermBuilder, Unwritten, Variance, WrittenSites,
 };
 
 fn binder(type_: luminus_terms::Term) -> Binder {
@@ -581,7 +581,7 @@ fn under_a_and_x(
 #[test]
 fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
     let growing: GrowingTerms<u32> = GrowingTerms::new();
-    let type_ = growing.sort(None, None);
+    let type_ = growing.sort_at(None, None);
     let a = growing.variable(1, 0).unwrap();
     // The hole `7`, of the scope of `A`, read under `x`.
     let hole = growing.unknown(2, 7, &[1]).unwrap();
@@ -611,7 +611,7 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
     let solution = growing.variable(1, 0).unwrap();
     let read_through = growing
         .write_into(
-            &mut builder,
+            (&mut builder, &mut WrittenSites::default()),
             written,
             &mut |hole| (hole == 7).then_some(solution),
             &mut |_| None,
@@ -624,7 +624,12 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
     // A hole with no term is said.
     let mut builder = TermBuilder::new();
     assert_eq!(
-        growing.write_into(&mut builder, written, &mut |_| None, &mut |_| None),
+        growing.write_into(
+            (&mut builder, &mut WrittenSites::default()),
+            written,
+            &mut |_| None,
+            &mut |_| None
+        ),
         Err(luminus_terms::WriteError::Untold(7))
     );
 }
@@ -637,7 +642,7 @@ fn a_term_that_grows_is_written_again_with_its_holes_read_through() {
 #[test]
 fn a_hole_is_read_through_by_its_renaming() {
     let growing: GrowingTerms<u32> = GrowingTerms::new();
-    let type_ = growing.sort(None, None);
+    let type_ = growing.sort_at(None, None);
     let hole = growing.unknown(2, 8, &[0, 1]).unwrap();
     let Form::Unknown { renaming, .. } = growing.form(hole) else {
         panic!("a mention of a hole is read as one");
@@ -649,7 +654,7 @@ fn a_hole_is_read_through_by_its_renaming() {
     let mut builder = TermBuilder::new();
     let read_through = growing
         .write_into(
-            &mut builder,
+            (&mut builder, &mut WrittenSites::default()),
             written,
             &mut |hole| (hole == 8).then_some(innermost),
             &mut |_| None,
@@ -691,7 +696,7 @@ fn a_write_of_the_store_that_grows_refuses_past_its_binders() {
 #[test]
 fn a_term_that_grows_says_whether_it_mentions_a_hole() {
     let growing: GrowingTerms<u32> = GrowingTerms::new();
-    let type_ = growing.sort(None, None);
+    let type_ = growing.sort_at(None, None);
     let hole = growing.unknown(1, 7, &[0]).unwrap();
     let a = growing.variable(1, 0).unwrap();
     assert!(growing.mentions_unknown(hole));
@@ -711,7 +716,7 @@ fn a_term_that_grows_says_whether_it_mentions_a_hole() {
 #[test]
 fn a_kind_that_grows_waits_on_its_unknown() {
     let growing: GrowingTerms<u32> = GrowingTerms::new();
-    let type_ = growing.sort(None, None);
+    let type_ = growing.sort_at(None, None);
     let a = growing.variable(1, 0).unwrap();
     let waits = growing.function_type(Kinded::Waits(9), &[binder(type_)], a);
     let Form::FunctionType { kind, .. } = growing.form(waits) else {
@@ -721,9 +726,12 @@ fn a_kind_that_grows_waits_on_its_unknown() {
     assert!(growing.mentions_unknown(waits));
     let mut builder = TermBuilder::new();
     let written = growing
-        .write_into(&mut builder, waits, &mut |_| None, &mut |kind| {
-            (kind == 9).then_some(Kind::Erased)
-        })
+        .write_into(
+            (&mut builder, &mut WrittenSites::default()),
+            waits,
+            &mut |_| None,
+            &mut |kind| (kind == 9).then_some(Kind::Erased),
+        )
         .unwrap();
     let Form::FunctionType { kind, .. } = builder.form(written) else {
         panic!("a function type is written as one");
@@ -731,7 +739,12 @@ fn a_kind_that_grows_waits_on_its_unknown() {
     assert_eq!(kind, Kinded::Is(Kind::Erased));
     let mut builder = TermBuilder::new();
     assert_eq!(
-        growing.write_into(&mut builder, waits, &mut |_| None, &mut |_| None),
+        growing.write_into(
+            (&mut builder, &mut WrittenSites::default()),
+            waits,
+            &mut |_| None,
+            &mut |_| None
+        ),
         Err(luminus_terms::WriteError::Untold(9))
     );
 }

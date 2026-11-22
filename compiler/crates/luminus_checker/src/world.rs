@@ -108,8 +108,7 @@ impl<'b> World<'b> {
     /// The world of a block whose terms are all written: each member's
     /// declaration is the block's.
     pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
-        let mut world = World::in_work(block, order);
-        world.elaborating = false;
+        let world = World::made(block, order, false);
         for member in block.members() {
             if let Some(declaration) = block.declaration(member) {
                 world
@@ -125,9 +124,16 @@ impl<'b> World<'b> {
     /// (`member_facts.rs`): the elaborator's, whose block's question is
     /// `ElaborateBlock`.
     pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
+        World::made(block, order, true)
+    }
+
+    /// The world of a block, whose question is the elaborator's where
+    /// `elaborating`: what it reads as it is made (the rules of
+    /// computation) is read as the block in work is.
+    fn made(block: &'b Block, order: luminus_rules::Order, elaborating: bool) -> World<'b> {
         let mut world = World {
             block: crate::sources::Frozen::of(block),
-            elaborating: true,
+            elaborating,
             declarations: Filled::new(),
             told_members: Interned::new(),
             order,

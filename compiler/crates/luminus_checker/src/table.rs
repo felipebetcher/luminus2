@@ -504,7 +504,7 @@ struct Link {
 /// The system of the block's levels in work.
 struct Settling<'w, 'b> {
     world: &'w World<'b>,
-    block: crate::sources::Frozen<'b>,
+    block: crate::sources::Frozen<'w>,
     /// The sorts of the block's `type`s: each the `max` of its parts.
     definable: Vec<Site>,
     parts: BTreeMap<Site, Vec<(Level, Blame)>>,
@@ -531,7 +531,7 @@ struct Settling<'w, 'b> {
 
 impl<'w, 'b> Settling<'w, 'b> {
     fn new(world: &'w World<'b>, definable: &[Site]) -> Self {
-        let block = world.block;
+        let block = world.work();
         let definable = definable.to_vec();
         Settling {
             world,

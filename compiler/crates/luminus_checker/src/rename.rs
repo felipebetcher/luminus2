@@ -33,25 +33,33 @@
 //!   is read again once any is told, with every hole it waited on read
 //!   through. A pair read again never waits on a hole it reads through,
 //!   so each reading waits on one hole more.
+//! - **A level read under an instance** is written at the site of its
+//!   path from the block in work, which the store names
+//!   (`World::path_written`): a sort at the path of its site under the
+//!   mentions of its instance, and a mention of a member of another block
+//!   at the path of its own site, so the value written stands at the
+//!   levels it was read at.
 //! - A form no term of the store that grows writes, or one this rule does
 //!   not write yet, is refused (`Unrenamed::Unwritable`): a `cast`, a
 //!   join point, a move, an array of one item repeated, a proof the
 //!   checker is not shown, `ap`, a family, what an allocation made; an
 //!   elimination by a `match`, a statement that takes a value apart or a
-//!   field of a cell; a sort at a level that is no site of the block in
-//!   work; a mention of a member of another block the block in work does
-//!   not import, or read under a mention with levels.
+//!   field of a cell; a sort at a `max` or some steps above a level; a
+//!   level read under a mention that writes no site; a member of the
+//!   block in work read under a mention.
 //!
 //! Time: O(the nodes written, and the values read to write them), each
-//! mention of another block O(the imports of the block in work); a value
-//! renamed again after its head is unfolded is read again. Space: the
-//! nodes written.
+//! sort and mention of another block O(the depth of its instance); a
+//! value renamed again after its head is unfolded is read again. Space:
+//! the nodes written.
 
 use luminus_rules::{Array, Cell, waits};
-use luminus_terms::{Binder, Default, Form, Kind, Kinded, Target, Term, Unwritten};
+use luminus_terms::{Binder, Default, Form, Kind, Kinded, Site, Target, Term, Unwritten};
 
 use crate::evaluate::Reader;
 use crate::holes::Holes;
+use crate::sources::Frozen;
+use crate::universes::block_at;
 use crate::values::{Closure, Elimination, Environment, Global, Head, Instance, Node, Value};
 use crate::waiting::Wanted;
 use crate::world::Wrong;
@@ -223,14 +231,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         let written = &store.written;
         Ok(Ok(match store.node(value) {
             Node::Sort { class, level } => match store.atoms(level) {
-                [] => written.sort(class, None),
-                [atom] if atom.steps == 0 => match atom.at {
-                    Some((source, Instance::OWN, site))
-                        if source.members() == crate::values::Source::Work =>
-                    {
-                        written.sort(class, Some(site))
-                    }
-                    _ => return Ok(Err(Unrenamed::Unwritable)),
+                [] => written.sort_at(class, None),
+                [atom] if atom.steps == 0 => match atom.at.and_then(|at| self.sort_written(at)) {
+                    Some(site) => written.sort_at(class, Some(site)),
+                    None => return Ok(Err(Unrenamed::Unwritable)),
                 },
                 _ => return Ok(Err(Unrenamed::Unwritable)),
             },
@@ -579,24 +583,74 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The mention of `global` read under `instance`, where the store of
     /// terms that grows writes one: a member of the block in work read
     /// under no mention, or a member of another block, which the store
-    /// imports.
+    /// imports, at the site of its path from the block in work
+    /// (`World::path_written`), or at none where a mention on the way to
+    /// it writes none.
     fn mention_written(self, global: Global, instance: Instance) -> Option<Term> {
         let store = self.store();
-        let target = match global.source {
-            crate::values::Source::Work | crate::values::Source::Written => {
-                (instance == Instance::OWN).then_some(Target::Own(global.member))?
-            }
+        let written = &store.written;
+        Some(match global.source {
+            crate::values::Source::Work | crate::values::Source::Written => written.mention_at(
+                (instance == Instance::OWN).then_some(Target::Own(global.member))?,
+                None,
+            ),
             crate::values::Source::Imported(held) => {
-                // The store that grows writes no site: a mention read
-                // under the instance of another block's mention is
-                // written with none, as the elaborator writes every
-                // mention, and the check of the block it freezes judges
-                // its levels.
-                let _ = instance;
-                store.written.import(store.held(held), global.member)
+                let target = written.import(store.held(held), global.member);
+                let site = match self.world.instance_sites(instance) {
+                    Some(sites) if !sites.is_empty() => {
+                        let (site, holder) = self.world.path_written(&sites)?;
+                        let (read, member) = block_at(holder, sites[sites.len() - 1]).ok()?;
+                        let same = read.is(self.world.source(global.source).members())
+                            && member == global.member;
+                        Some(same.then_some(site)?)
+                    }
+                    _ => None,
+                };
+                written.mention_at(target, site)
             }
-        };
-        Some(store.written.mention(target, None))
+        })
+    }
+
+    /// The site of the store that grows a level read at `at` is written
+    /// at: the site of its path from the block in work, where every
+    /// mention on the way writes a site.
+    fn sort_written(self, (source, instance, site): crate::values::At) -> Option<Site> {
+        let mut sites = self.world.instance_sites(instance)?;
+        sites.push(site);
+        let (written, holder) = self.world.path_written(&sites)?;
+        holder
+            .is(self.world.source(source).members())
+            .then_some(written)
+    }
+}
+
+impl crate::World<'_> {
+    /// The site of the store that grows a path from the block in work is
+    /// written at, and the block that holds the last site of the path:
+    /// the first site is one of the store's, and each after it is named
+    /// as the path of it under the site before, with the member mentioned
+    /// there imported. None where a mention on the way names no block.
+    /// O(the sites of the path).
+    pub(crate) fn path_written(&self, sites: &[Site]) -> Option<(Site, Frozen<'_>)> {
+        let written = &self.store.written;
+        let (&first, rest) = sites.split_first()?;
+        let (mut site, mut mention, mut holder) = (first, first, self.work());
+        for &inner in rest {
+            holder = block_at(holder, mention).ok()?.0;
+            let mentioned = match holder.of_site(inner).mentioned {
+                Some(import) => {
+                    let (block, member) = holder.imported(import);
+                    let Target::Imported(import) = written.import(block, member) else {
+                        return None;
+                    };
+                    Some(import)
+                }
+                None => None,
+            };
+            site = written.path(site, inner, mentioned);
+            mention = inner;
+        }
+        Some((site, holder))
     }
 }
 
@@ -1248,7 +1302,7 @@ mod tests {
             arguments: store.values(&[x1, x0]),
         });
         let expected = written.application(
-            written.mention(Target::Own(member.member), None),
+            written.mention_at(Target::Own(member.member), None),
             &[
                 written.variable(2, 0).expect("under its binders"),
                 written.variable(2, 1).expect("under its binders"),
@@ -1290,7 +1344,7 @@ mod tests {
         let written = &store.written;
         let [x0, x1] = [0, 1].map(|level| store.variable(level));
         // `function (y: Type) -> x1`, read where `x0` and `x1` stand.
-        let sort = written.sort(None, None);
+        let sort = written.sort_at(None, None);
         let body = written.variable(3, 1).expect("under its binders");
         let term = written.function(Kind::Runs, &[binder(sort)], body);
         let environment = store.push(store.push(Environment::EMPTY, x0), x1);

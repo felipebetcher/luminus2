@@ -512,7 +512,7 @@ mod tests {
     #[rule]
     fn unify_by_telling<'w, 'b>(question: Unify, world: &'w World<'b>) -> Result<(), Refusal> {
         let pair = world.unified(question);
-        let sort = world.store.written.sort(None, None);
+        let sort = world.store.written.sort_at(None, None);
         let (left, right) = pair.subject;
         for index in luminus_rules::indices(0..2) {
             let [one, other] = [[left, right][index], [left, right][1 - index]];
@@ -574,7 +574,7 @@ mod tests {
     fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
         let written = &world.store.written;
         let cell: Cell = hole().await;
-        let sort = written.sort(None, None);
+        let sort = written.sort_at(None, None);
         let told_sort = told_term(world, sort);
         match question {
             Scenario::Opens { told: telling } => {
@@ -797,7 +797,7 @@ mod tests {
         let mut builder = TermBuilder::new();
         let frozen = written
             .write_into(
-                &mut builder,
+                (&mut builder, &mut luminus_terms::WrittenSites::default()),
                 type_,
                 &mut |hole| (hole == cell).then_some(a),
                 &mut |_| None,

@@ -136,7 +136,7 @@ impl World<'_> {
     pub(crate) fn path(&self, (source, instance, site): At) -> Option<Vec<Site>> {
         let mut sites = self.instance_sites(instance)?;
         sites.push(site);
-        let mut block = self.block;
+        let mut block = self.work();
         for mention in &sites[..sites.len() - 1] {
             block = block_at(block, *mention).ok()?.0;
         }

@@ -3,9 +3,13 @@
 //! - **A name** is, in this order: a variable of the hole's scope, the
 //!   innermost first; a member of the block in work its statement names;
 //!   what the names of the file give it, a member of another block, by
-//!   the import of the frame.
+//!   the import of the frame, at a site of its own where its block has
+//!   levels.
 //! - **`self`** is the member of its statement.
-//! - **`Type`** is the sort at the lowest level.
+//! - **`Type`** is a sort at a site of its own.
+//!
+//! A site is keyed by the node it is written at (`written_at`), so a node
+//! written again stands at the same levels.
 //!
 //! Time: O(the variables of the scope) for a name, and a lookup.
 
@@ -13,10 +17,10 @@ use luminus_checker::Wrong;
 use luminus_elaborator::Stands;
 use luminus_rules::{Feature, Refusal, Rules, Within, rule};
 
-use luminus_terms::Target;
+use luminus_terms::{SourcePlace, Target};
 
 use crate::Elaborating;
-use crate::forms::node_kinds;
+use crate::forms::{At, node_kinds};
 use crate::holes::{NodeTerm, Written};
 
 pub struct Mentions;
@@ -43,18 +47,23 @@ pub(crate) fn name<'w, 'b>(
         .at(hole)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     let text = at.statement.node_text(at.node);
-    Ok(Written(world.name_written(at.index, at.locals, text)?))
+    Ok(Written(world.name_written(
+        written_at(at),
+        at.locals,
+        text,
+    )?))
 }
 
 impl Elaborating<'_> {
-    /// What the name `text`, written in the statement `statement` where
-    /// the variables are `locals`, stands for.
+    /// What the name `text`, written at `place` where the variables are
+    /// `locals`, stands for.
     pub(crate) fn name_written(
         &self,
-        statement: u32,
+        place: SourcePlace,
         locals: crate::holes::Locals,
         text: &str,
     ) -> Result<luminus_terms::Term, Refusal> {
+        let statement = place.statement;
         let written = self.world.growing();
         let source = self.syntax.statements[statement as usize];
         let names = self.locals(locals);
@@ -73,11 +82,13 @@ impl Elaborating<'_> {
                 && named_as(self.syntax.statements[laid.statement as usize]) == Some(text)
         });
         if let Some(index) = own {
-            return Ok(written.mention(Target::Own(luminus_terms::Member::of_index(index)), None));
+            return Ok(
+                written.mention_at(Target::Own(luminus_terms::Member::of_index(index)), None)
+            );
         }
         match self.syntax.names.stands(text, statement) {
             Some(Stands::Member(block, member)) => {
-                Ok(written.mention(written.import(block, *member), None))
+                Ok(written.mention(written.import(block, *member), place))
             }
             Some(Stands::Module(_)) => Err(self.node_fault(Wrong::Unwritten("a module"))),
             Some(Stands::Failed(_)) => {
@@ -111,7 +122,7 @@ pub(crate) fn self_value<'w, 'b>(
         .named(at.index)
         .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
     Ok(Written(
-        world.world.growing().mention(Target::Own(member), None),
+        world.world.growing().mention_at(Target::Own(member), None),
     ))
 }
 
@@ -120,6 +131,18 @@ pub(crate) fn sort<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
-    let _ = question;
-    Ok(Written(world.world.growing().sort(None, None)))
+    let (hole, _) = world.node_asked(question);
+    let at = world
+        .at(hole)
+        .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
+    Ok(Written(world.world.growing().sort(None, written_at(at))))
+}
+
+/// The place in the source a node is written at, which keys the site of
+/// a sort or a mention written there (`GrowingTerms::sort`).
+pub(crate) fn written_at(at: At<'_>) -> SourcePlace {
+    SourcePlace {
+        statement: at.index,
+        node: at.node.word(),
+    }
 }

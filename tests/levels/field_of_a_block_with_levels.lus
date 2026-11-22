@@ -1,0 +1,6 @@
+// A `type` whose fields are of a `type` of another block that holds a
+// `Type` stands above it. Each mention of `Kinds` reads its levels at a
+// site of its own, so the two fields may hold types of two levels.
+
+Kinds = type { Make(value: Type) };
+Pair = type { Of(first: Kinds, second: Kinds) };

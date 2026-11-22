@@ -28,9 +28,19 @@
 //! writes the same walk into the store itself, a term that mentions no
 //! unknown: the walk is one, over where it writes (`Writes`).
 //!
-//! The terms of the store name members and sites of the block they are
-//! written for: what a mention names, and what a site states, is read
-//! there.
+//! The terms of the store name members of the block they are written
+//! for, and the store numbers what they reach beyond it as they are
+//! written: the members of other blocks (`import`), and the sites of the
+//! block (`levels.rs`). A site is made where a sort is written, and where
+//! a mention of a member of another block whose block has levels is
+//! (`sort`, `mention`), one for each place in the source written
+//! (`SourcePlace`); a site of another block read under one is a path of
+//! the two, one site for each pair (`path`). What the store states of
+//! a site is its `OfSite`, as a builder's. Each import and each site is
+//! numbered by the place it was first made in, counted from zero: O(1),
+//! and as narrow as a node's field. `write_into` writes each site of the
+//! store as a site of the builder, numbered as each is first met
+//! (`WrittenSites`), with what it states.
 //!
 //! Whether a term mentions an unknown is kept beside its node when it is
 //! written, from its parts (`mentions_unknown`).
@@ -42,13 +52,15 @@
 //! `unknowns`: O(the nodes that mention an unknown). Space: each distinct
 //! node once.
 
-use luminus_structures::{GrowingStack, Handle, Id, Interned, Name, Shareable, Stacks, deeper};
+use luminus_structures::{
+    Arena, Filled, GrowingStack, Handle, Id, Interned, Map, Name, Shareable, Stacks, deeper,
+};
 
 use crate::builder::{Bound, JoinEnds, TermBuilder, Variable};
 use crate::encode::{Encoded, Encoder, Ranges};
 use crate::form::{
-    Binder, Binders, Branch, BranchForm, Class, Default, Ends, Form, Kind, Kinded, Offsets,
-    Renaming, SequenceStatement, Site, Target, Term,
+    Binder, Binders, Branch, BranchForm, Class, Default, Ends, Form, Import, Kind, Kinded, OfSite,
+    Offsets, Renaming, SequenceStatement, Site, Target, Term,
 };
 use crate::store::{
     FIELD_LIMIT, Node, Tag, decode, decode_branch, pack_class, pack_target, range_of,
@@ -60,10 +72,19 @@ pub struct GrowingTerms<U> {
     unknowns: Interned<U>,
     names: Interned<Box<str>>,
     /// The members of other blocks its terms mention, each once, numbered
-    /// by place: a mention's `Target::Imported` is that place, O(1). It
-    /// grows with the terms, so a term written reaches any member a value
-    /// it writes again reaches.
+    /// by place: a mention's `Target::Imported` is that place. It grows
+    /// with the terms, so a term written reaches any member a value it
+    /// writes again reaches.
     imports: Interned<Imported>,
+    /// What the store states of each of its sites, numbered by place: a
+    /// site's index is its place.
+    sites: Arena<OfSite>,
+    /// The site that is the path of a site of another block under a site
+    /// of the store, once one is made for the pair.
+    paths: Filled<(Site, Site), Site>,
+    /// The site of the sort, and of the mention of each import, written
+    /// at a place in the source, once one is made.
+    written: Filled<(SourcePlace, Option<Import>), Site>,
 }
 
 /// A member of another block, by the address of its block.
@@ -104,6 +125,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
             unknowns: Interned::new(),
             names: Interned::new(),
             imports: Interned::by_place(),
+            sites: Arena::by_place(),
+            paths: Filled::new(),
+            written: Filled::new(),
         }
     }
 
@@ -112,16 +136,46 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         let handle = self
             .imports
             .intern(Imported(std::sync::Arc::clone(block), member));
-        Target::Imported(crate::form::Import(word_of(handle) - 1))
+        Target::Imported(Import(word_of(handle) - 1))
     }
 
     /// The block and the member an import of this store names.
-    pub fn imported(
-        &self,
-        import: crate::form::Import,
-    ) -> (&std::sync::Arc<crate::Block>, crate::Member) {
+    pub fn imported(&self, import: Import) -> (&std::sync::Arc<crate::Block>, crate::Member) {
         let Imported(block, member) = self.imports.get(handle_of(import.0 + 1));
         (block, *member)
+    }
+
+    /// A new site of the block, which states `of`.
+    fn site(&self, of: OfSite) -> Site {
+        Site(Id::from_word(word_of(self.sites.push(of))).expect("a handle is no zero"))
+    }
+
+    /// The site of `inner`, a site of the block mentioned at `parent`,
+    /// read there: made the first time the pair is named. `mentioned` is
+    /// the import of the member mentioned at `inner`, where one is.
+    pub fn path(&self, parent: Site, inner: Site, mentioned: Option<Import>) -> Site {
+        if let Some(site) = self.paths.get(&(parent, inner)) {
+            return site;
+        }
+        let site = self.site(OfSite {
+            path: Some((parent, inner)),
+            mentioned,
+        });
+        self.paths.fill((parent, inner), site);
+        site
+    }
+
+    /// The site that is the path of `inner` under `parent`, where the
+    /// store names it. O(1) expected.
+    #[must_use]
+    pub fn path_site(&self, parent: Site, inner: Site) -> Option<Site> {
+        self.paths.get(&(parent, inner))
+    }
+
+    /// What the store states of one of its sites. O(1).
+    #[must_use]
+    pub fn of_site(&self, site: Site) -> OfSite {
+        *self.sites.get(handle_of(site.0.word()))
     }
 
     fn words(&self, node: Id<Node>) -> &[u32] {
@@ -238,7 +292,39 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         Ok(self.small(Tag::Variable, index + 1, index))
     }
 
-    pub fn mention(&self, target: Target, site: Option<Site>) -> Term {
+    /// The site of what is written at `place`: of a sort, or of the
+    /// mention of `mentioned`. Made the first time, so what a rule writes
+    /// is a function of what it reads, as its answer must be, and a node
+    /// written again, as a constructor writes the parameters of its
+    /// former, stands at the same levels.
+    fn written_site(&self, place: SourcePlace, mentioned: Option<Import>) -> Site {
+        if let Some(site) = self.written.get(&(place, mentioned)) {
+            return site;
+        }
+        let site = self.site(OfSite {
+            path: None,
+            mentioned,
+        });
+        self.written.fill((place, mentioned), site);
+        site
+    }
+
+    /// A mention of `target` written at `place`: at a site of its own
+    /// where it is a member of another block that has levels. A mention
+    /// of a member of the block stands at the block's levels, and one of a
+    /// block with none writes no site.
+    pub fn mention(&self, target: Target, place: SourcePlace) -> Term {
+        let site = match target {
+            Target::Imported(import) if self.imported(import).0.has_levels() => {
+                Some(self.written_site(place, Some(import)))
+            }
+            _ => None,
+        };
+        self.mention_at(target, site)
+    }
+
+    /// A mention of `target` at a site the store has made, or at none.
+    pub fn mention_at(&self, target: Target, site: Option<Site>) -> Term {
         self.small(
             Tag::Mention,
             pack_target(target),
@@ -246,7 +332,14 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         )
     }
 
-    pub fn sort(&self, class: Option<Class>, site: Option<Site>) -> Term {
+    /// A sort of a class written at `place`, at a site of its own.
+    pub fn sort(&self, class: Option<Class>, place: SourcePlace) -> Term {
+        self.sort_at(class, Some(self.written_site(place, None)))
+    }
+
+    /// A sort of a class at a site the store has made, or at the lowest
+    /// level.
+    pub fn sort_at(&self, class: Option<Class>, site: Option<Site>) -> Term {
         self.small(
             Tag::Sort,
             pack_class(class),
@@ -402,7 +495,9 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         self.term(|encoder| encoder.match_(scrutinee, motive, branches, default, respects))
     }
 
-    /// `term` written again into `builder` at its depth, every mention of
+    /// `term` written again into `builder` at its depth, each site of the
+    /// store as the site of the builder `sites` gives it, made the first
+    /// time it is met, and every mention of
     /// an unknown read through: `holes` gives the term each stands for,
     /// under its scope, and it is written in the mention's place, each
     /// variable of the scope as the variable the renaming gives; `kinds`
@@ -414,12 +509,16 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
     /// stacks may grow.
     pub fn write_into(
         &self,
-        builder: &mut TermBuilder,
+        (builder, sites): (&mut TermBuilder, &mut WrittenSites),
         term: Term,
         holes: &mut impl FnMut(U) -> Option<Term>,
         kinds: &mut impl FnMut(U) -> Option<Kind>,
     ) -> Result<Term, WriteError<U>> {
-        self.read_through(builder, term, holes, kinds)
+        let mut into = IntoBuilder {
+            builder,
+            sites: &mut sites.0,
+        };
+        self.read_through(&mut into, term, holes, kinds)
     }
 
     /// `term`, written under `depth` binders, written again into this
@@ -542,6 +641,15 @@ fn new_node(tag: Tag, field: u32, payload: u32) -> Node {
         .expect("a term of the store stands under fewer binders than a node holds")
 }
 
+/// A place in the source a sort or a mention is written at, as its writer
+/// numbers it: a statement, and a node of it. It keys the site written
+/// there, and stays beside the terms.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct SourcePlace {
+    pub statement: u32,
+    pub node: u32,
+}
+
 /// Why a variable was not written (`GrowingTerms::variable`, `unknown`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unwritten {
@@ -578,6 +686,12 @@ trait Writes {
     fn at(&mut self, level: u32) -> Term;
     fn name(&mut self, text: &str) -> Name;
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term;
+    /// The site of the target a site of `from` is written as.
+    fn site<U: Copy + Eq + std::hash::Hash + Shareable>(
+        &mut self,
+        from: &GrowingTerms<U>,
+        site: Site,
+    ) -> Site;
     /// The target that mentions `member` of `block`, another block.
     fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target;
     fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term;
@@ -704,38 +818,85 @@ trait Writes {
     }
 }
 
-impl Writes for TermBuilder {
+/// The sites of a builder that the sites of a store that grows are
+/// written as, each made the first time `write_into` meets it, with what
+/// the store states of it: so a builder numbers the sites by their first
+/// appearance, as it numbers those it makes itself.
+#[derive(Default)]
+pub struct WrittenSites(Map<Site, Site>);
+
+/// A builder as the walk's target, with the sites of the store it has
+/// written.
+struct IntoBuilder<'a> {
+    builder: &'a mut TermBuilder,
+    sites: &'a mut Map<Site, Site>,
+}
+
+impl Writes for IntoBuilder<'_> {
     type Ranges = luminus_structures::Table<Node>;
     type Bound = Variable;
     fn depth(&self) -> u32 {
-        TermBuilder::depth(self)
+        self.builder.depth()
     }
     fn bind(&mut self) -> Variable {
-        TermBuilder::bind(self)
+        self.builder.bind()
     }
     fn close(&mut self, bound: &[Variable]) {
-        TermBuilder::close(self, bound.iter().copied());
+        self.builder.close(bound.iter().copied());
     }
     fn at(&mut self, level: u32) -> Term {
-        TermBuilder::at(self, level)
+        self.builder.at(level)
     }
     fn name(&mut self, text: &str) -> Name {
-        TermBuilder::name(self, text)
+        self.builder.name(text)
     }
     fn import(&mut self, block: &std::sync::Arc<crate::Block>, member: crate::Member) -> Target {
-        TermBuilder::import(self, block, member)
+        self.builder.import(block, member)
     }
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
-        TermBuilder::mention(self, target, site)
+        self.builder.mention(target, site)
+    }
+    /// The parents a path stands under are written first, outermost
+    /// first: a loop over the path, which nests nothing.
+    fn site<U: Copy + Eq + std::hash::Hash + Shareable>(
+        &mut self,
+        from: &GrowingTerms<U>,
+        site: Site,
+    ) -> Site {
+        let mut unwritten = vec![site];
+        while let Some(&innermost) = unwritten.last()
+            && !self.sites.contains_key(&innermost)
+            && let Some((parent, _)) = from.of_site(innermost).path
+        {
+            unwritten.push(parent);
+        }
+        while let Some(site) = unwritten.pop() {
+            if self.sites.contains_key(&site) {
+                continue;
+            }
+            let of = from.of_site(site);
+            let written = match of.path {
+                Some((parent, inner)) => self.builder.path(self.sites[&parent], inner),
+                None => self.builder.site(),
+            };
+            if let Some(import) = of.mentioned {
+                let (block, member) = from.imported(import);
+                if let Target::Imported(import) = self.builder.import(block, member) {
+                    self.builder.mention_read_at(written, import);
+                }
+            }
+            self.sites.insert(site, written);
+        }
+        self.sites[&site]
     }
     fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term {
-        TermBuilder::sort(self, class, site)
+        self.builder.sort(class, site)
     }
     fn encoded(
         &mut self,
         encode: impl FnOnce(&mut Encoder<'_, Self::Ranges>) -> Encoded,
     ) -> Id<Node> {
-        TermBuilder::encoded(self, encode)
+        self.builder.encoded(encode)
     }
 }
 
@@ -769,10 +930,18 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> Writes for Growing<'_, U> {
         self.terms.import(block, member)
     }
     fn mention(&mut self, target: Target, site: Option<Site>) -> Term {
-        self.terms.mention(target, site)
+        self.terms.mention_at(target, site)
+    }
+    /// The store writes into itself: a site is its own.
+    fn site<V: Copy + Eq + std::hash::Hash + Shareable>(
+        &mut self,
+        _: &GrowingTerms<V>,
+        site: Site,
+    ) -> Site {
+        site
     }
     fn sort(&mut self, class: Option<Class>, site: Option<Site>) -> Term {
-        self.terms.sort(class, site)
+        self.terms.sort_at(class, site)
     }
     fn encoded(
         &mut self,
@@ -962,9 +1131,13 @@ where
                     }
                     own => own,
                 };
+                let site = site.map(|site| builder.site(self.from, site));
                 builder.mention(named, site)
             }
-            Form::Sort(class, site) => builder.sort(class, site),
+            Form::Sort(class, site) => {
+                let site = site.map(|site| builder.site(self.from, site));
+                builder.sort(class, site)
+            }
             Form::Unknown { unknown, renaming } => self.unknown(builder, unknown, renaming)?,
             Form::FunctionType {
                 kind,

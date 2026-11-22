@@ -7,7 +7,10 @@
 //!
 //! What a term names, its members, its imports and its sites, is read in
 //! the block whose members it names: its own, and for a term of the
-//! store that grows, the block in work.
+//! store that grows, the block in work. While the elaborator writes the
+//! block in work, the store that grows numbers its imports and its sites
+//! as its terms are written, so the block in work's are read there
+//! (`World::work`).
 //!
 //! A declaration is read through the one read of a declaration
 //! (`member_facts.rs`), which reads the table here
@@ -37,11 +40,17 @@ use crate::values::Source;
 #[derive(Clone, Copy)]
 pub(crate) struct Frozen<'w> {
     block: &'w Block,
+    /// The store that holds the block's sites and imports, where the
+    /// block is the frame of the block in work the elaborator writes.
+    growing: Option<&'w GrowingTerms<Cell>>,
 }
 
 impl<'w> Frozen<'w> {
     pub(crate) fn of(block: &'w Block) -> Frozen<'w> {
-        Frozen { block }
+        Frozen {
+            block,
+            growing: None,
+        }
     }
 
     pub(crate) fn members(self) -> impl Iterator<Item = Member> + use<> {
@@ -49,11 +58,17 @@ impl<'w> Frozen<'w> {
     }
 
     pub(crate) fn imported(self, import: Import) -> (&'w std::sync::Arc<Block>, Member) {
-        self.block.imported(import)
+        match self.growing {
+            Some(growing) => growing.imported(import),
+            None => self.block.imported(import),
+        }
     }
 
     pub(crate) fn path_site(self, parent: Site, inner: Site) -> Option<Site> {
-        self.block.path_site(parent, inner)
+        match self.growing {
+            Some(growing) => growing.path_site(parent, inner),
+            None => self.block.path_site(parent, inner),
+        }
     }
 
     pub(crate) fn rules(self) -> &'w [Term] {
@@ -72,8 +87,14 @@ impl<'w> Frozen<'w> {
         self.block.imports()
     }
 
+    /// How many sites a path of the block may stand under: the sites of
+    /// a frozen block. A path of the store that grows names a site made
+    /// before it, so none stands under itself, and nothing bounds it.
     pub(crate) fn sites(self) -> u32 {
-        self.block.sites()
+        match self.growing {
+            Some(_) => u32::MAX,
+            None => self.block.sites(),
+        }
     }
 
     pub(crate) fn form(self, term: Term) -> Form<'w, <Block as luminus_terms::Read>::Unknown> {
@@ -102,7 +123,10 @@ impl<'w> Frozen<'w> {
 
     /// What the block states of a site beside its terms.
     pub(crate) fn of_site(self, site: Site) -> luminus_terms::OfSite {
-        self.block.of_site(site)
+        match self.growing {
+            Some(growing) => growing.of_site(site),
+            None => self.block.of_site(site),
+        }
     }
 
     /// Whether `other` is the block itself.
@@ -116,6 +140,8 @@ impl<'w> Frozen<'w> {
 pub(crate) struct SourceTerms<'w> {
     terms: Terms<'w>,
     members: &'w Block,
+    /// The block whose members the terms name, with its sites.
+    frozen: Frozen<'w>,
     /// The source of `members`: the block in work or an imported block.
     members_source: Source,
     /// The declarations of the block in work.
@@ -129,19 +155,29 @@ enum Terms<'w> {
 }
 
 impl<'b> World<'b> {
+    /// The block in work, with its sites and imports: those of the store
+    /// that grows where the elaborator writes it.
+    pub(crate) fn work(&self) -> Frozen<'_> {
+        Frozen {
+            block: self.block.block,
+            growing: self.elaborating().then_some(&self.store.written),
+        }
+    }
+
     /// The terms of a source.
     pub(crate) fn source(&self, source: Source) -> SourceTerms<'_> {
-        let (terms, members) = match source {
-            Source::Work => (Terms::Block(self.block.block), self.block.block),
+        let (terms, frozen) = match source {
+            Source::Work => (Terms::Block(self.block.block), self.work()),
             Source::Imported(held) => {
                 let block = &**self.store.held(held);
-                (Terms::Block(block), block)
+                (Terms::Block(block), Frozen::of(block))
             }
-            Source::Written => (Terms::Growing(&self.store.written), self.block.block),
+            Source::Written => (Terms::Growing(&self.store.written), self.work()),
         };
         SourceTerms {
             terms,
-            members,
+            members: frozen.block,
+            frozen,
             members_source: source.members(),
             work: &self.declarations,
         }
@@ -187,7 +223,7 @@ impl<'w> SourceTerms<'w> {
 
     /// The block whose members the terms name.
     pub(crate) fn members(self) -> Frozen<'w> {
-        Frozen::of(self.members)
+        self.frozen
     }
 
     /// The declaration of a member of the block whose members the terms
@@ -235,7 +271,7 @@ impl<'w> SourceTerms<'w> {
     pub(crate) fn imported(self, import: Import) -> (&'w std::sync::Arc<Block>, Member) {
         match self.terms {
             Terms::Growing(growing) => growing.imported(import),
-            Terms::Block(_) => self.members.imported(import),
+            Terms::Block(block) => block.imported(import),
         }
     }
 }

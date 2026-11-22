@@ -87,7 +87,7 @@ pub(crate) fn operand<'w, 'b>(
                 .frame
                 .named(at.index)
                 .ok_or_else(|| world.node_fault(Wrong::Malformed))?;
-            (written.mention(Target::Own(former), None), Array::new())
+            (written.mention_at(Target::Own(former), None), Array::new())
         }
         _ => {
             let (_, callee) = part(
@@ -153,7 +153,7 @@ fn constructor_of<'w, 'b>(
     let Some(expected) = expected else {
         return Err(world.node_fault(Wrong::Unwritten("a constructor with no type expected")));
     };
-    let asked = checker.asked_at(at.scope, written.sort(None, None));
+    let asked = checker.asked_at(at.scope, written.sort_at(None, None));
     let Some(former) = type_former(asked, expected, checker).await? else {
         return Err(world.node_fault(Wrong::Unwritten("a constructor of what is no type")));
     };
@@ -180,7 +180,7 @@ fn constructor_of<'w, 'b>(
                 world.node_fault(Wrong::Unwritten("a constructor its type has not"))
             })?;
             Ok((
-                written.mention(Target::Own(Member::of_index(member)), None),
+                written.mention_at(Target::Own(Member::of_index(member)), None),
                 parameters,
             ))
         }
@@ -199,7 +199,10 @@ fn constructor_of<'w, 'b>(
                     world.node_fault(Wrong::Unwritten("a constructor its type has not"))
                 })?;
             let target = written.import(block, constructor.member);
-            Ok((written.mention(target, None), parameters))
+            Ok((
+                written.mention(target, crate::forms::mentions::written_at(at)),
+                parameters,
+            ))
         }
     }
 }

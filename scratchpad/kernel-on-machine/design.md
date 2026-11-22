@@ -694,24 +694,61 @@ The section adds four:
       reader that may not unfold a member the asker may.
     - **The whole body of a member** is read by where it is asked
       (above, members read each other through facts).
-    - **Levels.** The core writes no site: below.
-    - **A binder with a default** is refused by `rename`: the store
-      that grows packs a default into its binder by the word of its
-      term, wider than the field. The store keeps a default as a part.
+    - **Levels**: below, with the question they leave.
 
 **Levels in the store that grows.** A level of a block is a site
-(`luminus_terms/src/levels.rs`). The core writes every sort and mention
-with no site, and `rename` writes a value read under a mention of
-another block with none, so the frozen block states no level and the
-checker's admission judges what it can. The store that grows makes a
-site where a rule writes a sort or a mention of a member whose block
-has levels, numbered as it is first written, as it numbers its imports.
-A value read under a mention's instance is written again with the path
-of the site under that mention (`Frozen::path_site`). The checker's
-rules tell their facts of levels on these sites as on a frozen block's,
-and `levels_settled` finds the table at the end of the block, as for
-any block. Freezing numbers the sites by first appearance, as a
-builder does.
+(`luminus_terms/src/levels.rs`).
+- **Where a site is made.** The store that grows makes a site where a
+  rule writes a sort, or a mention of a member whose block has levels,
+  keyed by the node of the source it is written at (`SourcePlace`). So
+  what a rule writes is a function of what it reads, as its answer must
+  be, and a node written again stands at the same levels: a constructor
+  writes the parameters of its former again, and the two fit with no
+  fact told. A site made anew at each write fails both: two answers of
+  one `NodeTerm` differ, and each constructor of a `type` with a
+  parameter tells a fact of levels where it is checked (below).
+- **What `rename` writes.** A sort, and a mention of another block,
+  read under an instance is written at the site of its path from the
+  block in work, which the store names with the member mentioned at
+  each step (`World::path_written`). A level at a `max` or some steps
+  above a site is no term the store writes, and stays a conflict.
+- **How the checker reads them.** While the elaborator writes the
+  block, the block in work's sites and imports are the store's
+  (`World::work`): its rules read the paths, and tell their facts on
+  these sites as on a frozen block's, and `levels_settled` finds the
+  table.
+- **Freezing** writes each site of the store as a site of the builder,
+  numbered as first met, with the import mentioned there
+  (`WrittenSites`). The checker that admits the frozen block finds its
+  own table, so the core's is not written into it.
+- **The store numbers its imports and sites by place** (`Interned::
+  by_place`, `Arena::by_place`): the number of each is its handle's, in
+  O(1).
+
+**A question: a fact of levels told inside a member's attempt.** The
+core runs each member's signature and body in an attempt of its own
+inside the block's try (What a definition asks). The engine takes a tell
+of a block's fact only in the block's try (Machine.v C1;
+`luminus_machine`, `tell_fact`): inside an attempt it is a conflict,
+unless the try holds that value already. So a rule that tells a fact of
+levels inside a member's attempt fails the attempt, with no fault, as
+task 14's first bullet says. `Alias: Type = Kinds`, with `Kinds = type
+{ Make(value: Type) }`, stops so: the mention's sort must fit `Type`, a
+fact no term shows. It stopped so before the core wrote sites, on a fact
+of the lowest level. Of the 127 definitions of the programs net that stop
+with a conflict and no fault, how many are this is not counted apart.
+
+What I would do: a tell of the try's fact inside an attempt of the try is
+held in the attempt's layer, joined into the try when the attempt commits
+and dropped when it fails. What a member that fails told of levels goes
+with it, which is what the elaborator needs, and `keep` (`ending.rs`)
+already joins the block's facts of a committed layer, fact by fact. The
+fact is read whole once the try settles with no choice left, after every
+attempt in it has ended, so the read sees what each committed attempt
+told. Whether that keeps `ends_alike` and the theorem of freezing is for
+the machine and its proof. The other way, an attempt that answers what
+its rules told for the member's task to tell in the try, needs every
+rule of the checker that tells a fact to carry it in its answer.
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
@@ -727,14 +764,18 @@ crate.
   which is right; the line only finds the place.
 - A definition with a node no rule reads yet is counted apart.
 
-The programs net, run with the variable set, gives the table. At
-`explore/core-first-program`, of 5447 definitions: 331 the same, 4700
-counted apart, 149 refused by the core where today stands (138 of them
-`Malformed`, mostly a call that leaves out a binder with a default),
-207 refused with no fault, 44 where both stand and the terms part, 47
-frozen blocks the checker does not admit. Counted apart the most: a
-function read as its signature (2778), a definition with no written
-type (1575).
+The programs net, run with the variable set, gives the table, each
+definition counted once (its first line). At `explore/core-levels`, of
+5449 definitions: 334 the same, 4768 counted apart, 156 refused by the
+core where today stands (145 of them `Malformed`, mostly a call that
+leaves out a binder with a default), 129 stopped with no fault (127 of
+them a conflict), 44 where both stand and the terms part (most a type
+where today writes a mention and the core its body, unfolded), 12
+refused by both, 6 standing where today refuses, and one definition
+whose frozen block the checker does not admit (`Digit` of
+`tests/memory/layouts.lus`, `Unread(Function)`, as before levels).
+Counted apart the most: a function read as its signature (2778), a
+definition with no written type (1575).
 
 ### Nothing reads what is not known yet
 

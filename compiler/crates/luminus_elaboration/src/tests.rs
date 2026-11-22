@@ -129,7 +129,7 @@ fn scopes<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Scopes, Refusal> {
     let closed = checker
         .member_scope(Member::of_index(0), false)
         .expect("the block declares a member");
-    let sort = checker.growing().sort(None, None);
+    let sort = checker.growing().sort_at(None, None);
     let type_ = value_at(checker.asked_at(closed, sort), sort, checker).await?;
     let one = checker.bound(Context::EMPTY, type_);
     let two = checker.bound(one, type_);
@@ -228,7 +228,7 @@ fn a_prune_asked_again_in_another_space_makes_its_hole_there() {
 fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Result<u32, Refusal> {
     let checker = world.world();
     let written = checker.growing();
-    let sort = written.sort(None, None);
+    let sort = written.sort_at(None, None);
     let arrow = written.function_type(Kind::Runs, &[binder(sort)], sort);
     let variable = |depth, index| written.variable(depth, index).expect("under its binders");
     let mention = |depth, hole, renaming: &[u32]| {
@@ -495,7 +495,7 @@ fn node_term<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<W
         panic!("a member's hole stands for its statement");
     };
     Ok(Written(match (world.node_asked(question).1, statement) {
-        (None, _) => written.sort(None, None),
+        (None, _) => written.sort_at(None, None),
         (Some(_), 1) => written.tuple(&[]),
         (Some(_), _) => written.tuple_type(&[]),
     }))
@@ -612,7 +612,7 @@ fn member_mention(world: &Elaborating<'_>, statement: u32) -> Term {
     world
         .world()
         .growing()
-        .mention(Target::Own(Member::of_index(statement as usize)), None)
+        .mention_at(Target::Own(Member::of_index(statement as usize)), None)
 }
 
 /// `a: Type = (x: b)` and `b: Type = (y: a)`, in one cycle: each body
@@ -622,7 +622,7 @@ fn member_mention(world: &Elaborating<'_>, statement: u32) -> Term {
 fn mutual<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
     let written = world.world().growing();
     Ok(Written(match asked_of(question, world) {
-        (_, false) => written.sort(None, None),
+        (_, false) => written.sort_at(None, None),
         (statement, true) => written.tuple_type(&[binder(member_mention(world, 1 - statement))]),
     }))
 }
@@ -650,7 +650,7 @@ fn unfolds<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Wri
     let written = world.world().growing();
     let unit = written.tuple_type(&[]);
     Ok(Written(match asked_of(question, world) {
-        (0, false) => written.sort(None, None),
+        (0, false) => written.sort_at(None, None),
         (0, true) | (_, false) => unit,
         (_, true) => {
             let bound = luminus_terms::Bound::Bind {
@@ -704,7 +704,7 @@ fn signature_fails<'w, 'b>(
     let written = world.world().growing();
     Ok(Written(match asked_of(question, world) {
         (0, _) => written.tuple(&[]),
-        (_, false) => written.sort(None, None),
+        (_, false) => written.sort_at(None, None),
         (_, true) => member_mention(world, 0),
     }))
 }
@@ -732,7 +732,7 @@ fn signature_unfolds<'w, 'b>(
 ) -> Result<Written, Refusal> {
     let written = world.world().growing();
     Ok(Written(match asked_of(question, world) {
-        (0, false) => written.sort(None, None),
+        (0, false) => written.sort_at(None, None),
         (0, true) => written.tuple_type(&[]),
         (_, false) => member_mention(world, 0),
         (_, true) => written.tuple(&[]),
