@@ -577,6 +577,10 @@ The section adds four:
    `BlockEnds`.
 10. `Solution`, its `shape`, and the hole in `Failure::Unequal`.
 11. A definition with no written type: its body is inferred first.
+12. A language has one equation: declaring one over a lifted listing
+    whose part declares one is refused when the listing is built, where
+    today the one over the whole hides the part's (`Lifted`,
+    `luminus_rules`).
 
 **The measure.** The variable `LUMINUS_ELABORATION` names a file. It is
 read in `check_file` (`luminus_cli/src/check.rs:855`): the core uses the
