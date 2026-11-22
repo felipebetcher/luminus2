@@ -428,17 +428,17 @@ impl<K: Copy + 'static, V: Copy + 'static> TrieNode for KeptNode<K, V> {
     }
 
     #[inline]
-    fn bitmap(self) -> u32 {
+    fn bitmap(&self) -> u32 {
         self.bitmap
     }
 
     #[inline]
-    fn slice(self) -> Self::Slice {
+    fn slice(&self) -> Self::Slice {
         self.children
     }
 
     #[inline]
-    fn children(self, kept: &Kept) -> &[Slot<K, V, Self>] {
+    fn children<'a>(&self, kept: &'a Kept) -> &'a [Slot<K, V, Self>] {
         self.children.read(kept)
     }
 }

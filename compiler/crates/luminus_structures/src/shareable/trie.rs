@@ -55,12 +55,12 @@ pub trait TrieNode: Copy {
     /// The node with `slice` for the slots of `bitmap`.
     fn with(bitmap: u32, slice: Self::Slice) -> Self;
 
-    fn bitmap(self) -> u32;
+    fn bitmap(&self) -> u32;
 
-    fn slice(self) -> Self::Slice;
+    fn slice(&self) -> Self::Slice;
 
     /// The slots of the node.
-    fn children(self, reader: &Self::Reader) -> &[Slot<Self::Key, Self::Value, Self>];
+    fn children<'a>(&self, reader: &'a Self::Reader) -> &'a [Slot<Self::Key, Self::Value, Self>];
 }
 
 /// What makes the slices of a node.

@@ -805,6 +805,20 @@ those types are gone.
   them as the calls end. The most one part froze in all is 15.6 MB.
 - The give-back costs no instructions: with it the region stays in the
   chunks the cache holds, and its fast path is a comparison of words.
+- One trie, two places for its nodes. The walk of `Dictionary` and of
+  `FrozenMap` is `luminus_structures::Trie`; each declares its node
+  (`KeptNode`, `FrozenNode`) and says how its slices are made. Release,
+  instructions of 50,000 inserts, 1,000,000 reads, and 20,000 maps of 8
+  keys built and read, before and after:
+
+  | | inserts | reads | small maps |
+  |---|---|---|---|
+  | `Dictionary` | 322.5M, 323.2M | 150.4M, 150.4M | 108.2M, 110.9M |
+  | `FrozenMap` | 149.6M, 149.2M | 107.8M, 107.8M | 59.0M, 49.5M |
+
+  A node read by value cost `Dictionary` two instructions at each level
+  (7% of a read); read by reference it costs none. The programs net is
+  220.11G after, against 220.18G before, with the engine counts equal.
 - The coefficients of the linear forms are interned in the store for
   each change, so the store keeps each distinct one until the block's
   check ends; the needs of a comparison are an array of the world's

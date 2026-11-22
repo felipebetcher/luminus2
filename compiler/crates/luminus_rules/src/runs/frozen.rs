@@ -65,16 +65,16 @@ impl<'run, K: Copy, V: Copy> TrieNode for FrozenNode<'run, K, V> {
     }
 
     #[inline]
-    fn bitmap(self) -> u32 {
+    fn bitmap(&self) -> u32 {
         self.bitmap
     }
 
     #[inline]
-    fn slice(self) -> Self::Slice {
+    fn slice(&self) -> Self::Slice {
         self.children
     }
 
-    fn children(self, (): &()) -> &[Slot<K, V, Self>] {
+    fn children<'a>(&self, (): &'a ()) -> &'a [Slot<K, V, Self>] {
         self.children
     }
 }
