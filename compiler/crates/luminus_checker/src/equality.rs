@@ -60,7 +60,6 @@ use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Instance, Node, Spine, Value,
     Values as ValueList,
 };
-use crate::waiting::step;
 use crate::world::Wrong;
 use luminus_rules::{Owned, Values, waits};
 
@@ -125,22 +124,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// `Equal(of, left, right)` of a former.
-    pub(crate) fn equal_at(
-        self,
-        (former, instance): (Global, Instance),
-        of: Value,
-        left: Value,
-        right: Value,
-    ) -> Value {
-        let store = self.store();
-        store.value(Node::Rigid {
-            global: former,
-            instance,
-            arguments: store.values(&[of, left, right]),
-        })
-    }
-
     /// The type a value of `type_` is read as: its weak head, an `Equal`
     /// read as its row as far as rows open.
     #[waits]
@@ -159,7 +142,6 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// none where it stays as written.
     #[waits]
     pub(crate) fn row(self, equality: Equality) -> Result<Option<Value>, Wrong> {
-        step(run)?;
         let store = self.store();
         let Some(Known::Equal { unit, empty }) = self.known(equality.former.0) else {
             return Err(Wrong::Malformed);
@@ -899,7 +881,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut seen: Vec<Global> = vec![former];
         let mut pending = vec![former];
         while let Some(at) = pending.pop() {
-            step(run)?;
             let block = self.world.source(at.source);
             for &constructor in block.constructors(at.member) {
                 let Some(declaration) = block.declaration(constructor) else {
@@ -1244,10 +1225,28 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 }
 
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// `Equal(of, left, right)` of a former.
+    pub(crate) fn equal_at(
+        self,
+        (former, instance): (Global, Instance),
+        of: Value,
+        left: Value,
+        right: Value,
+    ) -> Value {
+        let store = self.store();
+        store.value(Node::Rigid {
+            global: former,
+            instance,
+            arguments: store.values(&[of, left, right]),
+        })
+    }
+}
+
 /// The formers the terms `types` of a block mention, as the block reads
 /// them.
-fn mentioned_formers(
-    reader: Reader<'_, '_>,
+fn mentioned_formers<R: Copy>(
+    reader: Reader<'_, '_, R>,
     source: crate::values::Source,
     types: &[Term],
 ) -> Vec<Global> {

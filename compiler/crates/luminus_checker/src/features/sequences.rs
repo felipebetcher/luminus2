@@ -53,6 +53,7 @@
 //! unification for each constructor a statement that takes a value apart
 //! looks at. Space: the context, one node for each name.
 
+use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
@@ -81,12 +82,18 @@ pub struct Sequences;
 impl Feature for Sequences {}
 
 #[rule]
-pub(crate) fn infer_sequence<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_sequence<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     sequence(world.asked(question.0), world).await
 }
 
 #[rule]
-pub(crate) fn check_sequence<'b>(question: Check, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn check_sequence<'w, 'b>(
+    question: Check,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     sequence(world.asked(question.0), world).await
 }
 
@@ -110,7 +117,7 @@ fn at(asked: Asked, context: Context) -> Asked {
 }
 
 #[rule]
-fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
+fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let here = Here::new(world, asked);
     let Form::Sequence { statements, result } = world.block.form(asked.term) else {
         return Err(here.refuse(Wrong::Malformed));
@@ -232,13 +239,16 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let (variable, new_value) = parts.bound();
                 let (count, refines) = (names.len(), matches!(ending, Ending::Checked { .. }));
                 let at_context = context;
-                let step = move || {
-                    opened_statement(
-                        inside,
-                        (at_context, value, value_type),
-                        (variable, count),
-                        (refines, new_value),
-                    )
+                let step = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin({
+                        opened_statement(
+                            inside.in_run(region),
+                            (at_context, value, value_type),
+                            (variable, count),
+                            (refines, new_value),
+                        )
+                    })
                 };
                 let (after, record);
                 (budget, (after, record)) = stepped(inside.asked, budget, step, world).await?;
@@ -350,8 +360,14 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         let mut label_binders = Array::new();
                         context = named;
                         for index in indices(0..count) {
-                            let step =
-                                move || reader.binder_type_slice(closure, variables.read(world));
+                            let step = move |root: Root<'_, 'w>| {
+                                let region = root.region();
+                                root.begin(
+                                    reader
+                                        .in_run(region)
+                                        .binder_type_slice(closure, variables.read(world)),
+                                )
+                            };
                             let type_;
                             (budget, type_) = computed(inside.asked, budget, step, world).await?;
                             let level = world.depth(context);
@@ -380,7 +396,14 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                         }
                         parts = event(inside.asked, (parts, Event::Binds(label_binders)), world)
                             .await?;
-                        let step = move || reader.result_slice(closure, variables.read(world));
+                        let step = move |root: Root<'_, 'w>| {
+                            let region = root.region();
+                            root.begin(
+                                reader
+                                    .in_run(region)
+                                    .result_slice(closure, variables.read(world)),
+                            )
+                        };
                         let rest;
                         (budget, rest) = computed(inside.asked, budget, step, world).await?;
                         ending = Ending::Checked { sequence, rest };
@@ -403,7 +426,14 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                 let value_type = typed.type_(world);
                 parts = place(inside.asked, (parts, typed, Stands::TakenApart), world).await?;
                 let at_context = context;
-                let step = move || taken_apart_value(inside, (at_context, value), standing);
+                let step = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin(taken_apart_value(
+                        inside.in_run(region),
+                        (at_context, value),
+                        standing,
+                    ))
+                };
                 let (whole, undecided);
                 (budget, (whole, undecided)) = computed(inside.asked, budget, step, world).await?;
                 // The rest is a branch on a path the checker may not decide
@@ -434,7 +464,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     taken_apart: true,
                 };
                 ask(world.reads_proof(inside.asked, reading)).await?;
-                let step = move || taken_apart(inside, value_type);
+                let step = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin(taken_apart(inside.in_run(region), value_type))
+                };
                 let taken;
                 (budget, taken) = stepped(inside.asked, budget, step, world).await?;
                 let count = taken.constructor_count(world) as u32;
@@ -495,7 +528,10 @@ fn sequence<'b>(asked: Asked, world: &World<'b>) -> Result<Typed, Refusal> {
                     rest: true,
                 };
                 parts = event(statement_asked, (parts, met), world).await?;
-                let step = move || enter(inside, taken, constructor, scrutinee);
+                let step = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin(enter(inside.in_run(region), taken, constructor, scrutinee))
+                };
                 let entry;
                 (budget, entry) = stepped(inside.asked, budget, step, world).await?;
                 let Entry::Fits(entered) = entry else {
@@ -612,10 +648,10 @@ fn record_constructor<'w, 'b>(
 /// The value of `term`, a type, read where `asked` stands, placed into
 /// `parts`.
 #[rule]
-fn a_type<'b>(
+fn a_type<'w, 'b>(
     asked: Asked,
     (mut parts, term): (Parts, Term),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Value, Parts), Refusal> {
     let here = Here::new(world, asked);
     let typed = {
@@ -624,7 +660,13 @@ fn a_type<'b>(
     };
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move || here.type_written(type_type, (here.asked.context, term));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(
+            here.in_run(region)
+                .type_written(type_type, (here.in_run(region).asked.context, term)),
+        )
+    };
     let (_, (_, value)) = computed(asked, Budget::new(), step, world).await?;
     Ok((value, parts))
 }
@@ -771,7 +813,7 @@ fn opened<'w, 'b>(
 
 /// Refuses a key of the join point whose type's closure is `closure`,
 /// which calls itself.
-fn loop_without_key(here: Here<'_, '_>, closure: Closure) -> Result<(), Refusal> {
+fn loop_without_key<R: Copy>(here: Here<'_, '_, R>, closure: Closure) -> Result<(), Refusal> {
     let world = here.world;
     let keyed = match world.source(closure.source).form(closure.term) {
         Form::FunctionType { binders, .. } => {

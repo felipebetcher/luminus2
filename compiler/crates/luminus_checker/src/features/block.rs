@@ -18,6 +18,7 @@
 //! block is in what it reads, and none can come after. The table found
 //! from it, or the fault that refuses it, is the block's answer.
 
+use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{
     Array, Feature, Question, Refusal, Value, ValueId, ask, final_value, indices, owned, rule,
@@ -126,7 +127,7 @@ impl Question for Define {
 
 /// The block in its try, the space where its own facts are told.
 #[rule]
-pub(crate) fn admit_block<'b>(_: AdmitBlock, world: &World<'b>) -> Result<Settled, Refusal> {
+pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result<Settled, Refusal> {
     if let Err(wrong) = world.rules {
         return Err(world.block_fault(None, wrong));
     }
@@ -180,7 +181,7 @@ fn asked(member: Member, term: luminus_terms::Term, clock: Clock) -> Asked {
 }
 
 #[rule]
-pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let written = world
         .block
@@ -221,7 +222,7 @@ pub(crate) fn declare<'b>(question: Declare, world: &World<'b>) -> Result<(), Re
 /// declared type, at the clock of its definition; none for a member that
 /// is no definition.
 #[rule]
-fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Refusal> {
+fn body_asked<'w, 'b>(member: Member, world: &'w World<'b>) -> Result<Option<Asked>, Refusal> {
     let written = world
         .block
         .written(member)
@@ -235,12 +236,21 @@ fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Re
     };
     let reader = Reader {
         world,
+        region: (),
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move || reader.evaluate(Source::Work, Instance::OWN, Environment::EMPTY, type_);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(reader.in_run(region).evaluate(
+            Source::Work,
+            Instance::OWN,
+            Environment::EMPTY,
+            type_,
+        ))
+    };
     let (_, type_value) = driven(None, Budget::new(), step, world).await?;
     let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;
     let mut body_asked = asked(member, body, clock);
@@ -262,7 +272,7 @@ fn body_asked<'b>(member: Member, world: &World<'b>) -> Result<Option<Asked>, Re
 }
 
 #[rule]
-pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let Some(body_asked) = body_asked(member, world).await? else {
         return Ok(());
@@ -271,7 +281,10 @@ pub(crate) fn define<'b>(question: Define, world: &World<'b>) -> Result<(), Refu
     // The value the checker computes is a value form (`constants.rs`).
     if body_asked.standing == Standing::Erased {
         let here = Here::new(world, body_asked);
-        let step = move || body_form(here, body_asked);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(body_form(here.in_run(region), body_asked))
+        };
         computed(body_asked, Budget::new(), step, world).await?;
     }
     let body = body_asked.term;

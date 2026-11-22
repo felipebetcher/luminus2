@@ -64,7 +64,7 @@
 //! functions it holds; at a member, the binders of its type. Space: one
 //! value for each answer.
 
-use crate::waiting::step;
+use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_rules::{Owned, waits};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
@@ -214,10 +214,10 @@ impl Acts {
 /// Takes what `typed` runs where `stands` says, read where `asked`
 /// stands.
 #[rule]
-pub(crate) fn place<'b>(
+pub(crate) fn place<'w, 'b>(
     asked: Asked,
     (mut acts, typed, stands): (Acts, Typed, Stands),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Acts, Refusal> {
     let here = Here::new(world, asked);
     let acting = world.answer(typed).acting;
@@ -293,10 +293,10 @@ pub(crate) fn place<'b>(
 
 /// Takes what `event` says, read where `asked` stands.
 #[rule]
-pub(crate) fn event<'b>(
+pub(crate) fn event<'w, 'b>(
     asked: Asked,
     (mut acts, event): (Acts, Event),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Acts, Refusal> {
     let here = Here::new(world, asked);
     match event {
@@ -360,7 +360,7 @@ impl World<'_> {
     }
 }
 
-impl Here<'_, '_> {
+impl<R: Copy> Here<'_, '_, R> {
     /// Refuses a call that is no term where nothing runs (LUS4021).
     pub(crate) fn runs_nothing(self, acting: Acting) -> Result<(), Refusal> {
         match acting.new_value {
@@ -398,10 +398,10 @@ impl Here<'_, '_> {
 /// another block a reason of its own, and a declared function whose type
 /// takes or gives a value used once a reason of its own.
 #[rule]
-fn mentioned<'b>(
+fn mentioned<'w, 'b>(
     asked: Asked,
     (global, type_): (Global, Value),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Acting, Refusal> {
     let block = world.source(global.source);
     let reason = match (block.declaration(global.member), block.acts(global.member)) {
@@ -430,14 +430,17 @@ fn mentioned<'b>(
 /// written `tracked`, or a binder or the result of a type known to be
 /// used once as its mark holds it.
 #[rule]
-pub(crate) fn takes_or_gives<'b>(
+pub(crate) fn takes_or_gives<'w, 'b>(
     asked: Asked,
     (type_, context): (Value, Context),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
-    let step = move || reader.weak_head(type_);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(reader.in_run(region).weak_head(type_))
+    };
     let (mut budget, head) = computed(asked, Budget::new(), step, world).await?;
     let Node::FunctionType { kind, closure } = world.store.node(head) else {
         return Ok(false);
@@ -455,7 +458,14 @@ pub(crate) fn takes_or_gives<'b>(
         if mark == Some(Class::Tracked) {
             return Ok(true);
         }
-        let step = move || reader.binder_type_slice(closure, values.read(world));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(
+                reader
+                    .in_run(region)
+                    .binder_type_slice(closure, values.read(world)),
+            )
+        };
         let binder;
         (budget, binder) = computed(asked, budget, step, world).await?;
         if used_once(asked, (binder, inner, mark), world).await? {
@@ -464,7 +474,14 @@ pub(crate) fn takes_or_gives<'b>(
         values = values.with(world.store.variable(world.depth(inner)), world);
         inner = world.bind(inner, binder, None);
     }
-    let step = move || reader.result_slice(closure, values.read(world));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(
+            reader
+                .in_run(region)
+                .result_slice(closure, values.read(world)),
+        )
+    };
     let (_, result) = computed(asked, budget, step, world).await?;
     used_once(asked, (result, inner, None), world).await
 }
@@ -472,10 +489,10 @@ pub(crate) fn takes_or_gives<'b>(
 /// Whether a value of `type_`, read in `context`, held under `mark`, is
 /// known to be used once.
 #[rule]
-fn used_once<'b>(
+fn used_once<'w, 'b>(
     asked: Asked,
     (type_, context, mark): (Value, Context, Option<Class>),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     let class = ask(world.property(Property::Class, type_, context, world.whole_clock()))
         .await
@@ -494,10 +511,10 @@ struct Holding {
 
 /// How a value of `type_`, read in `context`, is held under `mark`.
 #[rule]
-fn holding<'b>(
+fn holding<'w, 'b>(
     asked: Asked,
     (type_, context, mark): (Value, Context, Option<Class>),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Holding, Refusal> {
     let clock = world.whole_clock();
     let class = ask(world.property(Property::Class, type_, context, clock))
@@ -566,10 +583,10 @@ struct Calling {
 
 /// Rule 6 at a call of `callee` given `arguments`.
 #[rule]
-fn called<'b>(
+fn called<'w, 'b>(
     asked: Asked,
     (callee, arguments): (Callee, Array<Given>),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Calling, Refusal> {
     let here = Here::new(world, asked);
     let context = asked.context;
@@ -591,7 +608,10 @@ fn called<'b>(
                 Kind::Erased | Kind::Checked => true,
                 Kind::Tracked => false,
                 Kind::Runs => {
-                    let step = move || callee_known(here, callee);
+                    let step = move |root: Root<'_, 'w>| {
+                        let region = root.region();
+                        root.begin(callee_known(here.in_run(region), callee))
+                    };
                     let known;
                     (budget, known) = computed(asked, budget, step, world).await?;
                     known
@@ -652,7 +672,10 @@ fn called<'b>(
         let value = given.value.ok_or_else(|| here.refuse(Wrong::Malformed))?;
         let mut known = !acting.open_at(depth) && acting.acts.is_none();
         if known {
-            let step = move || holds_action(here, value);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(holds_action(here.in_run(region), value))
+            };
             let holds;
             (budget, holds) = computed(asked, budget, step, world).await?;
             known = !holds;
@@ -725,7 +748,6 @@ fn holds_action<'w, 'b>(here: Here<'w, 'b>, value: Value) -> Result<bool, Wrong>
     let store = &world.store;
     let stack = Owned::new(run, vec![value]);
     while let Some(value) = stack.with(run, Vec::pop) {
-        step(run)?;
         let value = here.weak_head(value).await?;
         match store.node(value) {
             Node::Rigid { arguments, .. } => {
@@ -752,10 +774,10 @@ fn holds_action<'w, 'b>(here: Here<'w, 'b>, value: Value) -> Result<bool, Wrong>
 /// once; and that the value of a top-level definition that is no function
 /// holds no call that is no term.
 #[rule]
-pub(crate) fn member_acts<'b>(
+pub(crate) fn member_acts<'w, 'b>(
     asked: Asked,
     (member, declared, body): (Member, Value, Typed),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let refuse = move |wrong| world.member_fault(member, wrong);
     let acting = world.answer(body).acting;

@@ -755,7 +755,6 @@ impl World<'_> {
             if !seen.insert(value) {
                 continue;
             }
-            crate::waiting::step(run)?;
             match store.node(value) {
                 Node::FunctionType { closure, .. }
                 | Node::Function { closure, .. }

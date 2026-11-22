@@ -18,6 +18,7 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
+use luminus_rules::Root;
 use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
@@ -53,7 +54,7 @@ impl Question for Stated {
 }
 
 #[rule]
-pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn stated<'w, 'b>(question: Stated, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let block = world.block;
     let (Some(declaration), Some(written)) = (block.declaration(member), block.written(member))
@@ -74,12 +75,21 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
     let refuse = move |wrong| world.fault(at, wrong);
     let reader = Reader {
         world,
+        region: (),
         clock: at.clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move || reader.evaluate(Source::Work, Instance::OWN, Environment::EMPTY, at.term);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(reader.in_run(region).evaluate(
+            Source::Work,
+            Instance::OWN,
+            Environment::EMPTY,
+            at.term,
+        ))
+    };
     let (budget, type_) = driven(Some(at), Budget::new(), step, world).await?;
     let type_ = type_.map_err(refuse)?;
     let clock = world.whole_clock();
@@ -101,7 +111,10 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
     }
     // The sort or the value its type ends in, past the binders of a
     // function type.
-    let step = move || ends_in(reader, type_);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(ends_in(reader.in_run(region), type_))
+    };
     let (_, read) = driven(Some(at), budget, step, world).await?;
     let (head, result) = read.map_err(refuse)?;
     if let Node::FunctionType {
@@ -152,10 +165,15 @@ pub(crate) fn stated<'b>(question: Stated, world: &World<'b>) -> Result<(), Refu
 /// that is no key, held in the program, or whose result, holds an
 /// `Opened`.
 #[rule]
-fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Result<(), Refusal> {
+fn passes_no_opened<'w, 'b>(
+    at: Asked,
+    closure: Closure,
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let refuse = move |wrong| world.fault(at, wrong);
     let reader = Reader {
         world,
+        region: (),
         clock: at.clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
@@ -175,7 +193,14 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
             depth: index as u32,
             ..reader
         };
-        let step = move || reader.binder_type_slice(closure, variables.read(world));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(
+                reader
+                    .in_run(region)
+                    .binder_type_slice(closure, variables.read(world)),
+            )
+        };
         let type_;
         (budget, type_) = driven(Some(at), budget, step, world).await?;
         let type_ = type_.map_err(refuse)?;
@@ -204,7 +229,14 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
         depth: binders.len() as u32,
         ..reader
     };
-    let step = move || reader.result_slice(closure, variables.read(world));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(
+            reader
+                .in_run(region)
+                .result_slice(closure, variables.read(world)),
+        )
+    };
     let (_, result) = driven(Some(at), budget, step, world).await?;
     let result = result.map_err(refuse)?;
     if holds_opened(at, (result, context), world).await? {
@@ -215,10 +247,10 @@ fn passes_no_opened<'b>(at: Asked, closure: Closure, world: &World<'b>) -> Resul
 
 /// Whether a value of `type_`, read in `context`, holds an `Opened`.
 #[rule]
-fn holds_opened<'b>(
+fn holds_opened<'w, 'b>(
     at: Asked,
     (type_, context): (Value, Context),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     let property = Property::Holds(Sought::Opened);
     let holds = ask(world.property(property, type_, context, world.whole_clock()))

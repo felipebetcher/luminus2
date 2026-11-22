@@ -30,7 +30,6 @@ use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, St
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 use luminus_rules::{Owned, Values, waits};
 
@@ -229,7 +228,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let mut value = self.constructed(empty, list_instance, list_arguments.read(&run));
         for index in (0..count).rev() {
-            step(run)?;
             let item = if repeated {
                 *values.read(&run).first().ok_or(Wrong::Malformed)?
             } else {
@@ -566,7 +564,6 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     #[waits]
     fn names_variable_at(self, value: Value, level: u32) -> Result<bool, Wrong> {
-        step(run)?;
         let store = self.store();
         let parts = {
             let mut parts: Vec<Value> = Vec::new();

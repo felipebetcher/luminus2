@@ -2,6 +2,7 @@
 //! declaration states, read under the mention's instance. A mention of
 //! an action gives a reason to be one (`actions.rs`).
 
+use luminus_rules::Root;
 use luminus_rules::{Feature, Refusal, rule};
 use luminus_terms::{Form, Read};
 
@@ -17,7 +18,10 @@ pub struct Mentions;
 impl Feature for Mentions {}
 
 #[rule]
-pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_mention<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Mention(target, site) = world.block.form(asked.term) else {
@@ -28,13 +32,16 @@ pub(crate) fn infer_mention<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let declaration = reader
         .declaration(global)
         .ok_or_else(|| here.refuse(Wrong::Undeclared))?;
-    let step = move || {
-        reader.evaluate(
-            global.source,
-            instance,
-            Environment::EMPTY,
-            declaration.type_(),
-        )
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin({
+            reader.in_run(region).evaluate(
+                global.source,
+                instance,
+                Environment::EMPTY,
+                declaration.type_(),
+            )
+        })
     };
     let (_, type_) = computed(asked, Budget::new(), step, world).await?;
     let mention = Event::Mention { global, type_ };

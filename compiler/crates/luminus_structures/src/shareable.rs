@@ -157,6 +157,11 @@ impl<T> fmt::Debug for Handle<T> {
 ///
 /// A type that holds an `UnsafeCell` and implements it promises that what
 /// a shared reference reaches never changes in a way a reader can see.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` changes behind a shared reference: it cannot be shared by rules, nor frozen by a run",
+    label = "a cell, or what holds one",
+    note = "what rules share, and what a run freezes, never changes once made"
+)]
 pub unsafe auto trait Shareable {}
 
 impl<T: ?Sized> !Shareable for UnsafeCell<T> {}

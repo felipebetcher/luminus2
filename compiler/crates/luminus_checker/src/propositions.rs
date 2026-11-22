@@ -28,7 +28,6 @@ use luminus_terms::{Class, Declaration, Judgment, Read};
 
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 use luminus_rules::{Values, waits};
 
@@ -90,7 +89,6 @@ impl Reader<'_, '_> {
         });
         let eliminations = Values::of(run, &store.eliminations(spine));
         for elimination in eliminations {
-            step(run)?;
             type_ = match elimination {
                 Elimination::Apply(arguments) => {
                     let arguments = Values::of(run, store.list(arguments));
@@ -196,7 +194,6 @@ impl Reader<'_, '_> {
     /// Type`.
     #[waits]
     pub(crate) fn is_proposition(self, type_: Value) -> Result<bool, Wrong> {
-        step(run)?;
         let store = self.store();
         // A call that waits has the sort its head's declared type ends in,
         // as it does at each step it is opened.
@@ -254,25 +251,6 @@ impl Reader<'_, '_> {
                 ..
             }
         ))
-    }
-
-    /// This reader with one more variable, of `type_`, and the variable.
-    pub(crate) fn bound(self, type_: Value) -> (Self, Value) {
-        let depth = self.depth;
-        let variable = self.store().variable(depth);
-        let context = if self.world.depth(self.context) == depth {
-            self.world.bind(self.context, type_, None)
-        } else {
-            self.context
-        };
-        (
-            Reader {
-                context,
-                depth: depth + 1,
-                ..self
-            },
-            variable,
-        )
     }
 
     /// This reader under the binders of `closure`, a function type, a
@@ -434,7 +412,6 @@ impl Reader<'_, '_> {
         let mut reader = self;
         let mut type_ = reader.weak_head(type_).await?;
         while let Node::FunctionType { closure, .. } = reader.store().node(type_) {
-            step(run)?;
             let variables = Values::new(run);
             reader = reader.under_each_binder(closure, variables).await?;
             let result = reader.result(closure, variables).await?;
@@ -446,6 +423,27 @@ impl Reader<'_, '_> {
     /// Whether a member is stated to give a proof at any arguments.
     pub(crate) fn gives_proof(self, global: Global) -> bool {
         self.world.source(global.source).gives_proof(global.member)
+    }
+}
+
+impl<R: Copy> Reader<'_, '_, R> {
+    /// This reader with one more variable, of `type_`, and the variable.
+    pub(crate) fn bound(self, type_: Value) -> (Self, Value) {
+        let depth = self.depth;
+        let variable = self.store().variable(depth);
+        let context = if self.world.depth(self.context) == depth {
+            self.world.bind(self.context, type_, None)
+        } else {
+            self.context
+        };
+        (
+            Reader {
+                context,
+                depth: depth + 1,
+                ..self
+            },
+            variable,
+        )
     }
 }
 

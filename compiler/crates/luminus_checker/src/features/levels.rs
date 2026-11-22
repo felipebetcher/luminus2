@@ -5,6 +5,7 @@
 //! facts the comparisons need are (`features/conversion.rs`).
 
 use crate::values::Level;
+use luminus_rules::Root;
 use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule, tells};
@@ -46,7 +47,7 @@ impl Question for FieldsFit {
 }
 
 #[rule]
-pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn fields_fit<'w, 'b>(question: FieldsFit, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let block = world.block;
     let malformed = || world.member_fault(member, Wrong::Malformed);
@@ -77,12 +78,16 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
     };
     let reader = Reader {
         world,
+        region: (),
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
-    let step = move || ending_level(reader, former_type);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(ending_level(reader.in_run(region), former_type))
+    };
     let (mut budget, sort) =
         computed(at(type_, Context::EMPTY), Budget::new(), step, world).await?;
     let Form::FunctionType { binders, .. } = block.form(type_) else {
@@ -95,7 +100,13 @@ pub(crate) fn fields_fit<'b>(question: FieldsFit, world: &World<'b>) -> Result<(
         let here = Here::new(world, part);
         let typed = ask(world.infer(part)).await?;
         let typed_type = world.answer(typed).type_;
-        let step = move || here.type_written(typed_type, (context, binder.type_));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(
+                here.in_run(region)
+                    .type_written(typed_type, (context, binder.type_)),
+            )
+        };
         let (level, type_);
         (budget, (level, type_)) = computed(part, budget, step, world).await?;
         if index >= parameters as usize {

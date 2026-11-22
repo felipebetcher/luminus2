@@ -24,6 +24,7 @@
 
 pub(crate) mod cut;
 
+use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Handle;
@@ -45,7 +46,7 @@ impl Feature for Memory {}
 
 /// The address of a field.
 #[rule]
-pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_field<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Field { at, type_, field } = world.block.form(asked.term) else {
@@ -65,7 +66,14 @@ pub(crate) fn infer_field<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let _reader = here.reader();
     let _refuse = move |wrong| here.refuse(wrong);
     let address_type = address.type_(world);
-    let step = move || field_cell(here, (stated_type, type_), (address_type, field));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(field_cell(
+            here.in_run(region),
+            (stated_type, type_),
+            (address_type, field),
+        ))
+    };
     let (pointer, needed) = {
         let (_, (pointer, needed)) = stepped(asked, Budget::new(), step, world).await?;
         (pointer, Array::of(needed, world))
@@ -191,13 +199,13 @@ pub(crate) fn cell_stands<'w, 'b>(
     Ok(needed.read(&run).to_vec())
 }
 
-fn world_node(here: Here<'_, '_>, value: Value) -> Node {
+fn world_node<R: Copy>(here: Here<'_, '_, R>, value: Value) -> Node {
     here.world.store.node(value)
 }
 
 /// An array where code runs.
 #[rule]
-pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_array<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Array {
@@ -222,7 +230,13 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move || here.type_written(type_type, (asked.context, term));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(
+                here.in_run(region)
+                    .type_written(type_type, (asked.context, term)),
+            )
+        };
         let value;
         (budget, (_, value)) = computed(asked, budget, step, world).await?;
         stated = stated.with(value, world);
@@ -230,7 +244,14 @@ pub(crate) fn infer_array<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let stated = [stated.read(world)[0], stated.read(world)[1]];
     let _reader = here.reader();
     let type_stated = stated[0];
-    let step = move || array_stated(here, type_stated, (repeated, items_count));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(array_stated(
+            here.in_run(region),
+            type_stated,
+            (repeated, items_count),
+        ))
+    };
     let (_, (array, held, length)) = stepped(asked, budget, step, world).await?;
     match world.store.node(length) {
         Node::Natural { magnitude, .. } => {
@@ -289,7 +310,7 @@ fn array_stated<'w, 'b>(
 
 /// A list of cells seen as an array.
 #[rule]
-pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_sized<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Sized {
@@ -310,7 +331,10 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let type_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader();
-    let step = move || sized_stated(here, (type_type, type_));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(sized_stated(here.in_run(region), (type_type, type_)))
+    };
     let (budget, (array, held, count)) = stepped(asked, Budget::new(), step, world).await?;
     let stated = {
         let answered = ask(world.infer(here.erased(statement, asked.context))).await?;
@@ -318,7 +342,10 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let statement_type = stated.type_(world);
     parts = place(asked, (parts, stated, Stands::Erased), world).await?;
-    let step = move || statement_known(here, statement);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(statement_known(here.in_run(region), statement))
+    };
     let (budget, known) = computed(asked, budget, step, world).await?;
     let Node::Waits {
         head: Head::Global(global, _),
@@ -337,7 +364,14 @@ pub(crate) fn infer_sized<'b>(question: Infer, world: &World<'b>) -> Result<Type
     let list_type = list_typed.type_(world);
     parts = place(asked, (parts, list_typed, Stands::Erased), world).await?;
     fits(asked, (asked.context, array, list_type), world).await?;
-    let step = move || cells_proved(here, (cells, statement_type), (held, count));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(cells_proved(
+            here.in_run(region),
+            (cells, statement_type),
+            (held, count),
+        ))
+    };
     let (_, proved) = stepped(asked, budget, step, world).await?;
     let length = {
         let answered = ask(world.check(Asked {
@@ -483,9 +517,9 @@ impl World<'_> {
 /// The type of a call of the member stated `outer`: LUS2011 where its
 /// `field` is no address of a field.
 #[rule]
-pub(crate) fn outer_type<'b>(
+pub(crate) fn outer_type<'w, 'b>(
     question: OuterResult,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<TypeAnswer, Refusal> {
     let here = Here::new(world, world.asked(question.0));
     let reader = here.reader();
@@ -493,7 +527,10 @@ pub(crate) fn outer_type<'b>(
     let [_, _, field, _] = *world.store.list(question.1) else {
         return Err(refuse(Wrong::Malformed));
     };
-    let step = move || record_type(reader, field);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(record_type(reader.in_run(region), field))
+    };
     let (_, type_) = computed(here.asked, Budget::new(), step, world).await?;
     type_
         .map(TypeAnswer)

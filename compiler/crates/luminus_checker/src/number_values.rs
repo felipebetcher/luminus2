@@ -32,11 +32,10 @@
 use luminus_structures::natural;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
 
-use luminus_rules::{Owned, Run, Values, waits};
+use luminus_rules::{Owned, Region, Spent, Values, waits};
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 
 /// What a type is to a number written at it.
@@ -67,143 +66,6 @@ impl Layer {
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
-    /// The name of the language a member is stated to be.
-    pub fn known(self, global: Global) -> Option<Known> {
-        self.world.source(global.source).known(global.member)
-    }
-
-    /// The closed number `words` of the `Natural` `natural`.
-    pub fn natural_number(self, natural: Global, words: &[u32]) -> Value {
-        let store = self.store();
-        store.value(Node::Natural {
-            natural,
-            magnitude: store.magnitude(words),
-        })
-    }
-
-    /// `by` more than `rest`, a value of the `Natural` `natural`.
-    pub fn more(self, natural: Global, by: &[u32], rest: Value) -> Value {
-        let store = self.store();
-        if by.is_empty() {
-            return rest;
-        }
-        match store.node(rest) {
-            Node::Natural {
-                natural: of,
-                magnitude,
-            } if of == natural => {
-                self.natural_number(natural, &natural::sum(by, store.words(magnitude)))
-            }
-            Node::Offset {
-                natural: of,
-                by: inner,
-                rest,
-            } if of == natural => store.value(Node::Offset {
-                natural,
-                by: store.magnitude(&natural::sum(by, store.words(inner))),
-                rest,
-            }),
-            _ => store.value(Node::Offset {
-                natural,
-                by: store.magnitude(by),
-                rest,
-            }),
-        }
-    }
-
-    /// A member of its own head applied to `arguments`, the parameters
-    /// of a constructor first: a constructor of the `Natural` applied is
-    /// the number it makes.
-    pub fn constructed(self, global: Global, instance: Instance, arguments: &[Value]) -> Value {
-        let store = self.store();
-        let block = self.world.source(global.source);
-        if let Some(Declaration::Constructor { former, number, .. }) =
-            block.declaration(global.member)
-            && block.known(former) == Some(Known::Natural)
-        {
-            let natural = Global {
-                source: global.source,
-                member: former,
-            };
-            match (number, arguments) {
-                (0, []) => return self.natural_number(natural, &[]),
-                (1, [predecessor]) => return self.more(natural, &[1], *predecessor),
-                _ => {}
-            }
-        }
-        store.value(Node::Rigid {
-            global,
-            instance,
-            arguments: store.values(arguments),
-        })
-    }
-
-    /// A value of its own head, read at its weak head, as the member
-    /// applied it is: a number of the `Natural` as the constructor it
-    /// stands for, `.Zero`, or `.Successor` of the number before it.
-    /// None for a value of another head.
-    pub fn rigid_parts(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
-        let store = self.store();
-        match store.node(value) {
-            Node::Rigid {
-                global,
-                instance,
-                arguments,
-            } => Some((global, instance, store.list(arguments).to_vec())),
-            Node::Natural { natural, magnitude } => {
-                let words = store.words(magnitude);
-                if words.is_empty() {
-                    return Some((self.natural_constructor(natural, 0)?, Instance::OWN, vec![]));
-                }
-                let before = natural::difference(words, &[1])?;
-                Some((
-                    self.natural_constructor(natural, 1)?,
-                    Instance::OWN,
-                    vec![self.natural_number(natural, &before)],
-                ))
-            }
-            Node::Offset { natural, by, rest } => {
-                let before = natural::difference(store.words(by), &[1])?;
-                Some((
-                    self.natural_constructor(natural, 1)?,
-                    Instance::OWN,
-                    vec![self.more(natural, &before, rest)],
-                ))
-            }
-            _ => None,
-        }
-    }
-
-    fn natural_constructor(self, natural: Global, number: usize) -> Option<Global> {
-        let constructors = self
-            .world
-            .source(natural.source)
-            .constructors(natural.member);
-        constructors.get(number).map(|member| Global {
-            source: natural.source,
-            member: *member,
-        })
-    }
-
-    /// A member applied to arguments, whatever its kind: a `type` or a
-    /// constructor, or a declared member called once.
-    pub fn applied(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
-        let store = self.store();
-        match store.node(value) {
-            Node::Waits {
-                head: Head::Global(global, instance),
-                spine,
-            } => match store.eliminations(spine)[..] {
-                [] => Some((global, instance, Vec::new())),
-                [Elimination::Apply(arguments)] => {
-                    Some((global, instance, store.list(arguments).to_vec()))
-                }
-                _ => None,
-            },
-            _ => self.rigid_parts(value),
-        }
-    }
-
     /// What a type, at its weak head, is to a number written at it.
     #[waits]
     pub fn number_type(self, type_: Value) -> Result<NumberType, Wrong> {
@@ -574,7 +436,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let layers = Owned::new(run, Vec::<Layer>::with_capacity(given.len(run)));
         for argument in given {
             let layer = self.layer(natural, argument).await?;
-            charge(run, layer.closed.len())?;
+            charge(self.region, layer.closed.len())?;
             layers.with(run, |layers| layers.push(layer));
         }
         let layers = layers.with(run, std::mem::take);
@@ -608,7 +470,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 None,
             ) if !a.closed.is_empty() && !b.closed.is_empty() => Some(self.cancelled(call, a, b)),
             (Operation::Product { .. }, _, Some([a, b])) => {
-                charge(run, a.len() * b.len())?;
+                charge(self.region, a.len() * b.len())?;
                 number(natural::product(a, b))
             }
             (Operation::Product { .. }, [a, _], None) if a.is_zero() => number(Vec::new()),
@@ -617,18 +479,21 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Some(power) = natural::to_word(w) else {
                     return Err(Wrong::Bound);
                 };
-                charge(run, usize::try_from(power / 32).unwrap_or(usize::MAX))?;
+                charge(
+                    self.region,
+                    usize::try_from(power / 32).unwrap_or(usize::MAX),
+                )?;
                 number(natural::shifted_left(&[1], power))
             }
             (Operation::QuotientCount, _, Some([a, d, q, u])) => {
-                charge(run, a.len() * d.len())?;
+                charge(self.region, a.len() * d.len())?;
                 number(match counted(a, d, u) {
                     Some((quotients, _)) => natural::sum(q, &quotients),
                     None => q.to_vec(),
                 })
             }
             (Operation::RemainderCount, _, Some([a, d, u])) => {
-                charge(run, a.len() * d.len())?;
+                charge(self.region, a.len() * d.len())?;
                 number(match counted(a, d, u) {
                     Some((_, at)) => at,
                     None => natural::difference(u, a).unwrap_or_default(),
@@ -685,6 +550,147 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 }
 
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// The closed number `words` of the `Natural` `natural`.
+    pub fn natural_number(self, natural: Global, words: &[u32]) -> Value {
+        let store = self.store();
+        store.value(Node::Natural {
+            natural,
+            magnitude: store.magnitude(words),
+        })
+    }
+
+    /// `by` more than `rest`, a value of the `Natural` `natural`.
+    pub fn more(self, natural: Global, by: &[u32], rest: Value) -> Value {
+        let store = self.store();
+        if by.is_empty() {
+            return rest;
+        }
+        match store.node(rest) {
+            Node::Natural {
+                natural: of,
+                magnitude,
+            } if of == natural => {
+                self.natural_number(natural, &natural::sum(by, store.words(magnitude)))
+            }
+            Node::Offset {
+                natural: of,
+                by: inner,
+                rest,
+            } if of == natural => store.value(Node::Offset {
+                natural,
+                by: store.magnitude(&natural::sum(by, store.words(inner))),
+                rest,
+            }),
+            _ => store.value(Node::Offset {
+                natural,
+                by: store.magnitude(by),
+                rest,
+            }),
+        }
+    }
+
+    fn natural_constructor(self, natural: Global, number: usize) -> Option<Global> {
+        let constructors = self
+            .world
+            .source(natural.source)
+            .constructors(natural.member);
+        constructors.get(number).map(|member| Global {
+            source: natural.source,
+            member: *member,
+        })
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// The name of the language a member is stated to be.
+    pub fn known(self, global: Global) -> Option<Known> {
+        self.world.source(global.source).known(global.member)
+    }
+
+    /// A member of its own head applied to `arguments`, the parameters
+    /// of a constructor first: a constructor of the `Natural` applied is
+    /// the number it makes.
+    pub fn constructed(self, global: Global, instance: Instance, arguments: &[Value]) -> Value {
+        let store = self.store();
+        let block = self.world.source(global.source);
+        if let Some(Declaration::Constructor { former, number, .. }) =
+            block.declaration(global.member)
+            && block.known(former) == Some(Known::Natural)
+        {
+            let natural = Global {
+                source: global.source,
+                member: former,
+            };
+            match (number, arguments) {
+                (0, []) => return self.natural_number(natural, &[]),
+                (1, [predecessor]) => return self.more(natural, &[1], *predecessor),
+                _ => {}
+            }
+        }
+        store.value(Node::Rigid {
+            global,
+            instance,
+            arguments: store.values(arguments),
+        })
+    }
+
+    /// A value of its own head, read at its weak head, as the member
+    /// applied it is: a number of the `Natural` as the constructor it
+    /// stands for, `.Zero`, or `.Successor` of the number before it.
+    /// None for a value of another head.
+    pub fn rigid_parts(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
+        let store = self.store();
+        match store.node(value) {
+            Node::Rigid {
+                global,
+                instance,
+                arguments,
+            } => Some((global, instance, store.list(arguments).to_vec())),
+            Node::Natural { natural, magnitude } => {
+                let words = store.words(magnitude);
+                if words.is_empty() {
+                    return Some((self.natural_constructor(natural, 0)?, Instance::OWN, vec![]));
+                }
+                let before = natural::difference(words, &[1])?;
+                Some((
+                    self.natural_constructor(natural, 1)?,
+                    Instance::OWN,
+                    vec![self.natural_number(natural, &before)],
+                ))
+            }
+            Node::Offset { natural, by, rest } => {
+                let before = natural::difference(store.words(by), &[1])?;
+                Some((
+                    self.natural_constructor(natural, 1)?,
+                    Instance::OWN,
+                    vec![self.more(natural, &before, rest)],
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// A member applied to arguments, whatever its kind: a `type` or a
+    /// constructor, or a declared member called once.
+    pub fn applied(self, value: Value) -> Option<(Global, Instance, Vec<Value>)> {
+        let store = self.store();
+        match store.node(value) {
+            Node::Waits {
+                head: Head::Global(global, instance),
+                spine,
+            } => match store.eliminations(spine)[..] {
+                [] => Some((global, instance, Vec::new())),
+                [Elimination::Apply(arguments)] => {
+                    Some((global, instance, store.list(arguments).to_vec()))
+                }
+                _ => None,
+            },
+            _ => self.rigid_parts(value),
+        }
+    }
+}
+
 /// A call of an operation of the `Natural` in work.
 #[derive(Clone, Copy)]
 struct Call {
@@ -695,7 +701,7 @@ struct Call {
 
 impl Call {
     /// The same function called on other operands.
-    fn again(self, reader: Reader<'_, '_>, arguments: &[Value]) -> Value {
+    fn again<R: Copy>(self, reader: Reader<'_, '_, R>, arguments: &[Value]) -> Value {
         let store = reader.store();
         store.value(Node::Waits {
             head: Head::Global(self.global, self.instance),
@@ -705,11 +711,10 @@ impl Call {
 }
 
 /// A step of the budget for each word a computation reads or makes.
-fn charge(run: Run<'_, '_>, words: usize) -> Result<(), Wrong> {
-    for _ in 0..words {
-        step(run)?;
-    }
-    Ok(())
+fn charge(region: Region<'_>, words: usize) -> Result<(), Wrong> {
+    region
+        .spend(u64::try_from(words).unwrap_or(u64::MAX))
+        .map_err(|Spent| Wrong::Bound)
 }
 
 /// A division by `d + 1` that takes one unit of `a` a step, counting

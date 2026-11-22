@@ -1,7 +1,7 @@
 //! A borrow of a caller's local lent to a call whose frame keeps it: the
 //! local lives no longer than the caller's frame.
 //! refused: `local` does not live long enough
-//! refused: borrowed for `'run`
+//! refused: borrowed for `'this_run`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, ask, waits};

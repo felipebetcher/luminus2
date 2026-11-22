@@ -18,6 +18,7 @@
 //! Time: an evaluation of each binder's type and a comparison of each
 //! parameter's; space: one variable for each binder.
 
+use luminus_rules::Root;
 use luminus_rules::{
     Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, rule,
 };
@@ -108,7 +109,7 @@ impl Telescope {
 }
 
 #[rule]
-pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn shape<'w, 'b>(question: Shape, world: &'w World<'b>) -> Result<(), Refusal> {
     let member = question.0;
     let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
@@ -129,6 +130,7 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
     };
     let reader = Reader {
         world,
+        region: (),
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
@@ -140,7 +142,15 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
         Declaration::Former {
             type_, parameters, ..
         } => {
-            let step = move || former_shape(reader, fault, type_, parameters);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(former_shape(
+                    reader.in_run(region),
+                    fault,
+                    type_,
+                    parameters,
+                ))
+            };
             stepped(fault, Budget::new(), step, world).await?;
             Ok(())
         }
@@ -156,8 +166,15 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
             let parameters = parameters as usize;
             // The binders of the parameters, of the former and of the
             // constructor, each in the context of those before it.
-            let step =
-                move || constructor_parameters(reader, fault, (former_type, type_), parameters);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(constructor_parameters(
+                    reader.in_run(region),
+                    fault,
+                    (former_type, type_),
+                    parameters,
+                ))
+            };
             let (budget, of_former, own, variables, pairs) = {
                 let (budget, (of_former, own, variables, pairs)) =
                     stepped(fault, Budget::new(), step, world).await?;
@@ -173,7 +190,10 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
                     fits(at(context), (context, found, expected), world).await?;
                 }
             }
-            let step = move || constructor_result(reader, own, variables);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(constructor_result(reader.in_run(region), own, variables))
+            };
             let (_, result) = driven(Some(fault), budget, step, world).await?;
             let result = result.map_err(refuse)?;
             let own_former = Global {
@@ -198,7 +218,15 @@ pub(crate) fn shape<'b>(question: Shape, world: &World<'b>) -> Result<(), Refusa
             depth,
             ..
         } => {
-            let step = move || external_shape(reader, fault, type_, (variadic, polarities, depth));
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(external_shape(
+                    reader.in_run(region),
+                    fault,
+                    type_,
+                    (variadic, polarities, depth),
+                ))
+            };
             stepped(fault, Budget::new(), step, world).await?;
             Ok(())
         }

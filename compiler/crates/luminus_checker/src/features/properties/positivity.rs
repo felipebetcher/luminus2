@@ -25,6 +25,7 @@
 //! Time: the walk of each field's type, and one visit of each part a
 //! position reads that must not name a type being declared.
 
+use luminus_rules::Root;
 use luminus_rules::{Array, Owned, Question, Refusal, ValueId, Values, ask, indices, rule, waits};
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity, Read};
 
@@ -143,7 +144,10 @@ struct Field {
 }
 
 #[rule]
-pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn constructed<'w, 'b>(
+    question: Constructed,
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let member = question.0;
     let block = world.block;
     let malformed = move || world.member_fault(member, Wrong::Malformed);
@@ -174,13 +178,17 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
     };
     let reader = Reader {
         world,
+        region: (),
         clock,
         refinements: Refinements::NONE,
         context: Context::EMPTY,
         depth: 0,
     };
     let refuse = move |term, wrong| world.fault(at(term), wrong);
-    let step = move || fields_of(reader, type_);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(fields_of(reader.in_run(region), type_))
+    };
     let (budget, fields, parameters_bound, result) = {
         let (budget, read) = driven(Some(at(type_)), Budget::new(), step, world).await?;
         let (fields, result) = read.map_err(|wrong| refuse(type_, wrong))?;
@@ -220,7 +228,15 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
             matching: super::Matching::NONE,
         },
     );
-    let step = move || indices_then_sort(walk, reader, (result, parameters), former_type);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(indices_then_sort(
+            walk.in_run(region),
+            reader.in_run(region),
+            (result, parameters),
+            former_type,
+        ))
+    };
     let (budget, stated) = driven(Some(at(type_)), budget, step, world).await?;
     let stated = stated
         .map_err(|wrong| refuse(type_, wrong))?
@@ -228,12 +244,15 @@ pub(crate) fn constructed<'b>(question: Constructed, world: &World<'b>) -> Resul
     // A proposition holds a proposition, a value its indices fix, or a
     // value of a parameter whose `Objective` another parameter is.
     if stated == Some(Class::Proposition) {
-        let step = move || {
-            fields_fixed(
-                walk,
-                (result, parameters),
-                (type_, fields, parameters_bound),
-            )
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin({
+                fields_fixed(
+                    walk.in_run(region),
+                    (result, parameters),
+                    (type_, fields, parameters_bound),
+                )
+            })
         };
         let held = {
             let (_, held) = driven(Some(at(type_)), budget, step, world).await?;

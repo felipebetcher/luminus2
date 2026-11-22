@@ -41,8 +41,8 @@
 use std::cell::RefCell;
 
 use luminus_rules::{
-    Driven, HoldsNoValues, Reason, Refusal, Run, Value as _, ValueId, Waitable, ask, drive, handed,
-    rule, take_up, waits,
+    Begun, Driven, HoldsNoValues, Reason, Refusal, Root, Run, Value as _, ValueId, ask, drive,
+    handed, rule, take_up, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept, Tally};
 
@@ -79,29 +79,20 @@ pub(crate) enum Wanted {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Reads(pub(crate) Option<Handle<Box<[Wanted]>>>);
 
-/// What a rule's computations spend and read: the steps they may take
-/// before it refuses, and the replies the rule received.
+/// What a rule's computations spend and read: the waiting calls they may
+/// begin before it refuses, which the run counts (`luminus_rules::drive`),
+/// and the replies the rule received.
 #[derive(Clone, Copy, Debug)]
 pub struct Budget {
     steps: u64,
     replies: Dictionary<Wanted, ValueId>,
 }
 
-/// The steps a rule may take: a bound, past which it refuses.
-const STEPS: u64 = 1 << 22;
+/// The waiting calls a rule's computations may begin: a bound, past which
+/// it refuses.
+const STEPS: u64 = 1 << 23;
 
 impl Budget {
-    /// One step: refused past the bound.
-    fn spend(&mut self) -> Result<(), Wrong> {
-        match self.steps.checked_sub(1) {
-            Some(steps) => {
-                self.steps = steps;
-                Ok(())
-            }
-            None => Err(Wrong::Bound),
-        }
-    }
-
     pub fn new() -> Budget {
         Budget {
             steps: STEPS,
@@ -128,12 +119,12 @@ fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
 }
 
 /// What a run of a computation carries (`luminus_rules::Run::state`):
-/// the rule's budget and replies, where a refusal of a property is placed,
-/// the question the run waits for, and where its reads start in `READS`.
+/// the rule's replies, where a refusal of a property is placed, the
+/// question the run waits for, and where its reads start in `READS`.
 /// It is saved with the run where it waits.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Computing {
-    budget: Budget,
+    replies: Dictionary<Wanted, ValueId>,
     /// The question of the rule that drives the run, where one does.
     at: Option<Asked>,
     waits_on: Option<Wanted>,
@@ -151,11 +142,6 @@ std::thread_local! {
 
 fn reads_now() -> usize {
     READS.with(|reads| reads.borrow().len())
-}
-
-/// One step of the computation `run` runs: refused past the budget.
-pub(crate) fn step(run: Run<'_, '_>) -> Result<(), Wrong> {
-    run.state(|computing: &mut Computing| computing.budget.spend())
 }
 
 /// Where the answers `run` reads from here on start, counted from its
@@ -188,10 +174,7 @@ impl Reader<'_, '_> {
     pub(crate) fn reply(self, wanted: Wanted) -> Result<ValueId, Wrong> {
         let world = self.world;
         let (held, at) = run.state(|computing: &mut Computing| {
-            (
-                computing.budget.replies.get(&wanted, &world.kept),
-                computing.at,
-            )
+            (computing.replies.get(&wanted, &world.kept), computing.at)
         });
         let answer = match held {
             Some(answer) => answer,
@@ -200,8 +183,7 @@ impl Reader<'_, '_> {
                 let answer = answer_of(at, wanted, world).await.map_err(Wrong::Refused)?;
                 run.state(|computing: &mut Computing| {
                     computing.waits_on = None;
-                    computing.budget.replies =
-                        computing.budget.replies.insert(wanted, answer, world);
+                    computing.replies = computing.replies.insert(wanted, answer, world);
                 });
                 answer
             }
@@ -225,15 +207,23 @@ impl Reader<'_, '_> {
 /// The weak head of a value where `read` reads it, as a step of the rule
 /// (`waited`).
 #[rule]
-pub(crate) fn head_answered<'b>(
+pub(crate) fn head_answered<'w, 'b>(
     at: Option<Asked>,
     budget: Budget,
     read: ReadUnder<Value>,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, Result<Value, Wrong>), Refusal> {
-    let reader = Reader::of(world, read);
     let value = read.subject;
-    waited(at, budget, move || reader.weak_head(value), world).await
+    waited(
+        at,
+        budget,
+        move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(Reader::of(world, read).in_run(region).weak_head(value))
+        },
+        world,
+    )
+    .await
 }
 
 /// What the run of `begin`, a waiting computation of a rule, gives, on
@@ -248,15 +238,14 @@ pub(crate) fn head_answered<'b>(
 /// or their next wait, and the two must end alike: a computation is a
 /// pure function of its arguments and the replies it holds.
 #[rule]
-pub(crate) fn waited<'b, 'run, T, Begin, W>(
+pub(crate) fn waited<'w, 'b, T, Begin>(
     at: Option<Asked>,
     budget: Budget,
     begin: Begin,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, Result<T, Wrong>), Refusal>
 where
-    Begin: Fn() -> W + Copy,
-    W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoValues + 'w,
     T: std::fmt::Debug,
 {
     let (budget, result) = driven(at, budget, begin, world).await?;
@@ -267,32 +256,34 @@ where
 }
 
 /// What the run of `begin` gives, whatever it gives, as `waited` drives
-/// it: the one driver of the runs of computations.
+/// it: the one driver of the runs of computations. `begin` builds the
+/// run's reader from the run's root (`Reader::of`), so what the run
+/// freezes is its own. A run that begins more waiting calls than the
+/// budget leaves gives `Wrong::Bound`.
 #[rule]
-pub(crate) fn driven<'b, 'run, O, Begin, W>(
+pub(crate) fn driven<'w, 'b, O, Begin>(
     at: Option<Asked>,
     budget: Budget,
     begin: Begin,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, O), Refusal>
 where
-    Begin: Fn() -> W + Copy,
-    W: Waitable<'run, Output = O> + HoldsNoValues,
-    O: std::fmt::Debug,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<O> + Copy + HoldsNoValues + 'w,
+    O: Outcome + std::fmt::Debug,
 {
     world.computed.computations.add(1);
     let floor = reads_now();
     let carried = Computing {
-        budget,
+        replies: budget.replies,
         at,
         waits_on: None,
         reads: floor,
     };
     // Only the paused run and the verb it waits on are kept across a
     // wait: what it gives is read where it ends.
-    let (mut verb, mut paused) = match drive(&world.kept, carried, begin()) {
-        Driven::Done(result, left) => return Ok(ended(floor, result, left)),
+    let (mut verb, mut paused) = match drive(&world.kept, carried, budget.steps, begin) {
         Driven::Waits(verb, paused) => (verb, paused),
+        ending => return Ok(ended(floor, ending, (world, at))),
     };
     world.computed.stopped.add(1);
     loop {
@@ -318,8 +309,12 @@ where
                 let mut copy = paused;
                 copy.state_mut().reads = restored();
                 let ending = match take_up(&world.kept, copy, reply) {
-                    Driven::Done(result, _) => format!("{result:?}"),
+                    // The fuel left is not compared: a copy taken up
+                    // second finds in the memos what the first kept, and
+                    // spends less.
+                    Driven::Done(result, _, _) => format!("{result:?}"),
                     Driven::Waits(verb, _) => format!("waits {verb:?}"),
+                    Driven::Spent(_) => "spent".to_owned(),
                 };
                 READS.with(|kept| kept.borrow_mut().truncate(copy.state().reads));
                 ending
@@ -334,17 +329,70 @@ where
         }
         paused.state_mut().reads = restored();
         match take_up(&world.kept, paused, reply) {
-            Driven::Done(result, left) => return Ok(ended(floor, result, left)),
             Driven::Waits(next, again) => (verb, paused) = (next, again),
+            ending => return Ok(ended(floor, ending, (world, at))),
         }
     }
 }
 
-/// What a run that ended gives, with the budget it left, its reads
-/// dropped and what it did counted.
-fn ended<O>(floor: usize, result: O, left: Computing) -> (Budget, O) {
+/// What a computation gives: a fault, or a refusal of the rule that ran
+/// it, where its run began a waiting call past the budget.
+pub(crate) trait Outcome {
+    fn bound(world: &World<'_>, at: Option<Asked>) -> Self;
+}
+
+impl<T> Outcome for Result<T, Wrong> {
+    fn bound(_: &World<'_>, _: Option<Asked>) -> Self {
+        Err(Wrong::Bound)
+    }
+}
+
+impl<T> Outcome for Result<T, Refusal> {
+    fn bound(world: &World<'_>, at: Option<Asked>) -> Self {
+        Err(match at {
+            Some(at) => world.fault(at, Wrong::Bound),
+            None => world.block_fault(None, Wrong::Bound),
+        })
+    }
+}
+
+/// A fault at a term of the block, as the positivity of a type reads
+/// one: where the budget is spent, at the term of the question.
+impl<T> Outcome for Result<T, (luminus_terms::Term, Wrong)> {
+    fn bound(_: &World<'_>, at: Option<Asked>) -> Self {
+        Err((
+            at.expect("a computation that faults at a term has a question")
+                .term,
+            Wrong::Bound,
+        ))
+    }
+}
+
+/// What a run that ended or was spent gives, with the budget it left,
+/// its reads dropped.
+fn ended<O: Outcome>(
+    floor: usize,
+    ending: Driven<'_, O, Computing>,
+    (world, at): (&World<'_>, Option<Asked>),
+) -> (Budget, O) {
     READS.with(|reads| reads.borrow_mut().truncate(floor));
-    (left.budget, result)
+    match ending {
+        Driven::Done(result, left, steps) => (
+            Budget {
+                steps,
+                replies: left.replies,
+            },
+            result,
+        ),
+        Driven::Spent(left) => (
+            Budget {
+                steps: 0,
+                replies: left.replies,
+            },
+            O::bound(world, at),
+        ),
+        Driven::Waits(..) => unreachable!("a run that waits has not ended"),
+    }
 }
 
 /// The answer of `wanted`, asked; a refusal of a property that names no
@@ -379,21 +427,22 @@ pub(crate) fn answer_of<'b>(
 /// words of a fault, written once the rules ended. No rule drives it, so
 /// it has no reply and none to ask: none where it would wait for an
 /// answer, as where it faults.
-pub(crate) fn for_words<'run, T, W>(call: W) -> Option<T>
+pub(crate) fn for_words<'w, T, Begin>(begin: Begin) -> Option<T>
 where
-    W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
+    Begin: for<'run> FnOnce(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + HoldsNoValues + 'w,
 {
     let kept = Kept::new();
     let floor = reads_now();
+    let budget = Budget::new();
     let carried = Computing {
-        budget: Budget::new(),
+        replies: budget.replies,
         at: None,
         waits_on: None,
         reads: floor,
     };
-    let gave = match drive(&kept, carried, call) {
-        Driven::Done(result, _) => result.ok(),
-        Driven::Waits(..) => None,
+    let gave = match drive(&kept, carried, budget.steps, begin) {
+        Driven::Done(result, _, _) => result.ok(),
+        Driven::Waits(..) | Driven::Spent(_) => None,
     };
     READS.with(|reads| reads.borrow_mut().truncate(floor));
     gave

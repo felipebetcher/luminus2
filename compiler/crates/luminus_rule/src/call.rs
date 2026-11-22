@@ -109,7 +109,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     }
     // The lifetimes are declared at the writer's code, which the errors
     // that name them point at.
-    let run = Lifetime::new("'run", sig.ident.span());
+    let run = Lifetime::new("'this_run", sig.ident.span());
     let in_impl = matches!(sig.inputs.first(), Some(FnArg::Receiver(_)))
         || names_self(quote!(#sig))
         || names_self(quote!(#block));
@@ -229,7 +229,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     let called_lists = quote!((#(#called_lists,)*));
     let plain_lists: Vec<&Type> = lists.iter().map(|parameter| &parameter.plain).collect();
     let plain_lists = quote!((#(#plain_lists,)*));
-    let frame = Lifetime::new("'call", sig.ident.span());
+    let frame = Lifetime::new("'this_call", sig.ident.span());
     let bound_lists = &names.plain_lists;
 
     // The call's generics: 'run, the named lifetimes, those of the lists.
@@ -260,7 +260,7 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         .iter()
         .map(|parameter| &parameter.pattern)
         .collect();
-    let body = crate::waits::body(&block.stmts, &returns)?;
+    let body = crate::waits::body(&block.stmts, &returns, &run)?;
 
     let lint_attributes: Vec<TokenStream> = attrs
         .iter()

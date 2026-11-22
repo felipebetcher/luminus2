@@ -11,6 +11,7 @@
 //!
 //! Time: one comparison, then one tell of what it needs.
 
+use luminus_rules::Root;
 use luminus_rules::{Refusal, Values, rule, tells, waits};
 
 use crate::World;
@@ -26,7 +27,7 @@ use crate::world::{Asked, Context, Wrong};
 /// Tells the block what a comparison needs of its levels, where it needs
 /// anything.
 #[rule]
-fn tell<'b>(told: Option<ToldSet>, world: &World<'b>) -> Result<(), Refusal> {
+fn tell<'w, 'b>(told: Option<ToldSet>, world: &'w World<'b>) -> Result<(), Refusal> {
     if let Some(told) = told {
         tells::<LevelsTold>()
             .tell(AdmitBlock, LevelsTold, told)
@@ -38,10 +39,10 @@ fn tell<'b>(told: Option<ToldSet>, world: &World<'b>) -> Result<(), Refusal> {
 /// That `found` fits where `expected` is asked, at `context`, and what
 /// that needs.
 #[rule]
-pub(crate) fn fits<'b>(
+pub(crate) fn fits<'w, 'b>(
     asked: Asked,
     (context, found, expected): (Context, Valued, Valued),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let needs = compared(asked, (context, found, expected, Comparison::Fits), world).await?;
     tell(needs, world).await
@@ -49,10 +50,10 @@ pub(crate) fn fits<'b>(
 
 /// That `found` is `expected`, at `context`, and what that needs.
 #[rule]
-pub(crate) fn same<'b>(
+pub(crate) fn same<'w, 'b>(
     asked: Asked,
     (context, found, expected): (Context, Valued, Valued),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     let needs = compared(asked, (context, found, expected, Comparison::Same), world).await?;
     tell(needs, world).await
@@ -61,15 +62,24 @@ pub(crate) fn same<'b>(
 /// What the comparison of `found` with `expected` at `context` needs,
 /// where it holds: a run that waits in place (`waiting.rs`, `waited`).
 #[rule]
-fn compared<'b>(
+fn compared<'w, 'b>(
     asked: Asked,
     (context, found, expected, comparison): (Context, Valued, Valued, Comparison),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Option<ToldSet>, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader_in(context);
     let depth = world.depth(context);
-    let compared = move || held(reader, asked, depth, (found, expected), comparison);
+    let compared = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(held(
+            reader.in_run(region),
+            asked,
+            depth,
+            (found, expected),
+            comparison,
+        ))
+    };
     let (_, holds) = waited(Some(asked), Budget::new(), compared, world).await?;
     let holds = holds.map_err(|wrong| world.fault(asked, wrong))?;
     holds.ok_or_else(|| {

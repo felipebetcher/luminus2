@@ -10,6 +10,7 @@
 use crate::values::Closure;
 use crate::values::Instance;
 use crate::values::Values as ValueList;
+use luminus_rules::Root;
 use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
@@ -31,7 +32,10 @@ pub struct Tuples;
 impl Feature for Tuples {}
 
 #[rule]
-pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_tuple_type<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::TupleType { binders } = world.block.form(asked.term) else {
@@ -53,7 +57,13 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move || here.type_written(type_type, (context, binder.type_));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(
+                here.in_run(region)
+                    .type_written(type_type, (context, binder.type_)),
+            )
+        };
         let (level, type_);
         (budget, (level, type_)) = computed(asked, budget, step, world).await?;
         levels = levels.with(level, world);
@@ -85,7 +95,7 @@ pub(crate) fn infer_tuple_type<'b>(question: Infer, world: &World<'b>) -> Result
 }
 
 #[rule]
-pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let expected = asked.expected.expect("a question to check names a type");
@@ -103,7 +113,14 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     // A tuple type, or a proof of an equality that stands for a record:
     // its fields are the record's (`language/theory.md`, Conversion and
     // equality, the rows).
-    let step = move || fields_expected(here, reader, (expected, expected_head));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(fields_expected(
+            here.in_run(region),
+            reader.in_run(region),
+            (expected, expected_head),
+        ))
+    };
     let (mut budget, record) = {
         let (budget, record) = computed(asked, Budget::new(), step, world).await?;
         let record =
@@ -134,7 +151,14 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
     };
     for index in indices(0..fields.len()) {
         let field = fields.get(index);
-        let step = move || reader.binder_type_slice(closure, values.read(world));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(
+                reader
+                    .in_run(region)
+                    .binder_type_slice(closure, values.read(world)),
+            )
+        };
         let type_;
         (budget, type_) = computed(asked, budget, step, world).await?;
         let mark = world.binder_mark(closure, first + index);
@@ -169,7 +193,10 @@ pub(crate) fn check_tuple<'b>(question: Check, world: &World<'b>) -> Result<Type
 }
 
 #[rule]
-pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_projection<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Projection { value, field } = world.block.form(asked.term) else {
@@ -196,7 +223,15 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
             arguments,
         } => {
             let head = head_of(asked, (whole, Head::Weak), world).await?;
-            let step = move || whole_binders(here, reader, head, (global, instance, arguments));
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(whole_binders(
+                    here.in_run(region),
+                    reader.in_run(region),
+                    head,
+                    (global, instance, arguments),
+                ))
+            };
             let (spent, (closure, before)) = stepped(asked, budget, step, world).await?;
             budget = spent;
             (closure, Array::of(before, world))
@@ -206,7 +241,15 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
     if before.len() + field as usize >= reader.binders(closure) {
         return Err(here.refuse(Wrong::Malformed));
     }
-    let step = move || field_type(reader, (whole, field), closure, before);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(field_type(
+            reader.in_run(region),
+            (whole, field),
+            closure,
+            before,
+        ))
+    };
     let (_, field_type) = computed(asked, budget, step, world).await?;
     // A field of a proof is read only where it is a proposition.
     let reading = Reading {
@@ -222,7 +265,7 @@ pub(crate) fn infer_projection<'b>(question: Infer, world: &World<'b>) -> Result
 }
 
 /// The `type` a constructor builds a value of.
-fn constructor_of(here: Here<'_, '_>, constructor: Global) -> Option<Global> {
+fn constructor_of<R: Copy>(here: Here<'_, '_, R>, constructor: Global) -> Option<Global> {
     match here
         .world
         .source(constructor.source)
@@ -238,7 +281,7 @@ fn constructor_of(here: Here<'_, '_>, constructor: Global) -> Option<Global> {
 
 /// Whether `type_`, at its weak head, is a `type` of one constructor with
 /// no field and no index, whose one value a tuple of no field is.
-fn no_field_record(reader: Reader<'_, '_>, type_: Value) -> bool {
+fn no_field_record<R: Copy>(reader: Reader<'_, '_, R>, type_: Value) -> bool {
     let Node::Rigid { global, .. } = reader.store().node(type_) else {
         return false;
     };

@@ -25,6 +25,7 @@
 //! each constructor where there is no default, beside the parts. Space:
 //! the fields and the equations of one constructor at a time.
 
+use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
 use luminus_rules::{Values, waits};
 use luminus_terms::Term;
@@ -133,7 +134,7 @@ pub(crate) enum Motive {
 /// motive. What they placed, met; none where there is none.
 #[rule]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn constructor_branches<'b>(
+pub(crate) fn constructor_branches<'w, 'b>(
     asked: Asked,
     parent: Parts,
     taken: TakenApart,
@@ -141,7 +142,7 @@ pub(crate) fn constructor_branches<'b>(
     branches: Branches<'b>,
     scrutinee: (Value, Value),
     motive: Motive,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Option<Parts>, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
@@ -150,7 +151,10 @@ pub(crate) fn constructor_branches<'b>(
     for at in indices(0..numbers.len()) {
         let number = numbers.read(world)[at];
         let branch = branches.get(number);
-        let step = move || enter(here, taken, number, scrutinee);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(enter(here.in_run(region), taken, number, scrutinee))
+        };
         let entry;
         (budget, entry) = stepped(asked, budget, step, world).await?;
         let (entered, branch, fits) = match (entry, branch) {
@@ -166,7 +170,10 @@ pub(crate) fn constructor_branches<'b>(
         let (context, mut parts) =
             hypotheses(asked, (parent, entered, form.hypotheses), world).await?;
         let at = entered.at;
-        let step = move || motive_at(here, motive, at);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(motive_at(here.in_run(region), motive, at))
+        };
         let expected;
         (budget, expected) = stepped(asked, budget, step, world).await?;
         let typed = {
@@ -205,10 +212,10 @@ pub(crate) fn constructor_branches<'b>(
 /// equation its unification left, in order, placed into `parts`: the
 /// context of the branch with them bound.
 #[rule]
-pub(crate) fn hypotheses<'b>(
+pub(crate) fn hypotheses<'w, 'b>(
     asked: Asked,
     (mut parts, entered, stated): (Parts, Entered, Terms<'b>),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Context, Parts), Refusal> {
     let here = Here::new(world, asked);
     if stated.len() != entered.equations.len() {
@@ -225,7 +232,15 @@ pub(crate) fn hypotheses<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move || hypothesis_states(here, type_type, (context, type_term), equation);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(hypothesis_states(
+                here.in_run(region),
+                type_type,
+                (context, type_term),
+                equation,
+            ))
+        };
         let (type_, states);
         (budget, (type_, states)) = stepped(asked, budget, step, world).await?;
         if !states {
@@ -284,14 +299,14 @@ fn hypothesis_excludes<'w, 'b>(
 /// states them, say that the scrutinee is no value of each constructor
 /// of `own`.
 #[rule]
-pub(crate) fn default_branch<'b>(
+pub(crate) fn default_branch<'w, 'b>(
     asked: Asked,
     (parent, taken): (Parts, TakenApart),
     own: Array<u32>,
     default: Branch,
     (scrutinee_value, scrutinee_type): (Value, Value),
     motive: Motive,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Parts, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
@@ -310,13 +325,16 @@ pub(crate) fn default_branch<'b>(
         };
         let type_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move || {
-            hypothesis_excludes(
-                here,
-                (type_type, context, type_term),
-                (taken, number),
-                (scrutinee_value, scrutinee_type),
-            )
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin({
+                hypothesis_excludes(
+                    here.in_run(region),
+                    (type_type, context, type_term),
+                    (taken, number),
+                    (scrutinee_value, scrutinee_type),
+                )
+            })
         };
         let (stated, excludes);
         (budget, (stated, excludes)) = stepped(asked, budget, step, world).await?;
@@ -325,7 +343,10 @@ pub(crate) fn default_branch<'b>(
         }
         context = world.bind(context, stated, None);
     }
-    let step = move || motive_at(here, motive, scrutinee_value);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(motive_at(here.in_run(region), motive, scrutinee_value))
+    };
     let (_, expected) = stepped(asked, budget, step, world).await?;
     let typed = {
         let answered = ask(world.check(here.part(form.body, context, Some(expected)))).await?;
@@ -351,8 +372,11 @@ pub(crate) fn default_branch<'b>(
 
 /// The question of this rule, read in `context`: its reader holds the
 /// refinements of that context.
-fn in_context<'w, 'b>(here: Here<'w, 'b>, context: Context) -> Here<'w, 'b> {
-    Here::new(here.world, here.part(here.asked.term, context, None))
+fn in_context<'w, 'b, R: Copy>(here: Here<'w, 'b, R>, context: Context) -> Here<'w, 'b, R> {
+    Here {
+        asked: here.part(here.asked.term, context, None),
+        ..here
+    }
 }
 
 /// The motive at `value`: its body under the context of the `match` and
@@ -1083,16 +1107,19 @@ pub(crate) fn constructor_binders<'w, 'b, 'a>(
 /// counted up to two. O(the constructors), each one unification and a
 /// question of each field.
 #[rule]
-pub(crate) fn fitting_built<'b>(
+pub(crate) fn fitting_built<'w, 'b>(
     asked: Asked,
     taken: TakenApart,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<u32, Refusal> {
     let here = Here::new(world, asked);
     let mut budget = Budget::new();
     let mut fitting = 0;
     for number in indices(0..taken.constructor_count(world) as u32) {
-        let step = move || constructor_fits(here, taken, number);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(constructor_fits(here.in_run(region), taken, number))
+        };
         let (fields, context) = {
             let (spent, (constructed, fits)) = stepped(asked, budget, step, world).await?;
             budget = spent;

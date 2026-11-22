@@ -46,7 +46,11 @@ use crate::awaits::{parenthesized, rewrite_arguments, tokens_await};
 
 /// The body of a waiting function: the statements of its plain function,
 /// after `run` and `mark` are bound. `returns` is what it gives.
-pub(crate) fn body(statements: &[Stmt], returns: &Type) -> syn::Result<TokenStream> {
+pub(crate) fn body(
+    statements: &[Stmt],
+    returns: &Type,
+    lifetime: &syn::Lifetime,
+) -> syn::Result<TokenStream> {
     let run = Ident::new("run", Span::call_site());
     let mark = Ident::new("mark", Span::mixed_site());
     let mut waits = Waits {
@@ -70,7 +74,7 @@ pub(crate) fn body(statements: &[Stmt], returns: &Type) -> syn::Result<TokenStre
     Ok(quote_spanned! {at=>
         ::luminus_rules::begin(#run, #mark, move || {
             #[coroutine]
-            move |#run: ::luminus_rules::Run<'run, '_>| -> #returns {
+            move |#run: ::luminus_rules::Run<#lifetime, '_>| -> #returns {
                 #written
             }
         })

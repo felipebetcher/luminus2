@@ -119,11 +119,12 @@ impl<T> std::fmt::Debug for Values<'_, T> {
     }
 }
 
-/// What holds no `Values`: a call handed to a nested run (`drive`), whose
-/// lists count from another floor.
+/// What holds no `Values` and no `Region`: what a nested run is begun
+/// with (`drive`), whose lists count from another floor and which
+/// freezes in a region of its own.
 #[diagnostic::on_unimplemented(
-    message = "a list cannot be handed to a nested run: `{Self}` holds a `Values`",
-    note = "a nested run counts its lists from its own floor; copy the items into the call"
+    message = "a list or a region cannot be handed to a nested run: `{Self}` holds a `Values` or a `Region`",
+    note = "a nested run counts its lists from its own floor and freezes in its own region; copy the items into the call"
 )]
 pub auto trait HoldsNoValues {}
 

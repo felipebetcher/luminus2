@@ -85,6 +85,7 @@ impl World<'_> {
     fn written_head(&self, value: Value, depth: u32, fuel: u32) -> String {
         let reader = Reader {
             world: self,
+            region: (),
             clock: Clock {
                 declared: u32::MAX,
                 position: 0,
@@ -103,7 +104,11 @@ impl World<'_> {
                 let mut binders = Vec::new();
                 let mut variables = Vec::new();
                 for index in 0..count {
-                    let type_ = for_words(reader.binder_type_slice(closure, &variables));
+                    let before = &variables;
+                    let type_ = for_words(|root| {
+                        let reader = reader.in_run(root.region());
+                        root.begin(reader.binder_type_slice(closure, before))
+                    });
                     let Some(type_) = type_ else {
                         return "fn(?)".to_owned();
                     };
@@ -114,10 +119,13 @@ impl World<'_> {
                     binders.push(format!("{mark}{written}"));
                     variables.push(self.store.variable(depth + index as u32));
                 }
-                let result = for_words(reader.result_slice(closure, &variables))
-                    .map_or("?".to_owned(), |result| {
-                        self.written(result, depth + count as u32, fuel - 1)
-                    });
+                let result = for_words(|root| {
+                    let reader = reader.in_run(root.region());
+                    root.begin(reader.result_slice(closure, &variables))
+                })
+                .map_or("?".to_owned(), |result| {
+                    self.written(result, depth + count as u32, fuel - 1)
+                });
                 format!("fn{kind:?}({}) -> {result}", binders.join(", "))
             }
             Node::Function { closure, .. } => {

@@ -26,6 +26,7 @@
 //! Time: the goal's binders, the reading, once more for each round of
 //! `depth`s it wants, and the check of the certificate. Space: the problem read.
 
+use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_rules::{Owned, waits};
 use luminus_structures::Map;
@@ -50,7 +51,10 @@ pub struct Decided;
 impl Feature for Decided {}
 
 #[rule]
-pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_decided<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Decided {
@@ -69,7 +73,15 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
     let goal_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let reader = here.reader_in(Context::EMPTY);
-    let step = move || goal_opened(here, reader, (goal_type, goal), locals);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(goal_opened(
+            here.in_run(region),
+            reader.in_run(region),
+            (goal_type, goal),
+            locals,
+        ))
+    };
     let (mut budget, (goal, opened, judgment)) =
         computed(asked, Budget::new(), step, world).await?;
     let Some((judgment, part)) = judgment else {
@@ -78,7 +90,10 @@ pub(crate) fn infer_decided<'b>(question: Infer, world: &World<'b>) -> Result<Ty
         // kept as its word, in the order given.
         let mut depths: Array<(Value, u64)> = Array::new();
         loop {
-            let step = move || refuted(reader, opened, certificate, depths);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(refuted(reader.in_run(region), opened, certificate, depths))
+            };
             let wanted = {
                 let (spent, wanted) = computed(asked, budget, step, world).await?;
                 budget = spent;

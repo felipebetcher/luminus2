@@ -43,7 +43,6 @@ use super::{
 use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{Environment, Global, Instance, Node, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 
 /// A fraction type a reading met, and the laws the block in work states
@@ -82,7 +81,11 @@ impl State {
     /// The fraction type of a former, as a sort of the reading: met once,
     /// with the laws the block in work states it reads of it. None for
     /// another former. O(the fraction types met).
-    pub(super) fn fraction_sort(&mut self, reader: Reader<'_, '_>, former: Global) -> Option<u32> {
+    pub(super) fn fraction_sort<R: Copy>(
+        &mut self,
+        reader: Reader<'_, '_, R>,
+        former: Global,
+    ) -> Option<u32> {
         if let Some(place) = self.fractions.iter().position(|met| met.former == former) {
             return Some(place as u32);
         }
@@ -254,7 +257,6 @@ impl Hole<'_, '_> {
         met: Value,
         sort: u32,
     ) -> Result<Polynomial, Wrong> {
-        step(run)?;
         let reader = self.reader;
         let fraction = state.with(run, |state| state.fractions[sort as usize]);
         let function = reader

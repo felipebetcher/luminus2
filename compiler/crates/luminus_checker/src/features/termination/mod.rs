@@ -63,6 +63,7 @@
 pub(crate) mod held;
 pub(crate) mod instances;
 
+use luminus_rules::Root;
 use luminus_rules::{Owned, waits};
 
 use luminus_rules::{Refusal, rule};
@@ -275,17 +276,20 @@ impl Ending {
 /// Takes what `typed` reaches and holds where `stands` says, read where
 /// `asked` stands.
 #[rule]
-pub(crate) fn place<'b>(
+pub(crate) fn place<'w, 'b>(
     asked: Asked,
     (mut ending, typed, stands): (Ending, Typed, Stands),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Ending, Refusal> {
     let here = Here::new(world, asked);
     let answer = world.answer(typed).ends;
     // A label's body never calls it.
     ending.labels.none_called(here, answer.reached)?;
     ending.bound = Held::default();
-    let step = move || placed(here, ending, (typed, stands), answer);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(placed(here.in_run(region), ending, (typed, stands), answer))
+    };
     let (_, ending) = driven(Some(asked), Budget::new(), step, world).await?;
     ending
 }
@@ -419,13 +423,16 @@ fn placed<'w, 'b>(
 
 /// Takes what `event` says, read where `asked` stands.
 #[rule]
-pub(crate) fn event<'b>(
+pub(crate) fn event<'w, 'b>(
     asked: Asked,
     (ending, event): (Ending, Event),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Ending, Refusal> {
     let here = Here::new(world, asked);
-    let step = move || taken_event(here, ending, event);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(taken_event(here.in_run(region), ending, event))
+    };
     let (_, ending) = driven(Some(asked), Budget::new(), step, world).await?;
     ending
 }
@@ -660,7 +667,6 @@ impl Here<'_, '_> {
             if !seen.insert((level, strict, applied)) {
                 continue;
             }
-            crate::waiting::step(run).map_err(refuse)?;
             if !applied {
                 reads.push(Origin {
                     level,
@@ -913,8 +919,8 @@ pub(crate) fn member_ends(
 /// Checks each call of the join point named at `level`, whose function
 /// is `value`, inside that function: it goes down by the positions of
 /// `order`.
-pub(crate) fn join_ends(
-    here: Here<'_, '_>,
+pub(crate) fn join_ends<R: Copy>(
+    here: Here<'_, '_, R>,
     level: u32,
     order: &[u32],
     (value, typed): (Term, Typed),
@@ -958,7 +964,11 @@ type Standing = Box<[(u32, Passed)]>;
 
 impl Labels {
     /// Refuses a call of a label bound so far that a part reached.
-    pub(crate) fn none_called(&self, here: Here<'_, '_>, reached: Reached) -> Result<(), Refusal> {
+    pub(crate) fn none_called<R: Copy>(
+        &self,
+        here: Here<'_, '_, R>,
+        reached: Reached,
+    ) -> Result<(), Refusal> {
         let world = here.world;
         if self.levels.is_empty() || !world.calls_joins(reached) {
             return Ok(());
@@ -1062,9 +1072,9 @@ impl Labels {
     /// The body of the label named at `level`, of `parameters`, begins:
     /// what follows reads its parameters as what the calls of `entry`
     /// gave them. What was reached before is kept to close it around.
-    fn label_body(
+    fn label_body<R: Copy>(
         &mut self,
-        here: Here<'_, '_>,
+        here: Here<'_, '_, R>,
         (level, parameters): (u32, u32),
         entry: Reached,
         reaching: &mut Reaching,

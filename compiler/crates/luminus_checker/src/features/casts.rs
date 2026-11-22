@@ -11,6 +11,7 @@
 //!
 //! How a cast computes, and what an `Equal` stands for, is `equality.rs`.
 
+use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_rules::{Values, waits};
 use luminus_terms::{Form, Read, Term};
@@ -30,7 +31,7 @@ pub struct Casts;
 impl Feature for Casts {}
 
 #[rule]
-pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_cast<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Cast {
@@ -54,7 +55,10 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         };
         let side_type = typed.type_(world);
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move || here.type_written(side_type, (context, side));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(here.in_run(region).type_written(side_type, (context, side)))
+        };
         let value;
         (budget, (_, value)) = computed(asked, budget, step, world).await?;
         sides = sides.with(value, world);
@@ -68,7 +72,10 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let both = (sides[0], sides[1]);
-    let step = move || proves(here, context, proved, both);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(proves(here.in_run(region), context, proved, both))
+    };
     stepped(asked, budget, step, world).await?;
     // A cast is the value it casts.
     let typed = {
@@ -80,7 +87,7 @@ pub(crate) fn infer_cast<'b>(question: Infer, world: &World<'b>) -> Result<Typed
 }
 
 #[rule]
-pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_ap<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Ap {
@@ -102,7 +109,10 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     };
     let family_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move || family_binder(reader, family_type);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(family_binder(reader.in_run(region), family_type))
+    };
     let (closure, binder);
     (budget, (closure, binder)) = computed(asked, budget, step, world).await?;
     let mut sides = Array::new();
@@ -117,14 +127,25 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
             parts.part(answered)
         };
         parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-        let step = move || here.evaluate(context, side);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(here.in_run(region).evaluate(context, side))
+        };
         let value;
         (budget, value) = computed(asked, budget, step, world).await?;
         sides = sides.with(value, world);
     }
     let sides = [sides.read(world)[0], sides.read(world)[1]];
     let left_side = sides[0];
-    let step = move || family_sort(here, reader, closure, left_side);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(family_sort(
+            here.in_run(region),
+            reader.in_run(region),
+            closure,
+            left_side,
+        ))
+    };
     let sort;
     (budget, sort) = computed(asked, budget, step, world).await?;
     // What `ap` gives is a proof, which has to end.
@@ -135,7 +156,15 @@ pub(crate) fn infer_ap<'b>(question: Infer, world: &World<'b>) -> Result<Typed, 
     let proved = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let both = (sides[0], sides[1]);
-    let step = move || family_at_sides((here, reader), (context, family), proved, both);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(family_at_sides(
+            (here.in_run(region), reader.in_run(region)),
+            (context, family),
+            proved,
+            both,
+        ))
+    };
     let (_, made) = computed(asked, budget, step, world).await?;
     let (equality, one, other) = made?;
     let type_ = reader.equal_at(equality.former, sort, one, other);

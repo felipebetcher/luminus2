@@ -55,6 +55,7 @@
 //! runs, one class question for each variable of the program it uses, and
 //! the steps of its normal form, one for each node.
 
+use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_structures::Handle;
 
@@ -98,7 +99,7 @@ impl World<'_> {
 /// What the checker computes, the part the question asks of: closed, and
 /// its value a value form, or stopped only at constants of the definition.
 #[rule]
-pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Result<(), Refusal> {
     let asked = world.asked(question.0);
     let asked = Asked {
         standing: Standing::Runs,
@@ -118,7 +119,7 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
             continue;
         }
         let context = asked.context;
-        let step = move || world.closed_variable(context, level);
+        let step = move |root: Root<'_, 'w>| root.begin(world.closed_variable(context, level));
         let closed;
         (budget, closed) = features::computed(asked, budget, step, world).await?;
         if closed {
@@ -144,7 +145,10 @@ pub(crate) fn computed<'b>(question: Computed, world: &World<'b>) -> Result<(), 
         }
     }
     let type_ = world.answer(typed).type_;
-    let step = move || here.formed(Some(type_));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(here.in_run(region).formed(Some(type_)))
+    };
     features::computed(asked, budget, step, world).await?;
     Ok(())
 }

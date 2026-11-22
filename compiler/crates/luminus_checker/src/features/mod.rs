@@ -45,7 +45,7 @@ pub mod uses;
 pub mod variables;
 
 use luminus_rules::waits;
-use luminus_rules::{HoldsNoValues, Refusal, Waitable, ask, rule};
+use luminus_rules::{Begun, HoldsNoValues, Refusal, Region, Root, ask, rule};
 use luminus_terms::Term;
 
 use crate::World;
@@ -55,30 +55,36 @@ use crate::values::{Instance, Level, Node, Source, Value};
 use crate::waiting::{Budget, driven, waited};
 use crate::world::{Asked, Context, Standing, Wrong};
 
-/// What a rule reads of its question: the world, and the question.
+/// What a rule reads of its question: the world, and the question; in a
+/// run, with the run's region (`within`), through which its computations
+/// read.
 #[derive(Clone, Copy)]
-pub(crate) struct Here<'w, 'b> {
+pub(crate) struct Here<'w, 'b, R = Region<'w>> {
     pub(crate) world: &'w World<'b>,
     pub(crate) asked: Asked,
+    pub(crate) region: R,
 }
 
-impl<'w, 'b> Here<'w, 'b> {
-    pub(crate) fn new(world: &'w World<'b>, asked: Asked) -> Here<'w, 'b> {
-        Here { world, asked }
+impl<'w, 'b> Here<'w, 'b, ()> {
+    pub(crate) fn new(world: &'w World<'b>, asked: Asked) -> Here<'w, 'b, ()> {
+        Here {
+            world,
+            asked,
+            region: (),
+        }
     }
+}
 
-    pub(crate) fn reader(self) -> Reader<'w, 'b> {
-        self.reader_in(self.asked.context)
-    }
-
-    /// What a computation reads at this question's clock, in `context`.
-    pub(crate) fn reader_in(self, context: Context) -> Reader<'w, 'b> {
-        Reader {
+impl<'w, 'b, R: Copy> Here<'w, 'b, R> {
+    /// This question, read in the run whose region is `region`.
+    pub(crate) fn in_run<'run>(self, region: Region<'run>) -> Here<'run, 'b>
+    where
+        'w: 'run,
+    {
+        Here {
             world: self.world,
-            clock: self.asked.clock,
-            refinements: self.world.refinements(context),
-            context,
-            depth: self.world.depth(context),
+            asked: self.asked,
+            region,
         }
     }
 
@@ -95,7 +101,9 @@ impl<'w, 'b> Here<'w, 'b> {
             ..self.asked
         }
     }
+}
 
+impl<'w, 'b> Here<'w, 'b> {
     /// The value of `term`, a term of the block in work read in
     /// `context`.
     #[waits]
@@ -143,19 +151,36 @@ impl<'w, 'b> Here<'w, 'b> {
     }
 }
 
+impl<'w, 'b, R: Copy> Here<'w, 'b, R> {
+    pub(crate) fn reader(self) -> Reader<'w, 'b, R> {
+        self.reader_in(self.asked.context)
+    }
+
+    /// What a computation reads at this question's clock, in `context`.
+    pub(crate) fn reader_in(self, context: Context) -> Reader<'w, 'b, R> {
+        Reader {
+            world: self.world,
+            region: self.region,
+            clock: self.asked.clock,
+            refinements: self.world.refinements(context),
+            context,
+            depth: self.world.depth(context),
+        }
+    }
+}
+
 /// What `begin` gives, a waiting computation of the rule that asked
 /// `asked`, as a step of it on its budget: a run that waits in place
 /// (`waiting.rs`, `waited`); what it refuses is a fault of that question.
 #[rule]
-pub(crate) fn computed<'b, 'run, T, Begin, W>(
+pub(crate) fn computed<'w, 'b, T, Begin>(
     asked: Asked,
     budget: Budget,
     begin: Begin,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Begin: Fn() -> W + Copy,
-    W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoValues + 'w,
     T: std::fmt::Debug,
 {
     let (budget, result) = waited(Some(asked), budget, begin, world).await?;
@@ -165,15 +190,14 @@ where
 /// What `begin` gives, a waiting computation of the rule that asked
 /// `asked` that refuses as the rule does, as a step of it on its budget.
 #[rule]
-pub(crate) fn stepped<'b, 'run, T, Begin, W>(
+pub(crate) fn stepped<'w, 'b, T, Begin>(
     asked: Asked,
     budget: Budget,
     begin: Begin,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Begin: Fn() -> W + Copy,
-    W: Waitable<'run, Output = Result<T, Refusal>> + HoldsNoValues,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Refusal>> + Copy + HoldsNoValues + 'w,
     T: std::fmt::Debug,
 {
     let (budget, result) = driven(Some(asked), budget, begin, world).await?;
@@ -183,18 +207,21 @@ where
 /// `Here::evaluate`, as a step of the rule that asked `asked`, on its
 /// budget: a run that waits in place (`waiting.rs`, `waited`).
 #[rule]
-pub(crate) fn evaluated<'b>(
+pub(crate) fn evaluated<'w, 'b>(
     asked: Asked,
     budget: Budget,
     (context, term): (Context, Term),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
-    let reader = Here::new(world, asked).reader_in(context);
+    let here = Here::new(world, asked);
     let environment = world.environment(context);
     let (budget, value) = waited(
         Some(asked),
         budget,
-        move || reader.evaluate(Source::Work, Instance::OWN, environment, term),
+        move |root: Root<'_, 'w>| {
+            let reader = here.in_run(root.region()).reader_in(context);
+            root.begin(reader.evaluate(Source::Work, Instance::OWN, environment, term))
+        },
         world,
     )
     .await?;
@@ -204,40 +231,66 @@ pub(crate) fn evaluated<'b>(
 /// `Here::weak_head`, as a step of the rule that asked `asked`: a run that
 /// waits in place.
 #[rule]
-pub(crate) fn weak_head<'b>(
+pub(crate) fn weak_head<'w, 'b>(
     asked: Asked,
     budget: Budget,
     value: Value,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
-    let reader = Here::new(world, asked).reader();
-    let (budget, head) =
-        waited(Some(asked), budget, move || reader.weak_head(value), world).await?;
+    let here = Here::new(world, asked);
+    let (budget, head) = waited(
+        Some(asked),
+        budget,
+        move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(here.in_run(region).weak_head(value))
+        },
+        world,
+    )
+    .await?;
     Ok((budget, head.map_err(|wrong| world.fault(asked, wrong))?))
 }
 
 /// `Here::read_type`, as a step of the rule that asked `asked`.
 #[rule]
-pub(crate) fn read_type<'b>(
+pub(crate) fn read_type<'w, 'b>(
     asked: Asked,
     budget: Budget,
     type_: Value,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, Value), Refusal> {
     let here = Here::new(world, asked);
-    computed(asked, budget, move || here.reader().read_type(type_), world).await
+    computed(
+        asked,
+        budget,
+        move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(here.in_run(region).reader().read_type(type_))
+        },
+        world,
+    )
+    .await
 }
 
 /// `Here::sort_level`, as a step of the rule that asked `asked`.
 #[rule]
-pub(crate) fn sort_level<'b>(
+pub(crate) fn sort_level<'w, 'b>(
     asked: Asked,
     budget: Budget,
     type_: Value,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Budget, Level), Refusal> {
     let here = Here::new(world, asked);
-    computed(asked, budget, move || here.sort_level(type_), world).await
+    computed(
+        asked,
+        budget,
+        move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(here.in_run(region).sort_level(type_))
+        },
+        world,
+    )
+    .await
 }
 
 /// How a head is read: as it is, or as the type a value of it is read as.
@@ -253,17 +306,20 @@ pub(crate) enum Head {
 /// from where it stopped (`waiting.rs`), so a head read so is the one
 /// every answer gives.
 #[rule]
-pub(crate) fn head_of<'b>(
+pub(crate) fn head_of<'w, 'b>(
     asked: Asked,
     (value, head): (Value, Head),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Value, Refusal> {
     let here = Here::new(world, asked);
     let reader = here.reader();
     let (_, read) = driven(
         Some(asked),
         Budget::new(),
-        move || read_head(reader, (value, head)),
+        move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(read_head(reader.in_run(region), (value, head)))
+        },
         world,
     )
     .await?;
@@ -280,7 +336,7 @@ fn read_head<'w, 'b>(reader: Reader<'w, 'b>, (value, head): (Value, Head)) -> Re
     }
 }
 
-impl Here<'_, '_> {
+impl<R: Copy> Here<'_, '_, R> {
     /// The question about `term`, a part that stands where nothing is
     /// counted, in `context`.
     pub(crate) fn erased(self, term: Term, context: Context) -> Asked {
@@ -300,10 +356,10 @@ impl Here<'_, '_> {
 /// whole block is read, which the question `asked` needs: a refusal that
 /// names no term is placed at `asked`.
 #[rule]
-pub(crate) fn property_at<'b>(
+pub(crate) fn property_at<'w, 'b>(
     asked: Asked,
     (property, type_, context): (Property, Value, Context),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<u64, Refusal> {
     let question = world.property(property, type_, context, world.whole_clock());
     let answer = ask(question)
@@ -316,10 +372,10 @@ pub(crate) fn property_at<'b>(
 /// of Rules): a path that holds one has ended, and owes nothing it
 /// leaves unused.
 #[rule]
-pub(crate) fn never_built<'b>(
+pub(crate) fn never_built<'w, 'b>(
     asked: Asked,
     (type_, context): (Value, Context),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<bool, Refusal> {
     Ok(property_at(asked, (Property::Built, type_, context), world).await? == 0)
 }

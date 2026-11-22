@@ -37,7 +37,7 @@ use super::{Answered, Next, Shape, Walk};
 use crate::evaluate::Reader;
 use crate::unify::{Equation, Unifying};
 use crate::values::{Global, Instance, Node, Value};
-use crate::waiting::{Wanted, step};
+use crate::waiting::Wanted;
 use crate::world::{Context, Wrong};
 use luminus_rules::Value as _;
 use luminus_rules::{Values, waits};
@@ -304,17 +304,18 @@ fn held(mark: Option<Class>, in_program: bool, once: bool) -> (bool, bool) {
 /// (`layout.rs`).
 #[waits]
 pub(crate) fn needs_tag<'w, 'b>(
-    world: &'w crate::World<'b>,
+    reader: Reader<'w, 'b>,
     clock: crate::world::Clock,
     (former, instance): (Global, Instance),
 ) -> Result<bool, Wrong> {
+    let world = reader.world;
     let asked = world.property(
         super::Property::Class,
         world.store.variable(0),
         Context::EMPTY,
         clock,
     );
-    let walk = Walk::new(world, *world.properties.asked.get(asked.0));
+    let walk = Walk::new(world, *world.properties.asked.get(asked.0)).in_run(reader.region);
     walk.constructors_meet(former, instance).await
 }
 
@@ -416,7 +417,6 @@ impl Walk<'_, '_> {
         let mut type_ = type_;
         let mut context = context;
         loop {
-            step(run)?;
             let head = self.reader.weak_head(type_).await?;
             match self.store().node(head) {
                 Node::Rigid {
@@ -484,7 +484,8 @@ impl Walk<'_, '_> {
                 context: Context::EMPTY,
                 ..self.asked
             },
-        );
+        )
+        .in_run(self.reader.region);
         walk.constructors_meet(former, instance).await
     }
 

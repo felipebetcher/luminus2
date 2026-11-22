@@ -41,7 +41,6 @@ use crate::evaluate::Reader;
 use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
 };
-use crate::waiting::step;
 use crate::world::{Clock, Context, Wrong};
 use luminus_rules::{Values, waits};
 
@@ -79,6 +78,7 @@ impl Rules {
     pub(crate) fn read(world: &World<'_>) -> Result<Rules, Wrong> {
         let reader = Reader {
             world,
+            region: (),
             clock: Clock {
                 declared: 0,
                 position: 0,
@@ -125,72 +125,6 @@ impl Rules {
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
-    /// The rule the type of `lemma` states, read under `instance`, and
-    /// the head of its left side: none where the type is no function to
-    /// `Computes`, where the left side is no call of a definition or a
-    /// declared member, or where a binder is a condition.
-    fn rule(self, lemma: Global, instance: Instance) -> Option<(Global, Rule)> {
-        let block = self.world.source(lemma.source);
-        let type_ = block.declaration(lemma.member)?.type_();
-        let (binders, stated) = match block.form(type_) {
-            Form::FunctionType {
-                binders, result, ..
-            } => (binders.len() as u32, result),
-            _ => (0, type_),
-        };
-        let Form::Application {
-            function,
-            arguments,
-        } = block.form(stated)
-        else {
-            return None;
-        };
-        let Form::Mention(computes, site) = block.form(function) else {
-            return None;
-        };
-        let (computes, _) = self.global(lemma.source, instance, computes, site);
-        if !matches!(self.known(computes), Some(Known::Computes { .. })) || arguments.len() != 3 {
-            return None;
-        }
-        let (left, right) = (arguments.get(1), arguments.get(2));
-        let (head, arity) = match block.form(left) {
-            Form::Application {
-                function,
-                arguments,
-            } => (function, arguments.len()),
-            _ => (left, 0),
-        };
-        let Form::Mention(target, site) = block.form(head) else {
-            return None;
-        };
-        let (head, _) = self.global(lemma.source, instance, target, site);
-        if !matches!(
-            self.world.source(head.source).declaration(head.member),
-            Some(
-                Declaration::Definition { .. }
-                    | Declaration::External { .. }
-                    | Declaration::Declared { .. }
-            )
-        ) {
-            return None;
-        }
-        let named = parameters_named(block, left, binders);
-        if named.iter().any(|named| !named) {
-            return None;
-        }
-        Some((
-            head,
-            Rule {
-                lemma,
-                instance,
-                binders,
-                left,
-                right,
-                arity,
-            },
-        ))
-    }
-
     /// The rules in force.
     fn rules(self) -> Option<&'w Rules> {
         self.world.rules.as_ref().ok().filter(|rules| rules.any())
@@ -320,7 +254,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         value: Value,
         bound: Values<(usize, Value)>,
     ) -> Result<bool, Wrong> {
-        step(run)?;
         let block = self.world.source(rule.lemma.source);
         let source = rule.lemma.source;
         match block.form(pattern) {
@@ -486,6 +419,74 @@ impl<'w, 'b> Reader<'w, 'b> {
             Err(Wrong::Missing(_)) => Ok(false),
             answer => answer,
         }
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// The rule the type of `lemma` states, read under `instance`, and
+    /// the head of its left side: none where the type is no function to
+    /// `Computes`, where the left side is no call of a definition or a
+    /// declared member, or where a binder is a condition.
+    fn rule(self, lemma: Global, instance: Instance) -> Option<(Global, Rule)> {
+        let block = self.world.source(lemma.source);
+        let type_ = block.declaration(lemma.member)?.type_();
+        let (binders, stated) = match block.form(type_) {
+            Form::FunctionType {
+                binders, result, ..
+            } => (binders.len() as u32, result),
+            _ => (0, type_),
+        };
+        let Form::Application {
+            function,
+            arguments,
+        } = block.form(stated)
+        else {
+            return None;
+        };
+        let Form::Mention(computes, site) = block.form(function) else {
+            return None;
+        };
+        let (computes, _) = self.global(lemma.source, instance, computes, site);
+        if !matches!(self.known(computes), Some(Known::Computes { .. })) || arguments.len() != 3 {
+            return None;
+        }
+        let (left, right) = (arguments.get(1), arguments.get(2));
+        let (head, arity) = match block.form(left) {
+            Form::Application {
+                function,
+                arguments,
+            } => (function, arguments.len()),
+            _ => (left, 0),
+        };
+        let Form::Mention(target, site) = block.form(head) else {
+            return None;
+        };
+        let (head, _) = self.global(lemma.source, instance, target, site);
+        if !matches!(
+            self.world.source(head.source).declaration(head.member),
+            Some(
+                Declaration::Definition { .. }
+                    | Declaration::External { .. }
+                    | Declaration::Declared { .. }
+            )
+        ) {
+            return None;
+        }
+        let named = parameters_named(block, left, binders);
+        if named.iter().any(|named| !named) {
+            return None;
+        }
+        Some((
+            head,
+            Rule {
+                lemma,
+                instance,
+                binders,
+                left,
+                right,
+                arity,
+            },
+        ))
     }
 }
 

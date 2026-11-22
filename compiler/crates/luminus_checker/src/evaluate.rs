@@ -28,7 +28,7 @@
 //! the values made, in the store, and one entry for each kept; the frames
 //! and lists of the calls in progress, on the run's stacks.
 
-use luminus_rules::{Values, waits};
+use luminus_rules::{Region, Values, waits};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -36,7 +36,7 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::waiting::{caught, read_mark, read_since, step};
+use crate::waiting::{caught, read_mark, read_since};
 use crate::world::{Clock, Context, Wrong};
 
 /// Where a computation reads: the world, the clock of the block in
@@ -46,29 +46,51 @@ use crate::world::{Clock, Context, Wrong};
 /// learns ahead of its context, and a comparison binds past it, so each
 /// is kept apart.
 #[derive(Clone, Copy)]
-pub struct Reader<'w, 'b> {
+pub struct Reader<'w, 'b, R = Region<'w>> {
     pub world: &'w World<'b>,
+    /// The region of the run the reader reads in, whose lifetime is
+    /// `'w`; none where it is made outside a run, to be read in one
+    /// (`within`).
+    pub region: R,
     pub clock: Clock,
     pub refinements: Refinements,
     pub context: Context,
     pub depth: u32,
 }
 
-impl std::fmt::Debug for Reader<'_, '_> {
+impl<R: Copy> std::fmt::Debug for Reader<'_, '_, R> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "Reader({:?})", self.under(()))
     }
 }
 
-impl<'w, 'b> Reader<'w, 'b> {
-    /// The reader that reads where `read` is read.
+impl<'w, 'b> Reader<'w, 'b, ()> {
+    /// The reader that reads where `read` is read, made outside a run.
     pub(crate) fn of<T>(world: &'w World<'b>, read: ReadUnder<T>) -> Self {
         Reader {
             world,
+            region: (),
             clock: read.clock,
             refinements: read.refinements,
             context: read.context,
             depth: read.depth,
+        }
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// This reader, read in the run whose region is `region`.
+    pub fn in_run<'run>(self, region: Region<'run>) -> Reader<'run, 'b>
+    where
+        'w: 'run,
+    {
+        Reader {
+            world: self.world,
+            region,
+            clock: self.clock,
+            refinements: self.refinements,
+            context: self.context,
+            depth: self.depth,
         }
     }
 
@@ -76,6 +98,19 @@ impl<'w, 'b> Reader<'w, 'b> {
         &self.world.store
     }
 
+    /// `subject` with all this reader reads it under.
+    pub(crate) fn under<T>(self, subject: T) -> ReadUnder<T> {
+        ReadUnder {
+            subject,
+            clock: self.clock,
+            refinements: self.refinements,
+            context: self.context,
+            depth: self.depth,
+        }
+    }
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
     /// The value of `term`, read in `source` under `instance` and
     /// `environment`. Where the closure is kept (`kept`), its value is
     /// read from where it is, with the answers it read; and computed and
@@ -156,7 +191,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             term,
             environment,
         } = closure;
-        step(run)?;
         let block = self.world.source(source);
         let store = self.store();
         Ok(match block.form(term) {
@@ -168,7 +202,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Sort(class, site) => {
                 let level = match site {
                     None => store.lowest(),
-                    Some(site) => self.sort_level(run, source, instance, site)?,
+                    Some(site) => self.sort_level(source, instance, site)?,
                 };
                 store.value(Node::Sort { class, level })
             }
@@ -279,32 +313,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         })
     }
 
-    /// The member a mention names, and the instance it is read under: a
-    /// mention of a member of another block is an instance of its own
-    /// (`language/theory.md`, Universes), and a mention at a site that is
-    /// a path is the mention at its end, under those on its way.
-    pub fn global(
-        self,
-        source: Source,
-        instance: Instance,
-        target: Target,
-        site: Option<luminus_terms::Site>,
-    ) -> (Global, Instance) {
-        match target {
-            Target::Own(member) => (Global { source, member }, instance),
-            Target::Imported(import) => {
-                let source_of_site = source;
-                let (block, member) = self.world.source(source).imported(import);
-                let source = self.store().source(block);
-                let instance = match site {
-                    Some(site) => self.under_mention(source_of_site, instance, site),
-                    None => self.store().instance(instance, None),
-                };
-                (Global { source, member }, instance)
-            }
-        }
-    }
-
     /// The value a mention of `global` stands for: a `type` or a
     /// constructor is a value of its own; anything else waits on it.
     pub fn mention(self, global: Global, instance: Instance) -> Result<Value, Wrong> {
@@ -319,28 +327,6 @@ impl<'w, 'b> Reader<'w, 'b> {
                 spine: Spine::NONE,
             }),
         })
-    }
-
-    /// The declaration of a member, as the clock lets the block in work
-    /// see it: a member not declared yet has none.
-    pub fn declaration(self, global: Global) -> Option<Declaration> {
-        let block = self.world.source(global.source);
-        if global.source == Source::Work {
-            let written = block.written(global.member)?;
-            if global.member.index() >= self.clock.declared as usize
-                || written.declared > self.clock.position
-            {
-                return None;
-            }
-            let declaration = block.declaration(global.member)?;
-            return Some(match declaration {
-                Declaration::Former { type_, .. } if written.defined > self.clock.position => {
-                    Declaration::Declared { type_ }
-                }
-                declaration => declaration,
-            });
-        }
-        block.declaration(global.member)
     }
 
     /// Whether a definition unfolds: one of the block in work only once
@@ -364,7 +350,6 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `function` given `arguments`.
     #[waits]
     pub fn apply(self, function: Value, arguments: Values<Value>) -> Result<Value, Wrong> {
-        step(run)?;
         let store = self.store();
         Ok(match store.node(function) {
             Node::Function { closure, .. } => {
@@ -426,7 +411,6 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The field `field` of `value`.
     #[waits]
     pub fn project(self, value: Value, field: u32) -> Result<Value, Wrong> {
-        step(run)?;
         let store = self.store();
         let value = self.weak_head(value).await?;
         Ok(match store.node(value) {
@@ -457,7 +441,6 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// that waits (`language/memory.md`, A record in a cell).
     #[waits]
     pub fn field_address(self, at: Value, type_: Value, field: u32) -> Result<Value, Wrong> {
-        step(run)?;
         let store = self.store();
         let at = self.weak_head(at).await?;
         match store.node(at) {
@@ -504,49 +487,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
     }
 
-    /// How many binders the declared type of a member has: none where it
-    /// is no function type.
-    pub fn declared_binders(self, global: Global) -> Option<usize> {
-        let block = self.world.source(global.source);
-        let declaration = block.declaration(global.member)?;
-        Some(match block.form(declaration.type_()) {
-            Form::FunctionType { binders, .. } => binders.len(),
-            _ => 0,
-        })
-    }
-
-    /// How many fields a constructor has, where its `type` is a record:
-    /// of one constructor and no index, and no quotient. Such a value
-    /// converts with its constructor applied to its projections
-    /// (`language/theory.md`, Eta).
-    pub fn record_fields(self, constructor: Global) -> Option<usize> {
-        let block = self.world.source(constructor.source);
-        let Some(Declaration::Constructor { former, .. }) = block.declaration(constructor.member)
-        else {
-            return None;
-        };
-        let Some(Declaration::Former { parameters, .. }) = block.declaration(former) else {
-            return None;
-        };
-        let former_global = Global {
-            source: constructor.source,
-            member: former,
-        };
-        let indexed = self.declared_binders(former_global)? != parameters as usize;
-        let quotient = matches!(block.known(former), Some(Known::Quotient { .. }));
-        if indexed || quotient || block.constructors(former).len() != 1 {
-            return None;
-        }
-        self.declared_binders(constructor)?
-            .checked_sub(parameters as usize)
-    }
-
     /// The `match` of `closure` on `scrutinee`: the branch of its
     /// constructor where it is a constructor applied, and a value that
     /// waits where it waits.
     #[waits]
     pub fn match_value(self, scrutinee: Value, closure: Closure) -> Result<Value, Wrong> {
-        step(run)?;
         let store = self.store();
         let scrutinee = self.weak_head(scrutinee).await?;
         let parts = self
@@ -714,7 +659,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut cursor = statements.at(cursor);
         let mut before = before;
         while let Some((statement, next)) = statements.read(cursor) {
-            step(run)?;
             let here = Closure {
                 environment,
                 ..closure
@@ -884,17 +828,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         self.eliminated(called, rest).await.map(Some)
     }
 
-    /// `subject` with all this reader reads it under.
-    pub(crate) fn under<T>(self, subject: T) -> ReadUnder<T> {
-        ReadUnder {
-            subject,
-            clock: self.clock,
-            refinements: self.refinements,
-            context: self.context,
-            depth: self.depth,
-        }
-    }
-
     /// `value` with what waits at its head opened: each definition
     /// unfolded, as far as the clock lets it, and each variable a branch
     /// solved read as its solution. The head is kept, for the value and
@@ -948,7 +881,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let opened = match head {
             Head::Variable(level) => match store.refined(self.refinements, level) {
                 Some(solution) => {
-                    step(run)?;
                     return self.eliminated(solution, spine).await.map(Some);
                 }
                 None => None,
@@ -961,14 +893,10 @@ impl<'w, 'b> Reader<'w, 'b> {
             Head::Join(statement) => self.join_opened(statement, spine).await?,
             Head::Repeated(_) | Head::Moved(_) => None,
         };
-        let opened = match opened {
-            Some(opened) => Some(opened),
-            None => self.match_by_type(head, spine).await?,
-        };
-        if opened.is_some() {
-            step(run)?;
+        match opened {
+            Some(opened) => Ok(Some(opened)),
+            None => self.match_by_type(head, spine).await,
         }
-        Ok(opened)
     }
 
     /// A value that waits, at the first `match` in its spine read as the
@@ -1092,6 +1020,97 @@ impl<'w, 'b> Reader<'w, 'b> {
     pub fn result_slice<'a>(self, closure: Closure, binders: &'a [Value]) -> Result<Value, Wrong> {
         let list = Values::of(run, binders);
         self.result(closure, list).await
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// How many binders the declared type of a member has: none where it
+    /// is no function type.
+    pub fn declared_binders(self, global: Global) -> Option<usize> {
+        let block = self.world.source(global.source);
+        let declaration = block.declaration(global.member)?;
+        Some(match block.form(declaration.type_()) {
+            Form::FunctionType { binders, .. } => binders.len(),
+            _ => 0,
+        })
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// How many fields a constructor has, where its `type` is a record:
+    /// of one constructor and no index, and no quotient. Such a value
+    /// converts with its constructor applied to its projections
+    /// (`language/theory.md`, Eta).
+    pub fn record_fields(self, constructor: Global) -> Option<usize> {
+        let block = self.world.source(constructor.source);
+        let Some(Declaration::Constructor { former, .. }) = block.declaration(constructor.member)
+        else {
+            return None;
+        };
+        let Some(Declaration::Former { parameters, .. }) = block.declaration(former) else {
+            return None;
+        };
+        let former_global = Global {
+            source: constructor.source,
+            member: former,
+        };
+        let indexed = self.declared_binders(former_global)? != parameters as usize;
+        let quotient = matches!(block.known(former), Some(Known::Quotient { .. }));
+        if indexed || quotient || block.constructors(former).len() != 1 {
+            return None;
+        }
+        self.declared_binders(constructor)?
+            .checked_sub(parameters as usize)
+    }
+}
+
+impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
+    /// The member a mention names, and the instance it is read under: a
+    /// mention of a member of another block is an instance of its own
+    /// (`language/theory.md`, Universes), and a mention at a site that is
+    /// a path is the mention at its end, under those on its way.
+    pub fn global(
+        self,
+        source: Source,
+        instance: Instance,
+        target: Target,
+        site: Option<luminus_terms::Site>,
+    ) -> (Global, Instance) {
+        match target {
+            Target::Own(member) => (Global { source, member }, instance),
+            Target::Imported(import) => {
+                let source_of_site = source;
+                let (block, member) = self.world.source(source).imported(import);
+                let source = self.store().source(block);
+                let instance = match site {
+                    Some(site) => self.under_mention(source_of_site, instance, site),
+                    None => self.store().instance(instance, None),
+                };
+                (Global { source, member }, instance)
+            }
+        }
+    }
+
+    /// The declaration of a member, as the clock lets the block in work
+    /// see it: a member not declared yet has none.
+    pub fn declaration(self, global: Global) -> Option<Declaration> {
+        let block = self.world.source(global.source);
+        if global.source == Source::Work {
+            let written = block.written(global.member)?;
+            if global.member.index() >= self.clock.declared as usize
+                || written.declared > self.clock.position
+            {
+                return None;
+            }
+            let declaration = block.declaration(global.member)?;
+            return Some(match declaration {
+                Declaration::Former { type_, .. } if written.defined > self.clock.position => {
+                    Declaration::Declared { type_ }
+                }
+                declaration => declaration,
+            });
+        }
+        block.declaration(global.member)
     }
 
     /// The mark written on binder `index` of the form of a closure.

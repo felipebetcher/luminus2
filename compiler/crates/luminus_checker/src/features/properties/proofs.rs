@@ -16,6 +16,7 @@
 //! Time: the class of the proof's type, and of each field of its one
 //! constructor where it has one, past the class of what is read.
 
+use luminus_rules::Root;
 use luminus_rules::{Array, Owned, Question, Refusal, ValueId, Values, ask, indices, rule, waits};
 use luminus_structures::Handle;
 use luminus_terms::Declaration;
@@ -25,7 +26,7 @@ use super::class::TypeClass;
 use super::{Properties, Property, PropertyAsked, Walk};
 use crate::World;
 use crate::values::{Node, Value, Values as ValueList};
-use crate::waiting::{Budget, driven, step};
+use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Context, Wrong};
 
 /// What a term reads out of a value: of the type `whole` read in
@@ -90,7 +91,10 @@ fn class_of(
 }
 
 #[rule]
-pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn reads_proof<'w, 'b>(
+    question: ReadsProof,
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let ProofRead { at, reading: read } = *world.properties.proofs.get(question.0);
     let at = world.asked(at);
     let place = move |refusal| world.placed(at, refusal);
@@ -110,7 +114,13 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
             matching: super::Matching::NONE,
         },
     );
-    let step = move || walk.known_proposition(read.whole, read.context);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(
+            walk.in_run(region)
+                .known_proposition(read.whole, read.context),
+        )
+    };
     let (budget, proof) = driven(Some(at), budget, step, world).await?;
     let proof = proof.map_err(|wrong| world.fault(at, wrong))?;
     if !proof {
@@ -118,7 +128,10 @@ pub(crate) fn reads_proof<'b>(question: ReadsProof, world: &World<'b>) -> Result
     }
     if read.taken_apart {
         // The fields of its one constructor, where it has at most one.
-        let step = move || walk.singleton_fields(read.whole);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(walk.in_run(region).singleton_fields(read.whole))
+        };
         let fields = {
             let (_, fields) = driven(Some(at), budget, step, world).await?;
             let fields = fields.map_err(|wrong| world.fault(at, wrong))?;
@@ -262,7 +275,6 @@ impl Walk<'_, '_> {
     /// Whether `value` is `variable`, or holds it under constructors only.
     #[waits]
     pub(super) fn under_constructors(self, value: Value, variable: Value) -> Result<bool, Wrong> {
-        step(run)?;
         let value = self.reader.weak_head(value).await?;
         if value == variable {
             return Ok(true);

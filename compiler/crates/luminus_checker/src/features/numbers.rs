@@ -15,6 +15,7 @@
 //!
 //! Time: O(the words of the number), or one question for each item.
 
+use luminus_rules::Root;
 use luminus_rules::{Feature, Refusal, ask, indices, rule, waits};
 use luminus_terms::{Form, Known, Read, Term};
 
@@ -32,7 +33,10 @@ impl Feature for Numbers {}
 
 /// A number, or a number more than a value.
 #[rule]
-pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_number<'w, 'b>(
+    question: Infer,
+    world: &'w World<'b>,
+) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let (stated, negative, magnitude, rest) = match world.block.form(asked.term) {
@@ -55,7 +59,10 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
     let (parts, type_) = stated_type(asked, (parts, typed, stated), world).await?;
     let mut parts = parts;
     let reader = here.reader();
-    let step = move || reader.number_type(type_);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(reader.in_run(region).number_type(type_))
+    };
     let (_, number_type) = computed(asked, Budget::new(), step, world).await?;
     let fits = match (number_type, rest) {
         (NumberType::Natural(_), _) => !negative,
@@ -80,7 +87,7 @@ pub(crate) fn infer_number<'b>(question: Infer, world: &World<'b>) -> Result<Typ
 
 /// A list.
 #[rule]
-pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_list<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::List {
@@ -127,15 +134,18 @@ pub(crate) fn infer_list<'b>(question: Infer, world: &World<'b>) -> Result<Typed
 /// The type a literal states, `typed` as `typed` says, checked to be a
 /// type, at its weak head.
 #[rule]
-fn stated_type<'b>(
+fn stated_type<'w, 'b>(
     asked: Asked,
     (parts, typed, stated): (Parts, Part, Term),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(Parts, Value), Refusal> {
     let here = Here::new(world, asked);
     let type_type = typed.type_(world);
     let parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move || type_stated(here, type_type, stated);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(type_stated(here.in_run(region), type_type, stated))
+    };
     let (_, type_) = computed(asked, Budget::new(), step, world).await?;
     Ok((parts, type_))
 }

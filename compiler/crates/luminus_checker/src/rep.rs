@@ -33,7 +33,6 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 use luminus_rules::{Values, waits};
 
@@ -224,7 +223,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut result = result;
         let mut position = 0;
         let unit = loop {
-            step(run)?;
             let Some(next) =
                 self.layout_link(chain)
                     .await?
@@ -313,7 +311,6 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut result = result;
         let mut at = 0;
         let inner = loop {
-            step(run)?;
             let Some(next) =
                 self.layout_link(chain)
                     .await?

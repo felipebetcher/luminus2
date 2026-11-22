@@ -59,7 +59,8 @@ pub(crate) mod proofs;
 pub(crate) mod stated;
 
 use luminus_rules::{
-    Array, Feature, Owned, Question, Refusal, ValueId, Values, ask, indices, rule, waits,
+    Array, Feature, Owned, Question, Refusal, Region, Root, ValueId, Values, ask, indices, rule,
+    waits,
 };
 use luminus_structures::{Boxed, Handle, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
@@ -632,22 +633,23 @@ enum Shape {
 
 /// One step of the rule of a property: what it reads.
 #[derive(Clone, Copy)]
-struct Walk<'w, 'b> {
+struct Walk<'w, 'b, R = Region<'w>> {
     world: &'w World<'b>,
     asked: PropertyAsked,
-    reader: Reader<'w, 'b>,
+    reader: Reader<'w, 'b, R>,
     /// The `type` at its key whose fields the parts asked are of.
     within: Option<Handle<PropertyAsked>>,
 }
 
-impl<'w, 'b> Walk<'w, 'b> {
-    fn new(world: &'w World<'b>, asked: PropertyAsked) -> Walk<'w, 'b> {
+impl<'w, 'b> Walk<'w, 'b, ()> {
+    fn new(world: &'w World<'b>, asked: PropertyAsked) -> Self {
         Walk {
             world,
             asked,
             within: asked.inside,
             reader: Reader {
                 world,
+                region: (),
                 clock: asked.clock,
                 refinements: world.refinements(asked.context),
                 context: asked.context,
@@ -656,6 +658,21 @@ impl<'w, 'b> Walk<'w, 'b> {
         }
     }
 
+    /// This step, read in the run whose region is `region`.
+    fn in_run<'run>(self, region: Region<'run>) -> Walk<'run, 'b>
+    where
+        'w: 'run,
+    {
+        Walk {
+            world: self.world,
+            asked: self.asked,
+            reader: self.reader.in_run(region),
+            within: self.within,
+        }
+    }
+}
+
+impl<'w, 'b> Walk<'w, 'b> {
     fn store(&self) -> &'w crate::values::Store {
         &self.world.store
     }
@@ -1780,7 +1797,7 @@ impl Parts {
 /// The steps of the rule of a property: each question of a step asked in
 /// turn and the answers handed back, until the walk answers.
 #[rule]
-pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answered, Refusal> {
+pub(crate) fn of_type<'w, 'b>(question: OfType, world: &'w World<'b>) -> Result<Answered, Refusal> {
     let asked = *world.properties.asked.get(question.0);
     let within = if question.1 {
         Some(question.0)
@@ -1794,7 +1811,10 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
         ..Walk::new(world, asked)
     };
     let fault = move |wrong| world.block_fault(None, wrong);
-    let start = move || walk.first(question.1);
+    let start = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(walk.in_run(region).first(question.1))
+    };
     let (mut budget, mut next) = {
         let (budget, next) = driven(None, Budget::new(), start, world).await?;
         (budget, next.map_err(fault)?.kept(world))
@@ -1803,7 +1823,10 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
         match next {
             Kept::Answer(answer) if asked.property == Property::Depth => {
                 let walk = Walk::new(world, asked);
-                let step = move || walk.reach_inside(answer);
+                let step = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin(walk.in_run(region).reach_inside(answer))
+                };
                 let (_, reach) = driven(None, budget, step, world).await?;
                 return reach.map(Answered).map_err(fault);
             }
@@ -1818,7 +1841,13 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
                     let answer = ask(OfType::new(world, asked, former)).await?;
                     answers = answers.with(answer.0, world);
                 }
-                let then = move || walk.then(then.read(world), answers.read(world));
+                let then = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin(
+                        walk.in_run(region)
+                            .then(then.read(world), answers.read(world)),
+                    )
+                };
                 next = {
                     let (spent, stepped) = driven(None, budget, then, world).await?;
                     budget = spent;
@@ -1830,7 +1859,7 @@ pub(crate) fn of_type<'b>(question: OfType, world: &World<'b>) -> Result<Answere
 }
 
 #[rule]
-pub(crate) fn fits<'b>(question: Fits, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn fits<'w, 'b>(question: Fits, world: &'w World<'b>) -> Result<(), Refusal> {
     let fitting = *world.properties.fitting.get(question.0);
     let at = world.asked(fitting.at);
     let answer = ask(fitting.type_)

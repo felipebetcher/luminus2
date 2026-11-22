@@ -7,6 +7,7 @@
 //! Time: that of taking the scrutinee apart, beside the parts.
 
 use crate::values::Value;
+use luminus_rules::Root;
 use luminus_rules::waits;
 use luminus_rules::{Array, Boxed, Feature, Refusal, ask, rule};
 use luminus_terms::Term;
@@ -30,7 +31,7 @@ pub struct Matches;
 impl Feature for Matches {}
 
 #[rule]
-pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_match<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Match {
@@ -52,7 +53,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
     };
     let scrutinee_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::TakenApart), world).await?;
-    let step = move || taken_apart(here, scrutinee_type);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(taken_apart(here.in_run(region), scrutinee_type))
+    };
     let (mut budget, mut taken) = stepped(asked, Budget::new(), step, world).await?;
     taken.fields = parts.bound().0;
     if branches
@@ -83,7 +87,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         return Err(here.refuse(Wrong::NotAType));
     };
     let runs = asked.standing == Standing::Runs;
-    let step = move || scrutinee_read(here, scrutinee, runs);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(scrutinee_read(here.in_run(region), scrutinee, runs))
+    };
     let (scrutinee_value, undecided);
     (budget, (scrutinee_value, undecided)) = computed(asked, budget, step, world).await?;
     // A branch on a subject the checker does not compute is a path it
@@ -159,7 +166,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             if form.names.len() != 3 || !form.hypotheses.is_empty() {
                 return Err(here.refuse(Wrong::Malformed));
             }
-            let step = move || respected(here, taken, motive);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(respected(here.in_run(region), taken, motive))
+            };
             let (context, equation);
             (budget, (context, equation)) = stepped(asked, budget, step, world).await?;
             let typed = {
@@ -168,7 +178,15 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             };
             let stated = typed.type_(world);
             parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-            let step = move || states_equation(here, context, stated, equation);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(states_equation(
+                    here.in_run(region),
+                    context,
+                    stated,
+                    equation,
+                ))
+            };
             let states;
             (budget, states) = stepped(asked, budget, step, world).await?;
             if !states {
@@ -176,7 +194,14 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
             }
         }
         (true, None) => {
-            let step = move || motive_proposition(here, motive, scrutinee_value);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(motive_proposition(
+                    here.in_run(region),
+                    motive,
+                    scrutinee_value,
+                ))
+            };
             let proposition;
             (budget, proposition) = stepped(asked, budget, step, world).await?;
             if !proposition {
@@ -185,7 +210,10 @@ pub(crate) fn infer_match<'b>(question: Infer, world: &World<'b>) -> Result<Type
         }
         (false, Some(_)) => return Err(here.refuse(Wrong::Malformed)),
     }
-    let step = move || motive_at(here, motive, scrutinee_value);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(motive_at(here.in_run(region), motive, scrutinee_value))
+    };
     let (_, type_) = stepped(asked, budget, step, world).await?;
     answer(asked, (parts, type_), world).await
 }

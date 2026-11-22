@@ -41,7 +41,6 @@ use crate::World;
 use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Node, Refinements, Statement, Value};
-use crate::waiting::step;
 use crate::world::{Context, Wrong};
 
 /// Two values a branch takes to be one, each with its type.
@@ -139,7 +138,6 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 at += 1;
                 continue;
             }
-            step(run)?;
             match unifying.step(all.get(run, at), all).await? {
                 Step::Waits => at += 1,
                 Step::Dropped | Step::Split => {
@@ -376,7 +374,6 @@ impl<'w, 'b> Unifying<'w, 'b> {
         constructors: bool,
         seen: Values<u32>,
     ) -> Result<Occurs, Wrong> {
-        step(run)?;
         let store = self.reader.store();
         let value = self.reader.weak_head(value).await?;
         let mut found = Occurs::No;

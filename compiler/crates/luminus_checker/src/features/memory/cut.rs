@@ -34,6 +34,7 @@
 use crate::cells::FrameBinder;
 use crate::values::Closure;
 use crate::world::Context;
+use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_rules::{Owned, Values, waits};
 use luminus_terms::Term;
@@ -49,7 +50,7 @@ use crate::features::properties::Property;
 use crate::features::properties::class::{Answer, TypeClass};
 use crate::features::{Here, computed, stepped, weak_head};
 use crate::questions::Infer;
-use crate::values::{Environment, Node, Value};
+use crate::values::{Environment, Node, ReadUnder, Value};
 use crate::waiting::Budget;
 use crate::world::{Asked, Typed, Wrong};
 
@@ -81,7 +82,7 @@ enum Piece {
 
 /// The cut.
 #[rule]
-pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_cut<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Cut { access, pieces } = world.block.form(asked.term) else {
@@ -93,13 +94,22 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
     let typed = parts.part(typed);
     let pieces_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
-    let step = move || here.type_written(pieces_type, (asked.context, pieces));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(
+            here.in_run(region)
+                .type_written(pieces_type, (asked.context, pieces)),
+        )
+    };
     let (budget, (_, stated)) = computed(asked, Budget::new(), step, world).await?;
     let access_typed = ask(world.infer(here.part(access, asked.context, None))).await?;
     let access_typed = parts.part(access_typed);
     let access_type = access_typed.type_(world);
     let reader = here.reader();
-    let step = move || access_read(here, access_type);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(access_read(here.in_run(region), access_type))
+    };
     let (budget, (accessed, whole, value)) = stepped(asked, budget, step, world).await?;
     let [of, at, _, part] = accessed;
     let derived = cut_pieces(asked, (of, value, whole), world).await?;
@@ -115,7 +125,15 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
     let mut context = asked.context;
     for at_piece in indices(0..derived.len()) {
         let piece = derived.read(world)[at_piece];
-        let step = move || piece_needed(here, (context, closure, values), piece, [of, at, part]);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(piece_needed(
+                here.in_run(region),
+                (context, closure, values),
+                piece,
+                [of, at, part],
+            ))
+        };
         let (binder, needed) = {
             let (spent, (binder, needed)) = stepped(asked, budget, step, world).await?;
             budget = spent;
@@ -134,7 +152,15 @@ pub(crate) fn infer_cut<'b>(question: Infer, world: &World<'b>) -> Result<Typed,
             named = named.with((type_, variable), world);
         }
     }
-    let step = move || shell_needed(here, (context, closure, values), accessed, named);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(shell_needed(
+            here.in_run(region),
+            (context, closure, values),
+            accessed,
+            named,
+        ))
+    };
     let needed = {
         let (_, needed) = stepped(asked, budget, step, world).await?;
         Array::of(needed, world)
@@ -219,7 +245,7 @@ fn access_read<'w, 'b>(
 
 /// The mend.
 #[rule]
-pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed, Refusal> {
+pub(crate) fn infer_mend<'w, 'b>(question: Infer, world: &'w World<'b>) -> Result<Typed, Refusal> {
     let asked = world.asked(question.0);
     let here = Here::new(world, asked);
     let Form::Mend {
@@ -238,7 +264,13 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let access_type = typed.type_(world);
     parts = place(asked, (parts, typed, Stands::Erased), world).await?;
     let _reader = here.reader();
-    let step = move || access_stated(here, (access_type, context, type_));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(access_stated(
+            here.in_run(region),
+            (access_type, context, type_),
+        ))
+    };
     let (budget, (access, [of, at, content, part])) =
         stepped(asked, Budget::new(), step, world).await?;
     let _mismatch = move |found| {
@@ -250,7 +282,14 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
     let shell_typed = ask(world.infer(here.part(shell, context, None))).await?;
     let shell_typed = parts.part(shell_typed);
     let shell_type = shell_typed.type_(world);
-    let step = move || shell_read(here, shell_type, (access, content, part));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(shell_read(
+            here.in_run(region),
+            shell_type,
+            (access, content, part),
+        ))
+    };
     let (budget, (shell_read, whole, value)) = stepped(asked, budget, step, world).await?;
     let [cell, address, held, shell_part, taken, _] = shell_read;
     let needed = [
@@ -263,7 +302,10 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         return Err(refuse(Wrong::Mend));
     }
     // The tokens the shell names, against the fields of its content.
-    let step = move || shell_names(here, (taken, held));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(shell_names(here.in_run(region), (taken, held)))
+    };
     let (mut budget, names, held_value) = {
         let (budget, (names, held_value)) = stepped(asked, budget, step, world).await?;
         let names = Array::of(names.into_iter().map(|(_, token)| token), world);
@@ -300,7 +342,16 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
         let given = ask(world.infer(here.part(term, context, None))).await?;
         let given = parts.part(given);
         let given_type = given.type_(world);
-        let step = move || piece_stands(here, context, given_type, expected, [of, at, part]);
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(piece_stands(
+                here.in_run(region),
+                context,
+                given_type,
+                expected,
+                [of, at, part],
+            ))
+        };
         let needed = {
             let (spent, needed) = stepped(asked, budget, step, world).await?;
             budget = spent;
@@ -319,7 +370,15 @@ pub(crate) fn infer_mend<'b>(question: Infer, world: &World<'b>) -> Result<Typed
                 .iter()
                 .find(|(at, ..)| *at == field)
                 .map(|&(_, old, name)| (old, name));
-            let step = move || token_holds(here, (context, term), value, old);
+            let step = move |root: Root<'_, 'w>| {
+                let region = root.region();
+                root.begin(token_holds(
+                    here.in_run(region),
+                    (context, term),
+                    value,
+                    old,
+                ))
+            };
             let holds;
             (budget, holds) = computed(asked, budget, step, world).await?;
             if !holds {
@@ -436,19 +495,23 @@ fn access_stated<'w, 'b>(
 /// where it is not empty, at a part the whole or not, gives for each
 /// field: the class of each field's type is asked, read at the content.
 #[rule]
-fn cut_pieces<'b>(
+fn cut_pieces<'w, 'b>(
     asked: Asked,
     (of, value, whole): (Value, Option<Value>, bool),
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<Array<Piece>, Refusal> {
     let here = Here::new(world, asked);
     let _refuse = move |wrong| here.refuse(wrong);
-    let step = move || frames_of(here, (of, value));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(frames_of(here.in_run(region), (of, value)))
+    };
     // What each binder mentions before it, laid end to end, and where
     // each binder's starts.
     let (mut budget, reader, parameters, binders, mentioned, starts) = {
-        let (budget, (reader, parameters, binders, mentioned)) =
+        let (budget, (read, parameters, binders, mentioned)) =
             stepped(asked, Budget::new(), step, world).await?;
+        let reader = Reader::of(world, read);
         let starts = mentioned.iter().scan(0, |start, before: &Vec<usize>| {
             let at = *start;
             *start += before.len();
@@ -504,7 +567,14 @@ fn cut_pieces<'b>(
             continue;
         }
         let proposition = class.proposition;
-        let step = move || token_piece((here, reader), binder.type_, (whole, proposition));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(token_piece(
+                (here.in_run(region), reader.in_run(region)),
+                binder.type_,
+                (whole, proposition),
+            ))
+        };
         let (scaled, single);
         (budget, (scaled, single)) = stepped(asked, budget, step, world).await?;
         let token = Piece::Token {
@@ -552,7 +622,7 @@ fn token_piece<'w, 'b>(
 fn frames_of<'w, 'b>(
     here: Here<'w, 'b>,
     (of, value): (Value, Option<Value>),
-) -> Result<(Reader<'w, 'b>, usize, Vec<FrameBinder>, Vec<Vec<usize>>), Refusal> {
+) -> Result<(ReadUnder<()>, usize, Vec<FrameBinder>, Vec<Vec<usize>>), Refusal> {
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
     let (fresh_reader, fresh) = match reader.frame(of).await.map_err(refuse)? {
@@ -583,7 +653,7 @@ fn frames_of<'w, 'b>(
         mentioned.with(run, |mentioned| mentioned.push(before));
     }
     Ok((
-        frame_reader,
+        frame_reader.under(()),
         parameters,
         binders.read(&run).to_vec(),
         mentioned.with(run, std::mem::take),
@@ -591,10 +661,10 @@ fn frames_of<'w, 'b>(
 }
 
 #[rule]
-fn fits_each<'b>(
+fn fits_each<'w, 'b>(
     asked: Asked,
     needed: Array<(crate::world::Context, Value, Value)>,
-    world: &World<'b>,
+    world: &'w World<'b>,
 ) -> Result<(), Refusal> {
     for at in indices(0..needed.len()) {
         let (context, found, expected) = needed.read(world)[at];

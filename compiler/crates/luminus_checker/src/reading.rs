@@ -73,7 +73,6 @@ use crate::convert::Comparison;
 use crate::evaluate::Reader;
 use crate::features::properties::depth::{Bound, Reach};
 use crate::values::{Closure, Elimination, Head, Node, Spine, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 
 /// A polynomial: a coefficient for each product of unknowns, sorted;
@@ -501,7 +500,6 @@ impl<'w, 'b> Hole<'w, 'b> {
     ) -> Result<Option<Value>, Wrong> {
         let mut value = goal;
         loop {
-            step(run)?;
             if self.is_goal_form(value) {
                 return Ok(None);
             }
@@ -562,7 +560,6 @@ impl<'w, 'b> Hole<'w, 'b> {
     fn proposition(self, state: Owned<State>, type_: Value) -> Result<Said, Wrong> {
         let mut value = type_;
         loop {
-            step(run)?;
             if let Some(said) = self.said_at(state, value).await? {
                 return Ok(said);
             }
@@ -795,7 +792,6 @@ impl<'w, 'b> Hole<'w, 'b> {
         }
         let mut value = met;
         loop {
-            step(run)?;
             let store = self.store();
             match store.node(value) {
                 Node::Natural { magnitude, .. } => {

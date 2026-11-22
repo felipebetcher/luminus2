@@ -6,8 +6,8 @@
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{
-    Asking, Driven, Kept, Owned, Paused, Question, Refusal, Reply, Value, ValueId, Values, Verb,
-    ask, drive, lists_alive, owned_alive, take_up, waits,
+    Asking, Driven, Kept, Owned, Paused, Question, Refusal, Region, Reply, Value, ValueId, Values,
+    Verb, ask, drive, lists_alive, owned_alive, region_measure, take_up, waits,
 };
 
 /// The question the tests wait on: its answer is ten times its number.
@@ -41,16 +41,17 @@ fn replied(verb: Verb) -> (u32, Reply) {
 
 /// What `driven` comes to, each verb replied to: its value, and the
 /// numbers asked of, in order.
-fn finished<T>(kept: &Kept, mut driven: Driven<'_, T>) -> (T, Vec<u32>) {
+fn finished<'kept, T>(kept: &'kept Kept, mut driven: Driven<'kept, T>) -> (T, Vec<u32>) {
     let mut asked = Vec::new();
     loop {
         match driven {
-            Driven::Done(value, ()) => return (value, asked),
+            Driven::Done(value, (), _) => return (value, asked),
             Driven::Waits(verb, paused) => {
                 let (number, reply) = replied(verb);
                 asked.push(number);
                 driven = take_up(kept, paused, reply);
             }
+            Driven::Spent(()) => panic!("the tests give every run all the fuel"),
         }
     }
 }
@@ -409,9 +410,9 @@ macro_rules! alike {
         let kept = Kept::new();
         $(
             for number in $inputs {
-                let (at_once, asked) = finished(&kept, drive(&kept, (), $shape(number, false)));
+                let (at_once, asked) = finished(&kept, drive(&kept, (), u64::MAX, |root| root.begin($shape(number, false))));
                 assert!(asked.is_empty(), "nothing is asked where nothing waits");
-                let (waited, _) = finished(&kept, drive(&kept, (), $shape(number, true)));
+                let (waited, _) = finished(&kept, drive(&kept, (), u64::MAX, |root| root.begin($shape(number, true))));
                 assert_eq!(at_once, waited, "{} on {number}", stringify!($shape));
             }
         )*
@@ -453,27 +454,56 @@ fn each_shape_gives_the_same_whether_its_calls_wait() {
 #[test]
 fn the_other_shapes_run() {
     let kept = Kept::new();
-    assert_eq!(finished(&kept, drive(&kept, (), plain(4))), (5, vec![]));
+    assert_eq!(
+        finished(
+            &kept,
+            drive(&kept, (), u64::MAX, |root| root.begin(plain(4)))
+        ),
+        (5, vec![])
+    );
     for waits in [false, true] {
         assert_eq!(
-            finished(&kept, drive(&kept, (), with_items(3, waits))).0,
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root.begin(with_items(3, waits)))
+            )
+            .0,
             120
         );
         assert_eq!(
-            finished(&kept, drive(&kept, (), generic(3_u8, waits))).0,
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root.begin(generic(3_u8, waits)))
+            )
+            .0,
             31
         );
         assert_eq!(
-            finished(&kept, drive(&kept, (), Thing(2).method(waits))).0,
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root
+                    .begin(Thing(2).method(waits)))
+            )
+            .0,
             22
         );
         assert_eq!(
-            finished(&kept, drive(&kept, (), summed_items(3, waits))).0,
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root
+                    .begin(summed_items(3, waits)))
+            )
+            .0,
             43
         );
         let items = vec![1, 2, 3];
         assert_eq!(
-            finished(&kept, drive(&kept, (), kept_borrow(&items, waits))).0,
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root
+                    .begin(kept_borrow(&items, waits)))
+            )
+            .0,
             12
         );
     }
@@ -483,7 +513,10 @@ fn the_other_shapes_run() {
 fn a_recursion_deeper_than_the_native_frames_waits_for_the_driver() {
     let kept = Kept::new();
     for waits in [false, true] {
-        let (value, asked) = finished(&kept, drive(&kept, (), deep(500, waits)));
+        let (value, asked) = finished(
+            &kept,
+            drive(&kept, (), u64::MAX, |root| root.begin(deep(500, waits))),
+        );
         assert_eq!(value, 510);
         assert_eq!(asked.len(), usize::from(waits));
     }
@@ -501,7 +534,9 @@ fn two_questions(number: u32) -> u32 {
 #[test]
 fn each_copy_of_a_paused_run_is_taken_up_on_its_own() {
     let kept = Kept::new();
-    let Driven::Waits(verb, paused) = drive(&kept, (), two_questions(4)) else {
+    let Driven::Waits(verb, paused) =
+        drive(&kept, (), u64::MAX, |root| root.begin(two_questions(4)))
+    else {
         panic!("the run waits on its first question")
     };
     assert_eq!(replied(verb).0, 4);
@@ -527,11 +562,17 @@ fn host<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> u32 {
 #[test]
 fn a_paused_run_is_taken_up_where_the_stacks_stand_higher() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), two_questions(4)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| root.begin(two_questions(4)))
+    else {
         panic!("the run waits on its first question")
     };
     for waits in [false, true] {
-        let (value, _) = finished(&kept, drive(&kept, (), host(&kept, paused, waits)));
+        let (value, _) = finished(
+            &kept,
+            drive(&kept, (), u64::MAX, |root| {
+                root.begin(host(&kept, paused, waits))
+            }),
+        );
         assert_eq!(value, 10 + 70_050);
     }
 }
@@ -550,11 +591,17 @@ fn a_panic_in_a_frame_leaves_the_stacks_as_they_were() {
     let kept = Kept::new();
     for waits in [false, true] {
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            finished(&kept, drive(&kept, (), panics(1, waits)))
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root.begin(panics(1, waits))),
+            )
         }));
         assert!(panicked.is_err());
         assert_eq!(
-            finished(&kept, drive(&kept, (), two_awaits(2, true))),
+            finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root.begin(two_awaits(2, true)))
+            ),
             (230, vec![2, 21])
         );
     }
@@ -628,7 +675,10 @@ fn a_list_crosses_awaits_and_is_freed_with_its_frame() {
     let kept = Kept::new();
     for waits in [false, true] {
         let before = lists_alive();
-        let (value, _) = finished(&kept, drive(&kept, (), listed(3, waits)));
+        let (value, _) = finished(
+            &kept,
+            drive(&kept, (), u64::MAX, |root| root.begin(listed(3, waits))),
+        );
         let items = [3, 4, 0, 10, 20];
         let expected: u32 =
             items.iter().map(|item| item * 10).sum::<u32>() + items.iter().sum::<u32>() + 5;
@@ -650,7 +700,10 @@ fn a_callee_grows_the_list_its_caller_made() {
             for item in &items {
                 expected = expected.wrapping_mul(3_u32).wrapping_add(*item);
             }
-            let (value, _) = finished(&kept, drive(&kept, (), grown(count, waits)));
+            let (value, _) = finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root.begin(grown(count, waits))),
+            );
             assert_eq!(
                 value,
                 expected.wrapping_add(1000),
@@ -666,7 +719,10 @@ fn a_recursion_hands_its_lists_down() {
     let kept = Kept::new();
     for waits in [false, true] {
         for depth in [0, 3, 200] {
-            let (value, asked) = finished(&kept, drive(&kept, (), walk(depth, waits)));
+            let (value, asked) = finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| root.begin(walk(depth, waits))),
+            );
             let levels: u32 = (0..=depth).sum();
             assert_eq!(value, (depth + 1) * 10 + levels * 2, "depth {depth}");
             assert_eq!(asked.len(), usize::from(waits));
@@ -689,7 +745,9 @@ fn listed_across_pause(number: u32) -> u32 {
 #[test]
 fn a_paused_run_keeps_its_lists_in_every_copy() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), listed_across_pause(2)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
+        root.begin(listed_across_pause(2))
+    }) else {
         panic!("the run waits on its first question")
     };
     assert_eq!(lists_alive(), 0, "a pause leaves no list on the stacks");
@@ -713,13 +771,17 @@ fn host_with_lists<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> 
 #[test]
 fn a_paused_run_with_lists_is_taken_up_where_the_stacks_stand_higher() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), listed_across_pause(2)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
+        root.begin(listed_across_pause(2))
+    }) else {
         panic!("the run waits on its first question")
     };
     for waits in [false, true] {
         let (value, _) = finished(
             &kept,
-            drive(&kept, (), host_with_lists(&kept, paused, waits)),
+            drive(&kept, (), u64::MAX, |root| {
+                root.begin(host_with_lists(&kept, paused, waits))
+            }),
         );
         assert_eq!(value, 10 + (6 + 40 + 30) + 30);
         assert_eq!(lists_alive(), 0);
@@ -740,7 +802,9 @@ fn counted(number: u32, waits: bool) -> u32 {
 #[waits]
 fn counted_around<'k>(kept: &'k Kept, waits: bool) -> u32 {
     let first = counted(1, waits).await;
-    let Driven::Done(inner, inner_count) = drive(kept, 100_u32, counted(2, false)) else {
+    let Driven::Done(inner, inner_count, _) = drive(kept, 100_u32, u64::MAX, |root| {
+        root.begin(counted(2, false))
+    }) else {
         panic!("a run that does not wait ends")
     };
     let second = counted(3, waits).await;
@@ -749,10 +813,11 @@ fn counted_around<'k>(kept: &'k Kept, waits: bool) -> u32 {
 
 /// What a run with a count comes to, each verb replied to: its value and
 /// its count.
-fn counted_to<'run, T>(kept: &Kept, mut driven: Driven<'run, T, u32>) -> (T, u32) {
+fn counted_to<'kept, T>(kept: &'kept Kept, mut driven: Driven<'kept, T, u32>) -> (T, u32) {
     loop {
         match driven {
-            Driven::Done(value, count) => return (value, count),
+            Driven::Done(value, count, _) => return (value, count),
+            Driven::Spent(_) => panic!("the tests give every run all the fuel"),
             Driven::Waits(verb, paused) => driven = take_up(kept, paused, replied(verb).1),
         }
     }
@@ -762,10 +827,15 @@ fn counted_to<'run, T>(kept: &Kept, mut driven: Driven<'run, T, u32>) -> (T, u32
 fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
     let kept = Kept::new();
     assert_eq!(
-        counted_to(&kept, drive(&kept, 5_u32, counted(1, false))),
+        counted_to(
+            &kept,
+            drive(&kept, 5_u32, u64::MAX, |root| root.begin(counted(1, false)))
+        ),
         (10, 16)
     );
-    let Driven::Waits(_, paused) = drive(&kept, 5_u32, counted(1, true)) else {
+    let Driven::Waits(_, paused) =
+        drive(&kept, 5_u32, u64::MAX, |root| root.begin(counted(1, true)))
+    else {
         panic!("the run waits on its question")
     };
     assert_eq!(paused.state(), 6, "the state is saved with the run");
@@ -781,7 +851,11 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
     for waits in [false, true] {
         let count = 1 + 10 + 3 + 30;
         assert_eq!(
-            counted_to(&kept, drive(&kept, 0_u32, counted_around(&kept, waits))),
+            counted_to(
+                &kept,
+                drive(&kept, 0_u32, u64::MAX, |root| root
+                    .begin(counted_around(&kept, waits)))
+            ),
             (10 + 20 + 122 + 30 + count, count),
             "a nested run has its own state, and the run's is back after it"
         );
@@ -814,7 +888,12 @@ fn an_owned_value_crosses_awaits_and_is_dropped_with_its_frame() {
     let kept = Kept::new();
     for waits in [false, true] {
         for count in [0, 1, 5] {
-            let (value, asked) = finished(&kept, drive(&kept, (), appended(count, waits)));
+            let (value, asked) = finished(
+                &kept,
+                drive(&kept, (), u64::MAX, |root| {
+                    root.begin(appended(count, waits))
+                }),
+            );
             let items: u32 = 3 + (0..count).map(|index| index * 10).sum::<u32>();
             assert_eq!(value, items + (3 + count) * 1000 + 10, "count {count}");
             assert_eq!(asked.len(), if waits { count as usize + 1 } else { 0 });
@@ -837,7 +916,9 @@ fn owned_across_pause(number: u32) -> u32 {
 #[test]
 fn each_copy_of_a_paused_run_owns_its_values() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), owned_across_pause(2)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
+        root.begin(owned_across_pause(2))
+    }) else {
         panic!("the run waits on its first question")
     };
     assert_eq!(
@@ -861,5 +942,119 @@ fn an_owned_value_is_lent_once_at_a_time() {
         owned.with(run, |_| owned.with(run, |items| items.len() as u32))
     }
     let kept = Kept::new();
-    let _ = drive(&kept, (), twice());
+    let _ = drive(&kept, (), u64::MAX, |root| root.begin(twice()));
+}
+
+/// What the tests of the region read through: the region of their run,
+/// as the checker's reader carries it.
+#[derive(Clone, Copy)]
+struct Reading<'run> {
+    region: Region<'run>,
+}
+
+impl<'run> Reading<'run> {
+    /// The squares of `0..count`, summed with the answers to each,
+    /// kept across the waits as a frozen slice made from a `Vec`.
+    #[waits]
+    fn squares(self, count: u32) -> u32 {
+        let frozen = {
+            let squares: Vec<u32> = (0..count).map(|number| number * number).collect();
+            self.region.freeze(&squares)
+        };
+        let mut sum = 0;
+        for index in 0..frozen.len() {
+            sum += ask(Tenfold(frozen[index])).await.unwrap_or(0) + frozen[index];
+        }
+        sum
+    }
+
+    /// `squares`, with one item dropped and two joined between the waits.
+    #[waits]
+    fn changed(self, count: u32) -> u32 {
+        let mut list = self.region.freeze(&[1, 2, 3]);
+        list = self.region.without(list, 1);
+        let asked = ask(Tenfold(list[1])).await.unwrap_or(0);
+        list = self.region.joined(list, &[asked]);
+        let again = self.squares(count).await;
+        list.iter().sum::<u32>() + again
+    }
+}
+
+#[test]
+fn what_a_run_freezes_is_read_where_it_waits_and_by_each_copy() {
+    let kept = Kept::new();
+    let expected = |count: u32| (0..count).map(|number| number * number * 11).sum::<u32>();
+    let driven = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.squares(5))
+    });
+    assert_eq!(finished(&kept, driven), (expected(5), vec![0, 1, 4, 9, 16]));
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.changed(4))
+    }) else {
+        panic!("the run waits on its first question")
+    };
+    for reply in [30, 7, 30] {
+        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        assert_eq!(
+            finished(&kept, driven),
+            (1 + 3 + reply + expected(4), vec![0, 1, 4, 9])
+        );
+    }
+    let measure = region_measure();
+    assert!(
+        measure.kept_bytes > 0,
+        "a paused run's region is in its kept"
+    );
+}
+
+#[test]
+fn a_run_past_its_fuel_is_ended() {
+    #[waits]
+    fn deep(depth: u32) -> u32 {
+        if depth == 0 {
+            0
+        } else {
+            deep(depth - 1).await + 1
+        }
+    }
+    let kept = Kept::new();
+    assert!(matches!(
+        drive(&kept, (), 10, |root| root.begin(deep(10))),
+        Driven::Spent(())
+    ));
+    let Driven::Done(value, (), left) = drive(&kept, (), 15, |root| root.begin(deep(10))) else {
+        panic!("the run ends within its fuel")
+    };
+    assert_eq!((value, left), (10, 4));
+}
+
+impl<'run> Reading<'run> {
+    /// The sum of what it froze before and after a nested run of its
+    /// own, which froze in a region of its own.
+    #[waits]
+    fn hosts(self, count: u32) -> u32 {
+        let outer = self.region.freeze(&[count, count + 1]);
+        let kept = Kept::new();
+        let inner = match drive(&kept, (), u64::MAX, |root| {
+            let region = root.region();
+            root.begin(Reading { region }.squares(count))
+        }) {
+            Driven::Done(value, (), _) => value,
+            _ => panic!("the nested run waits on nothing"),
+        };
+        let more = self.region.freeze(&[inner]);
+        outer[0] + outer[1] + more[0]
+    }
+}
+
+#[test]
+fn a_nested_run_freezes_in_a_region_of_its_own() {
+    let kept = Kept::new();
+    let driven = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.hosts(0))
+    });
+    assert_eq!(finished(&kept, driven), (1, vec![]));
 }

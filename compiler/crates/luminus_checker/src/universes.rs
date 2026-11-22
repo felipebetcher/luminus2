@@ -39,9 +39,8 @@ use luminus_terms::{Block, Member, OneKind, Place, Read, Site, Variance};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{At, Global, Instance, Level, LevelAtom, Source};
-use crate::waiting::step;
 use crate::world::Wrong;
-use luminus_rules::Run;
+use luminus_rules::Spent;
 
 impl Reader<'_, '_> {
     /// The level of the sort at `site`, a site of `source` read under
@@ -49,7 +48,6 @@ impl Reader<'_, '_> {
     /// to the site at its end.
     pub fn sort_level(
         self,
-        run: Run<'_, '_>,
         source: Source,
         instance: Instance,
         site: Site,
@@ -57,7 +55,7 @@ impl Reader<'_, '_> {
         let mut atoms = Vec::new();
         let mut pending = vec![(source, instance, site, 0)];
         while let Some((source, instance, site, steps)) = pending.pop() {
-            step(run)?;
+            self.region.spend(1).map_err(|Spent| Wrong::Bound)?;
             let mut sites = sites_of(self.world.source(source), site)?;
             let last = sites.pop().ok_or(Wrong::Malformed)?;
             let (source, instance) = self.read_under(source, instance, &sites)?;
@@ -89,23 +87,9 @@ impl Reader<'_, '_> {
         }
         Ok(self.world.level(atoms))
     }
+}
 
-    /// The instance of the mention at `site` of `source`, read under
-    /// `instance`: where the site is a path, the mention at its end, under
-    /// those on its way. A site that names no path it can read is a
-    /// mention of its own.
-    pub fn under_mention(self, source: Source, instance: Instance, site: Site) -> Instance {
-        let store = self.store();
-        let Ok(mut sites) = sites_of(self.world.source(source), site) else {
-            return store.instance(instance, Some(site));
-        };
-        let last = sites.pop().unwrap_or(site);
-        match self.read_under(source, instance, &sites) {
-            Ok((_, instance)) => store.instance(instance, Some(last)),
-            Err(_) => store.instance(instance, Some(site)),
-        }
-    }
-
+impl<R: Copy> Reader<'_, '_, R> {
     /// The block and the instance the mentions at `sites` read, one
     /// under the other, from `source` under `instance`.
     fn read_under(
@@ -121,6 +105,24 @@ impl Reader<'_, '_> {
             source = store.source(read);
         }
         Ok((source, instance))
+    }
+}
+
+impl<R: Copy> Reader<'_, '_, R> {
+    /// The instance of the mention at `site` of `source`, read under
+    /// `instance`: where the site is a path, the mention at its end, under
+    /// those on its way. A site that names no path it can read is a
+    /// mention of its own.
+    pub fn under_mention(self, source: Source, instance: Instance, site: Site) -> Instance {
+        let store = self.store();
+        let Ok(mut sites) = sites_of(self.world.source(source), site) else {
+            return store.instance(instance, Some(site));
+        };
+        let last = sites.pop().unwrap_or(site);
+        match self.read_under(source, instance, &sites) {
+            Ok((_, instance)) => store.instance(instance, Some(last)),
+            Err(_) => store.instance(instance, Some(site)),
+        }
     }
 }
 

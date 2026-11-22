@@ -33,7 +33,7 @@
 //! shapes it reaches), once for each member stated, beside evaluation.
 //! Space: the companions of a row.
 
-use crate::waiting::step;
+use luminus_rules::Root;
 use luminus_rules::{Feature, Question, Refusal, Value as RuleValue, ValueId, rule};
 use luminus_rules::{Values, waits};
 use luminus_structures::Interned;
@@ -78,13 +78,17 @@ impl Question for StatedKnown {
 }
 
 #[rule]
-pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Result<(), Refusal> {
+pub(crate) fn stated_known<'w, 'b>(
+    question: StatedKnown,
+    world: &'w World<'b>,
+) -> Result<(), Refusal> {
     let member = question.0;
     let Some(known) = world.block.known(member) else {
         return Ok(());
     };
     let reader = Reader {
         world,
+        region: (),
         // The whole block declared and defined.
         clock: Clock {
             declared: u32::MAX,
@@ -98,7 +102,10 @@ pub(crate) fn stated_known<'b>(question: StatedKnown, world: &World<'b>) -> Resu
         source: Source::Work,
         member,
     };
-    let step = move || has_shape_stated(reader, itself, known);
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(has_shape_stated(reader.in_run(region), itself, known))
+    };
     let (_, holds) = driven(None, Budget::new(), step, world).await?;
     match holds {
         Ok(true) => Ok(()),
@@ -1113,7 +1120,6 @@ fn has_shape<'w, 'b, 'a>(
     member: Global,
     shape: &'a Shape,
 ) -> Result<bool, Wrong> {
-    step(run)?;
     let Some(declaration) = reader.declaration(member) else {
         return Ok(false);
     };
@@ -1188,7 +1194,6 @@ fn matches<'w, 'b, 'a>(
     value: Value,
     pattern: &'a Pattern,
 ) -> Result<bool, Wrong> {
-    step(run)?;
     let store = reader.store();
     let value = reader.weak_head(value).await?;
     Ok(match pattern {

@@ -28,7 +28,6 @@ use luminus_rules::{Owned, Values, waits};
 use crate::convert::{Comparing, Comparison, Need};
 use crate::evaluate::Reader;
 use crate::values::{Coefficient, Global, Head, Node, Value};
-use crate::waiting::step;
 use crate::world::Wrong;
 
 /// A constant plus atoms with coefficients.
@@ -221,7 +220,6 @@ impl<'w, 'b> Reader<'w, 'b> {
                 value
             })
         }) {
-            step(run)?;
             let product = match self.linear_head(value) {
                 Read::Parts(constant, parts) => {
                     let scale = scale.get(run);

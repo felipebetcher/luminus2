@@ -1,5 +1,5 @@
 //! A list handed to a nested run: a run counts its lists from its own floor.
-//! refused: a list cannot be handed to a nested run
+//! refused: a list or a region cannot be handed to a nested run
 //! refused: holds a `Values`
 #![feature(coroutines, coroutine_clone)]
 
@@ -24,13 +24,13 @@ impl Question for Tenfold {
 
 #[waits]
 fn reads(list: Values<u32>) -> u32 {
-    ask(Tenfold(list.len() as u32)).await.unwrap_or(0)
+    ask(Tenfold(list.len(run) as u32)).await.unwrap_or(0)
 }
 
 #[waits]
 fn nests<'k>(kept: &'k Kept) -> u32 {
     let list: Values<u32> = Values::new(run);
-    let _ = drive(kept, (), reads(list));
+    let _ = drive(kept, (), u64::MAX, |root| root.begin(reads(list)));
     0
 }
 

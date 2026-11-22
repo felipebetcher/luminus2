@@ -25,7 +25,6 @@ use luminus_terms::{Class, Declaration, Form, Known, Read};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Value};
-use crate::waiting::step;
 use crate::world::{Bound, Context, Wrong};
 use luminus_rules::{Owned, Values, waits};
 
@@ -62,7 +61,6 @@ impl World<'_> {
         context: Context,
         level: u32,
     ) -> Result<bool, Wrong> {
-        step(run)?;
         let Some(node) = self.variable_node(context, level) else {
             return Ok(false);
         };
@@ -145,7 +143,6 @@ pub(crate) fn value_form<'w, 'b>(
     };
     let stack = Owned::new(run, vec![(value, type_)]);
     while let Some((value, type_)) = stack.with(run, Vec::pop) {
-        step(run)?;
         let value = reader.weak_head(value).await?;
         match store.node(value) {
             Node::Sort { .. }

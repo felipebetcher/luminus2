@@ -1445,6 +1445,18 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          what they are",
     ),
     (
+        "luminus_rules/src/runs/region.rs",
+        &["FIRST_CHUNK"],
+        "the bytes of the first chunk of a run's region: where frozen items are placed, never \
+         what they are",
+    ),
+    (
+        "luminus_rules/src/runs/region.rs",
+        &["ALIGNMENT"],
+        "the alignment of a chunk of a run's region, the most an item frozen may want: where \
+         items are placed, never what they are",
+    ),
+    (
         "luminus_rules/src/runs.rs",
         &["DEPTH"],
         "how many frames run nested in place on the native stack before a call waits for the \
@@ -1458,7 +1470,8 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
     (
         "luminus_checker/src/waiting.rs",
         &["STEPS"],
-        "a bound: the steps the computations of one rule take; past it the rule refuses",
+        "a bound: the waiting calls the computations of one rule begin; past it the rule \
+         refuses",
     ),
 ];
 

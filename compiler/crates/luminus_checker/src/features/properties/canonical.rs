@@ -22,27 +22,26 @@
 use luminus_terms::{Declaration, Form, Read, Target, Term};
 
 use super::class::TypeClass;
-use luminus_rules::{Owned, Run, Values, waits};
+use luminus_rules::{Owned, Region, Spent, Values, waits};
 
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
 use crate::values::{
     Cast, Closure, Elimination, Environment, Family, Global, Head, Node, Source, Spine,
     StatementClosure, Value, Values as ValueList,
 };
-use crate::waiting::step;
 use crate::world::{Context, Wrong};
 
 /// The variables a term reads of the scope around it, by their index
 /// from the innermost, in order.
 fn free_indices(
-    run: Run<'_, '_>,
+    region: Region<'_>,
     block: &luminus_terms::Block,
     term: Term,
 ) -> Result<Vec<u32>, Wrong> {
     let mut read = Vec::new();
     let mut stack = vec![(term, 0)];
     while let Some((term, under)) = stack.pop() {
-        step(run)?;
+        region.spend(1).map_err(|Spent| Wrong::Bound)?;
         let form = block.form(term);
         if let Form::Variable(index) = form
             && index >= under
@@ -184,7 +183,6 @@ impl<'w, 'b> Walk<'w, 'b> {
     /// each closure keeping of its environment what its term sees.
     #[waits]
     pub(super) fn visit(self, value: Value, visitor: Owned<Visitor>) -> Result<Value, Wrong> {
-        step(run)?;
         let store = self.store();
         let node = match store.node(value) {
             Node::Sort { .. } | Node::Natural { .. } => return Ok(value),
@@ -373,7 +371,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let block = self.world.source(closure.source);
         let range = block.free_range(closure.term) + more;
         let read = if more == 0 {
-            Values::of(run, &free_indices(run, block, closure.term)?)
+            Values::of(run, &free_indices(self.reader.region, block, closure.term)?)
         } else {
             Values::of(run, &(0..range).collect::<Vec<u32>>())
         };

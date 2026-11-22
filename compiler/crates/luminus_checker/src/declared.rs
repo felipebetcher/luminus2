@@ -59,7 +59,6 @@ use crate::number_values::{NumberType, fits};
 use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Node, Spine, Value,
 };
-use crate::waiting::step;
 use crate::world::Wrong;
 use luminus_rules::{Owned, Values, waits};
 
@@ -429,7 +428,6 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn bits_side(self, side: Value, named: Value) -> Result<Option<Global>, Wrong> {
         let mut at = side;
         loop {
-            step(run)?;
             if let Some((global, _, arguments)) = self.applied(at)
                 && let Some(Known::NumberOf {
                     number: NumberOf::Bits,
@@ -471,7 +469,6 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn number_side(self, side: Value, named: Value, bits: u32) -> Result<Option<Side>, Wrong> {
         let mut at = side;
         loop {
-            step(run)?;
             if self.reads_number_of(at, named) {
                 return Ok(Some(Side::Number));
             }
