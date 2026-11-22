@@ -56,12 +56,25 @@ use crate::world::{Clock, Context};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Value(pub(crate) Handle<Node>);
 
-/// A block whose terms a value reads: the block in work, or one it
-/// imports, at any depth.
+/// Where the terms a value reads are: the block in work, one it
+/// imports, at any depth, or the store of terms that grows, whose terms
+/// name the members of the block in work (`sources.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Source {
     Work,
     Imported(Handle<Held>),
+    Written,
+}
+
+impl Source {
+    /// The source whose members and sites the terms of this one name:
+    /// the block in work for the store of terms that grows.
+    pub(crate) fn members(self) -> Source {
+        match self {
+            Source::Written => Source::Work,
+            source => source,
+        }
+    }
 }
 
 /// A block another imports, compared by its address: one block is one
@@ -727,14 +740,15 @@ impl World<'_> {
         sites(first).cmp(&sites(second))
     }
 
-    /// Sources by what they are: the block in work first, then each block
+    /// Sources by what they are: the block in work first, then the store
+    /// of terms that grows, then each block
     /// by the least way to it through the imports from the block in work
     /// (`import_way`), then a block no import reaches.
     pub(crate) fn source_order(&self, first: Source, second: Source) -> Ordering {
         match (first, second) {
-            (Source::Work, Source::Work) => Ordering::Equal,
-            (Source::Work, Source::Imported(_)) => Ordering::Less,
-            (Source::Imported(_), Source::Work) => Ordering::Greater,
+            (Source::Work, Source::Work) | (Source::Written, Source::Written) => Ordering::Equal,
+            (Source::Work, _) | (Source::Written, Source::Imported(_)) => Ordering::Less,
+            (_, Source::Work) | (Source::Imported(_), Source::Written) => Ordering::Greater,
             (Source::Imported(first), Source::Imported(second)) if first == second => {
                 Ordering::Equal
             }

@@ -20,7 +20,7 @@
 //! refinements that take it apart; for a value form, one step for each
 //! node read. Space: a stack of the parts of a value still to read.
 
-use luminus_terms::{Class, Declaration, Form, Known, Read};
+use luminus_terms::{Class, Declaration, Form, Known};
 
 use crate::World;
 use crate::evaluate::Reader;

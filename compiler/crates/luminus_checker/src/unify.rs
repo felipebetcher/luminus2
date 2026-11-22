@@ -35,7 +35,7 @@
 //! O(equations) bytes of the region. Space: the equations.
 
 use luminus_rules::{InRun, waits};
-use luminus_terms::{Declaration, Read as _};
+use luminus_terms::Declaration;
 
 use crate::World;
 use crate::convert::Comparison;

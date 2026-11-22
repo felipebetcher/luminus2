@@ -414,10 +414,10 @@ fn of_join(world: &World<'_>, asked: Asked) -> bool {
         return false;
     };
     let closure = store.statement_closure(statement).closure;
-    if closure.source != Source::Work {
+    if closure.source.members() != Source::Work {
         return false;
     }
-    let Form::Sequence { statements, .. } = world.block.form(closure.term) else {
+    let Form::Sequence { statements, .. } = world.source(closure.source).form(closure.term) else {
         return false;
     };
     let cursor = store.statement_closure(statement).cursor;
@@ -652,7 +652,11 @@ impl Running {
         here: Here<'_, '_, R>,
         (binders, index): (Binders<'_>, usize),
     ) -> Result<(), Refusal> {
-        let named = parameters_named(here.world.block, binders.get(index).type_, index as u32);
+        let named = parameters_named(
+            here.world.source(Source::Work),
+            binders.get(index).type_,
+            index as u32,
+        );
         match named
             .iter()
             .zip(self.0.read(here.world))

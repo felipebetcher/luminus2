@@ -10,7 +10,7 @@
 //! Time: for a function type, the weak head of each binder's type and of
 //! a family's result. Space: the values those make.
 
-use luminus_terms::{Form, Kind, Read};
+use luminus_terms::{Form, Kind};
 
 use super::{Next, Shape, Walk};
 use crate::compile_time::chosen_type;

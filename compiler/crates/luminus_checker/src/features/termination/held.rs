@@ -46,7 +46,7 @@
 use luminus_rules::Refusal;
 use luminus_rules::waits;
 use luminus_structures::{Handle, Set};
-use luminus_terms::{Block, Class, Declaration, Form, Kind, Kinded, Read, Target, Term};
+use luminus_terms::{Class, Declaration, Form, Kind, Kinded, Target, Term};
 
 use crate::World;
 use crate::features::Here;
@@ -400,7 +400,12 @@ impl Here<'_, '_> {
 
 /// Whether `term`, written in the block `source`, is a function type that
 /// runs and takes or gives a value used once.
-fn takes_or_gives_used_once(world: &World<'_>, source: Source, block: &Block, term: Term) -> bool {
+fn takes_or_gives_used_once(
+    world: &World<'_>,
+    source: Source,
+    block: crate::sources::SourceTerms<'_>,
+    term: Term,
+) -> bool {
     let Form::FunctionType {
         kind: Kinded::Is(Kind::Runs),
         binders,

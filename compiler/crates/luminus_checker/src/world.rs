@@ -16,7 +16,7 @@ use crate::features::termination::held::{Held, HeldNode};
 use crate::features::termination::{Ends, ReachedNode};
 use crate::features::uses::{Path, PathNode, Usage, Uses, UsesNode};
 use crate::values::{
-    Closure, Elimination, Environment, Head, Node, Refinements, Source, Spine, Store, Value,
+    Closure, Elimination, Environment, Head, Node, Refinements, Spine, Store, Value,
 };
 
 /// The block in work, and what the rules share.
@@ -25,6 +25,9 @@ pub struct World<'b> {
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
     pub(crate) store: Store,
+    /// The store of terms that grows, read as `Source::Written`
+    /// (`sources.rs`).
+    pub(crate) written: luminus_terms::GrowingTerms<luminus_rules::Cell>,
     pub(crate) contexts: Interned<ContextNode>,
     pub(crate) asked: Interned<Asked>,
     pub(crate) compares: Interned<crate::features::conversion::Compare>,
@@ -84,6 +87,7 @@ impl<'b> World<'b> {
             block,
             order,
             store: Store::new(),
+            written: luminus_terms::GrowingTerms::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
             compares: Interned::new(),
@@ -112,14 +116,6 @@ impl<'b> World<'b> {
     /// The question of the block in work.
     pub(crate) fn admitting(&self) -> crate::features::block::AdmitBlock {
         crate::features::block::AdmitBlock(self.order)
-    }
-
-    /// The block a source names.
-    pub(crate) fn source(&self, source: Source) -> &Block {
-        match source {
-            Source::Work => self.block,
-            Source::Imported(held) => self.store.held(held),
-        }
     }
 
     pub(crate) fn context(&self, context: Context) -> Option<&ContextNode> {

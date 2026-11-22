@@ -43,6 +43,7 @@ mod propositions;
 mod questions;
 mod reading;
 mod rep;
+mod sources;
 mod table;
 mod unify;
 mod universes;

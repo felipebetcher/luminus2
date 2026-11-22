@@ -27,7 +27,7 @@
 use std::borrow::Cow;
 
 use luminus_structures::{Integer, Rational};
-use luminus_terms::{Declaration, Known, Operation, Read as _};
+use luminus_terms::{Declaration, Known, Operation};
 
 use luminus_rules::{Array, Chain, FrozenArray, InRun, waits};
 

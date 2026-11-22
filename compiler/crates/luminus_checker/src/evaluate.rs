@@ -179,7 +179,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return None;
         }
         let closed = closure.environment == Environment::EMPTY;
-        let work = closure.source == Source::Work;
+        let work = closure.source.members() == Source::Work;
         if !closed && !work {
             return None;
         }
@@ -1040,7 +1040,13 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
         site: Option<luminus_terms::Site>,
     ) -> (Global, Instance) {
         match target {
-            Target::Own(member) => (Global { source, member }, instance),
+            Target::Own(member) => (
+                Global {
+                    source: source.members(),
+                    member,
+                },
+                instance,
+            ),
             Target::Imported(import) => {
                 let source_of_site = source;
                 let (block, member) = self.world.source(source).imported(import);

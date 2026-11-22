@@ -24,7 +24,7 @@
 //! context); the fields of a branch, the type of what it takes apart and
 //! a binder read for each field.
 
-use luminus_terms::{Class, Declaration, Judgment, Read};
+use luminus_terms::{Class, Declaration, Judgment};
 
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Spine, Value};

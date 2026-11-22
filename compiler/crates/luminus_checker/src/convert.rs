@@ -47,7 +47,7 @@
 
 use luminus_rules::{Array, FrozenArray, InRun, Region, Value as _, waits};
 use luminus_terms::{
-    Branch, Declaration, Form, OneKind, Read as _, SequenceStatement, StatementCursor, Terms,
+    Branch, Declaration, Form, OneKind, SequenceStatement, StatementCursor, Terms,
 };
 
 use crate::evaluate::Reader;
@@ -1488,7 +1488,7 @@ fn arms<'w>(
 ///
 /// Time: O(the nodes of the branches). Space: the variables read.
 fn branches_read(
-    block: &luminus_terms::Block,
+    block: crate::sources::SourceTerms<'_>,
     term: luminus_terms::Term,
 ) -> Vec<(u32, Option<u32>)> {
     let mut pending: Vec<(luminus_terms::Term, u32)> = Vec::new();

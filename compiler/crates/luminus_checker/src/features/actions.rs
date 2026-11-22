@@ -409,7 +409,7 @@ fn mentioned<'w, 'b>(
             Some(Declaration::Definition { .. } | Declaration::Declared { .. }),
             luminus_terms::Acts::Yes { rank },
         ) => Some(match global.source {
-            Source::Work => Reason::Rank(rank),
+            Source::Work | Source::Written => Reason::Rank(rank),
             Source::Imported(_) => Reason::Own,
         }),
         (Some(Declaration::External { .. }), _) => {
@@ -710,7 +710,7 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
             // A function of another block is reached only through a
             // definition that is no action, whose body runs none.
             Source::Imported(_) => true,
-            Source::Work => callee.acting.acts.is_none(),
+            Source::Work | Source::Written => callee.acting.acts.is_none(),
         },
         Node::Waits { head, spine } => {
             let eliminations = world.store.eliminations(spine);

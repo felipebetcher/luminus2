@@ -26,7 +26,7 @@
 //! array, each a step.
 
 use luminus_structures::natural;
-use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, Stating, Table};
+use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Stating, Table};
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};

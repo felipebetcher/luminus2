@@ -60,7 +60,7 @@ use std::collections::BTreeMap;
 use luminus_rules::{FrozenArray, FrozenMap, InRun, Region, waits};
 use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::{Form, Guarded, Problem};
-use luminus_terms::{Declaration, Known, Operation, Read as _};
+use luminus_terms::{Declaration, Known, Operation};
 
 mod fractions;
 

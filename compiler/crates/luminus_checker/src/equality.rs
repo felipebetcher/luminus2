@@ -51,7 +51,7 @@ use std::sync::Arc;
 use luminus_structures::{Filled, Handle, Interned};
 
 use luminus_terms::{
-    Binder, Block, Declaration, Default, Form, Kind, Known, Read, Stating, Term, TermBuilder,
+    Binder, Block, Declaration, Default, Form, Kind, Known, Stating, Term, TermBuilder,
 };
 
 use crate::evaluate::Reader;

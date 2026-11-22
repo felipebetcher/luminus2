@@ -88,7 +88,7 @@ use luminus_rules::{Array, Feature, Question, Refusal, Value as _, ValueId, indi
 use crate::features::properties::Answered;
 use luminus_rules::{Chain, FrozenArray, InRun, Spent, waits};
 use luminus_structures::{Handle, Integer, Interned, natural};
-use luminus_terms::{Class, Declaration, Kind, Known, Member, Read as _, Table};
+use luminus_terms::{Class, Declaration, Kind, Known, Member, Table};
 
 use crate::World;
 use crate::evaluate::Reader;
