@@ -12,8 +12,17 @@ use luminus_rules::{
 };
 use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Target, Term, TermBuilder};
 
+use crate::forms::Forms;
 use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, made};
-use crate::{Elaborating, Syntax, block_question, language};
+use crate::{Elaborating, Frame, Laid, Laying, Syntax, block_question, core};
+use luminus_structures::Map;
+
+/// The core with `node_term` for every node.
+fn by_hand<'w, 'b: 'w, R: luminus_rules::Rule<Written> + 'w>(
+    node_term: impl Fn(NodeTerm, &'w Elaborating<'b>) -> R + 'w,
+) -> impl Rules<'w, Elaborating<'b>> {
+    core().feature::<Forms, _>(|forms| forms.rule(node_term))
+}
 
 struct Testing;
 impl Feature for Testing {}
@@ -352,7 +361,28 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
 /// A block of definitions, as many as `count`, of `()` at `Type`: the
 /// members, sites, clocks and termination of the block in work, whose
 /// terms the elaborator writes again.
-fn frame(count: usize) -> luminus_terms::Block {
+fn frame(count: usize) -> Frame {
+    framed(frame_block(count))
+}
+
+/// The frame of `block`, a block of definitions, the member of each
+/// statement in turn.
+fn framed(block: luminus_terms::Block) -> Frame {
+    let members = block
+        .members()
+        .map(|member| Laid {
+            statement: member.index() as u32,
+            kind: Laying::Definition,
+        })
+        .collect();
+    Frame {
+        block,
+        members,
+        imports: Map::default(),
+    }
+}
+
+fn frame_block(count: usize) -> luminus_terms::Block {
     let mut builder = TermBuilder::new();
     let members: Vec<_> = (0..count).map(|_| builder.reserve()).collect();
     for member in members {
@@ -395,15 +425,15 @@ fn unified(scenario: Scenario) -> Option<Result<u32, Refusal>> {
     let block = frame(1);
     let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
-        luminus_checker::World::in_work(&block, Order::Any),
+        luminus_checker::World::in_work(&block.block, Order::Any),
         Syntax {
             statements: &[],
-            members: &[],
+            frame: &block,
             names: &names,
             program: &program,
         },
     );
-    let language = language().feature::<Testing, _>(|feature| feature.block(scenario_try));
+    let language = core().feature::<Testing, _>(|feature| feature.block(scenario_try));
     run(language, &world, scenario)
 }
 
@@ -463,11 +493,13 @@ fn two_values_of_one_hole_are_equated() {
 #[rule]
 fn node_term<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
     let written = world.world().growing();
-    let Some(Stands::Node { statement, .. }) = world.hole(question.hole).map(|hole| hole.stands)
+    let Some(Stands::Node { statement, .. }) = world
+        .hole(world.node_asked(question).0)
+        .map(|hole| hole.stands)
     else {
         panic!("a member's hole stands for its statement");
     };
-    Ok(Written(match (question.expected, statement) {
+    Ok(Written(match (world.node_asked(question).1, statement) {
         (None, _) => written.sort(None, None),
         (Some(_), 1) => written.tuple(&[]),
         (Some(_), _) => written.tuple_type(&[]),
@@ -476,21 +508,22 @@ fn node_term<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<W
 
 #[test]
 fn a_member_that_fails_is_named_and_the_others_stand() {
-    let tree = luminus_syntax::parse("a = 1;\nb = 2;\nc = 3;\n".to_owned()).expect("a short text");
+    let tree = luminus_syntax::parse("a: A = 1;\nb: B = 2;\nc: C = 3;\n".to_owned())
+        .expect("a short text");
     let statements: Vec<_> = tree.statements().collect();
     let block = frame(3);
     let (names, program) = (names(), Program::new());
     let world = Elaborating::new(
-        luminus_checker::World::in_work(&block, Order::Any),
+        luminus_checker::World::in_work(&block.block, Order::Any),
         Syntax {
             statements: &statements,
-            members: &[0, 1, 2],
+            frame: &block,
             names: &names,
             program: &program,
         },
     );
     let question = block_question(Order::Any);
-    let Some(Ok(elaborated)) = run(language().rule(node_term), &world, question) else {
+    let Some(Ok(elaborated)) = run(by_hand(node_term), &world, question) else {
         panic!("the block's try ends");
     };
     let said = world.world().members_said(elaborated);
@@ -540,21 +573,22 @@ fn two(clocked: Clocked) -> luminus_terms::Block {
 /// the terms the rule `$node_term` gives its nodes.
 macro_rules! said_of_two {
     ($clocked:expr, $node_term:ident) => {{
-        let tree = luminus_syntax::parse("a = 1;\nb = 2;\n".to_owned()).expect("a short text");
+        let tree =
+            luminus_syntax::parse("a: A = 1;\nb: B = 2;\n".to_owned()).expect("a short text");
         let statements: Vec<_> = tree.statements().collect();
-        let block = two($clocked);
+        let block = framed(two($clocked));
         let (names, program) = (names(), Program::new());
         let world = Elaborating::new(
-            luminus_checker::World::in_work(&block, Order::Any),
+            luminus_checker::World::in_work(&block.block, Order::Any),
             Syntax {
                 statements: &statements,
-                members: &[0, 1],
+                frame: &block,
                 names: &names,
                 program: &program,
             },
         );
         let question = block_question(Order::Any);
-        let Some(Ok(elaborated)) = run(language().rule($node_term), &world, question) else {
+        let Some(Ok(elaborated)) = run(by_hand($node_term), &world, question) else {
             panic!("the block's try ends");
         };
         let said = world.world().members_said(elaborated).to_vec();
@@ -569,11 +603,13 @@ macro_rules! said_of_two {
 /// The statement a node term is asked for, and whether a type is expected
 /// of it: none for a member's type.
 fn asked_of(question: NodeTerm, world: &Elaborating<'_>) -> (u32, bool) {
-    let Some(Stands::Node { statement, .. }) = world.hole(question.hole).map(|hole| hole.stands)
+    let Some(Stands::Node { statement, .. }) = world
+        .hole(world.node_asked(question).0)
+        .map(|hole| hole.stands)
     else {
         panic!("a member's hole stands for its statement");
     };
-    (statement, question.expected.is_some())
+    (statement, world.node_asked(question).1.is_some())
 }
 
 /// A mention of the member of the statement `statement`.

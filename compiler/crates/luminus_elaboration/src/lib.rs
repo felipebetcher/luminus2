@@ -26,6 +26,8 @@
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
 mod block;
+mod forms;
+mod frame;
 mod holes;
 mod unify;
 
@@ -36,7 +38,9 @@ use luminus_structures::{Filled, Interned};
 use luminus_syntax::Statement;
 
 pub use crate::block::block_question;
-pub use crate::holes::{Hole, NodeTerm, Stands, Written};
+pub use crate::forms::NodeForm;
+pub use crate::frame::{Frame, Laid, Laying};
+pub use crate::holes::{Hole, NodeTerm, Reading, Stands, Written};
 pub use crate::unify::Equate;
 
 /// What the elaborator's rules share: the checker's world, the syntax of
@@ -49,18 +53,22 @@ pub struct Elaborating<'b> {
     agains: Interned<(luminus_checker::Unify, Cell, Box<[Cell]>)>,
     /// What the members' verdicts hold (`block.rs`).
     verdicts: Interned<Option<luminus_rules::Refusal>>,
+    /// The names of the variables of the scopes of holes (`forms`).
+    locals: Interned<Box<[Option<luminus_syntax::Token>]>>,
+    /// What each `NodeTerm` asks (`holes.rs`).
+    node_terms: Interned<(Cell, Option<luminus_checker::Value>)>,
 }
 
 /// The statements of the block in work: the statements of its file, and
-/// the index of each of the block's among them, one for each member, in
-/// the order of the text; and what a name of the block stands for, which
+/// the frame of the block, which says the statement and the kind of each
+/// member (`frame.rs`); and what a name of the block stands for, which
 /// reads only the syntax and the modules: the names of its file, given
 /// by the blocks before it, and the modules of the run. Each is complete
 /// before the run, and is read by lookups.
 #[derive(Clone, Copy)]
 pub struct Syntax<'b> {
     pub statements: &'b [Statement<'b>],
-    pub members: &'b [u32],
+    pub frame: &'b Frame,
     pub names: &'b Names,
     pub program: &'b Program,
 }
@@ -75,11 +83,28 @@ impl<'b> Elaborating<'b> {
             holes: Filled::new(),
             agains: Interned::new(),
             verdicts: Interned::new(),
+            locals: Interned::new(),
+            node_terms: Interned::new(),
         }
     }
 
     pub fn world(&self) -> &World<'b> {
         &self.world
+    }
+
+    /// A refusal of a rule for a node: placed at the node of the
+    /// innermost hole whose question sees it (`holes.rs`).
+    pub(crate) fn node_fault(
+        &self,
+        _hole: Cell,
+        wrong: luminus_checker::Wrong,
+    ) -> luminus_rules::Refusal {
+        self.world.block_refusal(wrong)
+    }
+
+    /// The syntax of the block in work.
+    pub fn syntax(&self) -> Syntax<'b> {
+        self.syntax
     }
 
     /// The entry of `hole`, written where it was made.
@@ -104,6 +129,11 @@ impl AsRef<Kept> for Elaborating<'_> {
 /// questions of a term that is a hole, `Unify`, `Prune`, the block, and the
 /// equation of two values of one hole.
 pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
+    forms::listed(core())
+}
+
+/// The language with no rule for a form of the syntax.
+pub(crate) fn core<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
     let elaborating = luminus_checker::language()
         .lifted::<Elaborating<'b>>()
         .feature::<Typing, _>(|typing| {

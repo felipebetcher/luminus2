@@ -634,6 +634,9 @@ pub enum Wrong {
     Mend,
     /// A form the checker has no rule for yet.
     Unread(luminus_terms::Tag),
+    /// A form of the source the elaborator has no rule for yet, by the
+    /// name of its node.
+    Unwritten(&'static str),
     /// A rule of a feature the checker does not have yet, met inside a
     /// form it reads.
     Missing(Missing),
@@ -854,6 +857,17 @@ pub struct Fault {
     pub member: Option<Member>,
     pub(crate) term: Option<(crate::values::Source, Term)>,
     pub wrong: Wrong,
+}
+
+impl Fault {
+    /// The term it was found at, where it is a term of the store that
+    /// grows, the elaborator's.
+    pub fn written_term(&self) -> Option<Term> {
+        match self.term {
+            Some((crate::values::Source::Written, term)) => Some(term),
+            _ => None,
+        }
+    }
 }
 
 impl World<'_> {

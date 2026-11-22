@@ -465,6 +465,20 @@ impl Names {
             .map(|(reach, text)| (*reach, text.as_str()))
     }
 
+    /// What a name of the file stands for where the statement `before`
+    /// stands: a name a statement before it gives, or a `public` name of
+    /// a module bare in the file. O(the modules bare in it) expected.
+    #[must_use]
+    pub fn stands(&self, written: &str, before: u32) -> Option<&Stands> {
+        if let Some(named) = self.entries.get(written) {
+            return (named.statement < before).then_some(&named.stands);
+        }
+        self.header
+            .bare
+            .iter()
+            .find_map(|module| module.field(written).1)
+    }
+
     /// Adds the names a block gives. A name the file has already keeps
     /// what it stood for.
     pub fn add(&mut self, elaborated: &Elaborated) {

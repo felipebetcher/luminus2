@@ -21,24 +21,28 @@
 //! questions it asks cost.
 
 use luminus_checker::{
-    Asked, Check, Expected, Infer, Scope, Source, Typed, Value, Wrong, same_at, typed_alone,
-    value_at,
+    Asked, Check, Infer, Scope, Source, Typed, Value, Wrong, same_at, typed_alone, value_at,
 };
 use luminus_rules::{
     Cell, Question, Refusal, Value as RuleValue, ValueId, ask, hole, require_that, rule,
 };
+use luminus_structures::Handle;
 use luminus_terms::{Form, Term};
 
 use crate::Elaborating;
+use crate::forms::NodeForm;
 
 /// What a hole stands for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Stands {
     /// A node of the source: its statement, by its index among the
-    /// statements of the file, and the node.
+    /// statements of the file, the node, how it is read, and the names
+    /// of the variables of the hole's scope.
     Node {
         statement: u32,
         node: luminus_syntax::Node,
+        reading: Reading,
+        locals: Locals,
     },
     /// A binder a call leaves out: the call's statement and node, and the
     /// binder's place.
@@ -52,6 +56,20 @@ pub enum Stands {
     /// The type of another hole.
     TypeOf(Cell),
 }
+
+/// How a node is read: as the value it writes, or as the type of the
+/// value it writes, as a function written with its body is the signature
+/// of its member.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Reading {
+    Value,
+    Signature,
+}
+
+/// The names of the variables of a scope, by level: a name the source
+/// gives, or none where it gives none. Interned in the world.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Locals(pub(crate) luminus_structures::Handle<Box<[Option<luminus_syntax::Token>]>>);
 
 /// What is kept beside a hole.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -68,22 +86,52 @@ pub struct Hole {
 /// for each form of the syntax answers it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeTerm {
-    pub hole: Cell,
-    pub expected: Option<Value>,
+    /// The hole and the type asked, interned in the world.
+    asked: Handle<(Cell, Option<Value>)>,
+    /// The form of the node, the question's subject: the rule of the form
+    /// answers it.
+    pub form: NodeForm,
 }
 
 impl RuleValue for NodeTerm {
     fn id(self) -> ValueId {
-        (self.hole, Expected(self.expected)).id()
+        (self.asked, self.form.word()).id()
     }
     fn of(id: ValueId) -> NodeTerm {
-        let (hole, Expected(expected)) = <(Cell, Expected)>::of(id);
-        NodeTerm { hole, expected }
+        let (asked, form) = <(Handle<(Cell, Option<Value>)>, u32)>::of(id);
+        NodeTerm {
+            asked,
+            form: NodeForm::of_word(form),
+        }
+    }
+}
+
+impl<'b> Elaborating<'b> {
+    /// The term written for the node `hole` stands for, at `expected`.
+    pub fn node_term(&self, hole: Cell, expected: Option<Value>) -> NodeTerm {
+        let form = self.node_form(
+            self.hole(hole)
+                .expect("a hole that stands for a node has an entry")
+                .stands,
+        );
+        NodeTerm {
+            asked: self.node_terms.intern((hole, expected)),
+            form,
+        }
+    }
+
+    /// The hole a node term is asked of, and the type asked.
+    pub fn node_asked(&self, question: NodeTerm) -> (Cell, Option<Value>) {
+        *self.node_terms.get(question.asked)
     }
 }
 
 impl Question for NodeTerm {
     type Answer = Written;
+    type Owner = crate::forms::Forms;
+    fn subject(self) -> Option<std::any::TypeId> {
+        Some(self.form.kind())
+    }
     fn join(self, first: Written, second: Written) -> Option<Written> {
         (first == second).then_some(first)
     }
@@ -191,11 +239,9 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
             if !in_place {
                 return Err(checker.fault(asked, Wrong::Malformed));
             }
-            let Written(term) = ask(NodeTerm {
-                hole: cell,
-                expected,
-            })
-            .await?;
+            let Written(term) = ask(world.node_term(cell, expected))
+                .await
+                .map_err(|refused| placed(asked, refused, world))?;
             let at = asked.of_term(term, Source::Written);
             let hole_value = value_at(asked, asked.term(), checker).await?;
             let term_value = value_at(at, term, checker).await?;
@@ -204,6 +250,7 @@ fn hole_typed<'w, 'b>(asked: Asked, world: &'w Elaborating<'b>) -> Result<Typed,
                 Some(_) => ask(checker.check(at)).await,
                 None => ask(checker.infer(at)).await,
             }
+            .map_err(|refused| placed(asked, refused, world))
         }
         Stands::LeftOut { .. } | Stands::PrunedFrom(_) | Stands::TypeOf(_) => {
             let type_ = expected
@@ -241,4 +288,21 @@ fn mention(asked: Asked, world: &Elaborating<'_>) -> Option<(Cell, Hole, Option<
         None => None,
     };
     Some((cell, entry, type_term, in_place))
+}
+
+/// `refused`, placed at the hole `asked` is of where no hole inside placed
+/// it: a fault whose term is no mention of a hole is made again at this
+/// one.
+fn placed(asked: Asked, refused: Refusal, world: &Elaborating<'_>) -> Refusal {
+    let checker = &world.world;
+    let Some(fault) = checker.fault_of(refused) else {
+        return refused;
+    };
+    let at_a_hole = fault
+        .written_term()
+        .is_some_and(|term| matches!(checker.growing().form(term), Form::Unknown { .. }));
+    match at_a_hole {
+        true => refused,
+        false => checker.fault(asked, fault.wrong),
+    }
 }
