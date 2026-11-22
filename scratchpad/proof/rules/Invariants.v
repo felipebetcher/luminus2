@@ -389,11 +389,13 @@ Definition equations_around (m : machine) :=
   made_around m (gid h) (hole_key x) = true /\
   exists hs, holes_of shape_of v = Some hs /\ forall y, In y hs -> made_around m (gid h) (hole_key y) = true.
 
-(* The layers from a group out to the innermost round have a unifier as
-   a step ends: a tell is judged against them, and a group whose layer
-   the store around refutes fails at the end of the step. The search
-   checks it on every state reached (`layers agree`). *)
+(* The layers of every group's chain have a unifier as a step ends: the
+   group reads and is judged against them, and a group whose layer the
+   store around refutes fails at the end of the step (`refuted`). The
+   search checks it on every state reached (`layers agree`). *)
 Definition layers_agree (m : machine) :=
-  forall g, agree shape_of m (filter (fun x => existsb (same_path (gid x)) (upto_round m (chain m g))) (groups m)) [] = Some true.
+  forall h, In h (groups m) ->
+  let eqs := map (fun e => equation (fst e) (snd e)) (flat_map (fun x => equations (layer_of m x)) (chain m (gid h))) in
+  exists s, unify shape_of (unify_fuel shape_of [] eqs) (depth_of m) [] eqs = Solved s.
 
 End Invariants.

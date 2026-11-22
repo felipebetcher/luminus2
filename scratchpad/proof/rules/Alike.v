@@ -97,13 +97,6 @@ Qed.
 Ltac seven := split; [| split; [| split; [| split; [| split; [| split]]]]].
 Ltac six := split; [| split; [| split; [| split; [| split]]]].
 
-Lemma owed_alike_refl o : owed_alike o o.
-Proof. unfold owed_alike. split; [reflexivity|split; apply Permutation_refl]. Qed.
-Lemma owed_alike_sym o o' : owed_alike o o' -> owed_alike o' o.
-Proof. intros (A & B & C). split; [auto|split; apply Permutation_sym; auto]. Qed.
-Lemma owed_alike_trans o o' o'' : owed_alike o o' -> owed_alike o' o'' -> owed_alike o o''.
-Proof. intros (A & B & C) (A' & B' & C'). split; [congruence|split; eapply Permutation_trans; eauto]. Qed.
-
 Lemma layer_alike_refl l : layer_alike l l.
 Proof. split; [reflexivity|apply Permutation_refl]. Qed.
 Lemma layer_alike_sym l l' : layer_alike l l' -> layer_alike l' l.
@@ -114,24 +107,22 @@ Proof. intros [A B] [A' B']. split; [intro f; rewrite A; apply A'|eapply Permuta
 Lemma group_alike_refl h : group_alike h h.
 Proof.
   unfold group_alike. repeat split; try reflexivity; try tauto.
-  all: first [apply Permutation_refl | apply up_to_refl; apply owed_alike_refl].
+  all: apply Permutation_refl.
 Qed.
 Lemma group_alike_sym h h' : group_alike h h' -> group_alike h' h.
 Proof.
-  unfold group_alike; intros (A & B & C & D & [E E'] & F & G & O).
-  refine (conj (eq_sym A) (conj (eq_sym B) (conj (eq_sym C) (conj (eq_sym D) (conj (conj (eq_sym E) (eq_sym E')) (conj _ (conj _ _))))))).
+  unfold group_alike; intros (A & B & C & D & [E E'] & F & G).
+  refine (conj (eq_sym A) (conj (eq_sym B) (conj (eq_sym C) (conj (eq_sym D) (conj (conj (eq_sym E) (eq_sym E')) (conj _ _)))))).
   - apply layer_alike_sym; exact F.
   - intro c; symmetry; apply G.
-  - apply (up_to_sym owed_alike); [apply owed_alike_sym|exact O].
 Qed.
 Lemma group_alike_trans h h' h'' : group_alike h h' -> group_alike h' h'' -> group_alike h h''.
 Proof.
-  unfold group_alike; intros (A & B & C & D & [E E2] & F & G & O) (A' & B' & C' & D' & [E' E2'] & F' & G' & O').
+  unfold group_alike; intros (A & B & C & D & [E E2] & F & G) (A' & B' & C' & D' & [E' E2'] & F' & G').
   refine (conj (eq_trans A A') (conj (eq_trans B B') (conj (eq_trans C C') (conj (eq_trans D D')
-            (conj (conj (eq_trans E E') (eq_trans E2 E2')) (conj _ (conj _ _))))))).
+            (conj (conj (eq_trans E E') (eq_trans E2 E2')) (conj _ _)))))).
   - apply (layer_alike_trans _ _ _ F F').
   - intro c. rewrite G. apply G'.
-  - apply (up_to_trans owed_alike _ (owes h')); [apply owed_alike_trans|exact O|exact O'].
 Qed.
 
 (* What is set aside nests: an induction that reaches every set-aside

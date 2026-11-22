@@ -2,8 +2,8 @@
    and only grows with them.
 
    Over `../Machine.v`'s own unifier (`walk`, `resolve`, `occurs`,
-   `unify`, `free_holes`), for any binder of variables and any choice of
-   which of two variables is bound. A store is read as a substitution
+   `unify`, `free_holes`), whose variables are holes, for any choice of
+   which of two holes is bound. A store is read as a substitution
    (`res`: a binding added at the head replaces its variable in what the
    rest resolves to), and a store or a list of equations by the
    substitutions that unify it (`models`, `sat`). This is the proof that
@@ -35,22 +35,19 @@
      store of layers (`store_of`) is the same in every order where the
      layers agree. Where they disagree it passes over the later of two
      equations, and what it gives follows their order
-     (`disagreeing_layers_follow_order`); the machine fails a frame,
-     round or group whose equations disagree at the end of the step.
-   - `agree_order_free`, `agree_permutation`, `agree_grows`: `agree`
-     reads the equations of the layers and the obligations as a set; a
-     disagreement stays one as they grow, while the obligations already
-     there keep the holes they bind as their own (`binder_of`).
+     (`disagreeing_layers_follow_order`); as a step ends the layers of
+     every chain agree, since the machine fails each group whose script
+     the store around refutes (`refuted`).
 
-   The fuel. `unify_fuel` stays the machine's constant. A finished
-   outcome does not depend on the fuel (`unify_more`), and some fuel
-   always finishes (`unify_finishes`), by Martelli and Montanari's
+   The fuel. A finished outcome does not depend on the fuel
+   (`unify_more`), and some fuel always finishes (`unify_finishes`), by
+   Martelli and Montanari's
    measure: a binding takes one variable from those the equations name
    resolved, and every other step shortens the equations resolved. The
    measure needs terms of finite size: a value's parts are smaller than
    it (`parts_smaller`), as they are where a term is made after its
-   parts. The machine reads nothing cut short as an answer: `store_of`,
-   `named` and `agree` give None there, and a walk that finished named
+   parts. The machine reads nothing cut short as an answer: `store_of`
+   and `named` give None there, and a walk that finished named
    every hole (`free_holes_sound`), at any fuel. So every theorem here
    speaks of what finished, at whatever fuel: the store `store_of` made
    (`store_of_made`), the holes `named` gave. *)
@@ -60,39 +57,9 @@ Import ListNotations.
 
 Transparent unify free_holes.
 
-Lemma path_eq a b : same_path a b = true <-> a = b.
-Proof.
-  revert b; induction a as [|x a IH]; intros [|y b]; simpl; split; intro E; try discriminate; auto.
-  - apply andb_prop in E as [E1 E2]. apply Nat.eqb_eq in E1. apply IH in E2. subst. reflexivity.
-  - injection E as -> ->. rewrite Nat.eqb_refl. simpl. apply IH. reflexivity.
-Qed.
-
-Lemma runs_eq a b : same_runs a b = true <-> a = b.
-Proof.
-  revert b; induction a as [|[g x] a IH]; intros [|[h y] b]; simpl; split; intro E; try discriminate; auto.
-  - apply andb_prop in E as [E E3]. apply andb_prop in E as [E1 E2].
-    apply path_eq in E1. apply Nat.eqb_eq in E2. apply IH in E3. subst. reflexivity.
-  - injection E as -> -> ->. rewrite (proj2 (path_eq h h) eq_refl), Nat.eqb_refl. simpl. apply IH. reflexivity.
-Qed.
-
-Lemma var_eq a b : same_var a b = true <-> a = b.
-Proof.
-  destruct a as [p x], b as [q y]. unfold same_var. simpl. split; intro E.
-  - apply andb_prop in E as [E1 E2]. apply runs_eq in E1. apply Nat.eqb_eq in E2. subst. reflexivity.
-  - injection E as -> ->. rewrite (proj2 (runs_eq q q) eq_refl), Nat.eqb_refl. reflexivity.
-Qed.
-
-Definition var_dec (a b : var) : {a = b} + {a <> b}.
-Proof.
-  destruct (same_var a b) eqn:E; [left; apply var_eq; exact E | right; intro H; apply var_eq in H; congruence].
-Defined.
-
-Lemma same_var_false a b : a <> b -> same_var a b = false.
-Proof. intro H. destruct (same_var a b) eqn:E; auto. apply var_eq in E. contradiction. Qed.
-
 (* ------------------------------------------------------------ terms *)
 
-#[warnings="-register-all"] Inductive term := TV (x : var) | TF (h : nat) (ts : list term).
+#[warnings="-register-all"] Inductive term := TV (x : nat) | TF (h : nat) (ts : list term).
 
 Section term_rect.
 Variable P : term -> Prop.
@@ -107,8 +74,8 @@ Fixpoint term_rect' (t : term) : P t :=
 End term_rect.
 
 Fixpoint tsize (t : term) : nat := match t with TV _ => 1 | TF _ ts => S (list_sum (map tsize ts)) end.
-Fixpoint subst (th : var -> term) (t : term) : term := match t with TV x => th x | TF h ts => TF h (map (subst th) ts) end.
-Fixpoint vars (t : term) : list var := match t with TV x => [x] | TF _ ts => flat_map vars ts end.
+Fixpoint subst (th : nat -> term) (t : term) : term := match t with TV x => th x | TF h ts => TF h (map (subst th) ts) end.
+Fixpoint vars (t : term) : list nat := match t with TV x => [x] | TF _ ts => flat_map vars ts end.
 
 Lemma tsize_pos t : 1 <= tsize t.
 Proof. destruct t; simpl; lia. Qed.
@@ -192,8 +159,8 @@ Proof. induction l; simpl; congruence. Qed.
 Lemma find_var_in s z b : find_var s z = Some b -> In (z, b) s.
 Proof.
   induction s as [|[x c] s IH]; simpl; [discriminate|].
-  destruct (same_var x z) eqn:E; intro H.
-  - injection H as <-. apply var_eq in E. subst. left. reflexivity.
+  destruct (Nat.eqb x z) eqn:E; intro H.
+  - injection H as <-. apply Nat.eqb_eq in E. subst. left. reflexivity.
   - right. auto.
 Qed.
 
@@ -204,7 +171,7 @@ Qed.
    ([mu1], [mu2]) some equations: what each binds anew, and the variables
    of what those resolve to, meet class by class. *)
 Section Classes.
-Variables mu1 mu2 nu1 nu2 : var -> term.
+Variables mu1 mu2 nu1 nu2 : nat -> term.
 Hypothesis F1 : forall z, subst mu1 (mu2 z) = mu1 z.
 Hypothesis F2 : forall z, subst mu2 (mu1 z) = mu2 z.
 Hypothesis G1 : forall z, subst nu1 (nu2 z) = nu1 z.
@@ -213,14 +180,14 @@ Hypothesis I1 : forall z w, In w (vars (mu1 z)) -> mu1 w = TV w /\ nu1 w = TV w.
 Hypothesis I2 : forall z w, In w (vars (mu2 z)) -> mu2 w = TV w.
 Hypothesis J2 : forall z w, In w (vars (nu2 z)) -> nu2 w = TV w.
 
-Definition moved (nu mu : var -> term) x := nu x = TV x /\ mu x <> TV x.
-Definition touched (nu mu : var -> term) w := moved nu mu w \/ exists v, moved nu mu v /\ In w (vars (mu v)).
+Definition moved (nu mu : nat -> term) x := nu x = TV x /\ mu x <> TV x.
+Definition touched (nu mu : nat -> term) w := moved nu mu w \/ exists v, moved nu mu v /\ In w (vars (mu v)).
 
-Lemma var_image (A B : var -> term) z q : subst A (B z) = TV q -> exists r, B z = TV r /\ A r = TV q.
+Lemma var_image (A B : nat -> term) z q : subst A (B z) = TV q -> exists r, B z = TV r /\ A r = TV q.
 Proof. destruct (B z) as [r|h ts]; simpl; [eauto|discriminate]. Qed.
 
-Lemma is_var_dec (t : term) (r : var) : {t = TV r} + {t <> TV r}.
-Proof. destruct t as [q|h ts]; [destruct (var_dec q r); [left; congruence|right; congruence]|right; discriminate]. Qed.
+Lemma is_var_dec (t : term) (r : nat) : {t = TV r} + {t <> TV r}.
+Proof. destruct t as [q|h ts]; [destruct (Nat.eq_dec q r); [left; congruence|right; congruence]|right; discriminate]. Qed.
 
 Lemma moved_class w : moved nu1 mu1 w -> exists y, touched nu2 mu2 y /\ mu2 w = mu2 y.
 Proof.
@@ -234,13 +201,13 @@ Proof.
   assert (Du : u <> w) by (intros ->; contradiction).
   destruct (I1 w u ltac:(rewrite Eu; left; auto)) as [Mu1 Nu1].
   destruct (is_var_dec (nu2 u) u) as [N2u|N2u].
-  - destruct (var_dec u r) as [->|Dur].
+  - destruct (Nat.eq_dec u r) as [->|Dur].
     + rewrite Nu1 in Nr. injection Nr as ->. contradiction.
     + exists u. split; [left; split; auto; rewrite Mu; congruence|]. rewrite Hw, Mu. reflexivity.
   - pose proof (G1 u) as Gu. rewrite Nu1 in Gu. destruct (var_image nu1 nu2 u u Gu) as [q [Eq Nq]].
     assert (Rq : nu2 q = TV q) by (apply (J2 u q); rewrite Eq; left; auto).
     assert (Mq : mu2 q = TV r) by (rewrite <- Mu, <- (H2 u), Eq; reflexivity).
-    destruct (var_dec q r) as [->|Dqr].
+    destruct (Nat.eq_dec q r) as [->|Dqr].
     + rewrite Nr in Nq. injection Nq as ->. contradiction.
     + exists q. split; [left; split; auto; rewrite Mq; congruence|]. rewrite Hw, Mq. reflexivity.
 Qed.
@@ -275,46 +242,44 @@ Variable shape_of : nat -> shape.
 (* Terms of finite size: a value's parts are smaller than it. *)
 Variable size : nat -> nat.
 Hypothesis parts_smaller : forall v h a x, shape_of v = Rigid h a -> In x a -> size x < size v.
-Variable binder : runs -> nat -> runs.
+Local Abbreviation walk := (walk shape_of).
+Local Abbreviation resolve := (resolve shape_of).
+Local Abbreviation occurs := (occurs shape_of).
+Local Abbreviation unify := (unify shape_of).
+Local Abbreviation free_holes := (free_holes shape_of).
 
-Local Abbreviation walk := (walk shape_of binder).
-Local Abbreviation resolve := (resolve shape_of binder).
-Local Abbreviation occurs := (occurs shape_of binder).
-Local Abbreviation unify := (unify shape_of binder).
-Local Abbreviation free_holes := (free_holes shape_of binder).
-
-Fixpoint den_in (fuel : nat) (ctx : runs) (v : nat) : term :=
+Fixpoint den_in (fuel : nat) (v : nat) : term :=
   match fuel with
   | 0 => TF 0 []
-  | S n => match shape_of v with Refers c => TV (binder ctx c, c) | Rigid h a => TF h (map (den_in n ctx) a) end
+  | S n => match shape_of v with Refers c => TV c | Rigid h a => TF h (map (den_in n) a) end
   end.
-(* What a value read in [ctx] denotes. *)
-Definition den ctx v := den_in (S (size v)) ctx v.
+(* What a value denotes. *)
+Definition den v := den_in (S (size v)) v.
 
-Lemma den_in_enough n m ctx v : size v < n -> size v < m -> den_in n ctx v = den_in m ctx v.
+Lemma den_in_enough n m v : size v < n -> size v < m -> den_in n v = den_in m v.
 Proof.
   revert m v; induction n as [|n IH]; intros [|m] v Hn Hm; try lia. simpl.
   destruct (shape_of v) as [c|h a] eqn:S; auto. f_equal. apply map_ext_in. intros x Hx.
   pose proof (parts_smaller v h a x S Hx). apply IH; lia.
 Qed.
 
-Lemma den_rigid ctx v h a : shape_of v = Rigid h a -> den ctx v = TF h (map (den ctx) a).
+Lemma den_rigid v h a : shape_of v = Rigid h a -> den v = TF h (map den a).
 Proof.
   intro S. unfold den at 1. simpl. rewrite S. f_equal. apply map_ext_in. intros x Hx.
   pose proof (parts_smaller v h a x S Hx). unfold den. apply den_in_enough; lia.
 Qed.
 
-Lemma den_refers ctx v c : shape_of v = Refers c -> den ctx v = TV (binder ctx c, c).
+Lemma den_refers v c : shape_of v = Refers c -> den v = TV c.
 Proof. intro S. unfold den. simpl. rewrite S. reflexivity. Qed.
 
-Definition dside (x : side) : term := match x with Of_hole c => TV c | Of_value ctx v => den ctx v end.
+Definition dside (x : side) : term := match x with Of_hole c => TV c | Of_value v => den v end.
 Definition dbound (b : bound) : term := dside (side_of b).
 
-Definition one (x : var) (u : term) : var -> term := fun z => if var_dec z x then u else TV z.
+Definition one (x : nat) (u : term) : nat -> term := fun z => if Nat.eq_dec z x then u else TV z.
 
 (* What a store resolves each variable to: a binding added at the head
    replaces its variable in what the rest resolves to. *)
-Fixpoint res (s : list (var * bound)) : var -> term :=
+Fixpoint res (s : list (nat * bound)) : nat -> term :=
   match s with
   | [] => TV
   | (x, b) :: s' => fun y => subst (one x (subst (res s') (dbound b))) (res s' y)
@@ -324,15 +289,15 @@ Definition rs s t := subst (res s) t.
 (* A store as unification builds it: each binding of a variable unbound
    before it, to a variable unbound before it or to a value with a rigid
    head that, resolved, does not hold the variable. *)
-Inductive wf : list (var * bound) -> Prop :=
+Inductive wf : list (nat * bound) -> Prop :=
 | wf_nil : wf []
 | wf_hole s x y : wf s -> find_var s x = None -> find_var s y = None -> x <> y -> wf ((x, To_hole y) :: s)
-| wf_value s x ctx v h a : wf s -> find_var s x = None -> shape_of v = Rigid h a ->
-    ~ In x (vars (rs s (den ctx v))) -> wf ((x, To_value ctx v) :: s).
+| wf_value s x v h a : wf s -> find_var s x = None -> shape_of v = Rigid h a ->
+    ~ In x (vars (rs s (den v))) -> wf ((x, To_value v) :: s).
 
-Definition models (th : var -> term) (s : list (var * bound)) : Prop :=
+Definition models (th : nat -> term) (s : list (nat * bound)) : Prop :=
   Forall (fun e => th (fst e) = subst th (dbound (snd e))) s.
-Definition sat (th : var -> term) (eqs : list (side * side)) : Prop :=
+Definition sat (th : nat -> term) (eqs : list (side * side)) : Prop :=
   Forall (fun e => subst th (dside (fst e)) = subst th (dside (snd e))) eqs.
 
 Lemma rs_cons s x b t : rs ((x, b) :: s) t = subst (one x (rs s (dbound b))) (rs s t).
@@ -340,42 +305,42 @@ Proof. unfold rs. rewrite subst_subst. reflexivity. Qed.
 
 Lemma res_unbound s z : wf s -> find_var s z = None -> res s z = TV z.
 Proof.
-  intro W; induction W as [|s x y W IH|s x ctx v h a W IH]; intro F; simpl in *; auto;
-    destruct (same_var x z) eqn:E; try discriminate; rewrite IH by exact F; simpl; unfold one;
-    destruct (var_dec z x); auto; subst; rewrite (proj2 (var_eq x x) eq_refl) in E; discriminate.
+  intro W; induction W as [|s x y W IH|s x v h a W IH]; intro F; simpl in *; auto;
+    destruct (Nat.eqb x z) eqn:E; try discriminate; rewrite IH by exact F; simpl; unfold one;
+    destruct (Nat.eq_dec z x); auto; subst; rewrite (Nat.eqb_refl x) in E; discriminate.
 Qed.
 
 Lemma wf_inv s x b : wf ((x, b) :: s) ->
   wf s /\ find_var s x = None /\ ~ In x (vars (rs s (dbound b))) /\ rs s (dbound b) <> TV x /\
-  match b with To_hole y => find_var s y = None | To_value _ v => exists h a, shape_of v = Rigid h a end.
+  match b with To_hole y => find_var s y = None | To_value v => exists h a, shape_of v = Rigid h a end.
 Proof.
-  intro W. inversion W as [|s' x' y W' F Fy N|s' x' ctx v h a W' F S N]; subst.
+  intro W. inversion W as [|s' x' y W' F Fy N|s' x' v h a W' F S N]; subst.
   - unfold dbound, rs. simpl. rewrite (res_unbound s y W' Fy). simpl.
     repeat split; auto; [intros [E|[]]; auto | congruence].
   - unfold dbound. simpl. repeat split; auto; [|eauto].
-    unfold rs. rewrite (den_rigid ctx v h a S). simpl. discriminate.
+    unfold rs. rewrite (den_rigid v h a S). simpl. discriminate.
 Qed.
 
 Lemma vars_res_unbound s y w : wf s -> In w (vars (res s y)) -> find_var s w = None.
 Proof.
-  intro W; revert y w; induction W as [|s x y0 W IH F Fy N|s x ctx v h a W IH F S N]; intros y w.
+  intro W; revert y w; induction W as [|s x y0 W IH F Fy N|s x v h a W IH F S N]; intros y w.
   - simpl. intros [<-|[]]. reflexivity.
   - assert (WW : wf ((x, To_hole y0) :: s)) by (constructor; auto).
     destruct (wf_inv _ _ _ WW) as [_ [_ [Nx _]]].
     simpl. intro H. apply vars_subst in H as [z [Hz Hw]]. pose proof (IH _ _ Hz) as Fz.
-    unfold one in Hw. destruct (var_dec z x) as [->|D].
+    unfold one in Hw. destruct (Nat.eq_dec z x) as [->|D].
     + assert (find_var s w = None).
       { first [exact (IH _ _ Hw) | (apply vars_subst in Hw as [z' [_ Hw']]; exact (IH _ _ Hw'))]. }
-      destruct (same_var x w) eqn:E; auto. apply var_eq in E. subst. contradiction.
-    + destruct Hw as [<-|[]]. destruct (same_var x z) eqn:E; auto. apply var_eq in E. subst. contradiction.
-  - assert (WW : wf ((x, To_value ctx v) :: s)) by (econstructor; eauto).
+      destruct (Nat.eqb x w) eqn:E; auto. apply Nat.eqb_eq in E. subst. contradiction.
+    + destruct Hw as [<-|[]]. destruct (Nat.eqb x z) eqn:E; auto. apply Nat.eqb_eq in E. subst. contradiction.
+  - assert (WW : wf ((x, To_value v) :: s)) by (econstructor; eauto).
     destruct (wf_inv _ _ _ WW) as [_ [_ [Nx _]]].
     simpl. intro H. apply vars_subst in H as [z [Hz Hw]]. pose proof (IH _ _ Hz) as Fz.
-    unfold one in Hw. destruct (var_dec z x) as [->|D].
+    unfold one in Hw. destruct (Nat.eq_dec z x) as [->|D].
     + assert (find_var s w = None).
       { first [exact (IH _ _ Hw) | (apply vars_subst in Hw as [z' [_ Hw']]; exact (IH _ _ Hw'))]. }
-      destruct (same_var x w) eqn:E; auto. apply var_eq in E. subst. contradiction.
-    + destruct Hw as [<-|[]]. destruct (same_var x z) eqn:E; auto. apply var_eq in E. subst. contradiction.
+      destruct (Nat.eqb x w) eqn:E; auto. apply Nat.eqb_eq in E. subst. contradiction.
+    + destruct Hw as [<-|[]]. destruct (Nat.eqb x z) eqn:E; auto. apply Nat.eqb_eq in E. subst. contradiction.
 Qed.
 
 Lemma vars_rs_unbound s t w : wf s -> In w (vars (rs s t)) -> find_var s w = None.
@@ -384,7 +349,7 @@ Proof. intros W H. unfold rs in H. apply vars_subst in H as [z [_ H]]. exact (va
 Lemma subst_one_out x u t : ~ In x (vars t) -> subst (one x u) t = t.
 Proof.
   intro N. rewrite <- (subst_var t) at 2. apply subst_ext. intros z Hz. unfold one.
-  destruct (var_dec z x); auto. subst. contradiction.
+  destruct (Nat.eq_dec z x); auto. subst. contradiction.
 Qed.
 
 Lemma res_cons_eq s x b y : res ((x, b) :: s) y = subst (one x (rs s (dbound b))) (res s y).
@@ -394,7 +359,7 @@ Lemma res_head s x b : wf s -> find_var s x = None -> ~ In x (vars (rs s (dbound
   res ((x, b) :: s) x = rs ((x, b) :: s) (dbound b).
 Proof.
   intros W F N. rewrite rs_cons, (subst_one_out _ _ _ N), res_cons_eq, (res_unbound s x W F).
-  simpl. unfold one. destruct (var_dec x x); congruence.
+  simpl. unfold one. destruct (Nat.eq_dec x x); congruence.
 Qed.
 
 (* The store's resolution is a unifier of it. *)
@@ -414,7 +379,7 @@ Proof.
   destruct (wf_inv _ _ _ W) as [Ws _].
   inversion M as [|e l Hx Ms]; subst. cbn [fst snd] in Hx. specialize (IH Ws Ms).
   rewrite res_cons_eq, subst_subst. transitivity (subst th (res s y)); [|apply IH]. apply subst_ext. intros z _. unfold one.
-  destruct (var_dec z x) as [->|]; auto. rewrite Hx. unfold rs. rewrite subst_subst.
+  destruct (Nat.eq_dec z x) as [->|]; auto. rewrite Hx. unfold rs. rewrite subst_subst.
   apply subst_ext. intros; apply IH.
 Qed.
 
@@ -428,55 +393,55 @@ Lemma res_bound s z : wf s -> find_var s z <> None -> res s z <> TV z.
 Proof.
   induction s as [|[x b] s IH]; intros W B; [simpl in B; congruence|].
   destruct (wf_inv _ _ _ W) as [Ws [F [N [U Hb]]]].
-  rewrite res_cons_eq. simpl in B. destruct (same_var x z) eqn:E.
-  - apply var_eq in E. subst. rewrite (res_unbound s z Ws F). simpl. unfold one. destruct (var_dec z z); congruence.
+  rewrite res_cons_eq. simpl in B. destruct (Nat.eqb x z) eqn:E.
+  - apply Nat.eqb_eq in E. subst. rewrite (res_unbound s z Ws F). simpl. unfold one. destruct (Nat.eq_dec z z); congruence.
   - specialize (IH Ws B). destruct (res s z) eqn:R; simpl; [|discriminate].
-    unfold one. destruct (var_dec x0 x) as [->|D]; [|congruence].
+    unfold one. destruct (Nat.eq_dec x0 x) as [->|D]; [|congruence].
     intro Q. assert (Hz : In z (vars (rs s (dbound b)))) by (rewrite Q; left; auto).
     apply (vars_rs_unbound s _ z Ws) in Hz. contradiction.
 Qed.
 
 (* ------------------------------------------------------------ walking the store *)
 
-Fixpoint pos (s : list (var * bound)) (w : var) : nat :=
-  match s with [] => 0 | (x, _) :: s' => if same_var x w then length s else pos s' w end.
+Fixpoint pos (s : list (nat * bound)) (w : nat) : nat :=
+  match s with [] => 0 | (x, _) :: s' => if Nat.eqb x w then length s else pos s' w end.
 
 Lemma pos_le s w : pos s w <= length s.
-Proof. induction s as [|[x b] s IH]; simpl; auto. destruct (same_var x w); lia. Qed.
+Proof. induction s as [|[x b] s IH]; simpl; auto. destruct (Nat.eqb x w); lia. Qed.
 
 Lemma pos_none s w : find_var s w = None -> pos s w = 0.
-Proof. induction s as [|[x b] s IH]; simpl; auto. destruct (same_var x w); [discriminate|auto]. Qed.
+Proof. induction s as [|[x b] s IH]; simpl; auto. destruct (Nat.eqb x w); [discriminate|auto]. Qed.
 
 Lemma pos_pos s w : find_var s w <> None -> 1 <= pos s w.
-Proof. induction s as [|[x b] s IH]; simpl; [congruence|]. destruct (same_var x w); auto; lia. Qed.
+Proof. induction s as [|[x b] s IH]; simpl; [congruence|]. destruct (Nat.eqb x w); auto; lia. Qed.
 
 (* A link leads to a variable bound later, or unbound: so no walk is
    longer than the store. *)
 Lemma link_later s z y : wf s -> find_var s z = Some (To_hole y) -> find_var s y = None \/ pos s z < pos s y.
 Proof.
-  intro W; induction W as [|s x y0 W IH F Fy N|s x ctx v h a W IH F S N]; simpl; [discriminate| |].
-  - destruct (same_var x z) eqn:E; intro H.
-    + injection H as <-. left. rewrite same_var_false by congruence. exact Fy.
-    + specialize (IH H). destruct (same_var x y) eqn:Ey.
+  intro W; induction W as [|s x y0 W IH F Fy N|s x v h a W IH F S N]; simpl; [discriminate| |].
+  - destruct (Nat.eqb x z) eqn:E; intro H.
+    + injection H as <-. left. rewrite (proj2 (Nat.eqb_neq _ _)) by congruence. exact Fy.
+    + specialize (IH H). destruct (Nat.eqb x y) eqn:Ey.
       * right. pose proof (pos_le s z). simpl. lia.
       * exact IH.
-  - destruct (same_var x z) eqn:E; intro H; [discriminate|].
-    specialize (IH H). destruct (same_var x y) eqn:Ey.
+  - destruct (Nat.eqb x z) eqn:E; intro H; [discriminate|].
+    specialize (IH H). destruct (Nat.eqb x y) eqn:Ey.
     + right. pose proof (pos_le s z). simpl. lia.
     + exact IH.
 Qed.
 
-Lemma value_rigid s z ctx w : wf s -> find_var s z = Some (To_value ctx w) -> exists h a, shape_of w = Rigid h a.
+Lemma value_rigid s z w : wf s -> find_var s z = Some (To_value w) -> exists h a, shape_of w = Rigid h a.
 Proof.
-  intro W; induction W as [|s x y0 W IH F Fy N|s x ctx' v h a W IH F S N]; simpl; [discriminate| |].
-  - destruct (same_var x z); [discriminate|]. exact IH.
-  - destruct (same_var x z); [|exact IH]. intro H. injection H as <- <-. eauto.
+  intro W; induction W as [|s x y0 W IH F Fy N|s x v h a W IH F S N]; simpl; [discriminate| |].
+  - destruct (Nat.eqb x z); [discriminate|]. exact IH.
+  - destruct (Nat.eqb x z); [|exact IH]. intro H. injection H as <-. eauto.
 Qed.
 
 Definition lead_ok s (t : term) (l : lead) : Prop :=
   match l with
   | At_hole c => find_var s c = None /\ t = TV c
-  | At_term ctx v h a => shape_of v = Rigid h a /\ t = rs s (den ctx v)
+  | At_term v h a => shape_of v = Rigid h a /\ t = rs s (den v)
   end.
 
 Lemma walk_spec s : wf s -> forall fuel z,
@@ -489,8 +454,8 @@ Proof.
     + destruct P as [[P _]|[P _]]; [discriminate|].
       pose proof (res_models s W) as M. unfold models in M. rewrite Forall_forall in M.
       specialize (M _ (find_var_in s z b F)). simpl in M.
-      destruct b as [ctx w|y].
-      * destruct (value_rigid s z ctx w W F) as [h [a S]]. rewrite S. simpl. split; auto.
+      destruct b as [w|y].
+      * destruct (value_rigid s z w W F) as [h [a S]]. rewrite S. simpl. split; auto.
       * rewrite M. unfold dbound. simpl. apply IH.
         destruct (link_later s z y W F) as [Fy|L].
         -- left. split; auto. pose proof (pos_le s z). lia.
@@ -507,15 +472,15 @@ Qed.
 
 Lemma resolve_spec s x : wf s -> lead_ok s (rs s (dside x)) (resolve s x).
 Proof.
-  intro W. destruct x as [c|ctx v]; unfold resolve; cbn [dside].
+  intro W. destruct x as [c|v]; unfold resolve; cbn [dside].
   - change (rs s (TV c)) with (res s c). apply walk_enough; auto.
   - destruct (shape_of v) as [c|h a] eqn:S.
-    + rewrite (den_refers ctx v c S). change (rs s (TV (binder ctx c, c))) with (res s (binder ctx c, c)). apply walk_enough; auto.
+    + rewrite (den_refers v c S). change (rs s (TV c)) with (res s c). apply walk_enough; auto.
     + simpl. auto.
 Qed.
 
-Lemma rs_rigid s ctx v h a : shape_of v = Rigid h a -> rs s (den ctx v) = TF h (map (fun e => rs s (den ctx e)) a).
-Proof. intro S. rewrite (den_rigid ctx v h a S). unfold rs. simpl. rewrite map_map. reflexivity. Qed.
+Lemma rs_rigid s v h a : shape_of v = Rigid h a -> rs s (den v) = TF h (map (fun e => rs s (den e)) a).
+Proof. intro S. rewrite (den_rigid v h a S). unfold rs. simpl. rewrite map_map. reflexivity. Qed.
 
 (* ------------------------------------------------------------ the occurs check and the free holes *)
 
@@ -523,29 +488,29 @@ Lemma occurs_sound s : wf s -> forall fuel x y b, occurs fuel s x y = Some b -> 
 Proof.
   intros W fuel. induction fuel as [|n IH]; intros x y b E; simpl in E; [discriminate|].
   pose proof (resolve_spec s y W) as R.
-  destruct (resolve s y) as [c|ctx v h args]; simpl in R.
-  - destruct R as [_ R]. rewrite R. injection E as <-. simpl. rewrite var_eq. split; [intros ->; auto|intros [<-|[]]; auto].
-  - destruct R as [S R]. rewrite R, (rs_rigid s ctx v h args S). simpl. rewrite flat_map_map. clear R S.
+  destruct (resolve s y) as [c|v h args]; simpl in R.
+  - destruct R as [_ R]. rewrite R. injection E as <-. simpl. rewrite Nat.eqb_eq. split; [intros ->; auto|intros [<-|[]]; auto].
+  - destruct R as [S R]. rewrite R, (rs_rigid s v h args S). simpl. rewrite flat_map_map. clear R S.
     revert b E. induction args as [|a args IHa]; intros b E; simpl in E.
     + injection E as <-. simpl. split; [discriminate|intros []].
     + simpl. rewrite in_app_iff.
       destruct (fold_right _ (Some false) args) as [[|]|] eqn:A.
       * injection E as <-. split; auto. intros _. right. apply (IHa true); auto.
-      * pose proof (IHa false eq_refl) as Q. pose proof (IH x (Of_value ctx a) b E) as P. simpl in P.
+      * pose proof (IHa false eq_refl) as Q. pose proof (IH x (Of_value a) b E) as P. simpl in P.
         split; [intro T; left; apply P; exact T|]. intros [H|H]; [apply P; exact H|]. apply Q in H. discriminate.
-      * destruct (occurs n s x (Of_value ctx a)) as [[|]|] eqn:O; try discriminate. injection E as <-.
-        split; auto. intros _. left. apply (IH x (Of_value ctx a) true O). reflexivity.
+      * destruct (occurs n s x (Of_value a)) as [[|]|] eqn:O; try discriminate. injection E as <-.
+        split; auto. intros _. left. apply (IH x (Of_value a) true O). reflexivity.
 Qed.
 
 Lemma occurs_finishes s : wf s -> forall fuel x y, tsize (rs s (dside y)) < fuel -> occurs fuel s x y <> None.
 Proof.
   intros W fuel. induction fuel as [|n IH]; intros x y L; [lia|]. simpl.
   pose proof (resolve_spec s y W) as R.
-  destruct (resolve s y) as [c|ctx v h args]; simpl in R; [discriminate|].
-  destruct R as [S R]. rewrite R, (rs_rigid s ctx v h args S) in L. simpl in L. rewrite map_map in L.
-  assert (Each : forall a, In a args -> occurs n s x (Of_value ctx a) <> None).
+  destruct (resolve s y) as [c|v h args]; simpl in R; [discriminate|].
+  destruct R as [S R]. rewrite R, (rs_rigid s v h args S) in L. simpl in L. rewrite map_map in L.
+  assert (Each : forall a, In a args -> occurs n s x (Of_value a) <> None).
   { intros a Ha. apply IH. simpl.
-    assert (tsize (rs s (den ctx a)) <= list_sum (map (fun e => tsize (rs s (den ctx e))) args)).
+    assert (tsize (rs s (den a)) <= list_sum (map (fun e => tsize (rs s (den e))) args)).
     { apply list_sum_in. apply in_map_iff. eauto. }
     lia. }
   clear L R S. induction args as [|a args IHa]; simpl; [discriminate|].
@@ -559,13 +524,13 @@ Lemma free_holes_spec s : wf s -> forall fuel y, tsize (rs s (dside y)) < fuel -
 Proof.
   intros W fuel. induction fuel as [|n IH]; intros y L; [lia|]. simpl.
   pose proof (resolve_spec s y W) as R.
-  destruct (resolve s y) as [c|ctx v h args]; simpl in R.
+  destruct (resolve s y) as [c|v h args]; simpl in R.
   - destruct R as [_ R]. rewrite R. reflexivity.
-  - destruct R as [S R]. rewrite R, (rs_rigid s ctx v h args S) in *. simpl in *. rewrite flat_map_map.
+  - destruct R as [S R]. rewrite R, (rs_rigid s v h args S) in *. simpl in *. rewrite flat_map_map.
     rewrite map_map in L.
-    assert (Each : forall a, In a args -> free_holes n s (Of_value ctx a) = Some (vars (rs s (den ctx a)))).
+    assert (Each : forall a, In a args -> free_holes n s (Of_value a) = Some (vars (rs s (den a)))).
     { intros a Ha. apply IH. simpl.
-      assert (tsize (rs s (den ctx a)) <= list_sum (map (fun e => tsize (rs s (den ctx e))) args)).
+      assert (tsize (rs s (den a)) <= list_sum (map (fun e => tsize (rs s (den e))) args)).
       { apply list_sum_in. apply in_map_iff. eauto. }
       lia. }
     clear L R S. induction args as [|a args IHa]; simpl; auto. rewrite Each by (left; auto).
@@ -578,13 +543,13 @@ Lemma free_holes_sound s : wf s -> forall fuel y l, free_holes fuel s y = Some l
 Proof.
   intros W fuel. induction fuel as [|n IH]; intros y l F; [discriminate|]. simpl in F.
   pose proof (resolve_spec s y W) as R.
-  destruct (resolve s y) as [c|ctx v h args]; simpl in R.
+  destruct (resolve s y) as [c|v h args]; simpl in R.
   - destruct R as [_ R]. rewrite R. injection F as <-. reflexivity.
-  - destruct R as [S R]. rewrite R, (rs_rigid s ctx v h args S). simpl. rewrite flat_map_map.
+  - destruct R as [S R]. rewrite R, (rs_rigid s v h args S). simpl. rewrite flat_map_map.
     clear R S. revert l F. induction args as [|a args IHa]; intros l F; simpl in F.
     + injection F as <-. reflexivity.
-    + destruct (free_holes n s (Of_value ctx a)) as [la|] eqn:Fa; [|discriminate].
-      destruct (all_of (map (fun a => free_holes n s (Of_value ctx a)) args)) as [lr|] eqn:Fr; [|discriminate].
+    + destruct (free_holes n s (Of_value a)) as [la|] eqn:Fa; [|discriminate].
+      destruct (all_of (map (fun a => free_holes n s (Of_value a)) args)) as [lr|] eqn:Fr; [|discriminate].
       injection F as <-. simpl. rewrite (IH _ _ Fa). f_equal. apply IHa. reflexivity.
 Qed.
 
@@ -615,7 +580,7 @@ Proof. unfold sat. apply Forall_app. Qed.
 
 Definition bindable s x (to : bound) : Prop :=
   find_var s x = None /\
-  match to with To_hole y => find_var s y = None /\ x <> y | To_value _ v => exists h a, shape_of v = Rigid h a end.
+  match to with To_hole y => find_var s y = None /\ x <> y | To_value v => exists h a, shape_of v = Rigid h a end.
 
 Lemma bind_ok n depth s a b rest x to :
   wf s -> bindable s x to ->
@@ -630,13 +595,13 @@ Proof.
     intros th Ms Q. apply sat_cons in Q as [Q _]. apply (Eq th Ms) in Q.
     rewrite <- (models_rs s th (dbound to) W Ms) in Q.
     revert Q. apply no_cycle; auto.
-    destruct to as [ctx v|y]; unfold dbound; simpl.
-    + destruct Hto as [h [a' S]]. rewrite (rs_rigid s ctx v h a' S). discriminate.
+    destruct to as [v|y]; unfold dbound; simpl.
+    + destruct Hto as [h [a' S]]. rewrite (rs_rigid s v h a' S). discriminate.
     + destruct Hto as [Fy N]. change (rs s (TV y)) with (res s y). rewrite (res_unbound s y W Fy). congruence.
   - apply (occurs_sound s W) in O. fold (dbound to) in O. destruct O as [_ O].
     assert (N : ~ In x (vars (rs s (dbound to)))) by (intro H; specialize (O H); discriminate).
     assert (W' : wf ((x, to) :: s)).
-    { destruct to as [ctx v|y].
+    { destruct to as [v|y].
       - destruct Hto as [h [a' S]]. eapply wf_value; eauto.
       - destruct Hto as [Fy D]. constructor; auto. }
     specialize (IH _ rest W'). destruct (unify n depth ((x, to) :: s) rest) as [s''| |]; simpl in *; auto.
@@ -658,25 +623,25 @@ Proof.
   - pose proof (resolve_spec s a W) as Ra. pose proof (resolve_spec s b W) as Rb.
     assert (Drop : forall th, models th s -> (subst th (dside a) = subst th (dside b) <-> subst th (rs s (dside a)) = subst th (rs s (dside b)))).
     { intros th Ms. rewrite !(models_rs s th _ W Ms). reflexivity. }
-    destruct (resolve s a) as [x|c1 v1 h xs], (resolve s b) as [y|c2 v2 k ys]; simpl in Ra, Rb.
-    + destruct Ra as [Fx Ra], Rb as [Fy Rb]. destruct (same_var x y) eqn:E.
-      * apply var_eq in E. subst y. apply (unify_ok_equiv s rest); [|apply IH; auto].
+    destruct (resolve s a) as [x|v1 h xs], (resolve s b) as [y|v2 k ys]; simpl in Ra, Rb.
+    + destruct Ra as [Fx Ra], Rb as [Fy Rb]. destruct (Nat.eqb x y) eqn:E.
+      * apply Nat.eqb_eq in E. subst y. apply (unify_ok_equiv s rest); [|apply IH; auto].
         intros th Ms. rewrite sat_cons, (Drop th Ms), Ra, Rb. tauto.
-      * assert (D : x <> y) by (intro Q; apply var_eq in Q; congruence).
+      * assert (D : x <> y) by (intro Q; apply Nat.eqb_eq in Q; congruence).
         destruct (Nat.leb (depth y) (depth x)).
         -- apply (bind_ok n depth s a b rest x (To_hole y)); auto. split; auto. intros th Ms. rewrite (Drop th Ms), Ra, Rb. reflexivity.
         -- apply (bind_ok n depth s a b rest y (To_hole x)); auto. split; auto. intros th Ms. rewrite (Drop th Ms), Ra, Rb. simpl. split; auto.
-    + destruct Ra as [Fx Ra], Rb as [S Rb]. apply (bind_ok n depth s a b rest x (To_value c2 v2)); auto. split; eauto.
+    + destruct Ra as [Fx Ra], Rb as [S Rb]. apply (bind_ok n depth s a b rest x (To_value v2)); auto. split; eauto.
       intros th Ms. rewrite (Drop th Ms), Ra, Rb. unfold dbound. simpl. rewrite (models_rs s th _ W Ms). reflexivity.
-    + destruct Ra as [S Ra], Rb as [Fy Rb]. apply (bind_ok n depth s a b rest y (To_value c1 v1)); auto. split; eauto.
+    + destruct Ra as [S Ra], Rb as [Fy Rb]. apply (bind_ok n depth s a b rest y (To_value v1)); auto. split; eauto.
       intros th Ms. rewrite (Drop th Ms), Ra, Rb. unfold dbound. simpl. rewrite (models_rs s th _ W Ms). split; auto.
-    + destruct Ra as [S1 Ra], Rb as [S2 Rb]. rewrite (rs_rigid s c1 v1 h xs S1) in Ra. rewrite (rs_rigid s c2 v2 k ys S2) in Rb.
+    + destruct Ra as [S1 Ra], Rb as [S2 Rb]. rewrite (rs_rigid s v1 h xs S1) in Ra. rewrite (rs_rigid s v2 k ys S2) in Rb.
       destruct (Nat.eqb h k && Nat.eqb (length xs) (length ys)) eqn:E.
       * apply andb_prop in E as [E1 E2]. apply Nat.eqb_eq in E1, E2. subst k.
-        apply (unify_ok_equiv s (map (fun e => (Of_value c1 (fst e), Of_value c2 (snd e))) (combine xs ys) ++ rest)); [|apply IH; auto].
+        apply (unify_ok_equiv s (map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys) ++ rest)); [|apply IH; auto].
         intros th Ms. rewrite sat_app, sat_cons, (Drop th Ms), Ra, Rb. simpl.
-        assert (P : sat th (map (fun e => (Of_value c1 (fst e), Of_value c2 (snd e))) (combine xs ys)) <->
-                    map (fun e => subst th (rs s (den c1 e))) xs = map (fun e => subst th (rs s (den c2 e))) ys).
+        assert (P : sat th (map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys)) <->
+                    map (fun e => subst th (rs s (den e))) xs = map (fun e => subst th (rs s (den e))) ys).
         { rewrite (map_eq_combine _ _ xs ys E2). unfold sat. rewrite Forall_map. cbn [fst snd dside].
           split; apply Forall_impl; intros [p q]; cbn [fst snd]; rewrite !(models_rs s th _ W Ms); auto. }
         rewrite P, !map_map. split; [intros [Q R]; split; [f_equal|]; auto|intros [Q R]; split; auto; congruence].
@@ -690,15 +655,15 @@ Lemma occurs_more n m s x y b : occurs n s x y = Some b -> n <= m -> occurs m s 
 Proof.
   revert m x y b; induction n as [|n IH]; intros m x y b O L; [discriminate|].
   destruct m as [|m]; [lia|]. assert (L' : n <= m) by lia. simpl in *.
-  destruct (resolve s y) as [c|ctx v h args]; auto. revert b O.
+  destruct (resolve s y) as [c|v h args]; auto. revert b O.
   induction args as [|a args IHa]; intros b O; simpl in *; auto.
   destruct (fold_right _ (Some false) args) as [[|]|] eqn:A.
   - rewrite (IHa true eq_refl). exact O.
   - rewrite (IHa false eq_refl). apply IH; auto.
-  - destruct (occurs n s x (Of_value ctx a)) as [[|]|] eqn:O'; try discriminate. injection O as <-.
+  - destruct (occurs n s x (Of_value a)) as [[|]|] eqn:O'; try discriminate. injection O as <-.
     rewrite (IH _ _ _ _ O' L').
-    destruct (fold_right (fun a0 acc => match acc with Some true => Some true | Some false => occurs m s x (Of_value ctx a0)
-                                                     | None => match occurs m s x (Of_value ctx a0) with Some true => Some true | _ => None end end)
+    destruct (fold_right (fun a0 acc => match acc with Some true => Some true | Some false => occurs m s x (Of_value a0)
+                                                     | None => match occurs m s x (Of_value a0) with Some true => Some true | _ => None end end)
                          (Some false) args) as [[|]|]; auto.
 Qed.
 
@@ -708,7 +673,7 @@ Proof.
   revert m s eqs; induction n as [|n IH]; intros m s eqs NS L; [simpl in NS; congruence|].
   destruct m as [|m]; [lia|]. assert (L' : n <= m) by lia.
   destruct eqs as [|[a b] rest]; [reflexivity|]. simpl in *.
-  destruct (resolve s a) as [x|c1 v1 h xs], (resolve s b) as [y|c2 v2 k ys];
+  destruct (resolve s a) as [x|v1 h xs], (resolve s b) as [y|v2 k ys];
     repeat match goal with
            | |- context [if ?c then _ else _] => destruct c
            | |- context [occurs n s ?x ?t] => let O := fresh "O" in destruct (occurs n s x t) as [[|]|] eqn:O;
@@ -716,12 +681,12 @@ Proof.
            end; auto; try congruence; apply IH; auto.
 Qed.
 
-Definition eq_vars s (eqs : list (side * side)) : list var :=
+Definition eq_vars s (eqs : list (side * side)) : list nat :=
   flat_map (fun e => vars (rs s (dside (fst e))) ++ vars (rs s (dside (snd e)))) eqs.
 Definition eq_weight s (eqs : list (side * side)) : nat :=
   list_sum (map (fun e => tsize (rs s (dside (fst e))) + tsize (rs s (dside (snd e)))) eqs).
 (* The variables the equations name, resolved: each binding takes one away. *)
-Definition unsolved s eqs := length (nodup var_dec (eq_vars s eqs)).
+Definition unsolved s eqs := length (nodup Nat.eq_dec (eq_vars s eqs)).
 
 Lemma unsolved_le s1 e1 s2 e2 : incl (eq_vars s1 e1) (eq_vars s2 e2) -> unsolved s1 e1 <= unsolved s2 e2.
 Proof.
@@ -732,7 +697,7 @@ Lemma unsolved_lt s1 e1 s2 e2 x : incl (eq_vars s1 e1) (eq_vars s2 e2) -> In x (
   unsolved s1 e1 < unsolved s2 e2.
 Proof.
   intros I Hx Nx. unfold unsolved.
-  apply Nat.le_lt_trans with (length (remove var_dec x (nodup var_dec (eq_vars s2 e2)))).
+  apply Nat.le_lt_trans with (length (remove Nat.eq_dec x (nodup Nat.eq_dec (eq_vars s2 e2)))).
   - apply NoDup_incl_length; [apply NoDup_nodup|]. intros w Hw. apply nodup_In in Hw. apply in_in_remove.
     + intros ->. contradiction.
     + apply nodup_In. auto.
@@ -743,7 +708,7 @@ Lemma vars_rs_cons s x to t w : In w (vars (rs ((x, to) :: s) t)) ->
   (In w (vars (rs s t)) /\ w <> x) \/ In w (vars (rs s (dbound to))).
 Proof.
   rewrite rs_cons. intro H. apply vars_subst in H as [z [Hz Hw]]. unfold one in Hw.
-  destruct (var_dec z x) as [->|D]; auto. destruct Hw as [<-|[]]. left. auto.
+  destruct (Nat.eq_dec z x) as [->|D]; auto. destruct Hw as [<-|[]]. left. auto.
 Qed.
 
 Lemma unsolved_bind s x to a b rest :
@@ -775,7 +740,7 @@ Proof.
   - pose proof (occurs_sound s W T x (side_of to) false E) as Q. fold (dbound to) in Q.
     assert (N : ~ In x (vars (rs s (dbound to)))) by (intro H; apply Q in H; discriminate).
     assert (W' : wf ((x, to) :: s)).
-    { destruct to as [ctx v|y].
+    { destruct to as [v|y].
       - destruct Hto as [h [a' S]]. eapply wf_value; eauto.
       - destruct Hto as [Fy D]. constructor; auto. }
     destruct (IH W') as [f Hf]. exists (Nat.max T f). intros n L.
@@ -788,9 +753,9 @@ Proof. reflexivity. Qed.
 Lemma weight_app s e1 e2 : eq_weight s (e1 ++ e2) = eq_weight s e1 + eq_weight s e2.
 Proof. unfold eq_weight. rewrite map_app, list_sum_app. reflexivity. Qed.
 
-Lemma weight_pairs s c1 c2 xs ys : length xs = length ys ->
-  eq_weight s (map (fun e => (Of_value c1 (fst e), Of_value c2 (snd e))) (combine xs ys)) =
-  list_sum (map (fun e => tsize (rs s (den c1 e))) xs) + list_sum (map (fun e => tsize (rs s (den c2 e))) ys).
+Lemma weight_pairs s xs ys : length xs = length ys ->
+  eq_weight s (map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys)) =
+  list_sum (map (fun e => tsize (rs s (den e))) xs) + list_sum (map (fun e => tsize (rs s (den e))) ys).
 Proof.
   revert ys; induction xs as [|p xs IH]; intros [|q ys] L; simpl in *; try discriminate; auto.
   injection L as L. unfold eq_weight in *. simpl. rewrite IH by auto. lia.
@@ -817,15 +782,15 @@ Proof.
     { intros x to B Hx I. apply bind_finishes; auto. intro W'.
       apply (IHk (unsolved ((x, to) :: s) rest)); auto.
       pose proof (unsolved_bind s x to a b rest W' Hx I). lia. }
-    destruct (resolve s a) as [x|c1 v1 h xs] eqn:Ea, (resolve s b) as [y|c2 v2 k' ys] eqn:Eb; simpl in Ra, Rb.
+    destruct (resolve s a) as [x|v1 h xs] eqn:Ea, (resolve s b) as [y|v2 k' ys] eqn:Eb; simpl in Ra, Rb.
     + destruct Ra as [Fx Ra], Rb as [Fy Rb].
       assert (Hx : In x (eq_vars s [(a, b)])) by (apply Va; rewrite Ra; left; auto).
       assert (Hy : In y (eq_vars s [(a, b)])) by (apply Vb; rewrite Rb; left; auto).
-      destruct (same_var x y) eqn:E.
+      destruct (Nat.eqb x y) eqn:E.
       * destruct (IHw (eq_weight s rest) Wrest s rest W) as [f Hf]; auto.
         { pose proof (unsolved_le _ _ _ _ Rest). lia. }
         exists (S f). simpl. rewrite Ea, Eb, E. exact Hf.
-      * assert (D : x <> y) by (intro Q; apply var_eq in Q; congruence).
+      * assert (D : x <> y) by (intro Q; apply Nat.eqb_eq in Q; congruence).
         destruct (Bind x (To_hole y)) as [F1 H1]; [split; auto| auto | |].
         { intros w Hw. apply Vb. rewrite Rb. change (rs s (dbound (To_hole y))) with (res s y) in Hw. rewrite (res_unbound s y W Fy) in Hw. exact Hw. }
         destruct (Bind y (To_hole x)) as [F2 H2]; [split; auto| auto | |].
@@ -833,21 +798,21 @@ Proof.
         exists (S (Nat.max F1 F2)). simpl. rewrite Ea, Eb, E.
         destruct (Nat.leb (depth y) (depth x)); [apply H1|apply H2]; lia.
     + destruct Ra as [Fx Ra], Rb as [Sh Rb].
-      destruct (Bind x (To_value c2 v2)) as [F1 H1]; [split; eauto| | |].
+      destruct (Bind x (To_value v2)) as [F1 H1]; [split; eauto| | |].
       { apply Va. rewrite Ra. left. auto. }
       { intros w Hw. apply Vb. rewrite Rb. exact Hw. }
       exists (S F1). simpl. rewrite Ea, Eb. apply H1. lia.
     + destruct Ra as [Sh Ra], Rb as [Fy Rb].
-      destruct (Bind y (To_value c1 v1)) as [F1 H1]; [split; eauto| | |].
+      destruct (Bind y (To_value v1)) as [F1 H1]; [split; eauto| | |].
       { apply Vb. rewrite Rb. left. auto. }
       { intros w Hw. apply Va. rewrite Ra. exact Hw. }
       exists (S F1). simpl. rewrite Ea, Eb. apply H1. lia.
-    + destruct Ra as [S1 Ra], Rb as [S2 Rb]. rewrite (rs_rigid s c1 v1 h xs S1) in Ra. rewrite (rs_rigid s c2 v2 k' ys S2) in Rb.
+    + destruct Ra as [S1 Ra], Rb as [S2 Rb]. rewrite (rs_rigid s v1 h xs S1) in Ra. rewrite (rs_rigid s v2 k' ys S2) in Rb.
       destruct (Nat.eqb h k' && Nat.eqb (length xs) (length ys)) eqn:E.
       * apply andb_prop in E as [E1 E2]. apply Nat.eqb_eq in E2.
-        set (ps := map (fun e => (Of_value c1 (fst e), Of_value c2 (snd e))) (combine xs ys)).
+        set (ps := map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys)).
         assert (Lw : eq_weight s (ps ++ rest) < eq_weight s ((a, b) :: rest)).
-        { rewrite weight_app, weight_cons, Ra, Rb. unfold ps. rewrite (weight_pairs s c1 c2 xs ys E2). simpl. rewrite !map_map. lia. }
+        { rewrite weight_app, weight_cons, Ra, Rb. unfold ps. rewrite (weight_pairs s xs ys E2). simpl. rewrite !map_map. lia. }
         destruct (IHw _ Lw s (ps ++ rest) W) as [f Hf]; auto.
         { enough (incl (eq_vars s (ps ++ rest)) (eq_vars s ((a, b) :: rest))) by (pose proof (unsolved_le _ _ _ _ H); lia).
           intros w Hw. unfold eq_vars in Hw. rewrite flat_map_app in Hw. apply in_app_or in Hw as [Hw|Hw]; [|apply Rest; exact Hw].
@@ -867,7 +832,7 @@ Qed.
 Lemma tsize_subst_one x u t : 1 <= tsize u -> tsize (subst (one x u) t) <= tsize t * tsize u.
 Proof.
   intro U. induction t as [z|h ts IH] using term_rect'; simpl.
-  - unfold one. destruct (var_dec z x); simpl; lia.
+  - unfold one. destruct (Nat.eq_dec z x); simpl; lia.
   - rewrite map_map.
     assert (list_sum (map (fun t => tsize (subst (one x u) t)) ts) <= list_sum (map tsize ts) * tsize u).
     { induction IH as [|t ts Ht IH' IHts]; simpl; [lia|]. rewrite Nat.mul_add_distr_r. lia. }
@@ -888,27 +853,27 @@ Proof.
     nia.
 Qed.
 
-Lemma walk_value fuel s z ctx v h a : walk fuel s z = At_term ctx v h a -> exists y, In (y, To_value ctx v) s.
+Lemma walk_value fuel s z v h a : walk fuel s z = At_term v h a -> exists y, In (y, To_value v) s.
 Proof.
   revert z; induction fuel as [|k IH]; intro z; simpl; [discriminate|].
-  destruct (find_var s z) as [[ctx' w|y]|] eqn:F; [| |discriminate].
+  destruct (find_var s z) as [[w|y]|] eqn:F; [| |discriminate].
   - destruct (shape_of w) as [c|h' a'] eqn:S; [apply IH|].
-    intro Q. injection Q as <- <- _ _. exists z. apply find_var_in. exact F.
+    intro Q. injection Q as <- _ _. exists z. apply find_var_in. exact F.
   - apply IH.
 Qed.
 
 (* No value a unification reaches is wider than those it was given. *)
-Definition small n (s : list (var * bound)) (eqs : list (side * side)) : Prop :=
+Definition small n (s : list (nat * bound)) (eqs : list (side * side)) : Prop :=
   (forall x b, In (x, b) s -> tsize (dbound b) <= n) /\ (forall a b, In (a, b) eqs -> tsize (dside a) <= n /\ tsize (dside b) <= n).
 
-Lemma resolve_small n s x ctx v h a : (forall x b, In (x, b) s -> tsize (dbound b) <= n) -> tsize (dside x) <= n ->
-  resolve s x = At_term ctx v h a -> tsize (den ctx v) <= n.
+Lemma resolve_small n s x v h a : (forall x b, In (x, b) s -> tsize (dbound b) <= n) -> tsize (dside x) <= n ->
+  resolve s x = At_term v h a -> tsize (den v) <= n.
 Proof.
-  intros B X. destruct x as [c|ctx' w]; unfold resolve.
-  - intro E. destruct (walk_value _ _ _ _ _ _ _ E) as [y Hy]. exact (B _ _ Hy).
+  intros B X. destruct x as [c|w]; unfold resolve.
+  - intro E. destruct (walk_value _ _ _ _ _ _ E) as [y Hy]. exact (B _ _ Hy).
   - destruct (shape_of w) as [c|h' a'] eqn:S.
-    + intro E. destruct (walk_value _ _ _ _ _ _ _ E) as [y Hy]. exact (B _ _ Hy).
-    + intro Q. injection Q as <- <- _ _. exact X.
+    + intro E. destruct (walk_value _ _ _ _ _ _ E) as [y Hy]. exact (B _ _ Hy).
+    + intro Q. injection Q as <- _ _. exact X.
 Qed.
 
 Lemma vars_tsize t : length (vars t) <= tsize t.
@@ -965,8 +930,8 @@ Proof. destruct k; cbn [steps_for]; lia. Qed.
 
 Lemma in_unsolved s eqs x : In x (eq_vars s eqs) -> 1 <= unsolved s eqs.
 Proof.
-  intro H. unfold unsolved. destruct (nodup var_dec (eq_vars s eqs)) eqn:E; simpl; [|lia].
-  assert (In x (nodup var_dec (eq_vars s eqs))) by (apply nodup_In; exact H). rewrite E in H0. contradiction.
+  intro H. unfold unsolved. destruct (nodup Nat.eq_dec (eq_vars s eqs)) eqn:E; simpl; [|lia].
+  assert (In x (nodup Nat.eq_dec (eq_vars s eqs))) by (apply nodup_In; exact H). rewrite E in H0. contradiction.
 Qed.
 
 (* A unification given [steps_for] of its measure finishes. *)
@@ -1006,7 +971,7 @@ Proof.
        pose proof (occurs_sound s W f x (side_of to) false E) as Q. fold (dbound to) in Q.
        assert (Nx : ~ In x (vars (rs s (dbound to)))) by (intro H; apply Q in H; discriminate).
        assert (W' : wf ((x, to) :: s)).
-       { destruct to as [ctx v|y].
+       { destruct to as [v|y].
          - destruct Hto as [h [a' S]]. eapply wf_value; eauto.
          - destruct Hto as [Fy D]. constructor; auto. }
        set (p' := p * p * n).
@@ -1027,13 +992,13 @@ Proof.
          assert (length rest * (2 * (n * p')) <= w * (2 * (n * p'))) by (apply Nat.mul_le_mono_r; lia). lia.
        - cbn [steps_for] in F. unfold p'. lia. }
   all: cbn [unify].
-  all: destruct (resolve s a) as [x|c1 v1 h xs] eqn:Ea, (resolve s b) as [y|c2 v2 k' ys] eqn:Eb; simpl in Ra, Rb.
+  all: destruct (resolve s a) as [x|v1 h xs] eqn:Ea, (resolve s b) as [y|v2 k' ys] eqn:Eb; simpl in Ra, Rb.
   (* two variables *)
   1, 5: destruct Ra as [Fx Ra], Rb as [Fy Rb];
         assert (Hx : In x (eq_vars s [(a, b)])) by (apply Va; rewrite Ra; left; auto);
         assert (Hy : In y (eq_vars s [(a, b)])) by (apply Vb; rewrite Rb; left; auto);
-        destruct (same_var x y) eqn:E; [apply Next; [exact Wrest|exact Small_rest|exact Rest]|];
-        assert (D : x <> y) by (intro Q; apply var_eq in Q; congruence);
+        destruct (Nat.eqb x y) eqn:E; [apply Next; [exact Wrest|exact Small_rest|exact Rest]|];
+        assert (D : x <> y) by (intro Q; apply Nat.eqb_eq in Q; congruence);
         destruct (Nat.leb (depth y) (depth x));
         [ apply Bind; [split; [exact Fx|split; [exact Fy|exact D]] | exact Hx
                       | intros w' Hw; apply Vb; rewrite Rb; change (rs s (dbound (To_hole y))) with (res s y) in Hw; rewrite (res_unbound s y W Fy) in Hw; exact Hw
@@ -1044,25 +1009,25 @@ Proof.
   (* a variable and a value *)
   1, 4: destruct Ra as [Fx Ra], Rb as [Sh Rb]; apply Bind;
         [ split; eauto | apply Va; rewrite Ra; left; auto | intros w' Hw; apply Vb; rewrite Rb; exact Hw
-        | exact (resolve_small n s b c2 v2 k' ys Sb Nb Eb) ].
+        | exact (resolve_small n s b v2 k' ys Sb Nb Eb) ].
   1, 3: destruct Ra as [Sh Ra], Rb as [Fy Rb]; apply Bind;
         [ split; eauto | apply Vb; rewrite Rb; left; auto | intros w' Hw; apply Va; rewrite Ra; exact Hw
-        | exact (resolve_small n s a c1 v1 h xs Sb Na Ea) ].
+        | exact (resolve_small n s a v1 h xs Sb Na Ea) ].
   (* two values *)
   all: destruct Ra as [S1 Ra], Rb as [S2 Rb].
-  all: pose proof (resolve_small n s a c1 v1 h xs Sb Na Ea) as N1'; pose proof (resolve_small n s b c2 v2 k' ys Sb Nb Eb) as N2'.
-  all: rewrite (rs_rigid s c1 v1 h xs S1) in Ra; rewrite (rs_rigid s c2 v2 k' ys S2) in Rb.
+  all: pose proof (resolve_small n s a v1 h xs Sb Na Ea) as N1'; pose proof (resolve_small n s b v2 k' ys Sb Nb Eb) as N2'.
+  all: rewrite (rs_rigid s v1 h xs S1) in Ra; rewrite (rs_rigid s v2 k' ys S2) in Rb.
   all: destruct (Nat.eqb h k' && Nat.eqb (length xs) (length ys)) eqn:E; [|discriminate].
   all: apply andb_prop in E as [E1 E2]; apply Nat.eqb_eq in E2.
-  all: set (ps := map (fun e => (Of_value c1 (fst e), Of_value c2 (snd e))) (combine xs ys)).
+  all: set (ps := map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys)).
   all: apply Next.
-  all: try (rewrite weight_app, weight_cons, Ra, Rb; unfold ps; rewrite (weight_pairs s c1 c2 xs ys E2); simpl; rewrite !map_map; lia).
+  all: try (rewrite weight_app, weight_cons, Ra, Rb; unfold ps; rewrite (weight_pairs s xs ys E2); simpl; rewrite !map_map; lia).
   all: try (split; [exact Sb|]; intros a' b' H; apply in_app_or in H as [H|H]; [|apply Se; right; exact H];
             unfold ps in H; apply in_map_iff in H as [[q r] [Q Hqr]]; injection Q as <- <-; cbn [dside];
             pose proof (in_combine_l _ _ _ _ Hqr) as Hq; pose proof (in_combine_r _ _ _ _ Hqr) as Hr;
-            rewrite (den_rigid c1 v1 h xs S1) in N1'; rewrite (den_rigid c2 v2 k' ys S2) in N2'; simpl in N1', N2';
-            split; [ assert (tsize (den c1 q) <= list_sum (map tsize (map (den c1) xs))) by (apply list_sum_in; apply in_map; apply in_map; exact Hq); lia
-                   | assert (tsize (den c2 r) <= list_sum (map tsize (map (den c2) ys))) by (apply list_sum_in; apply in_map; apply in_map; exact Hr); lia ]).
+            rewrite (den_rigid v1 h xs S1) in N1'; rewrite (den_rigid v2 k' ys S2) in N2'; simpl in N1', N2';
+            split; [ assert (tsize (den q) <= list_sum (map tsize (map den xs))) by (apply list_sum_in; apply in_map; apply in_map; exact Hq); lia
+                   | assert (tsize (den r) <= list_sum (map tsize (map den ys))) by (apply list_sum_in; apply in_map; apply in_map; exact Hr); lia ]).
   all: intros w' Hw; unfold eq_vars in Hw; rewrite flat_map_app in Hw; apply in_app_or in Hw as [Hw|Hw]; [|apply Rest; exact Hw];
        unfold ps in Hw; rewrite flat_map_map in Hw; apply in_flat_map in Hw as [[q r] [Hqr Hw]]; cbn [fst snd dside] in Hw;
        pose proof (in_combine_l _ _ _ _ Hqr) as Hq; pose proof (in_combine_r _ _ _ _ Hqr) as Hr;
@@ -1139,7 +1104,7 @@ Proof.
 Qed.
 
 (* What equations add to a store: the bindings at its head. *)
-Definition added_to (s s' : list (var * bound)) := firstn (length s' - length s) s'.
+Definition added_to (s s' : list (nat * bound)) := firstn (length s' - length s) s'.
 
 (* No binding is added exactly where the store already entails the equations. *)
 Theorem entailed_adds_nothing f d s eqs s' :
@@ -1173,15 +1138,15 @@ Proof.
 Qed.
 
 (* The rigid head a variable leads to under a store. *)
-Definition head_of (s : list (var * bound)) (c : var) : option nat :=
-  match walk (S (length s)) s c with At_term _ _ h _ => Some h | At_hole _ => None end.
+Definition head_of (s : list (nat * bound)) (c : nat) : option nat :=
+  match walk (S (length s)) s c with At_term _ h _ => Some h | At_hole _ => None end.
 
 Lemma head_of_res s c h : wf s -> head_of s c = Some h <-> exists ts, res s c = TF h ts.
 Proof.
   intro W. unfold head_of. pose proof (walk_enough s (S (length s)) c W (le_n _)) as R.
-  destruct (walk (S (length s)) s c) as [c'|ctx v h' a]; simpl in R.
+  destruct (walk (S (length s)) s c) as [c'|v h' a]; simpl in R.
   - destruct R as [_ ->]. split; [discriminate|intros [ts T]; discriminate].
-  - destruct R as [S R]. rewrite R, (rs_rigid s ctx v h' a S). split.
+  - destruct R as [S R]. rewrite R, (rs_rigid s v h' a S). split.
     + intro E. injection E as <-. eauto.
     + intros [ts T]. injection T as <- _. reflexivity.
 Qed.
@@ -1215,7 +1180,7 @@ Qed.
 (* ------------------------------------------------------------ what a read waits on *)
 
 Lemma find_var_app d s x : find_var (d ++ s) x = match find_var d x with Some b => Some b | None => find_var s x end.
-Proof. induction d as [|[y b] d IH]; simpl; auto. destruct (same_var y x); auto. Qed.
+Proof. induction d as [|[y b] d IH]; simpl; auto. destruct (Nat.eqb y x); auto. Qed.
 
 Lemma keys_unbound d s x b : wf (d ++ s) -> In (x, b) d -> find_var s x = None.
 Proof.
@@ -1224,9 +1189,9 @@ Proof.
   - apply IH; auto. apply (wf_inv _ _ _ W).
 Qed.
 
-(* The holes the bindings [d] added to [s] name: each variable bound, and
-   the variables of what it resolves to. *)
-Definition named_vars (s d : list (var * bound)) : list var :=
+(* The holes the bindings [d] added to [s] name: each hole bound, and
+   the holes of what it resolves to. *)
+Definition named_vars (s d : list (nat * bound)) : list nat :=
   flat_map (fun e => fst e :: vars (rs (d ++ s) (dbound (snd e)))) d.
 
 Lemma named_vars_touched s d w : wf (d ++ s) ->
@@ -1243,7 +1208,7 @@ Proof.
       + apply res_unbound; auto. apply (keys_unbound d s x b W Hb).
       + apply res_bound; auto. rewrite find_var_app. destruct (find_var d x) eqn:Fd; [congruence|].
         exfalso. clear -Fd Hb. induction d as [|[y c] d IH]; simpl in *; [contradiction|].
-        destruct (same_var y x) eqn:E; [discriminate|]. destruct Hb as [Q|Q]; [injection Q as -> ->; rewrite (proj2 (var_eq x x) eq_refl) in E; discriminate|auto]. }
+        destruct (Nat.eqb y x) eqn:E; [discriminate|]. destruct Hb as [Q|Q]; [injection Q as -> ->; rewrite (Nat.eqb_refl x) in E; discriminate|auto]. }
   assert (Img : forall x b, In (x, b) d -> res (d ++ s) x = rs (d ++ s) (dbound b)).
   { intros x b Hb. apply (M (x, b)). apply in_or_app. left. exact Hb. }
   unfold named_vars, touched. rewrite in_flat_map. split.
@@ -1279,12 +1244,12 @@ Qed.
 
 (* A store made from equations one at a time, passing over one the store
    so far refuses, as `store_of` does. *)
-Definition step_store (f : list (var * bound) -> list (side * side) -> nat) d s (e : side * side) := match unify (f s [e]) d s [e] with Solved s' => s' | _ => s end.
+Definition step_store (f : list (nat * bound) -> list (side * side) -> nat) d s (e : side * side) := match unify (f s [e]) d s [e] with Solved s' => s' | _ => s end.
 Definition fold_store f d s eqs := fold_left (step_store f d) eqs s.
-Fixpoint finishes (f : list (var * bound) -> list (side * side) -> nat) d s eqs : Prop :=
+Fixpoint finishes (f : list (nat * bound) -> list (side * side) -> nat) d s eqs : Prop :=
   match eqs with [] => True | e :: r => unify (f s [e]) d s [e] <> Spent /\ finishes f d (step_store f d s e) r end.
 (* The same, None where a step was cut short. *)
-Definition step_made (f : list (var * bound) -> list (side * side) -> nat) d (acc : option (list (var * bound))) (e : side * side) :=
+Definition step_made (f : list (nat * bound) -> list (side * side) -> nat) d (acc : option (list (nat * bound))) (e : side * side) :=
   match acc with
   | None => None
   | Some s => match unify (f s [e]) d s [e] with Solved s' => Some s' | Clashes => Some s | Spent => None end
@@ -1345,42 +1310,6 @@ Proof.
 Qed.
 End Store.
 
-(* ------------------------------------------------------------ the binder read pointwise *)
-
-Section Binders.
-Variable shape_of : nat -> shape.
-Variables b1 b2 : runs -> nat -> runs.
-Hypothesis same : forall p c, b1 p c = b2 p c.
-
-Lemma walk_binders fuel s c : walk shape_of b1 fuel s c = walk shape_of b2 fuel s c.
-Proof.
-  revert c; induction fuel as [|n IH]; intro c; simpl; auto.
-  destruct (find_var s c) as [[ctx w|c']|]; auto. destruct (shape_of w); auto. rewrite same. apply IH.
-Qed.
-
-Lemma resolve_binders s x : resolve shape_of b1 s x = resolve shape_of b2 s x.
-Proof.
-  destruct x as [c|ctx v]; unfold resolve; [apply walk_binders|]. destruct (shape_of v); auto. rewrite same. apply walk_binders.
-Qed.
-
-Lemma occurs_binders fuel s x y : occurs shape_of b1 fuel s x y = occurs shape_of b2 fuel s x y.
-Proof.
-  revert y; induction fuel as [|n IH]; intro y; simpl; auto. rewrite resolve_binders.
-  destruct (resolve shape_of b2 s y) as [c|ctx v h args]; auto.
-  induction args as [|a args IHa]; simpl; auto. rewrite IHa, IH. reflexivity.
-Qed.
-
-Lemma unify_binders fuel d s eqs : unify shape_of b1 fuel d s eqs = unify shape_of b2 fuel d s eqs.
-Proof.
-  revert s eqs; induction fuel as [|n IH]; intros s eqs; simpl; auto.
-  destruct eqs as [|[a b] rest]; auto. rewrite !resolve_binders.
-  destruct (resolve shape_of b2 s a), (resolve shape_of b2 s b);
-    repeat match goal with |- context [if ?c then _ else _] => destruct c end;
-    rewrite ?occurs_binders; repeat match goal with |- context [occurs shape_of b2 n s ?x ?t] => destruct (occurs shape_of b2 n s x t) as [[|]|] end;
-    auto.
-Qed.
-End Binders.
-
 (* ------------------------------------------------------------ Machine.v's readings of the store *)
 
 Section MachineStore.
@@ -1389,12 +1318,12 @@ Variable shape_of : nat -> shape.
 Variable size : nat -> nat.
 Hypothesis parts_smaller : forall v h a x, shape_of v = Rigid h a -> In x a -> size x < size v.
 
-Local Abbreviation wf0 := (wf shape_of size nowhere).
-Local Abbreviation models0 := (models shape_of size nowhere).
-Local Abbreviation sat0 := (sat shape_of size nowhere).
-Local Abbreviation res0 := (res shape_of size nowhere).
-Local Abbreviation rs0 := (rs shape_of size nowhere).
-Local Abbreviation dbound0 := (dbound shape_of size nowhere).
+Local Abbreviation wf0 := (wf shape_of size).
+Local Abbreviation models0 := (models shape_of size).
+Local Abbreviation sat0 := (sat shape_of size).
+Local Abbreviation res0 := (res shape_of size).
+Local Abbreviation rs0 := (rs shape_of size).
+Local Abbreviation dbound0 := (dbound shape_of size).
 
 (* The equations the layers of [gs] hold, innermost first. *)
 Definition layered (m : machine) (gs : list (list nat)) : list (side * side) :=
@@ -1406,23 +1335,23 @@ Proof. intro E. revert c; induction l as [|b l IH]; intro c; simpl; auto. rewrit
 Lemma fold_left_map' {A B C} (f : C -> B -> C) (g : A -> B) l c : fold_left f (map g l) c = fold_left (fun c a => f c (g a)) l c.
 Proof. revert c; induction l as [|a l IH]; intro c; simpl; auto. Qed.
 
-Lemma store_of_fold m gs : store_of shape_of m gs = fold_made shape_of nowhere (unify_fuel shape_of) (var_depth m) [] (layered m gs).
+Lemma store_of_fold m gs : store_of shape_of m gs = fold_made shape_of (unify_fuel shape_of) (depth_of m) [] (layered m gs).
 Proof.
   unfold fold_made, layered. rewrite fold_left_map'. unfold store_of.
-  generalize (Some (@nil (var * bound))) as acc. induction gs as [|g gs IH]; intro acc; [reflexivity|].
+  generalize (Some (@nil (nat * bound))) as acc. induction gs as [|g gs IH]; intro acc; [reflexivity|].
   cbn [flat_map]. rewrite fold_left_app. cbn [fold_left]. rewrite <- IH. reflexivity.
 Qed.
 
-Lemma fold_store_wf f d s eqs : wf0 s -> wf0 (fold_store shape_of nowhere f d s eqs).
+Lemma fold_store_wf f d s eqs : wf0 s -> wf0 (fold_store shape_of f d s eqs).
 Proof.
   unfold fold_store. revert s; induction eqs as [|e r IH]; intros s W; simpl; auto.
-  apply IH. apply (step_store_ok shape_of size parts_smaller nowhere f d s e W).
+  apply IH. apply (step_store_ok shape_of size parts_smaller f d s e W).
 Qed.
 
 (* What `store_of` makes, where nothing was cut short, is the store made
    from the layers' equations, every step finishing. *)
 Lemma store_of_made m gs s : store_of shape_of m gs = Some s ->
-  finishes shape_of nowhere (unify_fuel shape_of) (var_depth m) [] (layered m gs) /\ s = fold_store shape_of nowhere (unify_fuel shape_of) (var_depth m) [] (layered m gs).
+  finishes shape_of (unify_fuel shape_of) (depth_of m) [] (layered m gs) /\ s = fold_store shape_of (unify_fuel shape_of) (depth_of m) [] (layered m gs).
 Proof. rewrite store_of_fold. apply fold_made_some. Qed.
 
 Lemma store_of_wf m gs s : store_of shape_of m gs = Some s -> wf0 s.
@@ -1452,45 +1381,45 @@ Theorem store_of_grows m1 m2 gs1 gs2 s1 s2 :
   forall th, models0 th s2 -> models0 th s1.
 Proof.
   intros I [th0 S0] M1 M2 th M. apply store_of_made in M1 as [F1 ->]. apply store_of_made in M2 as [F2 ->].
-  assert (S1 : sat0 th0 (layered m1 gs1)) by (apply (sat_incl shape_of size nowhere) with (e2 := layered m2 gs2); auto).
-  apply (proj2 (fold_store_exact shape_of size parts_smaller nowhere _ _ _ _ (wf_nil _ _ _) F2 (ex_intro _ th0 (conj (Forall_nil _) S0)))) in M as [_ M].
-  apply (proj2 (fold_store_exact shape_of size parts_smaller nowhere _ _ _ _ (wf_nil _ _ _) F1 (ex_intro _ th0 (conj (Forall_nil _) S1)))).
-  split; [constructor|]. apply (sat_incl shape_of size nowhere) with (e2 := layered m2 gs2); auto.
+  assert (S1 : sat0 th0 (layered m1 gs1)) by (apply (sat_incl shape_of size) with (e2 := layered m2 gs2); auto).
+  apply (proj2 (fold_store_exact shape_of size parts_smaller _ _ _ _ (wf_nil _ _) F2 (ex_intro _ th0 (conj (Forall_nil _) S0)))) in M as [_ M].
+  apply (proj2 (fold_store_exact shape_of size parts_smaller _ _ _ _ (wf_nil _ _) F1 (ex_intro _ th0 (conj (Forall_nil _) S1)))).
+  split; [constructor|]. apply (sat_incl shape_of size) with (e2 := layered m2 gs2); auto.
 Qed.
 
 Lemma hole_head_is m g x : hole_head shape_of m g x =
   if negb (is_hole x) then None else
-  match read_store shape_of m g x with Some s => head_of shape_of nowhere s (live x) | None => None end.
+  match store_at shape_of m g with Some s => head_of shape_of s x | None => None end.
 Proof. reflexivity. Qed.
 
 (* `Final` of a hole: a head once had is kept as the store grows, and is
    the same whatever order made it. *)
 Theorem hole_head_grows m1 g1 m2 g2 x h s1 s2 :
-  read_store shape_of m1 g1 x = Some s1 -> read_store shape_of m2 g2 x = Some s2 ->
+  store_at shape_of m1 g1 = Some s1 -> store_at shape_of m2 g2 = Some s2 ->
   (forall th, models0 th s2 -> models0 th s1) ->
   hole_head shape_of m1 g1 x = Some h -> hole_head shape_of m2 g2 x = Some h.
 Proof.
   intros R1 R2. rewrite !hole_head_is, R1, R2. destruct (is_hole x); simpl; [|discriminate]. intro M.
-  apply (head_grows shape_of size parts_smaller nowhere s1); auto; eapply store_of_wf; eassumption.
+  apply (head_grows shape_of size parts_smaller s1); auto; eapply store_of_wf; eassumption.
 Qed.
 
 Lemma added_is d s eqs : added shape_of d s eqs =
-  match unify shape_of nowhere (unify_fuel shape_of s (map (fun e => equation (fst e) (snd e)) eqs)) d s (map (fun e => equation (fst e) (snd e)) eqs) with
+  match unify shape_of (unify_fuel shape_of s (map (fun e => equation (fst e) (snd e)) eqs)) d s (map (fun e => equation (fst e) (snd e)) eqs) with
   | Solved s' => Solved (added_to s s') | u => u end.
 Proof. reflexivity. Qed.
 
 (* `AtLeast` of a hole: entailed stays entailed as the store grows, and
    is the same whatever order made it. *)
 Theorem hole_entails_grows m1 g1 m2 g2 x v s1 s2 :
-  read_store shape_of m1 g1 x = Some s1 -> read_store shape_of m2 g2 x = Some s2 ->
+  store_at shape_of m1 g1 = Some s1 -> store_at shape_of m2 g2 = Some s2 ->
   (forall th, models0 th s2 -> models0 th s1) ->
-  unify shape_of nowhere (unify_fuel shape_of s2 [equation x v]) (var_depth m2) s2 [equation x v] <> Spent ->
+  unify shape_of (unify_fuel shape_of s2 [equation x v]) (depth_of m2) s2 [equation x v] <> Spent ->
   hole_entails shape_of m1 g1 x v = true -> hole_entails shape_of m2 g2 x v = true.
 Proof.
   intros R1 R2 M N. unfold hole_entails, hole_needs. rewrite R1, R2, !added_is. cbn [map fst snd]. destruct (is_hole x); cbn [andb]; [|discriminate].
-  destruct (unify shape_of nowhere (unify_fuel shape_of s1 [equation x v]) (var_depth m1) s1 [equation x v]) as [s1'| |] eqn:U1; try discriminate.
+  destruct (unify shape_of (unify_fuel shape_of s1 [equation x v]) (depth_of m1) s1 [equation x v]) as [s1'| |] eqn:U1; try discriminate.
   destruct (added_to s1 s1') eqn:A; [|discriminate]. intros _.
-  destruct (entailed_grows shape_of size parts_smaller nowhere (unify_fuel shape_of s1 [equation x v]) (unify_fuel shape_of s2 [equation x v]) (var_depth m1) (var_depth m2)
+  destruct (entailed_grows shape_of size parts_smaller (unify_fuel shape_of s1 [equation x v]) (unify_fuel shape_of s2 [equation x v]) (depth_of m1) (depth_of m2)
               s1 s2 [equation x v] s1' (store_of_wf _ _ _ R1) (store_of_wf _ _ _ R2) M U1 A N)
     as [s2' [U2 A2]].
   rewrite U2, A2. reflexivity.
@@ -1500,48 +1429,47 @@ Qed.
    equations grow, and is refuted in every order. *)
 Theorem added_clash_grows d1 d2 s1 s2 e1 e2 :
   wf0 s1 -> wf0 s2 -> (forall th, models0 th s2 -> models0 th s1) -> incl e1 e2 ->
-  unify shape_of nowhere (unify_fuel shape_of s2 (map (fun e => equation (fst e) (snd e)) e2)) d2 s2 (map (fun e => equation (fst e) (snd e)) e2) <> Spent ->
+  unify shape_of (unify_fuel shape_of s2 (map (fun e => equation (fst e) (snd e)) e2)) d2 s2 (map (fun e => equation (fst e) (snd e)) e2) <> Spent ->
   added shape_of d1 s1 e1 = Clashes -> added shape_of d2 s2 e2 = Clashes.
 Proof.
   intros W1 W2 M I N. rewrite !added_is.
-  pose proof (unify_grows shape_of size parts_smaller nowhere (unify_fuel shape_of s1 (map (fun e => equation (fst e) (snd e)) e1))
+  pose proof (unify_grows shape_of size parts_smaller (unify_fuel shape_of s1 (map (fun e => equation (fst e) (snd e)) e1))
                 (unify_fuel shape_of s2 (map (fun e => equation (fst e) (snd e)) e2)) d1 d2 s1 s2
                 (map (fun e => equation (fst e) (snd e)) e1) (map (fun e => equation (fst e) (snd e)) e2) W1 W2 M) as G.
-  destruct (unify shape_of nowhere (unify_fuel shape_of s1 (map (fun e => equation (fst e) (snd e)) e1)) d1 s1 (map (fun e => equation (fst e) (snd e)) e1)) as [a| |];
+  destruct (unify shape_of (unify_fuel shape_of s1 (map (fun e => equation (fst e) (snd e)) e1)) d1 s1 (map (fun e => equation (fst e) (snd e)) e1)) as [a| |];
     try discriminate. intros _.
   assert (S : forall th, sat0 th (map (fun e => equation (fst e) (snd e)) e2) -> sat0 th (map (fun e => equation (fst e) (snd e)) e1)).
-  { intro th. apply (sat_incl shape_of size nowhere). intros q Hq. apply in_map_iff in Hq as [e [Q He]]. subst q.
+  { intro th. apply (sat_incl shape_of size). intros q Hq. apply in_map_iff in Hq as [e [Q He]]. subst q.
     apply in_map_iff. exists e. split; auto. }
   specialize (G S N). simpl in G. rewrite G. reflexivity.
 Qed.
 
 (* What `named` gives, where no walk was cut short: the holes of the
-   bindings, by their names. *)
-Lemma all_of_holes (S : list (var * bound)) (L : list (var * bound)) l : wf0 S ->
-  all_of (map (fun e => option_map (fun hs => snd (fst e) :: map snd hs) (free_holes shape_of nowhere (walk_fuel shape_of S (side_of (snd e))) S (side_of (snd e)))) L) = Some l ->
-  l = map snd (flat_map (fun e => fst e :: vars (rs0 S (dbound0 (snd e)))) L).
+   bindings. *)
+Lemma all_of_holes (S : list (nat * bound)) (L : list (nat * bound)) l : wf0 S ->
+  all_of (map (fun e => option_map (fun hs => fst e :: hs) (free_holes shape_of (walk_fuel shape_of S (side_of (snd e))) S (side_of (snd e)))) L) = Some l ->
+  l = flat_map (fun e => fst e :: vars (rs0 S (dbound0 (snd e)))) L.
 Proof.
   intros W. revert l. induction L as [|e L IH]; intros l A; cbn [map] in A.
   - cbn [all_of] in A. injection A as <-. reflexivity.
   - cbn [all_of] in A.
-    destruct (free_holes shape_of nowhere (walk_fuel shape_of S (side_of (@snd (prod runs nat) bound e))) S (side_of (@snd (prod runs nat) bound e))) as [he|] eqn:F; cbn [option_map] in A; [|discriminate].
-    destruct (all_of (map (fun e : runs * nat * bound => option_map (fun hs : list (runs * nat) => snd (fst e) :: map snd hs)
-                                  (free_holes shape_of nowhere (walk_fuel shape_of S (side_of (snd e))) S (side_of (snd e)))) L)) as [lr|] eqn:R; [|discriminate].
+    destruct (free_holes shape_of (walk_fuel shape_of S (side_of (snd e))) S (side_of (snd e))) as [he|] eqn:F; cbn [option_map] in A; [|discriminate].
+    destruct (all_of (map (fun e : nat * bound => option_map (fun hs : list nat => fst e :: hs)
+                                  (free_holes shape_of (walk_fuel shape_of S (side_of (snd e))) S (side_of (snd e)))) L)) as [lr|] eqn:R; [|discriminate].
     injection A as <-.
-    rewrite (IH lr eq_refl). rewrite (free_holes_sound shape_of size parts_smaller nowhere S W _ _ he F).
-    simpl. rewrite map_app. reflexivity.
+    rewrite (IH lr eq_refl). rewrite (free_holes_sound shape_of size parts_smaller S W _ _ he F).
+    reflexivity.
 Qed.
 
 Lemma named_in s d ns n :
   wf0 (d ++ s) -> named shape_of s d = Some ns ->
-  In n ns <-> exists y, In y (named_vars shape_of size nowhere s d) /\ snd y = n.
+  In n ns <-> In n (named_vars shape_of size s d).
 Proof.
   intros W E. unfold named in E.
   destruct (all_of _) as [l|] eqn:A; [|discriminate]. injection E as <-.
-  rewrite (all_of_holes (d ++ s) d l W A). rewrite nodup_In, in_map_iff. unfold named_vars.
-  split; intros [y [P Q]]; exists y; split; auto.
+  rewrite (all_of_holes (d ++ s) d l W A). rewrite nodup_In. reflexivity.
 Qed.
-Lemma added_to_app (d s : list (var * bound)) : added_to s (d ++ s) = d.
+Lemma added_to_app (d s : list (nat * bound)) : added_to s (d ++ s) = d.
 Proof. unfold added_to. rewrite length_app, Nat.add_sub, firstn_app, Nat.sub_diag, firstn_O, app_nil_r. apply firstn_all. Qed.
 
 (* What a read of entailment waits on, where the store does not entail it:
@@ -1549,134 +1477,50 @@ Proof. unfold added_to. rewrite length_app, Nat.add_sub, firstn_app, Nat.sub_dia
    classes of the store with the read's equation. *)
 Theorem hole_waits_up_to_class d1 d2 s1 s2 x v s1' s2' ns1 ns2 n :
   wf0 s1 -> wf0 s2 -> (forall th, models0 th s1 <-> models0 th s2) ->
-  unify shape_of nowhere (unify_fuel shape_of s1 [equation x v]) d1 s1 [equation x v] = Solved s1' ->
-  unify shape_of nowhere (unify_fuel shape_of s2 [equation x v]) d2 s2 [equation x v] = Solved s2' ->
+  unify shape_of (unify_fuel shape_of s1 [equation x v]) d1 s1 [equation x v] = Solved s1' ->
+  unify shape_of (unify_fuel shape_of s2 [equation x v]) d2 s2 [equation x v] = Solved s2' ->
   named shape_of s1 (added_to s1 s1') = Some ns1 -> named shape_of s2 (added_to s2 s2') = Some ns2 ->
-  In n ns1 -> exists y1 y2, snd y1 = n /\ In (snd y2) ns2 /\ res0 s2' y1 = res0 s2' y2.
+  In n ns1 -> exists y, In y ns2 /\ res0 s2' n = res0 s2' y.
 Proof.
   intros W1 W2 M U1 U2 N1 N2 Hn.
-  pose proof (unify_correct shape_of size parts_smaller nowhere (unify_fuel shape_of s1 [equation x v]) d1 s1 [equation x v] W1) as C1.
-  pose proof (unify_correct shape_of size parts_smaller nowhere (unify_fuel shape_of s2 [equation x v]) d2 s2 [equation x v] W2) as C2.
+  pose proof (unify_correct shape_of size parts_smaller (unify_fuel shape_of s1 [equation x v]) d1 s1 [equation x v] W1) as C1.
+  pose proof (unify_correct shape_of size parts_smaller (unify_fuel shape_of s2 [equation x v]) d2 s2 [equation x v] W2) as C2.
   rewrite U1 in C1. rewrite U2 in C2. destruct C1 as [W1' [[a1 ->] M1]], C2 as [W2' [[a2 ->] M2]].
   rewrite added_to_app in *.
-  apply (named_in s1 a1 ns1 n W1' N1) in Hn as [y1 [Hy1 <-]].
-  destruct (named_up_to_class shape_of size parts_smaller nowhere s1 s2 a1 a2 y1 W1' W2' M) as [y2 [Hy2 E]]; auto.
+  apply (named_in s1 a1 ns1 n W1' N1) in Hn.
+  destruct (named_up_to_class shape_of size parts_smaller s1 s2 a1 a2 n W1' W2' M) as [y [Hy E]]; auto.
   { intro th. rewrite M1, M2, M. reflexivity. }
-  exists y1, y2. split; auto. split; auto. apply (named_in s2 a2 ns2 _ W2' N2). exists y2. auto.
+  exists y. split; auto. apply (named_in s2 a2 ns2 _ W2' N2). exact Hy.
 Qed.
 
-(* Whether layers and obligations have a unifier. *)
-Definition agree_equations (gs : list group) (os : list owed) : list (side * side) :=
-  map (fun e => equation (fst e) (snd e)) (flat_map (fun h => equations (layer h)) gs) ++
-  flat_map (fun o => map (fun e => (Of_hole (binder_of os (owed_run o) (fst e), fst e), Of_value (owed_run o) (snd e))) (owed_eqs o)) os.
-
-Lemma agree_is m gs os : agree shape_of m gs os =
-  match unify shape_of (binder_of os) (unify_fuel shape_of [] (agree_equations gs os)) (var_depth m) [] (agree_equations gs os) with
-  | Solved _ => Some true | Clashes => Some false | Spent => None end.
-Proof. reflexivity. Qed.
-
-Lemma existsb_members {A} (f : A -> bool) l1 l2 : (forall x, In x l1 <-> In x l2) -> existsb f l1 = existsb f l2.
-Proof.
-  intro E. destruct (existsb f l1) eqn:B1, (existsb f l2) eqn:B2; auto.
-  - apply existsb_exists in B1 as [x [Hx Fx]]. rewrite <- B2. symmetry. apply existsb_exists. exists x. split; auto. apply E. auto.
-  - apply existsb_exists in B2 as [x [Hx Fx]]. rewrite <- B1. apply existsb_exists. exists x. split; auto. apply E. auto.
-Qed.
-
-Lemma binder_of_permutation os1 os2 : Permutation os1 os2 -> forall p c, binder_of os1 p c = binder_of os2 p c.
-Proof.
-  intros P p c. unfold binder_of. generalize (length p) as n. revert p. intros p n. revert p.
-  induction n as [|n IH]; intro p; simpl; auto. destruct p as [|e p]; auto.
-  rewrite (existsb_members _ os1 os2) by (intro; split; apply Permutation_in; [|apply Permutation_sym]; auto).
-  rewrite IH. reflexivity.
-Qed.
-
-Lemma agree_equations_permutation gs1 gs2 os1 os2 : Permutation gs1 gs2 -> Permutation os1 os2 ->
-  forall e, In e (agree_equations gs1 os1) <-> In e (agree_equations gs2 os2).
-Proof.
-  intros Pg Po e. unfold agree_equations. rewrite !in_app_iff, !in_map_iff.
-  assert (Ig : forall q, In q (flat_map (fun h => equations (layer h)) gs1) <-> In q (flat_map (fun h => equations (layer h)) gs2)).
-  { intro q. rewrite !in_flat_map. split; intros [h [Hh Q]]; exists h; split; auto; [apply (Permutation_in h Pg)|apply (Permutation_in h (Permutation_sym Pg))]; auto. }
-  assert (Same : forall o, map (fun e => (Of_hole (binder_of os1 (owed_run o) (fst e), fst e), Of_value (owed_run o) (snd e))) (owed_eqs o) =
-                           map (fun e => (Of_hole (binder_of os2 (owed_run o) (fst e), fst e), Of_value (owed_run o) (snd e))) (owed_eqs o)).
-  { intro o. apply map_ext. intro q. rewrite (binder_of_permutation os1 os2 Po). reflexivity. }
-  rewrite !in_flat_map. split.
-  - intros [[q [Q Hq]]|[o [Ho Q]]]; [left; exists q; split; auto; apply Ig; auto|right; exists o; split; [apply (Permutation_in o Po); auto|rewrite <- Same; auto]].
-  - intros [[q [Q Hq]]|[o [Ho Q]]]; [left; exists q; split; auto; apply Ig; auto|right; exists o; split; [apply (Permutation_in o (Permutation_sym Po)); auto|rewrite Same; auto]].
-Qed.
-
-(* `agree` follows the equations of the layers and the obligations read
-   as a set, each obligation's holes bound as its own. *)
-Theorem agree_order_free m1 m2 gs1 gs2 os1 os2 :
-  (forall p c, binder_of os1 p c = binder_of os2 p c) ->
-  (forall e, In e (agree_equations gs1 os1) <-> In e (agree_equations gs2 os2)) ->
-  unify shape_of (binder_of os1) (unify_fuel shape_of [] (agree_equations gs1 os1)) (var_depth m1) [] (agree_equations gs1 os1) <> Spent ->
-  unify shape_of (binder_of os2) (unify_fuel shape_of [] (agree_equations gs2 os2)) (var_depth m2) [] (agree_equations gs2 os2) <> Spent ->
-  agree shape_of m1 gs1 os1 = agree shape_of m2 gs2 os2.
-Proof.
-  intros B E N1 N2. rewrite !agree_is. rewrite <- (unify_binders shape_of _ _ B) in *.
-  pose proof (unify_order_free shape_of size parts_smaller (binder_of os1) (unify_fuel shape_of [] (agree_equations gs1 os1))
-                (unify_fuel shape_of [] (agree_equations gs2 os2)) (var_depth m1) (var_depth m2)
-                [] [] (agree_equations gs1 os1) (agree_equations gs2 os2) (wf_nil _ _ _) (wf_nil _ _ _) (fun th => iff_refl _)) as O.
-  assert (S : forall th, sat shape_of size (binder_of os1) th (agree_equations gs1 os1) <-> sat shape_of size (binder_of os1) th (agree_equations gs2 os2)).
-  { intro th. unfold sat. rewrite !Forall_forall. split; intros H e He; apply H, E, He. }
-  specialize (O S N1 N2).
-  destruct (unify shape_of (binder_of os1) (unify_fuel shape_of [] (agree_equations gs1 os1)) (var_depth m1) [] (agree_equations gs1 os1)) as [| |],
-           (unify shape_of (binder_of os1) (unify_fuel shape_of [] (agree_equations gs2 os2)) (var_depth m2) [] (agree_equations gs2 os2)) as [| |]; simpl in O; tauto.
-Qed.
-
-Corollary agree_permutation m1 m2 gs1 gs2 os1 os2 : Permutation gs1 gs2 -> Permutation os1 os2 ->
-  unify shape_of (binder_of os1) (unify_fuel shape_of [] (agree_equations gs1 os1)) (var_depth m1) [] (agree_equations gs1 os1) <> Spent ->
-  unify shape_of (binder_of os2) (unify_fuel shape_of [] (agree_equations gs2 os2)) (var_depth m2) [] (agree_equations gs2 os2) <> Spent ->
-  agree shape_of m1 gs1 os1 = agree shape_of m2 gs2 os2.
-Proof. intros Pg Po. apply agree_order_free; [apply binder_of_permutation|apply agree_equations_permutation]; auto. Qed.
-
-(* A disagreement stays one as layers and obligations grow, where what
-   was owed keeps the holes it binds as its own. *)
-Theorem agree_grows m1 m2 gs1 gs2 os1 os2 :
-  (forall p c, binder_of os1 p c = binder_of os2 p c) ->
-  incl (agree_equations gs1 os1) (agree_equations gs2 os2) ->
-  unify shape_of (binder_of os2) (unify_fuel shape_of [] (agree_equations gs2 os2)) (var_depth m2) [] (agree_equations gs2 os2) <> Spent ->
-  agree shape_of m1 gs1 os1 = Some false -> agree shape_of m2 gs2 os2 = Some false.
-Proof.
-  intros B I N. rewrite !agree_is. rewrite <- (unify_binders shape_of _ _ B) in *.
-  pose proof (unify_grows shape_of size parts_smaller (binder_of os1) (unify_fuel shape_of [] (agree_equations gs1 os1))
-                (unify_fuel shape_of [] (agree_equations gs2 os2)) (var_depth m1) (var_depth m2)
-                [] [] (agree_equations gs1 os1) (agree_equations gs2 os2) (wf_nil _ _ _) (wf_nil _ _ _) (fun th M => M)) as G.
-  assert (S : forall th, sat shape_of size (binder_of os1) th (agree_equations gs2 os2) -> sat shape_of size (binder_of os1) th (agree_equations gs1 os1))
-    by (intro th; apply sat_incl; exact I).
-  specialize (G S N).
-  destruct (unify shape_of (binder_of os1) (unify_fuel shape_of [] (agree_equations gs1 os1)) (var_depth m1) [] (agree_equations gs1 os1)) as [| |]; try discriminate. intros _.
-  simpl in G. rewrite G. reflexivity.
-Qed.
 End MachineStore.
 
 (* ------------------------------------------------------------ Machine.v's fuel is enough *)
 
 (* Where a term is made after its parts, so that their codes are smaller,
    Machine.v's fuel finishes every unification and every walk: no store,
-   read, tell, script or check of an obligation is ever cut short. *)
+   read, tell or script is ever cut short. *)
 Section Fuel.
 Transparent unify_fuel walk_fuel.
 Variable shape_of : nat -> shape.
 Hypothesis parts_below : forall v h a x, shape_of v = Rigid h a -> In x a -> x < v.
-Variable binder : runs -> nat -> runs.
 Let code := fun v : nat => v.
 Let below : forall v h a x, shape_of v = Rigid h a -> In x a -> code x < code v := parts_below.
 
-Lemma tsize_den ctx v : tsize (den shape_of code binder ctx v) = value_size shape_of v.
+Lemma tsize_den v : tsize (den shape_of code v) = value_size shape_of v.
 Proof.
   unfold den, value_size, code. generalize (S v) as f. intro f. revert v.
   induction f as [|f IH]; intro v; simpl; auto. destruct (shape_of v); simpl; auto.
   f_equal. rewrite map_map. f_equal. apply map_ext. intro; apply IH.
 Qed.
 
-Lemma tsize_side x : tsize (dside shape_of code binder x) = side_size shape_of x.
+Lemma tsize_side x : tsize (dside shape_of code x) = side_size shape_of x.
 Proof. destruct x; simpl; auto. apply tsize_den. Qed.
 
 Lemma in_list_max x l : In x l -> x <= list_max l.
 Proof. intro H. pose proof (proj1 (list_max_le l (list_max l)) (le_n _)) as F. rewrite Forall_forall in F. auto. Qed.
 
-Lemma widest_small s eqs : small shape_of code binder (widest shape_of s eqs) s eqs.
+Lemma widest_small s eqs : small shape_of code (widest shape_of s eqs) s eqs.
 Proof.
   unfold widest. split.
   - intros x b H. unfold dbound. rewrite tsize_side.
@@ -1692,37 +1536,37 @@ Proof.
     pose proof (A _ (or_introl eq_refl)). pose proof (A _ (or_intror (or_introl eq_refl))). lia.
 Qed.
 
-Theorem unify_fuel_enough depth s eqs : wf shape_of code binder s ->
-  unify shape_of binder (unify_fuel shape_of s eqs) depth s eqs <> Spent.
+Theorem unify_fuel_enough depth s eqs : wf shape_of code s ->
+  unify shape_of (unify_fuel shape_of s eqs) depth s eqs <> Spent.
 Proof.
   intro W. pose proof (widest_small s eqs) as Sm.
   set (n := widest shape_of s eqs) in *. set (p := growth n s).
-  assert (G : forall t, tsize (rs shape_of code binder s t) <= tsize t * p) by (intro; apply rs_size; exact (proj1 Sm)).
-  assert (Wt := weight_bound shape_of code binder n p s eqs (proj2 Sm) G).
-  pose proof (unsolved_weight shape_of code binder s eqs).
-  apply (unify_steps shape_of code below binder depth n) with
+  assert (G : forall t, tsize (rs shape_of code s t) <= tsize t * p) by (intro; apply rs_size; exact (proj1 Sm)).
+  assert (Wt := weight_bound shape_of code n p s eqs (proj2 Sm) G).
+  pose proof (unsolved_weight shape_of code s eqs).
+  apply (unify_steps shape_of code below depth n) with
     (k := length eqs * (2 * (n * p))) (w := length eqs * (2 * (n * p))) (p := p); auto; try lia.
   all: first [unfold n, widest; lia | unfold unify_fuel, enough_steps; fold n; fold p; lia].
 Qed.
 
-Theorem walk_fuel_enough s x : wf shape_of code binder s ->
-  free_holes shape_of binder (walk_fuel shape_of s x) s x = Some (vars (rs shape_of code binder s (dside shape_of code binder x))).
+Theorem walk_fuel_enough s x : wf shape_of code s ->
+  free_holes shape_of (walk_fuel shape_of s x) s x = Some (vars (rs shape_of code s (dside shape_of code x))).
 Proof.
-  intro W. apply (free_holes_spec shape_of code below binder s W).
+  intro W. apply (free_holes_spec shape_of code below s W).
   unfold walk_fuel, enough_walk.
   pose proof (widest_small s [(x, x)]) as [Sb Se]. set (n := widest shape_of s [(x, x)]) in *.
-  pose proof (rs_size shape_of code binder n s (dside shape_of code binder x) Sb).
+  pose proof (rs_size shape_of code n s (dside shape_of code x) Sb).
   destruct (Se x x (or_introl eq_refl)) as [Nx _].
-  assert (tsize (dside shape_of code binder x) * growth n s <= n * growth n s) by (apply Nat.mul_le_mono_r; exact Nx). lia.
+  assert (tsize (dside shape_of code x) * growth n s <= n * growth n s) by (apply Nat.mul_le_mono_r; exact Nx). lia.
 Qed.
 
 (* So a store of layers is never cut short. *)
-Lemma fold_made_finishes d s eqs : wf shape_of code binder s -> fold_made shape_of binder (unify_fuel shape_of) d s eqs <> None.
+Lemma fold_made_finishes d s eqs : wf shape_of code s -> fold_made shape_of (unify_fuel shape_of) d s eqs <> None.
 Proof.
   unfold fold_made. revert s; induction eqs as [|e r IH]; intros s W; simpl; [discriminate|].
   pose proof (unify_fuel_enough d s [e] W) as N.
-  pose proof (unify_correct shape_of code below binder (unify_fuel shape_of s [e]) d s [e] W) as C.
-  destruct (unify shape_of binder (unify_fuel shape_of s [e]) d s [e]) as [s'| |]; [|apply IH; exact W|congruence].
+  pose proof (unify_correct shape_of code below (unify_fuel shape_of s [e]) d s [e] W) as C.
+  destruct (unify shape_of (unify_fuel shape_of s [e]) d s [e]) as [s'| |]; [|apply IH; exact W|congruence].
   destruct C as [W' _]. apply IH. exact W'.
 Qed.
 End Fuel.
@@ -1730,7 +1574,7 @@ End Fuel.
 Theorem store_of_finishes shape_of m gs :
   (forall v h a x, shape_of v = Rigid h a -> In x a -> x < v) -> store_of shape_of m gs <> None.
 Proof.
-  intro B. rewrite store_of_fold. apply (fold_made_finishes shape_of B nowhere). constructor.
+  intro B. rewrite store_of_fold. apply (fold_made_finishes shape_of B). constructor.
 Qed.
 
 (* ------------------------------------------------------------ where the order shows *)
@@ -1742,21 +1586,21 @@ Transparent unify_fuel walk_fuel.
    other value is an atom. Every hole is made at one depth. *)
 Definition example_shape (v : nat) : shape :=
   match v with 101 => Refers 1 | 102 => Refers 2 | 103 => Refers 3 | n => Rigid n [] end.
-Definition one_depth : var -> nat := fun _ => 0.
+Definition one_depth : nat -> nat := fun _ => 0.
 
 (* Layers that disagree: `store_of` passes over the later of two
    equations, so the head a hole reads follows their order. *)
 Example disagreeing_layers_follow_order :
-  head_of example_shape nowhere (fold_store example_shape nowhere (fun _ _ => 64) one_depth [] [equation 1 10; equation 1 11]) (live 1) = Some 10 /\
-  head_of example_shape nowhere (fold_store example_shape nowhere (fun _ _ => 64) one_depth [] [equation 1 11; equation 1 10]) (live 1) = Some 11.
+  head_of example_shape (fold_store example_shape (fun _ _ => 64) one_depth [] [equation 1 10; equation 1 11]) 1 = Some 10 /\
+  head_of example_shape (fold_store example_shape (fun _ _ => 64) one_depth [] [equation 1 11; equation 1 10]) 1 = Some 11.
 Proof. cbv. auto. Qed.
 
 (* The equations ?2 = ?3 and ?3 = ?2 in two orders bind ?2 or ?3; a read
    of ?1 = ?2 then names ?1 and ?3, or ?1 and ?2: one hole of the class
    {?2, ?3} each time, a different one. *)
 Example waits_follow_order :
-  let s1 := fold_store example_shape nowhere (fun _ _ => 64) one_depth [] [equation 2 103; equation 3 102] in
-  let s2 := fold_store example_shape nowhere (fun _ _ => 64) one_depth [] [equation 3 102; equation 2 103] in
+  let s1 := fold_store example_shape (fun _ _ => 64) one_depth [] [equation 2 103; equation 3 102] in
+  let s2 := fold_store example_shape (fun _ _ => 64) one_depth [] [equation 3 102; equation 2 103] in
   match added example_shape one_depth s1 [(1, 102)], added example_shape one_depth s2 [(1, 102)] with
   | Solved d1, Solved d2 => named example_shape s1 d1 = Some [1; 3] /\ named example_shape s2 d2 = Some [1; 2]
   | _, _ => False

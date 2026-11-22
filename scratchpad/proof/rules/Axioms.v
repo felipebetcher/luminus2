@@ -73,8 +73,5 @@ Print Assumptions hole_head_grows.
 Print Assumptions hole_entails_grows.
 Print Assumptions added_clash_grows.
 Print Assumptions hole_waits_up_to_class.
-Print Assumptions agree_order_free.
-Print Assumptions agree_permutation.
-Print Assumptions agree_grows.
 Print Assumptions disagreeing_layers_follow_order.
 Print Assumptions waits_follow_order.
