@@ -388,7 +388,7 @@ holes; half read a head after them, against a reference unifier; half
 add a hole made in an attempt and two producers inside it, with no
 verdict asked but one in every order.
 
-On the commit of this text, 1,000 random programs and the 26 by hand:
+On 1,000 random programs and those by hand:
 one verdict in every order and the expected one, 5.9 million pairs of
 steps each meeting within one step each, the invariants on 1.04
 million states, 12 programs cut short at 5,000 states. The checks fail
