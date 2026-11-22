@@ -46,6 +46,9 @@ it is, and says where it replaces a scan of the machine by a structure
   earlier place takes it first, judged by Machine.v's scan, since tasks
   queued elsewhere are counted nowhere (`lib.rs`). It is a choice of the
   next step, so it changes no verdict, only which conflict is met first.
+  Such an attempt logs the conflict that fails it, under the block whose
+  work it is, as a try does (`ending.rs`); its refusal stays the one
+  fixed refusal.
 - A hole is bound at most once in each layer, to a value or to another
   hole, and a space reads the holes through its own layer first, then the
   layers around it (`holes.rs`). The engine never unifies: where a tell

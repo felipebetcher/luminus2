@@ -268,7 +268,7 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// The block whose work `space` is: the block of its try or of its
     /// space.
-    fn block_around(&self, space: SpaceId) -> Option<crate::Key> {
+    pub(crate) fn block_around(&self, space: SpaceId) -> Option<crate::Key> {
         self.chain(space)
             .into_iter()
             .find_map(|inner| match self.space(inner).kind {

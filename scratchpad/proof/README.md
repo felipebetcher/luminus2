@@ -396,7 +396,17 @@ whose refusal is a conflict. `Machine.v` has no such verb; it is a
 required question whose rule is the body, with no key, no view of its
 own and no memory, so the machine's requirement stands for it.
 
-A fact can be declared read whole (`whole`), with the value it starts
+The Rust engine also opens an attempt in the order of the source
+(`Order::Source`): of its tasks that can step, the one at the earliest
+place steps. That is a choice of `pick`, which every order theorem
+already covers. Such an attempt logs the conflict that fails it, as a
+try's is logged. The log is no part of `alike`, and no step reads it, so
+the theorems hold as they stand. The attempt's refusal stays
+`taken_back`: a refusal that named the first conflict would follow the
+order for an attempt of the engine's own order, and is a value its
+waiter reads.
+
+
 from: a set that many rules add to. A settled group with no item left
 freezes such a fact, at what was told of it or else the value it starts
 from (`held_whole`), where a task inside it waits to read it (`Final`)

@@ -85,9 +85,14 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
     }
 
     /// A space ends refused: it is cleared, and the attempt gets `answer`.
-    /// What a block's try met goes to the log (Machine.v `ended`).
+    /// What a block's try met goes to the log (Machine.v `ended`), and so
+    /// does what an attempt opened in the order of the source met, under
+    /// the block whose work it is: its steps go in one order, so the
+    /// conflict it met is the first in the source. No step reads the log.
     pub(crate) fn end(&mut self, space: SpaceId, why: Option<Failure>, answer: Answer) {
         let (kind, waiter) = (self.space(space).kind, self.space(space).waiter);
+        let in_order = matches!(kind, SpaceKind::Attempt) && self.opened_in_order(space);
+        let logged_under = in_order.then(|| self.block_around(space)).flatten();
         // A trial's frame gets back what the trial took from it.
         if matches!(kind, SpaceKind::Trial) {
             self.fail_trial(space);
@@ -96,6 +101,11 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         }
         match (kind, why) {
             (SpaceKind::Try(block), Some(why)) => self.failures.push((block, why)),
+            (SpaceKind::Attempt, Some(why)) => {
+                if let Some(block) = logged_under {
+                    self.failures.push((block, why));
+                }
+            }
             (SpaceKind::Block(question), why) => {
                 self.verdicts.push((question, answer));
                 self.wake_block(self.block_key_of(question));

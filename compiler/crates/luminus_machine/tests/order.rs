@@ -8,7 +8,7 @@
 
 use luminus_machine::{Ending, Failure, Machine};
 use luminus_rules::{
-    Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, require, rule,
+    Order, Question, Refusal, Rules, Value, ValueId, asked, attempt, attempt_in, require, rule,
 };
 
 macro_rules! a_number {
@@ -184,4 +184,93 @@ fn a_try_in_the_order_of_the_source_takes_an_earlier_space_step_first() {
     };
     assert!(met_first(in_order(false)).contains(&luminus_rules::refusal(2u64)));
     assert_eq!(met_first(in_order(true)), [luminus_rules::refusal(1u64)]);
+}
+
+/// A block whose try opens an attempt in the order it names, of two
+/// conflicts, and stands whatever the attempt gives.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Tries {
+    in_order: bool,
+}
+
+impl Value for Tries {
+    fn id(self) -> ValueId {
+        u64::from(self.in_order).id()
+    }
+    fn of(id: ValueId) -> Self {
+        Tries {
+            in_order: u64::of(id) == 1,
+        }
+    }
+}
+
+impl Question for Tries {
+    type Answer = u32;
+    const BLOCK: bool = true;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+#[rule]
+fn two_conflicts() -> Result<u32, Refusal> {
+    require(RefusesWith(1), &[], 0).await;
+    require(RefusesWith(2), &[], 0).await;
+    Ok(0)
+}
+
+#[rule]
+fn tries(question: Tries) -> Result<u32, Refusal> {
+    let order = match question.in_order {
+        true => Order::Source,
+        false => Order::Any,
+    };
+    let _ = attempt_in(order, two_conflicts(world)).await;
+    Ok(0)
+}
+
+/// The refusals the log names of each run, over the engine's order and
+/// 200 drawn ones.
+fn logged(block: Tries) -> Vec<Vec<Refusal>> {
+    let mut logged: Vec<Vec<Refusal>> = std::iter::once(None)
+        .chain((1..=200).map(Some))
+        .map(|seed| {
+            let language = luminus_rules::Nothing.rule(refuses_with).block(tries);
+            let world = ();
+            let mut machine = Machine::conduct(language, &world, &[asked(block)]);
+            if let Some(seed) = seed {
+                machine.draw_order(seed);
+            }
+            assert_eq!(
+                machine.run_checking(10_000, Machine::audit),
+                Ok(Ending::Done)
+            );
+            assert_eq!(machine.verdict(asked(block)), Some(Ok(0u32.id())));
+            machine
+                .failures()
+                .iter()
+                .filter_map(|(_, failure)| match failure {
+                    Failure::Unmet {
+                        given: Err(given), ..
+                    } => Some(*given),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    logged.sort_by_key(|refusals| format!("{refusals:?}"));
+    logged.dedup();
+    logged
+}
+
+/// An attempt in the order of the source logs the conflict that failed
+/// it, the earliest, as a try does; an attempt in the engine's order
+/// logs nothing, since which conflict it meets first follows the order.
+#[test]
+fn an_attempt_in_the_order_of_the_source_logs_its_first_conflict() {
+    assert_eq!(
+        logged(Tries { in_order: true }),
+        [vec![luminus_rules::refusal(1u64)]]
+    );
+    assert_eq!(logged(Tries { in_order: false }), [Vec::<Refusal>::new()]);
 }
