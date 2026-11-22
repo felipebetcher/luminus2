@@ -383,7 +383,8 @@ the producer's own hole and reduced once the holes it reads have heads,
 and attempts: holes made in them against holes made outside, kept,
 refused, refused as stuck, producers inside on holes made inside or
 outside; a reader in a frame inside the frame that made a hole bound to
-it, beside a tell outside of the hole it is bound to (8, 8b). At random (`DRAWS`, 400 by default, seed 7): three holes, two
+it, beside a tell outside of the hole it is bound to (8, 8b); a round
+whose own equation of a hole made outside it its frame refutes (9). At random (`DRAWS`, 400 by default, seed 7): three holes, two
 producers of one or two equations of atoms, `List`, `Pair` and the
 holes; half read a head after them, against a reference unifier; half
 add a hole made in an attempt and two producers inside it, with no
@@ -401,6 +402,16 @@ one made deeper, 8 and 8b answer in one order and are refused as stuck
 in another (the read waited on a hole made inside the frame while the
 hole bound to it, made outside, could still be told). `HOLE=8` runs
 only the programs whose name starts so.
+
+9 fails: it answers 3 in some orders and 4 in others, where Design.v
+refuses it. The round reads, through `?x = ?u` and its frame's `?u =
+?y`, its own `?y = Bool`, which its frame then refutes by `?u = Nat`; it
+is run again from what it read, and the next round tells nothing of
+`?y`, so nothing meets the refutation. Which head it read follows
+whether `?u = Nat` or `?u = ?y` came first (`store_of` passes over the
+later of two equations that disagree), and the order of its read and
+the frame's tells. A round's reads see what it says of holes made
+outside it, which a read of an owned fact never does.
 
 ## `Asks` against its derived form (`asks.ml`)
 

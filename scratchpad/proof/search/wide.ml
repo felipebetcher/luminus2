@@ -1234,7 +1234,8 @@ let giving n qs last = holes n (fun hs ->
     Put (Define (0, t holds hs), List.fold_right (fun q k -> Check (q, [0], 0, k)) qs (last hs), fun r -> Ret r))
 let try_ body = Attempt (body, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
 let on k = given (fun hs -> k (List.nth hs 0) (List.nth hs (min 1 (List.length hs - 1))) (List.nth hs (min 2 (List.length hs - 1))))
-let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun _ -> decl 0);
+(* q25 asks itself, assuming 0. *)
+let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun q -> if q = 25 then decl ~assumed:0 0 else decl 0);
                          rule = (fun q -> match List.assoc_opt q rules with Some p -> p | None -> ret 0) }
 type holes_expect = Answers of int | Refuses
 let holes_programs : (string * (int * prog) list * holes_expect) list =
@@ -1361,6 +1362,15 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
              Attempt (head y ret, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))), fun r -> Ret r)),
            fun r -> match r with Ok h -> ret h | Refused _ -> ret 98)), fun r -> Ret r)))));
       (21, on (fun y _ z -> tell y z (ret 0))); (22, on (fun y w _ -> tell y w (ret 0))); (23, on (fun _ w _ -> tell w nat (ret 0))) ], Answers nat;
+    (* A question that asks itself (q25) runs in a round, which tells
+       ?y = Bool of a hole made outside it and reads, through ?x = ?u, a
+       hole of its own; its frame tells of ?u beside it. *)
+    "9. a round's ?y = Bool, which its frame refutes by ?u = ?y and ?u = Nat beside it: refused, as Design.v refuses it",
+    [ (10, try_ (giving 2 [ 20; 21 ] (fun _ -> Ask (Ruled (25, [ 0 ]), fun r -> Ret r))));
+      (20, eq (fun u y _ -> tell u y)); (21, eq (fun u _ _ -> tell u nat));
+      (25, Ask (Ruled (25, [ 0 ]), fun r -> match r with
+         | Ok 0 -> on (fun u y _ -> tell y bool (holes 1 (fun xs -> let x = List.hd xs in tell x u (head x ret))))
+         | Ok x -> ret x | Refused d -> Ret (Refused d))) ], Refuses;
   ]
 
 (* Random programs of the holes' store: three holes, two or three
