@@ -30,7 +30,7 @@ fn reads(list: Values<u32>) -> u32 {
 #[waits]
 fn nests<'k>(kept: &'k Kept) -> u32 {
     let list: Values<u32> = Values::new(run);
-    let _ = drive(kept, reads(list));
+    let _ = drive(kept, (), reads(list));
     0
 }
 

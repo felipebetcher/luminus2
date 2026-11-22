@@ -1,7 +1,7 @@
 //! A call's own list stored in a list its caller gave it: the caller would
 //! keep it past the call.
-//! refused: argument requires that `'call` must outlive `'given_lists1`
 //! refused: lifetime `'given_lists1` defined here
+//! refused: function was supposed to return data with lifetime `'given_lists1` but it is returning data with lifetime `'call`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Question, Value, ValueId, Values, ask, waits};

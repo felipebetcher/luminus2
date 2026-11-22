@@ -62,7 +62,8 @@ What a feature is written against, and all it sees of the engine:
   list it keeps across an `.await` is a `Values` (`runs/lists.rs`),
   freed when the call that made it ends, which the types forbid to return
   or to store past it. A loop whose body waits goes over `loop_over`, a
-  `Copy` iterator (`indices.rs`).
+  `Copy` iterator (`indices.rs`). A run carries one `Copy` value of its
+  driver's, its state (`Run::state`), saved with it where it waits.
 
 What is refused when a language is compiled, each with a `compile_fail`
 doctest: a feature that gives a rule to another's question, names

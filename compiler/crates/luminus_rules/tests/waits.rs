@@ -1,14 +1,13 @@
-//! `#[waits]` and the run it runs in: each shape of a body in start form
-//! gives what the same body gives as one coroutine (`#[waits(whole)]`),
-//! asks the same questions in the same order, whether the calls it
-//! awaits end at once or wait; and a paused run is taken up anywhere, as
-//! often as it is copied.
+//! `#[waits]` and the run it runs in: each shape of a body gives the same
+//! value whether the calls it awaits end at once or wait, and asks only
+//! where they wait; and a paused run is taken up anywhere, as often as it
+//! is copied.
 
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{
     Asking, Driven, Kept, Paused, Question, Refusal, Reply, Value, ValueId, Values, Verb, ask,
-    coroutines_begun, drive, lists_alive, take_up, waits,
+    drive, lists_alive, take_up, waits,
 };
 
 /// The question the tests wait on: its answer is ten times its number.
@@ -46,7 +45,7 @@ fn finished<T>(kept: &Kept, mut driven: Driven<'_, T>) -> (T, Vec<u32>) {
     let mut asked = Vec::new();
     loop {
         match driven {
-            Driven::Done(value) => return (value, asked),
+            Driven::Done(value, ()) => return (value, asked),
             Driven::Waits(verb, paused) => {
                 let (number, reply) = replied(verb);
                 asked.push(number);
@@ -78,38 +77,36 @@ fn checked(number: u32, waits: bool) -> Result<u32, Refusal> {
     Ok(tenfold(number, waits).await)
 }
 
-/// Each function twice: in start form, and as one coroutine.
-macro_rules! both {
-    ($(fn $name:ident / $whole:ident($($parameter:ident: $type:ty),*) -> $returns:ty $body:block)*) => {
+/// The shapes of a body, each a waiting function.
+macro_rules! shapes {
+    ($(fn $name:ident($($parameter:ident: $type:ty),*) -> $returns:ty $body:block)*) => {
         $(
             #[waits]
             fn $name($($parameter: $type),*) -> $returns $body
-            #[waits(whole)]
-            fn $whole($($parameter: $type),*) -> $returns $body
         )*
     };
 }
 
-both! {
-    fn prefix / prefix_whole(number: u32, waits: bool) -> u32 {
+shapes! {
+    fn prefix(number: u32, waits: bool) -> u32 {
         let first = number + 1;
         let second = first * 2;
         let asked = tenfold(second, waits).await;
         asked + first
     }
 
-    fn two_awaits / two_awaits_whole(number: u32, waits: bool) -> u32 {
+    fn two_awaits(number: u32, waits: bool) -> u32 {
         let first = tenfold(number, waits).await;
         let second = tenfold(first + 1, waits).await;
         first + second
     }
 
-    fn forward / forward_whole(number: u32, waits: bool) -> u32 {
+    fn forward(number: u32, waits: bool) -> u32 {
         let next = number + 3;
         tenfold(next, waits).await
     }
 
-    fn early_return / early_return_whole(number: u32, waits: bool) -> u32 {
+    fn early_return(number: u32, waits: bool) -> u32 {
         if number == 0 {
             return 99;
         }
@@ -123,7 +120,7 @@ both! {
         asked + 1
     }
 
-    fn if_value / if_value_whole(number: u32, waits: bool) -> u32 {
+    fn if_value(number: u32, waits: bool) -> u32 {
         if number % 2 == 0 {
             tenfold(number, waits).await + 1
         } else if number % 3 == 0 {
@@ -134,14 +131,14 @@ both! {
         }
     }
 
-    fn if_bound / if_bound_whole(number: u32, waits: bool) -> u32 {
+    fn if_bound(number: u32, waits: bool) -> u32 {
         let base = number * 3;
         let chosen = if number % 2 == 0 { tenfold(base, waits).await } else { base };
         let more = chosen + 1;
         more + tenfold(more, waits).await
     }
 
-    fn if_without_else / if_without_else_whole(number: u32, waits: bool) -> u32 {
+    fn if_without_else(number: u32, waits: bool) -> u32 {
         let mut total = number;
         if number > 2 {
             total += tenfold(number, waits).await;
@@ -149,7 +146,7 @@ both! {
         total * 2
     }
 
-    fn match_arms / match_arms_whole(number: u32, waits: bool) -> u32 {
+    fn match_arms(number: u32, waits: bool) -> u32 {
         let picked = match number % 4 {
             0 => tenfold(number, waits).await,
             1 => {
@@ -166,7 +163,7 @@ both! {
         }
     }
 
-    fn match_guard / match_guard_whole(number: u32, waits: bool) -> u32 {
+    fn match_guard(number: u32, waits: bool) -> u32 {
         match Some(number) {
             Some(small) if small < 3 => tenfold(small, waits).await,
             Some(large) => large + tenfold(1, waits).await,
@@ -174,7 +171,7 @@ both! {
         }
     }
 
-    fn nested_branches / nested_branches_whole(number: u32, waits: bool) -> u32 {
+    fn nested_branches(number: u32, waits: bool) -> u32 {
         let outer = if number > 1 {
             match number % 3 {
                 0 => tenfold(number, waits).await,
@@ -186,7 +183,7 @@ both! {
         outer + 1
     }
 
-    fn shadowing / shadowing_whole(number: u32, waits: bool) -> u32 {
+    fn shadowing(number: u32, waits: bool) -> u32 {
         let kept = number + 1;
         let chosen = match number % 2 {
             0 => {
@@ -198,7 +195,7 @@ both! {
         kept + chosen
     }
 
-    fn for_range / for_range_whole(number: u32, waits: bool) -> u32 {
+    fn for_range(number: u32, waits: bool) -> u32 {
         let mut total = 0;
         for index in 0..number {
             if index == 5 {
@@ -209,7 +206,7 @@ both! {
         total
     }
 
-    fn for_slice / for_slice_whole(number: u32, waits: bool) -> u32 {
+    fn for_slice(number: u32, waits: bool) -> u32 {
         let mut total = 0;
         'items: for item in &[0_u32, 1, 2] {
             for inner in 0..2_u32 {
@@ -222,7 +219,7 @@ both! {
         total
     }
 
-    fn while_loop / while_loop_whole(number: u32, waits: bool) -> u32 {
+    fn while_loop(number: u32, waits: bool) -> u32 {
         let mut left = number;
         let mut total = 0;
         while left > 0 {
@@ -232,7 +229,7 @@ both! {
         total
     }
 
-    fn loop_break / loop_break_whole(number: u32, waits: bool) -> u32 {
+    fn loop_break(number: u32, waits: bool) -> u32 {
         let mut count = 0;
         let found = loop {
             let asked = tenfold(count, waits).await;
@@ -244,24 +241,24 @@ both! {
         found + count
     }
 
-    fn tries / tries_whole(number: u32, waits: bool) -> Result<u32, Refusal> {
+    fn tries(number: u32, waits: bool) -> Result<u32, Refusal> {
         let lowered = number.checked_sub(1).ok_or(luminus_rules::refusal(0_u32))?;
         let first = checked(lowered, waits).await?;
         let second = checked(first / 10 + 1, waits).await?;
         Ok(first + second)
     }
 
-    fn tail_try / tail_try_whole(number: u32, waits: bool) -> Result<u32, Refusal> {
+    fn tail_try(number: u32, waits: bool) -> Result<u32, Refusal> {
         Ok(checked(number, waits).await? + 1)
     }
 
-    fn option_try / option_try_whole(number: u32, waits: bool) -> Option<u32> {
+    fn option_try(number: u32, waits: bool) -> Option<u32> {
         let lowered = number.checked_sub(2)?;
         let asked = tenfold(lowered, waits).await;
         asked.checked_sub(15)
     }
 
-    fn closures / closures_whole(number: u32, waits: bool) -> u32 {
+    fn closures(number: u32, waits: bool) -> u32 {
         let lowered = |value: u32| -> Option<u32> {
             let less = value.checked_sub(1)?;
             Some(less)
@@ -280,7 +277,7 @@ both! {
         asked + each(asked)
     }
 
-    fn not_first / not_first_whole(number: u32, waits: bool) -> u32 {
+    fn not_first(number: u32, waits: bool) -> u32 {
         let total = number + tenfold(number, waits).await;
         assert_eq!(tenfold(1, waits).await, 10);
         let labeled = 'block: {
@@ -293,26 +290,26 @@ both! {
         total + u32::try_from(words.len()).expect("a few digits") + labeled
     }
 
-    fn short_circuit / short_circuit_whole(number: u32, waits: bool) -> u32 {
+    fn short_circuit(number: u32, waits: bool) -> u32 {
         let large = number > 2 && tenfold(number, waits).await > 40;
         if large { 1 } else { 0 }
     }
 
-    fn after_names / after_names_whole(number: u32, waits: bool) -> u32 {
+    fn after_names(number: u32, waits: bool) -> u32 {
         let mut total = number;
         total += tenfold(number, waits).await;
         let pair = (total, tenfold(total, waits).await);
         pair.0 + pair.1
     }
 
-    fn borrow_at_split / borrow_at_split_whole(number: u32, waits: bool) -> u32 {
+    fn borrow_before_wait(number: u32, waits: bool) -> u32 {
         let local = [number, number + 1];
         let first = &local[1];
         let total = *first + tenfold(number, waits).await;
         total + 1
     }
 
-    fn branch_on_borrow / branch_on_borrow_whole(number: u32, waits: bool) -> u32 {
+    fn branch_on_borrow(number: u32, waits: bool) -> u32 {
         let kept = if number > 1 { Some(number) } else { None };
         let found = match &kept {
             Some(value) => *value + tenfold(number, waits).await,
@@ -321,7 +318,7 @@ both! {
         found + 1
     }
 
-    fn unset / unset_whole(number: u32, waits: bool) -> u32 {
+    fn unset(number: u32, waits: bool) -> u32 {
         let later;
         if number > 1 {
             later = tenfold(number, waits).await;
@@ -329,6 +326,13 @@ both! {
             later = 3;
         }
         later + 1
+    }
+
+    fn autoref_borrow(number: u32, waits: bool) -> u32 {
+        let local = [number, number + 1];
+        let first = local.first().expect("an item");
+        let total = *first + tenfold(number, waits).await;
+        total
     }
 }
 
@@ -359,8 +363,7 @@ fn deep(number: u32, waits: bool) -> u32 {
     below + 1
 }
 
-/// A generic function, a method, a borrow read only in the plain part,
-/// and a borrow of the world a frame keeps.
+/// A generic function, a method, and a borrow of the world a frame keeps.
 #[waits]
 fn generic<T: Copy + Into<u32>>(number: T, waits: bool) -> u32 {
     let asked = tenfold(number.into(), waits).await;
@@ -379,136 +382,80 @@ impl Thing {
 }
 
 #[waits]
-fn borrowed(items: &[u32], waits: bool) -> u32 {
-    let total: u32 = items.iter().sum();
-    let asked = tenfold(total, waits).await;
-    asked + 1
-}
-
-#[waits]
 fn kept_borrow<'w>(world: &'w [u32], waits: bool) -> u32 {
     let asked = tenfold(world[0], waits).await;
     asked + world[1]
 }
 
-/// Runs `$start` and `$whole` on each input, both with calls that end at
-/// once and with calls that wait, and compares what they give and ask.
-/// Where nothing waits, the start form begins `$begun` coroutines over
-/// all the inputs, and never more than the whole body does.
+/// Runs `$shape` on each input, with calls that end at once and with
+/// calls that wait: both give the same value, and only those that wait
+/// ask.
 macro_rules! alike {
-    ($start:ident, $whole:ident, $inputs:expr, begun $begun:expr) => {{
+    ($($shape:ident: $inputs:expr),* $(,)?) => {{
         let kept = Kept::new();
-        let (mut begun, mut begun_whole) = (0, 0);
-        for number in $inputs {
-            for waits in [false, true] {
-                let before = coroutines_begun();
-                let started = finished(&kept, drive(&kept, $start(number, waits)));
-                let between = coroutines_begun();
-                let whole = finished(&kept, drive(&kept, $whole(number, waits)));
-                if !waits {
-                    begun += between - before;
-                    begun_whole += coroutines_begun() - between;
-                    assert!(started.1.is_empty(), "nothing is asked where nothing waits");
-                }
-                assert_eq!(
-                    started,
-                    whole,
-                    "{} on {number}, waiting {waits}",
-                    stringify!($start)
-                );
+        $(
+            for number in $inputs {
+                let (at_once, asked) = finished(&kept, drive(&kept, (), $shape(number, false)));
+                assert!(asked.is_empty(), "nothing is asked where nothing waits");
+                let (waited, _) = finished(&kept, drive(&kept, (), $shape(number, true)));
+                assert_eq!(at_once, waited, "{} on {number}", stringify!($shape));
             }
-        }
-        eprintln!("{} begun {begun} whole {begun_whole}", stringify!($start));
-        assert!(
-            begun <= begun_whole,
-            "{}: the start form begins more",
-            stringify!($start)
-        );
-        assert_eq!(begun, $begun, "{}: coroutines begun", stringify!($start));
+        )*
     }};
 }
 
 #[test]
-fn a_plain_prefix_runs_before_the_first_await() {
-    alike!(prefix, prefix_whole, 0..4, begun 0);
-    alike!(two_awaits, two_awaits_whole, 0..4, begun 4);
-}
-
-#[test]
-fn a_tail_await_and_an_early_return_hand_back_the_callee() {
-    alike!(forward, forward_whole, 0..4, begun 0);
-    alike!(early_return, early_return_whole, 0..8, begun 0);
-}
-
-#[test]
-fn each_branch_of_an_if_is_formed_on_its_own() {
-    alike!(if_value, if_value_whole, 0..8, begun 0);
-    alike!(if_bound, if_bound_whole, 0..6, begun 6);
-    alike!(if_without_else, if_without_else_whole, 0..5, begun 0);
-    alike!(nested_branches, nested_branches_whole, 0..7, begun 0);
-}
-
-#[test]
-fn each_arm_of_a_match_is_formed_on_its_own() {
-    alike!(match_arms, match_arms_whole, 0..9, begun 0);
-    alike!(match_guard, match_guard_whole, 0..5, begun 0);
-}
-
-#[test]
-fn a_branch_that_would_shadow_what_follows_is_not_taken_apart() {
-    alike!(shadowing, shadowing_whole, 0..4, begun 4);
-}
-
-#[test]
-fn a_loop_that_awaits_goes_over_a_copy_iterator() {
-    alike!(for_range, for_range_whole, 0..8, begun 8);
-    alike!(for_slice, for_slice_whole, 0..4, begun 4);
-    alike!(while_loop, while_loop_whole, 0..9, begun 9);
-    alike!(loop_break, loop_break_whole, [0, 15, 40], begun 3);
-}
-
-#[test]
-fn a_question_mark_hands_back_what_does_not_go_on() {
-    alike!(tries, tries_whole, [0, 1, 5, 8, 9, 30], begun 5);
-    alike!(tail_try, tail_try_whole, [3, 95], begun 0);
-    alike!(option_try, option_try_whole, [0, 1, 2, 3, 9], begun 0);
-}
-
-#[test]
-fn closures_and_blocks_keep_their_own_code() {
-    alike!(closures, closures_whole, 0..6, begun 0);
-}
-
-#[test]
-fn what_is_not_taken_apart_runs_as_one_coroutine() {
-    alike!(not_first, not_first_whole, 0..7, begun 7);
-    alike!(unset, unset_whole, 0..3, begun 3);
-}
-
-#[test]
-fn a_borrow_of_the_plain_part_named_after_the_split_makes_one_coroutine() {
-    alike!(borrow_at_split, borrow_at_split_whole, 0..3, begun 3);
-    alike!(branch_on_borrow, branch_on_borrow_whole, 0..4, begun 4);
-}
-
-#[test]
-fn what_runs_before_a_first_await_stays_before_it() {
-    alike!(short_circuit, short_circuit_whole, 0..6, begun 6);
-    alike!(after_names, after_names_whole, 0..3, begun 3);
+fn each_shape_gives_the_same_whether_its_calls_wait() {
+    alike!(
+        prefix: 0..4,
+        two_awaits: 0..4,
+        forward: 0..4,
+        early_return: 0..8,
+        if_value: 0..8,
+        if_bound: 0..6,
+        if_without_else: 0..5,
+        nested_branches: 0..7,
+        match_arms: 0..9,
+        match_guard: 0..5,
+        shadowing: 0..4,
+        for_range: 0..8,
+        for_slice: 0..4,
+        while_loop: 0..9,
+        loop_break: [0, 15, 40],
+        tries: [0, 1, 5, 8, 9, 30],
+        tail_try: [3, 95],
+        option_try: [0, 1, 2, 3, 9],
+        closures: 0..6,
+        not_first: 0..7,
+        unset: 0..3,
+        borrow_before_wait: 0..3,
+        branch_on_borrow: 0..4,
+        short_circuit: 0..6,
+        after_names: 0..3,
+        autoref_borrow: 0..3,
+    );
 }
 
 #[test]
 fn the_other_shapes_run() {
     let kept = Kept::new();
-    assert_eq!(finished(&kept, drive(&kept, plain(4))), (5, vec![]));
+    assert_eq!(finished(&kept, drive(&kept, (), plain(4))), (5, vec![]));
     for waits in [false, true] {
-        assert_eq!(finished(&kept, drive(&kept, with_items(3, waits))).0, 120);
-        assert_eq!(finished(&kept, drive(&kept, generic(3_u8, waits))).0, 31);
-        assert_eq!(finished(&kept, drive(&kept, Thing(2).method(waits))).0, 22);
-        let items = vec![1, 2, 3];
-        assert_eq!(finished(&kept, drive(&kept, borrowed(&items, waits))).0, 61);
         assert_eq!(
-            finished(&kept, drive(&kept, kept_borrow(&items, waits))).0,
+            finished(&kept, drive(&kept, (), with_items(3, waits))).0,
+            120
+        );
+        assert_eq!(
+            finished(&kept, drive(&kept, (), generic(3_u8, waits))).0,
+            31
+        );
+        assert_eq!(
+            finished(&kept, drive(&kept, (), Thing(2).method(waits))).0,
+            22
+        );
+        let items = vec![1, 2, 3];
+        assert_eq!(
+            finished(&kept, drive(&kept, (), kept_borrow(&items, waits))).0,
             12
         );
     }
@@ -518,7 +465,7 @@ fn the_other_shapes_run() {
 fn a_recursion_deeper_than_the_native_frames_waits_for_the_driver() {
     let kept = Kept::new();
     for waits in [false, true] {
-        let (value, asked) = finished(&kept, drive(&kept, deep(500, waits)));
+        let (value, asked) = finished(&kept, drive(&kept, (), deep(500, waits)));
         assert_eq!(value, 510);
         assert_eq!(asked.len(), usize::from(waits));
     }
@@ -536,7 +483,7 @@ fn two_questions(number: u32) -> u32 {
 #[test]
 fn each_copy_of_a_paused_run_is_taken_up_on_its_own() {
     let kept = Kept::new();
-    let Driven::Waits(verb, paused) = drive(&kept, two_questions(4)) else {
+    let Driven::Waits(verb, paused) = drive(&kept, (), two_questions(4)) else {
         panic!("the run waits on its first question")
     };
     assert_eq!(replied(verb).0, 4);
@@ -562,11 +509,11 @@ fn host<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> u32 {
 #[test]
 fn a_paused_run_is_taken_up_where_the_stacks_stand_higher() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, two_questions(4)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), two_questions(4)) else {
         panic!("the run waits on its first question")
     };
     for waits in [false, true] {
-        let (value, _) = finished(&kept, drive(&kept, host(&kept, paused, waits)));
+        let (value, _) = finished(&kept, drive(&kept, (), host(&kept, paused, waits)));
         assert_eq!(value, 10 + 70_050);
     }
 }
@@ -585,17 +532,17 @@ fn a_panic_in_a_frame_leaves_the_stacks_as_they_were() {
     let kept = Kept::new();
     for waits in [false, true] {
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            finished(&kept, drive(&kept, panics(1, waits)))
+            finished(&kept, drive(&kept, (), panics(1, waits)))
         }));
         assert!(panicked.is_err());
         assert_eq!(
-            finished(&kept, drive(&kept, two_awaits(2, true))),
+            finished(&kept, drive(&kept, (), two_awaits(2, true))),
             (230, vec![2, 21])
         );
     }
 }
 
-/// The items of a list kept across waits: made in the plain part, grown
+/// The items of a list kept across waits: made before the first wait, grown
 /// across `.await`s, read item by item and as a slice.
 #[waits]
 fn listed(number: u32, waits: bool) -> u32 {
@@ -663,7 +610,7 @@ fn a_list_crosses_awaits_and_is_freed_with_its_frame() {
     let kept = Kept::new();
     for waits in [false, true] {
         let before = lists_alive();
-        let (value, _) = finished(&kept, drive(&kept, listed(3, waits)));
+        let (value, _) = finished(&kept, drive(&kept, (), listed(3, waits)));
         let items = [3, 4, 0, 10, 20];
         let expected: u32 =
             items.iter().map(|item| item * 10).sum::<u32>() + items.iter().sum::<u32>() + 5;
@@ -685,7 +632,7 @@ fn a_callee_grows_the_list_its_caller_made() {
             for item in &items {
                 expected = expected.wrapping_mul(3_u32).wrapping_add(*item);
             }
-            let (value, _) = finished(&kept, drive(&kept, grown(count, waits)));
+            let (value, _) = finished(&kept, drive(&kept, (), grown(count, waits)));
             assert_eq!(
                 value,
                 expected.wrapping_add(1000),
@@ -701,7 +648,7 @@ fn a_recursion_hands_its_lists_down() {
     let kept = Kept::new();
     for waits in [false, true] {
         for depth in [0, 3, 200] {
-            let (value, asked) = finished(&kept, drive(&kept, walk(depth, waits)));
+            let (value, asked) = finished(&kept, drive(&kept, (), walk(depth, waits)));
             let levels: u32 = (0..=depth).sum();
             assert_eq!(value, (depth + 1) * 10 + levels * 2, "depth {depth}");
             assert_eq!(asked.len(), usize::from(waits));
@@ -724,7 +671,7 @@ fn listed_across_pause(number: u32) -> u32 {
 #[test]
 fn a_paused_run_keeps_its_lists_in_every_copy() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, listed_across_pause(2)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), listed_across_pause(2)) else {
         panic!("the run waits on its first question")
     };
     assert_eq!(lists_alive(), 0, "a pause leaves no list on the stacks");
@@ -748,12 +695,77 @@ fn host_with_lists<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> 
 #[test]
 fn a_paused_run_with_lists_is_taken_up_where_the_stacks_stand_higher() {
     let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, listed_across_pause(2)) else {
+    let Driven::Waits(_, paused) = drive(&kept, (), listed_across_pause(2)) else {
         panic!("the run waits on its first question")
     };
     for waits in [false, true] {
-        let (value, _) = finished(&kept, drive(&kept, host_with_lists(&kept, paused, waits)));
+        let (value, _) = finished(
+            &kept,
+            drive(&kept, (), host_with_lists(&kept, paused, waits)),
+        );
         assert_eq!(value, 10 + (6 + 40 + 30) + 30);
         assert_eq!(lists_alive(), 0);
+    }
+}
+
+/// A count kept in the run's state: each call adds its number before it
+/// waits, and what it was answered after.
+#[waits]
+fn counted(number: u32, waits: bool) -> u32 {
+    run.state(|count: &mut u32| *count += number);
+    let asked = tenfold(number, waits).await;
+    run.state(|count: &mut u32| *count += asked);
+    asked
+}
+
+/// A run with a nested run of its own state between two counts.
+#[waits]
+fn counted_around<'k>(kept: &'k Kept, waits: bool) -> u32 {
+    let first = counted(1, waits).await;
+    let Driven::Done(inner, inner_count) = drive(kept, 100_u32, counted(2, false)) else {
+        panic!("a run that does not wait ends")
+    };
+    let second = counted(3, waits).await;
+    first + inner + inner_count + second + run.state(|count: &mut u32| *count)
+}
+
+/// What a run with a count comes to, each verb replied to: its value and
+/// its count.
+fn counted_to<'run, T>(kept: &Kept, mut driven: Driven<'run, T, u32>) -> (T, u32) {
+    loop {
+        match driven {
+            Driven::Done(value, count) => return (value, count),
+            Driven::Waits(verb, paused) => driven = take_up(kept, paused, replied(verb).1),
+        }
+    }
+}
+
+#[test]
+fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
+    let kept = Kept::new();
+    assert_eq!(
+        counted_to(&kept, drive(&kept, 5_u32, counted(1, false))),
+        (10, 16)
+    );
+    let Driven::Waits(_, paused) = drive(&kept, 5_u32, counted(1, true)) else {
+        panic!("the run waits on its question")
+    };
+    assert_eq!(paused.state(), 6, "the state is saved with the run");
+    for _ in 0..2 {
+        assert_eq!(
+            counted_to(
+                &kept,
+                take_up(&kept, paused, Reply::Answer(Ok(10_u32.id())))
+            ),
+            (10, 16)
+        );
+    }
+    for waits in [false, true] {
+        let count = 1 + 10 + 3 + 30;
+        assert_eq!(
+            counted_to(&kept, drive(&kept, 0_u32, counted_around(&kept, waits))),
+            (10 + 20 + 122 + 30 + count, count),
+            "a nested run has its own state, and the run's is back after it"
+        );
     }
 }

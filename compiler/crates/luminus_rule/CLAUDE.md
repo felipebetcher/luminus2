@@ -13,9 +13,10 @@ function written with `.await` a coroutine:
   its run (`luminus_rules`, `runs.rs`). `call.rs` writes the call: a
   wrapper that keeps the arguments, and the plain function the call runs,
   with the lifetimes that keep a frame from holding what does not
-  outlive it. `waits.rs` puts the body in start form: plain code until a
-  call that may wait, and from there a coroutine, so a call that ends at
-  once pushes no frame.
+  outlive it. `waits.rs` makes the body one coroutine, the writer's
+  statements as written with each `.await` a start that yields where the
+  callee waits: so rustc checks every borrow of the body, and the macro
+  decides none.
 
 Both read and write the function's syntax tree with `syn` and `quote`,
 and point a mistake at the writer's code. What the types refuse of a

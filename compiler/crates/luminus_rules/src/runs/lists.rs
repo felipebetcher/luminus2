@@ -9,8 +9,8 @@
 //! What the types force, through the lifetime `'frame` of the call that
 //! made the list (`Run<'run, 'frame>`):
 //!
-//! - The plain part of a call is a closure for every `'frame`, and its
-//!   return type is written outside that binder: no return type can name
+//! - The plain function of a call is a function for every `'frame`, and
+//!   its return type is written outside that binder: no return type can name
 //!   `'frame`, so a call cannot return a list it made.
 //! - A list of `'frame` cannot be stored where a longer lifetime is
 //!   wanted: in a list its caller gave it, behind a borrow its caller
@@ -29,7 +29,7 @@
 //! list to the top; a list is freed only when its call ends, and then no
 //! slice of it is alive.
 //!
-//! A call frees the lists it made when it ends: in its plain part
+//! A call frees the lists it made when it ends: in place
 //! (`Waitable::start`), or as a frame (`resume_frame`). An entry records
 //! the top of the data stack before it, so freeing to an entry puts the
 //! top back there. A push that copies a list to the top, because items

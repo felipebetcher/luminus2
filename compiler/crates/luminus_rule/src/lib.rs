@@ -11,7 +11,7 @@
 //! Both read and write the function's syntax tree with `syn` and
 //! `quote`, and report a mistake at the writer's code.
 //!
-//! Time: O(the tokens of the function), but where `waits.rs` says more.
+//! Time: O(the tokens of the function).
 
 mod answers;
 mod awaits;

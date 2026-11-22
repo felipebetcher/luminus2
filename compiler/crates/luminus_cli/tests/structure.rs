@@ -165,65 +165,8 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each group of tokens nested in a type, as written",
     ),
     (
-        "luminus_rule/src/waits.rs diverges",
-        "one level for each branch nested at the end of a block, as written, which `syn` \
-         parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs free",
-        "one level for each group of tokens nested in a closure, as written",
-    ),
-    (
         "luminus_rule/src/awaits.rs tokens_await",
         "one level for each group of tokens nested in the function, as written",
-    ),
-    (
-        "luminus_rule/src/waits.rs tokens_leave",
-        "one level for each group of tokens nested in the function, as written",
-    ),
-    (
-        "luminus_rule/src/waits.rs await_in",
-        "one level for each group of tokens nested in the function, as written",
-    ),
-    (
-        "luminus_rule/src/waits.rs idents",
-        "one level for each group of tokens nested in the function, as written",
-    ),
-    (
-        "luminus_rule/src/waits.rs first_await",
-        "one level for each operand nested in a statement, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs reads_only",
-        "one level for each operand nested in a statement, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs block",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs branch",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs branches",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs if_branches",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs if_can_branch",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs materialize",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
-    ),
-    (
-        "luminus_rule/src/waits.rs statements",
-        "one level for each branch nested in the body of the function, as written, which `syn` parsed by the same recursion",
     ),
 ];
 
@@ -1504,6 +1447,11 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
         &["DEPTH"],
         "how many frames run nested in place on the native stack before a call waits for the \
          driver: where frames run, never what they give",
+    ),
+    (
+        "luminus_rules/src/runs.rs",
+        &["STATE_BYTES"],
+        "the bytes a run's state may take: where it is kept, never what it is",
     ),
     (
         "luminus_checker/src/waiting.rs",
@@ -3189,11 +3137,18 @@ const RULE_CRATES: &[&str] = &["luminus_checker", "luminus_rules", "luminus_rule
 /// thread, by the crate and the file, and what it stands on. A rule
 /// that read or wrote such state could answer by the order of the steps
 /// or the thread it ran on, which no test of one order sees.
-const GLOBAL_STATE: &[(&str, &str)] = &[(
-    "luminus_rules/src/runs.rs",
-    "the stacks the runs of a thread work on: a run owns their top while it works and leaves \
-     them as it found them, so nothing on them outlives a step of a rule",
-)];
+const GLOBAL_STATE: &[(&str, &str)] = &[
+    (
+        "luminus_rules/src/runs.rs",
+        "the stacks and the state of the runs of a thread: a run owns their top while it works \
+         and leaves them as it found them, so nothing on them outlives a step of a rule",
+    ),
+    (
+        "luminus_checker/src/measure.rs",
+        "the crossings to grown stacks over the process, read for the measure's line of a \
+         block once it is checked: no rule reads it",
+    ),
+];
 
 /// What in `text` holds state of the process or of a thread: a `static`
 /// item, a `thread_local!`, an atomic or a lock, each by its name.

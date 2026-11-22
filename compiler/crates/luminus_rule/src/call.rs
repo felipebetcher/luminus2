@@ -16,7 +16,7 @@
 //! {
 //!     let (run, (LISTS,)) = entry.open();
 //!     let (PARAMETERS,) = arguments;
-//!     START FORM OF BODY (`waits.rs`)
+//!     begin(run, mark, COROUTINE OF BODY) (`waits.rs`)
 //! }
 //! ```
 //!
@@ -44,14 +44,15 @@
 //!   the call cannot store its own lists in them.
 //! - A lifetime elided in a parameter is named (`'lent_` and the
 //!   parameter's name), with no bound: such a borrow may be of a local of
-//!   the caller, and is read only where no frame keeps it. A lifetime hidden in a path cannot be
-//!   named, so it is refused (`elided_lifetimes_in_paths`).
+//!   the caller, which no frame may keep, and the error that refuses it
+//!   names it. A lifetime hidden in a path cannot be named, so it is
+//!   refused (`elided_lifetimes_in_paths`).
 //! - A lifetime elided in R is the one the elision rules give it, named.
 //!
 //! `impl Trait` in a parameter becomes a named type parameter, so that
 //! the types of the call can be written.
 //!
-//! Time: O(the tokens of the function), and the start form's.
+//! Time: O(the tokens of the function).
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{format_ident, quote, quote_spanned};
@@ -64,19 +65,15 @@ use syn::{
 use crate::awaits::awaits_in_closures;
 
 pub(crate) fn waits(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    let whole = match arguments.to_string().as_str() {
-        "" => false,
-        "whole" => true,
-        _ => {
-            return syn::Error::new_spanned(arguments, "`#[waits]` takes no argument, or `whole`")
-                .to_compile_error();
-        }
-    };
+    if !arguments.is_empty() {
+        return syn::Error::new_spanned(arguments, "`#[waits]` takes no arguments")
+            .to_compile_error();
+    }
     let function: ItemFn = match syn::parse2(item) {
         Ok(function) => function,
         Err(error) => return error.to_compile_error(),
     };
-    expand(function, whole).unwrap_or_else(syn::Error::into_compile_error)
+    expand(function).unwrap_or_else(syn::Error::into_compile_error)
 }
 
 /// A parameter that is not the receiver: its pattern, and its type as the
@@ -88,7 +85,7 @@ struct Parameter {
     name: Ident,
 }
 
-fn expand(function: ItemFn, whole: bool) -> syn::Result<TokenStream> {
+fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     let ItemFn {
         attrs,
         vis,
@@ -246,7 +243,7 @@ fn expand(function: ItemFn, whole: bool) -> syn::Result<TokenStream> {
         .iter()
         .map(|parameter| &parameter.pattern)
         .collect();
-    let body = crate::waits::body(&block.stmts, returns.clone(), whole)?;
+    let body = crate::waits::body(&block.stmts, &returns)?;
 
     let lint_attributes: Vec<TokenStream> = attrs
         .iter()

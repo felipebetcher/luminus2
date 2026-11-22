@@ -8,7 +8,6 @@
     coroutine_trait,
     const_type_name,
     associated_type_defaults,
-    try_trait_v2,
     auto_traits,
     negative_impls
 )]
@@ -38,8 +37,7 @@ pub use requests::{
 };
 pub use runs::{
     Call, Driven, Entry, Frame, HoldsNoValues, Items, Mark, Paused, Pushed, Run, Start, Values,
-    Waitable, Waiting, begin, coroutines_begun, drive, lists_alive, ready, residual, take_up,
-    taken, tried, waiting,
+    Waitable, Waiting, begin, drive, lists_alive, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};

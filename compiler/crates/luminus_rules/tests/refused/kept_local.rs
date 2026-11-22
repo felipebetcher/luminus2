@@ -1,6 +1,5 @@
 //! A borrow of a local kept across a wait: a frame moves, so it cannot
-//! point into itself. The macro sees the borrow and makes the body one
-//! coroutine, where rustc refuses it at the wait.
+//! point into itself. rustc refuses it at the wait.
 //! refused: borrow may still be in use when coroutine yields
 //! refused: possible yield occurs here
 #![feature(coroutines, coroutine_clone)]
