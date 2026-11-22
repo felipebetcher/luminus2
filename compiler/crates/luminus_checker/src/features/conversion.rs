@@ -12,7 +12,7 @@
 //! Time: one comparison, then one tell of what it needs.
 
 use luminus_rules::Root;
-use luminus_rules::{Refusal, Values, rule, tells, waits};
+use luminus_rules::{Array, Refusal, rule, tells, waits};
 
 use crate::World;
 use crate::convert::{Comparing, Comparison, Levels};
@@ -100,17 +100,11 @@ fn held<'w, 'b>(
     (found, expected): (Valued, Valued),
     comparison: Comparison,
 ) -> Result<Option<Option<ToldSet>>, Wrong> {
-    let needs = Values::new(run);
     let same = Comparing::new(reader, Levels::Told)
-        .same(
-            needs,
-            Values::new(run),
-            depth,
-            (found, expected),
-            comparison,
-        )
+        .same(Array::new(), &[], depth, (found, expected), comparison)
         .await?;
-    Ok(same.then(|| reader.world.told_of(asked, needs.read(&run))))
+    let world = reader.world;
+    Ok(same.map(|needs| world.told_of(asked, needs.read(&world.kept))))
 }
 
 #[cfg(test)]

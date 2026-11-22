@@ -1,20 +1,19 @@
 //! `#[waits]`: a function that may wait becomes a call that runs where it
 //! is awaited, on the frame stack of its run (`luminus_rules::runs`).
 //!
-//! `fn f(RECEIVER, PARAMETERS, LISTS) -> R { BODY }` becomes two
-//! functions:
+//! `fn f(RECEIVER, PARAMETERS) -> R { BODY }` becomes two functions:
 //!
 //! ```text
-//! fn f<'run, ..>(RECEIVER, PARAMETERS, LISTS)
-//!     -> Call<for<'call, 'given..> fn(S, Entry<'run, 'call, L>, A, Mark) -> Start<R>, S, A, L>
+//! fn f<'run, ..>(RECEIVER, PARAMETERS)
+//!     -> Call<for<'call> fn(S, Entry<'run, 'call>, A, Mark) -> Start<R>, S, A>
 //! {
-//!     Call::new(plain_f, RECEIVER, (PARAMETERS,), (LISTS,))
+//!     Call::new(plain_f, RECEIVER, (PARAMETERS,))
 //! }
 //!
-//! fn plain_f<'run, 'call, 'given.., ..>(RECEIVER, entry: Entry<'run, 'call, L>, arguments: A, mark: Mark)
+//! fn plain_f<'run, 'call, ..>(RECEIVER, entry: Entry<'run, 'call>, arguments: A, mark: Mark)
 //!     -> Start<R>
 //! {
-//!     let (run, (LISTS,)) = entry.open();
+//!     let run = entry.open();
 //!     let (PARAMETERS,) = arguments;
 //!     begin(run, mark, COROUTINE OF BODY) (`waits.rs`)
 //! }
@@ -37,14 +36,8 @@
 //!   So does `Self` where the receiver is taken by value, with the
 //!   lifetimes of its `impl`.
 //! - `'call` is the call's own. The plain function is a function for
-//!   every `'call`, so no return type can name it: a call cannot return a
-//!   list it made (`Values<'call, T>`), nor a value it owns (`Owned<'call,
-//!   T>`). A return type that names either is refused at once, with the
-//!   reason.
-//! - LISTS are the parameters whose type names `Values` or `Owned`. Their
-//!   lifetimes are the plain function's own (`'given_` and the
-//!   parameter's name), and `Entry` says they outlive `'call`, so a frame
-//!   may keep them, and the call cannot store its own lists in them.
+//!   every `'call`, so no return type can name it, and the frame, which
+//!   lives for `'call`, keeps no borrow of a local of its caller.
 //! - A lifetime elided in a parameter is named (`'lent_` and the
 //!   parameter's name), with no bound: such a borrow may be of a local of
 //!   the caller, which no frame may keep, and the error that refuses it
@@ -58,11 +51,11 @@
 //! Time: O(the tokens of the function).
 
 use proc_macro2::{Span, TokenStream, TokenTree};
-use quote::{format_ident, quote, quote_spanned};
+use quote::{format_ident, quote};
 use syn::visit_mut::{self, VisitMut};
 use syn::{
-    FnArg, GenericArgument, GenericParam, Ident, ItemFn, Lifetime, Pat, PathArguments, ReturnType,
-    Type, TypeParamBound, WherePredicate, parse_quote,
+    FnArg, GenericParam, Ident, ItemFn, Lifetime, Pat, ReturnType, Type, TypeParamBound,
+    WherePredicate, parse_quote,
 };
 
 use crate::awaits::awaits_in_closures;
@@ -79,12 +72,11 @@ pub(crate) fn waits(arguments: TokenStream, item: TokenStream) -> TokenStream {
     expand(function).unwrap_or_else(syn::Error::into_compile_error)
 }
 
-/// A parameter that is not the receiver: its pattern, and its type as the
-/// call writes it and as the plain function writes it.
+/// A parameter that is not the receiver: its pattern, its type, and the
+/// name the call gives it.
 struct Parameter {
     pattern: Pat,
     called: Type,
-    plain: Type,
     name: Ident,
 }
 
@@ -161,9 +153,6 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     };
 
     let mut arguments = Vec::new();
-    let mut lists = Vec::new();
-    // Each parameter in the writer's order: a list, or another argument.
-    let mut order: Vec<(bool, usize)> = Vec::new();
     for input in &sig.inputs {
         let FnArg::Typed(typed) = input else {
             continue;
@@ -171,52 +160,23 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         let mut called = (*typed.ty).clone();
         names.parameter = match &*typed.pat {
             Pat::Ident(name) => name.ident.to_string(),
-            _ => format!("parameter{}", arguments.len() + lists.len()),
+            _ => format!("parameter{}", arguments.len()),
         };
         names.span = syn::spanned::Spanned::span(&*typed.pat);
-        if names_values(&called) {
-            let first = names.lists.len();
-            names.name_lists(&mut called)?;
-            let mut plain = called.clone();
-            rename(
-                &mut plain,
-                &names.lists[first..],
-                &names.plain_lists[first..],
-            );
-            let name = format_ident!("list{}", lists.len(), span = Span::mixed_site());
-            order.push((true, lists.len()));
-            lists.push(Parameter {
-                pattern: (*typed.pat).clone(),
-                called,
-                plain,
-                name,
-            });
-        } else {
-            names.name_elided(&mut called);
-            let name = format_ident!("argument{}", arguments.len(), span = Span::mixed_site());
-            order.push((false, arguments.len()));
-            arguments.push(Parameter {
-                pattern: (*typed.pat).clone(),
-                plain: called.clone(),
-                called,
-                name,
-            });
-        }
+        names.name_elided(&mut called);
+        let name = format_ident!("argument{}", arguments.len(), span = Span::mixed_site());
+        arguments.push(Parameter {
+            pattern: (*typed.pat).clone(),
+            called,
+            name,
+        });
     }
 
     let mut returns: Type = match &sig.output {
         ReturnType::Type(_, returns) => (**returns).clone(),
         ReturnType::Default => parse_quote!(()),
     };
-    if names_values(&returns) {
-        return Err(syn::Error::new_spanned(
-            &returns,
-            "a waiting function returns no list and no owned value: each is freed when the \
-             call that made it ends. Take a list from the caller and push into it, or \
-             return the items",
-        ));
-    }
-    if let Some(target) = elision_target(&sig, &kept, &arguments, &lists) {
+    if let Some(target) = elision_target(&sig, &kept, &arguments) {
         Elided(target).visit_type_mut(&mut returns);
     }
 
@@ -225,27 +185,16 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         .map(|parameter| &parameter.called)
         .collect();
     let arguments_type = quote!((#(#argument_types,)*));
-    let called_lists: Vec<&Type> = lists.iter().map(|parameter| &parameter.called).collect();
-    let called_lists = quote!((#(#called_lists,)*));
-    let plain_lists: Vec<&Type> = lists.iter().map(|parameter| &parameter.plain).collect();
-    let plain_lists = quote!((#(#plain_lists,)*));
     let frame = Lifetime::new("'this_call", sig.ident.span());
-    let bound_lists = &names.plain_lists;
 
-    // The call's generics: 'run, the named lifetimes, those of the lists.
+    // The call's generics: 'run, then the named lifetimes.
     let mut called_generics = generics.clone();
-    for lifetime in names.arguments.iter().chain(&names.lists).rev() {
+    for lifetime in names.arguments.iter().rev() {
         called_generics.params.insert(0, parse_quote!(#lifetime));
     }
     called_generics.params.insert(0, parse_quote!(#run));
     let mut plain_generics = generics;
-    for lifetime in names
-        .arguments
-        .iter()
-        .chain(&names.plain_lists)
-        .chain([&frame])
-        .rev()
-    {
+    for lifetime in names.arguments.iter().chain([&frame]).rev() {
         plain_generics.params.insert(0, parse_quote!(#lifetime));
     }
     plain_generics.params.insert(0, parse_quote!(#run));
@@ -255,7 +204,6 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
     let arguments_name = Ident::new("arguments", Span::mixed_site());
     let mark = Ident::new("mark", Span::mixed_site());
     let run_name = Ident::new("run", Span::call_site());
-    let list_patterns: Vec<&Pat> = lists.iter().map(|parameter| &parameter.pattern).collect();
     let argument_patterns: Vec<&Pat> = arguments
         .iter()
         .map(|parameter| &parameter.pattern)
@@ -282,15 +230,11 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         })
         .collect();
     let (plain_impl, _, plain_where) = plain_generics.split_for_impl();
-    // What the types refuse of the lists is said at the first of them.
-    let list_span = lists.first().map_or_else(Span::call_site, |list| {
-        syn::spanned::Spanned::span(&list.pattern)
-    });
-    let entry_parameter = quote_spanned! {list_span=>
-        #entry: ::luminus_rules::Entry<#run, #frame, #plain_lists>
+    let entry_parameter = quote! {
+        #entry: ::luminus_rules::Entry<#run, #frame>
     };
-    let open_entry = quote_spanned! {list_span=>
-        let (#run_name, (#(#list_patterns,)*)) = #entry.open();
+    let open_entry = quote! {
+        let #run_name = #entry.open();
     };
     let plain_function = quote! {
         #[doc(hidden)]
@@ -317,17 +261,11 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         quote!(#plain_name)
     };
     let argument_names = arguments.iter().map(|parameter| &parameter.name);
-    let list_names = lists.iter().map(|parameter| &parameter.name);
     let mut inputs: Vec<TokenStream> = Vec::new();
     if let Some(FnArg::Receiver(receiver)) = sig.inputs.first() {
         inputs.push(quote!(#receiver));
     }
-    for &(list, index) in &order {
-        let parameter = if list {
-            &lists[index]
-        } else {
-            &arguments[index]
-        };
+    for parameter in &arguments {
         let (name, ty) = (&parameter.name, &parameter.called);
         inputs.push(quote!(#name: #ty));
     }
@@ -356,15 +294,14 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
         #[allow(clippy::type_complexity)]
         #vis #constness #safety fn #ident #called_impl (#(#inputs),*)
             -> ::luminus_rules::Call<
-                for<#frame, #(#bound_lists),*> fn(
+                for<#frame> fn(
                     #kept,
-                    ::luminus_rules::Entry<#run, #frame, #plain_lists>,
+                    ::luminus_rules::Entry<#run, #frame>,
                     #arguments_type,
                     ::luminus_rules::Mark,
                 ) -> ::luminus_rules::Start<#returns>,
                 #kept,
                 #arguments_type,
-                #called_lists,
             >
             #called_where
         {
@@ -373,7 +310,6 @@ fn expand(function: ItemFn) -> syn::Result<TokenStream> {
                 #path,
                 #receiver_value,
                 (#(#argument_names,)*),
-                (#(#list_names,)*),
             )
         }
         #sibling
@@ -389,35 +325,14 @@ fn names_self(tokens: TokenStream) -> bool {
     })
 }
 
-/// Whether `name` is the type of what a call holds of its run: a list
-/// (`Values`) or an owned value (`Owned`).
-fn of_run(name: &Ident) -> bool {
-    name == "Values" || name == "Owned"
-}
-
-/// Whether `ty` names `Values` or `Owned`.
-fn names_values(ty: &Type) -> bool {
-    fn within(tokens: TokenStream) -> bool {
-        tokens.into_iter().any(|token| match token {
-            TokenTree::Ident(ident) => of_run(&ident),
-            TokenTree::Group(group) => within(group.stream()),
-            _ => false,
-        })
-    }
-    within(quote!(#ty))
-}
-
 /// The lifetimes the macro names.
 struct Lifetimes {
-    /// Elided in parameters that are not lists.
+    /// Elided in the parameters.
     arguments: Vec<Lifetime>,
     /// The parameter whose elided lifetimes are being named, and where it
     /// is written.
     parameter: String,
     span: Span,
-    /// Of the lists, as the call writes them, and as the plain function.
-    lists: Vec<Lifetime>,
-    plain_lists: Vec<Lifetime>,
 }
 
 impl Lifetimes {
@@ -426,8 +341,6 @@ impl Lifetimes {
             arguments: Vec::new(),
             parameter: String::new(),
             span,
-            lists: Vec::new(),
-            plain_lists: Vec::new(),
         }
     }
 
@@ -477,106 +390,12 @@ impl Lifetimes {
         }
         Elisions(self).visit_type_mut(ty);
     }
-
-    /// The lifetime of each `Values` in `ty` named as a list's, and each
-    /// other elided lifetime as an argument's.
-    fn name_lists(&mut self, ty: &mut Type) -> syn::Result<()> {
-        struct Lists<'a> {
-            names: &'a mut Lifetimes,
-            error: Option<syn::Error>,
-        }
-        impl VisitMut for Lists<'_> {
-            fn visit_type_path_mut(&mut self, path: &mut syn::TypePath) {
-                if let Some(last) = path.path.segments.last_mut()
-                    && of_run(&last.ident)
-                    && let PathArguments::AngleBracketed(arguments) = &mut last.arguments
-                {
-                    let index = self.names.lists.len();
-                    let parameter = &self.names.parameter;
-                    let span = self.names.span;
-                    let suffix = if self
-                        .names
-                        .lists
-                        .iter()
-                        .any(|list| list.ident == format!("caller_{parameter}"))
-                    {
-                        index.to_string()
-                    } else {
-                        String::new()
-                    };
-                    let named = Lifetime::new(&format!("'caller_{parameter}{suffix}"), span);
-                    let plain = Lifetime::new(&format!("'given_{parameter}{suffix}"), span);
-                    match arguments.args.first_mut() {
-                        Some(GenericArgument::Lifetime(lifetime)) if lifetime.ident == "_" => {
-                            *lifetime = named.clone();
-                        }
-                        Some(GenericArgument::Lifetime(lifetime)) => {
-                            self.error.get_or_insert(syn::Error::new(
-                                lifetime.span(),
-                                "the lifetime of a list or an owned value is the macro's to name: \
-                                 write `Values<T>` or `Owned<T>`",
-                            ));
-                            return;
-                        }
-                        _ => arguments
-                            .args
-                            .insert(0, GenericArgument::Lifetime(named.clone())),
-                    }
-                    self.names.lists.push(named);
-                    self.names.plain_lists.push(plain);
-                }
-                visit_mut::visit_type_path_mut(self, path);
-            }
-            fn visit_type_reference_mut(&mut self, reference: &mut syn::TypeReference) {
-                if reference.lifetime.is_none() {
-                    reference.lifetime = Some(self.names.argument());
-                }
-                visit_mut::visit_type_reference_mut(self, reference);
-            }
-            fn visit_lifetime_mut(&mut self, lifetime: &mut Lifetime) {
-                if lifetime.ident == "_" {
-                    *lifetime = self.names.argument();
-                }
-            }
-            fn visit_type_fn_ptr_mut(&mut self, _: &mut syn::TypeFnPtr) {}
-            fn visit_parenthesized_generic_arguments_mut(
-                &mut self,
-                _: &mut syn::ParenthesizedGenericArguments,
-            ) {
-            }
-        }
-        let mut lists = Lists {
-            names: self,
-            error: None,
-        };
-        lists.visit_type_mut(ty);
-        lists.error.map_or(Ok(()), Err)
-    }
-}
-
-/// `ty` with each lifetime of `from` replaced by the one of `to` at its
-/// place.
-fn rename(ty: &mut Type, from: &[Lifetime], to: &[Lifetime]) {
-    struct Rename<'a>(&'a [Lifetime], &'a [Lifetime]);
-    impl VisitMut for Rename<'_> {
-        fn visit_lifetime_mut(&mut self, lifetime: &mut Lifetime) {
-            if let Some(at) = self.0.iter().position(|from| from == lifetime) {
-                *lifetime = self.1[at].clone();
-            }
-        }
-    }
-    Rename(from, to).visit_type_mut(ty);
 }
 
 /// The lifetime an elided lifetime of the return type stands for: the
 /// receiver's where it is a borrow, and otherwise the one lifetime of the
 /// parameters, where there is one.
-fn elision_target(
-    sig: &syn::Signature,
-    kept: &Type,
-    arguments: &[Parameter],
-    lists: &[Parameter],
-) -> Option<Lifetime> {
+fn elision_target(sig: &syn::Signature, kept: &Type, arguments: &[Parameter]) -> Option<Lifetime> {
     if matches!(sig.inputs.first(), Some(FnArg::Receiver(receiver)) if matches!(receiver.kind, syn::ReceiverKind::Reference(..)))
         && let Type::Reference(reference) = kept
     {
@@ -595,7 +414,7 @@ fn elision_target(
         }
     }
     let mut found = Found(Vec::new());
-    for parameter in arguments.iter().chain(lists) {
+    for parameter in arguments {
         syn::visit::Visit::visit_type(&mut found, &parameter.called);
     }
     match found.0.as_slice() {

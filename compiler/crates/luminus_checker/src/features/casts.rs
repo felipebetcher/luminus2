@@ -13,7 +13,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, waits};
 use luminus_terms::{Form, Read, Term};
 
 use crate::World;
@@ -185,10 +185,7 @@ fn family_binder<'w, 'b>(
     if reader.binders(closure) != 1 {
         return Err(Wrong::Malformed);
     }
-    Ok((
-        closure,
-        reader.binder_type_values(closure, Values::new(run)).await?,
-    ))
+    Ok((closure, reader.binder_type(closure, &[]).await?))
 }
 
 /// The result of the family of `closure` at `left_side`, checked to be a
@@ -200,9 +197,7 @@ fn family_sort<'w, 'b>(
     closure: Closure,
     left_side: Value,
 ) -> Result<Value, Wrong> {
-    let sort = reader
-        .result_values(closure, Values::of(run, &[left_side]))
-        .await?;
+    let sort = reader.result(closure, reader.freeze(&[left_side])).await?;
     here.sort_level(sort).await?;
     Ok(sort)
 }
@@ -222,12 +217,8 @@ fn family_at_sides<'w, 'b>(
         Err(refusal) => return Ok(Err(refusal)),
     };
     let function = here.evaluate(context, family).await?;
-    let one = reader
-        .apply_values(function, Values::of(run, &[both.0]))
-        .await?;
-    let other = reader
-        .apply_values(function, Values::of(run, &[both.1]))
-        .await?;
+    let one = reader.apply(function, reader.freeze(&[both.0])).await?;
+    let other = reader.apply(function, reader.freeze(&[both.1])).await?;
     Ok(Ok((equality, one, other)))
 }
 

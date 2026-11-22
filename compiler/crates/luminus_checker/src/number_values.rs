@@ -32,7 +32,7 @@
 use luminus_structures::natural;
 use luminus_terms::{Declaration, Form, Known, NumberOf, Operation, Read as _};
 
-use luminus_rules::{Owned, Region, Spent, Values, waits};
+use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Spine, Value};
@@ -71,18 +71,18 @@ impl<'w, 'b> Reader<'w, 'b> {
     pub fn number_type(self, type_: Value) -> Result<NumberType, Wrong> {
         let Some((global, instance, arguments)) = self
             .applied(type_)
-            .map(|(global, instance, arguments)| (global, instance, Values::of(run, &arguments)))
+            .map(|(global, instance, arguments)| (global, instance, self.freeze(&arguments)))
         else {
             return Ok(NumberType::Other);
         };
         Ok(match self.known(global) {
-            Some(Known::Natural) if arguments.is_empty(run) => NumberType::Natural(global),
-            Some(Known::FixedInteger { sign, width }) if arguments.len(run) == 2 => {
+            Some(Known::Natural) if arguments.is_empty() => NumberType::Natural(global),
+            Some(Known::FixedInteger { sign, width }) if arguments.len() == 2 => {
                 let mut numbers = [None; 2];
                 for position in 0..2 {
                     let of = [sign, width][position];
                     let (of, _) = self.global(global.source, instance, of, None);
-                    let argument = self.weak_head(arguments.get(run, position)).await?;
+                    let argument = self.weak_head(arguments[position]).await?;
                     if let Some((constructor, _, _)) = self.rigid_parts(argument)
                         && let Some(Declaration::Constructor { former, number, .. }) = self
                             .world
@@ -149,7 +149,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Some((former, list_instance, parameters)) =
                     self.rigid_parts(type_)
                         .map(|(former, instance, parameters)| {
-                            (former, instance, Values::of(run, &parameters))
+                            (former, instance, self.freeze(&parameters))
                         })
                 else {
                     return Err(Wrong::Malformed);
@@ -164,13 +164,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                     member,
                 };
                 let (empty, prepend) = (constructor(*empty), constructor(*prepend));
-                let mut list = self.constructed(empty, list_instance, parameters.read(&run));
+                let mut list = self.constructed(empty, list_instance, parameters);
                 for back in 0..items.len() {
                     let index = items.len() - 1 - back;
                     let item = self
                         .evaluate(source, instance, environment, items.get(index))
                         .await?;
-                    let mut arguments = parameters.read(&run).to_vec();
+                    let mut arguments = parameters.to_vec();
                     arguments.extend([item, list]);
                     list = self.constructed(prepend, list_instance, &arguments);
                 }
@@ -217,10 +217,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if arguments.len() != binders || binders == 0 {
                 return Ok(None);
             }
-            (
-                Values::of(run, &arguments),
-                Values::of(run, &eliminations[used..]),
-            )
+            (self.freeze(&arguments), self.freeze(&eliminations[used..]))
         };
         let reader = self;
         let called = match known {
@@ -228,11 +225,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.called(global, instance, known, arguments).await?
             }
             Some(Known::FromBits { .. }) => None,
-            Some(Known::Layout) => match *arguments.read(&run) {
+            Some(Known::Layout) => match *arguments {
                 [type_] => reader.layout_call((global, instance), type_).await?,
                 _ => None,
             },
-            Some(Known::Rep { layout }) => match *arguments.read(&run) {
+            Some(Known::Rep { layout }) => match *arguments {
                 [type_, value] => {
                     reader
                         .rep_call((global, instance), layout, [type_, value])
@@ -243,11 +240,11 @@ impl<'w, 'b> Reader<'w, 'b> {
             Some(Known::Allocates) => self.allocated(global, instance, arguments).await?,
             // `outer` of the address of a field is the address of its
             // record (`language/memory.md`, The record of a field).
-            Some(Known::Outer) => match *arguments.read(&run) {
+            Some(Known::Outer) => match *arguments {
                 [_, _, field, _] => self.field_of(field).await?.map(|(record, _)| record),
                 _ => None,
             },
-            Some(Known::Packing { packs, .. }) => match *arguments.read(&run) {
+            Some(Known::Packing { packs, .. }) => match *arguments {
                 [_, item] => self.unpacked(packs, item).await?,
                 _ => None,
             },
@@ -255,7 +252,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => None,
         };
         match called {
-            Some(value) => self.eliminate_values(value, rest).await.map(Some),
+            Some(value) => self.eliminate(value, rest).await.map(Some),
             None => Ok(None),
         }
     }
@@ -285,7 +282,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         global: Global,
         instance: Instance,
         known: Known,
-        arguments: Values<Value>,
+        arguments: &'w [Value],
     ) -> Result<Option<Value>, Wrong> {
         let store = self.store();
         match known {
@@ -302,7 +299,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 self.operate(call, operation, arguments).await
             }
             Known::NumberOf { number, of } => {
-                let Some(&word) = arguments.read(&run).last() else {
+                let Some(&word) = arguments.last() else {
                     return Ok(None);
                 };
                 let mut word = self.weak_head(word).await?;
@@ -430,23 +427,22 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         call: Call,
         operation: Operation,
-        given: Values<Value>,
+        arguments: &'w [Value],
     ) -> Result<Option<Value>, Wrong> {
         let natural = call.natural;
-        let layers = Owned::new(run, Vec::<Layer>::with_capacity(given.len(run)));
-        for argument in given {
+        let mut layers = FrozenArray::new();
+        for &argument in arguments {
             let layer = self.layer(natural, argument).await?;
             charge(self.region, layer.closed.len())?;
-            layers.with(run, |layers| layers.push(layer));
+            layers = layers.push(self, self.own(layer));
         }
-        let layers = layers.with(run, std::mem::take);
-        let arguments = given.read(&run);
+        let layers: &[&Layer] = layers.read();
         let closed: Option<Vec<&[u32]>> = layers
             .iter()
             .map(|layer| layer.rest.is_none().then_some(&layer.closed[..]))
             .collect();
         let number = |words: Vec<u32>| Some(self.natural_number(natural, &words));
-        let result = match (operation, &layers[..], closed.as_deref()) {
+        let result = match (operation, layers, closed.as_deref()) {
             (Operation::Sum, _, Some([a, b])) => number(natural::sum(a, b)),
             // sum(k + x, b) is k more than sum(x, b), and sum(k, b) is
             // k more than b.

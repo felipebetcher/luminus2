@@ -32,7 +32,6 @@
 use crate::evaluate::Reader;
 use crate::features::memory::OuterResult;
 use luminus_rules::Root;
-use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::Term;
@@ -701,9 +700,7 @@ fn argument_binder<'w, 'b>(
     (closure, values): (Closure, Array<Value>),
     (read, mark): (bool, Option<Class>),
 ) -> Result<(Value, bool), Wrong> {
-    let type_ = reader
-        .binder_type_values(closure, Values::of(run, values.read(here.world)))
-        .await?;
+    let type_ = reader.binder_type(closure, values.read(here.world)).await?;
     let erased = read && erased_binder(here.reader(), mark, type_).await?;
     Ok((type_, erased))
 }

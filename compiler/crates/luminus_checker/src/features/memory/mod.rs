@@ -25,8 +25,8 @@
 pub(crate) mod cut;
 
 use luminus_rules::Root;
-use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
+use luminus_rules::{InRun, waits};
 use luminus_structures::Handle;
 use luminus_terms::Term;
 use luminus_terms::{Class, Form, Known, Read};
@@ -126,35 +126,26 @@ pub(crate) fn cell_stands<'w, 'b>(
 ) -> Result<Vec<(Context, Value, Value)>, Refusal> {
     let refuse = move |wrong| here.refuse(wrong);
     let (reader, parameters, binders) = match here.reader().frame(of).await.map_err(refuse)? {
-        Some(frame) => (
-            frame.reader,
-            frame.parameters,
-            luminus_rules::Values::of(run, &frame.binders),
-        ),
+        Some(frame) => (frame.reader, frame.parameters, here.freeze(&frame.binders)),
         None => return Err(refuse(Wrong::Malformed)),
     };
     let position = parameters + field as usize;
-    if position >= binders.len(run) {
+    if position >= binders.len() {
         return Err(refuse(Wrong::Malformed));
     }
-    let binder = binders.get(run, position);
+    let binder = binders[position];
     match reader.has_cell(binder).await.map_err(refuse)? {
         Some(true) => {}
         Some(false) => return Err(refuse(Wrong::Malformed)),
         None => return Err(refuse(Wrong::Missing(Missing::Judgment))),
     }
     let context = reader.context;
-    let mentioned = luminus_rules::Values::of(
-        run,
-        &crate::cells::mentioned_before(
-            reader,
-            luminus_rules::Values::of(run, binders.read(&run)),
-            position,
-        )
-        .await
-        .map_err(refuse)?,
+    let mentioned = here.freeze(
+        &crate::cells::mentioned_before(reader, binders, position)
+            .await
+            .map_err(refuse)?,
     );
-    if mentioned.is_empty(run) {
+    if mentioned.is_empty() {
         return Ok(vec![(context, binder.type_, cell)]);
     }
     // A some-type of what the field mentions, each held at `ghost`, then
@@ -177,32 +168,28 @@ pub(crate) fn cell_stands<'w, 'b>(
     else {
         return Err(mismatch());
     };
-    if written.len() != mentioned.len(run) + 1 {
+    if written.len() != mentioned.len() + 1 {
         return Err(mismatch());
     }
-    let needed = luminus_rules::Values::new(run);
-    let values = luminus_rules::Values::new(run);
-    for index in 0..mentioned.len(run) {
-        let named = binders.get(run, mentioned.get(run, index));
+    let values = here.freeze_each(mentioned.iter().map(|&place| binders[place].variable));
+    let mut needed: &[(Context, Value, Value)] = &[];
+    for index in 0..mentioned.len() {
+        let named = binders[mentioned[index]];
         if written.get(index).mark != Some(Class::Ghost) {
             return Err(mismatch());
         }
         let stated = reader
-            .binder_type_values(closure, values)
+            .binder_type(closure, &values[..index])
             .await
             .map_err(refuse)?;
-        needed.push(run, (context, named.type_, stated));
-        values.push(run, named.variable);
+        needed = here.with(needed, (context, named.type_, stated));
     }
-    if written.get(mentioned.len(run)).mark != binder.mark {
+    if written.get(mentioned.len()).mark != binder.mark {
         return Err(mismatch());
     }
-    let stated = reader
-        .binder_type_values(closure, values)
-        .await
-        .map_err(refuse)?;
-    needed.push(run, (context, binder.type_, stated));
-    Ok(needed.read(&run).to_vec())
+    let stated = reader.binder_type(closure, values).await.map_err(refuse)?;
+    needed = here.with(needed, (context, binder.type_, stated));
+    Ok(needed.to_vec())
 }
 
 fn world_node<R: Copy>(here: Here<'_, '_, R>, value: Value) -> Node {
@@ -416,10 +403,7 @@ fn cells_proved<'w, 'b>(
         return Err(refuse(Wrong::Malformed));
     }
     reader
-        .result_values(
-            closure,
-            luminus_rules::Values::of(run, &[held, count, list]),
-        )
+        .result(closure, here.freeze(&[held, count, list]))
         .await
         .map_err(refuse)
 }

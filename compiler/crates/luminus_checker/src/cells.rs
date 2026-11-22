@@ -31,7 +31,7 @@ use luminus_terms::{Class, Declaration, Form, Known, MemoryFormer, Read as _, St
 use crate::evaluate::Reader;
 use crate::values::{Closure, Elimination, Global, Head, Instance, Node, Value};
 use crate::world::Wrong;
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{Chain, FrozenArray, InRun, waits};
 
 /// A binder of a frame: its type under the binders before it, its mark,
 /// and the value that stands for it: a new variable, or the field of
@@ -136,10 +136,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             let (global, instance) = self.global(array.source, instance, target, None);
             self.mention(global, instance)
         };
-        let content = self
-            .apply_values(mention(content)?, Values::of(run, &[held]))
-            .await?;
-        self.apply_values(mention(list)?, Values::of(run, &[content]))
+        let content = self.apply(mention(content)?, self.freeze(&[held])).await?;
+        self.apply(mention(list)?, self.freeze(&[content]))
             .await
             .map(Some)
     }
@@ -165,17 +163,17 @@ impl<'w, 'b> Reader<'w, 'b> {
         let cells = self.weak_head(cells).await?;
         let Some((list, list_instance, list_arguments)) = self
             .rigid_parts(cells)
-            .map(|(list, instance, arguments)| (list, instance, Values::of(run, &arguments)))
+            .map(|(list, instance, arguments)| (list, instance, self.freeze(&arguments)))
         else {
             return Err(Wrong::Malformed);
         };
-        let content = match *list_arguments.read(&run) {
+        let content = match *list_arguments {
             [content] => self.weak_head(content).await?,
             _ => return Err(Wrong::Malformed),
         };
         let Some((content_former, content_instance, held)) = self
             .rigid_parts(content)
-            .map(|(former, instance, held)| (former, instance, Values::of(run, &held)))
+            .map(|(former, instance, held)| (former, instance, self.freeze(&held)))
         else {
             return Err(Wrong::Malformed);
         };
@@ -198,17 +196,15 @@ impl<'w, 'b> Reader<'w, 'b> {
             at(list, *prepend),
             at(content_former, *initialized),
         );
-        let values = Values::new(run);
+        let mut values: &[Value] = &[];
         for index in 0..items.len() {
             let item = self
                 .evaluate(source, instance, environment, items.get(index))
                 .await?;
-            let mut arguments = held.read(&run).to_vec();
+            let mut arguments = held.to_vec();
             arguments.push(item);
-            values.push(
-                run,
-                self.constructed(initialized, content_instance, &arguments),
-            );
+            let each = self.constructed(initialized, content_instance, &arguments);
+            values = self.with(values, each);
         }
         let count = if repeated {
             let array = self.evaluate(source, instance, environment, type_).await?;
@@ -224,16 +220,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             natural::to_word(self.store().words(magnitude)).ok_or(Wrong::Bound)?
         } else {
-            values.len(run) as u64
+            values.len() as u64
         };
-        let mut value = self.constructed(empty, list_instance, list_arguments.read(&run));
+        let mut value = self.constructed(empty, list_instance, list_arguments);
         for index in (0..count).rev() {
             let item = if repeated {
-                *values.read(&run).first().ok_or(Wrong::Malformed)?
+                *values.first().ok_or(Wrong::Malformed)?
             } else {
-                values.get(run, index as usize)
+                values[index as usize]
             };
-            let mut arguments = list_arguments.read(&run).to_vec();
+            let mut arguments = list_arguments.to_vec();
             arguments.extend([item, value]);
             value = self.constructed(prepend, list_instance, &arguments);
         }
@@ -278,26 +274,24 @@ impl<'w, 'b> Reader<'w, 'b> {
         cell: Value,
         value: Option<Value>,
     ) -> Result<Option<Frame<'w, 'b>>, Wrong> {
-        let binders = Values::new(run);
         Ok(self
-            .frame_into(cell, value, binders)
+            .frame_into(cell, value)
             .await?
-            .map(|(reader, parameters)| Frame {
+            .map(|(reader, parameters, binders)| Frame {
                 reader,
                 parameters,
-                binders: binders.read(&run).to_vec(),
+                binders,
             }))
     }
 
-    /// The frame of a cell type, as `frame_at` reads it: its reader and
-    /// its parameters, its binders pushed to `binders`.
+    /// The frame of a cell type, as `frame_at` reads it: its reader, its
+    /// parameters and its binders.
     #[waits]
     fn frame_into(
         self,
         cell: Value,
         value: Option<Value>,
-        binders: Values<FrameBinder>,
-    ) -> Result<Option<(Reader<'w, 'b>, usize)>, Wrong> {
+    ) -> Result<Option<(Reader<'w, 'b>, usize, Vec<FrameBinder>)>, Wrong> {
         let cell = self.weak_head(cell).await?;
         let unaligned = self
             .table_former(cell)
@@ -318,16 +312,17 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Some([inner]) = arguments else {
                 return Ok(None);
             };
-            let fresh = Values::new(run);
-            let Some((fresh_reader, fresh_parameters)) =
-                self.frame_into(inner, None, fresh).await?
+            let Some((fresh_reader, fresh_parameters, fresh)) = self
+                .frame_into(inner, None)
+                .await?
+                .map(|(reader, parameters, binders)| (reader, parameters, self.freeze(&binders)))
             else {
                 return Ok(None);
             };
             if fresh_parameters != 0 {
                 return Ok(None);
             }
-            for position in 0..fresh.len(run) {
+            for position in 0..fresh.len() {
                 if !mentioned_before(fresh_reader, fresh, position)
                     .await?
                     .is_empty()
@@ -351,16 +346,18 @@ impl<'w, 'b> Reader<'w, 'b> {
                         return Ok(None);
                     };
                     let unpacked = self
-                        .apply_values(self.mention(unpack, at)?, Values::of(run, &[inner, value]))
+                        .apply(self.mention(unpack, at)?, self.freeze(&[inner, value]))
                         .await?;
-                    let read = Values::new(run);
-                    match self.frame_into(inner, Some(unpacked), read).await? {
-                        Some((reader, parameters)) => (reader, parameters, read),
+                    match self.frame_into(inner, Some(unpacked)).await?.map(
+                        |(reader, parameters, binders)| (reader, parameters, self.freeze(&binders)),
+                    ) {
+                        Some(read) => read,
                         None => return Ok(None),
                     }
                 }
             };
-            for mut binder in read {
+            let mut binders: &[FrameBinder] = &[];
+            for &(mut binder) in read {
                 if reader.has_cell(binder).await? == Some(true) {
                     if value.is_some() {
                         let Some((pack, at)) = packing(true) else {
@@ -368,43 +365,44 @@ impl<'w, 'b> Reader<'w, 'b> {
                         };
                         let pack = self.mention(pack, at)?;
                         binder.variable = self
-                            .apply_values(pack, Values::of(run, &[binder.type_, binder.variable]))
+                            .apply(pack, self.freeze(&[binder.type_, binder.variable]))
                             .await?;
                     }
                     let former = self.mention(unaligned, instance)?;
-                    binder.type_ = self
-                        .apply_values(former, Values::of(run, &[binder.type_]))
-                        .await?;
+                    binder.type_ = self.apply(former, self.freeze(&[binder.type_])).await?;
                 }
-                binders.push(run, binder);
+                binders = self.with(binders, binder);
             }
-            return Ok(Some((reader, parameters)));
+            return Ok(Some((reader, parameters, binders.to_vec())));
         }
         let mut reader = self;
         let mut parameters = 0;
-        let mut kept = Values::new(run);
+        let mut kept: Chain<FrameBinder> = Chain::EMPTY;
         let mut record = cell;
         let mut record_value = value;
         // A some-type cell a record: its parameters, then the record.
         if let Node::TupleType(closure) = self.store().node(cell) {
             let count = self.binders(closure);
-            let marks = Values::of(run, &self.world.binder_marks(closure));
+            let marks = self.freeze(&self.world.binder_marks(closure));
             if count >= 2
-                && marks.read(&run)[..count - 1]
+                && marks[..count - 1]
                     .iter()
                     .all(|mark| *mark == Some(Class::Ghost))
             {
-                let values = Values::new(run);
+                let mut values = FrozenArray::new();
                 for index in 0..count - 1 {
                     let given = match value {
                         Some(value) => Some(self.project(value, index as u32).await?),
                         None => None,
                     };
-                    reader = reader
-                        .push_binder(closure, (values, kept), marks.get(run, index), given)
+                    let binder;
+                    (reader, binder) = reader
+                        .push_binder(closure, values.read(), marks[index], given)
                         .await?;
+                    values = values.push(self, binder.variable);
+                    kept = kept.with(self, binder);
                 }
-                let inner = reader.binder_type_values(closure, values).await?;
+                let inner = reader.binder_type(closure, values.read()).await?;
                 let inner = reader.weak_head(inner).await?;
                 let inner_value = match value {
                     Some(value) => Some(self.project(value, (count - 1) as u32).await?),
@@ -417,65 +415,64 @@ impl<'w, 'b> Reader<'w, 'b> {
                 {
                     record = inner;
                     record_value = inner_value;
-                    parameters = values.len(run);
+                    parameters = values.len();
                 } else {
                     reader = self;
                     parameters = 0;
-                    kept = Values::new(run);
+                    kept = Chain::EMPTY;
                 }
             }
         }
-        let Some((closure, values)) = reader
+        let Some((closure, mut values)) = reader
             .record_closure_at(record, record_value)
             .await?
-            .map(|(closure, values)| (closure, Values::of(run, &values)))
+            .map(|(closure, values)| (closure, FrozenArray::of(self, &values)))
         else {
             return Ok(None);
         };
-        let marks = Values::of(run, &self.world.binder_marks(closure));
-        let first = values.len(run);
-        for index in first..marks.len(run) {
+        let marks = self.freeze(&self.world.binder_marks(closure));
+        let first = values.len();
+        for index in first..marks.len() {
             let given = match record_value {
                 Some(record) => Some(self.project(record, (index - first) as u32).await?),
                 None => None,
             };
-            reader = reader
-                .push_binder(closure, (values, kept), marks.get(run, index), given)
+            let binder;
+            (reader, binder) = reader
+                .push_binder(closure, values.read(), marks[index], given)
                 .await?;
+            values = values.push(self, binder.variable);
+            kept = kept.with(self, binder);
         }
-        for binder in kept.read(&run) {
-            binders.push(run, *binder);
-        }
-        Ok(Some((reader, parameters)))
+        let mut binders: Vec<FrameBinder> = kept.last_first().collect();
+        binders.reverse();
+        Ok(Some((reader, parameters, binders)))
     }
 
-    /// Gives the next binder of `closure` the value `given`, or a new
-    /// variable where none is, with `values` the binders before it: the
-    /// binder is pushed to `binders`, and this reader is given back,
-    /// under a new variable where one is made.
+    /// The next binder of `closure`, given the value `given`, or a new
+    /// variable where none is, with `values` the binders before it, and
+    /// this reader, under the new variable where one is made.
     #[waits]
     fn push_binder(
         self,
         closure: Closure,
-        (values, binders): (Values<Value>, Values<FrameBinder>),
+        values: &'w [Value],
         mark: Option<Class>,
         given: Option<Value>,
-    ) -> Result<Reader<'w, 'b>, Wrong> {
-        let type_ = self.binder_type_values(closure, values).await?;
+    ) -> Result<(Reader<'w, 'b>, FrameBinder), Wrong> {
+        let type_ = self.binder_type(closure, values).await?;
         let (reader, variable) = match given {
             Some(given) => (self, given),
             None => self.bound(type_),
         };
-        values.push(run, variable);
-        binders.push(
-            run,
+        Ok((
+            reader,
             FrameBinder {
                 type_,
                 mark,
                 variable,
             },
-        );
-        Ok(reader)
+        ))
     }
 
     /// The binders of the fields of a record type at its weak head, and
@@ -619,9 +616,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                 }
             }
-            Values::of(run, &parts)
+            self.freeze(&parts)
         };
-        for part in parts {
+        for &part in parts {
             if self.names_variable(part, level).await? {
                 return Ok(true);
             }
@@ -630,12 +627,13 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 }
 
-impl Frame<'_, '_> {
+impl<'w, 'b> Frame<'w, 'b> {
     /// What the binder at `position` mentions among those before it,
     /// directly or through one it mentions, in the order of the frame.
     #[waits]
     pub(crate) fn mentioned_before<'f>(&'f self, position: usize) -> Result<Vec<usize>, Wrong> {
-        mentioned_before(self.reader, Values::of(run, &self.binders), position).await
+        let binders = self.reader.freeze(&self.binders);
+        mentioned_before(self.reader, binders, position).await
     }
 }
 
@@ -645,37 +643,33 @@ impl Frame<'_, '_> {
 #[waits]
 pub(crate) fn mentioned_before<'w, 'b>(
     reader: Reader<'w, 'b>,
-    binders: Values<FrameBinder>,
+    binders: &'w [FrameBinder],
     position: usize,
 ) -> Result<Vec<usize>, Wrong> {
-    let whole = Owned::new(run, Vec::<Vec<usize>>::with_capacity(position + 1));
+    // For each binder read, those it mentions, sorted.
+    let mut whole: &[&'w [usize]] = &[];
     for at in 0..position + 1 {
-        let closed = Owned::new(run, Vec::<usize>::new());
+        let mut direct: &[usize] = &[];
         for before in 0..at {
             let Node::Waits {
                 head: Head::Variable(level),
                 ..
-            } = reader.store().node(binders.get(run, before).variable)
+            } = reader.store().node(binders[before].variable)
             else {
                 return Err(Wrong::Malformed);
             };
-            if reader
-                .names_variable(binders.get(run, at).type_, level)
-                .await?
-            {
-                closed.with(run, |closed| {
-                    whole.with(run, |whole| closed.extend(whole[before].iter().copied()));
-                    closed.push(before);
-                });
+            if reader.names_variable(binders[at].type_, level).await? {
+                direct = reader.with(direct, before);
             }
         }
-        let closed = closed.with(run, std::mem::take);
-        whole.with(run, |whole| {
-            let mut closed = closed;
-            closed.sort_unstable();
-            closed.dedup();
-            whole.push(closed);
-        });
+        let mut closed = Vec::new();
+        for &before in direct {
+            closed.extend(whole[before].iter().copied());
+            closed.push(before);
+        }
+        closed.sort_unstable();
+        closed.dedup();
+        whole = reader.with(whole, reader.freeze(&closed));
     }
-    Ok(whole.with(run, |whole| whole.pop().unwrap_or_default()))
+    Ok(whole.last().map_or_else(Vec::new, |last| last.to_vec()))
 }

@@ -34,7 +34,7 @@ use crate::evaluate::Reader;
 use crate::layout::LayoutLink;
 use crate::values::{Elimination, Global, Head, Instance, Node, Spine, Value};
 use crate::world::Wrong;
-use luminus_rules::{Values, waits};
+use luminus_rules::{Chain, FrozenArray, InRun, waits};
 
 /// The next link of the layout of a record, as `rep` reads it.
 #[derive(Clone, Copy)]
@@ -72,13 +72,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let result = self
-            .result_values(closure, Values::of(run, &[type_, value]))
-            .await?;
+        let result = self.result(closure, self.freeze(&[type_, value])).await?;
         let type_ = self.weak_head(type_).await?;
         let applied = self
             .applied(type_)
-            .map(|(former, instance, arguments)| (former, instance, Values::of(run, &arguments)));
+            .map(|(former, instance, arguments)| (former, instance, self.freeze(&arguments)));
         let table = applied
             .as_ref()
             .and_then(|(former, _, _)| match self.known(*former) {
@@ -88,7 +86,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some((link, fields)) = self
             .layout_link(laid)
             .await?
-            .map(|(link, fields)| (link, Values::of(run, &fields)))
+            .map(|(link, fields)| (link, self.freeze(&fields)))
         else {
             return Ok(None);
         };
@@ -96,25 +94,25 @@ impl<'w, 'b> Reader<'w, 'b> {
             (LayoutLink::Scalar, None, Some((former, _, arguments)))
                 if matches!(self.known(former), Some(Known::FixedInteger { .. })) =>
             {
-                let [sign, width] = *arguments.read(&run) else {
+                let [sign, width] = *arguments else {
                     return Ok(None);
                 };
                 self.rep_word(
                     rep,
                     RepWord::Integer,
-                    Values::of(run, &[sign, width, value]),
+                    self.freeze(&[sign, width, value]),
                     result,
                 )
                 .await
             }
             (LayoutLink::Scalar, Some(Table::Address), Some((_, _, arguments))) => {
-                let [pointed] = *arguments.read(&run) else {
+                let [pointed] = *arguments else {
                     return Ok(None);
                 };
                 self.rep_word(
                     rep,
                     RepWord::Address,
-                    Values::of(run, &[pointed, value]),
+                    self.freeze(&[pointed, value]),
                     result,
                 )
                 .await
@@ -144,19 +142,14 @@ impl<'w, 'b> Reader<'w, 'b> {
                 )))
             }
             (LayoutLink::Array, Some(Table::Array), Some((_, _, arguments))) => {
-                let [element, _] = *arguments.read(&run) else {
+                let [element, _] = *arguments else {
                     return Ok(None);
                 };
-                self.rep_word(
-                    rep,
-                    RepWord::Cells,
-                    Values::of(run, &[element, value]),
-                    result,
-                )
-                .await
+                self.rep_word(rep, RepWord::Cells, self.freeze(&[element, value]), result)
+                    .await
             }
             (LayoutLink::Unaligned, Some(Table::Unaligned), Some((former, _, arguments))) => {
-                let [inner] = *arguments.read(&run) else {
+                let [inner] = *arguments else {
                     return Ok(None);
                 };
                 let Some((unpack, instance)) = self.world.rules.as_ref().ok().and_then(|rules| {
@@ -165,21 +158,21 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 };
                 let unpacked = self
-                    .apply_values(
+                    .apply(
                         self.mention(unpack, instance)?,
-                        Values::of(run, &[inner, value]),
+                        self.freeze(&[inner, value]),
                     )
                     .await?;
                 Ok(Some(self.rep_at(rep, inner, unpacked)))
             }
             (LayoutLink::Record, _, _) => {
-                let [chain, ..] = *fields.read(&run) else {
+                let [chain, ..] = *fields else {
                     return Err(Wrong::Malformed);
                 };
                 self.record_rep(rep, type_, value, chain, result).await
             }
             (LayoutLink::Tagged | LayoutLink::Untagged | LayoutLink::Niche, _, _) => {
-                let Some(&chain) = fields.read(&run).first() else {
+                let Some(&chain) = fields.first() else {
                     return Err(Wrong::Malformed);
                 };
                 self.choice_rep(rep, type_, value, chain, result).await
@@ -214,11 +207,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some((closure, given)) = self
             .record_closure_at(type_, Some(value))
             .await?
-            .map(|(closure, given)| (closure, Values::of(run, &given)))
+            .map(|(closure, given)| (closure, FrozenArray::of(self, &given)))
         else {
             return Ok(None);
         };
-        let heads = Values::new(run);
+        let mut given = given;
+        let mut heads = Chain::EMPTY;
         let mut chain = chain;
         let mut result = result;
         let mut position = 0;
@@ -254,16 +248,16 @@ impl<'w, 'b> Reader<'w, 'b> {
                     break self.constructed(constructor, instance, &[]);
                 }
                 Next::Erased(rest) => {
-                    given.push(run, self.project(value, position).await?);
+                    given = given.push(self, self.project(value, position).await?);
                     position += 1;
                     chain = rest;
                 }
                 Next::Field(rest) => {
-                    let field_type = self.binder_type_values(closure, given).await?;
+                    let field_type = self.binder_type(closure, given.read()).await?;
                     let field = self.project(value, position).await?;
-                    given.push(run, field);
+                    given = given.push(self, field);
                     let head = self.rep_at(rep, field_type, field);
-                    heads.push(run, head);
+                    heads = heads.with(self, head);
                     // `(head: Rep(layout), tail: Rep(rest))`.
                     let Node::TupleType(pair) = self.store().node(self.weak_head(result).await?)
                     else {
@@ -272,9 +266,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     if self.binders(pair) != 2 {
                         return Ok(None);
                     }
-                    result = self
-                        .binder_type_values(pair, Values::of(run, &[head]))
-                        .await?;
+                    result = self.binder_type(pair, self.freeze(&[head])).await?;
                     position += 1;
                     chain = rest;
                 }
@@ -283,7 +275,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let store = self.store();
         let mut tuple = unit;
-        for head in heads.read(&run).iter().rev().copied() {
+        for head in heads.last_first() {
             tuple = store.value(Node::Tuple(store.values(&[head, tuple])));
         }
         Ok(Some(tuple))
@@ -308,7 +300,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         // The `Result`s around the record, from the outside in.
-        let around: Values<(Global, Instance, [Value; 2])> = Values::new(run);
+        let mut around: Chain<(Global, Instance, [Value; 2])> = Chain::EMPTY;
         let mut chain = chain;
         let mut result = result;
         let mut at = 0;
@@ -345,7 +337,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         };
                         break Some(self.side((sides, instance), 0, [this, other], own));
                     }
-                    around.push(run, (sides, instance, [this, other]));
+                    around = around.with(self, (sides, instance, [this, other]));
                     chain = rest;
                     result = other;
                     at += 1;
@@ -356,7 +348,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Some(mut inner) = inner else {
             return Ok(None);
         };
-        for &(sides, instance, types) in around.read(&run).iter().rev() {
+        for (sides, instance, types) in around.last_first() {
             inner = self.side((sides, instance), 1, types, inner);
         }
         Ok(Some(inner))
@@ -408,7 +400,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         (rep, _): (Global, Instance),
         word: RepWord,
-        arguments: Values<Value>,
+        arguments: &'w [Value],
         result: Value,
     ) -> Result<Option<Value>, Wrong> {
         let Some((read, instance)) = self
@@ -425,10 +417,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        if self.binders(closure) != arguments.len(run) {
+        if self.binders(closure) != arguments.len() {
             return Ok(None);
         }
-        let gives = self.result_values(closure, arguments).await?;
+        let gives = self.result(closure, arguments).await?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
         if !self
@@ -437,7 +429,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         {
             return Ok(None);
         }
-        self.apply_values(self.mention(read, instance)?, arguments)
+        self.apply(self.mention(read, instance)?, arguments)
             .await
             .map(Some)
     }

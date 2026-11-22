@@ -26,7 +26,9 @@
 //! position reads that must not name a type being declared.
 
 use luminus_rules::Root;
-use luminus_rules::{Array, Owned, Question, Refusal, ValueId, Values, ask, indices, rule, waits};
+use luminus_rules::{
+    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, rule, waits,
+};
 use luminus_terms::{Class, Declaration, Form, Judgment, Member, Polarity, Read};
 
 use super::class::{Answer, TypeClass};
@@ -37,26 +39,30 @@ use crate::values::{Environment, Instance, Node, Refinements, Source, Value};
 use crate::waiting::{Budget, driven};
 use crate::world::{Asked, Clock, Context, Wrong};
 
-impl Walk<'_, '_> {
+impl<'w> Walk<'w, '_> {
     /// Positivity at a type the walk reads without its parts.
     #[waits]
     pub(super) fn positive_leaf(self, type_: Value, shape: Shape) -> Result<Next, Wrong> {
         match shape {
             Shape::Sort => Ok(Next::Answer(1)),
             Shape::Function { closure, .. } => {
-                let values = Values::new(run);
+                let mut values = FrozenArray::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type_values(closure, values).await?;
+                    let binder = self.reader.binder_type(closure, values.read()).await?;
                     if self.mentions_declared(binder).await? {
                         return Ok(Next::Answer(0));
                     }
-                    values.push(run, self.store().variable(self.world.depth(context)));
+                    values = values.push(self, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_values(closure, values).await?;
-                let mut next = Parts::new(vec![1]);
-                next.ask(self.part(Property::Positive, result, context), 0, None);
+                let result = self.reader.result(closure, values.read()).await?;
+                let next = Parts::new(self, &[1]).ask(
+                    self,
+                    self.part(Property::Positive, result, context),
+                    0,
+                    None,
+                );
                 Ok(next.then(false, super::Ending::Nothing))
             }
             Shape::Declared {
@@ -64,18 +70,18 @@ impl Walk<'_, '_> {
                 instance,
                 arguments,
             } => {
-                let polarities =
-                    Values::of(run, &self.polarities(global, instance, arguments).await?);
-                let next = Owned::new(run, Parts::new(vec![1]));
-                for (argument, polarity) in polarities {
+                let polarities = self.freeze(&self.polarities(global, instance, arguments).await?);
+                let mut next = Parts::new(self, &[1]);
+                for &(argument, polarity) in polarities {
                     match polarity {
-                        Polarity::Contained => next.with(run, |next| {
-                            next.ask(
+                        Polarity::Contained => {
+                            next = next.ask(
+                                self,
                                 self.part(Property::Positive, argument, self.asked.context),
                                 0,
                                 None,
                             )
-                        }),
+                        }
                         Polarity::Unused => {}
                         Polarity::Positive | Polarity::Negative | Polarity::Mixed => {
                             if self.mentions_declared(argument).await? {
@@ -84,9 +90,7 @@ impl Walk<'_, '_> {
                         }
                     }
                 }
-                Ok(next
-                    .with(run, std::mem::take)
-                    .then(false, super::Ending::Nothing))
+                Ok(next.then(false, super::Ending::Nothing))
             }
             // A type being declared, at arguments that name none; any
             // other value that waits, where it names none.
@@ -308,12 +312,8 @@ fn indices_then_sort<'w, 'b>(
     (result, parameters): (Value, u32),
     former_type: luminus_terms::Term,
 ) -> Result<Result<Option<Class>, Wrong>, Wrong> {
-    let arguments = walk
-        .indices(result, parameters)
-        .await?
-        .map(|arguments| Values::of(run, &arguments));
-    if let Some(arguments) = arguments {
-        for index in arguments {
+    if let Some(arguments) = walk.indices(result, parameters).await? {
+        for &index in arguments {
             if walk.mentions_declared(index).await? {
                 return Ok(Err(Wrong::NotPositive));
             }
@@ -333,21 +333,21 @@ fn fields_fixed<'w, 'b>(
 ) -> Result<Vec<bool>, (luminus_terms::Term, Wrong)> {
     let world = walk.world;
     let indices = match walk.indices(result, parameters).await {
-        Ok(indices) => Values::of(run, &indices.unwrap_or_default()),
+        Ok(indices) => indices.unwrap_or_default(),
         Err(wrong) => return Err((type_, wrong)),
     };
     let bound = bound.read(world);
     let fields = fields.read(world);
-    let held = Values::new(run);
+    let mut held = FrozenArray::new();
     for at in 0..fields.len() {
         let field = fields[at];
         let fixed = walk
             .fixed_or_objective((field.variable, field.type_), indices, bound)
             .await
             .map_err(|wrong| (field.term, wrong))?;
-        held.push(run, fixed);
+        held = held.push(walk, fixed);
     }
-    Ok(held.read(&run).to_vec())
+    Ok(held.to_vec())
 }
 
 /// The binders of a constructor of the declared type `type_`, its
@@ -369,14 +369,14 @@ fn fields_of<'w, 'b>(
         return Err(Wrong::Malformed);
     };
     let mut context = Context::EMPTY;
-    let values = Values::new(run);
-    let fields = Values::new(run);
+    let mut values = FrozenArray::new();
+    let mut fields = FrozenArray::new();
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        let field_type = reader.binder_type_values(closure, values).await?;
+        let field_type = reader.binder_type(closure, values.read()).await?;
         let variable = world.store.variable(world.depth(context));
-        fields.push(
-            run,
+        fields = fields.push(
+            reader,
             Field {
                 term: binder.type_,
                 type_: field_type,
@@ -385,11 +385,11 @@ fn fields_of<'w, 'b>(
                 mark: binder.mark,
             },
         );
-        values.push(run, variable);
+        values = values.push(reader, variable);
         context = world.bind(context, field_type, None);
     }
-    let result = reader.result_values(closure, values).await?;
-    Ok((fields.read(&run).to_vec(), result))
+    let result = reader.result(closure, values.read()).await?;
+    Ok((fields.to_vec(), result))
 }
 
 /// The class the sort that ends the declared type of a `type` writes.
@@ -408,11 +408,9 @@ fn stated_sort<'w, 'b>(
         match world.store.node(sort) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;
-                let variables = Values::new(run);
-                for level in depth..depth + count {
-                    variables.push(run, world.store.variable(level));
-                }
-                sort = reader.result_values(closure, variables).await?;
+                let variables = reader
+                    .freeze_each((depth..depth + count).map(|level| world.store.variable(level)));
+                sort = reader.result(closure, variables).await?;
                 depth += count;
             }
             Node::Sort { class, .. } => return Ok(class),
@@ -421,7 +419,7 @@ fn stated_sort<'w, 'b>(
     }
 }
 
-impl Walk<'_, '_> {
+impl<'w> Walk<'w, '_> {
     /// Whether a field of a proof is a value an index of the result fixes,
     /// as a variable or under constructors only, or a value of a parameter
     /// whose `Objective` another parameter is.
@@ -429,14 +427,11 @@ impl Walk<'_, '_> {
     fn fixed_or_objective<'a>(
         self,
         (variable, type_): (Value, Value),
-        indices: Values<Value>,
+        indices: &'w [Value],
         parameters: &'a [Field],
     ) -> Result<bool, Wrong> {
-        for at in 0..indices.len(run) {
-            if self
-                .under_constructors(indices.get(run, at), variable)
-                .await?
-            {
+        for &index in indices {
+            if self.under_constructors(index, variable).await? {
                 return Ok(true);
             }
         }
@@ -461,17 +456,13 @@ impl Walk<'_, '_> {
     /// The indices of the result of a constructor: its arguments past
     /// the parameters.
     #[waits]
-    fn indices(self, result: Value, parameters: u32) -> Result<Option<Vec<Value>>, Wrong> {
+    fn indices(self, result: Value, parameters: u32) -> Result<Option<&'w [Value]>, Wrong> {
         let result = self.reader.weak_head(result).await?;
         Ok(match self.store().node(result) {
-            Node::Rigid { arguments, .. } => Some(
-                self.store()
-                    .list(arguments)
-                    .iter()
-                    .skip(parameters as usize)
-                    .copied()
-                    .collect(),
-            ),
+            Node::Rigid { arguments, .. } => {
+                let arguments = self.store().list(arguments);
+                Some(&arguments[(parameters as usize).min(arguments.len())..])
+            }
             _ => None,
         })
     }

@@ -37,7 +37,7 @@ use crate::convert::Comparison;
 use crate::propositions::judgment_goal;
 use crate::values::{Environment, Global, Instance, Node, Source, Value, Values as ValueList};
 use crate::world::Wrong;
-use luminus_rules::{Values, waits};
+use luminus_rules::{FrozenArray, waits};
 
 /// Whether a judgment holds, and the facts it read: bit 0 says whether
 /// it holds, and bit `1 + n` that it read the fact `n`.
@@ -217,27 +217,29 @@ impl Walk<'_, '_> {
         if count < arguments.len() {
             return Err(Wrong::Malformed);
         }
-        let values = Values::of(run, arguments);
+        let mut values = FrozenArray::of(self, arguments);
         let mut context = self.asked.context;
         let mut start = Judged::HOLDS;
-        let asks = Values::new(run);
-        for _ in values.len(run)..count {
-            let premise = self.reader.binder_type_values(closure, values).await?;
+        let mut asks = FrozenArray::new();
+        for _ in values.len()..count {
+            let premise = self.reader.binder_type(closure, values.read()).await?;
             match judgment_goal(self.reader, premise).await? {
-                Some((premise_judgment, part)) => asks.push(
-                    run,
-                    self.part(Property::Judgment(premise_judgment), part, context),
-                ),
+                Some((premise_judgment, part)) => {
+                    asks = asks.push(
+                        self,
+                        self.part(Property::Judgment(premise_judgment), part, context),
+                    )
+                }
                 None => match self.fact_of(premise).await? {
                     Some(place) => start = start.and(Judged::holds_by(place)?),
                     None => return Ok(Next::Answer(Judged::FAILS.word())),
                 },
             }
-            values.push(run, self.store().variable(self.world.depth(context)));
+            values = values.push(self, self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, premise, None);
         }
         Ok(Next::Ask(
-            asks.read(&run).to_vec(),
+            asks.to_vec(),
             Then::Premises {
                 start: start.word(),
             },

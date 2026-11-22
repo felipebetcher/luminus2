@@ -55,7 +55,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::waits;
-use luminus_rules::{Array, Boxed, Feature, Refusal, ask, indices, rule};
+use luminus_rules::{Array, Boxed, Feature, InRun, Refusal, ask, indices, rule};
 use luminus_terms::{Ends, Form, Read, SequenceStatement, Term};
 
 use crate::World;
@@ -732,7 +732,7 @@ fn opened<'w, 'b>(
     // The binders of the fields, the values read before the first, and
     // the value of a constructor applied to the fields.
     let (closure, parameters, constructor) = match store.node(head) {
-        Node::TupleType(closure) => (closure, luminus_rules::Values::new(run), None),
+        Node::TupleType(closure) => (closure, &[][..], None),
         Node::Rigid {
             global,
             instance,
@@ -754,14 +754,12 @@ fn opened<'w, 'b>(
             }
             let (closure, parameters) = record_binders(here, global, instance, arguments)
                 .await
-                .map(|(closure, parameters)| {
-                    (closure, luminus_rules::Values::of(run, &parameters))
-                })?;
+                .map(|(closure, parameters)| (closure, here.freeze(&parameters)))?;
             (closure, parameters, Some((constructor, instance)))
         }
         _ => return Err(refuse(Wrong::Malformed)),
     };
-    if reader.binders(closure) != parameters.len(run) + names {
+    if reader.binders(closure) != parameters.len() + names {
         return Err(refuse(Wrong::Malformed));
     }
     let variable = match store.node(
@@ -779,25 +777,21 @@ fn opened<'w, 'b>(
     // new variable.
     let fresh = variable.is_some() || opaque;
     let mut context = here.asked.context;
-    let values = parameters;
-    let first = values.len(run);
+    let mut values = parameters;
+    let first = values.len();
     for field in 0..names as u32 {
-        let field_type = reader
-            .binder_type_values(closure, values)
-            .await
-            .map_err(refuse)?;
+        let field_type = reader.binder_type(closure, values).await.map_err(refuse)?;
         let value = match fresh {
             true => store.variable(world.depth(context)),
             false => reader.project(whole, field).await.map_err(refuse)?,
         };
         let given = (!fresh).then_some(value);
         context = world.bind_variable(context, (field_type, given), facts.field(world, field));
-        values.push(run, value);
+        values = here.with(values, value);
     }
     let Some(level) = variable else {
         return Ok(context);
     };
-    let values = values.read(&run);
     let constructed = match constructor {
         None => store.value(Node::Tuple(store.values(&values[first..]))),
         Some((global, instance)) => store.value(Node::Rigid {

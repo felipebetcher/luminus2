@@ -5,8 +5,8 @@
 //! facts the comparisons need are (`features/conversion.rs`).
 
 use crate::values::Level;
+use luminus_rules::InRun;
 use luminus_rules::Root;
-use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Feature, Question, Refusal, Value, ValueId, ask, indices, rule, tells};
 use luminus_terms::Term;
@@ -133,13 +133,9 @@ fn ending_level<'w, 'b>(reader: Reader<'w, 'b>, former_type: Term) -> Result<Lev
         match store.node(sort) {
             Node::FunctionType { closure, .. } => {
                 let count = reader.binders(closure) as u32;
-                let variables = Values::new(run);
-                for level in depth..depth + count {
-                    variables.push(run, store.variable(level));
-                }
-                sort = reader
-                    .result_values(closure, Values::of(run, variables.read(&run)))
-                    .await?;
+                let variables =
+                    reader.freeze_each((depth..depth + count).map(|level| store.variable(level)));
+                sort = reader.result(closure, variables).await?;
                 depth += count;
             }
             Node::Sort { level, .. } => break Ok(level),

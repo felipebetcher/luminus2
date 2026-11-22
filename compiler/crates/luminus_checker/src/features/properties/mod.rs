@@ -59,8 +59,8 @@ pub(crate) mod proofs;
 pub(crate) mod stated;
 
 use luminus_rules::{
-    Array, Feature, Owned, Question, Refusal, Region, Root, ValueId, Values, ask, indices, rule,
-    waits,
+    Array, Feature, FrozenArray, FrozenList, InRun, Question, Refusal, Region, Root, ValueId, ask,
+    indices, rule, waits,
 };
 use luminus_structures::{Boxed, Handle, Interned};
 use luminus_terms::{Class, Declaration, Judgment, Kind, Known, Polarity, Read, Table, Term};
@@ -672,6 +672,12 @@ impl<'w, 'b> Walk<'w, 'b, ()> {
     }
 }
 
+impl<'w> InRun<'w> for Walk<'w, '_> {
+    fn region(self) -> Region<'w> {
+        self.reader.region
+    }
+}
+
 impl<'w, 'b> Walk<'w, 'b> {
     fn store(&self) -> &'w crate::values::Store {
         &self.world.store
@@ -884,38 +890,32 @@ impl<'w, 'b> Walk<'w, 'b> {
     #[waits]
     fn fields(self, closure: Closure, ending: Ending) -> Result<Next, Wrong> {
         let property = self.asked.property;
-        let next = Owned::new(run, Parts::new(vec![property.identity()]));
+        let mut next = Parts::new(self, &[property.identity()]);
         let mut context = self.asked.context;
-        let values = Values::new(run);
-        let binders = Values::of(run, &self.world.binder_marks(closure));
+        let mut values = FrozenArray::new();
+        let binders = self.freeze(&self.world.binder_marks(closure));
         for index in 0..self.reader.binders(closure) {
-            let mark = if index < binders.len(run) {
-                binders.get(run, index)
-            } else {
-                None
-            };
-            let type_ = self.reader.binder_type_values(closure, values).await?;
-            next.with(run, |next| {
-                self.field(
-                    next,
-                    FieldAt {
-                        group: 0,
-                        type_,
-                        context,
-                        mark,
-                    },
-                )
-            });
-            values.push(run, self.store().variable(self.world.depth(context)));
+            let mark = binders.get(index).copied().flatten();
+            let type_ = self.reader.binder_type(closure, values.read()).await?;
+            next = self.field(
+                next,
+                FieldAt {
+                    group: 0,
+                    type_,
+                    context,
+                    mark,
+                },
+            );
+            values = values.push(self, self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, type_, None);
         }
-        Ok(next.with(run, std::mem::take).then(false, ending))
+        Ok(next.then(false, ending))
     }
 
     /// A field of a value, a part under its mark: a judgment of what is
     /// in memory reads a field held `ghost` or `tracked` as having no
     /// byte, and `NoMask` one held `ghost` as holding no token.
-    fn field(&self, next: &mut Parts, at: FieldAt) {
+    fn field(self, next: Parts<'w>, at: FieldAt) -> Parts<'w> {
         let FieldAt {
             group,
             type_,
@@ -933,8 +933,9 @@ impl<'w, 'b> Walk<'w, 'b> {
             _ => None,
         };
         match known {
-            Some(answer) => next.known(property, group, answer.word()),
+            Some(answer) => next.known(self, property, group, answer.word()),
             None => next.ask(
+                self,
                 self.part(property.of_part(mark), type_, context),
                 group,
                 mark,
@@ -954,24 +955,23 @@ impl<'w, 'b> Walk<'w, 'b> {
     ) -> Result<Next, Wrong> {
         let property = self.asked.property;
         let arguments_list = self.store().list(arguments);
-        let sorts = Values::new(run);
-        self.sort_binders(global, instance, arguments_list, sorts)
-            .await?;
-        let asks = Values::new(run);
-        let types = Values::new(run);
+        let sorts = self.freeze(&self.sort_binders(global, instance, arguments_list).await?);
+        // Each argument that is a type, with the question asked of it
+        // where its answer is not known.
+        let mut types: FrozenArray<'w, ((usize, Option<u64>), Option<Asking>)> = FrozenArray::new();
         for position in 0..arguments_list.len() {
             let argument = arguments_list[position];
-            let of_a_sort = position < sorts.len(run) && sorts.get(run, position);
+            let of_a_sort = sorts.get(position).copied().unwrap_or(false);
             if property == Property::Positive {
                 let holds = self.mentions_declared(argument).await?;
                 match (of_a_sort, holds) {
                     // An index or a value is compared and never held.
                     (false, true) => return Ok(Next::Answer(0)),
                     (false, false) => {}
-                    (true, false) => types.push(run, (position, Some(0))),
+                    (true, false) => types = types.push(self, ((position, Some(0)), None)),
                     (true, true) => {
-                        types.push(run, (position, None));
-                        asks.push(run, self.part(property, argument, self.asked.context));
+                        let asking = self.part(property, argument, self.asked.context);
+                        types = types.push(self, ((position, None), Some(asking)));
                     }
                 }
                 continue;
@@ -979,39 +979,39 @@ impl<'w, 'b> Walk<'w, 'b> {
             // A bound a type reaches is a value of it, which no answer
             // stands for: the type stays in the key.
             if of_a_sort && property != Property::Depth {
-                types.push(run, (position, None));
                 let asked = match property {
                     Property::Fields => Property::Class,
                     property => property,
                 };
-                asks.push(run, self.part(asked, argument, self.asked.context));
+                let asking = self.part(asked, argument, self.asked.context);
+                types = types.push(self, ((position, None), Some(asking)));
             }
         }
         Ok(Next::Ask(
-            asks.read(&run).to_vec(),
+            types.iter().filter_map(|(_, asking)| *asking).collect(),
             Then::Former {
                 node: type_,
-                types: types.read(&run).to_vec(),
+                types: types.iter().map(|(known, _)| *known).collect(),
             },
         ))
     }
 
     /// Whether each binder of the declared type of a member, at the
-    /// arguments, is a sort, pushed to `sorts`.
+    /// arguments, is a sort, in order.
     #[waits]
     fn sort_binders<'a>(
         self,
         global: Global,
         instance: Instance,
         arguments: &'a [Value],
-        sorts: Values<bool>,
-    ) -> Result<(), Wrong> {
+    ) -> Result<Vec<bool>, Wrong> {
         let declared = self.reader.declared_type(global, instance).await?;
         let Node::FunctionType { closure, .. } =
             self.store().node(self.reader.weak_head(declared).await?)
         else {
-            return Ok(());
+            return Ok(Vec::new());
         };
+        let mut sorts = FrozenArray::new();
         let count = self.reader.binders(closure).min(arguments.len());
         for position in 0..count {
             let binder = self
@@ -1019,9 +1019,9 @@ impl<'w, 'b> Walk<'w, 'b> {
                 .binder_type(closure, &arguments[..position])
                 .await?;
             let binder = self.reader.weak_head(binder).await?;
-            sorts.push(run, matches!(self.store().node(binder), Node::Sort { .. }));
+            sorts = sorts.push(self, matches!(self.store().node(binder), Node::Sort { .. }));
         }
-        Ok(())
+        Ok(sorts.to_vec())
     }
 
     /// The class the sort that ends the declared type of a member writes,
@@ -1104,17 +1104,11 @@ impl<'w, 'b> Walk<'w, 'b> {
             return self.waiting_leaf(type_).await;
         };
         let arguments = self.store().list(arguments);
-        let parameters = Values::of(
-            run,
-            &arguments[..(parameters as usize).min(arguments.len())],
-        );
-        let constructors = Values::of(run, &self.constructors(global));
-        let next = Owned::new(
-            run,
-            Parts::new(vec![property.identity(); constructors.len(run)]),
-        );
-        for number in 0..constructors.len(run) {
-            let constructor = constructors.get(run, number);
+        let parameters = &arguments[..(parameters as usize).min(arguments.len())];
+        let constructors = self.freeze(&self.constructors(global));
+        let mut next = Parts::new(self, &vec![property.identity(); constructors.len()]);
+        for number in 0..constructors.len() {
+            let constructor = constructors[number];
             let (value, context) = self
                 .constructed(constructor, instance, parameters, self.asked.context)
                 .await?;
@@ -1127,27 +1121,26 @@ impl<'w, 'b> Walk<'w, 'b> {
                 }
                 None => (
                     self.reader
-                        .eliminate_values(value, Values::of(run, &[Elimination::Match(closure)]))
+                        .eliminate(value, self.freeze(&[Elimination::Match(closure)]))
                         .await?,
                     context,
                 ),
             };
-            next.with(run, |next| {
-                next.ask(
-                    Asking::Type(PropertyAsked {
-                        property,
-                        type_: branch,
-                        context,
-                        inside: self.within,
-                        matching,
-                        ..self.asked
-                    }),
-                    number,
-                    None,
-                )
-            });
+            next = next.ask(
+                self,
+                Asking::Type(PropertyAsked {
+                    property,
+                    type_: branch,
+                    context,
+                    inside: self.within,
+                    matching,
+                    ..self.asked
+                }),
+                number,
+                None,
+            );
         }
-        if next.with(run, |next| next.asks.is_empty()) {
+        if next.asks.is_empty() {
             return Ok(Next::Answer(property.assumed()));
         }
         let ending = match property {
@@ -1159,7 +1152,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             }
             _ => Ending::Nothing,
         };
-        Ok(next.with(run, std::mem::take).then(true, ending))
+        Ok(next.then(true, ending))
     }
 
     /// A branch that is the same `match` again, read under `environment`
@@ -1241,21 +1234,20 @@ impl<'w, 'b> Walk<'w, 'b> {
         self,
         constructor: Global,
         instance: Instance,
-        parameters: Values<Value>,
+        parameters: &'w [Value],
         context: Context,
     ) -> Result<(Value, Context), Wrong> {
-        let arguments = Values::of(run, parameters.read(&run));
+        let mut arguments = FrozenArray::of(self, parameters);
         let mut context = context;
         if let Some(closure) = self.constructor_closure(constructor, instance).await? {
-            for _ in parameters.len(run)..self.reader.binders(closure) {
-                let type_ = self.reader.binder_type_values(closure, arguments).await?;
-                arguments.push(run, self.store().variable(self.world.depth(context)));
+            for _ in parameters.len()..self.reader.binders(closure) {
+                let type_ = self.reader.binder_type(closure, arguments.read()).await?;
+                arguments = arguments.push(self, self.store().variable(self.world.depth(context)));
                 context = self.world.bind(context, type_, None);
             }
         }
         Ok((
-            self.reader
-                .constructed(constructor, instance, arguments.read(&run)),
+            self.reader.constructed(constructor, instance, &arguments),
             context,
         ))
     }
@@ -1357,10 +1349,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             return Err(Wrong::Malformed);
         };
         let arguments = self.store().list(arguments);
-        let sorts = Values::new(run);
-        self.sort_binders(global, instance, arguments, sorts)
-            .await?;
-        let sorts = sorts.read(&run);
+        let sorts = self.sort_binders(global, instance, arguments).await?;
         Ok(arguments
             .iter()
             .enumerate()
@@ -1385,10 +1374,15 @@ impl<'w, 'b> Walk<'w, 'b> {
     ) -> Result<Next, Wrong> {
         let property = self.asked.property;
         let polarities = self.polarities(global, instance, arguments).await?;
-        let mut next = Parts::new(vec![property.whole()]);
+        let mut next = Parts::new(self, &[property.whole()]);
         for (argument, polarity) in polarities {
             if polarity == Polarity::Contained {
-                next.ask(self.part(property, argument, self.asked.context), 0, None);
+                next = next.ask(
+                    self,
+                    self.part(property, argument, self.asked.context),
+                    0,
+                    None,
+                );
             }
         }
         Ok(next.then(false, Ending::Nothing))
@@ -1415,7 +1409,7 @@ impl<'w, 'b> Walk<'w, 'b> {
 
     /// The step after the questions of a step are answered.
     #[waits]
-    fn then<'a>(self, then: &'a Then, answers: &'a [u64]) -> Result<Next, Wrong> {
+    fn then(self, then: &'w Then, answers: &'w [u64]) -> Result<Next, Wrong> {
         let property = self.asked.property;
         match then {
             Then::Same => Ok(Next::Answer(answers[0])),
@@ -1557,22 +1551,18 @@ impl<'w, 'b> Walk<'w, 'b> {
                 }
             }
             Property::Judgment(judgment @ (Judgment::NoSize | Judgment::Plain)) => {
-                let built = Owned::new(run, Parts::default());
-                let fields = Values::new(run);
-                self.each_field(
-                    (global, instance, arguments),
-                    (Each::Built, Values::new(run)),
-                    built,
-                    fields,
-                )
-                .await?;
-                let built = built.with(run, std::mem::take);
+                let built = self
+                    .each_field((global, instance, arguments), (Each::Built, &[]))
+                    .await?;
+                // Each field asks one question, in the group of its
+                // constructor.
+                let mut fields = vec![0; built.groups.len()];
+                for (_, group, _) in built.asks.iter() {
+                    fields[*group] += 1;
+                }
                 return Ok(Next::Ask(
-                    built.asks,
-                    Then::Built {
-                        judgment,
-                        fields: fields.read(&run).to_vec(),
-                    },
+                    built.asks.iter().map(|(asking, ..)| *asking).collect(),
+                    Then::Built { judgment, fields },
                 ));
             }
             Property::Judgment(Judgment::Splits) => {}
@@ -1590,84 +1580,67 @@ impl<'w, 'b> Walk<'w, 'b> {
             }
             _ => {}
         }
-        let next = Owned::new(run, Parts::default());
-        self.each_field(
-            (global, instance, arguments),
-            (Each::Field, Values::new(run)),
-            next,
-            Values::new(run),
-        )
-        .await?;
+        let next = self
+            .each_field((global, instance, arguments), (Each::Field, &[]))
+            .await?;
         let ending = match property {
             Property::Class | Property::Fields => Ending::Tagged(global, instance),
             _ => Ending::Nothing,
         };
-        Ok(next.with(run, std::mem::take).then(false, ending))
+        Ok(next.then(false, ending))
     }
 
     /// Each field of each constructor of a `type` at its arguments, each
     /// under new variables for those before it, the constructor its group,
-    /// added to `next` as `each` says. How many fields each constructor
-    /// has is pushed to `counts`.
+    /// added to the parts as `each` says; `built` says, for
+    /// `Each::BuiltField`, which constructors can be built.
     #[waits]
     fn each_field(
         self,
         (former, instance, arguments): (Global, Instance, ValueList),
-        (each, built): (Each, Values<bool>),
-        next: Owned<Parts>,
-        counts: Values<usize>,
-    ) -> Result<(), Wrong> {
+        (each, built): (Each, &'w [bool]),
+    ) -> Result<Parts<'w>, Wrong> {
         let property = self.asked.property;
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
             return Err(Wrong::Malformed);
         };
         let arguments = self.store().list(arguments);
         let parameters = &arguments[..(parameters as usize).min(arguments.len())];
-        let constructors = Values::of(run, &self.constructors(former));
-        for constructor in constructors {
-            let group = next.with(run, |next| {
-                next.groups.push(property.whole());
-                next.groups.len() - 1
-            });
-            let mut count = 0;
+        let constructors = self.freeze(&self.constructors(former));
+        let mut next = Parts::new(self, &[]);
+        for &constructor in constructors {
+            let group = next.groups.len();
+            next.groups = next.groups.push(self, property.whole());
             if let Some(closure) = self.constructor_closure(constructor, instance).await? {
-                let marks = Values::of(run, &self.world.binder_marks(closure));
-                let values = Values::of(run, parameters);
+                let marks = self.freeze(&self.world.binder_marks(closure));
+                let mut values = FrozenArray::of(self, parameters);
                 let mut context = self.asked.context;
                 for index in parameters.len()..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type_values(closure, values).await?;
-                    let mark = if index < marks.len(run) {
-                        marks.get(run, index)
-                    } else {
-                        None
-                    };
+                    let type_ = self.reader.binder_type(closure, values.read()).await?;
+                    let mark = marks.get(index).copied().flatten();
                     let at = FieldAt {
                         group,
                         type_,
                         context,
                         mark,
                     };
-                    next.with(run, |next| match each {
+                    next = match each {
                         Each::Built => next.ask(
+                            self,
                             self.part(Property::Built, at.type_, at.context),
                             at.group,
                             None,
                         ),
                         Each::Field => self.field(next, at),
-                        Each::BuiltField => {
-                            if built.get(run, at.group) {
-                                self.field(next, at)
-                            }
-                        }
-                    });
-                    values.push(run, self.store().variable(self.world.depth(context)));
+                        Each::BuiltField if built[at.group] => self.field(next, at),
+                        Each::BuiltField => next,
+                    };
+                    values = values.push(self, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, type_, None);
-                    count += 1;
                 }
             }
-            counts.push(run, count);
         }
-        Ok(())
+        Ok(next)
     }
 
     /// What is in memory of a `type` is what can be built: `NoSize`
@@ -1690,15 +1663,12 @@ impl<'w, 'b> Walk<'w, 'b> {
         else {
             return Err(Wrong::Malformed);
         };
-        let built = Values::new(run);
-        let mut at = 0;
-        let mut can = 0;
-        for count in fields {
-            let can_build = answers[at..at + count].iter().all(|answer| *answer == 1);
-            built.push(run, can_build);
-            can += usize::from(can_build);
-            at += count;
-        }
+        let built = self.freeze_each(fields.iter().scan(0, |at, count| {
+            let can_build = answers[*at..*at + count].iter().all(|answer| *answer == 1);
+            *at += count;
+            Some(can_build)
+        }));
+        let can = built.iter().filter(|can_build| **can_build).count();
         let fails = match judgment {
             Judgment::NoSize if can == 0 => return Ok(Next::Answer(Judged::HOLDS.word())),
             Judgment::NoSize if can > 1 => self.needs_tag(global, instance).await?,
@@ -1708,29 +1678,15 @@ impl<'w, 'b> Walk<'w, 'b> {
         if fails {
             return Ok(Next::Answer(Judged::FAILS.word()));
         }
-        let next = Owned::new(run, Parts::default());
-        self.each_field(
-            (global, instance, arguments),
-            (Each::BuiltField, built),
-            next,
-            Values::new(run),
-        )
-        .await?;
-        let mut next = next.with(run, std::mem::take);
+        let mut next = self
+            .each_field((global, instance, arguments), (Each::BuiltField, built))
+            .await?;
         // A constructor that cannot be built adds nothing.
-        let groups = next
-            .groups
-            .iter()
-            .enumerate()
-            .map(|(group, answer)| {
-                if built.get(run, group) {
-                    *answer
-                } else {
-                    Judged::HOLDS.word()
-                }
-            })
-            .collect();
-        next.groups = groups;
+        for (group, can_build) in built.iter().enumerate() {
+            if !can_build {
+                next.groups = next.groups.set(self, group, Judged::HOLDS.word());
+            }
+        }
         Ok(next.then(false, Ending::Nothing))
     }
 }
@@ -1755,38 +1711,56 @@ enum Each {
     BuiltField,
 }
 
-/// The parts a step asks, and what it knows of its groups already.
-#[derive(Clone, Default)]
-struct Parts {
-    groups: Vec<u64>,
-    asks: Vec<Asking>,
-    parts: Vec<(usize, Option<Class>)>,
+/// The parts a step asks, and what it knows of its groups already: a
+/// value of the run's region, which each step that adds to it gives
+/// back. A group is read and joined at its index after waits, so the
+/// groups are a `FrozenList`, O(log32 n) a read or a write. Each part is
+/// its question, its group and its mark, pushed together, O(1)
+/// amortized.
+#[derive(Clone, Copy)]
+struct Parts<'w> {
+    groups: FrozenList<'w, u64>,
+    asks: FrozenArray<'w, (Asking, usize, Option<Class>)>,
 }
 
-impl Parts {
-    fn new(groups: Vec<u64>) -> Parts {
+impl<'w> Parts<'w> {
+    fn new(walk: impl InRun<'w>, groups: &[u64]) -> Self {
         Parts {
-            groups,
-            asks: Vec::new(),
-            parts: Vec::new(),
+            groups: groups
+                .iter()
+                .fold(FrozenList::new(), |list, group| list.push(walk, *group)),
+            asks: FrozenArray::new(),
         }
     }
 
-    fn ask(&mut self, asking: Asking, group: usize, mark: Option<Class>) {
-        self.asks.push(asking);
-        self.parts.push((group, mark));
+    fn ask(self, walk: impl InRun<'w>, asking: Asking, group: usize, mark: Option<Class>) -> Self {
+        Parts {
+            asks: self.asks.push(walk, (asking, group, mark)),
+            ..self
+        }
     }
 
-    fn known(&mut self, property: Property, group: usize, answer: u64) {
-        self.groups[group] = property.join(self.groups[group], answer);
+    fn known(self, walk: impl InRun<'w>, property: Property, group: usize, answer: u64) -> Self {
+        let whole = self
+            .groups
+            .get(group)
+            .expect("a part's group is a group of its step");
+        Parts {
+            groups: self.groups.set(walk, group, property.join(whole, answer)),
+            ..self
+        }
     }
 
     fn then(self, branches: bool, ending: Ending) -> Next {
         Next::Ask(
-            self.asks,
+            self.asks.iter().map(|(asking, ..)| *asking).collect(),
             Then::Parts {
-                groups: self.groups,
-                parts: self.parts,
+                groups: self.groups.iter().collect(),
+                parts: self
+                    .asks
+                    .iter()
+                    .map(|(_, group, mark)| (*group, *mark))
+                    .collect(),
                 branches,
                 ending,
             },

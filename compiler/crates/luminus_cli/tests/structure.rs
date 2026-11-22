@@ -133,6 +133,10 @@ const RECURSIONS: &[(&str, &str)] = &[
         "one level for each five bits of a hash of 64, and one past them",
     ),
     (
+        "luminus_rules/src/runs/frozen.rs inserted",
+        "one level for each five bits of a hash of 64, and one past them",
+    ),
+    (
         "luminus_structures/src/persistent_maps.rs replace_in_list",
         "one level for each key of the map whose 64 bits of hash are equal to another's",
     ),
@@ -161,10 +165,6 @@ const RECURSIONS: &[(&str, &str)] = &[
     (
         "luminus_rule/src/call.rs names_self",
         "one level for each group of tokens nested in the function, as written",
-    ),
-    (
-        "luminus_rule/src/call.rs within",
-        "one level for each group of tokens nested in a type, as written",
     ),
     (
         "luminus_rule/src/awaits.rs tokens_await",
@@ -1439,10 +1439,9 @@ const CONSTANTS: &[(&str, &[&str], &str)] = &[
          the block is refused",
     ),
     (
-        "luminus_rules/src/runs/lists.rs",
-        &["FIRST_CHUNK"],
-        "the blocks of the first chunk of the lists of a thread: where items are placed, never \
-         what they are",
+        "luminus_rules/src/runs/frozen.rs",
+        &["BITS"],
+        "the bits of a hash read at each level of a trie: its shape, not what it holds",
     ),
     (
         "luminus_rules/src/runs/region.rs",
@@ -3358,8 +3357,9 @@ const UNSAFE_CODE: &[(&str, &str)] = &[
     ),
     (
         "luminus_rules/src/runs.rs",
-        "the stacks of the runs, with `runs/lists.rs`: coroutines kept as bytes, each read as \
-         the type its header was written for, and lists in chunks that never move",
+        "the stacks of the runs, with `runs/region.rs` and `runs/frozen.rs`: coroutines kept as \
+         bytes, each read as the type its header was written for, and what they freeze in \
+         chunks that never move, given back where a call whose result holds no borrow ends",
     ),
 ];
 

@@ -66,7 +66,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
-use luminus_rules::{Owned, waits};
+use luminus_rules::{Chain, waits};
 use luminus_terms::{Class, Declaration, Form, Kind, Member, Read, Term};
 
 use crate::World;
@@ -742,16 +742,15 @@ fn callee_known<'w, 'b>(here: Here<'w, 'b>, callee: Callee) -> Result<bool, Wron
 fn holds_action<'w, 'b>(here: Here<'w, 'b>, value: Value) -> Result<bool, Wrong> {
     let world = here.world;
     let store = &world.store;
-    let stack = Owned::new(run, vec![value]);
-    while let Some(value) = stack.with(run, Vec::pop) {
+    let mut stack = Chain::EMPTY.with(here, value);
+    while let Some((value, rest)) = stack.pop() {
+        stack = rest;
         let value = here.weak_head(value).await?;
         match store.node(value) {
             Node::Rigid { arguments, .. } => {
-                stack.with(run, |stack| stack.extend_from_slice(store.list(arguments)))
+                stack = stack.extended(here, store.list(arguments));
             }
-            Node::Tuple(fields) => {
-                stack.with(run, |stack| stack.extend_from_slice(store.list(fields)))
-            }
+            Node::Tuple(fields) => stack = stack.extended(here, store.list(fields)),
             Node::Waits {
                 head: Head::Global(global, _),
                 spine,

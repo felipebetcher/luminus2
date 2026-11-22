@@ -15,7 +15,7 @@ use luminus_terms::{Form, Kind, Read};
 use super::{Next, Shape, Walk};
 use crate::compile_time::chosen_type;
 use crate::world::Wrong;
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, waits};
 
 impl Walk<'_, '_> {
     /// Whether a type the walk reads without its parts is a function type
@@ -35,14 +35,14 @@ impl Walk<'_, '_> {
         {
             return Ok(Next::Answer(1));
         }
-        let values = Values::new(run);
+        let mut values: &[crate::values::Value] = &[];
         let mut reader = self.reader;
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type_values(closure, values).await?;
+            let binder = reader.binder_type(closure, values).await?;
             if chosen_type(reader, binder).await? {
                 return Ok(Next::Answer(1));
             }
-            values.push(run, self.store().variable(reader.depth));
+            values = reader.with(values, self.store().variable(reader.depth));
             reader.depth += 1;
         }
         Ok(Next::Answer(0))

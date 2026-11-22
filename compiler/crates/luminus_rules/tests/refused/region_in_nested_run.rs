@@ -1,5 +1,5 @@
 //! A region handed to a nested run, which freezes in a region of its own.
-//! refused: a list or a region cannot be handed to a nested run: `luminus_rules::Region<'run>` holds a `Values` or a `Region`
+//! refused: a region cannot be handed to a nested run: `luminus_rules::Region<'run>` holds a `Region`
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{Kept, Question, Region, Value, ValueId, ask, drive, waits};

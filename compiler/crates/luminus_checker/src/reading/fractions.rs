@@ -34,7 +34,7 @@ use luminus_structures::{Integer, Rational};
 use luminus_terms::arithmetic::Form;
 use luminus_terms::{FractionLaw, FractionLawKind, Known, Operation, Stating};
 
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{FrozenArray, FrozenMap, InRun, waits};
 
 use super::{
     EXACT_QUOTIENT, Hole, Polynomial, Said, Sort, State, add, constant, facts_of, multiplied,
@@ -77,7 +77,7 @@ impl FractionSort {
     }
 }
 
-impl State {
+impl State<'_> {
     /// The fraction type of a former, as a sort of the reading: met once,
     /// with the laws the block in work states it reads of it. None for
     /// another former. O(the fraction types met).
@@ -120,17 +120,20 @@ impl State {
                 _ => false,
             };
         let one_spelling = bottom_positive && law(FractionLawKind::OneSpelling).is_some();
-        self.fractions.push(FractionSort {
-            former,
-            fraction,
-            top,
-            bottom,
-            signed,
-            bottom_positive,
-            top_positive,
-            functions,
-            one_spelling,
-        });
+        self.fractions = self.fractions.push(
+            self.region,
+            FractionSort {
+                former,
+                fraction,
+                top,
+                bottom,
+                signed,
+                bottom_positive,
+                top_positive,
+                functions,
+                one_spelling,
+            },
+        );
         Some((self.fractions.len() - 1) as u32)
     }
 
@@ -181,7 +184,7 @@ impl State {
     }
 }
 
-impl Hole<'_, '_> {
+impl<'w, 'b> Hole<'w, 'b> {
     /// An order of a fraction type at two values, where its bottoms are
     /// above zero: the difference of the two, at least or above zero, and
     /// what its definition says of the cross products. None where it is
@@ -189,61 +192,62 @@ impl Hole<'_, '_> {
     #[waits]
     pub(super) fn fraction_order(
         self,
-        state: Owned<State>,
+        state: State<'w>,
         value: Value,
-    ) -> Result<Option<Said>, Wrong> {
+    ) -> Result<(State<'w>, Option<Said>), Wrong> {
+        let mut state = state;
         let reader = self.reader;
         let Some((operation, of, operands)) =
             reader.operation_of(value).map(|(operation, of, operands)| {
                 (operation, of, <[Value; 2]>::try_from(operands).ok())
             })
         else {
-            return Ok(None);
+            return Ok((state, None));
         };
         let strict = match operation {
             Operation::Less => true,
             Operation::LessOrEqual { .. } => false,
-            _ => return Ok(None),
+            _ => return Ok((state, None)),
         };
         let Some([low, high]) = operands else {
-            return Ok(None);
+            return Ok((state, None));
         };
         let Some(Known::Fraction { of: former, .. }) = reader.known(of) else {
-            return Ok(None);
+            return Ok((state, None));
         };
         let (former, _) = reader.global(of.source, Instance::OWN, former, None);
-        let Some(sort) = state.with(run, |state| state.fraction_sort(reader, former)) else {
-            return Ok(None);
+        let Some(sort) = state.fraction_sort(reader, former) else {
+            return Ok((state, None));
         };
-        let fraction = state.with(run, |state| state.fractions[sort as usize]);
+        let fraction = state.fraction(sort);
         if fraction.fraction != of || !fraction.bottom_positive {
-            return Ok(None);
+            return Ok((state, None));
         }
-        let low = Owned::new(
-            run,
-            self.read_number(state, low, Sort::Fraction(sort)).await?,
-        );
+        let (read, low) = self.read_number(state, low, Sort::Fraction(sort)).await?;
+        let low = reader.own(low);
         let form = {
-            let mut high = self.read_number(state, high, Sort::Fraction(sort)).await?;
-            add(&mut high, low.with(run, std::mem::take), &Integer::from(-1));
-            state.with(run, |state| state.form(high))
+            let (read, mut high) = self.read_number(read, high, Sort::Fraction(sort)).await?;
+            state = read;
+            add(&mut high, low.clone(), &Integer::from(-1));
+            state.form(high)
         };
-        let rational = Owned::new(
-            run,
-            if strict {
-                Said::Strict(vec![form])
-            } else {
-                Said::Facts(vec![form])
-            },
-        );
+        let rational = reader.own(if strict {
+            Said::Strict(vec![form])
+        } else {
+            Said::Facts(vec![form])
+        });
         let crossed = match reader.open(value).await? {
-            Some(next) => self.proposition(state, next).await?,
+            Some(next) => {
+                let (read, said) = self.proposition(state, next).await?;
+                state = read;
+                said
+            }
             None => Said::Nothing,
         };
-        Ok(Some(Said::Same(vec![
-            rational.with(run, |said| std::mem::replace(said, Said::Nothing)),
-            facts_of(crossed),
-        ])))
+        Ok((
+            state,
+            Some(Said::Same(vec![rational.clone(), facts_of(crossed)])),
+        ))
     }
 
     /// A value of a fraction type as a polynomial over unknowns of the
@@ -253,12 +257,13 @@ impl Hole<'_, '_> {
     #[waits]
     pub(super) fn read_fraction(
         self,
-        state: Owned<State>,
+        state: State<'w>,
         met: Value,
         sort: u32,
-    ) -> Result<Polynomial, Wrong> {
+    ) -> Result<(State<'w>, Polynomial), Wrong> {
+        let mut state = state;
         let reader = self.reader;
-        let fraction = state.with(run, |state| state.fractions[sort as usize]);
+        let fraction = state.fraction(sort);
         let function = reader
             .operation_of(met)
             .and_then(|(function, of, operands)| {
@@ -276,48 +281,43 @@ impl Hole<'_, '_> {
                     Operation::Inverse => fraction.top_positive,
                     _ => true,
                 })
-                .then(|| (function, Values::of(run, &operands)))
+                .then(|| (function, reader.freeze(&operands)))
             });
         if let Some((function, operands)) = function {
-            let read = Owned::new(run, Vec::<Polynomial>::with_capacity(2));
             // The proof a quotient or a difference is given is no number.
-            for index in 0..operands.len(run).min(2) {
-                let number = self
-                    .read_number(state, operands.get(run, index), Sort::Fraction(sort))
-                    .await?;
-                read.with(run, |read| read.push(number));
-            }
-            let read = read.with(run, std::mem::take);
-            return Ok(state.with(run, |state| {
-                state.fraction_function(function, fraction, read)
-            }));
+            let fractions = reader.freeze(&[Sort::Fraction(sort); 2][..operands.len().min(2)]);
+            let (mut state, read) = self.read_numbers(state, operands, fractions).await?;
+            let read = state.fraction_function(function, fraction, read);
+            return Ok((state, read));
         }
         // A value written with a constructor, by its top and bottom.
         let weak = reader.weak_head(met).await?;
         if fraction.bottom_positive && self.is_constructor(weak) {
             let top = member_called(reader, fraction.top, weak).await?;
             let bottom = member_called(reader, fraction.bottom, weak).await?;
-            let top_closed = Owned::new(run, reader.closed_number(top).await?);
+            let top_closed = reader.own(reader.closed_number(top).await?);
             let bottom_closed = reader.closed_number(bottom).await?;
-            match (top_closed.with(run, Option::take), bottom_closed) {
+            match (top_closed, bottom_closed) {
                 (Some(top), Some(bottom))
                     if top.is_whole()
                         && bottom.is_whole()
                         && !bottom.is_negative()
                         && !bottom.is_zero() =>
                 {
-                    return Ok(ratio(top.divided(&bottom)));
+                    return Ok((state, ratio(top.divided(&bottom))));
                 }
                 _ => {}
             }
-            let top = Owned::new(run, self.read_number(state, top, fraction.number()).await?);
-            let bottom = Owned::new(run, self.read_number(state, bottom, Sort::Natural).await?);
-            match self
-                .fraction_field(state, weak, fraction, (top, bottom))
-                .await?
-            {
-                Some(field) => return Ok(field),
-                None => {}
+            let (read, top) = self.read_number(state, top, fraction.number()).await?;
+            let top = reader.own(top);
+            let (read, bottom) = self.read_number(read, bottom, Sort::Natural).await?;
+            let bottom = reader.own(bottom);
+            let (read, field) = self
+                .fraction_field(read, weak, fraction, (top, bottom))
+                .await?;
+            state = read;
+            if let Some(field) = field {
+                return Ok((state, field));
             }
         }
         self.fraction_atom(state, met, sort).await
@@ -340,29 +340,29 @@ impl Hole<'_, '_> {
     #[waits]
     fn fraction_atom(
         self,
-        state: Owned<State>,
+        state: State<'w>,
         met: Value,
         sort: u32,
-    ) -> Result<Polynomial, Wrong> {
-        let (depth, atoms) = state.with(run, |state| (state.depth, Values::of(run, &state.atoms)));
-        for (atom, of, unknown) in atoms {
+    ) -> Result<(State<'w>, Polynomial), Wrong> {
+        let mut state = state;
+        for &(atom, of, unknown) in state.atoms.read() {
             if of == Sort::Fraction(sort)
                 && self
                     .reader
-                    .compare(depth, atom, met, Comparison::Same)
+                    .compare(state.depth, atom, met, Comparison::Same)
                     .await?
             {
-                return Ok(single(unknown));
+                return Ok((state, single(unknown)));
             }
         }
-        Ok(state.with(run, |state| {
-            let unknown = state.new_rational();
-            state.atoms.push((met, Sort::Fraction(sort), unknown));
-            if state.fractions[sort as usize].top_positive {
-                state.positive_made(unknown);
-            }
-            single(unknown)
-        }))
+        let unknown = state.new_rational();
+        state.atoms = state
+            .atoms
+            .push(state.region, (met, Sort::Fraction(sort), unknown));
+        if state.fraction(sort).top_positive {
+            state.positive_made(unknown);
+        }
+        Ok((state, single(unknown)))
     }
 
     /// A value written with a constructor whose top and bottom read as
@@ -372,23 +372,24 @@ impl Hole<'_, '_> {
     #[waits]
     fn fraction_field(
         self,
-        state: Owned<State>,
+        state: State<'w>,
         value: Value,
         fraction: FractionSort,
-        (top, bottom): (Owned<Polynomial>, Owned<Polynomial>),
-    ) -> Result<Option<Polynomial>, Wrong> {
+        (top, bottom): (&'w Polynomial, &'w Polynomial),
+    ) -> Result<(State<'w>, Option<Polynomial>), Wrong> {
+        let mut state = state;
         let reader = self.reader;
         let Some((constructor, instance, arguments)) =
             reader
                 .rigid_parts(value)
                 .map(|(constructor, instance, arguments)| {
-                    (constructor, instance, Values::of(run, &arguments))
+                    (constructor, instance, reader.freeze(&arguments))
                 })
         else {
-            return Ok(None);
+            return Ok((state, None));
         };
         let Some(declaration) = reader.declaration(constructor) else {
-            return Ok(None);
+            return Ok((state, None));
         };
         let parameters = reader.parameters_of_constructor(constructor)? as usize;
         let declared = reader
@@ -400,65 +401,51 @@ impl Hole<'_, '_> {
             )
             .await?;
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
-            return Ok(None);
+            return Ok((state, None));
         };
-        let (top, bottom) = (
-            top.with(run, std::mem::take),
-            bottom.with(run, std::mem::take),
-        );
-        let forms = Owned::new(
-            run,
-            state.with(run, |state| (state.form(top), state.form(bottom))),
-        );
-        let count = reader.binders(closure).min(arguments.len(run));
-        let values = Values::of(
-            run,
-            &arguments.read(&run)[..parameters.min(arguments.len(run))],
-        );
+        let forms = reader.own((state.form(top.clone()), state.form(bottom.clone())));
+        let count = reader.binders(closure).min(arguments.len());
+        // Each field is read under the arguments before it.
         for index in parameters..count {
-            let field = arguments.get(run, index);
-            let field_type = reader.binder_type_values(closure, values).await?;
-            values.push(run, field);
+            let field = arguments[index];
+            let field_type = reader.binder_type(closure, &arguments[..index]).await?;
             let field_type = reader.weak_head(field_type).await?;
             let Node::Rigid { global, .. } = self.store().node(field_type) else {
                 continue;
             };
-            let Some(other) = state.with(run, |state| state.fraction_sort(reader, global)) else {
+            let Some(other) = state.fraction_sort(reader, global) else {
                 continue;
             };
-            let other_sort = state.with(run, |state| state.fractions[other as usize]);
+            let other_sort = state.fraction(other);
             if other_sort.former == fraction.former || !other_sort.bottom_positive {
                 continue;
             }
             let field_top = member_called(reader, other_sort.top, field).await?;
             let field_bottom = member_called(reader, other_sort.bottom, field).await?;
-            let field_top = Owned::new(
-                run,
-                self.read_number(state, field_top, other_sort.number())
-                    .await?,
-            );
+            let (read, field_top) = self
+                .read_number(state, field_top, other_sort.number())
+                .await?;
+            let field_top = reader.own(field_top);
+            let (read, field_bottom) = self.read_number(read, field_bottom, Sort::Natural).await?;
+            state = read;
             let negated = {
-                let field_bottom = self.read_number(state, field_bottom, Sort::Natural).await?;
-                let field_top = field_top.with(run, std::mem::take);
-                let (field_top, field_bottom) = state.with(run, |state| {
-                    (state.form(field_top), state.form(field_bottom))
-                });
-                forms.with(run, |(top, bottom)| {
-                    if field_bottom != *bottom {
-                        None
-                    } else if field_top == *top {
-                        Some(false)
-                    } else if field_top.negated() == *top {
-                        Some(true)
-                    } else {
-                        None
-                    }
-                })
+                let (field_top, field_bottom) =
+                    (state.form(field_top.clone()), state.form(field_bottom));
+                let (top, bottom) = forms;
+                if field_bottom != *bottom {
+                    None
+                } else if field_top == *top {
+                    Some(false)
+                } else if field_top.negated() == *top {
+                    Some(true)
+                } else {
+                    None
+                }
             };
             let Some(negated) = negated else {
                 continue;
             };
-            let mut read = self
+            let (state, mut read) = self
                 .read_number(state, field, Sort::Fraction(other))
                 .await?;
             if negated {
@@ -466,13 +453,13 @@ impl Hole<'_, '_> {
                 add(&mut negation, read, &Integer::from(-1));
                 read = negation;
             }
-            return Ok(Some(read));
+            return Ok((state, Some(read)));
         }
-        Ok(None)
+        Ok((state, None))
     }
 }
 
-impl State {
+impl State<'_> {
     /// `dividend / divisor` of the rational sort: by a closed number not
     /// zero, the product by its inverse; otherwise a new unknown `q` with
     /// `q · divisor = dividend`, made once for the same operands, and
@@ -490,20 +477,13 @@ impl State {
         }
         let (top, top_scale) = self.scaled_form(dividend.clone());
         let (bottom, bottom_scale) = self.scaled_form(divisor.clone());
-        let key = (
-            EXACT_QUOTIENT,
-            vec![
-                top,
-                bottom,
-                Form::constant(top_scale),
-                Form::constant(bottom_scale),
-            ],
-        );
-        let quotient = match self.made.get(&key) {
-            Some(quotient) => *quotient,
+        let (top_scale, bottom_scale) = (Form::constant(top_scale), Form::constant(bottom_scale));
+        let operands = [&top, &bottom, &top_scale, &bottom_scale];
+        let quotient = match self.made_unknown(EXACT_QUOTIENT, &operands) {
+            Some(quotient) => quotient,
             None => {
                 let quotient = self.new_rational();
-                self.made.insert(key, quotient);
+                self.make(EXACT_QUOTIENT, &operands, quotient);
                 let mut scaled = multiplied(&single(quotient), divisor);
                 add(&mut scaled, dividend.clone(), &Integer::from(-1));
                 let form = self.form(scaled);
@@ -511,7 +491,7 @@ impl State {
                 quotient
             }
         };
-        if positive && !self.positive.contains(&quotient) {
+        if positive && !self.is_positive(quotient) {
             self.positive_made(quotient);
         }
         single(quotient)
@@ -553,20 +533,15 @@ pub(crate) fn stated_law<'w, 'b>(
         return Ok(false);
     };
     let hole = Hole::new(reader);
-    let state = Owned::new(
-        run,
-        State::new(reader.depth, luminus_structures::Map::default()),
-    );
-    let (types, values) = (Values::new(run), Values::new(run));
-    hole.opened(state, closure, (types, values)).await?;
-    let result = reader.result_values(closure, values).await?;
-    let depth = state.with(run, |state| state.depth);
+    let state = State::new(reader.region, reader.depth, FrozenMap::new());
+    let (state, types, values) = hole.opened(state, closure).await?;
+    let result = reader.result(closure, values).await?;
+    let depth = state.depth;
     Ok(match stated {
         FractionLaw::BottomPositive | FractionLaw::TopPositive => {
-            let ([x_type], [x]) = (types.read(&run), values.read(&run)) else {
+            let (&[x_type], &[x]) = (types, values) else {
                 return Ok(false);
             };
-            let (x_type, x) = (*x_type, *x);
             let (member, sort) = if stated == FractionLaw::TopPositive {
                 (top, number)
             } else {
@@ -578,62 +553,61 @@ pub(crate) fn stated_law<'w, 'b>(
             {
                 return Ok(false);
             }
-            let expected = {
-                let read = member_called(reader, member, x).await?;
-                let read = hole.read_number(state, read, sort).await?;
-                Owned::new(run, state.with(run, |state| state.positive(&read)))
+            let read = member_called(reader, member, x).await?;
+            let (state, expected) = {
+                let (mut state, read) = hole.read_number(state, read, sort).await?;
+                let expected = reader.own(state.positive(&read));
+                (state, expected)
             };
-            hole.says(state, result).await? == Some(vec![expected.get(run)])
+            let (_, said) = hole.says(state, result).await?;
+            said.is_some_and(|said| said == [expected.clone()])
         }
         FractionLaw::KeepsRatio { above } => {
-            if values.len(run) != 3 + usize::from(above) {
+            if values.len() != 3 + usize::from(above) {
                 return Ok(false);
             }
-            let (t, b) = (values.get(run, 0), values.get(run, 1));
-            let t_read = Owned::new(run, hole.read_number(state, t, number).await?);
-            let b_read = Owned::new(run, hole.read_number(state, b, Sort::Natural).await?);
-            let facts = Owned::new(run, Vec::<(Value, Form)>::new());
+            let (t, b) = (values[0], values[1]);
+            let (state, t_read) = hole.read_number(state, t, number).await?;
+            let t_read = reader.own(t_read);
+            let (mut state, b_read) = hole.read_number(state, b, Sort::Natural).await?;
+            let b_read = reader.own(b_read);
+            // Each binder that is a fact, with the fact it is to say.
+            let mut facts: FrozenArray<'w, (Value, &'w Form)> = FrozenArray::new();
             if above {
-                let fact = state.with(run, |state| state.positive(&t_read.get(run)));
-                facts.with(run, |facts| facts.push((types.get(run, 2), fact)));
+                let fact = reader.own(state.positive(t_read));
+                facts = facts.push(reader, (types[2], fact));
             }
-            let fact = state.with(run, |state| state.positive(&b_read.get(run)));
-            facts.with(run, |facts| {
-                facts.push((types.get(run, types.len(run) - 1), fact))
-            });
-            for index in 0..facts.with(run, |facts| facts.len()) {
-                let binder = facts.with(run, |facts| facts[index].0);
-                let said = hole.says(state, binder).await?;
-                if facts.with(run, |facts| said != Some(vec![facts[index].1.clone()])) {
+            let fact = reader.own(state.positive(b_read));
+            facts = facts.push(reader, (types[types.len() - 1], fact));
+            for &(binder, fact) in facts.read() {
+                let (read, said) = hole.says(state, binder).await?;
+                state = read;
+                if !said.is_some_and(|said| said == [fact.clone()]) {
                     return Ok(false);
                 }
             }
             let function = reader.mention(fraction, Instance::OWN)?;
-            let made = reader
-                .apply_values(function, Values::of(run, &[t, b]))
-                .await?;
+            let made = reader.apply(function, reader.freeze(&[t, b])).await?;
             let top_made = member_called(reader, top, made).await?;
-            let top_made = Owned::new(run, hole.read_number(state, top_made, number).await?);
-            let expected = {
-                let bottom_made = member_called(reader, bottom, made).await?;
-                let bottom_made = hole.read_number(state, bottom_made, Sort::Natural).await?;
-                Owned::new(
-                    run,
-                    state.with(run, |state| {
-                        state.equal(
-                            multiplied(&top_made.get(run), &b_read.get(run)),
-                            multiplied(&t_read.get(run), &bottom_made),
-                        )
-                    }),
-                )
+            let (state, top_made) = hole.read_number(state, top_made, number).await?;
+            let top_made = reader.own(top_made);
+            let bottom_made = member_called(reader, bottom, made).await?;
+            let (state, expected) = {
+                let (mut state, bottom_made) =
+                    hole.read_number(state, bottom_made, Sort::Natural).await?;
+                let expected = reader.own(state.equal(
+                    multiplied(top_made, b_read),
+                    multiplied(t_read, &bottom_made),
+                ));
+                (state, expected)
             };
-            hole.says(state, result).await? == Some(expected.get(run))
+            let (_, said) = hole.says(state, result).await?;
+            said.as_ref() == Some(expected)
         }
         FractionLaw::OneSpelling => {
-            let ([a_type, b_type, cross], [a, b, _]) = (types.read(&run), values.read(&run)) else {
+            let (&[a_type, b_type, cross], &[a, b, _]) = (types, values) else {
                 return Ok(false);
             };
-            let (a_type, b_type, cross, a, b) = (*a_type, *b_type, *cross, *a, *b);
             if !(reader
                 .compare(depth, a_type, of_type, Comparison::Same)
                 .await?
@@ -643,30 +617,26 @@ pub(crate) fn stated_law<'w, 'b>(
             {
                 return Ok(false);
             }
-            let read = Owned::new(run, Vec::<Polynomial>::new());
-            for index in 0..4 {
-                let (member, at, sort) = [
-                    (top, a, number),
-                    (bottom, b, Sort::Natural),
-                    (top, b, number),
-                    (bottom, a, Sort::Natural),
-                ][index];
+            let mut state = state;
+            let mut read: FrozenArray<'w, &'w Polynomial> = FrozenArray::new();
+            for (member, at, sort) in [
+                (top, a, number),
+                (bottom, b, Sort::Natural),
+                (top, b, number),
+                (bottom, a, Sort::Natural),
+            ] {
                 let value = member_called(reader, member, at).await?;
-                let number = hole.read_number(state, value, sort).await?;
-                read.with(run, |read| read.push(number));
+                let (next, number) = hole.read_number(state, value, sort).await?;
+                state = next;
+                read = read.push(reader, reader.own(number));
             }
-            let expected = Owned::new(
-                run,
-                state.with(run, |state| {
-                    read.with(run, |read| {
-                        state.equal(
-                            multiplied(&read[0], &read[1]),
-                            multiplied(&read[2], &read[3]),
-                        )
-                    })
-                }),
-            );
-            if hole.says(state, cross).await? != Some(expected.get(run)) {
+            let expected =
+                reader.own(state.equal(multiplied(read[0], read[1]), multiplied(read[2], read[3])));
+            let crossed = {
+                let (_, said) = hole.says(state, cross).await?;
+                said.as_ref() == Some(expected)
+            };
+            if !crossed {
                 return Ok(false);
             }
             let result = reader.weak_head(result).await?;
@@ -689,18 +659,20 @@ pub(crate) fn stated_law<'w, 'b>(
     })
 }
 
-impl Hole<'_, '_> {
+impl<'w> Hole<'w, '_> {
     /// What a binder or a result says, as facts.
     #[waits]
-    fn says(self, state: Owned<State>, value: Value) -> Result<Option<Vec<Form>>, Wrong> {
-        Ok(match facts_of(self.proposition(state, value).await?) {
+    fn says(self, state: State<'w>, value: Value) -> Result<(State<'w>, Option<Vec<Form>>), Wrong> {
+        let (state, said) = self.proposition(state, value).await?;
+        let facts = match facts_of(said) {
             Said::Facts(forms) => Some(forms),
             _ => None,
-        })
+        };
+        Ok((state, facts))
     }
 }
 
-impl State {
+impl State<'_> {
     /// `p - 1 >= 0`.
     fn positive(&mut self, polynomial: &Polynomial) -> Form {
         let mut fact = polynomial.clone();
@@ -742,9 +714,7 @@ fn member_called<'w, 'b>(
     value: Value,
 ) -> Result<Value, Wrong> {
     let function = reader.mention(member, instance)?;
-    reader
-        .apply_values(function, Values::of(run, &[value]))
-        .await
+    reader.apply(function, reader.freeze(&[value])).await
 }
 
 /// How many operands a function of a fraction type takes: a quotient of a

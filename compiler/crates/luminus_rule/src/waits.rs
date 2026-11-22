@@ -119,9 +119,8 @@ impl VisitMut for Waits {
             }
             Expr::ForLoop(looped) if loop_awaits => {
                 let over = looped.expr.clone();
-                let run = &self.run;
                 *looped.expr = Expr::Verbatim(quote_spanned! {looped.for_token.span=>
-                    ::luminus_rules::loop_over(#over, #run)
+                    ::luminus_rules::loop_over(#over)
                 });
             }
             _ => {}

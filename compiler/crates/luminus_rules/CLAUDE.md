@@ -64,13 +64,14 @@ What a feature is written against, and all it sees of the engine:
   'frame>`), so it holds no owner, no cell and no borrow of a local.
   Between two `.await`s a body is plain Rust; what it keeps across one
   that is neither `Copy` nor a reference outliving the run is frozen in
-  the run's region (`runs/region.rs`, `InRun`: `freeze`, `with`,
-  `without`, `joined`), as `&'run [T]`, which no type outside the run can
-  name. A region is dropped where its run ends, and moves into the
-  `Kept` where it pauses. A list a call grows and its callee pushes to
-  is a `Values` (`runs/lists.rs`), and a value that is not `Copy` that
-  it changes in place is owned by the run (`Owned`, `runs/owned.rs`),
-  each freed when the call that made it ends. A loop whose body waits
+  the run's region (`runs/region.rs`, `InRun`: `freeze`, `keep`, `own`,
+  `with`, `freeze_each`), as `&'run T`, which no type outside the run
+  can name; a list grown or a map changed across waits is persistent
+  there (`runs/frozen.rs`: `FrozenArray`, `FrozenList`, `FrozenMap`;
+  `Chain`). A call whose result holds no borrow gives back what it froze
+  where it ends (`runs/gives_back.rs`), decided by the types; the
+  region of a run is dropped where it ends, and moves into the `Kept`
+  where it pauses. A loop whose body waits
   goes over `loop_over`, a `Copy` iterator (`indices.rs`). A run carries
   one `Copy` value of its driver's, its state (`Run::state`), saved with
   it where it waits, and its fuel, one for each waiting call it begins:

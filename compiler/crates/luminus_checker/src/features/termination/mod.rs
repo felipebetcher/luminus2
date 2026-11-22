@@ -64,7 +64,7 @@ pub(crate) mod held;
 pub(crate) mod instances;
 
 use luminus_rules::Root;
-use luminus_rules::{Owned, waits};
+use luminus_rules::{InRun, waits};
 
 use luminus_rules::{Refusal, rule};
 use luminus_structures::{Array, Boxed, Handle, Set};
@@ -766,10 +766,10 @@ pub(crate) fn called<'w, 'b, 'a>(
         },
         _ => return Ok(reached),
     };
-    let passed = Owned::new(run, Vec::with_capacity(arguments.len()));
+    let mut passed: &[&Passed] = &[];
     for at in 0..arguments.len() {
         let argument = here.passed(arguments[at]).await?;
-        passed.with(run, |passed| passed.push(argument));
+        passed = here.with(passed, here.own(argument));
     }
     let handed = match callee {
         Callee::Member(_) => instances::handed(here, function_type, arguments, passed).await?,
@@ -777,7 +777,7 @@ pub(crate) fn called<'w, 'b, 'a>(
     };
     let call = world.reached_leaf(ReachedNode::Call(Call {
         callee,
-        arguments: Some(passed.with(run, std::mem::take).into()),
+        arguments: Some(passed.iter().map(|&passed| passed.clone()).collect()),
         handed,
     }));
     Ok(world.reached_both(kept, call))

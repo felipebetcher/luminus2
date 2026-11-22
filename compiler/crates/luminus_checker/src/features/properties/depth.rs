@@ -27,7 +27,7 @@
 use luminus_rules::Value as _;
 use luminus_terms::{Class, Declaration, Kind, Known};
 
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{FrozenArray, InRun, waits};
 
 use super::canonical::Visitor;
 use super::{Ending, Next, Parts, Property, Shape, Walk};
@@ -108,7 +108,7 @@ fn with_value(bound: Bound, value: Value) -> Bound {
     }
 }
 
-impl Walk<'_, '_> {
+impl<'w> Walk<'w, '_> {
     /// What a type the walk reads without its parts reaches.
     #[waits]
     pub(super) fn depth_leaf(self, type_: Value, shape: Shape) -> Result<Next, Wrong> {
@@ -118,22 +118,18 @@ impl Walk<'_, '_> {
                 kind: Kind::Runs, ..
             } => Ok(Next::Answer(NOTHING)),
             Shape::Function { closure, .. } => {
-                let next = Owned::new(run, Parts::new(vec![NOTHING]));
-                let values = Values::new(run);
+                let mut next = Parts::new(self, &[NOTHING]);
+                let mut values = FrozenArray::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type_values(closure, values).await?;
-                    next.with(run, |next| {
-                        next.ask(self.part(Property::Depth, binder, context), 0, None)
-                    });
-                    values.push(run, self.store().variable(self.world.depth(context)));
+                    let binder = self.reader.binder_type(closure, values.read()).await?;
+                    next = next.ask(self, self.part(Property::Depth, binder, context), 0, None);
+                    values = values.push(self, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_values(closure, values).await?;
-                next.with(run, |next| {
-                    next.ask(self.part(Property::Depth, result, context), 0, None)
-                });
-                Ok(next.with(run, std::mem::take).then(false, Ending::Nothing))
+                let result = self.reader.result(closure, values.read()).await?;
+                next = next.ask(self, self.part(Property::Depth, result, context), 0, None);
+                Ok(next.then(false, Ending::Nothing))
             }
             Shape::Declared {
                 global,
@@ -167,7 +163,7 @@ impl Walk<'_, '_> {
         type_: Value,
     ) -> Result<Next, Wrong> {
         let list = self.store().list(arguments);
-        let bounds = Values::new(run);
+        let mut bounds: Option<Bound> = None;
         if let Some(Declaration::External {
             depth: Some(position),
             ..
@@ -188,7 +184,7 @@ impl Walk<'_, '_> {
                 .applied(binder)
                 .is_some_and(|(head, ..)| self.reader.known(head) == Some(Known::Natural));
             if natural {
-                bounds.push(run, Bound::Number(bound));
+                bounds = Some(Bound::Number(bound));
             } else {
                 // The bound of a mask: `.Top`, of no field, or `.At(b)`.
                 let bound = self.reader.weak_head(bound).await?;
@@ -201,33 +197,34 @@ impl Walk<'_, '_> {
                         };
                         match (number, &fields[..]) {
                             (0, []) => return Ok(Next::Answer(ATOM)),
-                            (1, [level]) => bounds.push(run, Bound::Number(*level)),
+                            (1, [level]) => bounds = Some(Bound::Number(*level)),
                             _ => return Err(Wrong::Malformed),
                         }
                     }
-                    None => bounds.push(run, Bound::Part(type_)),
+                    None => bounds = Some(Bound::Part(type_)),
                 }
             }
         }
         let start = self
             .world
-            .reach_word(&Reach::Bounds(bounds.read(&run).to_vec()));
+            .reach_word(&Reach::Bounds(bounds.into_iter().collect()));
         let class = self.stated_class(global, instance, arguments).await?;
         let enters = !matches!(class, Some(Class::Ghost | Class::Proposition));
-        let sorts = Values::new(run);
-        if enters {
-            self.sort_binders(global, instance, list, sorts).await?;
-        }
-        let mut next = Parts::new(vec![start]);
+        let sorts = match enters {
+            true => self.sort_binders(global, instance, list).await?,
+            false => Vec::new(),
+        };
+        let mut next = Parts::new(self, &[start]);
         if enters {
             let Some(Declaration::External { polarities, .. }) = self.reader.declaration(global)
             else {
                 return Err(Wrong::Malformed);
             };
             for (position, argument) in list.iter().enumerate() {
-                let of_a_sort = position < sorts.len(run) && sorts.get(run, position);
+                let of_a_sort = sorts.get(position).copied().unwrap_or(false);
                 if of_a_sort && polarities.of(position as u32) != luminus_terms::Polarity::Unused {
-                    next.ask(
+                    next = next.ask(
+                        self,
                         self.part(Property::Depth, *argument, self.asked.context),
                         0,
                         None,
@@ -243,19 +240,16 @@ impl Walk<'_, '_> {
     #[waits]
     pub(super) fn reach_inside(self, answer: u64) -> Result<u64, Wrong> {
         let bounds = match self.world.reach(answer) {
-            Reach::Bounds(bounds) => Values::of(run, &bounds),
+            Reach::Bounds(bounds) => self.freeze(&bounds),
             Reach::Atom => return Ok(answer),
         };
-        let above = Owned::new(
-            run,
-            Visitor::Above {
-                level: self.depth(),
-                found: false,
-            },
-        );
-        for bound in bounds {
-            self.visit(value_of(bound), above).await?;
-            if above.with(run, |above| above.found()) {
+        let mut above = Visitor::Above {
+            level: self.depth(),
+            found: false,
+        };
+        for &bound in bounds {
+            above = self.visit(value_of(bound), above).await?.1;
+            if above.found() {
                 return Ok(ATOM);
             }
         }
@@ -266,23 +260,17 @@ impl Walk<'_, '_> {
     /// asked: each variable of the key at the level `renaming` renamed it
     /// from.
     #[waits]
-    pub(super) fn reach_back<'a>(
-        self,
-        answer: u64,
-        renaming: &'a [(u32, u32)],
-    ) -> Result<u64, Wrong> {
+    pub(super) fn reach_back(self, answer: u64, renaming: &'w [(u32, u32)]) -> Result<u64, Wrong> {
         let bounds = match self.world.reach(answer) {
-            Reach::Bounds(bounds) => Values::of(run, &bounds),
+            Reach::Bounds(bounds) => self.freeze(&bounds),
             Reach::Atom => return Ok(answer),
         };
-        let back_visitor = Owned::new(run, Visitor::Back(renaming.to_vec()));
-        let back = Values::new(run);
-        for bound in bounds {
-            let value = self.visit(value_of(bound), back_visitor).await?;
-            back.push(run, with_value(bound, value));
+        let back_visitor = Visitor::Back(renaming);
+        let mut back = FrozenArray::new();
+        for &bound in bounds {
+            let (value, _) = self.visit(value_of(bound), back_visitor).await?;
+            back = back.push(self, with_value(bound, value));
         }
-        Ok(self
-            .world
-            .reach_word(&Reach::Bounds(back.read(&run).to_vec())))
+        Ok(self.world.reach_word(&Reach::Bounds(back.to_vec())))
     }
 }

@@ -115,7 +115,7 @@
 
 use crate::evaluate::Reader;
 use luminus_rules::Root;
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, Region, waits};
 use std::collections::BTreeMap;
 
 use luminus_rules::{Refusal, ask, indices, rule};
@@ -1396,8 +1396,8 @@ fn fields_of<'w, 'b>(
         .read_type(type_)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
-    let (closure, values, skip) = match world.store.node(head) {
-        Node::TupleType(closure) => (closure, Values::new(run), 0),
+    let (closure, mut values, skip) = match world.store.node(head) {
+        Node::TupleType(closure) => (closure, &[][..], 0),
         Node::Rigid {
             global,
             instance,
@@ -1410,36 +1410,36 @@ fn fields_of<'w, 'b>(
         {
             let (closure, parameters) = record_binders(here, global, instance, arguments)
                 .await
-                .map(|(closure, parameters)| (closure, Values::of(run, &parameters)))?;
-            let skip = parameters.len(run);
+                .map(|(closure, parameters)| (closure, here.freeze(&parameters)))?;
+            let skip = parameters.len();
             (closure, parameters, skip)
         }
         _ => return Ok(None),
     };
     let reader = here.reader();
-    let marks = Values::of(run, &world.binder_marks(closure));
+    let marks = here.freeze(&world.binder_marks(closure));
     let count = reader.binders(closure).saturating_sub(skip);
-    let fields = Values::new(run);
+    let mut fields: &[Field] = &[];
     for field in 0..count {
         let type_ = reader
-            .binder_type_values(closure, values)
+            .binder_type(closure, values)
             .await
             .map_err(|wrong| here.refuse(wrong))?;
         let value = reader
             .project(whole, field as u32)
             .await
             .map_err(|wrong| here.refuse(wrong))?;
-        fields.push(
-            run,
+        fields = here.with(
+            fields,
             Field {
                 type_,
                 whole: value,
-                mark: marks.read(&run).get(skip + field).copied().flatten(),
+                mark: marks.get(skip + field).copied().flatten(),
             },
         );
-        values.push(run, value);
+        values = here.with(values, value);
     }
-    Ok(Some(fields.read(&run).to_vec()))
+    Ok(Some(fields.to_vec()))
 }
 
 /// The fields of the part at `fields` below a variable of `type_` whose
@@ -1464,16 +1464,16 @@ fn fields_at_path<'w, 'b, 'a>(
 #[waits]
 fn facts_in<'w, 'b>(reader: Reader<'w, 'b>, context: Context) -> Result<Vec<Value>, Wrong> {
     let world = reader.world;
-    let facts = Values::new(run);
+    let mut facts: &[Value] = &[];
     for index in 0..world.depth(context) {
         let Some(fact) = world.type_of(context, index) else {
             continue;
         };
         if judgment_goal(reader, fact).await?.is_some() || reader.is_proposition(fact).await? {
-            facts.push(run, fact);
+            facts = reader.with(facts, fact);
         }
     }
-    Ok(facts.read(&run).to_vec())
+    Ok(facts.to_vec())
 }
 
 /// Whether the variable at the root of `path`, read in `context`, is
@@ -1481,13 +1481,14 @@ fn facts_in<'w, 'b>(reader: Reader<'w, 'b>, context: Context) -> Result<Vec<Valu
 #[waits]
 fn path_closed<'w, 'b>(
     world: &'w World<'b>,
+    region: Region<'w>,
     context: Context,
     path: Option<Path>,
 ) -> Result<bool, Wrong> {
     match path {
         Some(path) => {
             world
-                .closed_variable(context, world.path_node(path).level)
+                .closed_variable(region, context, world.path_node(path).level)
                 .await
         }
         None => Ok(false),
@@ -1502,11 +1503,10 @@ fn at_path<'w, 'b, 'a>(
     (type_, whole): (Value, Value),
     fields: &'a [u32],
 ) -> Result<Option<Vec<Field>>, Refusal> {
-    let steps = Values::new(run);
+    let mut steps: &[Field] = &[];
     for at in 0..fields.len() {
         let field = fields[at];
         let (type_, whole) = steps
-            .read(&run)
             .last()
             .map_or((type_, whole), |step: &Field| (step.type_, step.whole));
         let Some(step) = fields_of(here, (type_, whole))
@@ -1515,9 +1515,9 @@ fn at_path<'w, 'b, 'a>(
         else {
             return Ok(None);
         };
-        steps.push(run, step);
+        steps = here.with(steps, step);
     }
-    Ok(Some(steps.read(&run).to_vec()))
+    Ok(Some(steps.to_vec()))
 }
 
 /// Closes `binders`, the last bound in `counting`'s scope: the uses of
@@ -1998,7 +1998,10 @@ pub(crate) fn looks_at<'w, 'b>(
     (taken, hold, path, branches): (TakenApart, Hold, Option<Path>, Counting),
     world: &'w World<'b>,
 ) -> Result<Uses, Refusal> {
-    let step = move |root: Root<'_, 'w>| root.begin(path_closed(world, asked.context, path));
+    let step = move |root: Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(path_closed(world, region, asked.context, path))
+    };
     let (_, constant) = computed(asked, Budget::new(), step, world).await?;
     if asked.standing != Standing::Runs
         || constant

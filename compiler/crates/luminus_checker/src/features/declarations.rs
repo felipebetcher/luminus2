@@ -22,7 +22,7 @@ use luminus_rules::Root;
 use luminus_rules::{
     Array, Feature, Question, Refusal, Value as RuleValue, ValueId, indices, rule,
 };
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, waits};
 use luminus_terms::{Declaration, Kind, Member, Polarities, Polarity, Read, Term};
 
 use crate::World;
@@ -89,20 +89,16 @@ impl Telescope {
 
     /// The type of binder `before.len()`, the binders before it given.
     #[waits]
-    fn binder<'w, 'b>(self, reader: Reader<'w, 'b>, before: Values<Value>) -> Result<Value, Wrong> {
+    fn binder<'w, 'b>(self, reader: Reader<'w, 'b>, before: &'w [Value]) -> Result<Value, Wrong> {
         let (_, closure) = self.closure.ok_or(Wrong::Malformed)?;
-        reader.binder_type_values(closure, before).await
+        reader.binder_type(closure, before).await
     }
 
     /// The result, every binder given.
     #[waits]
-    fn result<'w, 'b>(
-        self,
-        reader: Reader<'w, 'b>,
-        binders: Values<Value>,
-    ) -> Result<Value, Wrong> {
+    fn result<'w, 'b>(self, reader: Reader<'w, 'b>, binders: &'w [Value]) -> Result<Value, Wrong> {
         match self.closure {
-            Some((_, closure)) => reader.result_values(closure, binders).await,
+            Some((_, closure)) => reader.result(closure, binders).await,
             None => Ok(self.whole),
         }
     }
@@ -264,11 +260,8 @@ fn former_shape<'w, 'b>(
     if telescope.binders < parameters as usize {
         return Err(refuse(Wrong::FormerType));
     }
-    let variables = Values::of(run, &variables_to(world, telescope.binders));
-    let result = telescope
-        .result(reader, Values::of(run, variables.read(&run)))
-        .await
-        .map_err(refuse)?;
+    let variables = reader.freeze(&variables_to(world, telescope.binders));
+    let result = telescope.result(reader, variables).await.map_err(refuse)?;
     let result = reader.weak_head(result).await.map_err(refuse)?;
     match world.store.node(result) {
         Node::Sort { .. } => Ok(()),
@@ -302,27 +295,22 @@ fn constructor_parameters<'w, 'b>(
     if own.binders < parameters || of_former.binders < parameters {
         return Err(refuse(Wrong::ConstructorResult));
     }
-    let variables = Values::of(run, &variables_to(world, own.binders));
+    let variables = reader.freeze(&variables_to(world, own.binders));
     let mut context = Context::EMPTY;
-    let pairs = Values::new(run);
+    let mut pairs: &[(Context, Value, Value)] = &[];
     for index in 0..parameters {
         let expected = of_former
-            .binder(reader, Values::of(run, &variables.read(&run)[..index]))
+            .binder(reader, &variables[..index])
             .await
             .map_err(refuse)?;
         let found = own
-            .binder(reader, Values::of(run, &variables.read(&run)[..index]))
+            .binder(reader, &variables[..index])
             .await
             .map_err(refuse)?;
-        pairs.push(run, (context, found, expected));
+        pairs = reader.with(pairs, (context, found, expected));
         context = world.bind(context, found, None);
     }
-    Ok((
-        of_former,
-        own,
-        variables.read(&run).to_vec(),
-        pairs.read(&run).to_vec(),
-    ))
+    Ok((of_former, own, variables.to_vec(), pairs.to_vec()))
 }
 
 /// The result of the constructor `own`, its binders `variables`, at its
@@ -333,9 +321,7 @@ fn constructor_result<'w, 'b>(
     own: Telescope,
     variables: Array<Value>,
 ) -> Result<Value, Wrong> {
-    let result = own
-        .result(reader, Values::of(run, variables.read(reader.world)))
-        .await?;
+    let result = own.result(reader, variables.read(reader.world)).await?;
     reader.weak_head(result).await
 }
 
@@ -362,11 +348,8 @@ fn external_shape<'w, 'b>(
     if polarities == Polarities::MIXED && depth.is_none() {
         return Ok(());
     }
-    let variables = Values::of(run, &variables_to(world, telescope.binders));
-    let result = telescope
-        .result(reader, Values::of(run, variables.read(&run)))
-        .await
-        .map_err(refuse)?;
+    let variables = reader.freeze(&variables_to(world, telescope.binders));
+    let result = telescope.result(reader, variables).await.map_err(refuse)?;
     let result = reader.weak_head(result).await.map_err(refuse)?;
     if !matches!(world.store.node(result), Node::Sort { .. }) {
         return Err(refuse(Wrong::Attribute));
@@ -380,7 +363,7 @@ fn external_shape<'w, 'b>(
             return Err(refuse(Wrong::Attribute));
         }
         let binder = telescope
-            .binder(reader, Values::of(run, &variables.read(&run)[..position]))
+            .binder(reader, &variables[..position])
             .await
             .map_err(refuse)?;
         let binder = reader.weak_head(binder).await.map_err(refuse)?;

@@ -36,7 +36,7 @@ use crate::values::Closure;
 use crate::world::Context;
 use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{Chain, InRun, waits};
 use luminus_terms::Term;
 use luminus_terms::{Class, Declaration, Default, Form, Known, MemoryFormer, Operation, Read};
 
@@ -421,10 +421,10 @@ fn shell_names<'w, 'b>(
     let names = named_pieces(reader, taken)
         .await
         .map_err(refuse)?
-        .map(|names| Values::of(run, &names))
+        .map(|names| here.freeze(&names))
         .ok_or_else(|| refuse(Wrong::Mend))?;
     let held_value = content_value(reader, held).await.map_err(refuse)?;
-    Ok((names.read(&run).to_vec(), held_value))
+    Ok((names.to_vec(), held_value))
 }
 
 /// The parts of the shell `shell_type` of a mend of `access`, of
@@ -626,37 +626,31 @@ fn frames_of<'w, 'b>(
     let reader = here.reader();
     let refuse = move |wrong| here.refuse(wrong);
     let (fresh_reader, fresh) = match reader.frame(of).await.map_err(refuse)? {
-        Some(fresh) => (fresh.reader, Values::of(run, &fresh.binders)),
+        Some(fresh) => (fresh.reader, here.freeze(&fresh.binders)),
         None => return Err(refuse(Wrong::Cut)),
     };
     let (frame_reader, parameters, binders) =
         match reader.frame_at(of, value).await.map_err(refuse)? {
-            Some(frame) => (
-                frame.reader,
-                frame.parameters,
-                Values::of(run, &frame.binders),
-            ),
+            Some(frame) => (frame.reader, frame.parameters, here.freeze(&frame.binders)),
             None => return Err(refuse(Wrong::Cut)),
         };
-    if binders.len(run) != fresh.len(run) {
+    if binders.len() != fresh.len() {
         return Err(refuse(Wrong::Cut));
     }
-    let mentioned = Owned::new(run, Vec::with_capacity(fresh.len(run)));
-    for position in 0..fresh.len(run) {
-        let before = crate::cells::mentioned_before(
-            fresh_reader,
-            Values::of(run, fresh.read(&run)),
-            position,
-        )
-        .await
-        .map_err(refuse)?;
-        mentioned.with(run, |mentioned| mentioned.push(before));
+    let mut mentioned: Chain<&[usize]> = Chain::EMPTY;
+    for position in 0..fresh.len() {
+        let before = crate::cells::mentioned_before(fresh_reader, fresh, position)
+            .await
+            .map_err(refuse)?;
+        mentioned = mentioned.with(here, here.freeze(&before));
     }
+    let mut mentioned: Vec<Vec<usize>> = mentioned.last_first().map(<[usize]>::to_vec).collect();
+    mentioned.reverse();
     Ok((
         frame_reader.under(()),
         parameters,
-        binders.read(&run).to_vec(),
-        mentioned.with(run, std::mem::take),
+        binders.to_vec(),
+        mentioned,
     ))
 }
 
@@ -688,7 +682,7 @@ fn piece_stands<'w, 'b>(
 ) -> Result<Vec<(crate::world::Context, Value, Value)>, Refusal> {
     let refuse = move |wrong| here.refuse(wrong);
     let reader = here.reader_in(context);
-    let needed = Values::new(run);
+    let mut needed: &[(crate::world::Context, Value, Value)] = &[];
     match piece {
         Piece::Cell {
             field,
@@ -700,26 +694,22 @@ fn piece_stands<'w, 'b>(
                 .map_err(refuse)?
                 .ok_or_else(|| refuse(Wrong::Cut))?;
             let (fresh_reader, binders) = match reader.frame(of).await.map_err(refuse)? {
-                Some(fresh) => (fresh.reader, Values::of(run, &fresh.binders)),
+                Some(fresh) => (fresh.reader, here.freeze(&fresh.binders)),
                 None => return Err(refuse(Wrong::Cut)),
             };
-            if position >= binders.len(run) {
+            if position >= binders.len() {
                 return Err(refuse(Wrong::Cut));
             }
-            let binder = binders.get(run, position);
-            if crate::cells::mentioned_before(
-                fresh_reader,
-                Values::of(run, binders.read(&run)),
-                position,
-            )
-            .await
-            .map_err(refuse)?
-            .is_empty()
+            let binder = binders[position];
+            if crate::cells::mentioned_before(fresh_reader, binders, position)
+                .await
+                .map_err(refuse)?
+                .is_empty()
             {
-                needed.push(run, (context, binder.type_, cell_type));
+                needed = here.with(needed, (context, binder.type_, cell_type));
             } else {
                 for each in cell_stands(here, of, field, cell_type).await? {
-                    needed.push(run, each);
+                    needed = here.with(needed, each);
                 }
             }
             let (address_of, number) = reader
@@ -730,12 +720,12 @@ fn piece_stands<'w, 'b>(
             if number != field {
                 return Err(refuse(Wrong::Cut));
             }
-            needed.push(run, (context, address_of, at));
-            needed.push(run, (context, part, held));
+            needed = here.with(needed, (context, address_of, at));
+            needed = here.with(needed, (context, part, held));
             match (content_value(reader, content).await.map_err(refuse)?, value) {
                 (Some(None), None) => {}
                 (Some(Some(stated)), Some(value)) => {
-                    needed.push(run, (context, value, stated));
+                    needed = here.with(needed, (context, value, stated));
                 }
                 _ => return Err(refuse(Wrong::Cut)),
             }
@@ -744,7 +734,7 @@ fn piece_stands<'w, 'b>(
             type_,
             scaled: None,
             ..
-        } => needed.push(run, (context, type_, stated)),
+        } => needed = here.with(needed, (context, type_, stated)),
         Piece::Token {
             type_,
             scaled: Some(position),
@@ -756,12 +746,12 @@ fn piece_stands<'w, 'b>(
                 (Some((own, _, mine)), Some((given, _, theirs)))
                     if own == given && mine.len() == theirs.len() =>
                 {
-                    (Values::of(run, &mine), Values::of(run, &theirs))
+                    (here.freeze(&mine), here.freeze(&theirs))
                 }
                 _ => return Err(refuse(Wrong::Cut)),
             };
-            for at in 0..mine.len(run) {
-                let (mine, theirs) = (mine.get(run, at), theirs.get(run, at));
+            for at in 0..mine.len() {
+                let (mine, theirs) = (mine[at], theirs[at]);
                 if at == position {
                     if !part_product(reader, theirs, part, mine)
                         .await
@@ -770,12 +760,12 @@ fn piece_stands<'w, 'b>(
                         return Err(refuse(Wrong::Cut));
                     }
                 } else {
-                    needed.push(run, (context, mine, theirs));
+                    needed = here.with(needed, (context, mine, theirs));
                 }
             }
         }
     }
-    Ok(needed.read(&run).to_vec())
+    Ok(needed.to_vec())
 }
 
 /// That a type stated for the shell of a cut, read in `context`, is the
@@ -796,9 +786,9 @@ fn shell_stands<'w, 'b, 'a>(
         .await
         .map_err(refuse)?
         .ok_or_else(|| refuse(Wrong::Cut))?;
-    let needed = Values::new(run);
+    let mut needed: &[(crate::world::Context, Value, Value)] = &[];
     for (found, expected) in [cell, at, content, part].into_iter().zip(access) {
-        needed.push(run, (context, expected, found));
+        needed = here.with(needed, (context, expected, found));
     }
     if !matches!(
         constructed(reader, kept).await.map_err(refuse)?,
@@ -814,10 +804,10 @@ fn shell_stands<'w, 'b, 'a>(
         return Err(refuse(Wrong::Cut));
     }
     for (&(type_, token), (stated_type, stated_token)) in named.iter().zip(items) {
-        needed.push(run, (context, type_, stated_type));
-        needed.push(run, (context, token, stated_token));
+        needed = here.with(needed, (context, type_, stated_type));
+        needed = here.with(needed, (context, token, stated_token));
     }
-    Ok(needed.read(&run).to_vec())
+    Ok(needed.to_vec())
 }
 
 /// The arguments of a declared former of memory applied, where it is
@@ -893,7 +883,7 @@ fn named_pieces<'w, 'b>(
     reader: Reader<'w, 'b>,
     list: Value,
 ) -> Result<Option<Vec<(Value, Value)>>, Wrong> {
-    let items = Values::new(run);
+    let mut items: &[(Value, Value)] = &[];
     let mut at = list;
     loop {
         let next = match constructed(reader, at).await? {
@@ -904,7 +894,7 @@ fn named_pieces<'w, 'b>(
             _ => return Ok(None),
         };
         let Some((item, rest)) = next else {
-            return Ok(Some(items.read(&run).to_vec()));
+            return Ok(Some(items.to_vec()));
         };
         let (type_, token) = match constructed(reader, item).await? {
             Some((0, piece)) => match piece[..] {
@@ -913,7 +903,7 @@ fn named_pieces<'w, 'b>(
             },
             _ => return Ok(None),
         };
-        items.push(run, (type_, token));
+        items = reader.with(items, (type_, token));
         at = rest;
     }
 }
@@ -965,7 +955,7 @@ fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<
     let type_ = reader.weak_head(type_).await?;
     let Some((former, instance, arguments)) = reader
         .applied(type_)
-        .map(|(former, instance, arguments)| (former, instance, Values::of(run, &arguments)))
+        .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
     else {
         return Ok(None);
     };
@@ -974,11 +964,9 @@ fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<
     else {
         return Ok(None);
     };
-    let count = reader.binders(closure).min(arguments.len(run));
+    let count = reader.binders(closure).min(arguments.len());
     for at in 0..count {
-        let binder = reader
-            .binder_type_values(closure, Values::of(run, &arguments.read(&run)[..at]))
-            .await?;
+        let binder = reader.binder_type(closure, &arguments[..at]).await?;
         let binder = reader.weak_head(binder).await?;
         if let Some((global, _, _)) = reader.applied(binder)
             && reader.known(global) == Some(Known::Part)
@@ -1018,7 +1006,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
     let type_ = reader.weak_head(type_).await?;
     let Some((former, instance, arguments)) = reader
         .applied(type_)
-        .map(|(former, instance, arguments)| (former, instance, Values::of(run, &arguments)))
+        .map(|(former, instance, arguments)| (former, instance, reader.freeze(&arguments)))
     else {
         return Ok(false);
     };
@@ -1032,11 +1020,9 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
     let mut head = reader.weak_head(declared).await?;
     if let Node::FunctionType { closure, .. } = reader.store().node(head) {
         let count = reader.binders(closure);
-        let given = Values::of(run, &arguments.read(&run)[..count.min(arguments.len(run))]);
-        for at in 0..given.len(run) {
-            let binder = reader
-                .binder_type_values(closure, Values::of(run, &given.read(&run)[..at]))
-                .await?;
+        let given = &arguments[..count.min(arguments.len())];
+        for at in 0..given.len() {
+            let binder = reader.binder_type(closure, &given[..at]).await?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
@@ -1045,10 +1031,10 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
                 return Ok(false);
             }
         }
-        if given.len(run) != count {
+        if given.len() != count {
             return Ok(false);
         }
-        head = reader.result_values(closure, given).await?;
+        head = reader.result(closure, given).await?;
         head = reader.weak_head(head).await?;
     }
     Ok(matches!(

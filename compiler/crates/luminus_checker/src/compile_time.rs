@@ -26,7 +26,7 @@ use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Environment, Global, Head, Instance, Node, Value};
 use crate::world::{Bound, Context, Wrong};
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{Chain, InRun, Region, waits};
 
 /// Whether a binder of `type_`, read by `reader`, is chosen at compile
 /// time where its function runs: its type is a sort, or a function type
@@ -38,11 +38,11 @@ pub(crate) fn chosen_type<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Resul
     match store.node(head) {
         Node::Sort { .. } => Ok(true),
         Node::FunctionType { closure, .. } => {
-            let variables = Values::new(run);
-            for index in 0..reader.binders(closure) as u32 {
-                variables.push(run, store.variable(reader.depth + index));
-            }
-            let result = reader.result_values(closure, variables).await?;
+            let variables = reader.freeze_each(
+                (0..reader.binders(closure) as u32)
+                    .map(|index| store.variable(reader.depth + index)),
+            );
+            let result = reader.result(closure, variables).await?;
             let result = reader.weak_head(result).await?;
             Ok(matches!(store.node(result), Node::Sort { .. }))
         }
@@ -54,10 +54,12 @@ impl World<'_> {
     /// Whether the variable of `level`, read in `context`, is no variable
     /// of the program: the context says it is a constant (`Bound`), it
     /// is bound to a value whose every variable is closed, or it is a
-    /// piece of a closed one by what the branches around learned.
+    /// piece of a closed one by what the branches around learned. What it
+    /// keeps across waits is frozen in `region`.
     #[waits]
     pub(crate) fn closed_variable<'w>(
         &'w self,
+        region: Region<'w>,
         context: Context,
         level: u32,
     ) -> Result<bool, Wrong> {
@@ -72,17 +74,17 @@ impl World<'_> {
             .lookup(node.environment, 0)
             .ok_or(Wrong::Malformed)?;
         if value != self.store.variable(level) {
-            let names = Values::of(run, &self.named(value).await?);
-            for name in names {
-                if !self.closed_variable(context, name).await? {
+            let names = region.freeze(&self.named(value).await?);
+            for &name in names {
+                if !self.closed_variable(region, context, name).await? {
                     return Ok(false);
                 }
             }
             return Ok(true);
         }
-        let wholes = Values::of(run, &self.taken_from(self.refinements(context), level));
-        for whole in wholes {
-            if self.closed_variable(context, whole).await? {
+        let wholes = region.freeze(&self.taken_from(self.refinements(context), level));
+        for &whole in wholes {
+            if self.closed_variable(region, context, whole).await? {
                 return Ok(true);
             }
         }
@@ -93,11 +95,12 @@ impl World<'_> {
     #[waits]
     pub(crate) fn all_closed<'w>(
         &'w self,
+        region: Region<'w>,
         context: Context,
-        levels: Values<u32>,
+        levels: &'w [u32],
     ) -> Result<bool, Wrong> {
-        for level in levels {
-            if !self.closed_variable(context, level).await? {
+        for &level in levels {
+            if !self.closed_variable(region, context, level).await? {
                 return Ok(false);
             }
         }
@@ -119,8 +122,11 @@ pub(crate) fn decided<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<bo
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
-    let names = Values::of(run, &world.named(value).await?);
-    Ok(!names.is_empty(run) && world.all_closed(reader.context, names).await?)
+    let names = reader.freeze(&world.named(value).await?);
+    Ok(!names.is_empty()
+        && world
+            .all_closed(reader.region, reader.context, names)
+            .await?)
 }
 
 /// Reads `value`, of `type_` where it is known, to a normal form part by
@@ -141,8 +147,9 @@ pub(crate) fn value_form<'w, 'b>(
         clock: world.whole_clock(),
         ..reader
     };
-    let stack = Owned::new(run, vec![(value, type_)]);
-    while let Some((value, type_)) = stack.with(run, Vec::pop) {
+    let mut stack = Chain::EMPTY.with(reader, (value, type_));
+    while let Some(((value, type_), rest)) = stack.pop() {
+        stack = rest;
         let value = reader.weak_head(value).await?;
         match store.node(value) {
             Node::Sort { .. }
@@ -155,7 +162,7 @@ pub(crate) fn value_form<'w, 'b>(
             | Node::Natural { .. }
             | Node::Word { .. } => {}
             Node::Allocated { .. } => return Err(Wrong::CheckerMemoryEscapes),
-            Node::Offset { rest, .. } => stack.with(run, |stack| stack.push((rest, None))),
+            Node::Offset { rest, .. } => stack = stack.with(reader, (rest, None)),
             Node::Tuple(fields) => {
                 let read = match type_ {
                     Some(type_) => Some(reader.read_type(type_).await?),
@@ -168,13 +175,11 @@ pub(crate) fn value_form<'w, 'b>(
                     },
                     None => Vec::new(),
                 };
-                stack.with(run, |stack| {
-                    for (index, &field) in store.list(fields).iter().enumerate() {
-                        if !erased_mark(marks.get(index).copied().flatten()) {
-                            stack.push((field, None));
-                        }
+                for (index, &field) in store.list(fields).iter().enumerate() {
+                    if !erased_mark(marks.get(index).copied().flatten()) {
+                        stack = stack.with(reader, (field, None));
                     }
-                });
+                }
             }
             Node::Rigid {
                 global, arguments, ..
@@ -195,40 +200,39 @@ pub(crate) fn value_form<'w, 'b>(
                                 .collect(),
                             _ => Vec::new(),
                         };
-                        stack.with(run, |stack| {
-                            for (index, &argument) in arguments.iter().enumerate().skip(parameters)
-                            {
-                                if !erased_mark(marks.get(index).copied().flatten()) {
-                                    stack.push((argument, None));
-                                }
+                        for (index, &argument) in arguments.iter().enumerate().skip(parameters) {
+                            if !erased_mark(marks.get(index).copied().flatten()) {
+                                stack = stack.with(reader, (argument, None));
                             }
-                        });
+                        }
                     }
                     // A type is compared by its arguments.
-                    _ => stack.with(run, |stack| {
-                        stack.extend(arguments.iter().map(|&argument| (argument, None)));
-                    }),
+                    _ => {
+                        for &argument in arguments {
+                            stack = stack.with(reader, (argument, None));
+                        }
+                    }
                 }
             }
             Node::Waits { head, spine } => {
-                let eliminations = Values::of(run, &store.eliminations(spine));
-                if eliminations.is_empty(run) && matches!(head, Head::Global(..) | Head::Join(_)) {
+                let eliminations = reader.freeze(&store.eliminations(spine));
+                if eliminations.is_empty() && matches!(head, Head::Global(..) | Head::Join(_)) {
                     // The name of a definition, or of a join point.
                     continue;
                 }
-                let call = match (head, eliminations.read(&run)) {
+                let call = match (head, eliminations) {
                     (
                         Head::Global(global, instance),
                         [Elimination::Apply(arguments), rest @ ..],
-                    ) => Some((global, instance, *arguments, Values::of(run, rest))),
+                    ) => Some((global, instance, *arguments, rest)),
                     _ => None,
                 };
                 if let Some((global, instance, arguments, rest)) = call
                     && value_form_call(reader, (global, instance), rest).await?
                 {
-                    stack.with(run, |stack| {
-                        stack.extend(store.list(arguments).iter().map(|&part| (part, None)));
-                    });
+                    for &part in store.list(arguments) {
+                        stack = stack.with(reader, (part, None));
+                    }
                     continue;
                 }
                 // A proof nothing reads.
@@ -240,12 +244,13 @@ pub(crate) fn value_form<'w, 'b>(
                 }
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
-                let names = Values::of(run, &world.named(value).await?);
-                let constants = !names.is_empty(run) && world.all_closed(context, names).await?;
+                let names = reader.freeze(&world.named(value).await?);
+                let constants =
+                    !names.is_empty() && world.all_closed(reader.region, context, names).await?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;
                 }
-                let branches = eliminations.read(&run).iter().any(|elimination| {
+                let branches = eliminations.iter().any(|elimination| {
                     matches!(elimination, Elimination::Match(_) | Elimination::Take(_))
                 });
                 return Err(match branches {
@@ -268,7 +273,7 @@ pub(crate) fn value_form<'w, 'b>(
 fn value_form_call<'w, 'b>(
     reader: Reader<'w, 'b>,
     (global, instance): (Global, Instance),
-    rest: Values<Elimination>,
+    rest: &'w [Elimination],
 ) -> Result<bool, Wrong> {
     let world = reader.world;
     let block = world.source(global.source);
@@ -277,15 +282,13 @@ fn value_form_call<'w, 'b>(
     }
     Ok(match reader.known(global) {
         Some(Known::FromBits { .. }) => rest
-            .read(&run)
             .iter()
             .all(|elimination| matches!(elimination, Elimination::Project(_))),
         Some(Known::StaticAddress | Known::AddressAtOffset) => rest
-            .read(&run)
             .iter()
             .all(|elimination| matches!(elimination, Elimination::Field { .. })),
         _ => {
-            rest.is_empty(run)
+            rest.is_empty()
                 && matches!(
                     block.declaration(global.member),
                     Some(Declaration::External { .. })

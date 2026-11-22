@@ -9,8 +9,11 @@
     const_type_name,
     associated_type_defaults,
     auto_traits,
-    negative_impls
+    negative_impls,
+    min_specialization,
+    rustc_attrs
 )]
+#![allow(internal_features)]
 
 pub use luminus_rule::{answers, rule, waits};
 
@@ -36,9 +39,9 @@ pub use requests::{
     variable_value,
 };
 pub use runs::{
-    Begun, Call, Chain, Driven, Entry, Frame, HoldsNoValues, InRun, Items, Mark, Owned, Paused,
-    Pushed, Region, RegionMeasure, Root, Run, Spent, Start, Values, Waitable, Waiting, begin,
-    drive, lists_alive, owned_alive, region_measure, take_up, taken,
+    Begun, Call, Chain, Driven, Entry, Frame, FrozenArray, FrozenList, FrozenMap, HoldsNoRegion,
+    InRun, Mark, Paused, Pushed, Region, RegionMeasure, Root, Run, Spent, Start, Waitable, Waiting,
+    begin, drive, region_in_use, region_measure, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};

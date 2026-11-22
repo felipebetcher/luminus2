@@ -119,7 +119,10 @@ pub(crate) fn computed<'w, 'b>(question: Computed, world: &'w World<'b>) -> Resu
             continue;
         }
         let context = asked.context;
-        let step = move |root: Root<'_, 'w>| root.begin(world.closed_variable(context, level));
+        let step = move |root: Root<'_, 'w>| {
+            let region = root.region();
+            root.begin(world.closed_variable(region, context, level))
+        };
         let closed;
         (budget, closed) = features::computed(asked, budget, step, world).await?;
         if closed {

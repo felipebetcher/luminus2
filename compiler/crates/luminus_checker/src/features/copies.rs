@@ -61,9 +61,9 @@
 
 use crate::evaluate::Reader;
 use luminus_rules::Root;
-use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Question, Refusal, ValueId, ask, indices, rule};
+use luminus_rules::{InRun, Region};
 use luminus_structures::Handle;
 use luminus_terms::Terms;
 use luminus_terms::{
@@ -222,11 +222,12 @@ impl Reading {
     ) -> Result<(Value, Value, Vec<Value>), Wrong> {
         let written = self.evaluate(here, context, function).await?;
         let callee = reader.weak_head(written).await?;
-        let values = Values::new(run);
+        let mut values: &[Value] = &[];
         for at in 0..arguments.len() {
-            values.push(run, self.evaluate(here, context, arguments.get(at)).await?);
+            let value = self.evaluate(here, context, arguments.get(at)).await?;
+            values = here.with(values, value);
         }
-        Ok((written, callee, values.read(&run).to_vec()))
+        Ok((written, callee, values.to_vec()))
     }
 
     /// That the value of the call `term`, read in `context`, is of a form
@@ -277,11 +278,12 @@ impl Reading {
         (value, count): (Term, usize),
     ) -> Result<Vec<Value>, Wrong> {
         let opened = self.evaluate(here, context, value).await?;
-        let fields = Values::new(run);
+        let mut fields: &[Value] = &[];
         for field in 0..count {
-            fields.push(run, reader.project(opened, field as u32).await?);
+            let value = reader.project(opened, field as u32).await?;
+            fields = reader.with(fields, value);
         }
-        Ok(fields.read(&run).to_vec())
+        Ok(fields.to_vec())
     }
 
     /// The context a join point of `type_` is bound in, read after
@@ -306,12 +308,12 @@ impl Reading {
                 Node::FunctionType { closure, .. } => Some(closure),
                 _ => None,
             };
-            let variables = Values::new(run);
+            let mut variables: &[Value] = &[];
             for _ in 0..names.len() {
                 let type_ = match closure {
-                    Some(closure) if variables.len(run) < reader.binders(closure) => Some(
+                    Some(closure) if variables.len() < reader.binders(closure) => Some(
                         here.reader_in(inner)
-                            .binder_type_values(closure, Values::of(run, variables.read(&run)))
+                            .binder_type(closure, variables)
                             .await?,
                     ),
                     _ => None,
@@ -321,7 +323,7 @@ impl Reading {
                     Some(type_) => world.bind(inner, type_, None),
                     None => bind_names(world, inner, 1, &[], false),
                 };
-                variables.push(run, store.variable(level));
+                variables = here.with(variables, store.variable(level));
             }
         }
         Ok((at_value, inner))
@@ -348,22 +350,23 @@ fn waits_for_copies<'w, 'b>(
         Node::Waits {
             head: Head::Variable(level),
             ..
-        } => world.closed_variable(context, level).await?,
+        } => world.closed_variable(reader.region, context, level).await?,
         _ => false,
     };
-    let names = Values::of(run, &world.named(type_).await?);
-    Ok(through || !names.is_empty(run) && world.all_closed(context, names).await?)
+    let names = reader.freeze(&world.named(type_).await?);
+    Ok(through || !names.is_empty() && world.all_closed(reader.region, context, names).await?)
 }
 
 /// Whether `value` names variables, read in `context`, and each is closed.
 #[waits]
 fn named_closed<'w, 'b>(
     world: &'w World<'b>,
+    region: Region<'w>,
     context: Context,
     value: Value,
 ) -> Result<bool, Wrong> {
-    let names = Values::of(run, &world.named(value).await?);
-    Ok(!names.is_empty(run) && world.all_closed(context, names).await?)
+    let names = region.freeze(&world.named(value).await?);
+    Ok(!names.is_empty() && world.all_closed(region, context, names).await?)
 }
 
 /// The function type of a callee, at its weak head `callee`: of the
@@ -420,9 +423,7 @@ fn argument_chosen<'w, 'b>(
     (key, own): (bool, bool),
 ) -> Result<(Value, bool), Wrong> {
     let before = before.read(here.world);
-    let type_ = reader
-        .binder_type_values(closure, Values::of(run, &before[..index]))
-        .await?;
+    let type_ = reader.binder_type(closure, &before[..index]).await?;
     let chosen = key || chosen_type(reader, type_).await?;
     if chosen && !own {
         value_form(here.reader(), before[index], Some(type_)).await?;
@@ -456,12 +457,10 @@ fn binder_as_declared<'w, 'b>(
     (at, as_declared, before): (Array<Value>, Context, Array<Value>),
 ) -> Result<(Value, Value), Wrong> {
     let world = here.world;
-    let at_copy = reader
-        .binder_type_values(closure, Values::of(run, at.read(world)))
-        .await?;
+    let at_copy = reader.binder_type(closure, at.read(world)).await?;
     let declared_type = here
         .reader_in(as_declared)
-        .binder_type_values(closure, Values::of(run, before.read(world)))
+        .binder_type(closure, before.read(world))
         .await?;
     Ok((at_copy, declared_type))
 }
@@ -896,8 +895,10 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                     }
                     continue;
                 }
-                let step =
-                    move |root: Root<'_, 'w>| root.begin(named_closed(world, context, value));
+                let step = move |root: Root<'_, 'w>| {
+                    let region = root.region();
+                    root.begin(named_closed(world, region, context, value))
+                };
                 let closed;
                 (budget, closed) = computed(here.asked, budget, step, world).await?;
                 for branch in branches.iter().map(|(_, branch)| branch).chain(default) {
@@ -1043,7 +1044,8 @@ pub(crate) fn copied<'w, 'b>(question: Copied, world: &'w World<'b>) -> Result<(
                                 }
                                 None => {
                                     let step = move |root: Root<'_, 'w>| {
-                                        root.begin(named_closed(world, inner, taken))
+                                        let region = root.region();
+                                        root.begin(named_closed(world, region, inner, taken))
                                     };
                                     let closed;
                                     (budget, closed) =

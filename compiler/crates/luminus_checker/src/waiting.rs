@@ -41,7 +41,7 @@
 use std::cell::RefCell;
 
 use luminus_rules::{
-    Begun, Driven, HoldsNoValues, Reason, Refusal, Root, Value as _, ValueId, ask, drive, handed,
+    Begun, Driven, HoldsNoRegion, Reason, Refusal, Root, Value as _, ValueId, ask, drive, handed,
     rule, take_up, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept, Tally};
@@ -191,15 +191,16 @@ impl Reader<'_, '_> {
     #[waits]
     pub(crate) fn reply(self, wanted: Wanted) -> Result<ValueId, Wrong> {
         let world = self.world;
-        let (held, at) = run.state(|computing: &mut Computing| {
+        let (held, at) = self.region.state(|computing: &mut Computing| {
             (computing.replies.get(&wanted, &world.kept), computing.at)
         });
         let answer = match held {
             Some(answer) => answer,
             None => {
-                run.state(|computing: &mut Computing| computing.waits_on = Some(wanted));
+                self.region
+                    .state(|computing: &mut Computing| computing.waits_on = Some(wanted));
                 let answer = answer_of(at, wanted, world).await.map_err(Wrong::Refused)?;
-                run.state(|computing: &mut Computing| {
+                self.region.state(|computing: &mut Computing| {
                     computing.waits_on = None;
                     computing.replies = computing.replies.insert(wanted, answer, world);
                 });
@@ -263,7 +264,7 @@ pub(crate) fn waited<'w, 'b, T, Begin>(
     world: &'w World<'b>,
 ) -> Result<(Budget, Result<T, Wrong>), Refusal>
 where
-    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoValues + 'w,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoRegion + 'w,
     T: std::fmt::Debug,
 {
     let (budget, result) = driven(at, budget, begin, world).await?;
@@ -286,7 +287,7 @@ pub(crate) fn driven<'w, 'b, O, Begin>(
     world: &'w World<'b>,
 ) -> Result<(Budget, O), Refusal>
 where
-    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<O> + Copy + HoldsNoValues + 'w,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<O> + Copy + HoldsNoRegion + 'w,
     O: Outcome + std::fmt::Debug,
 {
     world.computed.computations.add(1);
@@ -450,7 +451,7 @@ pub(crate) fn answer_of<'b>(
 /// answer, as where it faults.
 pub(crate) fn for_words<'w, T, Begin>(begin: Begin) -> Option<T>
 where
-    Begin: for<'run> FnOnce(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + HoldsNoValues + 'w,
+    Begin: for<'run> FnOnce(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + HoldsNoRegion + 'w,
 {
     let kept = Kept::new();
     let floor = reads_now();

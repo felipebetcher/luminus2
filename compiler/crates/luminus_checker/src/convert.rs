@@ -35,15 +35,17 @@
 //! holds no reply to waits there in place for it (`waiting.rs`), and
 //! goes on with it. A comparison is a `Copy` value (`Comparing`): what it
 //! reads, and what it does with the facts about levels. The needs it
-//! makes and the pairs of equalities it compares by their rows are lists
-//! of the run (`Values`), handed down: a way that fails makes its needs
-//! in a list of its own, which is dropped.
+//! makes are a persistent array of the world (`Array`), handed down and
+//! given back extended where a comparison holds: a way that fails
+//! gives back none, and what it pushed is dropped. The pairs of
+//! equalities it compares by their rows are a slice frozen in the run's
+//! region, handed down.
 //!
 //! Time: O(the parts compared), with the computation each weak head
 //! costs; a question of a class for each binder whose two marks differ,
 //! and the type of the value two branches take apart, each read once.
 
-use luminus_rules::{Run, Value as _, Values, waits};
+use luminus_rules::{Array, FrozenArray, InRun, Region, Value as _, waits};
 use luminus_terms::{
     Branch, Declaration, Form, OneKind, Read as _, SequenceStatement, StatementCursor, Terms,
 };
@@ -148,7 +150,7 @@ pub enum Comparison {
 
 /// A comparison in work: what it reads, and what it does with the facts
 /// about levels it meets. What it needs and the pairs of equalities it
-/// compares by their rows are lists of the run, handed to each call.
+/// compares by their rows are handed to each call.
 #[derive(Clone, Copy)]
 pub(crate) struct Comparing<'w, 'b> {
     pub(crate) reader: Reader<'w, 'b>,
@@ -170,15 +172,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(true);
         }
         let comparing = Comparing::new(self, Levels::Aside);
-        comparing
-            .same(
-                Values::new(run),
-                Values::new(run),
-                depth,
-                (left, right),
-                comparison,
-            )
-            .await
+        let same = comparing
+            .same(Array::new(), &[], depth, (left, right), comparison)
+            .await?;
+        Ok(same.is_some())
+    }
+}
+
+impl<'w> InRun<'w> for Comparing<'w, '_> {
+    fn region(self) -> Region<'w> {
+        self.reader.region
     }
 }
 
@@ -196,44 +199,36 @@ impl<'w, 'b> Comparing<'w, 'b> {
 
     /// Whether `left` and `right`, read at `depth` variables, compare as
     /// `comparison` asks: by each way, in order, until one shows them
-    /// one. What the way that does needs is added to `needs`; `rows` are
-    /// the pairs of equalities compared around it by their rows.
+    /// one. Where one does, `needs` extended with what it needs; none
+    /// where none does. `rows` are the pairs of equalities compared
+    /// around it by their rows.
     #[waits]
     pub(crate) fn same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         if left == right {
-            return Ok(true);
+            return Ok(Some(needs));
         }
         let comparing = self.reading(Reader {
             depth,
             ..self.reader
         });
         for index in 0..STAGES.len() {
-            // Every fact about levels aside, a way makes no need, so its
-            // needs need no list of their own.
-            let way = match self.levels {
-                Levels::Aside => needs,
-                Levels::Told => Values::new(run),
-            };
+            // A way that fails gives back none: what it pushed to `needs`
+            // is no part of the array the next way extends.
             let same = comparing
-                .stage(way, rows, STAGES[index], depth, (left, right), comparison)
+                .stage(needs, rows, STAGES[index], depth, (left, right), comparison)
                 .await?;
-            if same {
-                if self.levels == Levels::Told {
-                    for need in way.read(&run) {
-                        needs.push(run, *need);
-                    }
-                }
-                return Ok(true);
+            if same.is_some() {
+                return Ok(same);
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// One way two values may be shown one; a way that fails having
@@ -241,13 +236,13 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn stage(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         stage: Stage,
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let same = match stage {
             Stage::Written => self.written_same(needs, rows, depth, left, right).await,
             Stage::Heads => {
@@ -260,24 +255,29 @@ impl<'w, 'b> Comparing<'w, 'b> {
             Stage::Proofs => match self.known_proof(left).await {
                 Ok(true) => self.known_proof(right).await,
                 other => other,
-            },
+            }
+            .map(|holds| holds.then_some(needs)),
             // Two values of a type of one value.
-            Stage::OneValue => self.one_value(left, right).await,
+            Stage::OneValue => self
+                .one_value(left, right)
+                .await
+                .map(|holds| holds.then_some(needs)),
         };
-        Ok(caught(same)?.unwrap_or(false))
+        Ok(caught(same)?.unwrap_or(None))
     }
 
     /// Whether every part holds, in order.
     #[waits]
     fn parts_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
-        parts: Values<Part>,
-    ) -> Result<bool, Wrong> {
-        for part in parts {
-            let same = match part {
+        parts: &'w [Part],
+    ) -> Result<Option<Array<Need>>, Wrong> {
+        let mut needs = needs;
+        for index in 0..parts.len() {
+            let same = match parts[index] {
                 Part::Values(left, right) => {
                     self.same(needs, rows, depth, (left, right), Comparison::Same)
                         .await?
@@ -295,11 +295,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
                         .await?
                 }
             };
-            if !same {
-                return Ok(false);
+            match same {
+                Some(extended) => needs = extended,
+                None => return Ok(None),
             }
         }
-        Ok(true)
+        Ok(Some(needs))
     }
 
     /// Whether two values are of a type of one value (`language/theory.md`,
@@ -334,21 +335,21 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn equalities(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         left: Value,
         right: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = self.reader;
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
         let (one, other) = (reader.as_equality(left), reader.as_equality(right));
         if one.is_none() && other.is_none() {
-            return Ok(false);
+            return Ok(None);
         }
-        if rows.read(&run).contains(&(left, right)) {
-            return Ok(true);
+        if rows.contains(&(left, right)) {
+            return Ok(Some(needs));
         }
         // What a side stands for: a side that is no equality, or whose
         // row does not open, as it is.
@@ -361,10 +362,9 @@ impl<'w, 'b> Comparing<'w, 'b> {
             None => right,
         };
         if (left_row, right_row) == (left, right) {
-            return Ok(false);
+            return Ok(None);
         }
-        let inside = Values::of(run, rows.read(&run));
-        inside.push(run, (left, right));
+        let inside = self.with(rows, (left, right));
         self.same(
             needs,
             inside,
@@ -390,12 +390,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn written_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         left: Value,
         right: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let store = self.reader.store();
         let (
             Node::Waits {
@@ -408,19 +408,20 @@ impl<'w, 'b> Comparing<'w, 'b> {
             },
         ) = (store.node(left), store.node(right))
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        if left_global != right_global
-            || !self.mentions_one(
-                run,
-                needs,
-                left_global,
-                (left_instance, left_spine),
-                (right_instance, right_spine),
-            )?
-        {
-            return Ok(false);
+        if left_global != right_global {
+            return Ok(None);
         }
+        let Some(needs) = self.mentions_one(
+            needs,
+            left_global,
+            (left_instance, left_spine),
+            (right_instance, right_spine),
+        )?
+        else {
+            return Ok(None);
+        };
         let same = self
             .spines_same(
                 needs,
@@ -430,20 +431,20 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 (left_spine, right_spine),
             )
             .await;
-        Ok(caught(same)?.unwrap_or(false))
+        Ok(caught(same)?.unwrap_or(None))
     }
 
     /// Whether two mentions of a definition, under two instances and each
     /// with what eliminates it, are one: as two calls where both are
-    /// called, binder levels aside.
+    /// called, binder levels aside. Where they are, `needs` extended with
+    /// what that needs.
     fn mentions_one(
         self,
-        run: Run<'_, '_>,
-        needs: Values<Need>,
+        needs: Array<Need>,
         global: Global,
         (left, left_spine): (Instance, Spine),
         (right, right_spine): (Instance, Spine),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let store = self.reader.store();
         let called = |spine: Spine| {
             matches!(
@@ -456,40 +457,36 @@ impl<'w, 'b> Comparing<'w, 'b> {
         } else {
             OneKind::Mentions
         };
-        self.one(run, needs, global, (left, right), kind)
+        self.one(needs, global, (left, right), kind)
     }
 
     /// Whether two mentions of `global`, under `left` and `right`, are one
-    /// as `kind` asks, and what that needs: a pair whose levels the
-    /// comparison relates is one where the block's levels make it so, which
-    /// the block's table holds or refuses (`table.rs`).
+    /// as `kind` asks, and `needs` extended with what that needs: a pair
+    /// whose levels the comparison relates is one where the block's levels
+    /// make it so, which the block's table holds or refuses (`table.rs`).
     fn one(
         self,
-        run: Run<'_, '_>,
-        needs: Values<Need>,
+        needs: Array<Need>,
         global: Global,
         (left, right): (Instance, Instance),
         kind: OneKind,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         if self.levels == Levels::Aside || left == right {
-            return Ok(true);
+            return Ok(Some(needs));
         }
         Ok(
             match self.reader.world.mentions_one(global, left, right, kind)? {
-                Pairing::Free => true,
+                Pairing::Free => Some(needs),
                 Pairing::Named => {
-                    needs.push(
-                        run,
-                        Need::One {
-                            global,
-                            left,
-                            right,
-                            kind,
-                        },
-                    );
-                    true
+                    let need = Need::One {
+                        global,
+                        left,
+                        right,
+                        kind,
+                    };
+                    Some(needs.with(need, &self.reader.world.kept))
                 }
-                Pairing::Unnamed => false,
+                Pairing::Unnamed => None,
             },
         )
     }
@@ -498,17 +495,17 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn heads(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         (left, right): (Value, Value),
         comparison: Comparison,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = self.reader;
         let left = reader.weak_head(left).await?;
         let right = reader.weak_head(right).await?;
         if left == right {
-            return Ok(true);
+            return Ok(Some(needs));
         }
         // An array fits the list of its cells (`language/memory.md`,
         // Arrays).
@@ -537,27 +534,18 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 // rule that places it asks (`language/theory.md`, The
                 // class): where a type is asked, a sort fits by its level.
                 if comparison == Comparison::Same && left_class != right_class {
-                    return Ok(false);
+                    return Ok(None);
                 }
+                let mut needs = needs;
                 if self.levels == Levels::Told {
-                    needs.push(
-                        run,
-                        Need::Level(AtMost {
-                            lower: left_level,
-                            upper: right_level,
-                        }),
-                    );
+                    let kept = &reader.world.kept;
+                    let at_most = |lower, upper| Need::Level(AtMost { lower, upper });
+                    needs = needs.with(at_most(left_level, right_level), kept);
                     if comparison == Comparison::Same {
-                        needs.push(
-                            run,
-                            Need::Level(AtMost {
-                                lower: right_level,
-                                upper: left_level,
-                            }),
-                        );
+                        needs = needs.with(at_most(right_level, left_level), kept);
                     }
                 }
-                Ok(true)
+                Ok(Some(needs))
             }
             (
                 Node::FunctionType {
@@ -570,33 +558,31 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 },
             ) => {
                 if left_kind != right_kind {
-                    return Ok(false);
+                    return Ok(None);
                 }
-                let variables = Values::new(run);
-                let (binders, inside) = self
-                    .binders_same(needs, rows, depth, (left_closure, right_closure), variables)
-                    .await?;
-                if !binders {
-                    return Ok(false);
-                }
-                let left_result = inside.result_values(left_closure, variables).await?;
-                let right_result = inside.result_values(right_closure, variables).await?;
+                let Some((needs, inside, variables)) = self
+                    .binders_same(needs, rows, depth, (left_closure, right_closure))
+                    .await?
+                else {
+                    return Ok(None);
+                };
+                let left_result = inside.result(left_closure, variables).await?;
+                let right_result = inside.result(right_closure, variables).await?;
                 self.reading(inside)
                     .same(
                         needs,
                         rows,
-                        depth + variables.len(run) as u32,
+                        depth + variables.len() as u32,
                         (left_result, right_result),
                         comparison,
                     )
                     .await
             }
             (Node::TupleType(left_closure), Node::TupleType(right_closure)) => {
-                let variables = Values::new(run);
-                let (same, _) = self
-                    .binders_same(needs, rows, depth, (left_closure, right_closure), variables)
+                let same = self
+                    .binders_same(needs, rows, depth, (left_closure, right_closure))
                     .await?;
-                Ok(same)
+                Ok(same.map(|(needs, _, _)| needs))
             }
             (Node::Function { closure, .. }, _) => {
                 self.eta(needs, rows, depth, closure, (left, right), false)
@@ -655,7 +641,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 },
             ) => {
                 if left_negative != right_negative || left_magnitude != right_magnitude {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 self.same(
                     needs,
@@ -696,7 +682,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 },
             ) => {
                 if left_global != right_global {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 let (left_arguments, right_arguments) =
                     (store.list(left_arguments), store.list(right_arguments));
@@ -725,15 +711,11 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 } else {
                     OneKind::Mentions
                 };
-                if !self.one(
-                    run,
-                    needs,
-                    left_global,
-                    (left_instance, right_instance),
-                    kind,
-                )? {
-                    return Ok(false);
-                }
+                let Some(needs) =
+                    self.one(needs, left_global, (left_instance, right_instance), kind)?
+                else {
+                    return Ok(None);
+                };
                 self.all_same(needs, rows, depth, left_arguments, right_arguments)
                     .await
             }
@@ -754,14 +736,16 @@ impl<'w, 'b> Comparing<'w, 'b> {
                         Head::Global(left_global, left_instance),
                         Head::Global(right_global, right_instance),
                     ) => {
-                        left_global == right_global
-                            && self.mentions_one(
-                                run,
+                        if left_global == right_global {
+                            self.mentions_one(
                                 needs,
                                 left_global,
                                 (left_instance, left_spine),
                                 (right_instance, right_spine),
                             )?
+                        } else {
+                            None
+                        }
                     }
                     (Head::Join(left), Head::Join(right)) => {
                         self.statements_same(needs, rows, depth, (left, right))
@@ -770,30 +754,25 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     // Two casts that wait, by their types and their
                     // values: no rule reads the proof.
                     (Head::Cast(left), Head::Cast(right)) => {
-                        self.same(
-                            needs,
-                            rows,
-                            depth,
+                        let pairs = [
                             (left.from, right.from),
-                            Comparison::Same,
-                        )
-                        .await?
-                            && self
-                                .same(needs, rows, depth, (left.to, right.to), Comparison::Same)
-                                .await?
-                            && self
-                                .same(
-                                    needs,
-                                    rows,
-                                    depth,
-                                    (left.value, right.value),
-                                    Comparison::Same,
-                                )
-                                .await?
+                            (left.to, right.to),
+                            (left.value, right.value),
+                        ];
+                        let mut same = Some(needs);
+                        for index in 0..pairs.len() {
+                            let Some(needs) = same else {
+                                break;
+                            };
+                            same = self
+                                .same(needs, rows, depth, pairs[index], Comparison::Same)
+                                .await?;
+                        }
+                        same
                     }
-                    (left, right) => left == right,
+                    (left, right) => (left == right).then_some(needs),
                 };
-                if !same_head {
+                let Some(needs) = same_head else {
                     return self
                         .proofs_matched(
                             needs,
@@ -803,43 +782,46 @@ impl<'w, 'b> Comparing<'w, 'b> {
                             (right_head, right_spine),
                         )
                         .await;
-                }
+                };
                 self.spines_same(needs, rows, depth, left_head, (left_spine, right_spine))
                     .await
             }
-            _ => Ok(false),
+            _ => Ok(None),
         }
     }
 
     /// The binders of two function or tuple types compared one by one,
     /// each under a variable for those before it, by its type and its
-    /// mark: whether they are one, and the reader under them. The
-    /// variables are pushed to `variables`.
+    /// mark. Where they are one, `needs` extended with what that needs,
+    /// the reader under them and their variables; none where they are
+    /// not.
     #[waits]
     fn binders_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         (left, right): (Closure, Closure),
-        variables: Values<Value>,
-    ) -> Result<(bool, Reader<'w, 'b>), Wrong> {
+    ) -> Result<Option<(Array<Need>, Reader<'w, 'b>, &'w [Value])>, Wrong> {
         let count = self.reader.binders(left);
         if count != self.reader.binders(right) {
-            return Ok((false, self.reader));
+            return Ok(None);
         }
         let mut reader = self.reader;
+        let mut needs = needs;
+        let mut variables = FrozenArray::new();
         for index in 0..count {
-            let left_type = reader.binder_type_values(left, variables).await?;
-            let right_type = reader.binder_type_values(right, variables).await?;
+            let left_type = reader.binder_type(left, variables.read()).await?;
+            let right_type = reader.binder_type(right, variables.read()).await?;
             let at = depth + index as u32;
             let same = self
                 .reading(reader)
                 .same(needs, rows, at, (left_type, right_type), Comparison::Same)
                 .await?;
-            if !same {
-                return Ok((false, reader));
-            }
+            let Some(extended) = same else {
+                return Ok(None);
+            };
+            needs = extended;
             reader.depth = at;
             let marks = (
                 reader.binder_mark(left, index),
@@ -850,14 +832,14 @@ impl<'w, 'b> Comparing<'w, 'b> {
             if marks.0 != marks.1 {
                 let class = reader.class_at_depth(left_type).await?;
                 if !class.is_some_and(|class| class.alike(marks.0, marks.1)) {
-                    return Ok((false, reader));
+                    return Ok(None);
                 }
             }
             let (inside, variable) = reader.bound(left_type);
             reader = inside;
-            variables.push(run, variable);
+            variables = variables.push(self, variable);
         }
-        Ok((true, reader))
+        Ok(Some((needs, reader, variables.read())))
     }
 
     /// A function compared with a value by eta: both applied to new
@@ -865,28 +847,24 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn eta(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         closure: Closure,
         (function, other): (Value, Value),
         swapped: bool,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = Reader {
             depth,
             ..self.reader
         };
-        let variables = Values::new(run);
-        let inside = {
+        let (inside, variables) = {
             let (inside, found) = reader.under_binders(closure).await?;
-            for variable in &found {
-                variables.push(run, *variable);
-            }
-            inside
+            (inside, self.freeze(&found))
         };
-        let count = variables.len(run) as u32;
-        let applied = inside.apply_values(function, variables).await?;
-        let other = inside.apply_values(other, variables).await?;
+        let count = variables.len() as u32;
+        let applied = inside.apply(function, variables).await?;
+        let other = inside.apply(other, variables).await?;
         let pair = if swapped {
             (other, applied)
         } else {
@@ -900,18 +878,18 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn tuple_eta(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         fields: &'w [Value],
         other: Value,
-    ) -> Result<bool, Wrong> {
-        let parts = Values::new(run);
+    ) -> Result<Option<Array<Need>>, Wrong> {
+        let mut parts = FrozenArray::new();
         for index in 0..fields.len() {
             let projected = self.reader.project(other, index as u32).await?;
-            parts.push(run, Part::Values(fields[index], projected));
+            parts = parts.push(self, Part::Values(fields[index], projected));
         }
-        self.parts_same(needs, rows, depth, parts).await
+        self.parts_same(needs, rows, depth, parts.read()).await
     }
 
     /// A value of a record compared with a value that waits: field by
@@ -920,26 +898,26 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn record_eta(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         constructor: Global,
         arguments: &'w [Value],
         other: Value,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let Some(fields) = self.reader.record_fields(constructor) else {
-            return Ok(false);
+            return Ok(None);
         };
         if fields == 0 || fields > arguments.len() {
-            return Ok(false);
+            return Ok(None);
         }
         let first = arguments.len() - fields;
-        let parts = Values::new(run);
+        let mut parts = FrozenArray::new();
         for index in 0..fields {
             let projected = self.reader.project(other, index as u32).await?;
-            parts.push(run, Part::Values(arguments[first + index], projected));
+            parts = parts.push(self, Part::Values(arguments[first + index], projected));
         }
-        self.parts_same(needs, rows, depth, parts).await
+        self.parts_same(needs, rows, depth, parts.read()).await
     }
 
     /// Two statements of sequences, each under the names before it: one
@@ -949,13 +927,13 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn statements_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         (left, right): (Statement, Statement),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         if left == right {
-            return Ok(true);
+            return Ok(Some(needs));
         }
         let store = self.reader.store();
         let (left, right) = (
@@ -967,20 +945,23 @@ impl<'w, 'b> Comparing<'w, 'b> {
             || left.cursor != right.cursor
             || left.before != right.before
         {
-            return Ok(false);
+            return Ok(None);
         }
         let block = self.reader.world.source(left.closure.source);
         let range = block.free_range(left.closure.term) + left.before;
-        let parts = Values::new(run);
-        for index in 0..range {
-            let (Some(one), Some(other)) = (
-                store.lookup(left.closure.environment, index),
-                store.lookup(right.closure.environment, index),
-            ) else {
-                return Err(Wrong::Malformed);
-            };
-            parts.push(run, Part::Values(one, other));
-        }
+        let parts = {
+            let mut parts = Vec::new();
+            for index in 0..range {
+                let (Some(one), Some(other)) = (
+                    store.lookup(left.closure.environment, index),
+                    store.lookup(right.closure.environment, index),
+                ) else {
+                    return Err(Wrong::Malformed);
+                };
+                parts.push(Part::Values(one, other));
+            }
+            self.freeze(&parts)
+        };
         self.parts_same(needs, rows, depth, parts).await
     }
 
@@ -993,17 +974,17 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn takes_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         taken: Value,
         (left, right): (Statement, Statement),
-    ) -> Result<bool, Wrong> {
-        if self
+    ) -> Result<Option<Array<Need>>, Wrong> {
+        let same = self
             .statements_same(needs, rows, depth, (left, right))
-            .await?
-        {
-            return Ok(true);
+            .await?;
+        if same.is_some() {
+            return Ok(same);
         }
         let reader = self.reader;
         let store = reader.store();
@@ -1067,19 +1048,20 @@ impl<'w, 'b> Comparing<'w, 'b> {
             names.checked_sub(hypotheses.len()).ok_or(Wrong::Malformed)
         };
         let left_fields = fields(left_names, left_hypotheses)?;
-        let left_arms = arms(run, left_others.iter(), left_default);
-        let right_arms = arms(run, right_others.iter(), right_default);
+        let left_arms = arms(self, left_others.iter(), left_default);
+        let right_arms = arms(self, right_others.iter(), right_default);
         if left_constructor != right_constructor
             || left_fields != fields(right_names, right_hypotheses)?
-            || left_arms.len(run) != right_arms.len(run)
+            || left_arms.len() != right_arms.len()
         {
-            return Ok(false);
+            return Ok(None);
         }
-        for index in 0..left_arms.len(run) {
+        let mut needs = needs;
+        for index in 0..left_arms.len() {
             let ((left_number, left_arm), (right_number, right_arm)) =
-                (left_arms.get(run, index), right_arms.get(run, index));
+                (left_arms[index], right_arms[index]);
             if left_number != right_number {
-                return Ok(false);
+                return Ok(None);
             }
             let arm = Arm {
                 taken,
@@ -1094,19 +1076,16 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     ((left.closure, left_arm), (right.closure, right_arm)),
                 )
                 .await?;
-            if !same {
-                return Ok(false);
-            }
+            let Some(extended) = same else {
+                return Ok(None);
+            };
+            needs = extended;
         }
-        let variables = Values::new(run);
-        let inside = {
+        let (inside, variables) = {
             let (inside, found) = Reader { depth, ..reader }
                 .under_fields(taken, Some(left_constructor), left_fields)
                 .await?;
-            for variable in &found {
-                variables.push(run, *variable);
-            }
-            inside
+            (inside, self.freeze(&found))
         };
         let one = self
             .rest(
@@ -1144,10 +1123,10 @@ impl<'w, 'b> Comparing<'w, 'b> {
         statement: StatementClosure,
         (hypotheses, names, fields): (Terms<'w>, usize, usize),
         next: StatementCursor,
-        variables: Values<Value>,
+        variables: &'w [Value],
     ) -> Result<Value, Wrong> {
         let reader = self.reader;
-        let environment = reader.with_fields(statement.closure, variables.read(&run), fields)?;
+        let environment = reader.with_fields(statement.closure, variables, fields)?;
         let environment = reader
             .proofs(statement.closure, environment, hypotheses)
             .await?;
@@ -1172,12 +1151,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn matches_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         taken: Value,
         (left, right): (Closure, Closure),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         if left.source != right.source || left.term.structure() != right.term.structure() {
             return self
                 .arms_same(needs, rows, depth, taken, (left, right))
@@ -1186,10 +1165,11 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let store = self.reader.store();
         let read = {
             let read = branches_read(self.reader.world.source(left.source), left.term);
-            Values::of(run, &read)
+            self.freeze(&read)
         };
-        let parts = Values::new(run);
-        for (index, field) in read {
+        let mut parts = FrozenArray::new();
+        for at in 0..read.len() {
+            let (index, field) = read[at];
             let (Some(mut one), Some(mut other)) = (
                 store.lookup(left.environment, index),
                 store.lookup(right.environment, index),
@@ -1200,9 +1180,9 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 one = self.reader.project(one, field).await?;
                 other = self.reader.project(other, field).await?;
             }
-            parts.push(run, Part::Values(one, other));
+            parts = parts.push(self, Part::Values(one, other));
         }
-        self.parts_same(needs, rows, depth, parts).await
+        self.parts_same(needs, rows, depth, parts.read()).await
     }
 
     /// Two branches, each read as evaluation reads a branch taken: its
@@ -1212,12 +1192,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn branches_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         arm: Arm,
         ((left, left_branch), (right, right_branch)): ((Closure, Branch), (Closure, Branch)),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let reader = Reader {
             depth,
             ..self.reader
@@ -1226,17 +1206,13 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let right_form = reader.world.source(right.source).branch_form(right_branch);
         let fields = left_form.fields();
         if fields != right_form.fields() {
-            return Ok(false);
+            return Ok(None);
         }
-        let variables = Values::new(run);
-        let inside = {
+        let (inside, variables) = {
             let (inside, found) = reader
                 .under_fields(arm.taken, arm.constructor, fields)
                 .await?;
-            for variable in &found {
-                variables.push(run, *variable);
-            }
-            inside
+            (inside, self.freeze(&found))
         };
         let one = self
             .branch_value(left, left_branch, variables, fields)
@@ -1262,12 +1238,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
         self,
         closure: Closure,
         branch: Branch,
-        variables: Values<Value>,
+        variables: &'w [Value],
         fields: usize,
     ) -> Result<Value, Wrong> {
         let reader = self.reader;
         let form = reader.world.source(closure.source).branch_form(branch);
-        let environment = reader.with_fields(closure, variables.read(&run), fields)?;
+        let environment = reader.with_fields(closure, variables, fields)?;
         let environment = reader.proofs(closure, environment, form.hypotheses).await?;
         reader
             .evaluate(closure.source, closure.instance, environment, form.body)
@@ -1278,12 +1254,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn arms_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         taken: Value,
         (left, right): (Closure, Closure),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let left_block = self.reader.world.source(left.source);
         let right_block = self.reader.world.source(right.source);
         let (
@@ -1301,46 +1277,47 @@ impl<'w, 'b> Comparing<'w, 'b> {
         else {
             return Err(Wrong::Malformed);
         };
-        let left_arms = arms(run, left_branches.iter(), left_default);
-        let right_arms = arms(run, right_branches.iter(), right_default);
-        if left_arms.len(run) != right_arms.len(run) {
-            return Ok(false);
+        let left_arms = arms(self, left_branches.iter(), left_default);
+        let right_arms = arms(self, right_branches.iter(), right_default);
+        if left_arms.len() != right_arms.len() {
+            return Ok(None);
         }
-        let parts = Values::new(run);
-        for index in 0..left_arms.len(run) {
-            let ((left_number, left_arm), (right_number, right_arm)) =
-                (left_arms.get(run, index), right_arms.get(run, index));
-            if left_number != right_number {
-                return Ok(false);
+        let parts = {
+            let mut parts = Vec::with_capacity(left_arms.len());
+            for (&(left_number, left_arm), &(right_number, right_arm)) in
+                left_arms.iter().zip(right_arms)
+            {
+                if left_number != right_number {
+                    return Ok(None);
+                }
+                let arm = Arm {
+                    taken,
+                    constructor: left_number,
+                };
+                parts.push(Part::Branches(arm, (left, left_arm), (right, right_arm)));
             }
-            let arm = Arm {
-                taken,
-                constructor: left_number,
-            };
-            parts.push(
-                run,
-                Part::Branches(arm, (left, left_arm), (right, right_arm)),
-            );
-        }
+            self.freeze(&parts)
+        };
         self.parts_same(needs, rows, depth, parts).await
     }
 
     #[waits]
     fn all_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         left: &'w [Value],
         right: &'w [Value],
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         if left.len() != right.len() {
-            return Ok(false);
+            return Ok(None);
         }
-        let parts = Values::new(run);
-        for (left, right) in left.iter().zip(right) {
-            parts.push(run, Part::Values(*left, *right));
-        }
+        let parts = self.freeze_each(
+            left.iter()
+                .zip(right)
+                .map(|(left, right)| Part::Values(*left, *right)),
+        );
         self.parts_same(needs, rows, depth, parts).await
     }
 
@@ -1350,12 +1327,12 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn proofs_matched(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         (left_head, left_spine): (Head, Spine),
         (right_head, right_spine): (Head, Spine),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let store = self.reader.store();
         let first = |eliminations: &[Elimination]| {
             eliminations
@@ -1374,14 +1351,14 @@ impl<'w, 'b> Comparing<'w, 'b> {
             first(&eliminations).map(|at| {
                 (
                     before(&eliminations[..at]),
-                    Values::of(run, &eliminations[at..]),
+                    self.freeze(&eliminations[at..]),
                 )
             })
         };
         let (Some((left_before, left_rest)), Some((right_before, right_rest))) =
             (split(left_spine), split(right_spine))
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let scrutinee = |head, spine| store.value(Node::Waits { head, spine });
         if !self.known_proof(scrutinee(left_head, left_before)).await?
@@ -1389,7 +1366,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 .known_proof(scrutinee(right_head, right_before))
                 .await?
         {
-            return Ok(false);
+            return Ok(None);
         }
         self.eliminations_same(
             needs,
@@ -1405,15 +1382,15 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn spines_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         head: Head,
         (left, right): (Spine, Spine),
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let store = self.reader.store();
-        let left = Values::of(run, &store.eliminations(left));
-        let right = Values::of(run, &store.eliminations(right));
+        let left = self.freeze(&store.eliminations(left));
+        let right = self.freeze(&store.eliminations(right));
         self.eliminations_same(needs, rows, depth, (head, Spine::NONE), (left, right))
             .await
     }
@@ -1426,20 +1403,20 @@ impl<'w, 'b> Comparing<'w, 'b> {
     #[waits]
     fn eliminations_same(
         self,
-        needs: Values<Need>,
-        rows: Values<(Value, Value)>,
+        needs: Array<Need>,
+        rows: &'w [(Value, Value)],
         depth: u32,
         (head, spine): (Head, Spine),
-        (left, right): (Values<Elimination>, Values<Elimination>),
-    ) -> Result<bool, Wrong> {
+        (left, right): (&'w [Elimination], &'w [Elimination]),
+    ) -> Result<Option<Array<Need>>, Wrong> {
         let store = self.reader.store();
-        if left.len(run) != right.len(run) {
-            return Ok(false);
+        if left.len() != right.len() {
+            return Ok(None);
         }
-        let parts = Values::new(run);
         let mut one = true;
-        {
-            let eliminations = left.read(&run);
+        let parts = {
+            let mut parts = Vec::new();
+            let eliminations = left;
             // The value each elimination is done to, made only where one
             // takes it apart: `spine` holds the eliminations before
             // `built`.
@@ -1451,14 +1428,14 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 built = at;
                 store.value(Node::Waits { head, spine })
             };
-            for (at, (&left, &right)) in eliminations.iter().zip(right.read(&run)).enumerate() {
+            for (at, (&left, &right)) in eliminations.iter().zip(right).enumerate() {
                 one = match (left, right) {
                     (Elimination::Apply(left), Elimination::Apply(right))
                         if store.list(left).len() == store.list(right).len() =>
                     {
                         let pairs = store.list(left).iter().zip(store.list(right));
                         for (left, right) in pairs {
-                            parts.push(run, Part::Values(*left, *right));
+                            parts.push(Part::Values(*left, *right));
                         }
                         true
                     }
@@ -1468,11 +1445,11 @@ impl<'w, 'b> Comparing<'w, 'b> {
                         Elimination::Field { field: right, .. },
                     ) => left == right,
                     (Elimination::Match(left), Elimination::Match(right)) => {
-                        parts.push(run, Part::Matches(taken(at), left, right));
+                        parts.push(Part::Matches(taken(at), left, right));
                         true
                     }
                     (Elimination::Take(left), Elimination::Take(right)) => {
-                        parts.push(run, Part::Takes(taken(at), left, right));
+                        parts.push(Part::Takes(taken(at), left, right));
                         true
                     }
                     _ => false,
@@ -1481,27 +1458,25 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     break;
                 }
             }
-        }
+            self.freeze(&parts)
+        };
         let same = self.parts_same(needs, rows, depth, parts).await?;
-        Ok(one && same)
+        Ok(same.filter(|_| one))
     }
 }
 
 /// The arms of a `match`, each branch with the constructor it is for,
-/// then the default, with none.
-fn arms<'call>(
-    run: Run<'_, 'call>,
+/// then the default, with none, frozen where `run` reads.
+fn arms<'w>(
+    run: impl InRun<'w>,
     branches: impl Iterator<Item = (u32, Branch)>,
     default: Option<Branch>,
-) -> Values<'call, (Option<u32>, Branch)> {
-    let arms = Values::new(run);
-    for (number, branch) in branches {
-        arms.push(run, (Some(number), branch));
-    }
-    if let Some(branch) = default {
-        arms.push(run, (None, branch));
-    }
-    arms
+) -> &'w [(Option<u32>, Branch)] {
+    run.freeze_each(
+        branches
+            .map(|(number, branch)| (Some(number), branch))
+            .chain(default.map(|branch| (None, branch))),
+    )
 }
 
 /// The variables of its scope the branches of a `match` read, by index

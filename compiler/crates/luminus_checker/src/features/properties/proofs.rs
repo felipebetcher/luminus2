@@ -17,7 +17,9 @@
 //! constructor where it has one, past the class of what is read.
 
 use luminus_rules::Root;
-use luminus_rules::{Array, Owned, Question, Refusal, ValueId, Values, ask, indices, rule, waits};
+use luminus_rules::{
+    Array, FrozenArray, InRun, Question, Refusal, ValueId, ask, indices, rule, waits,
+};
 use luminus_structures::Handle;
 use luminus_terms::Declaration;
 
@@ -173,7 +175,7 @@ struct Held {
     fixed: bool,
 }
 
-impl Walk<'_, '_> {
+impl<'w> Walk<'w, '_> {
     /// The fields of the one constructor of a `type` of a proposition, at
     /// its arguments, or of a tuple type, each with its context and
     /// whether an index of the result fixes it: none where it has more
@@ -190,23 +192,23 @@ impl Walk<'_, '_> {
             } => (global, instance, arguments),
             // A tuple type is one constructor, whose fields no index fixes.
             Node::TupleType(closure) => {
-                let values = Values::new(run);
+                let mut values = FrozenArray::new();
                 let mut context = self.asked.context;
-                let fields = Values::new(run);
+                let mut fields = FrozenArray::new();
                 for _ in 0..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type_values(closure, values).await?;
-                    fields.push(
-                        run,
+                    let type_ = self.reader.binder_type(closure, values.read()).await?;
+                    fields = fields.push(
+                        self,
                         Held {
                             type_,
                             context,
                             fixed: false,
                         },
                     );
-                    values.push(run, store.variable(self.world.depth(context)));
+                    values = values.push(self, store.variable(self.world.depth(context)));
                     context = self.world.bind(context, type_, None);
                 }
-                return Ok(Some(fields.read(&run).to_vec()));
+                return Ok(Some(fields.to_vec()));
             }
             _ => return Ok(None),
         };
@@ -222,46 +224,42 @@ impl Walk<'_, '_> {
             return Ok(Some(Vec::new()));
         };
         let arguments = store.list(arguments);
-        let values = Values::of(
-            run,
+        let mut values = FrozenArray::of(
+            self,
             &arguments[..(parameters as usize).min(arguments.len())],
         );
         let mut context = self.asked.context;
-        let fields = Values::new(run);
-        for _ in values.len(run)..self.reader.binders(closure) {
-            let type_ = self.reader.binder_type_values(closure, values).await?;
-            let names = Owned::new(
-                run,
-                Visitor::Names {
-                    member: global,
-                    found: false,
-                },
-            );
-            self.visit(type_, names).await?;
-            if names.with(run, |names| names.found()) {
+        let mut fields = FrozenArray::new();
+        for _ in values.len()..self.reader.binders(closure) {
+            let type_ = self.reader.binder_type(closure, values.read()).await?;
+            let names = Visitor::Names {
+                member: global,
+                found: false,
+            };
+            if self.visit(type_, names).await?.1.found() {
                 return Ok(None);
             }
             let variable = store.variable(self.world.depth(context));
-            fields.push(run, (type_, context, variable));
-            values.push(run, variable);
+            fields = fields.push(self, (type_, context, variable));
+            values = values.push(self, variable);
             context = self.world.bind(context, type_, None);
         }
-        let result = self.reader.result_values(closure, values).await?;
+        let result = self.reader.result(closure, values.read()).await?;
         let indices = match store.node(self.reader.weak_head(result).await?) {
-            Node::Rigid { arguments, .. } => Values::of(
-                run,
-                &store.list(arguments)[(parameters as usize).min(store.list(arguments).len())..],
-            ),
-            _ => Values::new(run),
+            Node::Rigid { arguments, .. } => {
+                let arguments = store.list(arguments);
+                &arguments[(parameters as usize).min(arguments.len())..]
+            }
+            _ => &[],
         };
-        let read = Values::new(run);
-        for (type_, context, variable) in fields {
+        let mut read = FrozenArray::new();
+        for &(type_, context, variable) in fields.read() {
             let mut fixed = false;
-            for index in indices {
+            for &index in indices {
                 fixed |= self.under_constructors(index, variable).await?;
             }
-            read.push(
-                run,
+            read = read.push(
+                self,
                 Held {
                     type_,
                     context,
@@ -269,7 +267,7 @@ impl Walk<'_, '_> {
                 },
             );
         }
-        Ok(Some(read.read(&run).to_vec()))
+        Ok(Some(read.to_vec()))
     }
 
     /// Whether `value` is `variable`, or holds it under constructors only.
@@ -282,7 +280,7 @@ impl Walk<'_, '_> {
         let Some((global, arguments)) = self
             .reader
             .rigid_parts(value)
-            .map(|(global, _, arguments)| (global, Values::of(run, &arguments)))
+            .map(|(global, _, arguments)| (global, self.freeze(&arguments)))
         else {
             return Ok(false);
         };
@@ -292,7 +290,7 @@ impl Walk<'_, '_> {
         ) {
             return Ok(false);
         }
-        for argument in arguments {
+        for &argument in arguments {
             if self.under_constructors(argument, variable).await? {
                 return Ok(true);
             }

@@ -40,7 +40,7 @@ use crate::values::{Global, Instance, Node, Value};
 use crate::waiting::Wanted;
 use crate::world::{Context, Wrong};
 use luminus_rules::Value as _;
-use luminus_rules::{InRun, Values, waits};
+use luminus_rules::{FrozenArray, InRun, waits};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -329,7 +329,7 @@ pub(super) fn kind_class(kind: Kind) -> TypeClass {
     }
 }
 
-impl Walk<'_, '_> {
+impl<'w> Walk<'w, '_> {
     /// The class of a type the walk reads without its parts.
     #[waits]
     pub(super) fn class_leaf(self, type_: Value, shape: Shape) -> Result<Next, Wrong> {
@@ -340,14 +340,14 @@ impl Walk<'_, '_> {
                 // the class it states, so that no fields of a `type` that
                 // may not be whole are read, and anything else by its
                 // class.
-                let values = Values::new(run);
+                let mut values = FrozenArray::new();
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type_values(closure, values).await?;
-                    values.push(run, self.store().variable(self.world.depth(context)));
+                    let binder = self.reader.binder_type(closure, values.read()).await?;
+                    values = values.push(self, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_values(closure, values).await?;
+                let result = self.reader.result(closure, values.read()).await?;
                 let result = self.reader.weak_head(result).await?;
                 if let Node::Rigid { .. } = self.store().node(result) {
                     TypeClass {
@@ -428,23 +428,25 @@ impl Walk<'_, '_> {
                         == Some(Class::Proposition));
                 }
                 Node::FunctionType { closure, .. } => {
-                    let values = Values::new(run);
+                    let mut values = FrozenArray::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let binder = self.reader.binder_type_values(closure, values).await?;
-                        values.push(run, self.store().variable(self.world.depth(context)));
+                        let binder = self.reader.binder_type(closure, values.read()).await?;
+                        values =
+                            values.push(self, self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, binder, None);
                     }
-                    type_ = self.reader.result_values(closure, values).await?;
+                    type_ = self.reader.result(closure, values.read()).await?;
                 }
                 // A tuple of propositions is one.
                 Node::TupleType(closure) => {
-                    let values = Values::new(run);
+                    let mut values = FrozenArray::new();
                     for _ in 0..self.reader.binders(closure) {
-                        let field = self.reader.binder_type_values(closure, values).await?;
+                        let field = self.reader.binder_type(closure, values.read()).await?;
                         if !self.known_proposition(field, context).await? {
                             return Ok(false);
                         }
-                        values.push(run, self.store().variable(self.world.depth(context)));
+                        values =
+                            values.push(self, self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, field, None);
                     }
                     return Ok(true);
@@ -491,8 +493,8 @@ impl Walk<'_, '_> {
 
     #[waits]
     fn constructors_meet(self, former: Global, instance: Instance) -> Result<bool, Wrong> {
-        let constructors = Values::of(run, &self.constructors(former));
-        if constructors.len(run) < 2 {
+        let constructors = self.freeze(&self.constructors(former));
+        if constructors.len() < 2 {
             return Ok(false);
         }
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
@@ -507,36 +509,31 @@ impl Walk<'_, '_> {
             return Ok(true);
         }
         let mut context = Context::EMPTY;
-        let variables = Values::new(run);
+        let mut variables = FrozenArray::new();
         for _ in 0..parameters {
-            let binder = self.reader.binder_type_values(closure, variables).await?;
-            variables.push(run, self.store().variable(self.world.depth(context)));
+            let binder = self.reader.binder_type(closure, variables.read()).await?;
+            variables = variables.push(self, self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, binder, None);
         }
-        let results = Values::new(run);
-        for constructor in constructors {
+        let variables = variables.read();
+        let mut results = FrozenArray::new();
+        for &constructor in constructors {
             let (_, inside) = self
                 .constructed(constructor, instance, variables, context)
                 .await?;
             let fields = self.world.depth(inside) - self.world.depth(context);
             context = inside;
-            results.push(
-                run,
-                self.constructor_result(constructor, instance, variables, (context, fields))
-                    .await?,
-            );
-        }
-        for first in 0..results.len(run) {
-            for second in first + 1..results.len(run) {
-                let equations = Values::new(run);
-                self.index_equations(
-                    closure,
-                    (results.get(run, first), results.get(run, second)),
-                    equations,
-                )
+            let result = self
+                .constructor_result(constructor, instance, variables, (context, fields))
                 .await?;
+            results = results.push(self, result);
+        }
+        for first in 0..results.len() {
+            for second in first + 1..results.len() {
+                let equations = self
+                    .index_equations(closure, (results[first], results[second]))
+                    .await?;
                 let unifying = Unifying::new(self.reader, context);
-                let equations = unifying.freeze(equations.read(&run));
                 if unifying.unify(equations).await?.is_some() {
                     return Ok(true);
                 }
@@ -552,30 +549,31 @@ impl Walk<'_, '_> {
         self,
         constructor: Global,
         instance: Instance,
-        parameters: Values<Value>,
+        parameters: &'w [Value],
         (context, fields): (Context, u32),
     ) -> Result<Value, Wrong> {
         let Some(closure) = self.constructor_closure(constructor, instance).await? else {
             return self.reader.declared_type(constructor, instance).await;
         };
         let depth = self.world.depth(context);
-        let values = Values::of(run, parameters.read(&run));
-        for at in 0..fields {
-            values.push(run, self.store().variable(depth - fields + at));
-        }
-        self.reader.result_values(closure, values).await
+        let values = self.freeze_each(
+            parameters
+                .iter()
+                .copied()
+                .chain((0..fields).map(|at| self.store().variable(depth - fields + at))),
+        );
+        self.reader.result(closure, values).await
     }
 
     /// The equations of the arguments of two applications of a `type`,
-    /// each at the type its binder has under the arguments before it,
-    /// pushed to `equations`.
+    /// each at the type its binder has under the arguments before it:
+    /// frozen, as the caller unifies them across its waits.
     #[waits]
     fn index_equations(
         self,
         closure: crate::values::Closure,
         (left, right): (Value, Value),
-        equations: Values<Equation>,
-    ) -> Result<(), Wrong> {
+    ) -> Result<&'w [Equation], Wrong> {
         let left = match self.store().node(self.reader.weak_head(left).await?) {
             Node::Rigid { arguments, .. } => self.store().list(arguments),
             _ => return Err(Wrong::Malformed),
@@ -584,11 +582,12 @@ impl Walk<'_, '_> {
             Node::Rigid { arguments, .. } => self.store().list(arguments),
             _ => return Err(Wrong::Malformed),
         };
+        let mut equations = FrozenArray::new();
         for position in 0..left.len().min(right.len()) {
             let left_type = self.reader.binder_type(closure, &left[..position]).await?;
             let right_type = self.reader.binder_type(closure, &right[..position]).await?;
-            equations.push(
-                run,
+            equations = equations.push(
+                self,
                 Equation {
                     left: left[position],
                     right: right[position],
@@ -597,6 +596,6 @@ impl Walk<'_, '_> {
                 },
             );
         }
-        Ok(())
+        Ok(equations.read())
     }
 }

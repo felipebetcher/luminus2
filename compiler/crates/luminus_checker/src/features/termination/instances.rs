@@ -28,7 +28,7 @@
 //! entry for each variable an instance argument names.
 
 use luminus_rules::Refusal;
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{InRun, waits};
 use luminus_structures::{Map, strongly_connected};
 use luminus_terms::{Form, Kind, Kinded, Member, Read, Term};
 
@@ -57,7 +57,7 @@ pub(crate) fn handed<'w, 'b, 'a>(
     here: Here<'w, 'b>,
     function_type: Value,
     arguments: &'a [Value],
-    passed: Owned<Vec<Passed>>,
+    passed: &'w [&'w Passed],
 ) -> Result<Box<[Handed]>, Refusal> {
     let world = here.world;
     let Node::FunctionType {
@@ -69,7 +69,7 @@ pub(crate) fn handed<'w, 'b, 'a>(
     };
     let refuse = move |wrong| here.refuse(wrong);
     let reader = here.reader();
-    let handed = Values::new(run);
+    let mut handed: &[Handed] = &[];
     for index in 0..arguments.len() {
         let argument = arguments[index];
         let instance = key(world, closure, index) || {
@@ -85,28 +85,26 @@ pub(crate) fn handed<'w, 'b, 'a>(
             continue;
         }
         let to = index as u32;
-        let itself = Values::new(run);
-        passed.with(run, |passed| {
-            if let Some(passed) = passed.get(index) {
-                for from in passed.levels() {
-                    itself.push(run, from);
-                }
-            }
-        });
-        for from in itself.read(&run) {
-            handed.push(
-                run,
+        let itself = here.freeze_each(
+            passed
+                .get(index)
+                .into_iter()
+                .flat_map(|passed| passed.levels()),
+        );
+        for &from in itself {
+            handed = here.with(
+                handed,
                 Handed {
-                    from: *from,
+                    from,
                     to,
                     grows: false,
                 },
             );
         }
         for from in world.named(argument).await.map_err(refuse)? {
-            if !itself.read(&run).contains(&from) {
-                handed.push(
-                    run,
+            if !itself.contains(&from) {
+                handed = here.with(
+                    handed,
                     Handed {
                         from,
                         to,
@@ -116,7 +114,7 @@ pub(crate) fn handed<'w, 'b, 'a>(
             }
         }
     }
-    Ok(handed.read(&run).into())
+    Ok(handed.into())
 }
 
 /// Whether the binder `index` of the function type of `closure` is

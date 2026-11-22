@@ -22,7 +22,7 @@
 use luminus_terms::{Declaration, Form, Read, Target, Term};
 
 use super::class::TypeClass;
-use luminus_rules::{Owned, Region, Spent, Values, waits};
+use luminus_rules::{FrozenArray, InRun, Region, Spent, waits};
 
 use super::{Asking, Next, Property, PropertyAsked, Stand, Then, Walk};
 use crate::values::{
@@ -57,16 +57,16 @@ fn free_indices(
     Ok(read)
 }
 
-/// What a visit of a value does at what it meets, and what it found: the
-/// run owns it while the visit waits (`Owned`).
-#[derive(Clone)]
-pub(super) enum Visitor {
-    /// The variables met, their levels kept.
-    Collected(Vec<u32>),
+/// What a visit of a value does at what it meets, and what it found: each
+/// visit takes it and gives back the one it changed.
+#[derive(Clone, Copy)]
+pub(super) enum Visitor<'w> {
+    /// The variables met, their levels kept in the order met.
+    Collected(FrozenArray<'w, u32>),
     /// Each variable renamed as the pairs, old level to new, say.
-    Renamed(Vec<(u32, u32)>),
+    Renamed(&'w [(u32, u32)]),
     /// Each variable read at the level the pairs renamed it from.
-    Back(Vec<(u32, u32)>),
+    Back(&'w [(u32, u32)]),
     /// Whether a variable at or above `level` is met.
     Above { level: u32, found: bool },
     /// Whether `member` is met.
@@ -76,23 +76,31 @@ pub(super) enum Visitor {
     Declared { found: bool },
 }
 
-impl Visitor {
+impl<'w> Visitor<'w> {
     /// Whether the visit found what it looks for.
-    pub(super) fn found(&self) -> bool {
+    pub(super) fn found(self) -> bool {
         match self {
             Visitor::Above { found, .. }
             | Visitor::Names { found, .. }
-            | Visitor::Declared { found } => *found,
+            | Visitor::Declared { found } => found,
             Visitor::Collected(_) | Visitor::Renamed(_) | Visitor::Back(_) => false,
         }
     }
 
+    /// The levels a visit that collects them met, in the order met.
+    fn collected(self) -> &'w [u32] {
+        match self {
+            Visitor::Collected(levels) => levels.read(),
+            _ => &[],
+        }
+    }
+
     /// The level a variable is read at.
-    fn variable(&mut self, walk: &Walk<'_, '_>, level: u32) -> Result<u32, Wrong> {
+    fn variable(&mut self, walk: Walk<'w, '_>, level: u32) -> Result<u32, Wrong> {
         match self {
             Visitor::Collected(levels) => {
                 if !levels.contains(&level) {
-                    levels.push(level);
+                    *levels = levels.push(walk, level);
                 }
                 Ok(level)
             }
@@ -180,89 +188,127 @@ struct Key {
 
 impl<'w, 'b> Walk<'w, 'b> {
     /// `value` with each variable read at the level `visitor` gives it,
-    /// each closure keeping of its environment what its term sees.
+    /// each closure keeping of its environment what its term sees; and
+    /// the visitor, changed by what the visit met.
     #[waits]
-    pub(super) fn visit(self, value: Value, visitor: Owned<Visitor>) -> Result<Value, Wrong> {
+    pub(super) fn visit(
+        self,
+        value: Value,
+        visitor: Visitor<'w>,
+    ) -> Result<(Value, Visitor<'w>), Wrong> {
         let store = self.store();
+        let mut visitor = visitor;
         let node = match store.node(value) {
-            Node::Sort { .. } | Node::Natural { .. } => return Ok(value),
-            Node::FunctionType { kind, closure } => Node::FunctionType {
-                kind,
-                closure: self.visit_closure(closure, 0, visitor).await?,
-            },
-            Node::Function { kind, closure } => Node::Function {
-                kind,
-                closure: self.visit_closure(closure, 0, visitor).await?,
-            },
-            Node::TupleType(closure) => {
-                Node::TupleType(self.visit_closure(closure, 0, visitor).await?)
+            Node::Sort { .. } | Node::Natural { .. } => return Ok((value, visitor)),
+            Node::FunctionType { kind, closure } => {
+                let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                visitor = after;
+                Node::FunctionType { kind, closure }
             }
-            Node::Tuple(fields) => Node::Tuple(self.visit_values(fields, visitor).await?),
+            Node::Function { kind, closure } => {
+                let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                visitor = after;
+                Node::Function { kind, closure }
+            }
+            Node::TupleType(closure) => {
+                let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                visitor = after;
+                Node::TupleType(closure)
+            }
+            Node::Tuple(fields) => {
+                let (fields, after) = self.visit_values(fields, visitor).await?;
+                visitor = after;
+                Node::Tuple(fields)
+            }
             Node::Rigid {
                 global,
                 instance,
                 arguments,
             } => {
-                visitor.with(run, |visitor| visitor.global(&self, global));
+                visitor.global(&self, global);
+                let (arguments, after) = self.visit_values(arguments, visitor).await?;
+                visitor = after;
                 Node::Rigid {
                     global,
                     instance,
-                    arguments: self.visit_values(arguments, visitor).await?,
+                    arguments,
                 }
             }
-            Node::Proof { proposition } => Node::Proof {
-                proposition: self.visit(proposition, visitor).await?,
-            },
-            Node::Offset { natural, by, rest } => Node::Offset {
-                natural,
-                by,
-                rest: self.visit(rest, visitor).await?,
-            },
-            Node::Allocated { call, part } => Node::Allocated {
-                call: self.visit(call, visitor).await?,
-                part,
-            },
+            Node::Proof { proposition } => {
+                let (proposition, after) = self.visit(proposition, visitor).await?;
+                visitor = after;
+                Node::Proof { proposition }
+            }
+            Node::Offset { natural, by, rest } => {
+                let (rest, after) = self.visit(rest, visitor).await?;
+                visitor = after;
+                Node::Offset { natural, by, rest }
+            }
+            Node::Allocated { call, part } => {
+                let (call, after) = self.visit(call, visitor).await?;
+                visitor = after;
+                Node::Allocated { call, part }
+            }
             Node::Word {
                 type_,
                 negative,
                 magnitude,
-            } => Node::Word {
-                type_: self.visit(type_, visitor).await?,
-                negative,
-                magnitude,
-            },
+            } => {
+                let (type_, after) = self.visit(type_, visitor).await?;
+                visitor = after;
+                Node::Word {
+                    type_,
+                    negative,
+                    magnitude,
+                }
+            }
             Node::Ap {
                 family,
                 left,
                 right,
-            } => Node::Ap {
-                family: self.visit(family, visitor).await?,
-                left: self.visit(left, visitor).await?,
-                right: self.visit(right, visitor).await?,
-            },
+            } => {
+                let (family, after) = self.visit(family, visitor).await?;
+                let (left, after) = self.visit(left, after).await?;
+                let (right, after) = self.visit(right, after).await?;
+                visitor = after;
+                Node::Ap {
+                    family,
+                    left,
+                    right,
+                }
+            }
             Node::Family(id) => {
                 let family = match store.family_of(id) {
                     Family::Binder {
                         closure,
                         given,
                         index,
-                    } => Family::Binder {
-                        closure: self.visit_closure(closure, 0, visitor).await?,
-                        given: self.visit_values(given, visitor).await?,
-                        index,
-                    },
+                    } => {
+                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                        let (given, after) = self.visit_values(given, after).await?;
+                        visitor = after;
+                        Family::Binder {
+                            closure,
+                            given,
+                            index,
+                        }
+                    }
                     Family::Pointwise {
                         equal,
                         closure,
                         left,
                         right,
                     } => {
-                        visitor.with(run, |visitor| visitor.global(&self, equal.0));
+                        visitor.global(&self, equal.0);
+                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                        let (left, after) = self.visit(left, after).await?;
+                        let (right, after) = self.visit(right, after).await?;
+                        visitor = after;
                         Family::Pointwise {
                             equal,
-                            closure: self.visit_closure(closure, 0, visitor).await?,
-                            left: self.visit(left, visitor).await?,
-                            right: self.visit(right, visitor).await?,
+                            closure,
+                            left,
+                            right,
                         }
                     }
                     Family::Part {
@@ -272,66 +318,80 @@ impl<'w, 'b> Walk<'w, 'b> {
                         right,
                         index,
                     } => {
-                        visitor.with(run, |visitor| visitor.global(&self, equal.0));
+                        visitor.global(&self, equal.0);
+                        let (sort, after) = self.visit(sort, visitor).await?;
+                        let (left_closure, after) = self.visit_closure(left.0, 0, after).await?;
+                        let (left_given, after) = self.visit_values(left.1, after).await?;
+                        let (right_closure, after) = self.visit_closure(right.0, 0, after).await?;
+                        let (right_given, after) = self.visit_values(right.1, after).await?;
+                        visitor = after;
                         Family::Part {
                             equal,
-                            sort: self.visit(sort, visitor).await?,
-                            left: (
-                                self.visit_closure(left.0, 0, visitor).await?,
-                                self.visit_values(left.1, visitor).await?,
-                            ),
-                            right: (
-                                self.visit_closure(right.0, 0, visitor).await?,
-                                self.visit_values(right.1, visitor).await?,
-                            ),
+                            sort,
+                            left: (left_closure, left_given),
+                            right: (right_closure, right_given),
                             index,
                         }
                     }
                 };
-                return Ok(store.family(family));
+                return Ok((store.family(family), visitor));
             }
             Node::Waits { head, spine } => {
                 let head = match head {
-                    Head::Variable(level) => {
-                        Head::Variable(visitor.with(run, |visitor| visitor.variable(&self, level))?)
-                    }
+                    Head::Variable(level) => Head::Variable(visitor.variable(self, level)?),
                     Head::Global(global, instance) => {
-                        visitor.with(run, |visitor| visitor.global(&self, global));
+                        visitor.global(&self, global);
                         Head::Global(global, instance)
                     }
                     Head::Join(statement) => {
-                        Head::Join(self.visit_statement(statement, visitor).await?)
+                        let (statement, after) = self.visit_statement(statement, visitor).await?;
+                        visitor = after;
+                        Head::Join(statement)
                     }
-                    Head::Cast(cast) => Head::Cast(Cast {
-                        from: self.visit(cast.from, visitor).await?,
-                        to: self.visit(cast.to, visitor).await?,
-                        value: self.visit(cast.value, visitor).await?,
-                    }),
+                    Head::Cast(cast) => {
+                        let (from, after) = self.visit(cast.from, visitor).await?;
+                        let (to, after) = self.visit(cast.to, after).await?;
+                        let (value, after) = self.visit(cast.value, after).await?;
+                        visitor = after;
+                        Head::Cast(Cast { from, to, value })
+                    }
                     Head::Moved(closure) => {
-                        Head::Moved(self.visit_closure(closure, 0, visitor).await?)
+                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                        visitor = after;
+                        Head::Moved(closure)
                     }
                     Head::Repeated(closure) => {
-                        Head::Repeated(self.visit_closure(closure, 0, visitor).await?)
+                        let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                        visitor = after;
+                        Head::Repeated(closure)
                     }
                 };
-                let eliminations = Values::of(run, &store.eliminations(spine));
+                let eliminations = self.freeze(&store.eliminations(spine));
                 let mut rebuilt = Spine::NONE;
-                for at in 0..eliminations.len(run) {
-                    let elimination = match eliminations.get(run, at) {
+                for &elimination in eliminations {
+                    let elimination = match elimination {
                         Elimination::Apply(arguments) => {
-                            Elimination::Apply(self.visit_values(arguments, visitor).await?)
+                            let (arguments, after) = self.visit_values(arguments, visitor).await?;
+                            visitor = after;
+                            Elimination::Apply(arguments)
                         }
                         Elimination::Project(field) => Elimination::Project(field),
                         Elimination::Match(closure) => {
-                            Elimination::Match(self.visit_closure(closure, 0, visitor).await?)
+                            let (closure, after) = self.visit_closure(closure, 0, visitor).await?;
+                            visitor = after;
+                            Elimination::Match(closure)
                         }
                         Elimination::Take(statement) => {
-                            Elimination::Take(self.visit_statement(statement, visitor).await?)
+                            let (statement, after) =
+                                self.visit_statement(statement, visitor).await?;
+                            visitor = after;
+                            Elimination::Take(statement)
                         }
-                        Elimination::Field { type_, field } => Elimination::Field {
-                            type_: self.visit(type_, visitor).await?,
-                            field,
-                        },
+                        Elimination::Field { type_, field } => {
+                            let (type_, after) = self.visit(type_, visitor).await?;
+                            visitor = after;
+                            Elimination::Field { type_, field }
+                        }
                     };
                     rebuilt = store.extend(rebuilt, elimination);
                 }
@@ -341,17 +401,34 @@ impl<'w, 'b> Walk<'w, 'b> {
                 }
             }
         };
-        Ok(store.value(node))
+        Ok((store.value(node), visitor))
     }
 
     #[waits]
-    fn visit_values(self, values: ValueList, visitor: Owned<Visitor>) -> Result<ValueList, Wrong> {
-        let list = self.store().list(values);
-        let visited = Values::new(run);
-        for at in 0..list.len() {
-            visited.push(run, self.visit(list[at], visitor).await?);
+    fn visit_values(
+        self,
+        values: ValueList,
+        visitor: Visitor<'w>,
+    ) -> Result<(ValueList, Visitor<'w>), Wrong> {
+        let (visited, visitor) = self.visit_each(self.store().list(values), visitor).await?;
+        Ok((self.store().values(visited.read()), visitor))
+    }
+
+    /// Each of `values` visited, in order.
+    #[waits]
+    fn visit_each(
+        self,
+        values: &'w [Value],
+        visitor: Visitor<'w>,
+    ) -> Result<(FrozenArray<'w, Value>, Visitor<'w>), Wrong> {
+        let mut visitor = visitor;
+        let mut visited = FrozenArray::new();
+        for &value in values {
+            let (value, after) = self.visit(value, visitor).await?;
+            visitor = after;
+            visited = visited.push(self, value);
         }
-        Ok(self.store().values(visited.read(&run)))
+        Ok((visited, visitor))
     }
 
     /// A closure, keeping of its environment the values its term reads,
@@ -362,59 +439,61 @@ impl<'w, 'b> Walk<'w, 'b> {
         self,
         closure: Closure,
         more: u32,
-        visitor: Owned<Visitor>,
-    ) -> Result<Closure, Wrong> {
+        visitor: Visitor<'w>,
+    ) -> Result<(Closure, Visitor<'w>), Wrong> {
         let store = self.store();
-        visitor.with(run, |visitor| {
-            visitor.term(&self, closure.source, closure.term)
-        });
+        let mut visitor = visitor;
+        visitor.term(&self, closure.source, closure.term);
         let block = self.world.source(closure.source);
         let range = block.free_range(closure.term) + more;
-        let read = if more == 0 {
-            Values::of(run, &free_indices(self.reader.region, block, closure.term)?)
+        // With `more`, each value of the range is read.
+        let read: Option<&'w [u32]> = if more == 0 {
+            Some(self.freeze(&free_indices(self.reader.region, block, closure.term)?))
         } else {
-            Values::of(run, &(0..range).collect::<Vec<u32>>())
+            None
         };
         let unread = store.value(Node::Sort {
             class: None,
             level: store.lowest(),
         });
-        let values = Values::new(run);
+        let mut environment = Environment::EMPTY;
         for back in 0..range {
             let index = range - 1 - back;
-            if read.read(&run).binary_search(&index).is_err() {
-                values.push(run, unread);
+            if read.is_some_and(|read| read.binary_search(&index).is_err()) {
+                environment = store.push(environment, unread);
                 continue;
             }
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            values.push(run, self.visit(value, visitor).await?);
+            let (value, after) = self.visit(value, visitor).await?;
+            visitor = after;
+            environment = store.push(environment, value);
         }
-        let environment = values
-            .read(&run)
-            .iter()
-            .fold(Environment::EMPTY, |environment, value| {
-                store.push(environment, *value)
-            });
-        Ok(Closure {
-            environment,
-            ..closure
-        })
+        Ok((
+            Closure {
+                environment,
+                ..closure
+            },
+            visitor,
+        ))
     }
 
     #[waits]
     fn visit_statement(
         self,
         statement: crate::values::Statement,
-        visitor: Owned<Visitor>,
-    ) -> Result<crate::values::Statement, Wrong> {
+        visitor: Visitor<'w>,
+    ) -> Result<(crate::values::Statement, Visitor<'w>), Wrong> {
         let store = self.store();
         let read = store.statement_closure(statement);
-        let closure = self
+        let (closure, visitor) = self
             .visit_closure(read.closure, read.before, visitor)
             .await?;
-        Ok(store.statement(StatementClosure { closure, ..read }))
+        Ok((
+            store.statement(StatementClosure { closure, ..read }),
+            visitor,
+        ))
     }
 
     /// A `type` at its arguments asked at its key, the answers of its
@@ -438,8 +517,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         };
         let arguments = store.list(arguments);
         // Each argument that is a type, by its answer.
-        let standing = Values::new(run);
-        let (rest, answers) = {
+        let (standing, rest, answers) = {
+            let mut standing = Vec::new();
             let mut answers = answers.iter();
             for (position, known) in types {
                 let answer = match known {
@@ -456,10 +535,9 @@ impl<'w, 'b> Walk<'w, 'b> {
                     _ => true,
                 };
                 if stands {
-                    standing.push(run, (*position, answer));
+                    standing.push((*position, answer));
                 }
             }
-            let standing = standing.read(&run);
             let stood = |position: usize| standing.iter().any(|(at, _)| *at == position);
             let rest: Vec<Value> = arguments
                 .iter()
@@ -468,7 +546,11 @@ impl<'w, 'b> Walk<'w, 'b> {
                 .map(|(_, argument)| *argument)
                 .collect();
             let answers: Vec<u64> = standing.iter().map(|(_, answer)| *answer).collect();
-            (Values::of(run, &rest), Values::of(run, &answers))
+            (
+                self.freeze(&standing),
+                self.freeze(&rest),
+                self.freeze(&answers),
+            )
         };
         let Key {
             renamed,
@@ -476,7 +558,6 @@ impl<'w, 'b> Walk<'w, 'b> {
             asked: key,
             renaming,
         } = self.keyed(rest, answers).await?;
-        let standing = standing.read(&run);
         let stood = |position: usize| standing.iter().any(|(at, _)| *at == position);
         let (mut renamed, mut stands) = (renamed.into_iter(), stands.into_iter());
         let arguments: Vec<Value> = (0..arguments.len())
@@ -505,45 +586,41 @@ impl<'w, 'b> Walk<'w, 'b> {
     /// The key that reads `values` and the facts, and one variable more
     /// for each of `answers`, that stands for a type of that answer.
     #[waits]
-    fn keyed(self, values: Values<Value>, answers: Values<u64>) -> Result<Key, Wrong> {
+    fn keyed(self, values: &'w [Value], answers: &'w [u64]) -> Result<Key, Wrong> {
         let store = self.store();
         // The variables the values mention, and those their types
         // mention, which stand as variables of no known type.
-        let collected = Owned::new(run, Visitor::Collected(Vec::new()));
-        for value in values {
-            self.visit(value, collected).await?;
+        let mut collected = Visitor::Collected(FrozenArray::new());
+        for &value in values {
+            collected = self.visit(value, collected).await?.1;
         }
         let facts = store.list(self.asked.facts);
-        for at in 0..facts.len() {
-            self.visit(facts[at], collected).await?;
+        for &fact in facts {
+            collected = self.visit(fact, collected).await?.1;
         }
         let depth = self.depth();
-        let levels = Values::of(run, &collected_levels(collected.get(run)));
-        let direct = levels.len(run);
-        let types = Values::new(run);
-        for at in 0..direct {
-            let level = levels.get(run, at);
+        let levels = collected.collected();
+        let mut types = FrozenArray::new();
+        for &level in levels {
             let index = depth.checked_sub(level + 1).ok_or(Wrong::Malformed)?;
             let type_ = self
                 .world
                 .type_of(self.asked.context, index)
                 .ok_or(Wrong::Malformed)?;
-            self.visit(type_, collected).await?;
-            types.push(run, (level, type_));
+            collected = self.visit(type_, collected).await?.1;
+            types = types.push(self, (level, type_));
         }
-        let (renamed_visitor, renaming_list) = {
-            let mut levels = collected_levels(collected.get(run));
+        let renaming: &'w [(u32, u32)] = {
+            let mut levels = collected.collected().to_vec();
             levels.sort_unstable();
-            let renaming: Vec<(u32, u32)> = levels
-                .iter()
-                .enumerate()
-                .map(|(new, old)| (*old, new as u32))
-                .collect();
-            (
-                Owned::new(run, Visitor::Renamed(renaming.clone())),
-                Values::of(run, &renaming),
+            self.freeze_each(
+                levels
+                    .iter()
+                    .enumerate()
+                    .map(|(new, old)| (*old, new as u32)),
             )
         };
+        let renamed_visitor = Visitor::Renamed(renaming);
         let sort = store.value(Node::Sort {
             class: None,
             level: store.lowest(),
@@ -551,23 +628,21 @@ impl<'w, 'b> Walk<'w, 'b> {
         // The context of the key: the variables renamed, then one for
         // each type that stands by its answer.
         let mut context = Context::EMPTY;
-        let stands = Values::new(run);
+        let mut stands = FrozenArray::new();
         let outer = self.world.stands(self.asked.standing);
-        for at in 0..renaming_list.len(run) {
-            let (old, new) = renaming_list.get(run, at);
+        for &(old, new) in renaming {
             let found = types
-                .read(&run)
                 .iter()
                 .find(|(level, _)| *level == old)
                 .map(|(_, type_)| *type_);
             let type_ = match found {
-                Some(type_) => self.visit(type_, renamed_visitor).await?,
+                Some(type_) => self.visit(type_, renamed_visitor).await?.0,
                 None => sort,
             };
             context = self.world.bind(context, type_, None);
             if let Some(stand) = outer.iter().find(|stand| stand.level == old) {
-                stands.push(
-                    run,
+                stands = stands.push(
+                    self,
                     Stand {
                         level: new,
                         answer: stand.answer,
@@ -575,42 +650,39 @@ impl<'w, 'b> Walk<'w, 'b> {
                 );
             }
         }
-        let standing = Values::new(run);
-        for answer in answers.read(&run) {
-            let level = self.world.depth(context);
-            standing.push(run, store.variable(level));
-            stands.push(
-                run,
-                Stand {
-                    level,
-                    answer: *answer,
-                },
-            );
-            context = self.world.bind(context, sort, None);
-        }
-        let renamed = Values::new(run);
-        for value in values {
-            renamed.push(run, self.visit(value, renamed_visitor).await?);
-        }
-        let renamed_facts = Values::new(run);
-        for at in 0..facts.len() {
-            renamed_facts.push(run, self.visit(facts[at], renamed_visitor).await?);
-        }
+        let standing = {
+            let mut standing = Vec::with_capacity(answers.len());
+            for answer in answers {
+                let level = self.world.depth(context);
+                standing.push(store.variable(level));
+                stands = stands.push(
+                    self,
+                    Stand {
+                        level,
+                        answer: *answer,
+                    },
+                );
+                context = self.world.bind(context, sort, None);
+            }
+            self.freeze(&standing)
+        };
+        let (renamed, _) = self.visit_each(values, renamed_visitor).await?;
+        let (renamed_facts, _) = self.visit_each(facts, renamed_visitor).await?;
         let key = PropertyAsked {
             property: self.asked.property,
             type_: self.asked.type_,
             context,
             clock: self.asked.clock,
-            facts: store.values(renamed_facts.read(&run)),
-            standing: self.world.standing_of(stands.read(&run).to_vec()),
+            facts: store.values(renamed_facts.read()),
+            standing: self.world.standing_of(stands.to_vec()),
             inside: None,
             matching: super::Matching::NONE,
         };
         Ok(Key {
-            renamed: renamed.read(&run).to_vec(),
-            standing: standing.read(&run).to_vec(),
+            renamed: renamed.to_vec(),
+            standing: standing.to_vec(),
             asked: key,
-            renaming: renaming_list.read(&run).to_vec(),
+            renaming: renaming.to_vec(),
         })
     }
 
@@ -669,16 +741,9 @@ impl<'w, 'b> Walk<'w, 'b> {
     /// stands for a type that holds one.
     #[waits]
     pub(super) fn mentions_declared(self, value: Value) -> Result<bool, Wrong> {
-        let seen = Owned::new(run, Visitor::Declared { found: false });
-        self.visit(value, seen).await?;
-        Ok(seen.with(run, |seen| seen.found()))
-    }
-}
-
-/// The levels a visit that collects them met, in the order met.
-fn collected_levels(visitor: Visitor) -> Vec<u32> {
-    match visitor {
-        Visitor::Collected(levels) => levels,
-        _ => Vec::new(),
+        let (_, seen) = self
+            .visit(value, Visitor::Declared { found: false })
+            .await?;
+        Ok(seen.found())
     }
 }

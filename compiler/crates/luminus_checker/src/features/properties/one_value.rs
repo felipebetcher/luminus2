@@ -25,7 +25,7 @@ use luminus_terms::{Class, Declaration};
 use super::{Next, Property, Shape, Then, Walk};
 use crate::values::{Global, Instance, Node, Value};
 use crate::world::Wrong;
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, waits};
 
 impl Walk<'_, '_> {
     /// Whether a type the walk reads without its parts has one value.
@@ -34,14 +34,16 @@ impl Walk<'_, '_> {
         let one = match shape {
             Shape::Sort => false,
             Shape::Function { closure, .. } => {
-                let values = Values::new(run);
+                let mut values: &[Value] = &[];
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type_values(closure, values).await?;
-                    values.push(run, self.store().variable(self.world.depth(context)));
+                    let binder = self.reader.binder_type(closure, values).await?;
+                    values = self
+                        .reader
+                        .with(values, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result_values(closure, values).await?;
+                let result = self.reader.result(closure, values).await?;
                 return Ok(Next::Ask(
                     vec![self.part(Property::OneValue, result, context)],
                     Then::Same,
@@ -104,9 +106,9 @@ impl Walk<'_, '_> {
             return Ok(true);
         };
         let mut reader = self.reader;
-        let values = Values::new(run);
+        let mut values: &[Value] = &[];
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type_values(closure, values).await?;
+            let binder = reader.binder_type(closure, values).await?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..
@@ -116,7 +118,7 @@ impl Walk<'_, '_> {
             }
             let (inside, variable) = reader.bound(binder);
             reader = inside;
-            values.push(run, variable);
+            values = reader.with(values, variable);
         }
         Ok(true)
     }

@@ -6,8 +6,8 @@
 #![feature(coroutines, coroutine_clone)]
 
 use luminus_rules::{
-    Asking, Driven, Kept, Owned, Paused, Question, Refusal, Region, Reply, Value, ValueId, Values,
-    Verb, ask, drive, lists_alive, owned_alive, region_measure, take_up, waits,
+    Asking, Chain, Driven, FrozenArray, FrozenList, FrozenMap, Kept, Paused, Question, Refusal,
+    Region, Reply, Value, ValueId, Verb, ask, drive, region_in_use, region_measure, take_up, waits,
 };
 
 /// The question the tests wait on: its answer is ten times its number.
@@ -607,187 +607,6 @@ fn a_panic_in_a_frame_leaves_the_stacks_as_they_were() {
     }
 }
 
-/// The items of a list kept across waits: made before the first wait, grown
-/// across `.await`s, read item by item and as a slice.
-#[waits]
-fn listed(number: u32, waits: bool) -> u32 {
-    let list: Values<u32> = Values::of(run, &[number, number + 1]);
-    for index in 0..number {
-        let asked = tenfold(index, waits).await;
-        list.push(run, asked);
-    }
-    let mut total = 0;
-    for item in list {
-        total += tenfold(item, waits).await;
-    }
-    let slice: u32 = list.read(&run).iter().sum();
-    total + slice + u32::try_from(list.len(run)).expect("a few items")
-}
-
-/// A callee that grows the list its caller made, after making lists of
-/// its own, so the list is copied to the top and, when the callee ends,
-/// down again.
-#[waits]
-fn grows(list: Values<u32>, count: u32, waits: bool) -> u32 {
-    let mine: Values<u32> = Values::new(run);
-    mine.push(run, 7);
-    for index in 0..count {
-        let asked = tenfold(index, waits).await;
-        list.push(run, asked + mine.get(run, 0));
-    }
-    mine.len(run) as u32
-}
-
-#[waits]
-fn grown(count: u32, waits: bool) -> u32 {
-    let list: Values<u32> = Values::of(run, &[1, 2, 3]);
-    let made = grows(list, count, waits).await;
-    let after: Values<u32> = Values::of(run, &[1000; 8]);
-    let mut total = made;
-    for index in 0..list.len(run) {
-        total = total.wrapping_mul(3).wrapping_add(list.get(run, index));
-    }
-    total + after.get(run, 7)
-}
-
-/// A recursion that hands each level a list its caller made: the frames
-/// of every level keep theirs while the bottom waits.
-#[waits]
-fn walked(depth: u32, below: Values<u32>, waits: bool) -> u32 {
-    let mine: Values<u32> = Values::of(run, below.read(&run));
-    mine.push(run, depth);
-    if depth == 0 {
-        let asked = tenfold(mine.len(run) as u32, waits).await;
-        return asked + mine.read(&run).iter().sum::<u32>();
-    }
-    let deeper = walked(depth - 1, mine, waits).await;
-    deeper + mine.get(run, mine.len(run) - 1)
-}
-
-#[waits]
-fn walk(depth: u32, waits: bool) -> u32 {
-    let start: Values<u32> = Values::new(run);
-    walked(depth, start, waits).await
-}
-
-#[test]
-fn a_list_crosses_awaits_and_is_freed_with_its_frame() {
-    let kept = Kept::new();
-    for waits in [false, true] {
-        let before = lists_alive();
-        let (value, _) = finished(
-            &kept,
-            drive(&kept, (), u64::MAX, |root| root.begin(listed(3, waits))),
-        );
-        let items = [3, 4, 0, 10, 20];
-        let expected: u32 =
-            items.iter().map(|item| item * 10).sum::<u32>() + items.iter().sum::<u32>() + 5;
-        assert_eq!(value, expected);
-        assert_eq!(lists_alive(), before, "the run's lists are freed");
-    }
-}
-
-#[test]
-fn a_callee_grows_the_list_its_caller_made() {
-    let kept = Kept::new();
-    for waits in [false, true] {
-        for count in [0, 1, 5, 40] {
-            let mut expected: u32 = 1;
-            let items: Vec<u32> = [1, 2, 3]
-                .into_iter()
-                .chain((0..count).map(|index| index * 10 + 7))
-                .collect();
-            for item in &items {
-                expected = expected.wrapping_mul(3_u32).wrapping_add(*item);
-            }
-            let (value, _) = finished(
-                &kept,
-                drive(&kept, (), u64::MAX, |root| root.begin(grown(count, waits))),
-            );
-            assert_eq!(
-                value,
-                expected.wrapping_add(1000),
-                "count {count}, waiting {waits}"
-            );
-            assert_eq!(lists_alive(), 0);
-        }
-    }
-}
-
-#[test]
-fn a_recursion_hands_its_lists_down() {
-    let kept = Kept::new();
-    for waits in [false, true] {
-        for depth in [0, 3, 200] {
-            let (value, asked) = finished(
-                &kept,
-                drive(&kept, (), u64::MAX, |root| root.begin(walk(depth, waits))),
-            );
-            let levels: u32 = (0..=depth).sum();
-            assert_eq!(value, (depth + 1) * 10 + levels * 2, "depth {depth}");
-            assert_eq!(asked.len(), usize::from(waits));
-            assert_eq!(lists_alive(), 0);
-        }
-    }
-}
-
-/// A list made before a pause and read after it.
-#[waits]
-fn listed_across_pause(number: u32) -> u32 {
-    let list: Values<u32> = Values::of(run, &[number; 3]);
-    let first = tenfold(number, true).await;
-    list.push(run, first);
-    let second = tenfold(number + 1, true).await;
-    list.push(run, second);
-    list.read(&run).iter().sum()
-}
-
-#[test]
-fn a_paused_run_keeps_its_lists_in_every_copy() {
-    let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
-        root.begin(listed_across_pause(2))
-    }) else {
-        panic!("the run waits on its first question")
-    };
-    assert_eq!(lists_alive(), 0, "a pause leaves no list on the stacks");
-    for reply in [100, 7, 100] {
-        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
-        assert_eq!(finished(&kept, driven), (6 + reply + 30, vec![3]));
-        assert_eq!(lists_alive(), 0);
-    }
-}
-
-/// A paused run with lists, taken up from inside another run with lists of
-/// its own, where both stacks stand higher.
-#[waits]
-fn host_with_lists<'k>(kept: &'k Kept, paused: Paused<'k, u32>, waits: bool) -> u32 {
-    let own: Values<u32> = Values::of(run, &[5; 6]);
-    let asked = tenfold(1, waits).await;
-    let inner = finished(kept, take_up(kept, paused, Reply::Answer(Ok(40_u32.id())))).0;
-    asked + inner + own.read(&run).iter().sum::<u32>()
-}
-
-#[test]
-fn a_paused_run_with_lists_is_taken_up_where_the_stacks_stand_higher() {
-    let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
-        root.begin(listed_across_pause(2))
-    }) else {
-        panic!("the run waits on its first question")
-    };
-    for waits in [false, true] {
-        let (value, _) = finished(
-            &kept,
-            drive(&kept, (), u64::MAX, |root| {
-                root.begin(host_with_lists(&kept, paused, waits))
-            }),
-        );
-        assert_eq!(value, 10 + (6 + 40 + 30) + 30);
-        assert_eq!(lists_alive(), 0);
-    }
-}
-
 /// A count kept in the run's state: each call adds its number before it
 /// waits, and what it was answered after.
 #[waits]
@@ -860,89 +679,6 @@ fn a_run_reads_and_writes_its_state_and_keeps_it_where_it_waits() {
             "a nested run has its own state, and the run's is back after it"
         );
     }
-}
-
-/// A callee that changes a value its caller owns, across its own waits,
-/// and owns one of its own, dropped when it ends.
-#[waits]
-fn appends(owned: Owned<Vec<u32>>, count: u32, waits: bool) -> u32 {
-    let mine = Owned::new(run, vec![7_u32; 3]);
-    for index in 0..count {
-        let asked = tenfold(index, waits).await;
-        owned.with(run, |items| items.push(asked));
-        mine.with(run, |items| items.push(asked));
-    }
-    mine.with(run, |items| items.len() as u32)
-}
-
-#[waits]
-fn appended(count: u32, waits: bool) -> u32 {
-    let owned = Owned::new(run, vec![1_u32, 2]);
-    let made = appends(owned, count, waits).await;
-    let after = tenfold(1, waits).await;
-    owned.with(run, |items| items.iter().sum::<u32>()) + made * 1000 + after
-}
-
-#[test]
-fn an_owned_value_crosses_awaits_and_is_dropped_with_its_frame() {
-    let kept = Kept::new();
-    for waits in [false, true] {
-        for count in [0, 1, 5] {
-            let (value, asked) = finished(
-                &kept,
-                drive(&kept, (), u64::MAX, |root| {
-                    root.begin(appended(count, waits))
-                }),
-            );
-            let items: u32 = 3 + (0..count).map(|index| index * 10).sum::<u32>();
-            assert_eq!(value, items + (3 + count) * 1000 + 10, "count {count}");
-            assert_eq!(asked.len(), if waits { count as usize + 1 } else { 0 });
-            assert_eq!(owned_alive(), 0, "the run's owned values are dropped");
-        }
-    }
-}
-
-/// An owned value changed before a pause and after it.
-#[waits]
-fn owned_across_pause(number: u32) -> u32 {
-    let owned = Owned::new(run, vec![number]);
-    let first = tenfold(number, true).await;
-    owned.with(run, |items| items.push(first));
-    let second = tenfold(number + 1, true).await;
-    owned.with(run, |items| items.push(second));
-    owned.get(run).iter().sum()
-}
-
-#[test]
-fn each_copy_of_a_paused_run_owns_its_values() {
-    let kept = Kept::new();
-    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
-        root.begin(owned_across_pause(2))
-    }) else {
-        panic!("the run waits on its first question")
-    };
-    assert_eq!(
-        owned_alive(),
-        0,
-        "a pause leaves no owned value on the stacks"
-    );
-    for reply in [100, 7, 100] {
-        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
-        assert_eq!(finished(&kept, driven), (2 + reply + 30, vec![3]));
-        assert_eq!(owned_alive(), 0);
-    }
-}
-
-#[test]
-#[should_panic(expected = "an owned value is lent once at a time")]
-fn an_owned_value_is_lent_once_at_a_time() {
-    #[waits]
-    fn twice() -> u32 {
-        let owned = Owned::new(run, vec![1_u32]);
-        owned.with(run, |_| owned.with(run, |items| items.len() as u32))
-    }
-    let kept = Kept::new();
-    let _ = drive(&kept, (), u64::MAX, |root| root.begin(twice()));
 }
 
 /// What the tests of the region read through: the region of their run,
@@ -1063,4 +799,245 @@ fn a_nested_run_freezes_in_a_region_of_its_own() {
         root.begin(Reading { region }.hosts(0))
     });
     assert_eq!(finished(&kept, driven), (1, vec![]));
+}
+
+impl<'run> Reading<'run> {
+    /// A map and a list grown across waits, each version read after:
+    /// the map of `0..count` to its tenfold, as answered, and the list of
+    /// the answers, the first set to the count.
+    #[waits]
+    fn grown_frozen(self, count: u32) -> u32 {
+        let mut map = FrozenMap::new();
+        let mut list = FrozenList::new();
+        let mut versions: Chain<'run, FrozenMap<'run, u32, u32>> = Chain::EMPTY;
+        for number in 0..count {
+            let answer = ask(Tenfold(number)).await.unwrap_or(0);
+            versions = versions.with(self.region, map);
+            map = map.insert(self.region, number, answer);
+            list = list.push(self.region, answer);
+        }
+        // Every version holds the keys inserted before it, and no other.
+        for (made, version) in versions.last_first().enumerate() {
+            let length = count as usize - 1 - made;
+            assert_eq!(version.len(), length);
+            for number in 0..count {
+                let held = version.get(&number);
+                assert_eq!(held, (number < length as u32).then_some(number * 10));
+            }
+        }
+        map = map.insert(self.region, 3, 0);
+        list = list.set(self.region, 0, count);
+        assert_eq!(
+            (map.len(), map.get(&3), list.get(count as usize)),
+            (count as usize, Some(0), None)
+        );
+        list.iter().sum::<u32>() + map.get(&(count - 1)).unwrap_or(0)
+    }
+}
+
+#[test]
+fn a_frozen_map_and_list_keep_every_version() {
+    let kept = Kept::new();
+    let count = 200;
+    let expected = (1..count).map(|number| number * 10).sum::<u32>() + count + (count - 1) * 10;
+    let driven = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.grown_frozen(count))
+    });
+    assert_eq!(finished(&kept, driven).0, expected);
+}
+
+impl<'run> Reading<'run> {
+    /// Two arrays grown in turn across waits, and an older version of
+    /// one grown apart: each reads what was pushed to it.
+    #[waits]
+    fn arrays_in_turn(self, count: u32) -> u32 {
+        let mut answers = FrozenArray::new();
+        let mut numbers = FrozenArray::new();
+        let mut older = FrozenArray::new();
+        for number in 0..count {
+            let answer = ask(Tenfold(number)).await.unwrap_or(0);
+            answers = answers.push(self.region, answer);
+            numbers = numbers.push(self.region, number);
+            if number == count / 2 {
+                older = numbers;
+            }
+        }
+        let apart = older.push(self.region, 7);
+        let grown = numbers.push(self.region, 8);
+        assert_eq!(apart.len(), count as usize / 2 + 2);
+        assert_eq!(
+            (
+                apart[apart.len() - 1],
+                apart[..apart.len() - 1] == numbers.read()[..apart.len() - 1]
+            ),
+            (7, true)
+        );
+        assert_eq!((grown[count as usize], numbers.len()), (8, count as usize));
+        assert!(
+            answers
+                .read()
+                .iter()
+                .copied()
+                .eq((0..count).map(|number| number * 10))
+        );
+        answers.read().iter().sum::<u32>() + numbers.read().iter().sum::<u32>()
+    }
+}
+
+#[test]
+fn arrays_grown_in_turn_keep_their_items() {
+    let kept = Kept::new();
+    let count = 100;
+    let driven = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.arrays_in_turn(count))
+    });
+    assert_eq!(finished(&kept, driven).0, (0..count).sum::<u32>() * 11);
+}
+
+std::thread_local! {
+    /// The values owned by runs of this thread that were dropped.
+    static DROPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A value a run owns, which counts its drop.
+struct Counted(u32);
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        DROPPED.with(|dropped| dropped.set(dropped.get() + 1));
+    }
+}
+
+fn dropped() -> usize {
+    DROPPED.with(std::cell::Cell::get)
+}
+
+impl<'run> Reading<'run> {
+    /// The sum of `count` items it freezes and of a value it owns, with
+    /// a wait between: a result that holds no borrow, so the call gives
+    /// back what it froze.
+    #[waits]
+    fn frozen_sum(self, count: u32, waits: bool) -> u32 {
+        let items = self.region.freeze_each(0..count);
+        let owned = self.region.own(Counted(count));
+        let asked = tenfold(count, waits).await;
+        items.iter().sum::<u32>() + owned.0 + asked
+    }
+
+    /// `count` items frozen and given back: a result that holds a borrow,
+    /// so nothing is given back.
+    #[waits]
+    fn frozen_items(self, count: u32, waits: bool) -> &'run [u32] {
+        let items = self.region.freeze_each(0..count);
+        let _ = tenfold(count, waits).await;
+        items
+    }
+
+    /// A callee that extends its caller's slice in place, and gives it
+    /// back with the rest of what it froze.
+    #[waits]
+    fn extends(self, items: &'run [u32], waits: bool) -> u32 {
+        let longer = self.region.with(items, 99);
+        let _ = tenfold(1, waits).await;
+        longer.iter().sum()
+    }
+
+    /// Calls that give back and one that does not, each read after: what
+    /// the caller holds is below every mark given back.
+    #[waits]
+    fn gives_back(self, waits: bool) -> u32 {
+        let mine = self.region.freeze(&[1, 2, 3]);
+        let before = region_in_use();
+        let mut total = 0;
+        for count in 1..20 {
+            total += self.frozen_sum(count, waits).await;
+            if !waits {
+                assert_eq!(
+                    region_in_use(),
+                    before,
+                    "a call that gives back leaves the region as it was"
+                );
+            }
+        }
+        let kept = self.frozen_items(5, waits).await;
+        let extended = self.extends(mine, waits).await;
+        let grown = self.region.with(mine, 4);
+        let more = self.frozen_sum(30, waits).await;
+        assert_eq!(
+            (mine, kept, grown),
+            (&[1, 2, 3][..], &[0, 1, 2, 3, 4][..], &[1, 2, 3, 4][..])
+        );
+        total + kept.iter().sum::<u32>() + extended + more
+    }
+}
+
+#[test]
+fn a_call_whose_result_holds_no_borrow_gives_back_what_it_froze() {
+    let expected = |count: u32| (0..count).sum::<u32>() + count + count * 10;
+    let total = (1..20).map(expected).sum::<u32>() + 10 + 105 + expected(30);
+    for waits in [false, true] {
+        let kept = Kept::new();
+        let before = dropped();
+        let driven = drive(&kept, (), u64::MAX, |root| {
+            let region = root.region();
+            root.begin(Reading { region }.gives_back(waits))
+        });
+        assert_eq!(finished(&kept, driven).0, total);
+        drop(kept);
+        assert_eq!(dropped() - before, 20, "each owned value is dropped once");
+    }
+}
+
+#[test]
+fn a_paused_run_and_its_copies_drop_what_they_own_once() {
+    let kept = Kept::new();
+    let before = dropped();
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.frozen_sum(3, true))
+    }) else {
+        panic!("the run waits on its question")
+    };
+    for reply in [30, 7] {
+        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        assert_eq!(finished(&kept, driven).0, 3 + 3 + reply);
+    }
+    assert_eq!(dropped(), before, "the paused run's value is in its kept");
+    drop(kept);
+    assert_eq!(dropped() - before, 1);
+}
+
+impl<'run> Reading<'run> {
+    /// An array grown before a pause and after it: each copy taken up
+    /// pushes to the array whose room moved into the `Kept`.
+    #[waits]
+    fn array_across_pause(self) -> u32 {
+        let mut items = FrozenArray::new();
+        for number in 0..3 {
+            items = items.push(self.region, number);
+        }
+        let asked = ask(Tenfold(1)).await.unwrap_or(0);
+        let after = items.push(self.region, asked);
+        let again = after.push(self.region, 5);
+        assert_eq!(after.read(), &[0, 1, 2, asked]);
+        assert_eq!(again.read(), &[0, 1, 2, asked, 5]);
+        again.iter().sum()
+    }
+}
+
+#[test]
+fn each_copy_of_a_paused_run_pushes_to_its_array_alone() {
+    let kept = Kept::new();
+    let Driven::Waits(_, paused) = drive(&kept, (), u64::MAX, |root| {
+        let region = root.region();
+        root.begin(Reading { region }.array_across_pause())
+    }) else {
+        panic!("the run waits on its question")
+    };
+    for reply in [30, 7, 30] {
+        let driven = take_up(&kept, paused, Reply::Answer(Ok(reply.id())));
+        assert_eq!(finished(&kept, driven).0, 3 + reply + 5);
+    }
 }

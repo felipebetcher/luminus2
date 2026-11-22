@@ -10,8 +10,8 @@
 use crate::values::Closure;
 use crate::values::Instance;
 use crate::values::Values as ValueList;
+use luminus_rules::InRun;
 use luminus_rules::Root;
-use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Default, Form, Read};
@@ -352,11 +352,9 @@ fn field_type<'w, 'b>(
     closure: Closure,
     before: Array<Value>,
 ) -> Result<Value, Wrong> {
-    let before = Values::of(run, before.read(reader.world));
+    let mut before = before.read(reader.world);
     for index in 0..field {
-        before.push(run, reader.project(whole, index).await?);
+        before = reader.with(before, reader.project(whole, index).await?);
     }
-    reader
-        .binder_type_values(closure, Values::of(run, before.read(&run)))
-        .await
+    reader.binder_type(closure, before).await
 }

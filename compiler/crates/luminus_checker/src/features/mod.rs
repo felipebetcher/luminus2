@@ -45,7 +45,7 @@ pub mod uses;
 pub mod variables;
 
 use luminus_rules::waits;
-use luminus_rules::{Begun, HoldsNoValues, Refusal, Region, Root, ask, rule};
+use luminus_rules::{Begun, HoldsNoRegion, InRun, Refusal, Region, Root, ask, rule};
 use luminus_terms::Term;
 
 use crate::World;
@@ -72,6 +72,12 @@ impl<'w, 'b> Here<'w, 'b, ()> {
             asked,
             region: (),
         }
+    }
+}
+
+impl<'w> InRun<'w> for Here<'w, '_> {
+    fn region(self) -> Region<'w> {
+        self.region
     }
 }
 
@@ -180,7 +186,7 @@ pub(crate) fn computed<'w, 'b, T, Begin>(
     world: &'w World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoValues + 'w,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Wrong>> + Copy + HoldsNoRegion + 'w,
     T: std::fmt::Debug,
 {
     let (budget, result) = waited(Some(asked), budget, begin, world).await?;
@@ -197,7 +203,7 @@ pub(crate) fn stepped<'w, 'b, T, Begin>(
     world: &'w World<'b>,
 ) -> Result<(Budget, T), Refusal>
 where
-    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Refusal>> + Copy + HoldsNoValues + 'w,
+    Begin: for<'run> Fn(Root<'run, 'w>) -> Begun<Result<T, Refusal>> + Copy + HoldsNoRegion + 'w,
     T: std::fmt::Debug,
 {
     let (budget, result) = driven(Some(asked), budget, begin, world).await?;

@@ -27,7 +27,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
-use luminus_rules::{InRun, Values, waits};
+use luminus_rules::{FrozenArray, InRun, waits};
 use luminus_terms::Term;
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
@@ -500,8 +500,8 @@ fn constructed<'w, 'b, 'a>(
     let constructor = taken
         .constructor(world, number)
         .expect("a constructor of the type");
-    let arguments = Values::of(run, &taken.arguments(world)[..taken.parameters]);
-    let fields = Values::new(run);
+    let mut arguments = FrozenArray::of(here, &taken.arguments(world)[..taken.parameters]);
+    let mut fields = FrozenArray::new();
     let mut context = context;
     let type_ = match declared_closure(here, taken, constructor).await? {
         Some(closure) => {
@@ -511,15 +511,15 @@ fn constructed<'w, 'b, 'a>(
             }
             for _ in taken.parameters..count {
                 let field_type = reader
-                    .binder_type_values(closure, arguments)
+                    .binder_type(closure, arguments.read())
                     .await
                     .map_err(refuse)?;
-                arguments.push(run, store.variable(world.depth(context)));
-                fields.push(run, field_type);
+                arguments = arguments.push(here, store.variable(world.depth(context)));
+                fields = fields.push(here, field_type);
                 context = world.bind_variable(context, (field_type, None), taken.fields);
             }
             reader
-                .result_values(closure, arguments)
+                .result(closure, arguments.read())
                 .await
                 .map_err(refuse)?
         }
@@ -540,11 +540,12 @@ fn constructed<'w, 'b, 'a>(
         }
         None => return Err(refuse(Wrong::Malformed)),
     };
-    let value = reader.constructed(constructor, taken.instance, arguments.read(&run));
+    let value = reader.constructed(constructor, taken.instance, arguments.read());
+    let fields = fields.to_vec();
     Ok(Constructed {
         value,
         type_,
-        fields: fields.read(&run).to_vec(),
+        fields,
         context,
     })
 }
@@ -581,7 +582,7 @@ fn index_equations<'w, 'b, 'a>(
     let Some(closure) = declared_closure(here, taken, taken.former).await? else {
         return Err(refuse(Wrong::Malformed));
     };
-    let equations = Values::new(run);
+    let mut equations: &[Equation] = &[];
     for position in taken.parameters..other.len() {
         let left_type = reader
             .binder_type(closure, &taken.arguments(world)[..position])
@@ -591,8 +592,8 @@ fn index_equations<'w, 'b, 'a>(
             .binder_type(closure, &other[..position])
             .await
             .map_err(refuse)?;
-        equations.push(
-            run,
+        equations = here.with(
+            equations,
             Equation {
                 left: taken.arguments(world)[position],
                 right: other[position],
@@ -601,7 +602,7 @@ fn index_equations<'w, 'b, 'a>(
             },
         );
     }
-    Ok(equations.read(&run).to_vec())
+    Ok(equations.to_vec())
 }
 
 /// Whether the constructor `number` fits the type of the scrutinee, and
@@ -624,7 +625,7 @@ pub(crate) fn enter<'w, 'b, 'a>(
                 constructed.context,
             )
         })?;
-    let indices = Values::of(run, &index_equations(here, taken, type_).await?);
+    let indices = here.freeze(&index_equations(here, taken, type_).await?);
     let whole = Equation {
         left: scrutinee,
         right: value,
@@ -632,24 +633,19 @@ pub(crate) fn enter<'w, 'b, 'a>(
         right_type: type_,
     };
     let unifying = Unifying::new(here.reader(), inner);
-    let fitted = match unifying
-        .unify(unifying.freeze(indices.read(&run)))
-        .await
-        .map_err(refuse)?
-    {
+    let fitted = match unifying.unify(indices).await.map_err(refuse)? {
         Some((unifying, left)) if left.is_empty() => unifying
             .unify(unifying.freeze(&[whole]))
             .await
             .map_err(refuse)?
-            .map(|(unifying, after)| (unifying, Values::of(run, after), value)),
-        Some((unifying, left)) => Some((unifying, Values::of(run, left), scrutinee)),
+            .map(|(unifying, after)| (unifying, after, value)),
+        Some((unifying, left)) => Some((unifying, left, scrutinee)),
         None => None,
     };
     let Some((unifying, left, at)) = fitted else {
         // No value of the constructor is at the type: its branch is
         // checked under the equations it began with, nothing solved.
-        let began = Values::of(run, indices.read(&run));
-        began.push(run, whole);
+        let began = here.with(indices, whole);
         let unifying = Unifying::new(here.reader(), inner);
         return Ok(Entry::Omitted(Entered {
             context: inner,
@@ -675,18 +671,18 @@ pub(crate) fn enter<'w, 'b, 'a>(
 #[waits]
 fn one_typed<'w, 'b>(
     unifying: Unifying<'w, 'b>,
-    equations: Values<Equation>,
+    equations: &'w [Equation],
 ) -> Result<Vec<Equation>, Wrong> {
-    let kept = Values::new(run);
-    for equation in equations {
+    let mut kept: &[Equation] = &[];
+    for &equation in equations {
         if unifying
             .same(equation.left_type, equation.right_type)
             .await?
         {
-            kept.push(run, equation);
+            kept = unifying.with(kept, equation);
         }
     }
-    Ok(kept.read(&run).to_vec())
+    Ok(kept.to_vec())
 }
 
 /// Whether `left` and `right` are one, read in `context` at `depth`,
@@ -794,28 +790,26 @@ fn states_exclusion<'w, 'b, 'a>(
             (
                 constructed.value,
                 constructed.type_,
-                Values::of(run, &constructed.fields),
+                here.freeze(&constructed.fields),
             )
         })?;
-    let fields = field_types.len(run);
+    let fields = field_types.len();
     if reader.binders(closure) != fields + 1 {
         return Ok(false);
     }
     let depth = world.depth(context);
-    let variables = Values::new(run);
-    for index in 0..=fields as u32 {
-        variables.push(run, store.variable(depth + index));
-    }
-    for index in 0..field_types.len(run) {
+    let variables =
+        here.freeze_each((0..=fields as u32).map(|index| store.variable(depth + index)));
+    for index in 0..field_types.len() {
         let binder = reader
-            .binder_type_values(closure, Values::of(run, &variables.read(&run)[..index]))
+            .binder_type(closure, &variables[..index])
             .await
             .map_err(refuse)?;
         if !same(
             here,
             context,
             depth + index as u32,
-            (binder, field_types.get(run, index)),
+            (binder, field_types[index]),
         )
         .await
         .map_err(refuse)?
@@ -824,13 +818,10 @@ fn states_exclusion<'w, 'b, 'a>(
         }
     }
     let equation = reader
-        .binder_type_values(closure, Values::of(run, &variables.read(&run)[..fields]))
+        .binder_type(closure, &variables[..fields])
         .await
         .map_err(refuse)?;
-    let result = reader
-        .result_values(closure, variables)
-        .await
-        .map_err(refuse)?;
+    let result = reader.result(closure, variables).await.map_err(refuse)?;
     let inside = depth + fields as u32 + 1;
     let result = here
         .weak_head(result)
@@ -881,16 +872,16 @@ fn states_exclusion<'w, 'b, 'a>(
     let Some(former_closure) = declared_closure(here, taken, taken.former).await? else {
         return Ok(false);
     };
-    let bound = Values::new(run);
-    let of_former = Values::of(run, &taken.arguments(world)[..taken.parameters]);
+    let bound = here.freeze_each((0..indices as u32).map(|index| store.variable(inside + index)));
+    let mut of_former = here.freeze(&taken.arguments(world)[..taken.parameters]);
     for index in 0..indices {
         let at = inside + index as u32;
         let binder = reader
-            .binder_type_values(tuple, bound)
+            .binder_type(tuple, &bound[..index])
             .await
             .map_err(refuse)?;
         let own = reader
-            .binder_type_values(former_closure, of_former)
+            .binder_type(former_closure, of_former)
             .await
             .map_err(refuse)?;
         if !same(here, context, at, (binder, own))
@@ -899,18 +890,13 @@ fn states_exclusion<'w, 'b, 'a>(
         {
             return Ok(false);
         }
-        let variable = store.variable(at);
-        bound.push(run, variable);
-        of_former.push(run, variable);
+        of_former = here.with(of_former, bound[index]);
     }
-    let last = reader
-        .binder_type_values(tuple, bound)
-        .await
-        .map_err(refuse)?;
+    let last = reader.binder_type(tuple, bound).await.map_err(refuse)?;
     let family = store.value(Node::Rigid {
         global: taken.former,
         instance: taken.instance,
-        arguments: store.values(of_former.read(&run)),
+        arguments: store.values(of_former),
     });
     let at = inside + indices as u32;
     if !same(here, context, at, (last, family))
@@ -982,7 +968,7 @@ pub(crate) fn respected<'w, 'b, 'a>(
     let depth = world.depth(context);
     let (one, other) = (store.variable(depth), store.variable(depth + 1));
     let relation = reader
-        .apply_values(*related, Values::of(run, &[one, other]))
+        .apply(*related, here.freeze(&[one, other]))
         .await
         .map_err(refuse)?;
     let inside = world.bind(
@@ -1170,20 +1156,20 @@ fn constructor_fits<'w, 'b>(
             (
                 constructed.value,
                 constructed.type_,
-                Values::of(run, &constructed.fields),
+                here.freeze(&constructed.fields),
                 constructed.context,
             )
         })?;
-    let indices = Values::of(run, &index_equations(here, taken, type_).await?);
+    let indices = here.freeze(&index_equations(here, taken, type_).await?);
     let unifying = Unifying::new(here.reader(), context);
     let fits = unifying
-        .unify(unifying.freeze(indices.read(&run)))
+        .unify(indices)
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     let constructed = Constructed {
         value,
         type_,
-        fields: fields.read(&run).to_vec(),
+        fields: fields.to_vec(),
         context,
     };
     Ok((constructed, fits.is_some()))

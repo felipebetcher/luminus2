@@ -28,8 +28,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Array, Feature, Refusal, ask, indices, rule};
-use luminus_rules::{Owned, waits};
-use luminus_structures::Map;
+use luminus_rules::{Chain, FrozenMap, InRun, waits};
 use luminus_terms::arithmetic::Certificate;
 use luminus_terms::{Form, Judgment, Read, Term};
 
@@ -160,19 +159,22 @@ fn opened<'w, 'b>(reader: Reader<'w, 'b>, goal: Value, locals: u32) -> Result<Op
     if count < locals as usize {
         return Err(Wrong::Malformed);
     }
-    let values = luminus_rules::Values::new(run);
-    let hypotheses = luminus_rules::Values::new(run);
+    let values = reader.freeze_each((0..count as u32).map(|place| store.variable(place)));
+    let mut hypotheses = Chain::EMPTY;
     let mut context = reader.context;
     for place in 0..count {
-        let type_ = reader.binder_type_values(closure, values).await?;
+        let type_ = reader.binder_type(closure, &values[..place]).await?;
         if place >= locals as usize {
-            hypotheses.push(run, type_);
+            hypotheses = hypotheses.with(reader, type_);
         }
-        values.push(run, store.variable(place as u32));
         context = world.bind(context, type_, None);
     }
-    let hypotheses = store.values(hypotheses.read(&run));
-    let proved = reader.result_values(closure, values).await?;
+    let hypotheses = {
+        let mut types: Vec<Value> = hypotheses.last_first().collect();
+        types.reverse();
+        store.values(&types)
+    };
+    let proved = reader.result(closure, values).await?;
     Ok(Opened {
         context,
         hypotheses,
@@ -208,13 +210,12 @@ fn refuted<'w, 'b, 'a>(
     depths: Array<(Value, u64)>,
 ) -> Result<Vec<Wanted>, Wrong> {
     let world = reader.world;
-    let depths = {
-        let mut reaches = Map::default();
-        for &(of, word) in depths.read(world) {
-            reaches.insert(of, world.reach(word));
-        }
-        Owned::new(run, reaches)
-    };
+    let depths = depths
+        .read(world)
+        .iter()
+        .fold(FrozenMap::new(), |reaches, &(of, word)| {
+            reaches.insert(reader, of, reader.own(world.reach(word)))
+        });
     let (hypotheses, proved) = (reader.store().list(opened.hypotheses), opened.proved);
     let count = reader.world.depth(opened.context);
     // The binders are the variables of what is read, typed in its context.

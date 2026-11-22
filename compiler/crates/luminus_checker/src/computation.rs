@@ -33,7 +33,7 @@
 
 use luminus_structures::{Map, Set};
 
-use luminus_terms::{Block, Declaration, Form, Known, Read, Stating, Target, Term};
+use luminus_terms::{Block, Declaration, Form, Known, Read, Stating, Target, Term, Terms};
 
 use crate::World;
 use crate::convert::Comparison;
@@ -42,7 +42,7 @@ use crate::values::{
     Elimination, Environment, Global, Head, Instance, Node, Refinements, Source, Spine, Value,
 };
 use crate::world::{Clock, Context, Wrong};
-use luminus_rules::{Values, waits};
+use luminus_rules::{FrozenArray, InRun, waits};
 
 /// A rule of computation, as its lemma states it.
 #[derive(Clone, Copy, Debug)]
@@ -152,11 +152,11 @@ impl<'w, 'b> Reader<'w, 'b> {
                 (Some(rules), Some(Elimination::Apply(arguments)))
                     if !rules.on(global).is_empty() =>
                 {
-                    Some(Values::of(run, store.list(*arguments)))
+                    Some(store.list(*arguments))
                 }
                 _ => None,
             };
-            (Values::of(run, &eliminations), called)
+            (self.freeze(&eliminations), called)
         };
         let Some(arguments) = called else {
             let Some(body) = body else {
@@ -165,18 +165,18 @@ impl<'w, 'b> Reader<'w, 'b> {
             let value = self
                 .evaluate(global.source, instance, Environment::EMPTY, body)
                 .await?;
-            return self.eliminate_values(value, eliminations).await.map(Some);
+            return self.eliminate(value, eliminations).await.map(Some);
         };
-        let rest = Values::of(run, &eliminations.read(&run)[1..]);
+        let rest = &eliminations[1..];
         let unfolded = match body {
             Some(body) => {
                 let function = self
                     .evaluate(global.source, instance, Environment::EMPTY, body)
                     .await?;
-                let value = self.apply_values(function, arguments).await?;
+                let value = self.apply(function, arguments).await?;
                 let head = self.weak_head(value).await?;
                 if !matches!(store.node(head), Node::Waits { .. }) {
-                    return self.eliminate_values(head, rest).await.map(Some);
+                    return self.eliminate(head, rest).await.map(Some);
                 }
                 Some(head)
             }
@@ -187,7 +187,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             None => unfolded,
         };
         match read {
-            Some(value) => self.eliminate_values(value, rest).await.map(Some),
+            Some(value) => self.eliminate(value, rest).await.map(Some),
             None => Ok(None),
         }
     }
@@ -195,45 +195,36 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The call of `global` at `arguments` read by the first rule in
     /// force that matches it.
     #[waits]
-    fn read_by_rule(
-        self,
-        global: Global,
-        arguments: Values<Value>,
-    ) -> Result<Option<Value>, Wrong> {
+    fn read_by_rule(self, global: Global, arguments: &'w [Value]) -> Result<Option<Value>, Wrong> {
         let Some(rules) = self.rules() else {
             return Ok(None);
         };
         for rule in rules.on(global) {
-            if rule.arity != arguments.len(run) {
+            if rule.arity != arguments.len() {
                 continue;
             }
             let block = self.world.source(rule.lemma.source);
-            let patterns: Values<Term> = match block.form(rule.left) {
-                Form::Application { arguments, .. } => {
-                    let patterns = Values::new(run);
-                    for pattern in arguments.iter() {
-                        patterns.push(run, pattern);
-                    }
-                    patterns
-                }
-                _ => Values::new(run),
+            let patterns = match block.form(rule.left) {
+                Form::Application { arguments, .. } => Some(arguments),
+                _ => None,
             };
+            let count = patterns.map_or(0, Terms::len);
             // Each parameter met, with the value it is bound to.
-            let bound = Values::new(run);
-            let mut all = true;
-            for index in 0..patterns.len(run).min(arguments.len(run)) {
-                let (pattern, value) = (patterns.get(run, index), arguments.get(run, index));
-                if !self.matches(rule, pattern, value, bound).await? {
-                    all = false;
+            let mut bound = Some(FrozenArray::new());
+            for index in 0..count.min(arguments.len()) {
+                let (Some(patterns), Some(met)) = (patterns, bound) else {
                     break;
-                }
+                };
+                bound = self
+                    .matches(rule, patterns.get(index), arguments[index], met)
+                    .await?;
             }
-            if !all {
+            let Some(bound) = bound else {
                 continue;
-            }
+            };
             let mut environment = Environment::EMPTY;
             for binder in 0..rule.binders as usize {
-                let value = bound_value(bound.read(&run), binder).ok_or(Wrong::NoRule)?;
+                let value = bound_value(&bound, binder).ok_or(Wrong::NoRule)?;
                 environment = self.store().push(environment, value);
             }
             return self
@@ -245,15 +236,17 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 
     /// Whether `value` matches `pattern`, a part of the left side of
-    /// `rule`, the parameters met so far in `bound`, each with its value.
+    /// `rule`, the parameters met so far in `bound`, each with its value:
+    /// `bound` with the parameters the match meets, none where it does
+    /// not match.
     #[waits]
     fn matches(
         self,
         rule: &'w Rule,
         pattern: Term,
         value: Value,
-        bound: Values<(usize, Value)>,
-    ) -> Result<bool, Wrong> {
+        bound: Bound<'w>,
+    ) -> Result<Option<Bound<'w>>, Wrong> {
         let block = self.world.source(rule.lemma.source);
         let source = rule.lemma.source;
         match block.form(pattern) {
@@ -262,12 +255,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     .binders
                     .checked_sub(index + 1)
                     .ok_or(Wrong::Malformed)? as usize;
-                return match bound_value(bound.read(&run), binder) {
-                    None => {
-                        bound.push(run, (binder, value));
-                        Ok(true)
-                    }
-                    Some(met) => self.converts(met, value).await,
+                return match bound_value(&bound, binder) {
+                    None => Ok(Some(bound.push(self, (binder, value)))),
+                    Some(met) => Ok(self.converts(met, value).await?.then_some(bound)),
                 };
             }
             // A part that names no parameter is the value it is.
@@ -275,20 +265,23 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let written = self
                     .evaluate(source, rule.instance, Environment::EMPTY, pattern)
                     .await?;
-                return self.converts(written, value).await;
+                return Ok(self.converts(written, value).await?.then_some(bound));
             }
             Form::List { items, .. } => {
                 let mut rest = value;
+                let mut bound = bound;
                 for index in 0..items.len() {
                     let Some([head, tail]) = self.list_parts(rest).await? else {
-                        return Ok(false);
+                        return Ok(None);
                     };
-                    if !self.matches(rule, items.get(index), head, bound).await? {
-                        return Ok(false);
-                    }
+                    let Some(met) = self.matches(rule, items.get(index), head, bound).await? else {
+                        return Ok(None);
+                    };
+                    bound = met;
                     rest = tail;
                 }
-                return Ok(self.list_parts(rest).await?.is_none() && self.is_nil(rest).await?);
+                let ends = self.list_parts(rest).await?.is_none() && self.is_nil(rest).await?;
+                return Ok(ends.then_some(bound));
             }
             _ => {}
         }
@@ -296,60 +289,51 @@ impl<'w, 'b> Reader<'w, 'b> {
             Form::Application {
                 function,
                 arguments,
-            } => {
-                let patterns = Values::new(run);
-                for pattern in arguments.iter() {
-                    patterns.push(run, pattern);
-                }
-                (function, patterns)
-            }
-            _ => (pattern, Values::new(run)),
+            } => (function, Some(arguments)),
+            _ => (pattern, None),
         };
         let Form::Mention(target, site) = block.form(head) else {
-            return Ok(false);
+            return Ok(None);
         };
         let (member, _) = self.global(source, rule.instance, target, site);
-        let arguments = Values::new(run);
-        if !self
-            .applied_as(member, patterns.len(run), value, arguments)
-            .await?
-        {
-            return Ok(false);
+        let count = patterns.map_or(0, Terms::len);
+        let Some(arguments) = self.applied_as(member, count, value).await? else {
+            return Ok(None);
+        };
+        let mut bound = bound;
+        for index in 0..count.min(arguments.len()) {
+            let Some(patterns) = patterns else {
+                break;
+            };
+            let Some(met) = self
+                .matches(rule, patterns.get(index), arguments[index], bound)
+                .await?
+            else {
+                return Ok(None);
+            };
+            bound = met;
         }
-        for index in 0..patterns.len(run).min(arguments.len(run)) {
-            let (pattern, argument) = (patterns.get(run, index), arguments.get(run, index));
-            if !self.matches(rule, pattern, argument, bound).await? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(Some(bound))
     }
 
-    /// Whether `value` reads as `member` applied to `count` arguments,
-    /// read one step at a time until it is: its arguments pushed to
-    /// `arguments`.
+    /// The arguments of `value` where it reads as `member` applied to
+    /// `count` arguments, read one step at a time until it is; none where
+    /// it does not.
     #[waits]
     fn applied_as(
         self,
         member: Global,
         count: usize,
         value: Value,
-        arguments: Values<Value>,
-    ) -> Result<bool, Wrong> {
+    ) -> Result<Option<&'w [Value]>, Wrong> {
         let store = self.store();
         let mut value = value;
         loop {
-            let found = match self.rigid_parts(value) {
-                Some((global, _, found)) if global == member && found.len() == count => {
-                    Some(Values::of(run, &found))
-                }
-                _ => None,
-            };
-            if let Some(found) = found {
-                for argument in found.read(&run) {
-                    arguments.push(run, *argument);
-                }
-                return Ok(true);
+            if let Some((global, _, found)) = self.rigid_parts(value)
+                && global == member
+                && found.len() == count
+            {
+                return Ok(Some(self.freeze(&found)));
             }
             if let Node::Waits {
                 head: Head::Global(global, _),
@@ -364,16 +348,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                     }
                     _ => None,
                 };
-                if let Some(given) = given {
-                    for argument in given {
-                        arguments.push(run, *argument);
-                    }
-                    return Ok(true);
+                if given.is_some() {
+                    return Ok(given);
                 }
             }
             match self.open(value).await? {
                 Some(opened) => value = opened,
-                None => return Ok(false),
+                None => return Ok(None),
             }
         }
     }
@@ -491,6 +472,9 @@ impl<'w, 'b, R: Copy> Reader<'w, 'b, R> {
 }
 
 /// The value `bound` gives `binder`, where it gives one.
+/// The parameters of a rule met so far in a match, each with its value.
+type Bound<'w> = FrozenArray<'w, (usize, Value)>;
+
 fn bound_value(bound: &[(usize, Value)], binder: usize) -> Option<Value> {
     bound
         .iter()

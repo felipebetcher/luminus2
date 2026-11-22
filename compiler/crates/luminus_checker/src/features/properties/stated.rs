@@ -18,8 +18,8 @@
 //!
 //! Time: the class of the type, past the read of its binders.
 
+use luminus_rules::InRun;
 use luminus_rules::Root;
-use luminus_rules::Values;
 use luminus_rules::waits;
 use luminus_rules::{Array, Question, Refusal, ValueId, ask, indices, rule};
 use luminus_terms::{Class, Declaration, Form, Kind, Known, Member, Read, Table};
@@ -264,13 +264,8 @@ fn ends_in<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<(Value, Value
     let mut result = head;
     if let Node::FunctionType { closure, .. } = world.store.node(head) {
         let count = reader.binders(closure) as u32;
-        let variables = Values::new(run);
-        for level in 0..count {
-            variables.push(run, world.store.variable(level));
-        }
-        let under = reader
-            .result_values(closure, Values::of(run, variables.read(&run)))
-            .await?;
+        let variables = reader.freeze_each((0..count).map(|level| world.store.variable(level)));
+        let under = reader.result(closure, variables).await?;
         result = reader.weak_head(under).await?;
     }
     Ok((head, result))

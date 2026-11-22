@@ -33,7 +33,7 @@
 //! of the calls in progress, on the run's stacks, and what they froze, in
 //! the run's region.
 
-use luminus_rules::{Chain, InRun, Region, Values, waits};
+use luminus_rules::{Chain, InRun, Region, waits};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -86,47 +86,6 @@ impl<'w, 'b> Reader<'w, 'b, ()> {
 impl<'w> InRun<'w> for Reader<'w, '_> {
     fn region(self) -> Region<'w> {
         self.region
-    }
-}
-
-/// Entries for the callers that keep their arguments in a list of the
-/// run (`Values`): each freezes the list and calls the function that
-/// reads a slice.
-impl<'w, 'b> Reader<'w, 'b> {
-    /// `apply`, with `arguments` a list of the run.
-    #[waits]
-    pub fn apply_values(self, function: Value, arguments: Values<Value>) -> Result<Value, Wrong> {
-        let arguments = self.freeze(arguments.read(&run));
-        self.apply(function, arguments).await
-    }
-
-    /// `binder_type`, with `before` a list of the run.
-    #[waits]
-    pub fn binder_type_values(
-        self,
-        closure: Closure,
-        before: Values<Value>,
-    ) -> Result<Value, Wrong> {
-        let before = self.freeze(before.read(&run));
-        self.binder_type(closure, before).await
-    }
-
-    /// `result`, with `binders` a list of the run.
-    #[waits]
-    pub fn result_values(self, closure: Closure, binders: Values<Value>) -> Result<Value, Wrong> {
-        let binders = self.freeze(binders.read(&run));
-        self.result(closure, binders).await
-    }
-
-    /// `eliminate`, with `eliminations` a list of the run.
-    #[waits]
-    pub fn eliminate_values(
-        self,
-        value: Value,
-        eliminations: Values<Elimination>,
-    ) -> Result<Value, Wrong> {
-        let eliminations = self.freeze(eliminations.read(&run));
-        self.eliminate(value, eliminations).await
     }
 }
 
