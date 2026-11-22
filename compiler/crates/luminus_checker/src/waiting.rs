@@ -18,14 +18,10 @@
 //! nothing in it runs twice. Test builds take each pause up twice more
 //! from copies, which must end alike.
 //!
-//! **A plain computation** runs only where the words of a fault are
-//! written, once the rules ended (`for_words`), on a `Work` with no
-//! reply. It runs a waiting computation as a run nested on the thread's
-//! stacks (`Work::driven`): where that would wait for an answer, the run
-//! is dropped and the work stops, giving `Wrong::Stopped`, which unwinds
-//! by `?`. A fault caught on the way passes a stop on (`caught`), as it
-//! passes on the budget spent and an answer refused. A waiting
-//! computation calls no plain code.
+//! **The words of a fault**, written once the rules ended, run a
+//! waiting computation with no rule to drive it (`for_words`): where it
+//! would wait for an answer, the run is dropped, and the words say
+//! nothing of what it would have given.
 //!
 //! A computation is a pure function of its arguments and the replies it
 //! holds, so what a rule says, and what it asks, follow from its
@@ -63,20 +59,13 @@ use crate::world::{Asked, Wrong};
 pub(crate) struct Computed {
     /// Computations run (`driven`).
     pub(crate) computations: Tally,
-    /// Computations that stopped at a question at least once.
+    /// Computations that waited for an answer at least once.
     pub(crate) stopped: Tally,
-    /// Steps of a rule taken again from their start.
-    pub(crate) taken_again: Tally,
-    /// Steps of computation run again: those a run that takes up a
-    /// stop runs before it is back where it stopped.
-    pub(crate) steps_again: Tally,
-    /// Waits of runs in place (`waited`), and the trials of test builds:
+    /// Waits of runs in place (`driven`), and the trials of test builds:
     /// each pause taken up twice from copies, which end alike.
     pub(crate) waited_in_place: Tally,
     pub(crate) trials: Tally,
     pub(crate) trial_instructions: Tally,
-    /// Waiting computations run from plain code (`Work::driven`).
-    pub(crate) nested_runs: Tally,
 }
 
 /// A question a computation reads the answer of.
@@ -127,71 +116,6 @@ impl Default for Budget {
     }
 }
 
-/// A plain computation's run, where a fault's words are written
-/// (`for_words`): the budget it spends, and the question it stopped for.
-pub struct Work<'a> {
-    budget: &'a mut Budget,
-    kept: &'a Kept,
-    /// The question the run stopped for: once it stopped, it reads no
-    /// answer.
-    stopped: Option<Wanted>,
-}
-
-impl Work<'_> {
-    /// `call`, a waiting computation, run from plain code on the budget
-    /// of this work, as a run nested on top of the thread's stacks. Where
-    /// it would wait for an answer, the run is dropped and the work stops
-    /// for that answer.
-    pub(crate) fn driven<'run, T, W>(&mut self, call: W) -> Result<T, Wrong>
-    where
-        W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
-    {
-        if self.stopped.is_some() {
-            return Err(Wrong::Stopped);
-        }
-        let floor = reads_now();
-        let carried = Computing {
-            budget: *self.budget,
-            at: None,
-            waits_on: None,
-            reads: floor,
-            again: None,
-            steps_again: 0,
-        };
-        let (result, left) = match drive(self.kept, carried, call) {
-            Driven::Done(result, left) => (result, left),
-            Driven::Waits(_, paused) => {
-                let left = paused.state();
-                debug_assert!(
-                    left.waits_on.is_some(),
-                    "a run that waits names its question"
-                );
-                self.stopped = left.waits_on;
-                (Err(Wrong::Stopped), left)
-            }
-        };
-        self.budget.steps = left.budget.steps;
-        READS.with(|reads| reads.borrow_mut().truncate(floor));
-        result
-    }
-}
-
-/// A waiting computation, as plain code runs it (`Work::driven`).
-pub(crate) trait RunFromPlain<'run, T>:
-    Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues
-{
-    /// The computation run on `work`, as a run nested on top of the
-    /// thread's stacks.
-    fn driven(self, work: &mut Work<'_>) -> Result<T, Wrong> {
-        work.driven(self)
-    }
-}
-
-impl<'run, T, W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues> RunFromPlain<'run, T>
-    for W
-{
-}
-
 /// `reads`, each once, in the order first read.
 fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
     let mut first: Vec<Wanted> = Vec::new();
@@ -210,15 +134,10 @@ fn first_reads(store: &crate::values::Store, reads: &[Wanted]) -> Reads {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Computing {
     budget: Budget,
-    /// The question of the rule that drives the run; none in a run nested
-    /// in plain code, which never takes up (`Work::driven`).
+    /// The question of the rule that drives the run, where one does.
     at: Option<Asked>,
     waits_on: Option<Wanted>,
     reads: usize,
-    /// For the measure: where the run is short of where it stopped, and
-    /// the steps it runs again.
-    again: Option<Wanted>,
-    steps_again: u64,
 }
 
 std::thread_local! {
@@ -236,12 +155,7 @@ fn reads_now() -> usize {
 
 /// One step of the computation `run` runs: refused past the budget.
 pub(crate) fn step(run: Run<'_, '_>) -> Result<(), Wrong> {
-    run.state(|computing: &mut Computing| {
-        if computing.again.is_some() {
-            computing.steps_again += 1;
-        }
-        computing.budget.spend()
-    })
+    run.state(|computing: &mut Computing| computing.budget.spend())
 }
 
 /// Where the answers `run` reads from here on start, counted from its
@@ -257,11 +171,11 @@ pub(crate) fn read_since(run: Run<'_, '_>, store: &crate::values::Store, mark: u
 }
 
 /// `result`, its fault given to the caller to read, and what keeps a
-/// computation from ending passed on: the budget spent, or a stop for an
-/// answer. A caller that reads a fault as "no" reads it through this.
+/// computation from ending passed on: the budget spent, or an answer
+/// refused. A caller that reads a fault as "no" reads it through this.
 pub(crate) fn caught<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Wrong> {
     match result {
-        Err(halt @ (Wrong::Bound | Wrong::Stopped | Wrong::Refused(_))) => Err(halt),
+        Err(halt @ (Wrong::Bound | Wrong::Refused(_))) => Err(halt),
         result => Ok(result),
     }
 }
@@ -292,11 +206,6 @@ impl Reader<'_, '_> {
                 answer
             }
         };
-        run.state(|computing: &mut Computing| {
-            if computing.again == Some(wanted) {
-                computing.again = None;
-            }
-        });
         READS.with(|reads| reads.borrow_mut().push(wanted));
         Ok(answer)
     }
@@ -351,10 +260,6 @@ where
     T: std::fmt::Debug,
 {
     let (budget, result) = driven(at, budget, begin, world).await?;
-    debug_assert!(
-        !matches!(result, Err(Wrong::Stopped)),
-        "a run that waits in place does not stop"
-    );
     match result {
         Err(Wrong::Refused(refusal)) => Err(refusal),
         result => Ok((budget, result)),
@@ -382,13 +287,11 @@ where
         at,
         waits_on: None,
         reads: floor,
-        again: None,
-        steps_again: 0,
     };
     // Only the paused run and the verb it waits on are kept across a
     // wait: what it gives is read where it ends.
     let (mut verb, mut paused) = match drive(&world.kept, carried, begin()) {
-        Driven::Done(result, left) => return Ok(ended(world, floor, result, left)),
+        Driven::Done(result, left) => return Ok(ended(floor, result, left)),
         Driven::Waits(verb, paused) => (verb, paused),
     };
     world.computed.stopped.add(1);
@@ -431,7 +334,7 @@ where
         }
         paused.state_mut().reads = restored();
         match take_up(&world.kept, paused, reply) {
-            Driven::Done(result, left) => return Ok(ended(world, floor, result, left)),
+            Driven::Done(result, left) => return Ok(ended(floor, result, left)),
             Driven::Waits(next, again) => (verb, paused) = (next, again),
         }
     }
@@ -439,9 +342,8 @@ where
 
 /// What a run that ended gives, with the budget it left, its reads
 /// dropped and what it did counted.
-fn ended<O>(world: &World<'_>, floor: usize, result: O, left: Computing) -> (Budget, O) {
+fn ended<O>(floor: usize, result: O, left: Computing) -> (Budget, O) {
     READS.with(|reads| reads.borrow_mut().truncate(floor));
-    world.computed.steps_again.add(left.steps_again);
     (left.budget, result)
 }
 
@@ -473,22 +375,26 @@ pub(crate) fn answer_of<'b>(
     })
 }
 
-/// What `read` gives, a computation whose result no rule reads: the
-/// words of a fault, written once the rules ended. It runs on a `Work`
-/// with no reply and no rule to ask, so it stops at the first answer it
-/// reads, and gives the stop.
-pub(crate) fn for_words<T>(
-    read: impl FnOnce(&mut Work<'_>) -> Result<T, Wrong>,
-) -> Result<T, Wrong> {
-    let (mut budget, kept) = (Budget::new(), Kept::new());
-    let mut work = Work {
-        budget: &mut budget,
-        kept: &kept,
-        stopped: None,
+/// What `call` gives, a computation whose result no rule reads: the
+/// words of a fault, written once the rules ended. No rule drives it, so
+/// it has no reply and none to ask: none where it would wait for an
+/// answer, as where it faults.
+pub(crate) fn for_words<'run, T, W>(call: W) -> Option<T>
+where
+    W: Waitable<'run, Output = Result<T, Wrong>> + HoldsNoValues,
+{
+    let kept = Kept::new();
+    let floor = reads_now();
+    let carried = Computing {
+        budget: Budget::new(),
+        at: None,
+        waits_on: None,
+        reads: floor,
     };
-    let gave = read(&mut work);
-    match work.stopped {
-        Some(_) => Err(Wrong::Stopped),
-        None => gave,
-    }
+    let gave = match drive(&kept, carried, call) {
+        Driven::Done(result, _) => result.ok(),
+        Driven::Waits(..) => None,
+    };
+    READS.with(|reads| reads.borrow_mut().truncate(floor));
+    gave
 }

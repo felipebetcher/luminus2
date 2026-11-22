@@ -6,7 +6,6 @@ use luminus_terms::{Form, Read};
 use crate::World;
 use crate::evaluate::Reader;
 use crate::values::{Elimination, Head, Level, Node, Refinements, Source, Value};
-use crate::waiting::RunFromPlain;
 use crate::waiting::for_words;
 use crate::world::{Clock, Fault, Wrong};
 
@@ -75,7 +74,7 @@ impl World<'_> {
 
     /// `value` written, `fuel` levels deep. Each type it computes is a
     /// computation of its own (`waiting.rs`, `for_words`): one that
-    /// stops is written `?`.
+    /// would wait for an answer, or faults, is written `?`.
     fn written(&self, value: Value, depth: u32, fuel: u32) -> String {
         if fuel == 0 {
             return "…".to_owned();
@@ -104,10 +103,8 @@ impl World<'_> {
                 let mut binders = Vec::new();
                 let mut variables = Vec::new();
                 for index in 0..count {
-                    let type_ = for_words(|work| {
-                        reader.binder_type_slice(closure, &variables).driven(work)
-                    });
-                    let Ok(type_) = type_ else {
+                    let type_ = for_words(reader.binder_type_slice(closure, &variables));
+                    let Some(type_) = type_ else {
                         return "fn(?)".to_owned();
                     };
                     let mark = reader
@@ -117,11 +114,10 @@ impl World<'_> {
                     binders.push(format!("{mark}{written}"));
                     variables.push(self.store.variable(depth + index as u32));
                 }
-                let result =
-                    for_words(|work| reader.result_slice(closure, &variables).driven(work))
-                        .map_or("?".to_owned(), |result| {
-                            self.written(result, depth + count as u32, fuel - 1)
-                        });
+                let result = for_words(reader.result_slice(closure, &variables))
+                    .map_or("?".to_owned(), |result| {
+                        self.written(result, depth + count as u32, fuel - 1)
+                    });
                 format!("fn{kind:?}({}) -> {result}", binders.join(", "))
             }
             Node::Function { closure, .. } => {

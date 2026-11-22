@@ -1,7 +1,7 @@
 # Computations as coroutines: the design
 
 Kept true as the conversion is built, on `explore/waits-4-8`. Steps 1
-to 7 of the order below are built.
+to 8 of the order below are built; 9 and 10 are not.
 
 This is the design of the conversion of the checker's computations
 into coroutines that wait in place. It is written for the user, who
@@ -59,14 +59,14 @@ the engine asks, or it may wait for answers.
   `layout::laid_out`.
 - **`#[waits]`** marks every other function that may wait. These are
   computations (`evaluate.rs`, and in later steps `convert.rs`, ...) and
-  the helpers rules share (`Reader::reply`, `Reader::plain`).
+  the helpers rules share (`Reader::reply`, `Reader::reread`).
 
 The two names say what the function is for. **Built:** both are in
 `luminus_rule`, on one base (`syn`). `#[answers]` makes today's rule
 coroutine, whose `.await` runs a request inline, and `#[rule]` is its
 alias while rules use it. A rule's body becomes a `#[waits]` body run on
 the frame stack in step 10; until then a rule awaits a computation
-through the rule that drives its run (`waited`). `.await` outside either
+through the rule that drives its run (`driven`, `waited`). `.await` outside either
 marker is refused by rustc. A call to a waiting function whose value is
 not awaited is refused: its type is `#[must_use]`, with the text "a
 waiting call runs only where it is awaited", and the project's lints
@@ -273,14 +273,14 @@ executor and its start form, so its numbers are not this design's:
 
 ## What goes, and what takes its place
 
-| Today | Goes | What keeps its guarantee |
+| Was | Gone | What keeps its guarantee |
 |---|---|---|
-| Replay (`waiting.rs`): `settled`'s loop of frames, `Frame`, `Call`, `ComparisonCall`, `Recorded`, `Given`, `Handed`, `Record`, `Mark` | All, in step 8 | A stop waits in place. Nothing is taken again, so nothing needs records. Evaluation's resume points went in step 3. |
+| Replay (`waiting.rs`): `settled`'s loop of frames, `Frame`, `Call`, `ComparisonCall`, `Recorded`, `Given`, `Handed`, `Record`, `Mark` | All, in step 8 | A question waits in place. Nothing is taken again, so nothing needs records. Evaluation's resume points went in step 3. |
 | The records of each resume point (`resume_point`, `handed_back`, `ended`, `stopped_in`) | All | **Measured** by the prototype to cost 15.3G (test) and 11.6G (release) on plain code. |
 | `settled`'s retakes from the start of a step | All | The same. |
-| `Work` as the carrier of replies | Replaced by the run's state (`Computing`) | It holds the budget, the replies, where a refusal is placed and the question waited on, and is passed by the executor, not by the writer. |
-| `GrowingStack` and `deeper` in computations | Gone from evaluation | Recursion lives in the frame stack. The native stack is bounded by the depth bound and the native floor of `begin`. The rules' and the kernel's own `deeper` stay. |
-| The test-only replay check (`taken_again_whole`) | Goes with replay | Replaced by the trial check: test builds take each pause up twice from copies and compare the endings (**built**, `waited`). |
+| `Work` as the carrier of replies | In step 8; replaced by the run's state (`Computing`) | It holds the budget, the replies, where a refusal is placed and the question waited on, and is passed by the executor, not by the writer. |
+| `GrowingStack` and `deeper` in computations | Gone from evaluation; the rest in step 9 | Recursion lives in the frame stack. The native stack is bounded by the depth bound and the native floor of `begin`. The rules' and the kernel's own `deeper` stay. |
+| The test-only replay check (`taken_again_whole`) | Goes with replay | Replaced by the trial check: test builds take each pause up twice from copies and compare the endings (**built**, `driven`), for every pause of every run. |
 | The budget (`Budget.steps`, `Wrong::Bound`) | Stays | Steps count as before, in the run's state. A limit only refuses. |
 
 **Determinism.** A computation is a pure function of its arguments and
@@ -652,6 +652,37 @@ fewer at step 6, when only 18,267 pauses were tried: without them it is
 (228.41G): the nested runs are gone, and what is left over the base is
 the cost of a call made a coroutine (step 6).
 
+## Replay goes, and `Work` with it (step 8)
+
+**Built.** No plain computation is left. The words of a fault
+(`describe.rs`), written once the rules ended, run each type they
+compute as a run no rule drives (`waiting.rs`, `for_words`): where it
+would wait for an answer, the run is dropped, and the part is written
+`?`. So `Work`, its bridge into a run (`Work::driven`, `RunFromPlain`)
+and the stop it unwound by (`Wrong::Stopped`) go: a computation that
+reads an answer it holds no reply to waits, and nothing else happens
+there. The counts of what was taken again (`taken_again`,
+`steps_again`, `nested_runs`) go from the measure, with the field of
+the run's state that counted them. `waiting.rs` is 400 lines, from
+1,044 at the base.
+
+**Measured.**
+
+| | Test | Release | Nested runs | Steps run again | Waits in place |
+|---|---|---|---|---|---|
+| Base | 332.86G | 228.41G | 42.4M | 2.08M | |
+| Step 4 | 360.77G | 245.03G | 42.4M | 5.39M | |
+| Step 5 | 364.87G | 243.98G | 29.0M | 5.42M | 18,267 |
+| Step 6 | 375.47G | 249.74G | 16.7M | 5.36M | 18,267 |
+| Step 7 | 379.66G | 241.14G | 0 | 0 | 122,586 |
+| Step 8 | 378.75G | 240.78G | 0 | 0 | 122,586 |
+
+Verdicts unchanged on the three nets; the engine's counts those of
+step 3, block by block. The test figure holds 37.35G of trials (every
+pause taken up twice more); without them it is 341.40G. Release is
+12.4G (5.4%) over the base: the cost of every waiting function made a
+coroutine, against replay's records and retakes, which are gone.
+
 ## How it fits the engine
 
 What the engine is today (read from `luminus_machine`, `luminus_rules`):
@@ -837,11 +868,9 @@ gain.** That is my recommendation.
 
 ## The order of the conversion
 
-Each step lands on `main` whole and passing, with the verdicts of the
-three nets unchanged and the trial check on. It needs no later step.
-Until a path is wholly converted, a stop on it falls back to today's
-replay (**built** in step 3: plain and converted code mixed run the nets
-with the verdicts unchanged).
+Each step lands whole and passing, with the verdicts of the three nets
+unchanged and the trial check on. It needs no later step. While a path
+was plain, a stop on it fell back to replay; after step 8 no path is.
 
 1. **The executor** (frame stack, `begin`, the driver, saving and taking
    up) in `luminus_rules`, with run-relative offsets, and **the macros**
@@ -872,7 +901,7 @@ with the verdicts unchanged).
    never retake.
 8. **Replay goes**: `settled`, the records, `Call`, `ComparisonCall`,
    `Recorded`, `Given`, `Mark`, `taken_again_whole`, and the records'
-   switch. `Work` goes, and the run's state stays.
+   switch. `Work` goes, and the run's state stays. **Built.**
 9. **`GrowingStack` and `deeper`** go from the computations, which hold
    no plain recursion any more.
 10. Optional: **rules' bodies on the frame stack.** Every rule's slot
@@ -888,12 +917,9 @@ with the verdicts unchanged).
   that end at once can be made cheaper with rustc still checking every
   borrow (by the executor, or by rustc inlining a coroutine begun and
   resumed at once) stays open.
-- **The boundaries while the conversion lasts** cost about 8% (release)
-  in step 3, and shrink with each step.
-- **Native stack while the conversion lasts.** A plain caller that
-  re-enters converted code adds the frames of a nested run, whose depth
-  count starts again. Once nothing plain re-enters, native use is
-  bounded by `begin`'s floor.
+- **Native stack.** Nothing plain re-enters a run, so native use is
+  bounded by `begin`'s floor. The computations' `GrowingStack` and
+  `deeper` stay until step 9.
 - **Error messages.** Two errors name the cause but not the remedy: a
   `Vec` across an `.await`, and an `.await` in an unmarked function. A
   call storing its own list through a `&mut` its caller lent is refused
@@ -920,3 +946,22 @@ with the verdicts unchanged).
   2,150 lines.
 - **A run's state is the driver's, one `Copy` value**, since `Run` is a
   token and cannot carry the checker's replies, budget and reads.
+
+## What is true after step 8
+
+- Every computation of the checker is a waiting function, one
+  coroutine for each, on the frame stack of its thread. A rule runs one
+  through its driver (`driven`), which hands the engine the verb a run
+  waits on and takes the run up with the reply. Nothing is taken again
+  and nothing runs as a nested run.
+- What a frame keeps across a wait is `Copy`: a value, a reference
+  that outlives the run, a list of the run (`Values`) or a value the run
+  owns (`Owned`). The types refuse anything else, and rustc's borrow
+  checker is the only one.
+- Test builds take every pause up twice from copies, which must end
+  alike.
+- The one computation no rule drives is the words of a fault
+  (`for_words`), which writes `?` where its run would wait.
+- Release costs 5.4% more than replay did on the programs net. Steps 9
+  (`GrowingStack` and `deeper` out of the computations) and 10 (rules'
+  bodies on the frame stack) are not built.

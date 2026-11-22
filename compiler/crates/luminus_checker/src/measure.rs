@@ -8,11 +8,8 @@
 //!   `answered_at_once`: questions asked, as the machine counts them
 //!   (`luminus_machine::Counts`);
 //! - `steps`: the machine's steps;
-//! - `computations`, `stopped`, `taken_again`, `steps_again`:
-//!   computations run, those that stopped at a question, the steps of a
-//!   rule taken again from their start, and the steps of computation a
-//!   run that takes up a stop runs before it is back where it stopped
-//!   (`waiting.rs`, `Computed`);
+//! - `computations`, `stopped`: computations run, and those that waited
+//!   for an answer at least once (`waiting.rs`, `Computed`);
 //! - `microseconds`: the check's time, from the world made to the
 //!   verdict;
 //! - `instructions`, `cycles`: what the thread retired over the check
@@ -22,9 +19,7 @@
 //!   the process, when the line was written;
 //! - `waited_in_place`, `trials`, `trial_instructions`: the waits of runs
 //!   in place, the trials of test builds, which take each pause up twice
-//!   from copies, and the instructions they took (`waiting.rs`, `waited`);
-//! - `nested_runs`: waiting computations run from plain code
-//!   (`waiting.rs`).
+//!   from copies, and the instructions they took (`waiting.rs`, `driven`).
 //!
 //! The totals of a run, with the programs net as the example:
 //!
@@ -63,20 +58,16 @@ pub(crate) fn measure(
     let line = format!(
         "measure\trules_run={rules_run}\ttaken_from_memory={taken_from_memory}\t\
          rounds={rounds}\trounds_again={rounds_again}\tanswered_at_once={answered_at_once}\t\
-         steps={steps}\tcomputations={}\tstopped={}\ttaken_again={}\tsteps_again={}\t\
+         steps={steps}\tcomputations={}\tstopped={}\t\
          microseconds={}\tinstructions={instructions}\tcycles={cycles}\tcrossings_so_far={}\t\
-         waited_in_place={}\ttrials={}\ttrial_instructions={}\t\
-         nested_runs={}\n",
+         waited_in_place={}\ttrials={}\ttrial_instructions={}\n",
         computed.computations.total(),
         computed.stopped.total(),
-        computed.taken_again.total(),
-        computed.steps_again.total(),
         time.as_micros(),
         luminus_structures::CROSSINGS.load(std::sync::atomic::Ordering::Relaxed),
         computed.waited_in_place.total(),
         computed.trials.total(),
         computed.trial_instructions.total(),
-        computed.nested_runs.total(),
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)

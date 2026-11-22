@@ -12,9 +12,7 @@
 //! Each function that may read an answer is a waiting function
 //! (`#[waits]`): a step that reads the answer of a question its rule
 //! holds no reply to (a layout, a property of a type: `waiting.rs`) waits
-//! there in place for it, and goes on with it. What it calls of the
-//! computations still written as plain code runs through `Reader::plain`,
-//! and plain code calls it through `Work::driven`.
+//! there in place for it, and goes on with it.
 //!
 //! What evaluating a closure gives, and what opening a value to its weak
 //! head gives, is kept in the store by all it read (`values.rs`,

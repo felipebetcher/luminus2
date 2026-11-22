@@ -526,10 +526,6 @@ pub enum Wrong {
     JoinPoint,
     /// A computation went past its budget.
     Bound,
-    /// A computation read an answer its rule holds no reply to: it stops
-    /// there, and its rule asks the question and takes it up
-    /// (`waiting.rs`). No verdict holds it.
-    Stopped,
     /// A computation waited for an answer, and the question was refused:
     /// its rule refuses so (`waiting.rs`). No verdict holds it.
     Refused(luminus_rules::Refusal),

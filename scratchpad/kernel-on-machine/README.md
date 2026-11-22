@@ -82,25 +82,21 @@ takes the round whole.
     checker's refusals are measured by the mutants alone.
   - The checker adds about 29 seconds of processor to the suite's run of
     134.
-- **Waiting** (`luminus_checker/src/waiting.rs`). Evaluation, conversion
-  and layout are plain functions, and read an answer only as a reply
-  their rule received. Each runs inside a step of its rule (`settled`),
-  and only `waiting.rs` makes the `Work` a computation runs on, so no
-  rule can run one and drop what it read: the compiler refuses it. A
-  computation that reads a question with no reply stops there
-  (`Wrong::Stopped`, unwound by `?`). A call of a resume point records
-  what it gave, the answers it read and the needs it made: a comparison
-  and each way of it, a closure evaluated, a head opened whole or one
-  step, the type of a value found, and the step around them. A stop
-  notes the frame of each it crosses, with what the calls its level made
-  before the stop gave, frozen in one array of `Kept`. The rule asks the
-  question, adds its reply, and takes the frames up, innermost first,
-  each taking its level again from its start with what its calls gave
-  handed back in order. The store's memos keep what a computation that
+- **Waiting** (`luminus_checker/src/waiting.rs`). Evaluation,
+  conversion, unification, layouts, properties and every computation a
+  rule runs are waiting functions (`#[waits]`, `luminus_rules::runs`),
+  each call a coroutine on the frame stack of its thread. A computation
+  reads an answer as a reply its rule received, or asks the question
+  and waits there in place: the rule's driver (`driven`) hands the
+  engine the verb, keeps the run as bytes in the world's `Kept`, and
+  takes it up with the reply. Nothing runs twice. What a frame keeps
+  across a wait is `Copy`, a list of the run (`Values`) or a value the
+  run owns (`Owned`). Test builds take each pause up twice from copies,
+  which must end alike. The store's memos keep what a computation that
   ended gave, with the answers it read, which a reader reads again from
   its own replies; `Filled` shows no reader whether a key was filled. A
-  layout walks its level as rules,
-  asking each answer where it reads it (`layout.rs`).
+  layout walks its level as rules, asking each answer where it reads
+  it (`layout.rs`).
 
 ## The state of the kernel's walk, as read
 
@@ -152,34 +148,19 @@ Read from `rules/count.rs`, `check.rs`, `typed.rs`, `replay.rs`,
   overflowed the stack of the suite's threads. The cycle is met by
   conversion of keys, not by their form: the engine's sameness declared
   for each question.
-- **Steps still taken again.** A frame taken up runs again what lies
-  between the calls of resume points its level made before the stop
-  (`waiting.rs`, `settled`). On the suite's programs, 86828 steps of a
-  rule are taken again that way, and 374734 steps of computation are
-  run again: 246352 by the reading of a decided hole, whose walk keeps
-  its atoms, unknowns and problem as it goes, so no call inside it can
-  be handed back alone; the rest are a step or two of a level's own
-  before the call it stopped in. Waiting in place there is a position
-  inside each level, the walk's state kept in its frame. A resume point
-  records on every call, 59 million on the suite, so one is worth adding
-  only where it saves more than that.
 - **The words of a fault** are written once the rules ended, each type
-  they compute a run of its own with no reply (`waiting.rs`,
-  `for_words`, through the one `run`): a run that stops writes its part
+  they compute a run of its own that no rule drives (`waiting.rs`,
+  `for_words`): a run that would wait for an answer writes its part
   `?`. No rule reads them.
 - **The token for holes.** The checker makes and fills no hole yet; the
-  elaborator will. A frame takes its level again from its start, so what
-  lies between calls of resume points runs again, and a hole made or
-  filled there would be made or filled twice. So making and filling a
-  hole will be methods of a token, `Effect`, that only `waiting.rs`
-  makes, and only inside the level of an effect point
-  (`Work::effect_point`, beside `Work::resume_point`): a call of a resume
-  point whose result, the hole's name or nothing, is recorded and handed
-  back, so its level runs once in a computation. An effect point reads
-  no answer, so it never stops and has no frame of its own. A value the
-  store keeps (`evaluate.rs`) is kept only from a run that made no
-  effect, or another rule reading it would skip the effect. The type
-  goes where the elaborator's holes are made, named by their place.
+  elaborator will. Nothing in a run runs twice, so a hole made in a
+  computation is made once, but for the trials of test builds, which
+  take each pause up twice from copies: what a run made after a pause
+  must live in the copy (the run's state, an `Owned`), not in the world,
+  or the trial makes it twice. A value the store keeps (`evaluate.rs`)
+  is kept only from a run that made no hole, or another rule reading it
+  would skip the making. The type goes where the elaborator's holes are
+  made, named by their place.
 - "Where nothing runs" is two facts: the count's `Standing` and the
   actions' share, which differ at a key's argument (counted nothing, yet
   rule 6 reads what it mentions).
