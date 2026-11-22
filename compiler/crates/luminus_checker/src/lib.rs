@@ -24,7 +24,9 @@
 //! The terms a value reads are those of a source (`sources.rs`): the
 //! block in work, a block it imports, or the store of terms that grows,
 //! whose terms may mention holes of the engine. A value waits on a hole,
-//! and conversion that meets one requires `Unify` (`holes.rs`).
+//! and conversion that meets one requires `Unify` (`holes.rs`). A value
+//! is written into that store under the scope of a hole by the inversion
+//! of a pattern (`rename.rs`), for the rule for `Unify` to solve it.
 
 #![feature(coroutines, coroutine_clone, coroutine_trait)]
 
@@ -48,6 +50,14 @@ mod number_values;
 mod propositions;
 mod questions;
 mod reading;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the rule for `Unify`, of the elaborator's core, calls it"
+    )
+)]
+mod rename;
 mod rep;
 mod sources;
 mod table;

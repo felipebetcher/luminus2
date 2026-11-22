@@ -70,6 +70,14 @@ impl<'w> SourceTerms<'w> {
         }
     }
 
+    /// The text of a name a binder of the source holds.
+    pub(crate) fn text(self, name: luminus_terms::Name) -> &'w str {
+        match self.terms {
+            Terms::Block(block) => block.text(name),
+            Terms::Growing(growing) => growing.text(name),
+        }
+    }
+
     pub(crate) fn tag(self, term: Term) -> Tag {
         match self.terms {
             Terms::Block(block) => block.tag(term),

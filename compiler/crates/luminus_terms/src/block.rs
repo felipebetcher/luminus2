@@ -70,6 +70,17 @@ impl Block {
         (block, *member)
     }
 
+    /// The slot of the table of imports that names `member` of `block`,
+    /// where one does. O(the imports).
+    #[must_use]
+    pub fn import_of(&self, block: &Arc<Block>, member: Member) -> Option<Import> {
+        self.store
+            .imports
+            .iter()
+            .position(|(imported, at)| Arc::ptr_eq(imported, block) && *at == member)
+            .map(|index| Import(index as u32))
+    }
+
     /// The site that is the path of `inner` under `parent`, where the
     /// block names it. O(1) expected.
     #[must_use]
