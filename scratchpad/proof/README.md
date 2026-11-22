@@ -391,6 +391,11 @@ sees it before, so no read sees less after a step than before. A body,
 and a block's question, answer their group only from the group itself:
 one a trial took waits until the trial is kept or gives it back.
 
+The Rust engine also requires a computation (`require_that`): a body
+whose refusal is a conflict. `Machine.v` has no such verb; it is a
+required question whose rule is the body, with no key, no view of its
+own and no memory, so the machine's requirement stands for it.
+
 A fact can be declared read whole (`whole`), with the value it starts
 from: a set that many rules add to. A settled group with no item left
 freezes such a fact, at what was told of it or else the value it starts
