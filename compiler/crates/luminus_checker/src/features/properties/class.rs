@@ -519,11 +519,10 @@ impl Walk<'_, '_> {
                 .await?;
             let fields = self.world.depth(inside) - self.world.depth(context);
             context = inside;
-            results.push(
-                run,
-                self.constructor_result(constructor, instance, variables, (context, fields))
-                    .await?,
-            );
+            let result = self
+                .constructor_result(constructor, instance, variables, (context, fields))
+                .await?;
+            results.push(run, result);
         }
         for first in 0..results.len(run) {
             for second in first + 1..results.len(run) {

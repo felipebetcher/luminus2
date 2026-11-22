@@ -190,11 +190,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let values: Values<Value> = Values::new(run);
                 for index in 0..arguments.len() {
                     let argument = arguments.get(index);
-                    values.push(
-                        run,
-                        self.evaluate(source, instance, environment, argument)
-                            .await?,
-                    );
+                    let evaluated = self
+                        .evaluate(source, instance, environment, argument)
+                        .await?;
+                    values.push(run, evaluated);
                 }
                 self.apply(function, values).await?
             }
@@ -203,10 +202,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let values: Values<Value> = Values::new(run);
                 for index in 0..fields.len() {
                     let field = fields.get(index);
-                    values.push(
-                        run,
-                        self.evaluate(source, instance, environment, field).await?,
-                    );
+                    let evaluated = self.evaluate(source, instance, environment, field).await?;
+                    values.push(run, evaluated);
                 }
                 store.value(Node::Tuple(store.values(values.read(&run))))
             }

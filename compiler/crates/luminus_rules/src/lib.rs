@@ -23,7 +23,7 @@ mod values;
 mod verbs;
 
 pub use declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Stage, Unowned};
-pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
+pub use indices::{Indices, LoopOver, Slice, Walk, indices, loop_over};
 pub use listing::{
     Any, ByFact, ByQuestion, Candidate, FactOf, FrameRef, Guard, Keys, Listing, NeverGuard,
     Nothing, NothingIn, Of, Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded, Within,
@@ -36,8 +36,8 @@ pub use requests::{
     variable_value,
 };
 pub use runs::{
-    Call, Driven, Entry, Frame, HoldsNoValues, Items, Mark, Owned, Paused, Pushed, Run, Start,
-    Values, Waitable, Waiting, begin, drive, lists_alive, owned_alive, take_up, taken,
+    Call, Driven, Entry, Frame, HoldsNoRun, HoldsNoValues, Items, Mark, Owned, Paused, Pushed, Run,
+    Start, Values, Waitable, Waiting, begin, drive, lists_alive, owned_alive, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};

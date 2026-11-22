@@ -1038,7 +1038,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         for index in 0..self.binders(closure) {
             let before = Values::of(run, &vec![unnamed; index]);
             let type_ = self.binder_type(closure, before).await?;
-            types.push(run, self.weak_head(type_).await?);
+            let head = self.weak_head(type_).await?;
+            types.push(run, head);
         }
         Ok(Some(types.read(&run).to_vec()))
     }

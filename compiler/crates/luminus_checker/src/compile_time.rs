@@ -74,7 +74,10 @@ impl World<'_> {
             .lookup(node.environment, 0)
             .ok_or(Wrong::Malformed)?;
         if value != self.store.variable(level) {
-            let names = Values::of(run, &self.named(value).await?);
+            let names = {
+                let named = self.named(value).await?;
+                Values::of(run, &named)
+            };
             for name in names {
                 if !self.closed_variable(context, name).await? {
                     return Ok(false);
@@ -121,7 +124,10 @@ pub(crate) fn decided<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<bo
     if !matches!(world.store.node(value), Node::Waits { .. }) {
         return Ok(true);
     }
-    let names = Values::of(run, &world.named(value).await?);
+    let names = {
+        let named = world.named(value).await?;
+        Values::of(run, &named)
+    };
     Ok(!names.is_empty(run) && world.all_closed(reader.context, names).await?)
 }
 
@@ -243,7 +249,10 @@ pub(crate) fn value_form<'w, 'b>(
                 }
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
-                let names = Values::of(run, &world.named(value).await?);
+                let names = {
+                    let named = world.named(value).await?;
+                    Values::of(run, &named)
+                };
                 let constants = !names.is_empty(run) && world.all_closed(context, names).await?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;

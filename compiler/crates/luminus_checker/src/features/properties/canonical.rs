@@ -351,7 +351,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         let list = self.store().list(values);
         let visited = Values::new(run);
         for at in 0..list.len() {
-            visited.push(run, self.visit(list[at], visitor).await?);
+            let value = self.visit(list[at], visitor).await?;
+            visited.push(run, value);
         }
         Ok(self.store().values(visited.read(&run)))
     }
@@ -391,7 +392,8 @@ impl<'w, 'b> Walk<'w, 'b> {
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            values.push(run, self.visit(value, visitor).await?);
+            let value = self.visit(value, visitor).await?;
+            values.push(run, value);
         }
         let environment = values
             .read(&run)
@@ -592,11 +594,13 @@ impl<'w, 'b> Walk<'w, 'b> {
         }
         let renamed = Values::new(run);
         for value in values {
-            renamed.push(run, self.visit(value, renamed_visitor).await?);
+            let value = self.visit(value, renamed_visitor).await?;
+            renamed.push(run, value);
         }
         let renamed_facts = Values::new(run);
         for at in 0..facts.len() {
-            renamed_facts.push(run, self.visit(facts[at], renamed_visitor).await?);
+            let fact = self.visit(facts[at], renamed_visitor).await?;
+            renamed_facts.push(run, fact);
         }
         let key = PropertyAsked {
             property: self.asked.property,

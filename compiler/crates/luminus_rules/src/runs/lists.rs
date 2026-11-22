@@ -82,8 +82,8 @@ use std::ptr::NonNull;
 
 use luminus_structures::{Array, Boxed, Kept};
 
+use super::Run;
 use super::owned::{Frozen, Kind};
-use super::{Run, Thread};
 
 /// The blocks of the first chunk; each chunk after holds twice as many.
 /// Where items are placed, never what they are.
@@ -230,13 +230,10 @@ impl<'frame, T: Copy> Values<'frame, T> {
     }
 }
 
-/// The items of a list, in order, by a `Copy` iterator: what a loop over
-/// a list whose body waits goes over.
-///
-/// It holds the address of the stacks of the run's thread, as `Run` does.
+/// The items of a list, in order: what a loop over a list whose body
+/// waits walks. It holds no `Run`: each step is handed the run anew.
 pub struct Items<'frame, T> {
     list: Values<'frame, T>,
-    thread: NonNull<Thread>,
     next: usize,
 }
 
@@ -248,11 +245,10 @@ impl<T> Clone for Items<'_, T> {
 
 impl<T> Copy for Items<'_, T> {}
 
-impl<T: Copy> Iterator for Items<'_, T> {
+impl<T: Copy> crate::indices::Walk for Items<'_, T> {
     type Item = T;
 
-    fn next(&mut self) -> Option<T> {
-        let run = Run::new(self.thread);
+    fn next(&mut self, run: Run<'_, '_>) -> Option<T> {
         (self.next < self.list.len(run)).then(|| {
             self.next += 1;
             self.list.get(run, self.next - 1)
@@ -261,12 +257,11 @@ impl<T: Copy> Iterator for Items<'_, T> {
 }
 
 impl<'frame, T: Copy> crate::indices::LoopOver for Values<'frame, T> {
-    type Iterator = Items<'frame, T>;
+    type Walk = Items<'frame, T>;
 
-    fn loop_over(self, run: Run<'_, '_>) -> Items<'frame, T> {
+    fn loop_over(self) -> Items<'frame, T> {
         Items {
             list: self,
-            thread: run.thread,
             next: 0,
         }
     }

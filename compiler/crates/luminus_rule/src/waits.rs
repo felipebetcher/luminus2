@@ -4,7 +4,7 @@
 //! BODY becomes
 //!
 //! ```text
-//! begin(run, mark, move || #[coroutine] move |run: Run<'run, '_>| -> R { BODY })
+//! begin(run, mark, move || #[coroutine] move |mut run: Run<'run, '_>| -> R { BODY })
 //! ```
 //!
 //! with each `EXPRESSION.await` in BODY written as a start of the
@@ -17,10 +17,15 @@
 //!         Start::Done(value) => break 'awaited value,
 //!         Start::Waits(waiting) => waiting,
 //!     };
-//!     yield Pushed;
+//!     run = yield Pushed;
 //!     taken(run, waiting)
 //! }
 //! ```
+//!
+//! The yield gives the `Run` of the thread that resumes the coroutine,
+//! which may not be the thread it yielded on: so `run` is written anew,
+//! the `run` from before is not live across the yield, and the frame
+//! keeps none (`HoldsNoRun`, `luminus_rules::runs`).
 //!
 //! The statements are the writer's, in the writer's order, in one
 //! coroutine: rustc checks every borrow of the body as it checks any
@@ -29,7 +34,16 @@
 //! where it yields (`luminus_rules::runs`).
 //!
 //! A `for` loop whose body awaits keeps its iterator across the wait, so
-//! it goes over `loop_over(E)`, which is `Copy`. Closures, `async` blocks
+//! it walks `loop_over(E)`, which is `Copy`, handing each step the run:
+//!
+//! ```text
+//! let mut walk = loop_over(E);
+//! 'label: while let Some(item) = Walk::next(&mut walk, run) {
+//!     let PATTERN = item;
+//!     BODY
+//! }
+//! ```
+//! Closures, `async` blocks
 //! and items are their own code: an `.await` in a closure is refused
 //! (`awaits.rs`), and one in a macro's arguments is rewritten as anywhere
 //! else.
@@ -51,6 +65,7 @@ pub(crate) fn body(statements: &[Stmt], returns: &Type) -> syn::Result<TokenStre
     let mark = Ident::new("mark", Span::mixed_site());
     let mut waits = Waits {
         run: run.clone(),
+        awaits: false,
         errors: Vec::new(),
     };
     let mut written = TokenStream::new();
@@ -67,20 +82,25 @@ pub(crate) fn body(statements: &[Stmt], returns: &Type) -> syn::Result<TokenStre
     let at = statements
         .first()
         .map_or_else(Span::call_site, syn::spanned::Spanned::span);
+    // `run` is written at each `.await`, so it is `mut` where there is one.
+    let changes = waits.awaits.then(|| quote_spanned! {at=> mut });
     Ok(quote_spanned! {at=>
         ::luminus_rules::begin(#run, #mark, move || {
             #[coroutine]
-            move |#run: ::luminus_rules::Run<'run, '_>| -> #returns {
+            move |#changes #run: ::luminus_rules::Run<'run, '_>| -> #returns {
                 #written
             }
         })
     })
 }
 
-/// Code of a coroutine: each `.await` starts its operand and waits for
-/// it, and a loop whose body awaits keeps a `Copy` iterator.
+/// Code of a coroutine: each `.await` starts its operand, waits for it
+/// and takes `run` anew, and a loop whose body awaits walks a `Copy`
+/// walk, handed the run at each step.
 struct Waits {
     run: Ident,
+    /// Whether an `.await` was written.
+    awaits: bool,
     errors: Vec<syn::Error>,
 }
 
@@ -90,6 +110,7 @@ impl VisitMut for Waits {
         visit_mut::visit_expr_mut(self, expression);
         match expression {
             Expr::Await(awaited) => {
+                self.awaits = true;
                 let run = &self.run;
                 let operand = &awaited.base;
                 let value = Ident::new("value", Span::mixed_site());
@@ -108,16 +129,35 @@ impl VisitMut for Waits {
                             ::luminus_rules::Start::Done(#value) => break #awaited_label #value,
                             ::luminus_rules::Start::Waits(#waiting) => #waiting,
                         };
-                        yield ::luminus_rules::Pushed;
+                        #run = yield ::luminus_rules::Pushed;
                         ::luminus_rules::taken(#run, #waiting)
                     }
                 });
             }
             Expr::ForLoop(looped) if loop_awaits => {
-                let over = looped.expr.clone();
                 let run = &self.run;
-                *looped.expr = Expr::Verbatim(quote_spanned! {looped.for_token.span=>
-                    ::luminus_rules::loop_over(#over, #run)
+                let walk = Ident::new("walk", Span::mixed_site());
+                let item = Ident::new("item", Span::mixed_site());
+                let syn::ExprForLoop {
+                    attrs,
+                    label,
+                    for_token,
+                    pat,
+                    expr,
+                    body,
+                    ..
+                } = looped;
+                *expression = Expr::Verbatim(quote_spanned! {for_token.span=>
+                    #(#attrs)*
+                    {
+                        let mut #walk = ::luminus_rules::loop_over(#expr);
+                        #label while let ::core::option::Option::Some(#item) =
+                            ::luminus_rules::Walk::next(&mut #walk, #run)
+                        {
+                            let #pat = #item;
+                            #body
+                        }
+                    }
                 });
             }
             _ => {}
@@ -134,11 +174,13 @@ impl VisitMut for Waits {
         }
         let mut inner = Waits {
             run: self.run.clone(),
+            awaits: false,
             errors: Vec::new(),
         };
         let rewritten = rewrite_arguments(mac, "an `.await`", |argument| {
             inner.visit_expr_mut(argument);
         });
+        self.awaits |= inner.awaits;
         self.errors.extend(inner.errors);
         if let Err(error) = rewritten {
             self.errors.push(error);

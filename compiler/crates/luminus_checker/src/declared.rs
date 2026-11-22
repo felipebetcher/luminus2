@@ -622,7 +622,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Ok(holds) => return Ok(holds),
                 Err((left, right)) => {
                     let settled = {
-                        let left = Owned::new(run, self.closed(left).await?);
+                        let left = self.closed(left).await?;
+                        let left = Owned::new(run, left);
                         let right = self.closed(right).await?;
                         match (left.with(run, Option::take), right) {
                             (Some(left), Some(right)) => Some((left == right) == wanted),

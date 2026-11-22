@@ -597,7 +597,10 @@ pub(crate) fn enter<'w, 'b, 'a>(
                 constructed.context,
             )
         })?;
-    let indices = Values::of(run, &index_equations(here, taken, type_).await?);
+    let indices = {
+        let equations = index_equations(here, taken, type_).await?;
+        Values::of(run, &equations)
+    };
     let whole = Equation {
         left: scrutinee,
         right: value,
@@ -1135,7 +1138,10 @@ fn constructor_fits<'w, 'b>(
                 constructed.context,
             )
         })?;
-    let indices = Values::of(run, &index_equations(here, taken, type_).await?);
+    let indices = {
+        let equations = index_equations(here, taken, type_).await?;
+        Values::of(run, &equations)
+    };
     let unifying = Unifying::new(here.reader(), context);
     let fits = unifying
         .unify(indices, Values::new(run))

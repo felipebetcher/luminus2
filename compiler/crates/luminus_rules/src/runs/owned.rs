@@ -78,7 +78,7 @@ pub(super) struct Kind {
 }
 
 impl Kind {
-    fn of<T: Any + Shareable + Clone>() -> &'static Kind {
+    fn of<T: Any + Shareable + Send + Clone>() -> &'static Kind {
         const {
             &Kind {
                 drop: drop_value::<T>,
@@ -99,18 +99,18 @@ unsafe fn drop_value<T>(at: *mut u8) {
 /// # Safety
 ///
 /// As `drop_value`.
-unsafe fn freeze_value<T: Any + Shareable + Clone>(at: *mut u8) -> Box<dyn Slot> {
+unsafe fn freeze_value<T: Any + Shareable + Send + Clone>(at: *mut u8) -> Box<dyn Slot> {
     // SAFETY: as the function says.
     Box::new(unsafe { at.cast::<T>().read() })
 }
 
 /// A value a paused run owns: cloned onto the stack for each copy of the
 /// run taken up.
-pub(super) trait Slot: Any + Shareable {
+pub(super) trait Slot: Any + Shareable + Send {
     fn restore(&self, stack: &mut ValueStack);
 }
 
-impl<T: Any + Shareable + Clone> Slot for T {
+impl<T: Any + Shareable + Send + Clone> Slot for T {
     fn restore(&self, stack: &mut ValueStack) {
         stack.make_owned(self.clone(), Kind::of::<T>());
     }
@@ -120,7 +120,7 @@ impl<T: Any + Shareable + Clone> Slot for T {
 /// of its entries.
 pub(super) struct Frozen(pub(super) Vec<Box<dyn Slot>>);
 
-impl<'frame, T: Any + Shareable + Clone> Owned<'frame, T> {
+impl<'frame, T: Any + Shareable + Send + Clone> Owned<'frame, T> {
     /// `value`, owned by the call `run` runs.
     #[inline]
     pub fn new(run: Run<'_, 'frame>, value: T) -> Self {

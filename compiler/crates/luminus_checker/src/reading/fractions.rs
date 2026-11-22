@@ -216,10 +216,8 @@ impl Hole<'_, '_> {
         if fraction.fraction != of || !fraction.bottom_positive {
             return Ok(None);
         }
-        let low = Owned::new(
-            run,
-            self.read_number(state, low, Sort::Fraction(sort)).await?,
-        );
+        let low = self.read_number(state, low, Sort::Fraction(sort)).await?;
+        let low = Owned::new(run, low);
         let form = {
             let mut high = self.read_number(state, high, Sort::Fraction(sort)).await?;
             add(&mut high, low.with(run, std::mem::take), &Integer::from(-1));
@@ -295,7 +293,8 @@ impl Hole<'_, '_> {
         if fraction.bottom_positive && self.is_constructor(weak) {
             let top = member_called(reader, fraction.top, weak).await?;
             let bottom = member_called(reader, fraction.bottom, weak).await?;
-            let top_closed = Owned::new(run, reader.closed_number(top).await?);
+            let top_closed = reader.closed_number(top).await?;
+            let top_closed = Owned::new(run, top_closed);
             let bottom_closed = reader.closed_number(bottom).await?;
             match (top_closed.with(run, Option::take), bottom_closed) {
                 (Some(top), Some(bottom))
@@ -308,8 +307,10 @@ impl Hole<'_, '_> {
                 }
                 _ => {}
             }
-            let top = Owned::new(run, self.read_number(state, top, fraction.number()).await?);
-            let bottom = Owned::new(run, self.read_number(state, bottom, Sort::Natural).await?);
+            let top = self.read_number(state, top, fraction.number()).await?;
+            let top = Owned::new(run, top);
+            let bottom = self.read_number(state, bottom, Sort::Natural).await?;
+            let bottom = Owned::new(run, bottom);
             match self
                 .fraction_field(state, weak, fraction, (top, bottom))
                 .await?
@@ -430,11 +431,10 @@ impl Hole<'_, '_> {
             }
             let field_top = member_called(reader, other_sort.top, field).await?;
             let field_bottom = member_called(reader, other_sort.bottom, field).await?;
-            let field_top = Owned::new(
-                run,
-                self.read_number(state, field_top, other_sort.number())
-                    .await?,
-            );
+            let field_top = self
+                .read_number(state, field_top, other_sort.number())
+                .await?;
+            let field_top = Owned::new(run, field_top);
             let negated = {
                 let field_bottom = self.read_number(state, field_bottom, Sort::Natural).await?;
                 let field_top = field_top.with(run, std::mem::take);
@@ -588,8 +588,10 @@ pub(crate) fn stated_law<'w, 'b>(
                 return Ok(false);
             }
             let (t, b) = (values.get(run, 0), values.get(run, 1));
-            let t_read = Owned::new(run, hole.read_number(state, t, number).await?);
-            let b_read = Owned::new(run, hole.read_number(state, b, Sort::Natural).await?);
+            let t_read = hole.read_number(state, t, number).await?;
+            let t_read = Owned::new(run, t_read);
+            let b_read = hole.read_number(state, b, Sort::Natural).await?;
+            let b_read = Owned::new(run, b_read);
             let facts = Owned::new(run, Vec::<(Value, Form)>::new());
             if above {
                 let fact = state.with(run, |state| state.positive(&t_read.get(run)));
@@ -609,7 +611,8 @@ pub(crate) fn stated_law<'w, 'b>(
             let function = reader.mention(fraction, Instance::OWN)?;
             let made = reader.apply(function, Values::of(run, &[t, b])).await?;
             let top_made = member_called(reader, top, made).await?;
-            let top_made = Owned::new(run, hole.read_number(state, top_made, number).await?);
+            let top_made = hole.read_number(state, top_made, number).await?;
+            let top_made = Owned::new(run, top_made);
             let expected = {
                 let bottom_made = member_called(reader, bottom, made).await?;
                 let bottom_made = hole.read_number(state, bottom_made, Sort::Natural).await?;
