@@ -515,7 +515,9 @@ stands, and the block it writes admitted by the checker. The elaborator
 of today is read for what it found, and copied in nothing: where the two
 differ, the language decides. A difference is a defect of the new one,
 or of the old one, whose test then changes, and each is listed per
-program with the rule that decides it.
+program with the rule that decides it. The language can be wrong too:
+where a rule of it is, it changes first, by the criteria of `README.md`,
+with the argument written here, as for when the stages run.
 
 ## The order of the work
 
