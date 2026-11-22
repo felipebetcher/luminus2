@@ -193,6 +193,7 @@ pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
                 .block(block::admit_block)
                 .rule(block::declare)
                 .rule(block::define)
+                .rule(block::block_ends)
         })
         .feature::<copies::Copies, _>(|feature| feature.rule(copies::copied))
         .feature::<constants::Constants, _>(|feature| feature.rule(constants::computed))

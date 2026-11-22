@@ -156,7 +156,7 @@ impl<'b> Join<World<'b>> for LevelsTold {
 /// A set of what was told of the block's levels, one handle for equal
 /// items (`World::told_sets`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) struct ToldSet(InternedSet<Told>);
+pub struct ToldSet(InternedSet<Told>);
 
 impl Value for ToldSet {
     fn id(self) -> ValueId {

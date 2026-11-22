@@ -2,10 +2,11 @@
 //! Holes): a term of the store that grows mentions a hole, a cell of the
 //! engine, and the checker holds it only as a value that waits on it.
 //!
-//! - **What a hole stands for** is a term of the store that grows, under
-//!   the hole's scope, told to the hole's cell (`HoleTerm`). Its value
+//! - **What a hole is told** is a `Solution`: another hole of its scope,
+//!   a term of the store that grows under its scope, or a kind. Its value
 //!   where it is mentioned is that term read under the values of its
-//!   scope there.
+//!   scope there; a final read follows a hole told a hole to the term at
+//!   the end.
 //! - **A mention evaluates** to a value that waits on the hole
 //!   (`Head::Hole`), with the values of its scope where it stands: for
 //!   each variable of the scope, the value of the variable the mention's
@@ -13,7 +14,7 @@
 //! - **A kind may wait on a hole**: a function type or a function whose
 //!   term holds a hole for its kind evaluates to a value that waits on it
 //!   (`Head::KindHole`), and opens to the function type or the function
-//!   of the kind the hole is told (`KindTold`), read as a hole's head is.
+//!   of the kind the hole is told (`Solution::Kind`), read as a hole's head is.
 //!   The rule of a function type finds the kind where it waits, and the
 //!   rule of a function takes the kind of the type expected; each
 //!   requires the hole to be that kind by requiring the value with the
@@ -37,52 +38,100 @@
 //! outermost one its mention names and the mention) to read one where it
 //! is mentioned; `mentions_hole` O(1).
 
-use luminus_rules::{Cell, Value as RuleValue, ValueId, waits};
-use luminus_terms::{Form, GrowingTerms, Kind, Renaming, Term};
+use luminus_rules::{Cell, Shape, Value as RuleValue, ValueId, waits};
+use luminus_structures::Handle;
+use luminus_terms::{Form, Kind, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
-use crate::values::{Closure, Environment, Head, Instance, Node, Source, Spine, Value};
+use crate::values::{Closure, Environment, Head, Instance, Node, ReadUnder, Source, Spine, Value};
 use crate::waiting::{Reads, Wanted};
-use crate::world::Wrong;
+use crate::world::{Asked, Wrong};
 
-/// What a hole stands for: a term of the store that grows, under the
-/// hole's scope. It crosses to the engine as the word of the term,
-/// compared for equality alone.
+/// What a hole is told (`scratchpad/kernel-on-machine/design.md`, What a
+/// hole is told): one of three cases, interned in the world, so that it
+/// crosses to the engine as the word of its handle and equal solutions are
+/// one word.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct HoleTerm(pub Term);
+pub enum Solution {
+    /// Another hole, told only where its scope is the solved hole's: the
+    /// engine binds the two as one (`Shape::Refers`).
+    Hole(Cell),
+    /// A term of the store that grows, written under the scope.
+    Scoped(Term, Scope),
+    /// A kind, told to a hole a function type's kind waits on.
+    Kind(Kind),
+}
 
-impl RuleValue for HoleTerm {
+/// Where a hole is read: the context, the clock, the refinements in force
+/// and the depth, interned (`ReadUnder<()>`). Two solutions are one only
+/// where their scopes are one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Scope(Handle<ReadUnder<()>>);
+
+/// A solution, as the engine holds it: the handle of its interned case.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Solved(Handle<Solution>);
+
+impl RuleValue for Solved {
     fn id(self) -> ValueId {
-        self.0.structure().id()
+        self.0.id()
     }
-    fn of(id: ValueId) -> HoleTerm {
-        HoleTerm(GrowingTerms::<Cell>::term_of(u32::of(id)).expect("a hole stands for a term"))
+    fn of(id: ValueId) -> Solved {
+        Solved(Handle::of(id))
     }
 }
 
-/// What a hole that stands for a kind is told: the kind. It crosses to
-/// the engine as a word, compared for equality alone.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct KindTold(pub Kind);
-
-impl RuleValue for KindTold {
-    fn id(self) -> ValueId {
-        let word: u32 = match self.0 {
-            Kind::Runs => 0,
-            Kind::Erased => 1,
-            Kind::Tracked => 2,
-            Kind::Checked => 3,
-        };
-        word.id()
+impl World<'_> {
+    /// The handle of `solution`.
+    pub fn solved(&self, solution: Solution) -> Solved {
+        Solved(self.solutions.intern(solution))
     }
-    fn of(id: ValueId) -> KindTold {
-        KindTold(match u32::of(id) {
-            0 => Kind::Runs,
-            1 => Kind::Erased,
-            2 => Kind::Tracked,
-            _ => Kind::Checked,
-        })
+
+    /// The case a handle holds.
+    pub fn solution(&self, solved: Solved) -> Solution {
+        *self.solutions.get(solved.0)
+    }
+
+    /// The scope of a hole made where `asked` stands.
+    pub fn scope_at(&self, asked: Asked) -> Scope {
+        Scope(self.scopes.intern(ReadUnder {
+            subject: (),
+            clock: asked.clock,
+            refinements: self.refinements(asked.context),
+            context: asked.context,
+            depth: self.depth(asked.context),
+        }))
+    }
+
+    pub(crate) fn scope(&self, scope: Scope) -> ReadUnder<()> {
+        *self.scopes.get(scope.0)
+    }
+
+    /// What the store of holes reads of a solution (`Equation::shape`): a
+    /// hole refers to it; a term is a head, its word, with a part for each
+    /// part of it at the same scope, and a mention of a hole has one part,
+    /// the hole, so the engine's occurrence checks see every hole a term
+    /// names; a kind is a head with no part. O(the parts of one node).
+    pub fn solution_shape(&self, solved: Solved, parts: &mut Vec<ValueId>) -> Shape {
+        match self.solution(solved) {
+            Solution::Hole(cell) => return Shape::Refers(cell),
+            Solution::Kind(_) => {}
+            Solution::Scoped(term, scope) => {
+                let written = &self.store.written;
+                match written.form(term) {
+                    Form::Unknown { unknown, .. } => {
+                        parts.push(self.solved(Solution::Hole(unknown)).id());
+                    }
+                    form if written.mentions_unknown(term) => form
+                        .parts(|branch| written.branch_form(branch), &mut |part, _| {
+                            parts.push(self.solved(Solution::Scoped(part, scope)).id())
+                        }),
+                    _ => {}
+                }
+            }
+        }
+        Shape::Rigid(solved.id())
     }
 }
 
@@ -147,7 +196,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         scope: Environment,
         spine: Spine,
     ) -> Result<Value, Wrong> {
-        let HoleTerm(term) = HoleTerm::of(self.reply(Wanted::Hole(cell)).await?);
+        let Solution::Scoped(term, _) = self
+            .world
+            .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
+        else {
+            return Err(Wrong::Malformed);
+        };
         let value = self
             .evaluate(Source::Written, Instance::OWN, scope, term)
             .await?;
@@ -164,7 +218,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         closure: Closure,
         spine: Spine,
     ) -> Result<Value, Wrong> {
-        let KindTold(kind) = KindTold::of(self.reply(Wanted::Hole(cell)).await?);
+        let Solution::Kind(kind) = self
+            .world
+            .solution(Solved::of(self.reply(Wanted::Hole(cell)).await?))
+        else {
+            return Err(Wrong::Malformed);
+        };
         let node = match self.world.source(closure.source).form(closure.term) {
             Form::FunctionType { .. } => Node::FunctionType { kind, closure },
             Form::Function { .. } => Node::Function { kind, closure },
@@ -195,7 +254,7 @@ mod tests {
     use luminus_structures::Handle;
     use luminus_terms::{Binder, Class, Default, Form, Kind, Kinded, Term, TermBuilder};
 
-    use super::{HoleTerm, KindTold};
+    use super::{Solution, Solved};
     use crate::World;
     use crate::evaluate::Reader;
     use crate::features::conversion::{Conversion, Unify};
@@ -418,14 +477,14 @@ mod tests {
                         ..
                     },
                     _,
-                ) => fill(cell, HoleTerm(sort)).await,
+                ) => fill(cell, told_term(world, sort)).await,
                 (
                     Node::Waits {
                         head: Head::KindHole { cell, .. },
                         ..
                     },
                     Node::FunctionType { kind, .. } | Node::Function { kind, .. },
-                ) => fill(cell, KindTold(kind)).await,
+                ) => fill(cell, world.solved(Solution::Kind(kind))).await,
                 _ => {}
             }
         }
@@ -449,12 +508,23 @@ mod tests {
         }
     }
 
+    /// The scope of what reads nothing of the block in work: the tests'
+    /// holes are told there, and no reader of a hole reads it.
+    fn closed_scope(world: &World<'_>) -> super::Scope {
+        world.scope_at(placed(world))
+    }
+
+    /// `term`, told at the closed scope.
+    fn told_term(world: &World<'_>, term: Term) -> Solved {
+        world.solved(Solution::Scoped(term, closed_scope(world)))
+    }
+
     #[rule]
     fn scenario<'w, 'b>(question: Scenario, world: &'w World<'b>) -> Result<u32, Refusal> {
         let written = &world.store.written;
         let cell: Cell = hole().await;
         let sort = written.sort(None, None);
-        let told = HoleTerm(sort);
+        let told_sort = told_term(world, sort);
         match question {
             Scenario::Opens { told: telling } => {
                 // `(function (x: Type) => ?h)(Type)`, `?h` of the scope of
@@ -476,7 +546,7 @@ mod tests {
                 if telling {
                     fill(
                         cell,
-                        HoleTerm(written.variable(1, 0).expect("under its binder")),
+                        told_term(world, written.variable(1, 0).expect("under its binder")),
                     )
                     .await;
                 }
@@ -497,7 +567,7 @@ mod tests {
                 let type_ = evaluated(sort, world).await?;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 if telling {
-                    fill(cell, told).await;
+                    fill(cell, told_sort).await;
                 }
                 Ok(0)
             }
@@ -520,7 +590,7 @@ mod tests {
                 });
                 require(Converts(Valued(value), Valued(runs)), &[], true).await;
                 if telling {
-                    fill(cell, KindTold(Kind::Runs)).await;
+                    fill(cell, world.solved(Solution::Kind(Kind::Runs))).await;
                 }
                 Ok(0)
             }
@@ -534,9 +604,8 @@ mod tests {
                     ..placed(world)
                 };
                 ask(world.infer(asked)).await?;
-                let KindTold(kind) =
-                    final_value::<KindTold>(luminus_rules::FactRef::Made(cell)).await;
-                assert_eq!(kind, Kind::Erased);
+                let solved = final_value::<Solved>(luminus_rules::FactRef::Made(cell)).await;
+                assert_eq!(world.solution(solved), Solution::Kind(Kind::Erased));
                 Ok(0)
             }
             Scenario::Freezes => {
@@ -545,10 +614,12 @@ mod tests {
                 let a = written.variable(1, 0).expect("under its binder");
                 let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
-                fill(cell, HoleTerm(a)).await;
-                let HoleTerm(stands) =
-                    final_value::<HoleTerm>(luminus_rules::FactRef::Made(cell)).await;
-                assert_eq!(stands, a);
+                fill(cell, told_term(world, a)).await;
+                let solved = final_value::<Solved>(luminus_rules::FactRef::Made(cell)).await;
+                assert_eq!(
+                    world.solution(solved),
+                    Solution::Scoped(a, closed_scope(world))
+                );
                 Ok(type_.structure())
             }
         }

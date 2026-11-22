@@ -8,7 +8,7 @@
 
 use luminus_rules::{Refusal, Value as _, ValueId};
 use luminus_structures::{Arena, Filled, Handle, Interned, InternedSets, Kept, Set, Shareable};
-use luminus_terms::{Block, Class, Declaration, Form, Member, Term};
+use luminus_terms::{Block, Class, Declaration, Form, Member, Read as _, Term};
 
 use crate::computation::Rules;
 use crate::features::actions::{Acting, Reason};
@@ -21,7 +21,12 @@ use crate::values::{
 
 /// The block in work, and what the rules share.
 pub struct World<'b> {
+    /// The members of the block in work, their names, sites and imports.
     pub(crate) block: &'b Block,
+    /// The declaration of each member of the block in work, with the
+    /// source its terms are in: filled from the block, or written by the
+    /// block's try where its terms are written as it runs.
+    declarations: Filled<Member, (Declaration, crate::values::Source)>,
     /// The order the block's try takes its steps in.
     pub(crate) order: luminus_rules::Order,
     pub(crate) store: Store,
@@ -29,7 +34,12 @@ pub struct World<'b> {
     pub(crate) asked: Interned<Asked>,
     /// The pairs conversion met at a hole (`features/conversion.rs`, `Unify`).
     pub(crate) unifies: Interned<crate::values::ReadUnder<(Value, Value)>>,
+    /// What holes are told, and the scopes they are told at (`holes.rs`).
+    pub(crate) solutions: Interned<crate::holes::Solution>,
+    pub(crate) scopes: Interned<crate::values::ReadUnder<()>>,
     pub(crate) typed: Interned<TypedNode>,
+    /// The members a block's ends are asked over (`features/block.rs`).
+    pub(crate) stood: Interned<Box<[Member]>>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
     pub(crate) reached: Interned<ReachedNode>,
@@ -80,15 +90,33 @@ impl AsRef<Kept> for World<'_> {
 }
 
 impl<'b> World<'b> {
+    /// The world of a block whose terms are all written: each member's
+    /// declaration is the block's.
     pub fn new(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
+        let world = World::in_work(block, order);
+        for member in block.members() {
+            if let Some(declaration) = block.declaration(member) {
+                world.declare(member, declaration, crate::values::Source::Work);
+            }
+        }
+        world
+    }
+
+    /// The world of a block whose members `block` gives and whose
+    /// declarations are written as its try runs (`declare`).
+    pub fn in_work(block: &'b Block, order: luminus_rules::Order) -> World<'b> {
         let mut world = World {
             block,
+            declarations: Filled::new(),
             order,
             store: Store::new(),
             contexts: Interned::new(),
             asked: Interned::new(),
             unifies: Interned::new(),
+            solutions: Interned::new(),
+            scopes: Interned::new(),
             typed: Interned::new(),
+            stood: Interned::new(),
             reached: Interned::new(),
             held: Interned::new(),
             uses: Interned::new(),
@@ -108,6 +136,18 @@ impl<'b> World<'b> {
         };
         world.rules = Rules::read(&world);
         world
+    }
+
+    /// The declaration of `member` of the block in work, with the source
+    /// its terms are in; none before it is written.
+    pub fn declaration(&self, member: Member) -> Option<(Declaration, crate::values::Source)> {
+        self.declarations.get(&member)
+    }
+
+    /// Writes the declaration of `member`, its terms in `source`. A
+    /// member is declared once.
+    pub fn declare(&self, member: Member, declaration: Declaration, source: crate::values::Source) {
+        self.declarations.fill(member, (declaration, source));
     }
 
     /// The question of the block in work.

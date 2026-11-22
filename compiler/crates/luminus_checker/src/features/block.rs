@@ -146,10 +146,53 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     for index in indices(0..count) {
         ask(Define(Member::of_index(index))).await?;
     }
+    let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
+    ask(ends).await?;
+    let told: ToldSet = final_value(owned(world.admitting(), LevelsTold)).await;
+    settle(world, told)
+}
+
+/// What a block asks once its members stand, of the members that stood:
+/// that no instance binder grows around a cycle, that each copy the block
+/// reaches stands, and that each member that states a name the rules know
+/// has its shape. Each block's rule asks it, then reads its levels whole
+/// (`settle`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct BlockEnds(Handle<Box<[Member]>>);
+
+impl Value for BlockEnds {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> BlockEnds {
+        BlockEnds(Handle::of(id))
+    }
+}
+
+impl Question for BlockEnds {
+    type Answer = ();
+    type Owner = Blocks;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
+impl World<'_> {
+    /// The ends of the block over `members`, those that stood, in the
+    /// order of the text.
+    pub fn block_ends(&self, members: &[Member]) -> BlockEnds {
+        BlockEnds(self.stood.intern(members.into()))
+    }
+}
+
+#[rule]
+pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> Result<(), Refusal> {
+    let count = world.stood.get(question.0).len();
+    let member_at = move |index: usize| world.stood.get(question.0)[index];
     // No instance binder grows around a cycle (`termination/instances.rs`).
     let mut bodies = Array::new();
     for index in indices(0..count) {
-        let member = Member::of_index(index);
+        let member = member_at(index);
         if let Some(body) = body_asked(member, world).await? {
             let typed = ask(world.check(body)).await?;
             bodies = bodies.with((member, body.term, typed), world);
@@ -158,17 +201,23 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     termination::instances::grows(world, bodies.read(world))?;
     // Each copy the block reaches stands (`copies.rs`).
     for index in indices(0..count) {
-        if let Some(copy) = world.own_copy(Member::of_index(index)) {
+        if let Some(copy) = world.own_copy(member_at(index)) {
             ask(copy).await?;
         }
     }
     for index in indices(0..count) {
-        let member = Member::of_index(index);
+        let member = member_at(index);
         if world.block.known(member).is_some() {
             ask(StatedKnown(member)).await?;
         }
     }
-    let told: ToldSet = final_value(owned(world.admitting(), LevelsTold)).await;
+    Ok(())
+}
+
+/// The table of the block's levels, found from what its rules told of
+/// them (`told`, the block's `LevelsTold` read whole), or the fault that
+/// refuses the block.
+pub fn settle(world: &World<'_>, told: ToldSet) -> Result<Settled, Refusal> {
     match table::settle(world, told) {
         Ok(table) => Ok(Settled(world.tables.push(table))),
         Err((Some(at), wrong)) => Err(world.blamed(at, wrong)),
@@ -176,11 +225,23 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     }
 }
 
-/// The question of a member's term, at the clock.
-fn asked(member: Member, term: luminus_terms::Term, clock: Clock) -> Asked {
+/// The fact of `block`'s levels, which its try reads whole.
+pub fn levels_told<B: Question>(block: B) -> luminus_rules::FactRef {
+    owned(block, LevelsTold)
+}
+
+/// The declaration of `member`, with the source its terms are in.
+fn declared(member: Member, world: &World<'_>) -> Result<(Declaration, Source), Refusal> {
+    world
+        .declaration(member)
+        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))
+}
+
+/// The question of a member's term, in `source`, at the clock.
+fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: Clock) -> Asked {
     Asked {
         term,
-        source: Source::Work,
+        source,
         context: Context::EMPTY,
         expected: None,
         member,
@@ -196,15 +257,12 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
         .block
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
-    let declaration = world
-        .block
-        .declaration(member)
-        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    let (declaration, source) = declared(member, world)?;
     let clock = Clock {
         declared: member.index() as u32,
         position: written.declared,
     };
-    let type_ = asked(member, declaration.type_(), clock);
+    let type_ = asked(member, (declaration.type_(), source), clock);
     // A declared type is erased: it stands as a part of no rule.
     let mut parts = Parts::default();
     let typed = {
@@ -236,7 +294,7 @@ fn body_asked<'w, 'b>(member: Member, world: &'w World<'b>) -> Result<Option<Ask
         .block
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
-    let Some(Declaration::Definition { type_, body }) = world.block.declaration(member) else {
+    let (Declaration::Definition { type_, body }, source) = declared(member, world)? else {
         return Ok(None);
     };
     let clock = Clock {
@@ -253,27 +311,28 @@ fn body_asked<'w, 'b>(member: Member, world: &'w World<'b>) -> Result<Option<Ask
     };
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(reader.in_run(region).evaluate(
-            Source::Work,
-            Instance::OWN,
-            Environment::EMPTY,
-            type_,
-        ))
+        root.begin(
+            reader
+                .in_run(region)
+                .evaluate(source, Instance::OWN, Environment::EMPTY, type_),
+        )
     };
     let (_, type_value) = driven(None, Budget::new(), step, world).await?;
     let type_value = type_value.map_err(|wrong| world.member_fault(member, wrong))?;
-    let mut body_asked = asked(member, body, clock);
+    let mut body_asked = asked(member, (body, source), clock);
     body_asked.expected = Some(type_value);
     // The checker computes the value of a definition of a `free` type
     // that is no function: nothing is counted in it (`uses.rs`).
-    let computed = !matches!(world.block.form(body), luminus_terms::Form::Function { .. })
-        && hold_of(
-            body_asked,
-            (type_value, Context::EMPTY, None, Standing::Runs),
-            world,
-        )
-        .await?
-            == Hold::Free;
+    let computed = !matches!(
+        world.source(source).form(body),
+        luminus_terms::Form::Function { .. }
+    ) && hold_of(
+        body_asked,
+        (type_value, Context::EMPTY, None, Standing::Runs),
+        world,
+    )
+    .await?
+        == Hold::Free;
     if !computed {
         body_asked.standing = Standing::Runs;
     }
@@ -297,11 +356,8 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         computed(body_asked, Budget::new(), step, world).await?;
     }
     let body = body_asked.term;
-    let type_ = world
-        .block
-        .declaration(member)
-        .map(Declaration::type_)
-        .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
+    let (declaration, source) = declared(member, world)?;
+    let type_ = declaration.type_();
     let written = world
         .block
         .written(member)
@@ -309,7 +365,7 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
     // What its declared type reached is its question's answer again.
     let declared = asked(
         member,
-        type_,
+        (type_, source),
         Clock {
             declared: member.index() as u32,
             position: written.declared,
