@@ -15,13 +15,15 @@ is your call, and you will keep building on it.
 - A name is whole words that say what the thing is.
 - A test is a program and what the compiler must say of it
   (`tests/CLAUDE.md`).
-- While you iterate, run the one test a change concerns. Before a
-  commit run `compiler/check.sh` once: the rows of the model, format,
+- While you iterate, run the one test a change concerns, and commit as
+  you go. Before a branch is landed on another, run `compiler/check.sh`
+  once, on its tip: the rows of the model, format,
   lints and the structure test first, which take seconds, then every
   test, with the three nets
   over every program, the oracle every mutant and meetings one check of
   each kind; it stops at the first failure. Fix a failure and rerun only what
-  failed, then `check.sh` once more before the commit. Every check of
+  failed, then `check.sh` once more before landing. A change to
+  `scratchpad/` alone needs no check. Every check of
   the oracle and of meetings is the closing run of a phase
   (`tests/CLAUDE.md`), which takes about five minutes.
 - Every test and lint runs in the one profile `cargo test` builds, with
