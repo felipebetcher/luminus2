@@ -1252,12 +1252,19 @@ Definition stuck_inside (m : machine) g : list (list nat) :=
   let leaf h := through m h || negb (existsb (fun x => strictly m (gid x) h) inner) in
   match filter (fun h => leaf h && negb (hidden h)) (map gid inner) with [] => [g] | l => l end.
 
-(* What the tasks of a group refused as stuck waited on. *)
+(* The block whose work [g] is: the block of its try or of its group. *)
+Definition block_around (m : machine) g : option nat :=
+  match List.find (fun x => match kind_of m x with Try _ | Block _ => true | _ => false end) (chain m g) with
+  | Some x => match kind_of m x with Try b => Some b | Block q => Some (key_of q []) | _ => None end
+  | None => None
+  end.
+(* What a group refused as stuck waited on: what its tasks wait on, and
+   the holes the scripts of the groups inside it, itself included, wait
+   for the store around to bind. *)
 Definition waited (m : machine) g : list (nat * met) :=
   flat_map (fun t => map (fun f => (block_of t, Waited f)) (waits_on m t)) (filter (fun t => within m (group_of t) g) (tasks m)) ++
-  flat_map (fun h => match script_waits m h, kind_of m g with
-                     | Some fs, Try b => map (fun f => (b, Waited f)) fs
-                     | Some fs, Block q => map (fun f => (key_of q [], Waited f)) fs
+  flat_map (fun h => match script_waits m h, block_around m (gid h) with
+                     | Some fs, Some b => map (fun f => (b, Waited f)) fs
                      | _, _ => [] end) (filter (fun h => within m (gid h) g) (groups m)).
 
 (* The fact read whole that [t], inside [g], waits to read, where [g] can

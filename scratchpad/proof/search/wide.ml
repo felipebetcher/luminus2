@@ -899,6 +899,7 @@ let check_after_ask = function
       Some (PAsk (QHole, PDefine (v, PAsk (QRuledIn 2, PCheckIn (0, a, ok), no), k), n))
   | _ -> None
 let text_order = ref 0 and first_text = ref None
+let stuck_rounds = ref 0 and first_stuck = ref None
 (* A program where the machine differs from Design.v by a variant chosen
    for it (B2): its difference is not counted. *)
 let by_design = ref false
@@ -962,10 +963,19 @@ let check_system sys =
                        | Some w0 -> (match run_a ((block_kind 0, w0) :: List.remove_assoc (block_kind 0) sys) blocks [0; 1] [] with
                                      | Some a' -> a'.verdicts = e.verdicts | None -> false)
                        | None -> false in
+                     (* where M refused a group as stuck that Design.v ran
+                        on, and the block went on past the refusal: a round
+                        whose run told a hole made outside it that nothing
+                        entails, which Design.v runs again and forgets *)
+                     let past_stuck = va = Refusal && (match vm with Answer _ -> true | _ -> false) && e.waited <> [] in
                      if follows_text then begin
                        incr text_order;
                        if !first_text = None then
                          first_text := Some (Printf.sprintf "%s\n      A: %s\n      M: %s" (show_sys sys) (show_ending a) (show_ending e))
+                     end else if past_stuck then begin
+                       incr stuck_rounds;
+                       if !first_stuck = None then
+                         first_stuck := Some (Printf.sprintf "%s\n      A: %s\n      M: %s" (show_sys sys) (show_ending a) (show_ending e))
                      end else begin
                        incr differ;
                        if !first_diff = None then
@@ -1030,6 +1040,8 @@ let report () =
     !both !differ !decides_open !leaves_open;
   Printf.printf "  and %d differ where Design.v follows the text: with the check written after the ask, it gives what M gives\n" !text_order;
   (match !first_text with Some m -> Printf.printf "  smallest: %s\n" m | None -> ());
+  Printf.printf "  and %d differ where M refused as stuck what Design.v ran on, and the block went on past the refusal\n" !stuck_rounds;
+  (match !first_stuck with Some m -> Printf.printf "  smallest: %s\n" m | None -> ());
   match !first_diff with Some m -> Printf.printf "  smallest difference: %s\n" m | None -> ()
 
 (* ------------------------------------------------------------ programs by hand *)
