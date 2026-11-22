@@ -171,8 +171,10 @@ fn check(world: &World<'_>) -> ((Verdict, String, Option<Table>), Counts, u64) {
 }
 
 /// The rules of the language, one feature to a file. The checker gives
-/// no rule to `Unify` (`features/conversion.rs`).
-fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
+/// no rule to `Unify` (`features/conversion.rs`): a language that reads
+/// holes lists these lifted (`luminus_rules::Rules::lifted`) and adds its
+/// own.
+pub fn language<'w, 'b: 'w>() -> impl luminus_rules::Rules<'w, World<'b>> {
     NothingIn::new()
         .fact::<LevelsTold>()
         .feature::<Typing, _>(|typing| typing.rule(typing::unread).rule(typing::check_by_type))

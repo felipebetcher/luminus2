@@ -401,6 +401,19 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
         }
     }
 
+    /// The language run in a larger world `Whole`, of which its own is a
+    /// part: each rule, join and equation is given that part. Rules over
+    /// `Whole` may be listed after it.
+    fn lifted<Whole: AsRef<W> + Shareable + 'w>(self) -> Lifted<Self, W, Whole>
+    where
+        Self: Sized,
+    {
+        Lifted {
+            rules: self,
+            worlds: PhantomData,
+        }
+    }
+
     /// The language with what the feature `Ft` adds: `add` is given the
     /// listing as the feature sees it, which takes only what the feature
     /// owns.
@@ -1405,3 +1418,84 @@ impl<'w, W: Shareable + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W>
     }
 }
 
+/// A listing over the world `Part`, run in the world `Whole` that holds
+/// it: each method given the world is given the part.
+pub struct Lifted<Rs, Part, Whole> {
+    rules: Rs,
+    worlds: PhantomData<fn() -> (Part, Whole)>,
+}
+
+impl<Rs: Listing, Part, Whole> Listing for Lifted<Rs, Part, Whole> {
+    type Frames = Rs::Frames;
+    const RULES: u32 = Rs::RULES;
+    const KEYS: &'static Keys = Rs::KEYS;
+}
+
+impl<'w, Part: Shareable + 'w, Whole: AsRef<Part> + Shareable + 'w, Rs: Rules<'w, Part>>
+    Rules<'w, Whole> for Lifted<Rs, Part, Whole>
+{
+    fn declared(&self, question: Asked) -> Option<Declared> {
+        self.rules.declared(question)
+    }
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
+        self.rules.join(question, first, second)
+    }
+    fn admits(&self, question: Asked, answer: ValueId) -> bool {
+        self.rules.admits(question, answer)
+    }
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
+        self.rules.candidates(question, subject, found)
+    }
+    fn start(
+        &self,
+        frames: &mut Self::Frames,
+        rule: u32,
+        question: Asked,
+        world: &'w Whole,
+    ) -> FrameRef {
+        self.rules.start(frames, rule, question, world.as_ref())
+    }
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        self.rules.start_guard(frames, rule, question)
+    }
+    fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step {
+        self.rules.resume(frames, frame, reply)
+    }
+    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
+        self.rules.copy(frames, frame)
+    }
+    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
+        self.rules.remove(frames, frame)
+    }
+    fn improve(
+        &self,
+        fact: TypeId,
+        form: ValueId,
+        old: ValueId,
+        new: ValueId,
+        world: &'w Whole,
+    ) -> Option<ValueId> {
+        self.rules.improve(fact, form, old, new, world.as_ref())
+    }
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
+        self.rules.is_final(fact, form, value, world.as_ref())
+    }
+    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
+        self.rules.whole(fact, form)
+    }
+    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
+        self.rules.freezing_order(one, other)
+    }
+    fn holds_a_hole(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w Whole) -> bool {
+        self.rules.holds_a_hole(fact, form, value, world.as_ref())
+    }
+    fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
+        self.rules.equating(first, second)
+    }
+    fn hole_value(&self, hole: Cell, world: &'w Whole) -> ValueId {
+        self.rules.hole_value(hole, world.as_ref())
+    }
+    fn shape(&self, value: ValueId, world: &'w Whole, parts: &mut Vec<ValueId>) -> Shape {
+        self.rules.shape(value, world.as_ref(), parts)
+    }
+}

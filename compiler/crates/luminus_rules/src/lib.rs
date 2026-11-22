@@ -30,7 +30,7 @@ pub use declared::{
 };
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
 pub use listing::{
-    Any, ByFact, ByQuestion, Candidate, EquationOf, FactOf, FrameRef, Guard, Keys, Listing,
+    Any, ByFact, ByQuestion, Candidate, EquationOf, FactOf, FrameRef, Guard, Keys, Lifted, Listing,
     NeverGuard, Nothing, NothingIn, Of, Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded,
     Within, by_fact, by_question,
 };

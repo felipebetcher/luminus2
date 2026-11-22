@@ -49,7 +49,10 @@ What a feature is written against, and all it sees of the engine:
 - The listing (`listing.rs`): a language is a list of rules and facts
   built by type, so it is one type. `Listing` is what it holds;
   `Rules<'w, W>` runs it with `W` shared for `'w`. A listing starts
-  from `Nothing` (nothing shared) or `NothingIn::<W>::new()`. The choice of a rule is
+  from `Nothing` (nothing shared) or `NothingIn::<W>::new()`. A listing
+  over `W` runs in a larger world `Whole: AsRef<W>` once `lifted`: each
+  rule, join and equation is given the part, and rules over `Whole`
+  follow it. The choice of a rule is
   `rules/DRules.v`'s `rule_of`: a pattern of the subject, a guard, and the
   law (`Override` or `Contribution`). A block's question
   (`Question::BLOCK`) has one rule, given by `block`, which runs as the
