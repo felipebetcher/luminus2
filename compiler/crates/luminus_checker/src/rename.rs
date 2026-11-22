@@ -604,8 +604,9 @@ impl<'w, 'b> Reader<'w, 'b> {
 /// pruned hole's type, `type_`, written at the pruned hole's scope,
 /// renamed over all it keeps. None where a type kept names a variable not
 /// kept: no hole can be made over those variables. What the branches
-/// around knew of the variables is not kept with it. Time: O(the
-/// variables kept, each an inversion and a rename of its type).
+/// around knew of a variable kept is kept with it, renamed over the
+/// variables kept, where it names only those. Time: O(the variables
+/// kept and the refinements, each an inversion and a rename).
 #[luminus_rules::rule]
 pub fn pruned_scope<'w, 'b>(
     prune: Prune,
@@ -625,7 +626,7 @@ pub fn pruned_scope<'w, 'b>(
         let under = crate::values::ReadUnder {
             subject: (),
             clock: under.clock,
-            refinements: crate::values::Refinements::NONE,
+            refinements: world.refinements(context),
             context,
             depth: world.depth(context),
         };
@@ -722,16 +723,47 @@ impl<'w, 'b> Reader<'w, 'b> {
                 .await?;
             pruned = world.bind(pruned, value, None);
         }
-        let type_ = match result {
-            Some(result) => {
-                let all = self
-                    .invert(kept, around, pruning.hole)
-                    .ok_or(Wrong::Malformed)?;
-                match self.rename(result, all).await? {
-                    Ok(term) => Some(term),
-                    Err(_) => return Ok(None),
-                }
+        let all = self
+            .invert(kept, around, pruning.hole)
+            .ok_or(Wrong::Malformed)?;
+        // What the branches around knew of the variables kept, renamed
+        // over them, outermost refinement first.
+        let known = {
+            let mut known = Vec::new();
+            let mut at = self.refinements;
+            while let Some(id) = at.0 {
+                let node = store.refinements.get(id);
+                known.push((node.level, node.value));
+                at = node.rest;
             }
+            known.reverse();
+            self.region.freeze(&known)
+        };
+        let mut refinements = crate::values::Refinements::NONE;
+        for index in 0..known.len() {
+            let (level, value) = known[index];
+            let Some(binder) = binder_of(level, all, 0) else {
+                continue;
+            };
+            let Ok(term) = self.rename(value, all).await? else {
+                continue;
+            };
+            let value = self
+                .evaluate(
+                    crate::values::Source::Written,
+                    crate::values::Instance::OWN,
+                    world.environment(pruned),
+                    term,
+                )
+                .await?;
+            refinements = store.refine(refinements, binder, value);
+        }
+        pruned = world.refine(pruned, refinements);
+        let type_ = match result {
+            Some(result) => match self.rename(result, all).await? {
+                Ok(term) => Some(term),
+                Err(_) => return Ok(None),
+            },
             None => None,
         };
         Ok(Some((pruned, type_)))
@@ -1328,6 +1360,56 @@ mod tests {
         assert_eq!(
             renamed(&world, (waiting(other, &[pair]), &[x0, x1], 3)),
             Some(Said::Waits(other))
+        );
+    }
+
+    #[test]
+    fn a_pruned_scope_keeps_what_the_branches_knew_of_the_variables_kept() {
+        let block = block();
+        let world = World::new(&block, luminus_rules::Order::Any);
+        let store = &world.store;
+        let [x0, x1] = [0, 1].map(|level| store.variable(level));
+        // `()`, which reads nothing of the block.
+        let type_ = store.value(Node::TupleType(Closure {
+            source: Source::Written,
+            instance: Instance::OWN,
+            term: store.written.tuple_type(&[]),
+            environment: Environment::EMPTY,
+        }));
+        // `x0, x1, x2, x3`, where a branch knew `x1 = x0`, `x2 = x0` and
+        // `x3 = x1`; pruned to `x0, x2, x3`, it knows `x2 = x0` and
+        // `x3 = x0`, at their new levels: `x1` is read as `x0`.
+        let four = (0..4).fold(Context::EMPTY, |context, _| world.bound(context, type_));
+        let known = [(1, x0), (2, x0), (3, x1)]
+            .into_iter()
+            .fold(Refinements::NONE, |known, (level, value)| {
+                store.refine(known, level, value)
+            });
+        let four = world.refine(four, known);
+        let prune = world.prune(super::Pruning {
+            hole: cell(1),
+            scope: [true, false, true, true].into(),
+            spine: Box::default(),
+        });
+        let reader = Reader {
+            world: &world,
+            region: (),
+            clock: Clock::FINISHED,
+            refinements: known,
+            context: four,
+            depth: 4,
+        };
+        let pruned = for_words(|root| {
+            let reader = reader.in_run(root.region());
+            root.begin(reader.pruned_of(prune, None))
+        });
+        let Some(Some((context, None))) = pruned else {
+            panic!("a scope of variables kept: {pruned:?}");
+        };
+        assert_eq!(world.depth(context), 3);
+        assert_eq!(
+            world.refinements(context),
+            store.refine(store.refine(Refinements::NONE, 1, x0), 2, x0)
         );
     }
 
