@@ -872,8 +872,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         let values = Values::new(run);
         let binders = Values::of(run, &self.world.binder_marks(closure));
         for index in 0..self.reader.binders(closure) {
-            let mark = if index < binders.len() {
-                binders.get(index)
+            let mark = if index < binders.len(run) {
+                binders.get(run, index)
             } else {
                 None
             };
@@ -944,7 +944,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let types = Values::new(run);
         for position in 0..arguments_list.len() {
             let argument = arguments_list[position];
-            let of_a_sort = position < sorts.len() && sorts.get(position);
+            let of_a_sort = position < sorts.len(run) && sorts.get(run, position);
             if property == Property::Positive {
                 let holds = self.mentions_declared(argument).await?;
                 match (of_a_sort, holds) {
@@ -1094,10 +1094,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         let constructors = Values::of(run, &self.constructors(global));
         let next = Owned::new(
             run,
-            Parts::new(vec![property.identity(); constructors.len()]),
+            Parts::new(vec![property.identity(); constructors.len(run)]),
         );
-        for number in 0..constructors.len() {
-            let constructor = constructors.get(number);
+        for number in 0..constructors.len(run) {
+            let constructor = constructors.get(run, number);
             let (value, context) = self
                 .constructed(constructor, instance, parameters, self.asked.context)
                 .await?;
@@ -1230,7 +1230,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let arguments = Values::of(run, parameters.read(&run));
         let mut context = context;
         if let Some(closure) = self.constructor_closure(constructor, instance).await? {
-            for _ in parameters.len()..self.reader.binders(closure) {
+            for _ in parameters.len(run)..self.reader.binders(closure) {
                 let type_ = self.reader.binder_type(closure, arguments).await?;
                 arguments.push(run, self.store().variable(self.world.depth(context)));
                 context = self.world.bind(context, type_, None);
@@ -1619,8 +1619,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                 let mut context = self.asked.context;
                 for index in parameters.len()..self.reader.binders(closure) {
                     let type_ = self.reader.binder_type(closure, values).await?;
-                    let mark = if index < marks.len() {
-                        marks.get(index)
+                    let mark = if index < marks.len(run) {
+                        marks.get(run, index)
                     } else {
                         None
                     };
@@ -1638,7 +1638,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                         ),
                         Each::Field => self.field(next, at),
                         Each::BuiltField => {
-                            if built.get(at.group) {
+                            if built.get(run, at.group) {
                                 self.field(next, at)
                             }
                         }
@@ -1706,7 +1706,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             .iter()
             .enumerate()
             .map(|(group, answer)| {
-                if built.get(group) {
+                if built.get(run, group) {
                     *answer
                 } else {
                     Judged::HOLDS.word()

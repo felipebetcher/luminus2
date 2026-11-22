@@ -309,7 +309,7 @@ impl Reading {
             let variables = Values::new(run);
             for _ in 0..names.len() {
                 let type_ = match closure {
-                    Some(closure) if variables.len() < reader.binders(closure) => Some(
+                    Some(closure) if variables.len(run) < reader.binders(closure) => Some(
                         here.reader_in(inner)
                             .binder_type(closure, Values::of(run, variables.read(&run)))
                             .await?,
@@ -352,7 +352,7 @@ fn waits_for_copies<'w, 'b>(
         _ => false,
     };
     let names = Values::of(run, &world.named(type_).await?);
-    Ok(through || !names.is_empty() && world.all_closed(context, names).await?)
+    Ok(through || !names.is_empty(run) && world.all_closed(context, names).await?)
 }
 
 /// Whether `value` names variables, read in `context`, and each is closed.
@@ -363,7 +363,7 @@ fn named_closed<'w, 'b>(
     value: Value,
 ) -> Result<bool, Wrong> {
     let names = Values::of(run, &world.named(value).await?);
-    Ok(!names.is_empty() && world.all_closed(context, names).await?)
+    Ok(!names.is_empty(run) && world.all_closed(context, names).await?)
 }
 
 /// The function type of a callee, at its weak head `callee`: of the

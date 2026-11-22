@@ -133,7 +133,8 @@ and each `EXPRESSION.await` in BODY becomes
   starts the expression, goes on with its value where it ended, and
   where it waits yields, then reads its value (`taken`). It means the
   same for a call and for a request.
-- **`Run<'run, 'call>`** is a token with no address. `'run` is the
+- **`Run<'run, 'call>`** holds the address of its thread's stacks and
+  state, and two lifetimes. `'run` is the
   run's, the same for every call of it. `'call` is the call's own: the
   plain function is a function for every `'call`, and rustc infers
   `'run: 'call` from `Run`'s fields. The macro binds it as `run`, which
@@ -205,7 +206,7 @@ Each is **built** and tested by a program of
   `luminus_rules/src/runs/lists.rs`). One type: a `Copy` handle, the
   index of an entry of the value stack counted from the run's floor.
   - Its API: `Values::new(run)`, `Values::of(run, slice)`, `.push(run,
-    item)`, `.get(i)`, `.len()`, `.read(&run) -> &[T]`, and a loop over it
+    item)`, `.get(run, i)`, `.len(run)`, `.read(&run) -> &[T]`, and a loop over it
     whose body waits (`loop_over`).
   - It is freed when the call that made it ends: in place
     (`Waitable::start`) or as a frame (`resume_frame`). A callee may grow
@@ -231,7 +232,7 @@ Each is **built** and tested by a program of
   - A list cannot be handed to a nested run (`drive`), which counts its
     lists from its own floor: "a list cannot be handed to a nested run:
     `Values<'_, u32>` holds a `Values`" (`HoldsNoValues`, an auto trait).
-  - A slice read from it borrows the run's token, so it lives between two
+  - A slice read from it borrows `run`, so it lives between two
     `.await`s and is never returned. Items live in chunks that never move,
     and no write reaches the items a slice sees.
   - Miri, Stacked Borrows and Tree Borrows, passes the tests of the lists
@@ -318,22 +319,28 @@ top of the module.
     its serial; the frame under it reads it there, and a read of the
     wrong serial panics. Serials are never reused on a thread's stacks,
     and a run taken up moves the counter past every serial it holds.
-- **`Run` is a token.** Each thread's stacks are in a thread-local, and a
-  run's code holds `Run<'run, 'call>`, a zero-sized `Copy` token. rustc
-  keeps a coroutine's local at every yield once it has been borrowed, and
-  every `.await` borrows the run's handle, so the handle is in every
-  frame: a handle with an address would point at the stacks of a run
-  that moved. A call reads the address of the stacks once, where it is
-  started, and hands it to `begin` in its `Mark`, which the writer cannot
-  name and no frame keeps.
+- **`Run` carries the address of the thread's stacks.** Each thread's
+  stacks and state are one thread-local (`THREAD`). The driver reads its
+  address once, and hands it to every call in its `Run<'run, 'call>`, so
+  no operation of a call looks the thread-local up. rustc keeps a
+  coroutine's local at every yield once it has been borrowed, so the
+  `Run` is in every frame, with the address of the stacks it began on.
+  That address is right wherever the frame resumes, because a run is
+  taken up on the thread that paused it: `Run` and `Paused` are neither
+  `Send` nor `Sync`, and the `Kept` that holds a paused run's bytes is
+  neither. Taking a run up on another thread would need every `Run` a
+  frame keeps to be handed anew at each resume: the coroutine's `run`
+  could be, as the value of each `yield`, but a copy the writer makes,
+  or a loop's `Items`, could not, and rustc cannot refuse a `Run` kept
+  across a yield while it keeps `run` there once borrowed.
 - **The value stack.** `Values<'call, T>`, a `Copy` handle, the index of
   an entry counted from the run's floor (`runs/lists.rs`). Freed when
   the call that made it ends; a callee may grow its caller's list.
 - **The state.** A run carries one `Copy` value of its driver's, its
   state: `drive(kept, state, call)` hands it in, `Run::state` lends it to
   a closure in place, a pause saves it in `Paused` and `take_up` restores
-  it, and a nested run has its own. It is in a thread-local of its own,
-  apart from the stacks, so the `&mut` lent to the closure is not reached
+  it, and a nested run has its own. It is beside the stacks in the
+  thread's `THREAD`, in a cell of its own, so the `&mut` lent to the closure is not reached
   by a borrow of the stacks; a flag refuses a second loan, and driving a
   run while it is lent. Each read checks the state's type, by `TypeId`.
   At most 128 bytes.
@@ -683,6 +690,32 @@ pause taken up twice more); without them it is 341.40G. Release is
 12.4G (5.4%) over the base: the cost of every waiting function made a
 coroutine, against replay's records and retakes, which are gone.
 
+## The cost of a call, part by part
+
+**Measured** where the cost of the coroutines goes, release, programs
+net, 6 threads: 223M waiting calls, 99.36% of them ending at once; the
+call's own path about 148 instructions in place (92 on entry, 56 on
+exit), about 33G; lists and owned values about 20G; the thread-local
+lookup about 540M times at about 15 instructions, about 8G, because a
+`Run` carried no address and every call, list, owned value and read of
+the state looked the stacks up again.
+
+Each change below removes one of those costs at its cause. Checker
+instructions, release, programs net, one run each; verdicts and the
+engine's counts unchanged at each.
+
+| Change | Release |
+|---|---|
+| Base (step 8) | 240.76G |
+| `Run` carries the address of the thread's stacks | 231.50G |
+
+- **`Run` carries the address.** The thread's stacks and its state are
+  one thread-local, looked up once by the driver (`drive`, `take_up`)
+  and handed to every call in its `Run`. A list's `len` and `get` take
+  the run, as its other operations did, and a loop over a list keeps
+  the address in its `Items`. −9.3G, about the 8G the lookups were
+  measured at.
+
 ## How it fits the engine
 
 What the engine is today (read from `luminus_machine`, `luminus_rules`):
@@ -944,8 +977,9 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
   refuse a body rustc accepts or need a fallback that guessed. The macro
   gives rustc exactly the program the writer wrote. It lost 991 of its
   2,150 lines.
-- **A run's state is the driver's, one `Copy` value**, since `Run` is a
-  token and cannot carry the checker's replies, budget and reads.
+- **A run's state is the driver's, one `Copy` value**, since `Run` is
+  `Copy` and the same for every call, and cannot carry the checker's
+  replies, budget and reads.
 
 ## What is true after step 8
 

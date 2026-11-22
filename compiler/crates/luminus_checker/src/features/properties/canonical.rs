@@ -318,8 +318,8 @@ impl<'w, 'b> Walk<'w, 'b> {
                 };
                 let eliminations = Values::of(run, &store.eliminations(spine));
                 let mut rebuilt = Spine::NONE;
-                for at in 0..eliminations.len() {
-                    let elimination = match eliminations.get(at) {
+                for at in 0..eliminations.len(run) {
+                    let elimination = match eliminations.get(run, at) {
                         Elimination::Apply(arguments) => {
                             Elimination::Apply(self.visit_values(arguments, visitor).await?)
                         }
@@ -521,10 +521,10 @@ impl<'w, 'b> Walk<'w, 'b> {
         }
         let depth = self.depth();
         let levels = Values::of(run, &collected_levels(collected.get(run)));
-        let direct = levels.len();
+        let direct = levels.len(run);
         let types = Values::new(run);
         for at in 0..direct {
-            let level = levels.get(at);
+            let level = levels.get(run, at);
             let index = depth.checked_sub(level + 1).ok_or(Wrong::Malformed)?;
             let type_ = self
                 .world
@@ -555,8 +555,8 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut context = Context::EMPTY;
         let stands = Values::new(run);
         let outer = self.world.stands(self.asked.standing);
-        for at in 0..renaming_list.len() {
-            let (old, new) = renaming_list.get(at);
+        for at in 0..renaming_list.len(run) {
+            let (old, new) = renaming_list.get(run, at);
             let found = types
                 .read(&run)
                 .iter()

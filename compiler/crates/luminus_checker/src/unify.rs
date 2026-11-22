@@ -134,13 +134,13 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let dropped: Values<usize> = Values::new(run);
         let mut unifying = self;
         let mut at = 0;
-        while at < all.len() {
+        while at < all.len(run) {
             if dropped.read(&run).contains(&at) {
                 at += 1;
                 continue;
             }
             step(run)?;
-            match unifying.step(all.get(at), all).await? {
+            match unifying.step(all.get(run, at), all).await? {
                 Step::Waits => at += 1,
                 Step::Dropped | Step::Split => {
                     dropped.push(run, at);
@@ -154,9 +154,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 Step::Never => return Ok(None),
             }
         }
-        for index in 0..all.len() {
+        for index in 0..all.len(run) {
             if !dropped.read(&run).contains(&index) {
-                left.push(run, all.get(index));
+                left.push(run, all.get(run, index));
             }
         }
         Ok(Some(unifying))
@@ -215,7 +215,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
             (None, Some(other)) => sides.push(run, (other, left)),
             (None, None) => {}
         }
-        if !sides.is_empty() {
+        if !sides.is_empty(run) {
             for (level, value) in sides {
                 let seen = Values::new(run);
                 match self.occurs(level, value, true, seen).await? {
@@ -343,10 +343,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
         (one, other): (Values<Value>, Values<Value>),
         equations: Values<Equation>,
     ) -> Result<(), Wrong> {
-        if one.len() != other.len() || one.len() > self.reader.binders(left_closure) {
+        if one.len(run) != other.len(run) || one.len(run) > self.reader.binders(left_closure) {
             return Err(Wrong::Malformed);
         }
-        for position in parameters..one.len() {
+        for position in parameters..one.len(run) {
             let before = Values::of(run, &one.read(&run)[..position]);
             let left_type = self.reader.binder_type(left_closure, before).await?;
             let before = Values::of(run, &other.read(&run)[..position]);
@@ -354,8 +354,8 @@ impl<'w, 'b> Unifying<'w, 'b> {
             equations.push(
                 run,
                 Equation {
-                    left: one.get(position),
-                    right: other.get(position),
+                    left: one.get(run, position),
+                    right: other.get(run, position),
                     left_type,
                     right_type,
                 },
@@ -430,7 +430,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
                 let eliminations = Values::of(run, &store.eliminations(spine));
                 if let Head::Variable(other) = head {
                     if other == level {
-                        return Ok(if constructors && eliminations.is_empty() {
+                        return Ok(if constructors && eliminations.is_empty(run) {
                             Occurs::UnderConstructors
                         } else {
                             Occurs::Somewhere
@@ -532,7 +532,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         );
         let mut found = Occurs::No;
         for index in 0..range {
-            if !named.get((range - index - 1) as usize) {
+            if !named.get(run, (range - index - 1) as usize) {
                 continue;
             }
             let value = store

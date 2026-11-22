@@ -141,8 +141,8 @@ pub(super) type Saved = Option<Boxed<Frozen>>;
 
 impl<'frame, T: Any + Shareable + Clone> Owned<'frame, T> {
     /// `value`, owned by the call `run` runs.
-    pub fn new(_: Run<'_, 'frame>, value: T) -> Self {
-        let owned = owned_stack(|stack| {
+    pub fn new(run: Run<'_, 'frame>, value: T) -> Self {
+        let owned = owned_stack(run, |stack| {
             let index = stack.mark();
             stack.slots.push(Some(Box::new(value)));
             index
@@ -159,8 +159,8 @@ impl<'frame, T: Any + Shareable + Clone> Owned<'frame, T> {
     /// # Panics
     ///
     /// Where `change` reaches this value again.
-    pub fn with<R>(self, _: Run<'_, '_>, change: impl FnOnce(&mut T) -> R) -> R {
-        let mut slot = owned_stack(|stack| {
+    pub fn with<R>(self, run: Run<'_, '_>, change: impl FnOnce(&mut T) -> R) -> R {
+        let mut slot = owned_stack(run, |stack| {
             let at = stack.floor + self.index as usize;
             stack.slots[at]
                 .take()
@@ -173,7 +173,9 @@ impl<'frame, T: Any + Shareable + Clone> Owned<'frame, T> {
                 .expect("an owned value is read as its type");
             change(value)
         };
-        owned_stack(|stack| stack.slots[stack.floor + self.index as usize] = Some(slot));
+        owned_stack(run, |stack| {
+            stack.slots[stack.floor + self.index as usize] = Some(slot)
+        });
         result
     }
 

@@ -122,7 +122,7 @@ pub(crate) fn decided<'w, 'b>(reader: Reader<'w, 'b>, value: Value) -> Result<bo
         return Ok(true);
     }
     let names = Values::of(run, &world.named(value).await?);
-    Ok(!names.is_empty() && world.all_closed(reader.context, names).await?)
+    Ok(!names.is_empty(run) && world.all_closed(reader.context, names).await?)
 }
 
 /// Reads `value`, of `type_` where it is known, to a normal form part by
@@ -215,7 +215,7 @@ pub(crate) fn value_form<'w, 'b>(
             }
             Node::Waits { head, spine } => {
                 let eliminations = Values::of(run, &store.eliminations(spine));
-                if eliminations.is_empty() && matches!(head, Head::Global(..) | Head::Join(_)) {
+                if eliminations.is_empty(run) && matches!(head, Head::Global(..) | Head::Join(_)) {
                     // The name of a definition, or of a join point.
                     continue;
                 }
@@ -244,7 +244,7 @@ pub(crate) fn value_form<'w, 'b>(
                 // What each copy computes: it names constants of the
                 // definition, and nothing else that varies.
                 let names = Values::of(run, &world.named(value).await?);
-                let constants = !names.is_empty() && world.all_closed(context, names).await?;
+                let constants = !names.is_empty(run) && world.all_closed(context, names).await?;
                 if constants && !matches!(head, Head::Join(_) | Head::Cast(_)) {
                     continue;
                 }
@@ -288,7 +288,7 @@ fn value_form_call<'w, 'b>(
             .iter()
             .all(|elimination| matches!(elimination, Elimination::Field { .. })),
         _ => {
-            rest.is_empty()
+            rest.is_empty(run)
                 && matches!(
                     block.declaration(global.member),
                     Some(Declaration::External { .. })

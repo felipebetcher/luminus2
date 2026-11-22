@@ -426,7 +426,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        if self.binders(closure) != arguments.len() {
+        if self.binders(closure) != arguments.len(run) {
             return Ok(None);
         }
         let gives = self.result(closure, arguments).await?;

@@ -585,7 +585,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
                     .same(
                         needs,
                         rows,
-                        depth + variables.len() as u32,
+                        depth + variables.len(run) as u32,
                         (left_result, right_result),
                         comparison,
                     )
@@ -884,7 +884,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
             }
             inside
         };
-        let count = variables.len() as u32;
+        let count = variables.len(run) as u32;
         let applied = inside.apply(function, variables).await?;
         let other = inside.apply(other, variables).await?;
         let pair = if swapped {
@@ -1071,13 +1071,13 @@ impl<'w, 'b> Comparing<'w, 'b> {
         let right_arms = arms(run, right_others.iter(), right_default);
         if left_constructor != right_constructor
             || left_fields != fields(right_names, right_hypotheses)?
-            || left_arms.len() != right_arms.len()
+            || left_arms.len(run) != right_arms.len(run)
         {
             return Ok(false);
         }
-        for index in 0..left_arms.len() {
+        for index in 0..left_arms.len(run) {
             let ((left_number, left_arm), (right_number, right_arm)) =
-                (left_arms.get(index), right_arms.get(index));
+                (left_arms.get(run, index), right_arms.get(run, index));
             if left_number != right_number {
                 return Ok(false);
             }
@@ -1303,13 +1303,13 @@ impl<'w, 'b> Comparing<'w, 'b> {
         };
         let left_arms = arms(run, left_branches.iter(), left_default);
         let right_arms = arms(run, right_branches.iter(), right_default);
-        if left_arms.len() != right_arms.len() {
+        if left_arms.len(run) != right_arms.len(run) {
             return Ok(false);
         }
         let parts = Values::new(run);
-        for index in 0..left_arms.len() {
+        for index in 0..left_arms.len(run) {
             let ((left_number, left_arm), (right_number, right_arm)) =
-                (left_arms.get(index), right_arms.get(index));
+                (left_arms.get(run, index), right_arms.get(run, index));
             if left_number != right_number {
                 return Ok(false);
             }
@@ -1433,7 +1433,7 @@ impl<'w, 'b> Comparing<'w, 'b> {
         (left, right): (Values<Elimination>, Values<Elimination>),
     ) -> Result<bool, Wrong> {
         let store = self.reader.store();
-        if left.len() != right.len() {
+        if left.len(run) != right.len(run) {
             return Ok(false);
         }
         let parts = Values::new(run);

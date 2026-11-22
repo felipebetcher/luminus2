@@ -104,7 +104,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(None);
         };
-        if self.binders(closure) != arguments.len() {
+        if self.binders(closure) != arguments.len(run) {
             return Ok(None);
         }
         let result = self.result(closure, arguments).await?;
@@ -556,7 +556,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let constructors = block.constructors(former.member);
-        if constructors.len() != 2 || parameters.len() != count as usize {
+        if constructors.len() != 2 || parameters.len(run) != count as usize {
             return Ok(None);
         }
         for member in constructors {
@@ -578,7 +578,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let Node::FunctionType { closure, .. } = self.store().node(declared) else {
                 return Ok(None);
             };
-            if self.binders(closure) != parameters.len() + 1 {
+            if self.binders(closure) != parameters.len(run) + 1 {
                 return Ok(None);
             }
             let field = self.binder_type(closure, parameters).await?;

@@ -334,15 +334,15 @@ impl Comparing<'_, '_> {
         };
         // Each atom taken by one before it, by their indices.
         let taken: Values<(usize, usize)> = Values::new(run);
-        for at in 0..atoms.len() {
+        for at in 0..atoms.len(run) {
             if is_taken(taken.read(&run), at) {
                 continue;
             }
-            for other in at + 1..atoms.len() {
+            for other in at + 1..atoms.len(run) {
                 if is_taken(taken.read(&run), other) {
                     continue;
                 }
-                let pair = (atoms.get(at).0, atoms.get(other).0);
+                let pair = (atoms.get(run, at).0, atoms.get(run, other).0);
                 // The two values themselves, each its one atom, are what
                 // is being compared: they were found not one as they
                 // stand.
@@ -355,10 +355,10 @@ impl Comparing<'_, '_> {
                     taken.push(run, (at, other));
                 }
             }
-            let mut sum = store.rational(atoms.get(at).1).clone();
+            let mut sum = store.rational(atoms.get(run, at).1).clone();
             for (by, atom) in taken.read(&run) {
                 if *by == at {
-                    sum = sum.plus(store.rational(atoms.get(*atom).1));
+                    sum = sum.plus(store.rational(atoms.get(run, *atom).1));
                 }
             }
             if !sum.is_zero() {

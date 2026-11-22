@@ -1406,7 +1406,7 @@ fn fields_of<'w, 'b>(
             let (closure, parameters) = record_binders(here, global, instance, arguments)
                 .await
                 .map(|(closure, parameters)| (closure, Values::of(run, &parameters)))?;
-            let skip = parameters.len();
+            let skip = parameters.len(run);
             (closure, parameters, skip)
         }
         _ => return Ok(None),

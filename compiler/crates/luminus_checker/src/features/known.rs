@@ -140,7 +140,7 @@ fn holds<'w, 'b, 'a>(reader: Reader<'w, 'b>, itself: Global, row: &'a Row) -> Re
                 reader.global(itself.source, Instance::OWN, target, None).0
             }
             Companion::Through(of, named) => {
-                let of = companions.get(usize::from(of));
+                let of = companions.get(run, usize::from(of));
                 let Some(target) = reader.known(of).and_then(named) else {
                     return Ok(false);
                 };
@@ -150,7 +150,7 @@ fn holds<'w, 'b, 'a>(reader: Reader<'w, 'b>, itself: Global, row: &'a Row) -> Re
         companions.push(run, global);
     }
     for (companion, name) in &row.names {
-        let global = companions.get(usize::from(*companion));
+        let global = companions.get(run, usize::from(*companion));
         let Some(known) = reader.known(global) else {
             return Ok(false);
         };
@@ -158,7 +158,7 @@ fn holds<'w, 'b, 'a>(reader: Reader<'w, 'b>, itself: Global, row: &'a Row) -> Re
             Name::Is(is) => is(known),
             Name::Naming(names, of) => names(known).is_some_and(|target| {
                 reader.global(global.source, Instance::OWN, target, None).0
-                    == companions.get(usize::from(of))
+                    == companions.get(run, usize::from(of))
             }),
         };
         if !holds {
@@ -169,7 +169,7 @@ fn holds<'w, 'b, 'a>(reader: Reader<'w, 'b>, itself: Global, row: &'a Row) -> Re
         let (whose, shape) = &row.shapes[at];
         let member = match whose {
             Whose::Itself => itself,
-            Whose::Companion(index) => companions.get(usize::from(*index)),
+            Whose::Companion(index) => companions.get(run, usize::from(*index)),
         };
         if !has_shape(reader, companions, member, shape).await? {
             return Ok(false);
@@ -1213,7 +1213,7 @@ fn matches<'w, 'b, 'a>(
             .await?
         }
         Pattern::Named(companion, given) => {
-            let named = companions.get(usize::from(*companion));
+            let named = companions.get(run, usize::from(*companion));
             applied(
                 reader,
                 companions,
@@ -1237,7 +1237,7 @@ fn matches<'w, 'b, 'a>(
             .await?
         }
         Pattern::Constructor(companion, number) => {
-            let former = companions.get(usize::from(*companion));
+            let former = companions.get(run, usize::from(*companion));
             let constructors = reader
                 .world
                 .source(former.source)
@@ -1370,7 +1370,7 @@ fn matches<'w, 'b, 'a>(
             index,
             given,
         } => {
-            let of = companions.get(usize::from(*companion));
+            let of = companions.get(run, usize::from(*companion));
             let declared = reader.declared_type(of, Instance::OWN).await?;
             let Node::FunctionType { closure, .. } = store.node(reader.weak_head(declared).await?)
             else {
@@ -1387,7 +1387,7 @@ fn matches<'w, 'b, 'a>(
             same(reader, value, asked).await?
         }
         Pattern::Over { companion, result } => {
-            let of = companions.get(usize::from(*companion));
+            let of = companions.get(run, usize::from(*companion));
             let declared = reader.declared_type(of, Instance::OWN).await?;
             // A former of no binder is given no argument.
             let theirs = match store.node(reader.weak_head(declared).await?) {
@@ -1464,11 +1464,11 @@ fn applied<'w, 'b, 'a>(
         Given::Any => Ok(true),
         Given::Exactly(patterns) => all(reader, companions, itself, arguments, patterns).await,
         Given::Bound => {
-            if arguments.len() != reader.depth as usize {
+            if arguments.len(run) != reader.depth as usize {
                 return Ok(false);
             }
-            for level in 0..arguments.len() {
-                if reader.weak_head(arguments.get(level)).await?
+            for level in 0..arguments.len(run) {
+                if reader.weak_head(arguments.get(run, level)).await?
                     != reader.store().variable(level as u32)
                 {
                     return Ok(false);
@@ -1488,11 +1488,19 @@ fn all<'w, 'b, 'a>(
     values: Values<Value>,
     patterns: &'a [Pattern],
 ) -> Result<bool, Wrong> {
-    if values.len() != patterns.len() {
+    if values.len(run) != patterns.len() {
         return Ok(false);
     }
-    for at in 0..values.len() {
-        if !matches(reader, companions, itself, values.get(at), &patterns[at]).await? {
+    for at in 0..values.len(run) {
+        if !matches(
+            reader,
+            companions,
+            itself,
+            values.get(run, at),
+            &patterns[at],
+        )
+        .await?
+        {
             return Ok(false);
         }
     }

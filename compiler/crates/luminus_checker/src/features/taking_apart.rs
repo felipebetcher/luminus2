@@ -607,7 +607,7 @@ pub(crate) fn enter<'w, 'b, 'a>(
     let unifying = Unifying::new(here.reader(), inner);
     let left = Values::new(run);
     let fitted = match unifying.unify(indices, left).await.map_err(refuse)? {
-        Some(unifying) if left.is_empty() => {
+        Some(unifying) if left.is_empty(run) => {
             let after = Values::new(run);
             unifying
                 .unify(Values::of(run, &[whole]), after)
@@ -770,7 +770,7 @@ fn states_exclusion<'w, 'b, 'a>(
                 Values::of(run, &constructed.fields),
             )
         })?;
-    let fields = field_types.len();
+    let fields = field_types.len(run);
     if reader.binders(closure) != fields + 1 {
         return Ok(false);
     }
@@ -779,7 +779,7 @@ fn states_exclusion<'w, 'b, 'a>(
     for index in 0..=fields as u32 {
         variables.push(run, store.variable(depth + index));
     }
-    for index in 0..field_types.len() {
+    for index in 0..field_types.len(run) {
         let binder = reader
             .binder_type(closure, Values::of(run, &variables.read(&run)[..index]))
             .await
@@ -788,7 +788,7 @@ fn states_exclusion<'w, 'b, 'a>(
             here,
             context,
             depth + index as u32,
-            (binder, field_types.get(index)),
+            (binder, field_types.get(run, index)),
         )
         .await
         .map_err(refuse)?

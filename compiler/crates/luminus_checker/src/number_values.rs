@@ -214,13 +214,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(NumberType::Other);
         };
         Ok(match self.known(global) {
-            Some(Known::Natural) if arguments.is_empty() => NumberType::Natural(global),
-            Some(Known::FixedInteger { sign, width }) if arguments.len() == 2 => {
+            Some(Known::Natural) if arguments.is_empty(run) => NumberType::Natural(global),
+            Some(Known::FixedInteger { sign, width }) if arguments.len(run) == 2 => {
                 let mut numbers = [None; 2];
                 for position in 0..2 {
                     let of = [sign, width][position];
                     let (of, _) = self.global(global.source, instance, of, None);
-                    let argument = self.weak_head(arguments.get(position)).await?;
+                    let argument = self.weak_head(arguments.get(run, position)).await?;
                     if let Some((constructor, _, _)) = self.rigid_parts(argument)
                         && let Some(Declaration::Constructor { former, number, .. }) = self
                             .world
@@ -571,7 +571,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         given: Values<Value>,
     ) -> Result<Option<Value>, Wrong> {
         let natural = call.natural;
-        let layers = Owned::new(run, Vec::<Layer>::with_capacity(given.len()));
+        let layers = Owned::new(run, Vec::<Layer>::with_capacity(given.len(run)));
         for argument in given {
             let layer = self.layer(natural, argument).await?;
             charge(run, layer.closed.len())?;

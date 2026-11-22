@@ -225,7 +225,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             };
             natural::to_word(self.store().words(magnitude)).ok_or(Wrong::Bound)?
         } else {
-            values.len() as u64
+            values.len(run) as u64
         };
         let mut value = self.constructed(empty, list_instance, list_arguments.read(&run));
         for index in (0..count).rev() {
@@ -233,7 +233,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let item = if repeated {
                 *values.read(&run).first().ok_or(Wrong::Malformed)?
             } else {
-                values.get(index as usize)
+                values.get(run, index as usize)
             };
             let mut arguments = list_arguments.read(&run).to_vec();
             arguments.extend([item, value]);
@@ -329,7 +329,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if fresh_parameters != 0 {
                 return Ok(None);
             }
-            for position in 0..fresh.len() {
+            for position in 0..fresh.len(run) {
                 if !mentioned_before(fresh_reader, fresh, position)
                     .await?
                     .is_empty()
@@ -401,7 +401,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         None => None,
                     };
                     reader = reader
-                        .push_binder(closure, (values, kept), marks.get(index), given)
+                        .push_binder(closure, (values, kept), marks.get(run, index), given)
                         .await?;
                 }
                 let inner = reader.binder_type(closure, values).await?;
@@ -417,7 +417,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 {
                     record = inner;
                     record_value = inner_value;
-                    parameters = values.len();
+                    parameters = values.len(run);
                 } else {
                     reader = self;
                     parameters = 0;
@@ -433,14 +433,14 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let marks = Values::of(run, &self.world.binder_marks(closure));
-        let first = values.len();
-        for index in first..marks.len() {
+        let first = values.len(run);
+        for index in first..marks.len(run) {
             let given = match record_value {
                 Some(record) => Some(self.project(record, (index - first) as u32).await?),
                 None => None,
             };
             reader = reader
-                .push_binder(closure, (values, kept), marks.get(index), given)
+                .push_binder(closure, (values, kept), marks.get(run, index), given)
                 .await?;
         }
         for binder in kept.read(&run) {
@@ -656,11 +656,14 @@ pub(crate) fn mentioned_before<'w, 'b>(
             let Node::Waits {
                 head: Head::Variable(level),
                 ..
-            } = reader.store().node(binders.get(before).variable)
+            } = reader.store().node(binders.get(run, before).variable)
             else {
                 return Err(Wrong::Malformed);
             };
-            if reader.names_variable(binders.get(at).type_, level).await? {
+            if reader
+                .names_variable(binders.get(run, at).type_, level)
+                .await?
+            {
                 closed.with(run, |closed| {
                     whole.with(run, |whole| closed.extend(whole[before].iter().copied()));
                     closed.push(before);

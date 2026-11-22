@@ -128,13 +128,13 @@ impl Reader<'_, '_> {
     /// The type of a call of a value of `type_` given `arguments`.
     #[waits]
     fn applied_type(self, type_: Value, arguments: Values<Value>) -> Result<Option<Value>, Wrong> {
-        if arguments.is_empty() {
+        if arguments.is_empty(run) {
             return Ok(Some(type_));
         }
         let reader = self;
         let type_ = reader.read_type(type_).await?;
         match self.store().node(type_) {
-            Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len() => {
+            Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len(run) => {
                 self.result(closure, arguments).await.map(Some)
             }
             _ => Ok(None),
@@ -182,7 +182,7 @@ impl Reader<'_, '_> {
             }
             _ => return Ok(None),
         };
-        if before.len() + field as usize >= self.binders(closure) {
+        if before.len(run) + field as usize >= self.binders(closure) {
             return Ok(None);
         }
         for index in 0..field {
@@ -389,7 +389,7 @@ impl Reader<'_, '_> {
         let Node::FunctionType { closure, .. } = self.store().node(declared) else {
             return Ok(false);
         };
-        if self.binders(closure) != values.len() + variables.len() {
+        if self.binders(closure) != values.len(run) + variables.len(run) {
             return Ok(false);
         }
         for variable in variables {

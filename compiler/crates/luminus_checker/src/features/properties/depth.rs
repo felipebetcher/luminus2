@@ -228,7 +228,7 @@ impl Walk<'_, '_> {
                 return Err(Wrong::Malformed);
             };
             for (position, argument) in list.iter().enumerate() {
-                let of_a_sort = position < sorts.len() && sorts.get(position);
+                let of_a_sort = position < sorts.len(run) && sorts.get(run, position);
                 if of_a_sort && polarities.of(position as u32) != luminus_terms::Polarity::Unused {
                     next.ask(
                         self.part(Property::Depth, *argument, self.asked.context),

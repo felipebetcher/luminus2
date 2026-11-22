@@ -723,7 +723,7 @@ fn opened<'w, 'b>(
         }
         _ => return Err(refuse(Wrong::Malformed)),
     };
-    if reader.binders(closure) != parameters.len() + names {
+    if reader.binders(closure) != parameters.len(run) + names {
         return Err(refuse(Wrong::Malformed));
     }
     let variable = match store.node(
@@ -742,7 +742,7 @@ fn opened<'w, 'b>(
     let fresh = variable.is_some() || opaque;
     let mut context = here.asked.context;
     let values = parameters;
-    let first = values.len();
+    let first = values.len(run);
     for field in 0..names as u32 {
         let field_type = reader.binder_type(closure, values).await.map_err(refuse)?;
         let value = match fresh {

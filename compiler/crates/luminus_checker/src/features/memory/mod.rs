@@ -126,10 +126,10 @@ pub(crate) fn cell_stands<'w, 'b>(
         None => return Err(refuse(Wrong::Malformed)),
     };
     let position = parameters + field as usize;
-    if position >= binders.len() {
+    if position >= binders.len(run) {
         return Err(refuse(Wrong::Malformed));
     }
-    let binder = binders.get(position);
+    let binder = binders.get(run, position);
     match reader.has_cell(binder).await.map_err(refuse)? {
         Some(true) => {}
         Some(false) => return Err(refuse(Wrong::Malformed)),
@@ -146,7 +146,7 @@ pub(crate) fn cell_stands<'w, 'b>(
         .await
         .map_err(refuse)?,
     );
-    if mentioned.is_empty() {
+    if mentioned.is_empty(run) {
         return Ok(vec![(context, binder.type_, cell)]);
     }
     // A some-type of what the field mentions, each held at `ghost`, then
@@ -169,13 +169,13 @@ pub(crate) fn cell_stands<'w, 'b>(
     else {
         return Err(mismatch());
     };
-    if written.len() != mentioned.len() + 1 {
+    if written.len() != mentioned.len(run) + 1 {
         return Err(mismatch());
     }
     let needed = luminus_rules::Values::new(run);
     let values = luminus_rules::Values::new(run);
-    for index in 0..mentioned.len() {
-        let named = binders.get(mentioned.get(index));
+    for index in 0..mentioned.len(run) {
+        let named = binders.get(run, mentioned.get(run, index));
         if written.get(index).mark != Some(Class::Ghost) {
             return Err(mismatch());
         }
@@ -183,7 +183,7 @@ pub(crate) fn cell_stands<'w, 'b>(
         needed.push(run, (context, named.type_, stated));
         values.push(run, named.variable);
     }
-    if written.get(mentioned.len()).mark != binder.mark {
+    if written.get(mentioned.len(run)).mark != binder.mark {
         return Err(mismatch());
     }
     let stated = reader.binder_type(closure, values).await.map_err(refuse)?;

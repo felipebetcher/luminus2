@@ -568,11 +568,11 @@ fn frames_of<'w, 'b>(
             ),
             None => return Err(refuse(Wrong::Cut)),
         };
-    if binders.len() != fresh.len() {
+    if binders.len(run) != fresh.len(run) {
         return Err(refuse(Wrong::Cut));
     }
-    let mentioned = Owned::new(run, Vec::with_capacity(fresh.len()));
-    for position in 0..fresh.len() {
+    let mentioned = Owned::new(run, Vec::with_capacity(fresh.len(run)));
+    for position in 0..fresh.len(run) {
         let before = crate::cells::mentioned_before(
             fresh_reader,
             Values::of(run, fresh.read(&run)),
@@ -633,10 +633,10 @@ fn piece_stands<'w, 'b>(
                 Some(fresh) => (fresh.reader, Values::of(run, &fresh.binders)),
                 None => return Err(refuse(Wrong::Cut)),
             };
-            if position >= binders.len() {
+            if position >= binders.len(run) {
                 return Err(refuse(Wrong::Cut));
             }
-            let binder = binders.get(position);
+            let binder = binders.get(run, position);
             if crate::cells::mentioned_before(
                 fresh_reader,
                 Values::of(run, binders.read(&run)),
@@ -690,8 +690,8 @@ fn piece_stands<'w, 'b>(
                 }
                 _ => return Err(refuse(Wrong::Cut)),
             };
-            for at in 0..mine.len() {
-                let (mine, theirs) = (mine.get(at), theirs.get(at));
+            for at in 0..mine.len(run) {
+                let (mine, theirs) = (mine.get(run, at), theirs.get(run, at));
                 if at == position {
                     if !part_product(reader, theirs, part, mine)
                         .await
@@ -904,7 +904,7 @@ fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<
     else {
         return Ok(None);
     };
-    let count = reader.binders(closure).min(arguments.len());
+    let count = reader.binders(closure).min(arguments.len(run));
     for at in 0..count {
         let binder = reader
             .binder_type(closure, Values::of(run, &arguments.read(&run)[..at]))
@@ -962,8 +962,8 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
     let mut head = reader.weak_head(declared).await?;
     if let Node::FunctionType { closure, .. } = reader.store().node(head) {
         let count = reader.binders(closure);
-        let given = Values::of(run, &arguments.read(&run)[..count.min(arguments.len())]);
-        for at in 0..given.len() {
+        let given = Values::of(run, &arguments.read(&run)[..count.min(arguments.len(run))]);
+        for at in 0..given.len(run) {
             let binder = reader
                 .binder_type(closure, Values::of(run, &given.read(&run)[..at]))
                 .await?;
@@ -975,7 +975,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
                 return Ok(false);
             }
         }
-        if given.len() != count {
+        if given.len(run) != count {
             return Ok(false);
         }
         head = reader.result(closure, given).await?;

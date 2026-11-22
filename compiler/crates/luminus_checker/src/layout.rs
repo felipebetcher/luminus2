@@ -1344,7 +1344,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 declared_values.push(run, variable);
             }
         }
-        if declared_values.len() != parameters {
+        if declared_values.len(run) != parameters {
             return Err(Wrong::Malformed);
         }
         Ok(Some((
@@ -1516,7 +1516,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 None => read.push(run, *fact),
             }
         }
-        if read.is_empty() {
+        if read.is_empty(run) {
             return Ok(Some(left.with(run, std::mem::take)));
         }
         let reading = match Hole::new(self).read_facts(read).await? {
@@ -1845,8 +1845,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut reader = self;
         let values = Values::of(run, given.read(&run));
         let mut held = Some(Held::Ghost);
-        for index in given.len()..marks.len() {
-            let mark = marks.get(index);
+        for index in given.len(run)..marks.len(run) {
+            let mark = marks.get(run, index);
             let type_ = reader.binder_type(closure, values).await?;
             let field = match mark {
                 Some(Class::Ghost | Class::Proposition) => Some(Held::Ghost),

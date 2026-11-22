@@ -435,9 +435,9 @@ impl<'w, 'b> Hole<'w, 'b> {
         facts: Values<Value>,
     ) -> Result<Result<Reading, Vec<Wanted>>, Wrong> {
         let state = Owned::new(run, State::new(self.reader.depth, Map::default()));
-        for place in 0..facts.len() {
+        for place in 0..facts.len(run) {
             state.with(run, |state| state.source = Source::Hypothesis(place));
-            let said = self.proposition(state, facts.get(place)).await?;
+            let said = self.proposition(state, facts.get(run, place)).await?;
             state.with(run, |state| state.say(said));
         }
         Ok(state.with(run, State::finished))
@@ -688,7 +688,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         values: Values<Value>,
     ) -> Result<Said, Wrong> {
         let each = Owned::new(run, Vec::<Said>::new());
-        for _ in values.len()..self.reader.binders(closure) {
+        for _ in values.len(run)..self.reader.binders(closure) {
             let field = self.reader.binder_type(closure, values).await?;
             let said = self.proposition(state, field).await?;
             each.with(run, |each| each.push(said));
@@ -1009,13 +1009,13 @@ impl<'w, 'b> Hole<'w, 'b> {
         let read = Owned::new(run, constant(Integer::ONE));
         let declared = reader.declared_type(constructor, instance).await?;
         if let Node::FunctionType { closure, .. } = store.node(declared) {
-            for position in parameters..arguments.len() {
+            for position in parameters..arguments.len(run) {
                 let before = Values::of(run, &arguments.read(&run)[..position]);
                 let field_type = reader.binder_type(closure, before).await?;
                 let part = self
                     .read_number(
                         state,
-                        nodes_of(field_type, arguments.get(position)),
+                        nodes_of(field_type, arguments.get(run, position)),
                         Sort::Natural,
                     )
                     .await?;
@@ -1053,10 +1053,10 @@ impl<'w, 'b> Hole<'w, 'b> {
                 _ => None,
             };
             if let Some(arity) = arity {
-                if operands.len() != arity {
+                if operands.len(run) != arity {
                     return Ok(None);
                 }
-                let read = Owned::new(run, Vec::<Polynomial>::with_capacity(operands.len()));
+                let read = Owned::new(run, Vec::<Polynomial>::with_capacity(operands.len(run)));
                 for operand in operands {
                     let number = self.read_number(state, operand, Sort::Natural).await?;
                     read.with(run, |read| read.push(number));
@@ -1068,14 +1068,14 @@ impl<'w, 'b> Hole<'w, 'b> {
         if matches!(operation, Operation::LessOrEqual { .. }) {
             return Ok(None);
         }
-        let Some(sorts) = sorts(operation, system).filter(|sorts| sorts.len() == operands.len())
+        let Some(sorts) = sorts(operation, system).filter(|sorts| sorts.len() == operands.len(run))
         else {
             return Ok(None);
         };
-        let read = Owned::new(run, Vec::<Polynomial>::with_capacity(operands.len()));
-        for index in 0..operands.len() {
+        let read = Owned::new(run, Vec::<Polynomial>::with_capacity(operands.len(run)));
+        for index in 0..operands.len(run) {
             let number = self
-                .read_number(state, operands.get(index), sorts[index])
+                .read_number(state, operands.get(run, index), sorts[index])
                 .await?;
             read.with(run, |read| read.push(number));
         }

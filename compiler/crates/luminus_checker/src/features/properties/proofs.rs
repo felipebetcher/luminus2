@@ -215,7 +215,7 @@ impl Walk<'_, '_> {
         );
         let mut context = self.asked.context;
         let fields = Values::new(run);
-        for _ in values.len()..self.reader.binders(closure) {
+        for _ in values.len(run)..self.reader.binders(closure) {
             let type_ = self.reader.binder_type(closure, values).await?;
             let names = Owned::new(
                 run,

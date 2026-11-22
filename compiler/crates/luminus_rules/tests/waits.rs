@@ -574,7 +574,7 @@ fn listed(number: u32, waits: bool) -> u32 {
         total += tenfold(item, waits).await;
     }
     let slice: u32 = list.read(&run).iter().sum();
-    total + slice + u32::try_from(list.len()).expect("a few items")
+    total + slice + u32::try_from(list.len(run)).expect("a few items")
 }
 
 /// A callee that grows the list its caller made, after making lists of
@@ -586,9 +586,9 @@ fn grows(list: Values<u32>, count: u32, waits: bool) -> u32 {
     mine.push(run, 7);
     for index in 0..count {
         let asked = tenfold(index, waits).await;
-        list.push(run, asked + mine.get(0));
+        list.push(run, asked + mine.get(run, 0));
     }
-    mine.len() as u32
+    mine.len(run) as u32
 }
 
 #[waits]
@@ -597,10 +597,10 @@ fn grown(count: u32, waits: bool) -> u32 {
     let made = grows(list, count, waits).await;
     let after: Values<u32> = Values::of(run, &[1000; 8]);
     let mut total = made;
-    for index in 0..list.len() {
-        total = total.wrapping_mul(3).wrapping_add(list.get(index));
+    for index in 0..list.len(run) {
+        total = total.wrapping_mul(3).wrapping_add(list.get(run, index));
     }
-    total + after.get(7)
+    total + after.get(run, 7)
 }
 
 /// A recursion that hands each level a list its caller made: the frames
@@ -610,11 +610,11 @@ fn walked(depth: u32, below: Values<u32>, waits: bool) -> u32 {
     let mine: Values<u32> = Values::of(run, below.read(&run));
     mine.push(run, depth);
     if depth == 0 {
-        let asked = tenfold(mine.len() as u32, waits).await;
+        let asked = tenfold(mine.len(run) as u32, waits).await;
         return asked + mine.read(&run).iter().sum::<u32>();
     }
     let deeper = walked(depth - 1, mine, waits).await;
-    deeper + mine.get(mine.len() - 1)
+    deeper + mine.get(run, mine.len(run) - 1)
 }
 
 #[waits]

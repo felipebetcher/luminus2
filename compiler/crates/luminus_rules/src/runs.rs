@@ -38,16 +38,16 @@
 //! frame that ends leaves its result in the result slot, marked with its
 //! serial, and the frame under it reads it there (`taken`).
 //!
-//! Each thread has its stacks (`STACKS`), and a run is driven on the
-//! stacks of the thread that drives it. A frame holds no address: not of
-//! the stacks, nor of another frame. Offsets count from the floor of the
-//! run, so a paused run is taken up at any height of the stacks of this
-//! thread or another. What a frame holds of its run is `Run`, a token
-//! with no address: rustc keeps a borrowed local of a coroutine at every
-//! yield, so the run's handle is in every frame that borrows it, and a
-//! handle with an address would point at the stacks of a run that moved.
-//! A call reads the address of the stacks once, where it is started, and
-//! hands it to `begin` in its `Mark`, which no frame keeps.
+//! Each thread has its stacks and its state (`THREAD`), and a run is
+//! driven on those of the thread that drives it. The driver reads their
+//! address once, and every call of the run is handed it in its `Run`, so
+//! no operation of a call looks the thread-local up. A frame holds no
+//! address of another frame, and offsets count from the floor of the
+//! run, so a paused run is taken up at any height of the stacks. rustc
+//! keeps a borrowed local of a coroutine at every yield, so a frame holds
+//! a `Run`, with the address of the stacks it began on: a run is taken
+//! up on the thread that paused it, whose stacks have that one address
+//! for the thread's life (`Paused` is neither `Send` nor `Sync`).
 //!
 //! What the types force:
 //!
@@ -80,6 +80,10 @@
 //!   counter past every serial it holds.
 //! - A borrow of a thread's stacks lasts one operation that runs no
 //!   frame (`stacks`), so two are never alive at once.
+//! - Every `Run` holds the address of the stacks of the thread it is
+//!   used on: the driver makes it there, a call hands it on, and a frame
+//!   is resumed only on the thread that paused it, as `Run` and `Paused`
+//!   cross no thread.
 //! - A paused run is taken up only within `'run`, which outlives every
 //!   borrow its frames hold.
 //!
@@ -127,10 +131,11 @@ pub trait Frame: Copy {}
 
 impl<T: Copy> Frame for T {}
 
-/// What a call holds of its run: a token, passed to every call by the
-/// macro (`run`). The stacks it works on are its thread's (`STACKS`), so
-/// a token kept in a frame, copied, or taken to another thread with a
-/// paused run, reaches the stacks the run is on.
+/// What a call holds of its run, passed to every call by the macro
+/// (`run`): the address of the stacks and the state of its thread. It is
+/// neither `Send` nor `Sync`, and a paused run is taken up on its thread,
+/// so a `Run` kept in a frame, or copied, reaches the stacks the run is
+/// on.
 ///
 /// `'run` is the lifetime of the run, the same for every call of it, and
 /// `'frame` the call's own, shorter (`'run: 'frame`, which rustc infers
@@ -141,6 +146,8 @@ impl<T: Copy> Frame for T {}
 /// invariant, so no call can shorten or lengthen them.
 #[derive(Clone, Copy)]
 pub struct Run<'run, 'frame> {
+    /// This thread's stacks and state.
+    thread: NonNull<Thread>,
     run: PhantomData<fn(&'run ()) -> &'run ()>,
     frame: PhantomData<fn(&'frame ()) -> &'frame ()>,
     /// What gives `'run: 'frame`.
@@ -148,8 +155,10 @@ pub struct Run<'run, 'frame> {
 }
 
 impl Run<'_, '_> {
-    fn new() -> Self {
+    #[inline]
+    pub(crate) fn new(thread: NonNull<Thread>) -> Self {
         Run {
+            thread,
             run: PhantomData,
             frame: PhantomData,
             within: PhantomData,
@@ -166,7 +175,7 @@ impl Run<'_, '_> {
     /// state again: through `state`, or by driving a run.
     #[inline]
     pub fn state<S: Copy + 'static, R>(self, change: impl FnOnce(&mut S) -> R) -> R {
-        let place = state_place();
+        let place = state_of(self.thread);
         // SAFETY: the state is reached only through its place, and no
         // reference into it is alive but the one lent here (`lent`).
         unsafe {
@@ -183,22 +192,68 @@ impl Run<'_, '_> {
     }
 }
 
-/// Where the stacks at `place` stand, from the floor of the run.
-#[inline]
-fn mark_of(place: NonNull<RunStacks>) -> Mark {
-    // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    let stacks = unsafe { &*place.as_ptr() };
-    Mark {
-        frames: stacks.frames.len() - stacks.floor,
-        lists: stacks.values.mark(),
-        owned: stacks.owned.mark(),
-        place,
+impl Run<'_, '_> {
+    /// The stacks of the thread the run is on. A borrow made of them
+    /// lasts one operation that runs no frame, so no two are alive at
+    /// once: frames are found by offsets, read again after each resume.
+    #[inline]
+    pub(crate) fn stacks(self) -> NonNull<RunStacks> {
+        stacks_of(self.thread)
+    }
+
+    /// Where the stacks stand, from the floor of the run.
+    #[inline]
+    fn mark(self) -> Mark {
+        // SAFETY: no other borrow of the stacks is alive (`stacks`).
+        let stacks = unsafe { &*self.stacks().as_ptr() };
+        Mark {
+            frames: stacks.frames.len() - stacks.floor,
+            lists: stacks.values.mark(),
+            owned: stacks.owned.mark(),
+        }
     }
 }
 
+/// What the runs of a thread work on: its stacks, and the state of the
+/// run in work. The state is apart from the stacks, so a reference into
+/// it lent to a closure is not reached by a borrow of the stacks.
+pub(crate) struct Thread {
+    stacks: UnsafeCell<RunStacks>,
+    state: UnsafeCell<State>,
+}
+
 std::thread_local! {
-    /// The stacks the runs of this thread work on.
-    static STACKS: UnsafeCell<RunStacks> = const { UnsafeCell::new(RunStacks::new()) };
+    /// What the runs of this thread work on. Its address is read where a
+    /// run is driven, and every call of the run is handed it in its `Run`.
+    static THREAD: Thread = const {
+        Thread {
+            stacks: UnsafeCell::new(RunStacks::new()),
+            state: UnsafeCell::new(State {
+                of: None,
+                lent: false,
+                bytes: MaybeUninit::uninit(),
+            }),
+        }
+    };
+}
+
+/// This thread's stacks and state.
+#[inline]
+fn thread() -> NonNull<Thread> {
+    THREAD.with(|thread| NonNull::from(thread))
+}
+
+#[inline]
+fn stacks_of(thread: NonNull<Thread>) -> NonNull<RunStacks> {
+    // SAFETY: the thread's stacks and state live as long as the thread,
+    // and only shared references to them are made.
+    NonNull::new(unsafe { thread.as_ref() }.stacks.get()).expect("the stacks of a thread")
+}
+
+#[inline]
+fn state_of(thread: NonNull<Thread>) -> *mut State {
+    // SAFETY: as `stacks_of`.
+    unsafe { thread.as_ref() }.state.get()
 }
 
 /// The bytes a run's state may take: where it is kept, never what it is.
@@ -252,29 +307,11 @@ impl Drop for Lent {
     }
 }
 
-std::thread_local! {
-    /// The state of the run in work on this thread. It is apart from the
-    /// stacks, so a reference into it lent to a closure is not reached by
-    /// a borrow of the stacks.
-    static STATE: UnsafeCell<State> = const {
-        UnsafeCell::new(State {
-            of: None,
-            lent: false,
-            bytes: MaybeUninit::uninit(),
-        })
-    };
-}
-
-#[inline]
-fn state_place() -> *mut State {
-    STATE.with(UnsafeCell::get)
-}
-
-/// The state of this thread's run in work replaced by `state`: the one
+/// The state of the run in work on `thread` replaced by `state`: the one
 /// it replaces.
 #[inline]
-fn swap_state(state: State) -> State {
-    let place = state_place();
+fn swap_state(thread: NonNull<Thread>, state: State) -> State {
+    let place = state_of(thread);
     // SAFETY: no reference into the state is alive (`lent`).
     unsafe {
         assert!(!(*place).lent, "a run is driven while its state is lent");
@@ -282,35 +319,25 @@ fn swap_state(state: State) -> State {
     }
 }
 
-/// The state of this thread's run in work.
+/// The state of the run in work on `thread`.
 #[inline]
-fn state_now<S: Copy + 'static>() -> S {
+fn state_now<S: Copy + 'static>(thread: NonNull<Thread>) -> S {
     // SAFETY: no reference into the state is alive (`lent`), as no frame
     // runs.
-    unsafe { (*state_place()).read() }
-}
-
-/// This thread's stacks. A borrow made of them lasts one operation that
-/// runs no frame, so no two are alive at once: frames are found by
-/// offsets, read again after each resume.
-#[inline]
-fn stacks() -> NonNull<RunStacks> {
-    STACKS.with(|stacks| NonNull::new(stacks.get()).expect("the stacks of a thread"))
+    unsafe { (*state_of(thread)).read() }
 }
 
 /// Where the stacks stood when a call began, from the floor of the run:
 /// the coroutine of the call is begun there, and the lists made since are
 /// the call's.
 ///
-/// It holds the address of the thread's stacks, read once where the call
-/// is started, so it is neither `Send` nor kept in a frame: the plain
-/// function hands it to `begin`, and the writer cannot name it.
+/// The plain function hands it to `begin`, and the writer cannot name
+/// it.
 #[derive(Clone, Copy, Debug)]
 pub struct Mark {
     frames: usize,
     lists: u32,
     owned: u32,
-    place: NonNull<RunStacks>,
 }
 
 /// How a call went: it ended, with its value; or its frame waits on the
@@ -348,8 +375,8 @@ pub trait Waitable<'run>: Sized {
     /// made are freed (where it waits, its frame frees them as it ends).
     #[inline]
     fn start(self, run: Run<'run, '_>) -> Start<Self::Output> {
-        let place = stacks();
-        let mark = mark_of(place);
+        let place = run.stacks();
+        let mark = run.mark();
         let started = self.start_at(run, mark);
         if matches!(started, Start::Done(_)) {
             // SAFETY: no other borrow of the stacks is alive (`stacks`):
@@ -395,11 +422,12 @@ where
 {
     type Output = T;
 
-    fn start_at(self, _: Run<'run, '_>, mark: Mark) -> Start<T> {
+    #[inline]
+    fn start_at(self, run: Run<'run, '_>, mark: Mark) -> Start<T> {
         (self.plain)(
             self.receiver,
             Entry {
-                run: Run::new(),
+                run: Run::new(run.thread),
                 lists: self.lists,
                 within: PhantomData,
             },
@@ -434,12 +462,12 @@ where
 {
     type Output = C::Return;
 
-    fn start_at(mut self, _: Run<'run, '_>, mark: Mark) -> Start<C::Return> {
+    fn start_at(mut self, run: Run<'run, '_>, mark: Mark) -> Start<C::Return> {
         match Pin::new(&mut self).resume(Reply::Start) {
             CoroutineState::Complete(value) => Start::Done(value),
             CoroutineState::Yielded(verb) => {
                 // SAFETY: no other borrow of the stacks is alive (`stacks`).
-                let stacks = unsafe { &mut *mark.place.as_ptr() };
+                let stacks = unsafe { &mut *run.stacks().as_ptr() };
                 debug_assert!(stacks.waits.is_none(), "one verb waits at a time");
                 stacks.waits = Some(verb);
                 let at = stacks.reserve::<Request<C>>(mark);
@@ -462,9 +490,9 @@ struct Request<C>(C);
 
 impl<C: Coroutine<Reply, Yield = Verb> + Unpin> Request<C> {
     /// `resume_frame` for a request, whose resume takes no run.
-    unsafe fn resume_frame(stacks: NonNull<RunStacks>, at: usize) -> bool {
+    unsafe fn resume_frame(thread: NonNull<Thread>, at: usize) -> bool {
         // SAFETY: as `resume_frame`.
-        unsafe { resume_frame::<'static, 'static, Self>(stacks, at) }
+        unsafe { resume_frame::<'static, 'static, Self>(thread, at) }
     }
 }
 
@@ -474,16 +502,16 @@ impl<'run, 'frame, C: Coroutine<Reply, Yield = Verb> + Unpin> Coroutine<Run<'run
     type Yield = Pushed;
     type Return = C::Return;
 
-    fn resume(self: Pin<&mut Self>, _: Run<'run, 'frame>) -> CoroutineState<Pushed, C::Return> {
+    fn resume(self: Pin<&mut Self>, run: Run<'run, 'frame>) -> CoroutineState<Pushed, C::Return> {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let reply = unsafe { &mut *stacks().as_ptr() }
+        let reply = unsafe { &mut *run.stacks().as_ptr() }
             .reply
             .take()
             .expect("a request is resumed with its reply");
         match Pin::new(&mut self.get_mut().0).resume(reply) {
             CoroutineState::Yielded(verb) => {
                 // SAFETY: as above; the request runs no frame.
-                unsafe { &mut *stacks().as_ptr() }.waits = Some(verb);
+                unsafe { &mut *run.stacks().as_ptr() }.waits = Some(verb);
                 CoroutineState::Yielded(Pushed)
             }
             CoroutineState::Complete(value) => CoroutineState::Complete(value),
@@ -508,7 +536,7 @@ where
     M: FnOnce() -> C,
     C: Coroutine<Run<'run, 'frame>, Yield = Pushed> + Frame + Unpin + 'frame,
 {
-    let place = mark.place;
+    let place = run.stacks();
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *place.as_ptr() };
     let at = stacks.reserve::<C>(mark);
@@ -555,9 +583,9 @@ where
 /// Where the slot holds no result of that frame: a `Waiting` read twice,
 /// or read before its frame ended. The macro writes neither.
 #[doc(hidden)]
-pub fn taken<T>(_: Run<'_, '_>, waiting: Waiting<T>) -> T {
+pub fn taken<T>(run: Run<'_, '_>, waiting: Waiting<T>) -> T {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    let stacks = unsafe { &mut *stacks().as_ptr() };
+    let stacks = unsafe { &mut *run.stacks().as_ptr() };
     assert_eq!(
         stacks.result_of.take(),
         Some(waiting.serial),
@@ -575,15 +603,16 @@ pub fn taken<T>(_: Run<'_, '_>, waiting: Waiting<T>) -> T {
 #[must_use]
 pub fn lists_alive() -> usize {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    unsafe { &*stacks().as_ptr() }.values.alive()
+    unsafe { &*stacks_of(thread()).as_ptr() }.values.alive()
 }
 
-/// `operation` on this thread's owned stack, which it borrows alone: it
+/// `operation` on the owned stack `run` is on, which it borrows alone: it
 /// runs no frame.
-fn owned_stack<R>(operation: impl FnOnce(&mut OwnedStack) -> R) -> R {
+#[inline]
+fn owned_stack<R>(run: Run<'_, '_>, operation: impl FnOnce(&mut OwnedStack) -> R) -> R {
     // SAFETY: no other borrow of the stacks is alive (`stacks`), and
     // `operation` runs no frame.
-    let owned = unsafe { &mut (*stacks().as_ptr()).owned };
+    let owned = unsafe { &mut (*run.stacks().as_ptr()).owned };
     operation(owned)
 }
 
@@ -593,7 +622,7 @@ fn owned_stack<R>(operation: impl FnOnce(&mut OwnedStack) -> R) -> R {
 #[must_use]
 pub fn owned_alive() -> usize {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    unsafe { &*stacks().as_ptr() }.owned.alive()
+    unsafe { &*stacks_of(thread()).as_ptr() }.owned.alive()
 }
 
 /// After the bytes of each frame.
@@ -601,7 +630,7 @@ pub fn owned_alive() -> usize {
 #[repr(C)]
 struct Header {
     /// `resume_frame` of the frame's type.
-    resume: unsafe fn(NonNull<RunStacks>, usize) -> bool,
+    resume: unsafe fn(NonNull<Thread>, usize) -> bool,
     /// The bytes of the frame's coroutine.
     size: usize,
     serial: u64,
@@ -616,7 +645,7 @@ struct Header {
 /// from when it is driven to when it ends or waits, and leaves them as it
 /// found them: so nothing on them outlives a step of a rule, and no
 /// answer depends on what ran on the thread before.
-struct RunStacks {
+pub(crate) struct RunStacks {
     frames: Vec<MaybeUninit<u8>>,
     /// Where the run in work starts on the frame stack.
     floor: usize,
@@ -668,6 +697,9 @@ pub struct Paused<'run, T, S = ()> {
     root: Waiting<T>,
     state: S,
     lifetime: PhantomData<fn(&'run ()) -> &'run ()>,
+    /// Neither `Send` nor `Sync`: its frames hold the address of the
+    /// stacks of the thread they ran on (`Run`), so it is taken up there.
+    thread: PhantomData<*const ()>,
 }
 
 impl<T, S: Copy> Paused<'_, T, S> {
@@ -705,9 +737,9 @@ pub fn drive<'run, W: Waitable<'run> + HoldsNoValues, S: Copy + 'static>(
     call: W,
 ) -> Driven<'run, W::Output, S> {
     let opened = Opened::new(State::of(state));
-    match call.start(Run::new()) {
-        Start::Done(value) => Driven::Done(value, state_now()),
-        Start::Waits(root) => go_on(opened.place, kept, root),
+    match call.start(Run::new(opened.thread)) {
+        Start::Done(value) => Driven::Done(value, state_now(opened.thread)),
+        Start::Waits(root) => go_on(opened.thread, kept, root),
     }
 }
 
@@ -720,20 +752,20 @@ pub fn take_up<'run, T, S: Copy + 'static>(
 ) -> Driven<'run, T, S> {
     let opened = Opened::new(State::of(paused.state));
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    let stacks = unsafe { &mut *opened.place.as_ptr() };
+    let stacks = unsafe { &mut *stacks_of(opened.thread).as_ptr() };
     stacks.frames.extend_from_slice(paused.frames.read(kept));
     stacks.values.restore(kept, paused.lists, paused.items);
     stacks.owned.restore(kept, paused.owned);
     stacks.serial = stacks.serial.max(paused.serial);
     stacks.reply = Some(reply);
-    go_on(opened.place, kept, paused.root)
+    go_on(opened.thread, kept, paused.root)
 }
 
 /// A run opened on top of this thread's stacks, above the run in work if
 /// there is one. Dropped, even by a panic, it leaves the stacks as it
 /// found them.
 struct Opened {
-    place: NonNull<RunStacks>,
+    thread: NonNull<Thread>,
     floor: usize,
     lists: usize,
     owned: usize,
@@ -744,16 +776,16 @@ struct Opened {
 
 impl Opened {
     fn new(state: State) -> Self {
-        let state = swap_state(state);
-        let place = stacks();
+        let thread = thread();
+        let state = swap_state(thread, state);
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let stacks = unsafe { &mut *place.as_ptr() };
+        let stacks = unsafe { &mut *stacks_of(thread).as_ptr() };
         debug_assert!(stacks.waits.is_none() && stacks.reply.is_none());
         if stacks.native_floor == 0 {
             stacks.native_floor = luminus_structures::native_floor();
         }
         let opened = Opened {
-            place,
+            thread,
             floor: stacks.floor,
             lists: stacks.values.floor,
             owned: stacks.owned.floor,
@@ -771,7 +803,7 @@ impl Opened {
 impl Drop for Opened {
     fn drop(&mut self) {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let stacks = unsafe { &mut *self.place.as_ptr() };
+        let stacks = unsafe { &mut *stacks_of(self.thread).as_ptr() };
         stacks.frames.truncate(stacks.floor);
         stacks.values.free(0);
         stacks.owned.free(0);
@@ -781,7 +813,7 @@ impl Drop for Opened {
         stacks.nested = self.nested;
         stacks.waits = None;
         stacks.reply = None;
-        swap_state(self.state);
+        swap_state(self.thread, self.state);
     }
 }
 
@@ -828,7 +860,7 @@ impl RunStacks {
         &mut self,
         at: usize,
         mark: Mark,
-        resume: unsafe fn(NonNull<RunStacks>, usize) -> bool,
+        resume: unsafe fn(NonNull<Thread>, usize) -> bool,
         coroutine: C,
     ) -> u64 {
         let serial = self.serial;
@@ -895,10 +927,11 @@ impl RunStacks {
 ///
 /// `reserve::<C>` made the frame at `at`, and a coroutine was written to
 /// it; it is the frame on top.
-unsafe fn resume_frame<'run: 'frame, 'frame, C>(stacks: NonNull<RunStacks>, at: usize) -> bool
+unsafe fn resume_frame<'run: 'frame, 'frame, C>(thread: NonNull<Thread>, at: usize) -> bool
 where
     C: Coroutine<Run<'run, 'frame>, Yield = Pushed> + Unpin,
 {
+    let stacks = stacks_of(thread);
     let mut coroutine: C = {
         // SAFETY: the frame holds a coroutine of type `C`, whose bytes
         // are a whole value (`Frame`).
@@ -911,7 +944,7 @@ where
                 .read_unaligned()
         }
     };
-    let state = Pin::new(&mut coroutine).resume(Run::new());
+    let state = Pin::new(&mut coroutine).resume(Run::new(thread));
     // SAFETY: the resume has ended, and no other borrow of the stacks is
     // alive.
     let stacks = unsafe { &mut *stacks.as_ptr() };
@@ -940,10 +973,11 @@ where
 /// Drives the run in work from its frame on top until its root ends, or
 /// a frame waits on a verb.
 fn go_on<'run, T, S: Copy + 'static>(
-    stacks: NonNull<RunStacks>,
+    thread: NonNull<Thread>,
     kept: &Kept,
     root: Waiting<T>,
 ) -> Driven<'run, T, S> {
+    let stacks = stacks_of(thread);
     loop {
         // SAFETY: no other borrow of the stacks is alive between resumes.
         let state = unsafe { &mut *stacks.as_ptr() };
@@ -956,19 +990,20 @@ fn go_on<'run, T, S: Copy + 'static>(
                 owned: state.owned.save(kept),
                 serial: state.serial,
                 root,
-                state: state_now(),
+                state: state_now(thread),
                 lifetime: PhantomData,
+                thread: PhantomData,
             };
             return Driven::Waits(verb, paused);
         }
         if state.frames.len() == state.floor {
-            return Driven::Done(taken(Run::new(), root), state_now());
+            return Driven::Done(taken(Run::new(thread), root), state_now(thread));
         }
         let top = state.frames.len();
         let header = state.header_below(top);
         let at = top - size_of::<Header>() - header.size;
         // SAFETY: the header on top was written for the frame under it.
-        unsafe { (header.resume)(stacks, at) };
+        unsafe { (header.resume)(thread, at) };
     }
 }
 

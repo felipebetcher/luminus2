@@ -372,7 +372,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Form::Function { binders, body, .. } = block.form(closure.term) else {
                     return Err(Wrong::Malformed);
                 };
-                if binders.len() != arguments.len() {
+                if binders.len() != arguments.len(run) {
                     return Err(Wrong::Malformed);
                 }
                 let environment = self.extended(closure.environment, arguments.read(&run));
@@ -402,7 +402,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Node::FunctionType { closure, .. } = store.node(proposition) else {
                     return Err(Wrong::Malformed);
                 };
-                if self.binders(closure) != arguments.len() {
+                if self.binders(closure) != arguments.len(run) {
                     return Err(Wrong::Malformed);
                 }
                 let proposition = self.result(closure, arguments).await?;
@@ -845,7 +845,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let eliminations: Values<Elimination> = Values::of(run, &store.eliminations(spine));
         let Some(Elimination::Apply(arguments)) =
-            (!eliminations.is_empty()).then(|| eliminations.get(0))
+            (!eliminations.is_empty(run)).then(|| eliminations.get(run, 0))
         else {
             return Ok(None);
         };
@@ -878,8 +878,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         };
         let mut rest = Spine::NONE;
-        for index in 1..eliminations.len() {
-            rest = store.extend(rest, eliminations.get(index));
+        for index in 1..eliminations.len(run) {
+            rest = store.extend(rest, eliminations.get(run, index));
         }
         self.eliminated(called, rest).await.map(Some)
     }
@@ -916,8 +916,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             at = next;
             opened.push(run, (at, read_mark(run)));
         }
-        for index in 1..opened.len() {
-            let (each, from) = opened.get(index);
+        for index in 1..opened.len(run) {
+            let (each, from) = opened.get(run, index);
             let key = self.under(each);
             if store.heads.get(&key).is_none() {
                 let reads = read_since(run, store, from);
@@ -986,12 +986,12 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Ok(None);
         };
-        let Elimination::Match(closure) = eliminations.get(at) else {
+        let Elimination::Match(closure) = eliminations.get(run, at) else {
             return Ok(None);
         };
         let mut before = Spine::NONE;
         for index in 0..at {
-            before = store.extend(before, eliminations.get(index));
+            before = store.extend(before, eliminations.get(run, index));
         }
         let scrutinee = store.value(Node::Waits {
             head,
@@ -1022,8 +1022,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         eliminations: Values<Elimination>,
     ) -> Result<Value, Wrong> {
         let mut value = value;
-        for index in 0..eliminations.len() {
-            value = match eliminations.get(index) {
+        for index in 0..eliminations.len(run) {
+            value = match eliminations.get(run, index) {
                 Elimination::Apply(arguments) => {
                     self.apply_slice(value, self.store().list(arguments))
                         .await?
@@ -1058,7 +1058,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             | Form::TupleType { binders } => binders,
             _ => return Err(Wrong::Malformed),
         };
-        let binder = binders.get(before.len());
+        let binder = binders.get(before.len(run));
         let environment = self.extended(closure.environment, before.read(&run));
         self.evaluate(closure.source, closure.instance, environment, binder.type_)
             .await

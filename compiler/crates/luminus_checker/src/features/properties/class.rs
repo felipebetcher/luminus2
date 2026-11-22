@@ -491,7 +491,7 @@ impl Walk<'_, '_> {
     #[waits]
     fn constructors_meet(self, former: Global, instance: Instance) -> Result<bool, Wrong> {
         let constructors = Values::of(run, &self.constructors(former));
-        if constructors.len() < 2 {
+        if constructors.len(run) < 2 {
             return Ok(false);
         }
         let Some(Declaration::Former { parameters, .. }) = self.reader.declaration(former) else {
@@ -525,12 +525,12 @@ impl Walk<'_, '_> {
                     .await?,
             );
         }
-        for first in 0..results.len() {
-            for second in first + 1..results.len() {
+        for first in 0..results.len(run) {
+            for second in first + 1..results.len(run) {
                 let equations = Values::new(run);
                 self.index_equations(
                     closure,
-                    (results.get(first), results.get(second)),
+                    (results.get(run, first), results.get(run, second)),
                     equations,
                 )
                 .await?;

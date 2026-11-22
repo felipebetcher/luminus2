@@ -13,6 +13,8 @@
 
 use std::ops::{Add, Range};
 
+use crate::Run;
+
 /// The indices of a range, in order.
 #[derive(Clone, Copy, Debug)]
 pub struct Indices<T> {
@@ -94,13 +96,14 @@ impl<T: Copy, const N: usize> Iterator for Array<T, N> {
 pub trait LoopOver {
     type Iterator: Iterator + Copy;
 
-    fn loop_over(self) -> Self::Iterator;
+    /// The iterator, in the run `run` runs.
+    fn loop_over(self, run: Run<'_, '_>) -> Self::Iterator;
 }
 
 impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Range<T> {
     type Iterator = Indices<T>;
 
-    fn loop_over(self) -> Indices<T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Indices<T> {
         indices(self)
     }
 }
@@ -108,7 +111,7 @@ impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Range<T> {
 impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Indices<T> {
     type Iterator = Indices<T>;
 
-    fn loop_over(self) -> Indices<T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Indices<T> {
         self
     }
 }
@@ -116,7 +119,7 @@ impl<T: Copy + PartialOrd + Add<Output = T> + From<u8>> LoopOver for Indices<T> 
 impl<'a, T> LoopOver for &'a [T] {
     type Iterator = Slice<'a, T>;
 
-    fn loop_over(self) -> Slice<'a, T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Slice<'a, T> {
         Slice {
             items: self,
             next: 0,
@@ -127,7 +130,7 @@ impl<'a, T> LoopOver for &'a [T] {
 impl<'a, T, const N: usize> LoopOver for &'a [T; N] {
     type Iterator = Slice<'a, T>;
 
-    fn loop_over(self) -> Slice<'a, T> {
+    fn loop_over(self, _: Run<'_, '_>) -> Slice<'a, T> {
         Slice {
             items: self,
             next: 0,
@@ -138,7 +141,7 @@ impl<'a, T, const N: usize> LoopOver for &'a [T; N] {
 impl<T: Copy, const N: usize> LoopOver for [T; N] {
     type Iterator = Array<T, N>;
 
-    fn loop_over(self) -> Array<T, N> {
+    fn loop_over(self, _: Run<'_, '_>) -> Array<T, N> {
         Array {
             items: self,
             next: 0,
@@ -148,6 +151,6 @@ impl<T: Copy, const N: usize> LoopOver for [T; N] {
 
 /// What a loop whose body waits goes over in a `#[waits]` function.
 #[doc(hidden)]
-pub fn loop_over<T: LoopOver>(over: T) -> T::Iterator {
-    over.loop_over()
+pub fn loop_over<T: LoopOver>(over: T, run: Run<'_, '_>) -> T::Iterator {
+    over.loop_over(run)
 }

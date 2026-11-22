@@ -23,7 +23,7 @@
 //!
 //! The data stack is made of chunks that never move, each twice the one
 //! before. A list's items are contiguous in one chunk, so `read` lends a
-//! slice of them. The slice borrows the run's token, so it lives between
+//! slice of them. The slice borrows `run`, so it lives between
 //! two `.await`s and is never returned. No operation writes over items a
 //! slice may see: a push writes past the end of the list, or copies the
 //! list to the top; a list is freed only when its call ends, and then no
@@ -73,7 +73,7 @@ use std::ptr::NonNull;
 
 use luminus_structures::{Array, Kept};
 
-use super::{Run, stacks};
+use super::{Run, Thread};
 
 /// The blocks of the first chunk; each chunk after holds twice as many.
 /// Where items are placed, never what they are.
@@ -133,7 +133,7 @@ impl<'frame, T: Copy> Values<'frame, T> {
     pub fn of(run: Run<'_, 'frame>, items: &[T]) -> Self {
         let list = Self::with_capacity(run, items.len());
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let values = unsafe { &mut (*stacks().as_ptr()).values };
+        let values = unsafe { &mut (*run.stacks().as_ptr()).values };
         let entry = values.list(list.index);
         // SAFETY: the list has room for `items`, in memory no slice sees.
         unsafe {
@@ -147,7 +147,7 @@ impl<'frame, T: Copy> Values<'frame, T> {
         list
     }
 
-    fn with_capacity(_: Run<'_, 'frame>, capacity: usize) -> Self {
+    fn with_capacity(run: Run<'_, 'frame>, capacity: usize) -> Self {
         const {
             assert!(
                 align_of::<T>() <= align_of::<Block>(),
@@ -155,7 +155,7 @@ impl<'frame, T: Copy> Values<'frame, T> {
             );
         };
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let values = unsafe { &mut (*stacks().as_ptr()).values };
+        let values = unsafe { &mut (*run.stacks().as_ptr()).values };
         let index = values.make(size_of::<T>(), capacity);
         Values {
             index,
@@ -166,9 +166,9 @@ impl<'frame, T: Copy> Values<'frame, T> {
     }
 
     /// `item` after the last item.
-    pub fn push(self, _: Run<'_, '_>, item: T) {
+    pub fn push(self, run: Run<'_, '_>, item: T) {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let values = unsafe { &mut (*stacks().as_ptr()).values };
+        let values = unsafe { &mut (*run.stacks().as_ptr()).values };
         let length = values.list(self.index).length as usize;
         let entry = values.room_for_one(self.index);
         // SAFETY: the list has room for one item more, past the items a
@@ -178,15 +178,15 @@ impl<'frame, T: Copy> Values<'frame, T> {
     }
 
     #[must_use]
-    pub fn len(self) -> usize {
+    pub fn len(self, run: Run<'_, '_>) -> usize {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let values = unsafe { &(*stacks().as_ptr()).values };
+        let values = unsafe { &(*run.stacks().as_ptr()).values };
         values.list(self.index).length as usize
     }
 
     #[must_use]
-    pub fn is_empty(self) -> bool {
-        self.len() == 0
+    pub fn is_empty(self, run: Run<'_, '_>) -> bool {
+        self.len(run) == 0
     }
 
     /// Item `index`.
@@ -195,21 +195,21 @@ impl<'frame, T: Copy> Values<'frame, T> {
     ///
     /// Where there is no item `index`.
     #[must_use]
-    pub fn get(self, index: usize) -> T {
+    pub fn get(self, run: Run<'_, '_>, index: usize) -> T {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let values = unsafe { &(*stacks().as_ptr()).values };
+        let values = unsafe { &(*run.stacks().as_ptr()).values };
         let entry = values.list(self.index);
         assert!(index < entry.length as usize, "an item of the list");
         // SAFETY: the first `length` items of the list are written.
         unsafe { values.pointer(entry.at).cast::<T>().add(index).read() }
     }
 
-    /// The items, lent until the next `.await`: the slice borrows the
-    /// run's token, which no frame keeps a borrow of across a yield.
+    /// The items, lent until the next `.await`: the slice borrows `run`,
+    /// which no frame keeps a borrow of across a yield.
     #[must_use]
-    pub fn read<'a>(self, _: &'a Run<'_, '_>) -> &'a [T] {
+    pub fn read<'a>(self, run: &'a Run<'_, '_>) -> &'a [T] {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
-        let values = unsafe { &(*stacks().as_ptr()).values };
+        let values = unsafe { &(*run.stacks().as_ptr()).values };
         let entry = values.list(self.index);
         // SAFETY: the first `length` items are written, in a chunk that
         // never moves, and nothing writes over them while the call that
@@ -222,8 +222,11 @@ impl<'frame, T: Copy> Values<'frame, T> {
 
 /// The items of a list, in order, by a `Copy` iterator: what a loop over
 /// a list whose body waits goes over.
+///
+/// It holds the address of the stacks of the run's thread, as `Run` does.
 pub struct Items<'frame, T> {
     list: Values<'frame, T>,
+    thread: NonNull<Thread>,
     next: usize,
 }
 
@@ -239,9 +242,10 @@ impl<T: Copy> Iterator for Items<'_, T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
-        (self.next < self.list.len()).then(|| {
+        let run = Run::new(self.thread);
+        (self.next < self.list.len(run)).then(|| {
             self.next += 1;
-            self.list.get(self.next - 1)
+            self.list.get(run, self.next - 1)
         })
     }
 }
@@ -249,9 +253,10 @@ impl<T: Copy> Iterator for Items<'_, T> {
 impl<'frame, T: Copy> crate::indices::LoopOver for Values<'frame, T> {
     type Iterator = Items<'frame, T>;
 
-    fn loop_over(self) -> Items<'frame, T> {
+    fn loop_over(self, run: Run<'_, '_>) -> Items<'frame, T> {
         Items {
             list: self,
+            thread: run.thread,
             next: 0,
         }
     }

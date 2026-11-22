@@ -411,7 +411,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let function = self.mention(reads, instance)?;
         // `natural(width, x)` and `integer(sign, width, x)`: the arguments
         // of the type, the sign aside where it is unsigned.
-        let skipped = usize::from(!signed).min(arguments.len());
+        let skipped = usize::from(!signed).min(arguments.len(run));
         let numbers = Values::new(run);
         for index in 0..2 {
             let side = [equality.left, equality.right][index];
@@ -419,7 +419,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             given.push(run, side);
             numbers.push(run, self.apply(function, given).await?);
         }
-        let (left, right) = (numbers.get(0), numbers.get(1));
+        let (left, right) = (numbers.get(run, 0), numbers.get(run, 1));
         Ok(Some(self.equal_at(equality.former, system, left, right)))
     }
 
@@ -452,7 +452,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let declared = self.declared_type(view, instance).await?;
         let mut view = self.mention(view, instance)?;
         let mut type_ = declared;
-        if !arguments.is_empty() {
+        if !arguments.is_empty(run) {
             let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?)
             else {
                 return Ok(None);
@@ -546,7 +546,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 for argument in arguments.read(&run) {
                     before.push(run, *argument);
                 }
-                if before.len() != index as usize {
+                if before.len(run) != index as usize {
                     return Err(Wrong::Malformed);
                 }
                 self.binder_type(closure, before).await
@@ -595,7 +595,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             ones.push(run, argument);
             others.push(run, self.cast(from, to, argument));
         }
-        if ones.len() != index as usize {
+        if ones.len(run) != index as usize {
             return Err(Wrong::Malformed);
         }
         if index as usize == self.binders(left) {
@@ -750,7 +750,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 );
             }
         }
-        self.shaped(Shape::Fields(parts.len() as u32), parts)
+        self.shaped(Shape::Fields(parts.len(run) as u32), parts)
             .await
             .map(Some)
     }
@@ -1138,7 +1138,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 Node::FunctionType { closure: one, .. },
                 Node::FunctionType { closure: other, .. },
             ) => {
-                if self.binders(one) != parameters + fields.len() {
+                if self.binders(one) != parameters + fields.len(run) {
                     return Err(Wrong::Malformed);
                 }
                 for field in fields {

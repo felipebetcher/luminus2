@@ -270,7 +270,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         for rule in rules.on(global) {
-            if rule.arity != arguments.len() {
+            if rule.arity != arguments.len(run) {
                 continue;
             }
             let block = self.world.source(rule.lemma.source);
@@ -287,8 +287,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             // Each parameter met, with the value it is bound to.
             let bound = Values::new(run);
             let mut all = true;
-            for index in 0..patterns.len().min(arguments.len()) {
-                let (pattern, value) = (patterns.get(index), arguments.get(index));
+            for index in 0..patterns.len(run).min(arguments.len(run)) {
+                let (pattern, value) = (patterns.get(run, index), arguments.get(run, index));
                 if !self.matches(rule, pattern, value, bound).await? {
                     all = false;
                     break;
@@ -378,13 +378,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         let (member, _) = self.global(source, rule.instance, target, site);
         let arguments = Values::new(run);
         if !self
-            .applied_as(member, patterns.len(), value, arguments)
+            .applied_as(member, patterns.len(run), value, arguments)
             .await?
         {
             return Ok(false);
         }
-        for index in 0..patterns.len().min(arguments.len()) {
-            let (pattern, argument) = (patterns.get(index), arguments.get(index));
+        for index in 0..patterns.len(run).min(arguments.len(run)) {
+            let (pattern, argument) = (patterns.get(run, index), arguments.get(run, index));
             if !self.matches(rule, pattern, argument, bound).await? {
                 return Ok(false);
             }

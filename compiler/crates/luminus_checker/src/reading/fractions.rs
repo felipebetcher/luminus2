@@ -279,9 +279,9 @@ impl Hole<'_, '_> {
         if let Some((function, operands)) = function {
             let read = Owned::new(run, Vec::<Polynomial>::with_capacity(2));
             // The proof a quotient or a difference is given is no number.
-            for index in 0..operands.len().min(2) {
+            for index in 0..operands.len(run).min(2) {
                 let number = self
-                    .read_number(state, operands.get(index), Sort::Fraction(sort))
+                    .read_number(state, operands.get(run, index), Sort::Fraction(sort))
                     .await?;
                 read.with(run, |read| read.push(number));
             }
@@ -408,13 +408,13 @@ impl Hole<'_, '_> {
             run,
             state.with(run, |state| (state.form(top), state.form(bottom))),
         );
-        let count = reader.binders(closure).min(arguments.len());
+        let count = reader.binders(closure).min(arguments.len(run));
         let values = Values::of(
             run,
-            &arguments.read(&run)[..parameters.min(arguments.len())],
+            &arguments.read(&run)[..parameters.min(arguments.len(run))],
         );
         for index in parameters..count {
-            let field = arguments.get(index);
+            let field = arguments.get(run, index);
             let field_type = reader.binder_type(closure, values).await?;
             values.push(run, field);
             let field_type = reader.weak_head(field_type).await?;
@@ -584,19 +584,21 @@ pub(crate) fn stated_law<'w, 'b>(
             hole.says(state, result).await? == Some(vec![expected.get(run)])
         }
         FractionLaw::KeepsRatio { above } => {
-            if values.len() != 3 + usize::from(above) {
+            if values.len(run) != 3 + usize::from(above) {
                 return Ok(false);
             }
-            let (t, b) = (values.get(0), values.get(1));
+            let (t, b) = (values.get(run, 0), values.get(run, 1));
             let t_read = Owned::new(run, hole.read_number(state, t, number).await?);
             let b_read = Owned::new(run, hole.read_number(state, b, Sort::Natural).await?);
             let facts = Owned::new(run, Vec::<(Value, Form)>::new());
             if above {
                 let fact = state.with(run, |state| state.positive(&t_read.get(run)));
-                facts.with(run, |facts| facts.push((types.get(2), fact)));
+                facts.with(run, |facts| facts.push((types.get(run, 2), fact)));
             }
             let fact = state.with(run, |state| state.positive(&b_read.get(run)));
-            facts.with(run, |facts| facts.push((types.get(types.len() - 1), fact)));
+            facts.with(run, |facts| {
+                facts.push((types.get(run, types.len(run) - 1), fact))
+            });
             for index in 0..facts.with(run, |facts| facts.len()) {
                 let binder = facts.with(run, |facts| facts[index].0);
                 let said = hole.says(state, binder).await?;

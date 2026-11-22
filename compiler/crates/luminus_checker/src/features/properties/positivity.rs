@@ -413,8 +413,11 @@ impl Walk<'_, '_> {
         indices: Values<Value>,
         parameters: &'a [Field],
     ) -> Result<bool, Wrong> {
-        for at in 0..indices.len() {
-            if self.under_constructors(indices.get(at), variable).await? {
+        for at in 0..indices.len(run) {
+            if self
+                .under_constructors(indices.get(run, at), variable)
+                .await?
+            {
                 return Ok(true);
             }
         }
