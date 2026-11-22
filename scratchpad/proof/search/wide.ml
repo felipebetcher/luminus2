@@ -1315,7 +1315,7 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
        Attempt (holes 1 (fun ls -> let l = List.hd ls in tell l (lst bool) (Ret (Refused 1))),
                 fun _ -> head a ret))));
       (20, eq (fun a _ _ -> tell a nat)) ], Answers nat;
-    "6f. inside an attempt, ?a made outside = List(?l): an ask, entailed once ?a = List(Nat) outside",
+    "6f. inside an attempt, ?a made outside = List(?l): the attempt is kept once ?a = List(Nat) outside entails it",
     [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
        Attempt (holes 1 (fun ls -> let l = List.hd ls in tell a (lst l) (head l ret)),
                 fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
@@ -1324,7 +1324,7 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
     [ (10, try_ (Attempt (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret),
                          fun r -> match r with Ok h -> ret h | Refused _ -> ret 99)));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers nat;
-    "6h. two producers inside an attempt, on a hole made outside: each an ask",
+    "6h. two producers inside an attempt, on a hole made outside, nothing told outside: refused as stuck",
     [ (10, try_ (giving 2 [] (fun hs ->
        Attempt (Put (Define (0, t holds hs), Check (20, [ 0 ], 0, Check (21, [ 0 ], 0, head (List.nth hs 1) ret)), fun r -> Ret r),
                 fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))));
