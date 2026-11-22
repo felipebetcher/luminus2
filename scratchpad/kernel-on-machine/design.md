@@ -591,6 +591,9 @@ crate.
 - It writes a line for each definition: today's verdict, the core's
   (the code and the place, or that it stands), and whether the checker
   admits the block the core froze.
+- Where both stand, it compares the terms the two froze, and a
+  difference names the first node where they part. The language decides
+  which is right; the line only finds the place.
 - A definition with a node no rule reads yet is counted apart.
 
 The programs net, run with the variable set, gives the table.
