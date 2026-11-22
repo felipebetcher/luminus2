@@ -28,9 +28,11 @@ use std::pin::Pin;
 
 use luminus_structures::{Id, Slots};
 
-use crate::declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Unowned};
+use crate::declared::{
+    Declared, Equation, Fact, Feature, Join, Kind, Law, Question, Shape, Unowned,
+};
 use crate::requests::{Attempt, Tells, asked, attempt_in, owned};
-use crate::values::{Answer, Refusal, Value, ValueId};
+use crate::values::{Answer, Cell, Refusal, Value, ValueId};
 use crate::verbs::{Asked, Asking, Reply, Rule, Uses, Verb};
 use luminus_structures::Shareable;
 
@@ -299,6 +301,15 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
     fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering;
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool;
 
+    /// The question that takes apart `first = second`, where the language
+    /// declares one (`Equation`).
+    fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked>;
+    /// The value that refers to `hole`.
+    fn hole_value(&self, hole: Cell) -> ValueId;
+    /// What the store of holes reads of `value`, its arguments pushed onto
+    /// `parts`: a head of its own where the language declares no equation.
+    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape;
+
     /// The language with a rule of a question no feature owns, for any
     /// subject.
     fn rule<Q: Question<Owner = Unowned>, R: Rule<Q::Answer>, F: Fn(Q, &'w W) -> R>(
@@ -376,6 +387,18 @@ pub trait Rules<'w, W: Shareable + 'w>: Listing {
         Self: Sized,
     {
         FactOf::new(self)
+    }
+
+    /// The language with the question that takes apart an equation of two
+    /// values of holes; its rule is given as any other's.
+    fn equation<E: Equation<W, Owner = Unowned>>(self) -> EquationOf<E, Self>
+    where
+        Self: Sized,
+    {
+        EquationOf {
+            rest: self,
+            equation: PhantomData,
+        }
     }
 
     /// The language with what the feature `Ft` adds: `add` is given the
@@ -790,6 +813,15 @@ impl<'w> Rules<'w, ()> for Nothing {
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
     }
+    fn equating(&self, _: ValueId, _: ValueId) -> Option<Asked> {
+        None
+    }
+    fn hole_value(&self, hole: Cell) -> ValueId {
+        hole.id()
+    }
+    fn shape(&self, value: ValueId, _: &'w (), _: &mut Vec<ValueId>) -> Shape {
+        Shape::Rigid(value)
+    }
 }
 
 impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
@@ -832,6 +864,15 @@ impl<'w, W: Shareable + 'w> Rules<'w, W> for NothingIn<W> {
     }
     fn holds_a_hole(&self, _: TypeId, _: ValueId) -> bool {
         false
+    }
+    fn equating(&self, _: ValueId, _: ValueId) -> Option<Asked> {
+        None
+    }
+    fn hole_value(&self, hole: Cell) -> ValueId {
+        hole.id()
+    }
+    fn shape(&self, value: ValueId, _: &'w W, _: &mut Vec<ValueId>) -> Shape {
+        Shape::Rigid(value)
     }
 }
 
@@ -1153,6 +1194,15 @@ impl<
     fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
         self.rest.holds_a_hole(fact, value)
     }
+    fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
+        self.rest.equating(first, second)
+    }
+    fn hole_value(&self, hole: Cell) -> ValueId {
+        self.rest.hole_value(hole)
+    }
+    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
+        self.rest.shape(value, world, parts)
+    }
 }
 
 /// A kind of fact `F`, before the rest of the listing.
@@ -1257,5 +1307,95 @@ impl<'w, W: Shareable + 'w, F: Join<W>, Rest: Rules<'w, W>> Rules<'w, W> for Fac
             return self.rest.holds_a_hole(fact, value);
         }
         F::Holds::of(value).holds_a_hole()
+    }
+    fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
+        self.rest.equating(first, second)
+    }
+    fn hole_value(&self, hole: Cell) -> ValueId {
+        self.rest.hole_value(hole)
+    }
+    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
+        self.rest.shape(value, world, parts)
+    }
+}
+
+/// The equation of holes `E`, before the rest of the listing.
+pub struct EquationOf<E, Rest> {
+    rest: Rest,
+    equation: PhantomData<fn() -> E>,
+}
+
+impl<E, Rest: Listing> Listing for EquationOf<E, Rest> {
+    type Frames = Rest::Frames;
+    const RULES: u32 = Rest::RULES;
+    const KEYS: &'static Keys = Rest::KEYS;
+}
+
+impl<'w, W: Shareable + 'w, E: Equation<W>, Rest: Rules<'w, W>> Rules<'w, W>
+    for EquationOf<E, Rest>
+{
+    fn declared(&self, question: Asked) -> Option<Declared> {
+        self.rest.declared(question)
+    }
+    fn join(&self, question: Asked, first: ValueId, second: ValueId) -> Option<ValueId> {
+        self.rest.join(question, first, second)
+    }
+    fn admits(&self, question: Asked, answer: ValueId) -> bool {
+        self.rest.admits(question, answer)
+    }
+    fn candidates(&self, question: TypeId, subject: Option<TypeId>, found: &mut Vec<Candidate>) {
+        self.rest.candidates(question, subject, found)
+    }
+    fn start(
+        &self,
+        frames: &mut Self::Frames,
+        rule: u32,
+        question: Asked,
+        world: &'w W,
+    ) -> FrameRef {
+        self.rest.start(frames, rule, question, world)
+    }
+    fn start_guard(&self, frames: &mut Self::Frames, rule: u32, question: Asked) -> FrameRef {
+        self.rest.start_guard(frames, rule, question)
+    }
+    fn resume(&self, frames: &mut Self::Frames, frame: FrameRef, reply: Reply) -> Step {
+        self.rest.resume(frames, frame, reply)
+    }
+    fn copy(&self, frames: &mut Self::Frames, frame: FrameRef) -> FrameRef {
+        self.rest.copy(frames, frame)
+    }
+    fn remove(&self, frames: &mut Self::Frames, frame: FrameRef) {
+        self.rest.remove(frames, frame)
+    }
+    fn improve(
+        &self,
+        fact: TypeId,
+        form: ValueId,
+        old: ValueId,
+        new: ValueId,
+        world: &'w W,
+    ) -> Option<ValueId> {
+        self.rest.improve(fact, form, old, new, world)
+    }
+    fn is_final(&self, fact: TypeId, form: ValueId, value: ValueId, world: &'w W) -> bool {
+        self.rest.is_final(fact, form, value, world)
+    }
+    fn whole(&self, fact: TypeId, form: ValueId) -> Option<ValueId> {
+        self.rest.whole(fact, form)
+    }
+    fn freezing_order(&self, one: (TypeId, ValueId), other: (TypeId, ValueId)) -> Ordering {
+        self.rest.freezing_order(one, other)
+    }
+    fn holds_a_hole(&self, fact: TypeId, value: ValueId) -> bool {
+        self.rest.holds_a_hole(fact, value)
+    }
+    fn equating(&self, first: ValueId, second: ValueId) -> Option<Asked> {
+        Some(asked(E::equating(first, second)))
+    }
+    fn hole_value(&self, hole: Cell) -> ValueId {
+        E::hole(hole)
+    }
+    fn shape(&self, value: ValueId, world: &'w W, parts: &mut Vec<ValueId>) -> Shape {
+        E::shape(value, world, parts)
     }
 }

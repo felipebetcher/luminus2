@@ -25,12 +25,14 @@ mod runs;
 mod values;
 mod verbs;
 
-pub use declared::{Declared, Fact, Feature, Join, Kind, Law, Question, Stage, Unowned};
+pub use declared::{
+    Declared, Equation, Fact, Feature, Join, Kind, Law, Question, Shape, Stage, Unowned,
+};
 pub use indices::{Indices, LoopOver, Slice, indices, loop_over};
 pub use listing::{
-    Any, ByFact, ByQuestion, Candidate, FactOf, FrameRef, Guard, Keys, Listing, NeverGuard,
-    Nothing, NothingIn, Of, Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded, Within,
-    by_fact, by_question,
+    Any, ByFact, ByQuestion, Candidate, EquationOf, FactOf, FrameRef, Guard, Keys, Listing,
+    NeverGuard, Nothing, NothingIn, Of, Pattern, Reading, RuleFor, RuleOf, Rules, Step, Unguarded,
+    Within, by_fact, by_question,
 };
 pub use luminus_structures::{Arena, Array, Boxed, Dictionary, Kept, Shareable};
 pub use requests::{

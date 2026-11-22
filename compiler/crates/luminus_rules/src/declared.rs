@@ -109,3 +109,31 @@ pub struct Declared {
     pub stage: Stage,
     pub assumption: Option<crate::ValueId>,
 }
+
+/// What the store of holes reads of a value (Machine.v, `shape`): the
+/// hole it is, or a rigid head, its arguments given apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shape {
+    Refers(crate::values::Cell),
+    Rigid(crate::ValueId),
+}
+
+/// How a language takes apart an equation of two values of holes, in a
+/// language whose rules share `W` (Machine.v, "the holes"): a question of
+/// two values, whose rule tells the equations of their parts and refuses
+/// where two heads are apart. The engine binds a hole once in each layer
+/// and never unifies: where a tell meets two values that are not one
+/// value, it asks this question in a task of the teller's space, and a
+/// refusal fails the attempt that space is in. A language that declares
+/// none reads every value as a head of its own, so two values that are not
+/// one conflict.
+pub trait Equation<W: ?Sized>: Question {
+    /// The question of `first = second`.
+    fn equating(first: crate::ValueId, second: crate::ValueId) -> Self;
+    /// The value that refers to `hole`: a value that refers to a hole is
+    /// that hole.
+    fn hole(hole: crate::values::Cell) -> crate::ValueId;
+    /// What the store reads of `value`: the hole it refers to, or its head,
+    /// with its arguments pushed onto `parts` in order.
+    fn shape(value: crate::ValueId, world: &W, parts: &mut Vec<crate::ValueId>) -> Shape;
+}
