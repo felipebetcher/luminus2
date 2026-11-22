@@ -263,21 +263,24 @@ the call turns around.
   it waits. The shortcut that compares two calls of one definition as
   written applies only where neither mentions a hole, so it never
   decides one.
-- **What requiring costs.** Every caller of the conversion and of the
-  class-fit question requires (`explore/required-in-place`). The engine
-  runs a requirement in place, on the requirer's task, and moves it to a
-  task of its own only where it cannot go on. A conflict keeps in the
-  log what the question gave, so every fault of the oracle net is what it
-  was. On the programs net the checker goes from 220.35G to 226.3G
-  instructions (+2.7%), for about 1.28M requirements. Running in place
-  took back little of the cost. What remains is that each comparison is
-  a question of its own: interning it and its key, opening it, recording
-  it in the memory and starting its frame cost about 4k instructions
-  each.
-- **A requirement of a computation** would take that back: the engine
-  would run a body in place, as it runs a requirement now, with a
-  refusal of it a conflict. The comparison would stay a call, with
-  nothing interned or recorded, and still could not be caught. Not built.
+- **A comparison is a requirement of a computation**
+  (`luminus_rules::require_that`, `explore/require-computation`). The
+  engine runs the body in place, inside the requirer's frame. Where the
+  body cannot go on, the frame that holds it is copied, and the copy goes
+  on with the body on a task of its own. A refusal is a conflict, which
+  no rule catches, and the log keeps it (`Failure::Required`). Nothing is
+  interned, opened or recorded for a comparison. `Fits` and `Unify` stay
+  questions, and are `Question::REQUIRED`, so no rule can ask them.
+- **What requiring costs.** The checker's instructions on the programs
+  net, release, one run of each in one directory:
+  - with each comparison a required question (`explore/one-store`):
+    239.64G instructions, 6.17M rules run, 2.34M answers taken from the
+    memory;
+  - with each comparison a required computation: 236.57G (−1.3%), 5.29M
+    rules run, 2.11M answers taken.
+  The comparisons gave about 237k of the memory's answers. Even so,
+  running them again costs less than keeping them, so the memory gains
+  nothing by keeping comparisons.
 - **Only unification tells a hole.** Every other rule says what it
   found of one by requiring `same`: the term the elaborator wrote for a
   node, an instance, a default, the moves of the token search. The
@@ -543,9 +546,9 @@ kernel of today:
    order:
    1. **The engine's holes.** Holes as bindings, with the language's
       `equate` (`explore/engine-holes`). After that, since both touch
-      the path of a requirement: a requirement of a computation, which
-      takes back the +2.7%, and `Question::REQUIRED`, so a restriction
-      cannot be asked.
+      the path of a requirement: a requirement of a computation
+      (above), and `Question::REQUIRED`, so a restriction cannot be
+      asked.
    2. **Holes in the checker's values.** This adds:
       - `Head::Hole`;
       - `Form::Unknown` evaluated, with a head read through `Final`;
