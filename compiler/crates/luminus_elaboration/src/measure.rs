@@ -349,25 +349,25 @@ fn parted(today: &Block, core: &Block, member: Member) -> Option<String> {
 
 /// The first node where `left` of `today` and `right` of `core` part,
 /// named by the path to it, where they do. Sites and names are no part of
-/// the comparison.
+/// the comparison. A loop over a stack of the pairs still to compare,
+/// each with its path, so a deep term nests nothing.
 fn compared(
     today: &Block,
     core: &Block,
     (left, right): (Term, Term),
-    path: &mut String,
+    path: &str,
 ) -> Option<String> {
-    let (left_head, left_parts) = head(today, left);
-    let (right_head, right_parts) = head(core, right);
-    if left_head != right_head || left_parts.len() != right_parts.len() {
-        return Some(format!("{path}: today {left_head}, the core {right_head}"));
-    }
-    for (index, (left, right)) in left_parts.into_iter().zip(right_parts).enumerate() {
-        let length = path.len();
-        path.push_str(&format!(".{left_head}[{index}]"));
-        if let Some(found) = compared(today, core, (left, right), path) {
-            return Some(found);
+    let mut pending = vec![(left, right, path.to_owned())];
+    while let Some((left, right, path)) = pending.pop() {
+        let (left_head, left_parts) = head(today, left);
+        let (right_head, right_parts) = head(core, right);
+        if left_head != right_head || left_parts.len() != right_parts.len() {
+            return Some(format!("{path}: today {left_head}, the core {right_head}"));
         }
-        path.truncate(length);
+        // The first part is compared first: pushed last.
+        for (index, (left, right)) in left_parts.into_iter().zip(right_parts).enumerate().rev() {
+            pending.push((left, right, format!("{path}.{left_head}[{index}]")));
+        }
     }
     None
 }

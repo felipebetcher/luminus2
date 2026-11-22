@@ -304,7 +304,7 @@ fn run_of<'w, 'b>(
         return Err(checker.member_fault(member, Wrong::Malformed));
     };
     let locals = world.no_locals();
-    let stands = |(node, reading)| Stands::Node {
+    let standing_for = |(node, reading)| Stands::Node {
         statement: laid.statement,
         node,
         reading,
@@ -324,7 +324,7 @@ fn run_of<'w, 'b>(
                     Wrong::Unwritten("a definition with no written type"),
                 ));
             };
-            let hole = made(stands(node), (scope, TypeOfHole::None), world).await?;
+            let hole = made(standing_for(node), (scope, TypeOfHole::None), world).await?;
             let declaring = (declared(laid.kind, mention(hole)), Source::Written);
             ask(checker.declare_question(member, declaring)).await?;
             Ok(hole)
@@ -334,7 +334,7 @@ fn run_of<'w, 'b>(
                 return Err(checker.member_fault(member, Wrong::Malformed));
             };
             let node = (value, Reading::Value);
-            let hole = made(stands(node), (scope, TypeOfHole::Given(type_)), world).await?;
+            let hole = made(standing_for(node), (scope, TypeOfHole::Given(type_)), world).await?;
             let declaration = Declaration::Definition {
                 type_: mention(type_),
                 body: mention(hole),
