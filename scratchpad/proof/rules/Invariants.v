@@ -198,8 +198,10 @@ Fixpoint join_all (f : nat) (vs : list nat) : option (option nat) :=
       | None => None
       end
   end.
+(* What the layers of [gs] hold of a fact a block owns. A hole's layers
+   hold equations, whose join is unification (`layers_agree`). *)
 Definition on_groups (m : machine) (gs : list (list nat)) f : list nat :=
-  flat_map (fun h => match find (layer_of m h) f with Some v => [v] | None => [] end) gs.
+  flat_map (fun h => match find (owned_part (layer_of m h)) f with Some v => [v] | None => [] end) gs.
 
 (* A tell is judged against the groups out to the innermost round, so
    no such stretch holds what its join refuses. *)
@@ -377,5 +379,21 @@ Definition gives_back_inside (m : machine) :=
 
 Theorem reached_gives_back_inside m : reached m -> gives_back_inside m.
 Admitted.
+
+(* Of the holes. Each equation of a layer names only holes made around
+   it: a tell of one waits until they are, and a kept group brings its
+   holes with its layer. The search checks it on every state reached
+   (`equations around`). *)
+Definition equations_around (m : machine) :=
+  forall h x v, In h (groups m) -> In (x, v) (equations (layer h)) ->
+  made_around m (gid h) (hole_key x) = true /\
+  exists hs, holes_of shape_of v = Some hs /\ forall y, In y hs -> made_around m (gid h) (hole_key y) = true.
+
+(* The layers from a group out to the innermost round have a unifier as
+   a step ends: a tell is judged against them, and a group whose layer
+   the store around refutes fails at the end of the step. The search
+   checks it on every state reached (`layers agree`). *)
+Definition layers_agree (m : machine) :=
+  forall g, agree shape_of m (filter (fun x => existsb (same_path (gid x)) (upto_round m (chain m g))) (groups m)) [] = Some true.
 
 End Invariants.

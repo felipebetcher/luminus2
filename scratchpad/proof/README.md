@@ -462,12 +462,15 @@ and a half.
 
 The theorems of this table are of Machine.v as it was at `f141ee57`,
 where a hole was a cell filled once. Since the holes became a store of
-equations, `rules/check.sh` builds to `rules/Alike.v`: `rules/Respect.v`
-stops at `told_in_alike`, whose case of a hole needs two alike machines
-to read the same of the store whatever order its equations came in. The
-search checks that on every state it reaches (`search/README.md`, "The
-holes' store"). `rules/README.md`, "The holes' store", says what the
-port needs.
+equations, `rules/check.sh` builds to `rules/Alike.v`, with `alike`
+restated over the store: a layer's owned facts by their latest value,
+its equations and its obligations as multisets. `rules/Respect.v` stops
+at `layer_of_alike`, the first lemma that reads a layer whole. What
+the store gives is proved in `rules/StoreOutcomes.v`, and its fuel is
+enough for every unification (`unify_fuel_enough`). The search checks
+on every state it reaches that alike machines step alike
+(`search/README.md`, "The holes' store"). `rules/README.md`, "The holes'
+store", says what is left.
 
 | What | Theorem (file) | Rests on |
 |---|---|---|

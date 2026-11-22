@@ -181,8 +181,8 @@ merges fewer states.
 | named programs | 23 | 7.6k | 20,233 | 0.8 |
 | witnesses in their own language | 8 | 246 | 151 | 0.0 |
 | facts read whole | 9 | 1.1k | 2,593 | 0.1 |
-| holes as a store of equations | 35 | 25k | 108,117 | 2.5 |
-| holes, random | 60 | 69k | 378,509 | 14.9 |
+| holes as a store of equations | 36 | 25k | 108,180 | 2.0 |
+| holes, random | 60 | 18k | 46,154 | 1.7 |
 | family verbs | 46 | 38k | | 2.0 |
 | family blocks | 625 | 199k | | 7.9 |
 | family trials | 1,200 | 91k | | 1.5 |
@@ -239,7 +239,8 @@ data. Local confluence compares states alike, a layer's equations and
 the obligations read as multisets, which is what the order proofs over
 the holes' store are to show, and every run checks it: two states
 reached that are alike but not the same step to alike states and end
-alike (`alike_steps`). With `CONFLUENCE=1`, two more checks run from every state reached
+alike (`alike_steps`), the log left out as `alike` leaves it: the
+equation a refuted group is logged with follows the order of its layer. With `CONFLUENCE=1`, two more checks run from every state reached
 (rules/Independence.v):
 - `local_confluence`: two enabled steps meet again within one step each,
   the log left out;
@@ -410,7 +411,10 @@ the producer's own hole and reduced once the holes it reads have heads,
 and attempts: holes made in them against holes made outside, kept,
 refused, refused as stuck, producers inside on holes made inside or
 outside; a reader in a frame inside the frame that made a hole bound to
-it, beside a tell outside of the hole it is bound to (8, 8b); and
+it, beside a tell outside of the hole it is bound to (8, 8b); a trial
+that tells of a hole made outside its frame what a tell beside the frame
+refutes, which fails the trial alone in every order and leaves the frame
+to answer (10); and
 rounds (9 to 9g), below. At random (`DRAWS`, 400 by default, seed 7):
 three holes, two producers of one or two equations of atoms, `List`,
 `Pair` and the holes; half read a head after them, against a reference
@@ -434,11 +438,10 @@ Design.v gives the same verdicts but on 9g, which it answers: its next
 run starts from the store before the round.
 
 On Machine.v at the commit of this text, the programs by hand and 400
-at random, in 2 minutes: one verdict in every order and the expected
-one, 3.16 million pairs of steps each meeting within one step each,
-191,250 pairs of states alike but not the same, each stepping alike,
-the invariants on 569,466 states, 36 programs cut short at 5,000
-states. The checks fail where they should: a `Final` of a hole that
+at random, in 26 seconds: one verdict in every order and the expected
+one, 496,268 pairs of steps each meeting within one step each, 49,364
+pairs of states alike but not the same, each stepping alike, the
+invariants on 172,870 states, none cut short at 5,000 states. The checks fail where they should: a `Final` of a hole that
 gives the value it is bound to in place of its head ends two ways on
 "the reader of `?a`"; without the occurs check the cycles do not end.
 Two orientations end two ways: binding the hole local to the reader's

@@ -528,11 +528,18 @@ let rec checks_of ?l (m : machine) =
   let layers_home = List.for_all (fun h -> h.gid = [] ||
       List.for_all (fun (f, _) -> not (owned_fact f) || made_inside_ (frame_of_ h.gid n_) f) h.layer) m.groups in
   let rec chain_ g n = if n > 0 && g <> [] then g :: chain_ (up_of g) (n - 1) else [ g ] in
+  let made_around g c = List.exists (fun g -> match find g with Some x -> List.mem c x.made | None -> false) (chain_ g n_) in
   let equations_around = List.for_all (fun h ->
-      List.for_all (fun (f, _) -> match fact_of_code f with
+      List.for_all (fun (f, v) -> match fact_of_code f with
           | Owned _ -> true
-          | Made c -> List.exists (fun g -> match find g with Some x -> List.mem c x.made | None -> false) (chain_ h.gid n_)) h.layer)
+          | Made c -> made_around h.gid c &&
+                      (match Engine.holes_of shape_of v with Some hs -> List.for_all (made_around h.gid) hs | None -> false)) h.layer)
       m.groups in
+  (* the layers from a group out to the innermost round have a unifier as
+     a step ends (rules/Invariants.v, layers_agree) *)
+  let layers_agree = List.for_all (fun h ->
+      let stretch = Engine.upto_round m (Engine.chain m h.gid) in
+      Engine.agree shape_of m (List.filter (fun x -> List.mem x.gid stretch) m.groups) [] = Some true) m.groups in
   (* shape facts (rules/Invariants.v, root_kind, items_home, blocks_top)
      and the stronger layers_on_way: a layer's facts were made on its way
      up to its frame *)
@@ -696,7 +703,7 @@ let rec checks_of ?l (m : machine) =
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way); ("only blocks under Root", under_root); ("inner makers on the way", inner_makers);
     ("owned facts in their try", owned_in_try); ("Root's cells its own", root_cells_home);
-    ("layers home", layers_home); ("equations around", equations_around);
+    ("layers home", layers_home); ("equations around", equations_around); ("layers agree", layers_agree);
     ("consistent", consistent); ("reads join", reads_join);
     ("names once", distinct ids); ("holes one maker", distinct holes);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));

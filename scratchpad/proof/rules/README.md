@@ -124,7 +124,8 @@ way on a "no".
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
 | Rules where no question assumes anything of itself reach no round | `reached_unrounded` (Unrounded.v) | nothing |
-| What the holes' store gives, a clash, the head a hole leads to, entailment, whether layers and obligations agree, the store of layers that agree, depends on the equations read as a set and only grows with them; what a read of entailment waits on, up to the classes of the store | `unify_order_free`, `unify_grows`, `hole_head_grows`, `hole_entails_grows`, `agree_order_free`, `agree_grows`, `store_of_order_free`, `hole_waits_up_to_class` (StoreOutcomes.v) | terms of finite size; the unifications finish, which some fuel does (`unify_finishes`) |
+| What the holes' store gives, a clash, the head a hole leads to, entailment, whether layers and obligations agree, the store of layers that agree, depends on the equations read as a set and only grows with them; what a read of entailment waits on, up to the classes of the store | `unify_order_free`, `unify_grows`, `hole_head_grows`, `hole_entails_grows`, `agree_order_free`, `agree_grows`, `store_of_order_free`, `hole_waits_up_to_class` (StoreOutcomes.v) | terms of finite size; for the machine's store, the reads of what finished (`store_of_made`, `named_in`) |
+| Machine.v's fuel finishes every unification and every walk, so no store, read, tell, script or check of what is owed is cut short | `unify_steps`, `unify_fuel_enough`, `walk_fuel_enough`, `store_of_finishes` (StoreOutcomes.v) | a term is made after its parts: their codes are smaller |
 | Two task steps from a reached machine meet again, two groups' steps, and a task's and a group's, a round started again among them | `diamond_tasks` (DiamondTasks.v), `diamond_groups`, `diamond_task_group` (DiamondGroups.v) | the invariants of a reached machine (Invariants.v), checked by the search; the cases where a round is kept as its rule answers, taken as given here and proved in DiamondRounds.v |
 
 ## Not proved
@@ -163,51 +164,59 @@ way on a "no".
 
 The table above is of `../Machine.v` at `f141ee57`, where a hole was a
 cell filled once. Since the holes became a store of equations, the
-files build to `Alike.v`, and `Respect.v` stops at `told_in_alike`. The
-order theorems then need:
-- `alike` comparing a layer's owned facts by their latest value, its
-  equations as a multiset, and its obligations as a multiset, each with
-  its equations as a multiset. The search merges only machines that are
-  the same but for the order of lists and of an owned fact's values, and
-  checks the rest: two machines reached that are alike so step to alike
-  machines and end alike (`alike_steps`);
-- the invariants of `wf` about a layer's facts (`layers_home`,
-  `layers_on_way`, `consistent`, `reads_join`) stated of owned facts,
-  and two of the equations: each names only holes made around its
-  layer, and the layers a read joins, with the obligations around, have
-  a unifier at the end of every step (a frame, a linked round or a group
-  that owes, that the store around refutes, has failed);
-- of unification, `StoreOutcomes.v` proves what it gives, for terms of
-  finite size (a value's parts smaller than it) and variables that are
-  a hole and the runs of the obligation that binds it. A finished
-  unification is right (`unify_correct`). So a clash, the head a hole
-  leads to, entailment and whether layers and obligations agree depend
-  on the equations read as a set, and only grow with them (`agree`
-  while the obligations already there keep the holes they bind as their
-  own). The store of layers is the same in every order where the layers
-  agree; where they disagree it follows their order. What is left: that
-  the unifications of a reached machine finish. Some fuel always
-  finishes (`unify_finishes`), but `unify_fuel` is a constant, and
-  `agree`, `store_of` and `named` read a unification or a walk cut short
-  as an answer;
-- what a blocked read or a script waits on is read as a set, which
-  Machine.v does: `AtLeast` of a hole is stable against a group where
-  some hole its missing bindings name is made inside the group, a script
-  where every one is. The holes named are the same in every order only
-  up to the classes of the store (`hole_waits_up_to_class`): which hole
-  of a class is bound follows the order of the equations, and the bound
-  one is named (`waits_follow_order`). So stability is the same in every
-  order where the holes of one class that two orders can name are made
-  in one group: to be shown from Machine.v's orientation (an unbound
-  hole is one made outermost in its class) and the invariant that an
-  equation names only holes made around its layer;
-- the case analyses by fact of `DiamondTasks.v`, `DiamondGroups.v` and
-  `DiamondRounds.v` redone over the store, with the failure of a refuted
-  frame, linked round or owing group at the end of a step, and two new
-  cases: a run cleared leaves its obligation where it was linked (it is
-  the same from alike machines, its runs named by the round's group and
-  what the run assumed, not by a count), and a group kept moves what it
-  owes into the group around.
+files build to `Alike.v`, and `Respect.v` stops at `layer_of_alike`.
+
+What stands:
+- `alike` (Independence.v) compares a layer's owned facts by their
+  latest value, its equations as a multiset, and its obligations as a
+  multiset, each with its equations and holes as multisets. The search
+  merges only machines that are the same but for the order of lists and
+  of an owned fact's values, and checks the rest: two machines reached
+  that are alike step to alike machines and end alike (`alike_steps`),
+  the log left out as `alike` leaves it.
+- The invariants of the holes, stated in Invariants.v and checked by the
+  search on every state: `consistent` and `reads_join` are of owned
+  facts; `equations_around`, each equation of a layer names only holes
+  made around it (a tell waits until they are); `layers_agree`, the
+  layers from a group out to the innermost round have a unifier as a
+  step ends (a group whose layer the store around refutes fails then).
+- What the store gives (StoreOutcomes.v), for terms of finite size: a
+  finished unification is right (`unify_correct`), so a clash, the head
+  a hole leads to, entailment and whether layers and obligations agree
+  depend on the equations read as a set and only grow with them. The
+  store of layers is the same in every order where the layers agree;
+  where they disagree it follows their order. What a read of entailment
+  waits on is the same up to the classes of the store
+  (`hole_waits_up_to_class`), not as a set (`waits_follow_order`).
+- The fuel only refuses. A unification or walk cut short answers
+  nothing (`store_of`, `named`, `agree` give None, and their readers
+  block or refuse), and the fuel Machine.v derives from what a
+  unification reads is enough for every one, where a term is made after
+  its parts (`unify_steps`, `unify_fuel_enough`, `walk_fuel_enough`,
+  `store_of_finishes`). The search and the catalogue run with a
+  constant in its place.
+
+What is left:
+- `Respect.v` over the restated `alike`: every read of the store from
+  alike machines answers alike, by `unify_order_free`,
+  `store_of_order_free` and `head_grows` with the derived fuel, given
+  `layers_agree`. Stability reads what a read or a script waits on,
+  which is the same only up to classes, so `alike_step` takes the
+  invariants. The holes one store names are made on one chain
+  (`equations_around`), and two groups of one chain have different
+  depths, so two holes of one class with equal depths are made in one
+  group, and `stable_in` reads the same of either. That is the argument,
+  not yet a proof.
+- The failures at the end of a step are bounded by the groups the
+  machine holds, those set aside included (`all_groups`): each failure
+  takes one away for good. Not yet proved.
+- The case analyses by fact of `DiamondTasks.v`, `DiamondGroups.v` and
+  `DiamondRounds.v` redone over the store, with the new cases: a tell
+  of an equation; a script entailed or refuted, now of every attempt and
+  trial for its own layer; the failure of refuted groups at the end of a
+  step, innermost first; a run cleared, which leaves its obligation in
+  the round (named by the round's group and what the run assumed); and
+  a group kept, which moves what it owes into the group around.
 
 ## Facts read whole
 
