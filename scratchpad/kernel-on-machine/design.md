@@ -408,23 +408,28 @@ scope)`, interned.
   of its own, then each body in another, once every signature has
   ended. Each attempt makes the holes it decides: a hole is decided in
   the attempt that makes it.
-- **Members read each other's signatures through a fact of the block.**
-  Once a member's signature attempt settles, every hole it made is
-  bound. The block's try then writes the signature with those holes read
-  through, a term with no hole, and tells it as a fact of the block,
-  `Signature(member)`, once. A reader of a member of the block in work
-  waits on that fact with `Final`, so a body mentions any member,
-  mutual recursion is checked, and no signature runs twice.
-  - The checker reads every declaration of the block in work through
-    `World::declaration`. That read becomes a wait on the fact: a
-    `Wanted` where a computation reads it (`Reader::declaration`, read
-    by unfolding, by `declared_value` and by the shapes of
-    constructors), and `Final` where a rule reads it
-    (`features/mentions.rs`, `infer_mention`).
-  - Whether checking a body unfolds the body of another member of its
-    block is read from the checker before this is built. Where it does,
-    a body is a fact the same way, `Body(member)`, and a cycle of
-    unfoldings between bodies is a group the engine refuses as stuck.
+- **Members read each other through the table of declarations, which
+  the block's try writes in two phases, in an order the text fixes.**
+  1. Every signature, each in an attempt of its own. Once one is kept,
+     its declaration is written into the table; the holes it made are
+     bound in the try's layer, so whoever reads it inside the block
+     reads them through, and nothing is written again with no hole.
+  2. Every body, each in an attempt of its own, in the order of the
+     positions of the definitions (`rewrite_body` can move a body's
+     position past members after it), each written into the table once
+     kept.
+
+  A body unfolds the body of another member of its block only once that
+  member's cycle has closed before the body's position (`Reader::unfolds`,
+  `evaluate.rs`; `call_opened`, `computation.rs`), and a cycle closes
+  after its bodies are written, so a body unfolds only bodies of
+  positions before its own. By then they are written, and so is every
+  signature. A read of the table is a lookup, as the checker reads it
+  today through `World::declaration`, and no reader of the checker
+  changes. The block's rule alone writes the table, so a read of an
+  entry not yet written is a fault of the compiler, never an answer.
+  The block runs on one worker, so taking the bodies one after another
+  costs no time of the clock.
 - **What a body sees of a member whose signature failed**: the
   question's refusal. The member binds its name to nothing
   (`language/errors.md`, What a run reports), and a body that mentions
