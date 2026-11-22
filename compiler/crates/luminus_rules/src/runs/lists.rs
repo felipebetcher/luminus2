@@ -60,6 +60,11 @@
 //!   while the call that made it, or a call it was given to, runs, in the
 //!   run that made it (`HoldsNoValues`); its entry is freed only when that
 //!   call ends.
+//! - An owned value's entry says where a value of its kind is written:
+//!   `make_owned` writes them together, through `Owned<'_, T>`, whose
+//!   `T` is the type it was made with; the value is dropped or moved out
+//!   once, as its entry goes (`free_from`, `save`), and a value lent is
+//!   marked, so no second `&mut` reaches it.
 //! - No write reaches items a slice of `read` may see: a slice lives
 //!   between two `.await`s of the call that took it, while no list it
 //!   sees is freed, and pushes write past the end or to new room.
@@ -77,7 +82,7 @@ use std::ptr::NonNull;
 
 use luminus_structures::{Array, Boxed, Kept};
 
-use super::owned::{Frozen, Slot};
+use super::owned::{Frozen, Kind};
 use super::{Run, Thread};
 
 /// The blocks of the first chunk; each chunk after holds twice as many.
@@ -290,12 +295,18 @@ enum Entry {
         list: u32,
         before: Place,
     },
-    /// A value the run owns, in the slot of this index (`slots`); the
-    /// data stack's top was `before` when it was made.
-    Owned {
-        slot: u32,
-        before: Place,
-    },
+    /// A value the run owns, of the type `kind` says, at `at`; the data
+    /// stack's top was `before` when it was made.
+    Owned(OwnedValue),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct OwnedValue {
+    at: Place,
+    kind: &'static Kind,
+    /// Whether it is lent to a closure (`Owned::with`).
+    lent: bool,
+    before: Place,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -313,7 +324,8 @@ impl Entry {
     fn before(self) -> Place {
         match self {
             Entry::List(list) => list.before,
-            Entry::Moved { before, .. } | Entry::Owned { before, .. } => before,
+            Entry::Moved { before, .. } => before,
+            Entry::Owned(owned) => owned.before,
         }
     }
 }
@@ -381,9 +393,6 @@ pub(super) struct ValueStack {
     pub(super) floor: usize,
     /// Where the items of lists copied down are kept meanwhile.
     scratch: Vec<Block>,
-    /// The values the runs own, in the order they were made; a slot is
-    /// empty while its value is lent, or once it is saved.
-    pub(super) slots: Vec<Option<Box<dyn Slot>>>,
 }
 
 impl ValueStack {
@@ -394,7 +403,6 @@ impl ValueStack {
             top: Place { chunk: 0, block: 0 },
             floor: 0,
             scratch: Vec::new(),
-            slots: Vec::new(),
         }
     }
 
@@ -408,26 +416,61 @@ impl ValueStack {
 
     /// The values every run owns.
     pub(super) fn owned_alive(&self) -> usize {
-        self.slots.len()
+        self.entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Owned(_)))
+            .count()
     }
 
-    /// `value`, owned by the run in work; its index from the floor.
-    pub(super) fn make_owned(&mut self, value: Box<dyn Slot>) -> u32 {
-        let slot = u32::try_from(self.slots.len()).expect("fewer than 2^32 owned values");
-        self.slots.push(Some(value));
-        self.entries.push(Entry::Owned {
-            slot,
-            before: self.top,
-        });
+    /// `value`, owned by the run in work, on the data stack; its index
+    /// from the floor. `kind` is `T`'s.
+    #[inline]
+    pub(super) fn make_owned<T>(&mut self, value: T, kind: &'static Kind) -> u32 {
+        const {
+            assert!(
+                align_of::<T>() <= align_of::<Block>(),
+                "an owned value is aligned to 16 bytes at most"
+            );
+        };
+        let before = self.top;
+        let at = self.allocate(blocks_of(size_of::<T>(), 1));
+        // SAFETY: the room holds a `T`, aligned for it, above the top,
+        // where no slice and no lent value is.
+        unsafe { self.pointer(at).cast::<T>().write(value) };
+        self.entries.push(Entry::Owned(OwnedValue {
+            at,
+            kind,
+            lent: false,
+            before,
+        }));
         self.mark() - 1
     }
 
-    /// The slot of the owned value of `index`.
-    pub(super) fn slot(&mut self, index: u32) -> &mut Option<Box<dyn Slot>> {
-        match self.entries[self.floor + index as usize] {
-            Entry::Owned { slot, .. } => &mut self.slots[slot as usize],
+    fn owned_mut(&mut self, index: u32) -> &mut OwnedValue {
+        match &mut self.entries[self.floor + index as usize] {
+            Entry::Owned(owned) => owned,
             _ => unreachable!("an owned value is named by its own entry"),
         }
+    }
+
+    /// Where the owned value of `index` is, lent until `give_back`.
+    ///
+    /// # Panics
+    ///
+    /// Where it is lent already.
+    #[inline]
+    pub(super) fn lend(&mut self, index: u32) -> *mut u8 {
+        let owned = self.owned_mut(index);
+        assert!(!owned.lent, "an owned value is lent once at a time");
+        owned.lent = true;
+        let at = owned.at;
+        self.pointer(at)
+    }
+
+    /// The owned value of `index`, lent by `lend`, given back.
+    #[inline]
+    pub(super) fn give_back(&mut self, index: u32) {
+        self.owned_mut(index).lent = false;
     }
 
     /// The entries of the run in work.
@@ -565,21 +608,23 @@ impl ValueStack {
     fn free_from(&mut self, mark: u32) {
         let from = self.floor + mark as usize;
         let reset = self.entries[from].before();
+        for entry in self.entries[from..].iter().rev() {
+            if let Entry::Owned(owned) = *entry {
+                // SAFETY: the value is written there, as its kind, and is
+                // dropped once: its entry goes below.
+                unsafe { (owned.kind.drop)(self.pointer(owned.at)) };
+            }
+        }
         let mut kept: Vec<u32> = Vec::new();
-        let mut first_slot = None;
         for entry in &self.entries[from..] {
-            match *entry {
-                Entry::Moved { list, .. } if list < mark && !kept.contains(&list) => {
-                    kept.push(list);
-                }
-                Entry::Owned { slot, .. } if first_slot.is_none() => first_slot = Some(slot),
-                _ => {}
+            if let Entry::Moved { list, .. } = *entry
+                && list < mark
+                && !kept.contains(&list)
+            {
+                kept.push(list);
             }
         }
         self.entries.truncate(from);
-        if let Some(slot) = first_slot {
-            self.slots.truncate(slot as usize);
-        }
         self.top = reset;
         if kept.is_empty() {
             return;
@@ -627,7 +672,7 @@ impl ValueStack {
     }
 
     /// The entries, the items and the owned values of the run in work,
-    /// saved: the owned values move into `kept`.
+    /// saved, and gone from the stack: the owned values move into `kept`.
     pub(super) fn save(&mut self, kept: &Kept) -> SavedStack {
         let entries = &self.entries[self.floor..];
         let saved = Array::of(
@@ -638,23 +683,22 @@ impl ValueStack {
                     capacity: list.capacity,
                 },
                 Entry::Moved { list, .. } => Saved::Moved { list },
-                Entry::Owned { .. } => Saved::Owned,
+                Entry::Owned(_) => Saved::Owned,
             }),
             kept,
         );
-        let owned: Vec<Box<dyn Slot>> = entries
+        let owned: Vec<_> = entries
             .iter()
             .filter_map(|entry| match *entry {
-                Entry::Owned { slot, .. } => Some(slot),
+                Entry::Owned(owned) => {
+                    assert!(!owned.lent, "no value is lent where a run pauses");
+                    // SAFETY: the value is written there, as its kind; it
+                    // moves out once, as its entry goes below.
+                    Some(unsafe { (owned.kind.freeze)(self.pointer(owned.at)) })
+                }
                 _ => None,
             })
-            .map(|slot| {
-                self.slots[slot as usize]
-                    .take()
-                    .expect("no value is lent where a run pauses")
-            })
             .collect();
-        let entries = &self.entries[self.floor..];
         let mut blocks: Vec<Block> = Vec::new();
         for entry in entries {
             if let Entry::List(list) = *entry {
@@ -672,6 +716,10 @@ impl ValueStack {
                 }
             }
         }
+        if let Some(first) = entries.first().map(|entry| entry.before()) {
+            self.top = first;
+        }
+        self.entries.truncate(self.floor);
         SavedStack {
             entries: saved,
             items: Array::of(blocks, kept),
@@ -720,7 +768,7 @@ impl ValueStack {
                         .as_mut()
                         .and_then(Iterator::next)
                         .expect("a saved run holds each value it owned");
-                    self.make_owned((**value).cloned());
+                    value.restore(self);
                 }
             }
         }

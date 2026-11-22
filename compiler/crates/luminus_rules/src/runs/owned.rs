@@ -13,18 +13,20 @@
 //! store it where its caller keeps one, nor hand it to a nested run
 //! (`HoldsNoValues`). A call hands it down to the calls it awaits.
 //!
-//! A value is dropped when the call that made it ends, in place or as a
-//! frame, as its lists are freed. Where the run pauses, the values it
-//! owns move into the `Kept` the run is saved in, frozen; each copy of
-//! the paused run that is taken up owns a clone of them. So a trial
-//! takes a pause up twice from one saved run, and the two change values
-//! of their own.
+//! The value is written on the data stack, as its type, and its entry
+//! keeps its `Kind`: how to drop it and how to move it out. The handle
+//! is `Owned<T>`, so it is read as its type with no test, as a list's
+//! items are. A value is dropped when the call that made it ends, in
+//! place or as a frame, as its lists are freed. Where the run pauses,
+//! the values it owns move out into the `Kept` the run is saved in,
+//! frozen; each copy of the paused run that is taken up owns a clone of
+//! them, written on its stack. So a trial takes a pause up twice from
+//! one saved run, and the two change values of their own.
 //!
-//! A slot is an `Option` of a box, taken out while it is lent and put
-//! back after: no borrow of the stacks is alive while the closure runs,
-//! a slot lent twice is refused by a panic, and the stack may grow while
-//! a value is lent. The module holds no `unsafe`: it reaches the stack
-//! through `value_stack` (`runs.rs`).
+//! A value lent to a closure is marked so in its entry: a second loan
+//! panics, so no two `&mut` reach it. The data stack's chunks never move,
+//! so the stack may grow while a value is lent, and no write reaches
+//! it: what the closure frees was made after it.
 //!
 //! Time: O(1) to make, lend or drop a value, but a pause, which moves
 //! the values of the run, and a take up, which clones them: O(their
@@ -35,6 +37,7 @@ use std::marker::PhantomData;
 
 use luminus_structures::Shareable;
 
+use super::lists::ValueStack;
 use super::{HoldsNoValues, Run, value_stack};
 
 /// A value of `T` owned by the run, made by the call of lifetime
@@ -64,19 +67,52 @@ impl<T> std::fmt::Debug for Owned<'_, T> {
 
 impl<T> !HoldsNoValues for Owned<'_, T> {}
 
-/// A value a slot holds: cloned for each copy of a paused run taken up.
+/// What the stack does with an owned value whose type it does not name:
+/// drop it, or move it out where the run pauses.
+#[derive(Debug)]
+pub(super) struct Kind {
+    /// Drops the value at the address.
+    pub(super) drop: unsafe fn(*mut u8),
+    /// Moves the value at the address out, frozen.
+    pub(super) freeze: unsafe fn(*mut u8) -> Box<dyn Slot>,
+}
+
+impl Kind {
+    fn of<T: Any + Shareable + Clone>() -> &'static Kind {
+        const {
+            &Kind {
+                drop: drop_value::<T>,
+                freeze: freeze_value::<T>,
+            }
+        }
+    }
+}
+
+/// # Safety
+///
+/// A `T` is written at `at`, and is not read again.
+unsafe fn drop_value<T>(at: *mut u8) {
+    // SAFETY: as the function says.
+    unsafe { at.cast::<T>().drop_in_place() }
+}
+
+/// # Safety
+///
+/// As `drop_value`.
+unsafe fn freeze_value<T: Any + Shareable + Clone>(at: *mut u8) -> Box<dyn Slot> {
+    // SAFETY: as the function says.
+    Box::new(unsafe { at.cast::<T>().read() })
+}
+
+/// A value a paused run owns: cloned onto the stack for each copy of the
+/// run taken up.
 pub(super) trait Slot: Any + Shareable {
-    fn cloned(&self) -> Box<dyn Slot>;
-    fn lent(&mut self) -> &mut dyn Any;
+    fn restore(&self, stack: &mut ValueStack);
 }
 
 impl<T: Any + Shareable + Clone> Slot for T {
-    fn cloned(&self) -> Box<dyn Slot> {
-        Box::new(self.clone())
-    }
-
-    fn lent(&mut self) -> &mut dyn Any {
-        self
+    fn restore(&self, stack: &mut ValueStack) {
+        stack.make_owned(self.clone(), Kind::of::<T>());
     }
 }
 
@@ -86,9 +122,10 @@ pub(super) struct Frozen(pub(super) Vec<Box<dyn Slot>>);
 
 impl<'frame, T: Any + Shareable + Clone> Owned<'frame, T> {
     /// `value`, owned by the call `run` runs.
+    #[inline]
     pub fn new(run: Run<'_, 'frame>, value: T) -> Self {
         Owned {
-            index: value_stack(run, |stack| stack.make_owned(Box::new(value))),
+            index: value_stack(run, |stack| stack.make_owned(value, Kind::of::<T>())),
             frame: PhantomData,
             invariant: PhantomData,
         }
@@ -99,21 +136,15 @@ impl<'frame, T: Any + Shareable + Clone> Owned<'frame, T> {
     /// # Panics
     ///
     /// Where `change` reaches this value again.
+    #[inline]
     pub fn with<R>(self, run: Run<'_, '_>, change: impl FnOnce(&mut T) -> R) -> R {
-        let mut slot = value_stack(run, |stack| {
-            stack
-                .slot(self.index)
-                .take()
-                .expect("an owned value is lent once at a time")
-        });
-        let result = {
-            let value = slot
-                .lent()
-                .downcast_mut::<T>()
-                .expect("an owned value is read as its type");
-            change(value)
-        };
-        value_stack(run, |stack| *stack.slot(self.index) = Some(slot));
+        let at = value_stack(run, |stack| stack.lend(self.index));
+        // SAFETY: the entry of this handle holds a `T` at `at`, made by
+        // `new` for this `T` (the handle is invariant in it), alive while
+        // the call that made it runs, which is while the handle is used.
+        // No other reference reaches it while it is lent.
+        let result = change(unsafe { &mut *at.cast::<T>() });
+        value_stack(run, |stack| stack.give_back(self.index));
         result
     }
 

@@ -524,8 +524,8 @@ awaited; what they call of step 6's files (layouts, properties, cells,
   `Owned<Polynomial>`. An owned value is dropped when the call that made
   it ends, as a list is freed; where the run pauses, the values it owns
   move into the `Kept`, and each copy taken up owns a clone of them, so
-  the two copies of a trial change values of their own. A slot is taken
-  out while it is lent, so a closure that reaches its own value again
+  the two copies of a trial change values of their own. A value lent is
+  marked in its entry, so a closure that reaches its own value again
   panics ("an owned value is lent once at a time"), and the stack may
   grow while one is lent. The macro reads `Owned` as it reads `Values`:
   a parameter of it is a list's, and no call returns one. Miri, Stacked
@@ -709,6 +709,7 @@ engine's counts unchanged at each.
 | Base (step 8) | 240.76G |
 | `Run` carries the address of the thread's stacks | 231.50G |
 | One stack for lists and owned values, one mark | 225.00G |
+| `Owned<T>` written typed on the stack | 223.39G |
 
 - **`Run` carries the address.** The thread's stacks and its state are
   one thread-local, looked up once by the driver (`drive`, `take_up`)
@@ -721,6 +722,12 @@ engine's counts unchanged at each.
   entries, in a register. A call that ends at once and made nothing
   frees with one comparison, inline; the walk of the entries it made is
   out of line. −6.5G.
+- **`Owned<T>` typed on the stack.** A value is written on the data
+  stack as its type, and its entry keeps its `Kind`: how to drop it and
+  how to move it out where the run pauses. No `Box` is made and no
+  downcast read; a loan is a flag in the entry. A pause moves the run's
+  lists and values off the stack. −1.6G: few calls make an owned value,
+  so most of the 20G measured for lists and owned values is the lists'.
 
 ## How it fits the engine
 
