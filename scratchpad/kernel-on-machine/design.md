@@ -436,7 +436,21 @@ scope)`, interned.
     each other; one that did would be a group the engine refuses as
     stuck.
   - So no order of the members is kept by any rule: the engine makes
-    every reader wait for what it reads, and nothing runs twice.
+    every reader wait for what it reads, and nothing runs twice. Each
+    member is a task of the try's own, its signature then its body, all
+    at once: a signature may unfold an earlier member's body (`a: Type =
+    (); b: a = ()`), so a try that ran every signature first would wait
+    for ever.
+  - A reader of the member it checks reads that member from its own
+    question, which carries the declaration (`Define`), never from its
+    facts: waiting on its own `Body` would wait for ever. Whether a
+    function is its member's whole body (`check_function`), and what a
+    member declares (`names_declared`), are read so.
+  - Three reads never wait: the rules of computation read as the world
+    is made (imported lemmas only), the words of a fault, and one test
+    helper (`declaration_at_once`).
+  - Measured (`explore/core-member-facts`): readers that wait cost the
+    checker 2.6% on the programs net (242.3G to 248.7G).
 - **What a body sees of a member whose signature failed**: the
   question's refusal. The member binds its name to nothing
   (`language/errors.md`, What a run reports), and a body that mentions
