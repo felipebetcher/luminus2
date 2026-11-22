@@ -17,6 +17,7 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
@@ -58,13 +59,13 @@ Qed.
 (* Two tasks of a reached machine, each about to make a hole: two holes,
    neither made by any group yet. *)
 Theorem holes_made_once m i j ti tj ki kj :
-  reached improve final whole cells_of rule declare m ->
+  reached improve final whole cells_of shape_of rule declare m ->
   nth_error (tasks m) i = Some ti -> nth_error (tasks m) j = Some tj -> i <> j ->
   prog_of ti = Ask (NewCell Hole) ki -> prog_of tj = Ask (NewCell Hole) kj ->
   hole_made ti <> hole_made tj /\ forall h, In h (groups m) -> ~ In (hole_made ti) (made h).
 Proof.
   intros R Hi Hj Nij Pi Pj.
-  pose proof (reached_full improve final whole cells_of rule declare laws m R) as F.
+  pose proof (reached_full improve final whole cells_of shape_of rule declare laws m R) as F.
   assert (Ini : In ti (tasks m)) by (eapply nth_error_In; exact Hi).
   assert (Inj : In tj (tasks m)) by (eapply nth_error_In; exact Hj).
   destruct (making_claims m ti ki F Ini Pi) as (Ci & Ei).

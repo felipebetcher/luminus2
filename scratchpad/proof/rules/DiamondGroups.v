@@ -42,22 +42,23 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation step_task := (step_task improve final cells_of rule declare).
-Local Abbreviation group_step := (group_step improve final whole cells_of rule declare).
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation settled := (settled improve final cells_of rule declare).
-Local Abbreviation stable := (stable improve final cells_of rule declare).
-Local Abbreviation stable_in := (stable_in improve final cells_of rule declare).
-Local Abbreviation can_step := (can_step improve final cells_of rule declare).
-Local Abbreviation deferring := (deferring improve final cells_of rule declare).
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
-Local Abbreviation meet := (meet improve final whole cells_of rule declare).
-Local Abbreviation keep := (keep improve).
+Local Abbreviation step_task := (step_task improve final cells_of shape_of rule declare).
+Local Abbreviation group_step := (group_step improve final whole cells_of shape_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation settled := (settled improve final cells_of shape_of rule declare).
+Local Abbreviation stable := (stable improve final cells_of shape_of rule declare).
+Local Abbreviation stable_in := (stable_in improve final cells_of shape_of rule declare).
+Local Abbreviation can_step := (can_step improve final cells_of shape_of rule declare).
+Local Abbreviation deferring := (deferring improve final cells_of shape_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
+Local Abbreviation meet := (meet improve final whole cells_of shape_of rule declare).
+Local Abbreviation keep := (keep improve shape_of).
 Local Abbreviation held := (held improve).
 Local Abbreviation held_whole := (held_whole improve whole).
 
@@ -68,7 +69,7 @@ Proof. intro E. unfold Machine.held_whole. rewrite E. reflexivity. Qed.
 
 Lemma held_whole_some m g c : whole c <> None -> held_whole m g c <> None.
 Proof. unfold Machine.held_whole. destruct (held m g c); [discriminate | exact id]. Qed.
-Local Abbreviation decide := (decide improve final cells_of rule declare).
+Local Abbreviation decide := (decide improve final cells_of shape_of rule declare).
 Local Abbreviation resolve := (resolve improve declare).
 Local Abbreviation sees := (sees improve).
 Local Abbreviation do_edit := (do_edit improve).
@@ -1145,7 +1146,7 @@ Proof.
     destruct (holds_no_hole cells_of f v); simpl in H |- *; [| discriminate].
     destruct f as [b n | c].
     + rewrite (read_made_here (group_of u) (fact_code (Owned b n)) Fu Hk) by (intros c E; rewrite fact_of_code_code in E; discriminate).
-      destruct (made_here m (group_of u) (fact_code (Owned b n))); [destruct (told_in improve m (group_of u) (fact_code (Owned b n)) v); discriminate |].
+      destruct (made_here m (group_of u) (fact_code (Owned b n))); [destruct (told_in improve shape_of m (group_of u) (fact_code (Owned b n)) v); discriminate |].
       rewrite (read_is_block (group_of u) Fu Hk).
       destruct (negb (Nat.eqb b (block_of u)) || is_block m (frame_of m (group_of u))); [discriminate |].
       unfold made_around in H |- *. rewrite fact_of_code_code in H |- *. simpl in H |- *.
@@ -1154,11 +1155,11 @@ Proof.
       * assert (M : made_inside m F (fact_code (Made c)) = true).
         { unfold relevant, has_left, untold in Hw. rewrite fact_of_code_code, Hc in Hw. simpl in Hw. rewrite !orb_false_r in Hw. assumption. }
         rewrite (read_made_here (group_of u) (fact_code (Made c)) Fu Hk) by (intros c' _; exact M).
-        destruct (made_here m (group_of u) (fact_code (Made c))); [destruct (told_in improve m (group_of u) (fact_code (Made c)) v); discriminate |].
+        destruct (made_here m (group_of u) (fact_code (Made c))); [destruct (told_in improve shape_of m (group_of u) (fact_code (Made c)) v); discriminate |].
         cbn beta iota in H |- *. cbn [negb orb] in H |- *.
         rewrite (read_made_around (group_of u) (fact_code (Made c)) c Fu Hk (fact_of_code_code _) M).
         rewrite read_held; try assumption. finish_none.
-      * exfalso. destruct (made_here m (group_of u) (fact_code (Made c))); [destruct (told_in improve m (group_of u) (fact_code (Made c)) v); discriminate |].
+      * exfalso. destruct (made_here m (group_of u) (fact_code (Made c))); [destruct (told_in improve shape_of m (group_of u) (fact_code (Made c)) v); discriminate |].
         cbn beta iota in H. discriminate.
   - destruct (Nat.eqb _ 0); discriminate.
   - destruct (entered_put u pt) as [[] |]; discriminate.
@@ -1701,7 +1702,7 @@ Qed.
 (* A task that can step, outside a settled group, is outside its home: a
    trial's home is its frame, where nothing beside the trial steps. *)
 Lemma task_off_line m g i t :
-  wf improve m -> still_beside_trials improve final whole cells_of rule declare m -> found m g ->
+  wf improve m -> still_beside_trials improve final whole cells_of shape_of rule declare m -> found m g ->
   nth_error (tasks m) i = Some t -> step_task m i t <> None -> within m (group_of t) g = false ->
   within m (group_of t) (home m g) = false.
 Proof.
@@ -1720,7 +1721,7 @@ Qed.
 
 Lemma kept_simple m i t ts gn k ng nw ni g :
   let m1 := do_edit m i (Simple ts gn k ng nw ni) in
-  wf improve m -> wf improve m1 -> still_beside_trials improve final whole cells_of rule declare m -> tries m -> tries m1 ->
+  wf improve m -> wf improve m1 -> still_beside_trials improve final whole cells_of shape_of rule declare m -> tries m -> tries m1 ->
   kind_of m [] = Root -> nth_error (tasks m) i = Some t -> step_task m i t <> None ->
   simple_from m t ts gn k ng nw ni -> found m g -> within m (group_of t) g = false ->
   kept_for m m1 g.
@@ -2147,7 +2148,7 @@ Qed.
 
 Lemma find_view l f : find (rev (view_layer l)) f = find l f.
 Proof.
-  destruct (view_layer_spec improve final whole cells_of rule declare l) as [N M]. unfold keys in N.
+  destruct (view_layer_spec improve final whole cells_of shape_of rule declare l) as [N M]. unfold keys in N.
   assert (N' : NoDup (map fst (rev (view_layer l)))) by (rewrite map_rev; apply NoDup_rev; assumption).
   destruct (find l f) as [v |] eqn:E.
   - apply find_nodup_in; [assumption |]. rewrite <- in_rev. apply M. assumption.
@@ -2274,7 +2275,7 @@ Proof.
     - assert (Fu : found m (up hg)) by (unfold found; congruence).
       pose proof (up_not_within m (up hg) T Fu N0) as Nw. unfold up_of in Nw. rewrite Hu, E in Nw.
       rewrite (within_step m g (up hg) T Fg Ng), Eu, within_refl, orb_true_r in Nw. discriminate. }
-  destruct (view_layer_spec improve final whole cells_of rule declare (layer hg)) as [Nv Mv]. unfold keys in Nv.
+  destruct (view_layer_spec improve final whole cells_of shape_of rule declare (layer hg)) as [Nv Mv]. unfold keys in Nv.
   assert (Nx : NoDup (map fst (rev (view_layer (layer hg))))) by (rewrite map_rev; apply NoDup_rev; assumption).
   destruct (joins_spec m (up hg) hu (rev (view_layer (layer hg))) Hu Nx) as (m1 & L & J & At & Aw & Ai & Ax & Av & Al & Fg1 & Fl).
   { intros f w Hin. rewrite <- in_rev in Hin. apply Mv in Hin.
@@ -2298,7 +2299,7 @@ Proof.
                                               [apply same_path_true in E; contradiction | reflexivity] |].
     destruct (find_group m x); reflexivity. }
   unfold Machine.keep. rewrite Eu, Lg.
-  change (join_into improve m (up hg) (layer hg)) with (joins improve m (up hg) (rev (view_layer (layer hg)))).
+  change (join_into improve shape_of m (up hg) (layer hg)) with (joins improve m (up hg) (rev (view_layer (layer hg)))).
   rewrite J. cbv zeta. rewrite F1u, Mg. cbn beta iota.
   change (set_group m1 _) with m2. fold m3.
   assert (Ek : kind_of m g = kind hg) by (unfold kind_of; rewrite Hg; reflexivity).
@@ -2348,7 +2349,7 @@ Qed.
 (* A group with a step, apart from [g], is outside [g]'s home: beside a
    trial nothing steps. *)
 Lemma off_frame m g k :
-  wf improve m -> still_beside_trials improve final whole cells_of rule declare m -> kind_of m [] = Root -> found m g -> found m k -> k <> [] ->
+  wf improve m -> still_beside_trials improve final whole cells_of shape_of rule declare m -> kind_of m [] = Root -> found m g -> found m k -> k <> [] ->
   group_step m k <> None -> within m k g = false -> within m g k = false -> within m k (home m g) = false.
 Proof.
   intros W Sb Rt Fg Fk Nk Sk Okg Ogk. unfold home. destruct (kind_of m g) eqn:Kg; try exact Okg.
@@ -2368,7 +2369,7 @@ Qed.
 (* The group around one with a step, apart from [g], is outside [g]'s home
    too. *)
 Lemma up_off_line m g k :
-  wf improve m -> still_beside_trials improve final whole cells_of rule declare m -> kind_of m [] = Root -> found m g -> found m k -> k <> [] ->
+  wf improve m -> still_beside_trials improve final whole cells_of shape_of rule declare m -> kind_of m [] = Root -> found m g -> found m k -> k <> [] ->
   group_step m k <> None -> within m k g = false -> within m g k = false -> within m (up_of m k) (home m g) = false.
 Proof.
   intros W Sb Rt Fg Fk Nk Sk Okg Ogk. pose proof W as (T & _). apply not_true_iff_false. intro H.
@@ -3470,7 +3471,7 @@ Lemma block_alone_kept m m2 j j2 u :
 Proof.
   intros N N2 K Hj Hj2 B. set (gu := group_of u) in *.
   destruct K as (_ & K2 & _ & K4 & K5 & _).
-  apply (block_alone_iff whole cells_of rule declare) in B as (B1 & B2 & B3). rewrite (block_alone_iff whole cells_of rule declare).
+  apply (block_alone_iff whole cells_of shape_of rule declare) in B as (B1 & B2 & B3). rewrite (block_alone_iff whole cells_of shape_of rule declare).
   assert (Pm : Permutation (filter (fun t => within m (group_of t) gu) (tasks m)) [u]).
   { pose proof (filter_without (fun t => within m (group_of t) gu) (tasks m) j u Hj (within_refl m gu)) as P.
     rewrite (filter_none_in _ (without j (tasks m))) in P by exact B1. exact P. }
@@ -3818,7 +3819,7 @@ Qed.
 Lemma told_after_plan m g h p gu c v :
   let m2 := do_plan m g p in
   wf improve m -> wf improve m2 -> sees m -> sees m2 -> layers_home m -> tries m -> kind_of m [] = Root ->
-  still_beside_trials improve final whole cells_of rule declare m ->
+  still_beside_trials improve final whole cells_of shape_of rule declare m ->
   find_group m g = Some h -> g <> [] -> plan_of m g h = Some p ->
   found m gu -> within m gu g = false ->
   (exists i t, nth_error (tasks m) i = Some t /\ step_task m i t <> None /\ group_of t = gu) -> made_here m gu c = true ->
@@ -3898,22 +3899,22 @@ Lemma gctx m : reached m ->
   wf improve m /\ sees m /\ extra m /\ layers_home m /\ tries m /\ gives_back_inside m /\ kind_of m [] = Root /\
   (forall e, In e (items m) -> fst (fst e) = group_of (snd e)).
 Proof.
-  intro R. destruct (ctx improve final whole cells_of rule declare m R) as (W & P & X).
-  pose proof (reached_shaped improve final whole cells_of rule declare m R) as (Rt & Sh & _).
+  intro R. destruct (ctx improve final whole cells_of shape_of rule declare m R) as (W & P & X).
+  pose proof (reached_shaped improve final whole cells_of shape_of rule declare m R) as (Rt & Sh & _).
   split; [exact W | split; [exact P | split; [exact X |]]].
-  split; [apply (reached_layers_home improve final whole cells_of rule declare m R) |].
-  split; [apply (reached_tries improve final whole cells_of rule declare m R) |].
-  split; [apply (reached_gives_back_inside improve final whole cells_of rule declare m R) |].
+  split; [apply (reached_layers_home improve final whole cells_of shape_of rule declare m R) |].
+  split; [apply (reached_tries improve final whole cells_of shape_of rule declare m R) |].
+  split; [apply (reached_gives_back_inside improve final whole cells_of shape_of rule declare m R) |].
   split; [exact Rt | exact Sh].
 Qed.
 
 (* Two more facts of a machine reached: nothing beside a trial steps, and a
    round that holds an answer throws. *)
 Lemma gctx_rounds m : reached m ->
-  still_beside_trials improve final whole cells_of rule declare m /\ rounds_throw declare m /\ layers_on_way m.
+  still_beside_trials improve final whole cells_of shape_of rule declare m /\ rounds_throw declare m /\ layers_on_way m.
 Proof.
-  intro R. split; [apply (reached_still_beside_trials improve final whole cells_of rule declare m R) |].
-  split; [apply (reached_rounds_throw improve final whole cells_of rule declare m R) | apply (reached_layers_on_way improve final whole cells_of rule declare m R)].
+  intro R. split; [apply (reached_still_beside_trials improve final whole cells_of shape_of rule declare m R) |].
+  split; [apply (reached_rounds_throw improve final whole cells_of shape_of rule declare m R) | apply (reached_layers_on_way improve final whole cells_of shape_of rule declare m R)].
 Qed.
 
 Lemma within_root_found m g x : tree m -> found m g -> g <> [] -> within m x g = true -> x <> [].
@@ -4166,7 +4167,7 @@ Proof.
       apply (grown_up_of improve m m2 gu Gr T2'); [apply (tasks_found m2 u G2); eapply nth_error_In; eassumption | exact Nu]. }
     split; [| rewrite Uu2; exact Uu].
     assert (Ogu : within m g gu = false).
-    { pose proof B as B'. apply (block_alone_iff whole cells_of rule declare) in B' as (_ & B2 & _).
+    { pose proof B as B'. apply (block_alone_iff whole cells_of shape_of rule declare) in B' as (_ & B2 & _).
       pose proof Hg as Hg'. apply find_group_some in Hg' as [Hin Gh].
       pose proof (B2 h Hin) as S. rewrite Gh in S. unfold strictly in S.
       destruct (within m g gu) eqn:E; [| reflexivity]. destruct (same_path g gu) eqn:Es; [| discriminate].
@@ -4182,20 +4183,20 @@ Proof.
     - rewrite E in Ogu. rewrite (proj2 (within_iff m g (frame_of m g)) (frame_of_in m g)) in Ogu. discriminate.
     - apply (frame_not_root m g P T Fg Ng). symmetry. exact E. }
   split.
-  - apply (decide_grown improve final whole cells_of rule declare laws kept m m2 j j2 u e Gr Ba D).
+  - apply (decide_grown improve final whole cells_of shape_of rule declare laws kept m m2 j j2 u e Gr Ba D).
   - apply resolve_same.
     + apply (attempt_of_grown improve m m2 gu Gr).
-    + intros g' r p' E. subst e. destruct (decide_main improve final cells_of rule declare m j u g' r p' D) as [rest Su'].
-      rewrite <- (decide_main_group improve final cells_of rule declare m j u g' r p' D). fold gu.
+    + intros g' r p' E. subst e. destruct (decide_main improve final cells_of shape_of rule declare m j u g' r p' D) as [rest Su'].
+      rewrite <- (decide_main_group improve final cells_of shape_of rule declare m j u g' r p' D). fold gu.
       pose proof Gr as (_ & _ & _ & _ & Ck & _). apply (proj2 (Ck gu (chain_head m gu))).
     + intros c v ts E. subst e.
-      destruct (decide_tell improve final cells_of rule declare m j u c v ts D) as [Mh _].
+      destruct (decide_tell improve final cells_of shape_of rule declare m j u c v ts D) as [Mh _].
       apply (told_after_plan m g h p gu c v W W2 P P2 L Tr Rt Sb Hg Ng Pl Fu Ou); [exists j, u; split; [exact Hj | split; [exact Su | reflexivity]] | exact Mh].
 Qed.
 
 (* ------------------------------------------------------------ a task and a group *)
 
-Lemma reached_next m m' : reached m -> does improve final whole cells_of rule declare m m' -> reached m'.
+Lemma reached_next m m' : reached m -> does improve final whole cells_of shape_of rule declare m m' -> reached m'.
 Proof. apply reached_does. Qed.
 
 (* A task that steps is outside every settled group. *)
@@ -4245,7 +4246,7 @@ Local Abbreviation leave_ok := (leave_ok improve).
    enabled after the edit, as the same plan. *)
 Lemma group_after_reads m m1 g h p :
   reached m -> reached m1 -> reads_kept m m1 g -> find_group m g = Some h -> g <> [] -> settled m g = true -> plan_of m g h = Some p ->
-  exists p1, plan_like m m1 p p1 /\ does improve final whole cells_of rule declare m1 (do_plan m1 g p1).
+  exists p1, plan_like m m1 p p1 /\ does improve final whole cells_of shape_of rule declare m1 (do_plan m1 g p1).
 Proof.
   intros R R1 K Hg Ng Sg Pl.
   destruct (gctx m R) as (W & P & _ & _ & _ & _ & Rt & _). destruct (gctx m1 R1) as (W1 & P1 & _ & _ & _ & _ & Rt1 & _).
@@ -4255,7 +4256,7 @@ Proof.
   exists p1. split; [exact Lk |].
   pose proof Hg1 as Hg1'. apply find_group_some in Hg1' as [Hin1 Gh1].
   pose proof Hg as Hg'. apply find_group_some in Hg' as [_ Gh].
-  apply (does_group improve final whole cells_of rule declare m1 h1); [exact Hin1 | rewrite Gid, Gh; exact Ng |].
+  apply (does_group improve final whole cells_of shape_of rule declare m1 h1); [exact Hin1 | rewrite Gid, Gh; exact Ng |].
   rewrite Gid, Gh, (group_step_plan m1 g), S1, Hg1, Pl1. reflexivity.
 Qed.
 
@@ -4263,7 +4264,7 @@ Qed.
    still enabled after the edit, as the same plan. *)
 Lemma group_after m m1 g h p :
   reached m -> reached m1 -> kept_for m m1 g -> find_group m g = Some h -> g <> [] -> settled m g = true -> plan_of m g h = Some p ->
-  exists p1, plan_like m m1 p p1 /\ does improve final whole cells_of rule declare m1 (do_plan m1 g p1).
+  exists p1, plan_like m m1 p p1 /\ does improve final whole cells_of shape_of rule declare m1 (do_plan m1 g p1).
 Proof.
   intros R R1 K Hg Ng Sg Pl.
   destruct (gctx m R) as (W & _ & _ & _ & _ & _ & Rt & _). destruct (gctx m1 R1) as (W1 & _).
@@ -4912,7 +4913,7 @@ Proof.
     { apply (saved_kept m m2 i1 i1' t1 W W2 Rt F1); [| exact H1 | exact H1'].
       apply (kept_open m i2 t2 b2 k2 g1 W W2 Tr Tr2 Rt Sh H2 N2 F1 N1 O21 O12 H21). }
     exists (Aside n2 (opened_saved m i2 t2) :: Aside n1 (opened_saved m2 i1' t1) :: aside m). split; [apply perm_swap |].
-    constructor; [constructor; apply (saved_alike_sym whole cells_of rule declare _ _ S1) |].
+    constructor; [constructor; apply (saved_alike_sym whole cells_of shape_of rule declare _ _ S1) |].
     constructor; [constructor; exact S2 |].
     apply forall2_refl_in; intros; apply aside_alike_refl.
   - rewrite Av, Bv, Dv, Cv. apply Permutation_refl.
@@ -5041,9 +5042,9 @@ Lemma leave_choose_alike m j u b r j0 (e : item) j1 j2 :
 Proof.
   intros L1 L2 NA NB Hj0 Hj1.
   pose proof L1 as (P & N & T & C & Wp & Wl & Hj & Nu & Fu & Uu & Bu).
-  destruct (leave_obs improve final whole cells_of rule declare m j u b r P N T C Wp Wl Hj Nu Fu Uu Bu) as (L & hr & Er & EL & Et & Eg & Ew & Ei & Ex & Ev).
+  destruct (leave_obs improve final whole cells_of shape_of rule declare m j u b r P N T C Wp Wl Hj Nu Fu Uu Bu) as (L & hr & Er & EL & Et & Eg & Ew & Ei & Ex & Ev).
   pose proof L2 as (P2 & N2 & T2 & C2 & Wp2 & Wl2 & Hj2 & Nu2 & Fu2 & Uu2 & Bu2).
-  destruct (leave_obs improve final whole cells_of rule declare (chose m j0 e) j2 u b r P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2) as (L' & hr' & Er' & EL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
+  destruct (leave_obs improve final whole cells_of shape_of rule declare (chose m j0 e) j2 u b r P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2) as (L' & hr' & Er' & EL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
   change (find_group (chose m j0 e) []) with (find_group m []) in Er'. rewrite Er in Er'. injection Er' as <-.
   apply alike_by_find; [exact NA | exact NB | | | | | |].
   - unfold chose at 1. cbn [tasks with_items with_tasks]. rewrite Et, Et'. change (awaiting (chose m j0 e)) with (awaiting m).
@@ -5077,10 +5078,10 @@ Proof.
   intros mL mO W WL WO Rt L1 L2 NA NB Hi Hi1 Fg Ng Oug K.
   pose proof W as (T & Nm & _). pose proof WO as (TO & NmO & _).
   pose proof L1 as (P & N & T' & C & Wp & Wl & Hj & Nu & Fu & Uu & Bu).
-  destruct (leave_obs improve final whole cells_of rule declare m j u b0 r0 P N T' C Wp Wl Hj Nu Fu Uu Bu) as (L & hr & Er & EL & Et & Eg & Ew & Ei & Ex & Ev).
+  destruct (leave_obs improve final whole cells_of shape_of rule declare m j u b0 r0 P N T' C Wp Wl Hj Nu Fu Uu Bu) as (L & hr & Er & EL & Et & Eg & Ew & Ei & Ex & Ev).
   fold mL in Et, Eg, Ew, Ei, Ex, Ev.
   pose proof L2 as (P2 & N2 & T2 & C2 & Wp2 & Wl2 & Hj2 & Nu2 & Fu2 & Uu2 & Bu2).
-  destruct (leave_obs improve final whole cells_of rule declare mO j2 u b0 r0 P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
+  destruct (leave_obs improve final whole cells_of shape_of rule declare mO j2 u b0 r0 P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
     as (L' & hr' & Er' & EL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
   set (g := group_of t) in *. set (gu := group_of u) in *. set (n := advance (place_of t)).
   destruct (open_outside m i t b k T TO NmO Fg Ng) as (Sm & _ & Fn). fold mO g n in Sm, Fn.
@@ -5750,7 +5751,7 @@ Qed.
 (* A fact a task tells in its group is none a group apart from it holds:
    the group's facts were made inside its frame, which the task is outside. *)
 Lemma told_not_kept m j u c k hk :
-  wf improve m -> layers_home m -> tries m -> kind_of m [] = Root -> still_beside_trials improve final whole cells_of rule declare m ->
+  wf improve m -> layers_home m -> tries m -> kind_of m [] = Root -> still_beside_trials improve final whole cells_of shape_of rule declare m ->
   nth_error (tasks m) j = Some u -> step_task m j u <> None -> made_here m (group_of u) c = true ->
   find_group m k = Some hk -> no_round (kind hk) -> k <> [] -> within m (group_of u) k = false ->
   find (layer hk) c = None.
@@ -5880,7 +5881,7 @@ Qed.
 Lemma simple_keep_alike m j u ts gn kc ng nw ni k v hk hu j2 :
   let mS := do_edit m j (Simple ts gn kc ng nw ni) in let mK := keep m k v in
   wf improve m -> wf improve mS -> wf improve mK -> layers_home m -> tries m -> kind_of m [] = Root ->
-  still_beside_trials improve final whole cells_of rule declare m ->
+  still_beside_trials improve final whole cells_of shape_of rule declare m ->
   nth_error (tasks m) j = Some u -> step_task m j u <> None -> simple_from m u ts gn kc ng nw ni ->
   no_round (kind hk) -> find_group m k = Some hk -> k <> [] -> find_group m (up hk) = Some hu -> within m (group_of u) k = false ->
   names_once (keep mS k v) -> names_once (do_edit mK j2 (Simple ts gn kc ng nw ni)) -> nth_error (tasks mK) j2 = Some u ->
@@ -6073,10 +6074,10 @@ Proof.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A0 & _).
   pose proof WL as (TL & NmL & _). pose proof WK as (TK & NmK & _).
   pose proof L1 as (P & N & T' & C & Wp' & Wl' & Hj & Nu & Fu & Uu & Bu).
-  destruct (leave_obs improve final whole cells_of rule declare m j u b0 r0 P N T' C Wp' Wl' Hj Nu Fu Uu Bu) as (LL & hr & Er & ELL & Et & Eg & Ew & Ei & Ex & Ev).
+  destruct (leave_obs improve final whole cells_of shape_of rule declare m j u b0 r0 P N T' C Wp' Wl' Hj Nu Fu Uu Bu) as (LL & hr & Er & ELL & Et & Eg & Ew & Ei & Ex & Ev).
   fold mL in Et, Eg, Ew, Ei, Ex, Ev.
   pose proof L2 as (P2 & N2 & T2 & C2 & Wp2 & Wl2 & Hj2 & Nu2 & Fu2 & Uu2 & Bu2).
-  destruct (leave_obs improve final whole cells_of rule declare K j2 u b0 r0 P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
+  destruct (leave_obs improve final whole cells_of shape_of rule declare K j2 u b0 r0 P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
     as (LL' & hr' & Er' & ELL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
   set (gu := group_of u) in *.
   pose proof Hk as Hk'. apply find_group_some in Hk' as [Hink Gk].
@@ -6187,7 +6188,7 @@ Proof.
   intros mL mK W WL WK Lh Tr Rt L1 L2 U Hk Nk Hu Okg Ogk Akg Agk NA NB.
   pose proof W as (T & _). pose proof (wf_keepable m W) as Kp. pose proof (wf_keepable mL WL) as KpL.
   pose proof L1 as (P & N & T' & C & Wp' & Wl' & Hj & Nu & Fu & Uu & Bu).
-  destruct (leave_obs improve final whole cells_of rule declare m j u b0 r0 P N T' C Wp' Wl' Hj Nu Fu Uu Bu) as (LL & hr & Er & ELL & Et & Eg & _).
+  destruct (leave_obs improve final whole cells_of shape_of rule declare m j u b0 r0 P N T' C Wp' Wl' Hj Nu Fu Uu Bu) as (LL & hr & Er & ELL & Et & Eg & _).
   fold mL in Et, Eg.
   set (gu := group_of u) in *.
   pose proof Hk as Hk'. apply find_group_some in Hk' as [Hink Gk].
@@ -6210,10 +6211,10 @@ Qed.
 (* ------------------------------------------------------------ the two diamonds *)
 
 Lemma alike_sym' a b : alike a b -> alike b a.
-Proof. apply (proj1 (proj2 (alike_equiv whole cells_of rule declare))). Qed.
+Proof. apply (proj1 (proj2 (alike_equiv whole cells_of shape_of rule declare))). Qed.
 
 Lemma alike_trans' a b c : alike a b -> alike b c -> alike a c.
-Proof. apply (proj2 (proj2 (alike_equiv whole cells_of rule declare))). Qed.
+Proof. apply (proj2 (proj2 (alike_equiv whole cells_of shape_of rule declare))). Qed.
 
 (* Two machines with the same parts, but the log, are alike. *)
 Lemma alike_fields x y :
@@ -6299,7 +6300,7 @@ Qed.
 Lemma keep_alike' x x' k v : wf improve x -> names_once x' -> alike x x' -> alike (keep x k v) (keep x' k v).
 Proof.
   intros W N' H. pose proof W as (_ & N & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & Fr & _).
-  apply (keep_alike improve final whole cells_of rule declare); [split; [exact H | split; assumption] | split; [exact Wo | split; [exact Xo | exact Fr]]].
+  apply (keep_alike improve final whole cells_of shape_of rule declare); [split; [exact H | split; assumption] | split; [exact Wo | split; [exact Xo | exact Fr]]].
 Qed.
 
 (* The log a group's refusal writes is read by no later step. *)
@@ -6311,7 +6312,7 @@ Lemma leave_alike' x x' j j' u b r :
   alike (do_edit x j (Leave (group_of u) b r)) (do_edit x' j' (Leave (group_of u) b r)).
 Proof.
   intros W N' H Hj Hj'. pose proof W as (_ & N & _ & _ & _ & _ & Wo & _ & _ & _ & Xo & _ & Fr & _).
-  simpl. apply (keep_alike improve final whole cells_of rule declare); [| split; [exact Wo | split; [exact Xo | exact Fr]]].
+  simpl. apply (keep_alike improve final whole cells_of shape_of rule declare); [| split; [exact Wo | split; [exact Xo | exact Fr]]].
   split; [| split; [exact N | exact N']].
   apply alike_verdicts; [apply (replace_alike x x' j j' u []); assumption |].
   apply perm_up_to. simpl. apply perm_skip. apply up_to_eq. apply H.
@@ -6851,7 +6852,7 @@ Qed.
 (* Nothing but the block's own group is inside a block that leaves. *)
 Lemma leave_not_inside m j u x : leave_ok m j u -> found m x -> x <> group_of u -> within m x (group_of u) = false.
 Proof.
-  intros (_ & N & _ & _ & _ & _ & _ & _ & _ & _ & Bu) Fx Nx. apply (block_alone_iff whole cells_of rule declare) in Bu as (_ & Bg & _).
+  intros (_ & N & _ & _ & _ & _ & _ & _ & _ & _ & Bu) Fx Nx. apply (block_alone_iff whole cells_of shape_of rule declare) in Bu as (_ & Bg & _).
   apply found_iff in Fx as (h & Hh & <-). pose proof (Bg h Hh) as S. unfold strictly in S.
   destruct (same_path (gid h) (group_of u)) eqn:E; [apply same_path_true in E; contradiction |].
   cbn [negb] in S. rewrite andb_true_r in S. exact S.
@@ -6869,10 +6870,10 @@ Proof.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _).
   pose proof WL as (TL & _). pose proof WA as (TA & _).
   pose proof L1 as (P & N & T' & C & Wp' & Wl' & Hj & Nu & Fu & Uu & Bu).
-  destruct (leave_obs improve final whole cells_of rule declare m j u b r P N T' C Wp' Wl' Hj Nu Fu Uu Bu) as (LL & hr & Er & ELL & Et & Eg & Ew & Ei & Ex & Ev).
+  destruct (leave_obs improve final whole cells_of shape_of rule declare m j u b r P N T' C Wp' Wl' Hj Nu Fu Uu Bu) as (LL & hr & Er & ELL & Et & Eg & Ew & Ei & Ex & Ev).
   fold mL in Et, Eg, Ew, Ei, Ex, Ev.
   pose proof L2 as (P2 & N2 & T2 & C2 & Wp2 & Wl2 & Hj2 & Nu2 & Fu2 & Uu2 & Bu2).
-  destruct (leave_obs improve final whole cells_of rule declare mA j2 u b r P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
+  destruct (leave_obs improve final whole cells_of shape_of rule declare mA j2 u b r P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
     as (LL' & hr' & Er' & ELL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
   set (gu := group_of u) in *.
   destruct (again_fields m g q key y st) as (At & Ag & Aw & Ai & Ax & Av). fold mA in At, Ag, Aw, Ai, Ax, Av.
@@ -6882,7 +6883,7 @@ Proof.
   assert (Rg : within m [] g = false) by (apply within_root_only; assumption).
   assert (Ngu : g <> gu) by (intro E; rewrite E, within_refl in Ogu; discriminate).
   assert (Wi : forall x, found m x -> x <> gu -> within mL x g = within m x g).
-  { intros x Fx Nx. unfold within. subst mL gu. rewrite (chain_leave improve final whole cells_of rule declare m j u b r x L1 TL Fx (leave_not_inside m j u x L1 Fx Nx)). reflexivity. }
+  { intros x Fx Nx. unfold within. subst mL gu. rewrite (chain_leave improve final whole cells_of shape_of rule declare m j u b r x L1 TL Fx (leave_not_inside m j u x L1 Fx Nx)). reflexivity. }
   assert (Ki : forall x, found m x -> x <> gu -> notin mL g x = notin m g x) by (intros x Fx Nx; unfold notin; rewrite Wi by assumption; reflexivity).
   assert (Kr : notin mL g [] = true) by (unfold notin; rewrite within_root_only by assumption; reflexivity).
   assert (Fgu : find_group mA gu = find_group m gu) by (apply Sm; assumption).
@@ -6894,7 +6895,7 @@ Proof.
   { intros x Hx. rewrite (woken_group m gu _ _ x Wp Hx Fu), Uu. exact Kr. }
   assert (Nj : forall t, In t (without j (tasks m)) -> found m (group_of t) /\ group_of t <> gu).
   { intros t Ht. split; [apply (tasks_found m t G), (in_without_in _ j), Ht |].
-    intro E. apply (block_alone_iff whole cells_of rule declare) in Bu as (Bt & _). pose proof (Bt t Ht) as O. fold gu in O. rewrite E, within_refl in O. discriminate. }
+    intro E. apply (block_alone_iff whole cells_of shape_of rule declare) in Bu as (Bt & _). pose proof (Bt t Ht) as O. fold gu in O. rewrite E, within_refl in O. discriminate. }
   apply alike_by_find; [exact NL | exact NR | | | | | |].
   - rewrite Lt, Et, Et', Wk, At. rewrite filter_app, (filter_none_true _ (woken _ _ _ _)) by exact KW.
     rewrite (filter_ext_in _ (fun t => notin m g (group_of t)) (without j (tasks m))) by (intros t Ht; destruct (Nj t Ht); apply Ki; assumption).
@@ -6916,7 +6917,7 @@ Proof.
       assert (Na : a0 <> gu) by (intro E'; rewrite E', same_path_refl in Eu; discriminate).
       pose proof (leave_not_inside m j u a0 L1 Fa Na) as O. fold gu in O. congruence.
   - rewrite Li, Ei, Ei', Ai. apply Permutation_refl'. apply filter_ext_in. intros e He.
-    apply (block_alone_iff whole cells_of rule declare) in Bu as (_ & _ & Bi). apply Ki; [exact (proj1 (proj2 G e He)) |].
+    apply (block_alone_iff whole cells_of shape_of rule declare) in Bu as (_ & _ & Bi). apply Ki; [exact (proj1 (proj2 G e He)) |].
     intro E. pose proof (Bi e He) as O. fold gu in O. rewrite E, within_refl in O. discriminate.
   - rewrite Lx, Ex, Ex', Ax. rewrite !filter_filter_and.
     match goal with |- up_to _ (filter ?p ?l) (filter ?q ?l) => replace (filter q l) with (filter p l); [apply up_to_refl, aside_alike_refl |] end.
@@ -6955,10 +6956,10 @@ Proof.
   intros mL mF W WL L1 L2 Hg Hv Ng Oug Ogu Hd NA NB.
   pose proof W as (T & Nm & _). pose proof WL as (TL & NmL & _).
   pose proof L1 as (P & N & T' & C & Wp & Wl & Hj & Nu & Fu & Uu & Bu).
-  destruct (leave_obs improve final whole cells_of rule declare m j u b r P N T' C Wp Wl Hj Nu Fu Uu Bu) as (L & hr & Er & EL & Et & Eg & Ew & Ei & Ex & Ev).
+  destruct (leave_obs improve final whole cells_of shape_of rule declare m j u b r P N T' C Wp Wl Hj Nu Fu Uu Bu) as (L & hr & Er & EL & Et & Eg & Ew & Ei & Ex & Ev).
   fold mL in Et, Eg, Ew, Ei, Ex, Ev.
   pose proof L2 as (P2 & N2 & T2 & C2 & Wp2 & Wl2 & Hj2 & Nu2 & Fu2 & Uu2 & Bu2).
-  destruct (leave_obs improve final whole cells_of rule declare mF j2 u b r P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
+  destruct (leave_obs improve final whole cells_of shape_of rule declare mF j2 u b r P2 N2 T2 C2 Wp2 Wl2 Hj2 Nu2 Fu2 Uu2 Bu2)
     as (L' & hr' & Er' & EL' & Et' & Eg' & Ew' & Ei' & Ex' & Ev').
   set (gu := group_of u) in *.
   assert (Ngu : g <> gu) by (intro E; rewrite E, within_refl in Ogu; discriminate).
@@ -6988,8 +6989,8 @@ Proof.
     eapply Permutation_trans; [| apply Permutation_sym, (map_without_perm _ (tasks m) j j2 u Hj (answered_off m g c v u Oug) Hj2')].
     apply Permutation_refl'. apply map_ext_in. intros t Ht. unfold answered.
     destruct (prog_of t) as [| [] | | | |]; try reflexivity.
-    apply (block_alone_iff whole cells_of rule declare) in Bu as (Bt & _).
-    unfold within at 1, mL, gu. rewrite (chain_leave improve final whole cells_of rule declare m j u b r (group_of t) L1 TL (tasks_in m t W (in_without_in _ _ _ Ht)) (Bt t Ht)). reflexivity.
+    apply (block_alone_iff whole cells_of shape_of rule declare) in Bu as (Bt & _).
+    unfold within at 1, mL, gu. rewrite (chain_leave improve final whole cells_of shape_of rule declare m j u b r (group_of t) L1 TL (tasks_in m t W (in_without_in _ _ _ Ht)) (Bt t Ht)). reflexivity.
   - cbn [awaiting with_tasks]. unfold set_group, with_groups. cbn [awaiting]. rewrite Ew, Ew', Aw. apply Permutation_refl.
   - cbn [items with_tasks]. unfold set_group, with_groups. cbn [items]. rewrite Ei, Ei', It. apply Permutation_refl.
   - cbn [aside with_tasks]. unfold set_group, with_groups. cbn [aside]. rewrite Ex, Ex', Xs. apply up_to_refl, aside_alike_refl.
@@ -7051,7 +7052,7 @@ Proof.
     { apply leave_alike'; [exact Wb | apply W2 | | exact Hb | exact Hj2]. apply alike_sym'. apply ended_unsaid; [exact A | exact Ne]. }
     eapply alike_trans'; [apply ended_unsaid; [apply W1 | exact Ne1] |].
     eapply alike_trans'; [| exact Sb]. apply alike_sym'.
-    apply (leave_drop_alike improve final whole cells_of rule declare m c j u w rr b r j2 W Wb I Lo Lb Ocu); [apply Wb | apply W1 | apply W1 | exact G | exact Nc | exact Fc | exact Ouc | | exact Ne1].
+    apply (leave_drop_alike improve final whole cells_of shape_of rule declare m c j u w rr b r j2 W Wb I Lo Lb Ocu); [apply Wb | apply W1 | apply W1 | exact G | exact Nc | exact Fc | exact Ouc | | exact Ne1].
     apply (alike_names _ _ (alike_sym' _ _ Sb)). apply W4.
   - subst v1. simpl in *. unfold m1 in *.
     pose proof Hg as Hg'. apply find_group_some in Hg' as [Hin Gh].
@@ -7244,7 +7245,7 @@ Proof.
     { apply (drop_absorbs_drop improve); [exact W | exact Wb | exact I | exact Fc | exact Fc' | exact Nc | exact Wc' | exact Nc' |].
       intros q Kq. unfold kind_of in Kq. destruct (find_group m c') as [hc |] eqn:Ec; [| discriminate].
       pose proof Ec as Ec'. apply find_group_some in Ec' as [Inc Gc].
-      pose proof (reached_shaped improve final whole cells_of rule declare m R) as (_ & _ & X4).
+      pose proof (reached_shaped improve final whole cells_of shape_of rule declare m R) as (_ & _ & X4).
       assert (Uc : up_of m c' = []) by (unfold up_of; rewrite Ec; apply (X4 hc q Inc Kq)).
       pose proof (within_up_of m c' c T Fc' Wc' Nc') as Wr. rewrite Uc in Wr.
       apply within_iff in Wr. rewrite chain_root in Wr by assumption. destruct Wr as [E | []]. apply Nc. symmetry. assumption. }
@@ -7292,7 +7293,7 @@ Qed.
 (* Two groups with a step, apart: a group that is no round has its frame
    apart from the other's. *)
 Lemma frames_apart_steps m g k :
-  wf improve m -> still_beside_trials improve final whole cells_of rule declare m -> kind_of m [] = Root ->
+  wf improve m -> still_beside_trials improve final whole cells_of shape_of rule declare m -> kind_of m [] = Root ->
   found m g -> found m k -> k <> [] -> group_step m k <> None -> no_round (kind_of m g) ->
   within m g k = false -> within m k g = false -> within m (frame_of m k) (frame_of m g) = false.
 Proof.
@@ -7369,7 +7370,7 @@ Proof.
     cbn [filter trial_of]. rewrite Nnk.
     match goal with |- up_to _ (_ :: filter ?p (aside m)) _ => rewrite (filter_ext_in p (fun e => notin m k (trial_of e))) end.
     2: { intros e He. apply Nt. destruct (proj1 Al e He) as (h & Eh & _). unfold found. rewrite Eh. discriminate. }
-    eexists; split; [apply Permutation_refl |]. constructor; [constructor; apply (saved_alike_sym whole cells_of rule declare), (saved_kept m mA ip ip1 tp W WA Rt Fg) |].
+    eexists; split; [apply Permutation_refl |]. constructor; [constructor; apply (saved_alike_sym whole cells_of shape_of rule declare), (saved_kept m mA ip ip1 tp W WA Rt Fg) |].
     all: first [exact Hip | exact Hip1 | apply forall2_refl_in; intros; apply aside_alike_refl |
                 apply (kept_again m k q key y st g W WA Tr TrA Fg Fk Nk Okp Opk OkH)].
   - rewrite Lv, Ov, Rv, Av. apply Permutation_refl.
@@ -7638,7 +7639,7 @@ Qed.
 (* A group with a step, apart from a trial with a step: its home is
    outside the trial's frame, where nothing beside the trial steps. *)
 Lemma home_off_trial_frame m g k :
-  wf improve m -> still_beside_trials improve final whole cells_of rule declare m -> kind_of m [] = Root ->
+  wf improve m -> still_beside_trials improve final whole cells_of shape_of rule declare m -> kind_of m [] = Root ->
   found m g -> g <> [] -> kind_of m g = Trial -> found m k -> k <> [] -> group_step m k <> None ->
   within m g k = false -> within m k g = false -> within m (home m k) (frame_of m g) = false.
 Proof.
@@ -8209,8 +8210,8 @@ Theorem diamond_task_group m j u h m1 m2 :
   In h (groups m) -> gid h <> [] -> group_step m (gid h) = Some m2 -> meet m1 m2.
 Proof.
   intros R Hj S1 Hh Nh G2.
-  pose proof (does_task improve final whole cells_of rule declare m j u m1 Hj S1) as E1.
-  pose proof (does_group improve final whole cells_of rule declare m h m2 Hh Nh G2) as E2.
+  pose proof (does_task improve final whole cells_of shape_of rule declare m j u m1 Hj S1) as E1.
+  pose proof (does_group improve final whole cells_of shape_of rule declare m h m2 Hh Nh G2) as E2.
   pose proof (reached_next m m1 R E1) as R1. pose proof (reached_next m m2 R E2) as R2.
   destruct (gctx m R) as (W & P & X & L & Tr & I & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & _).
   pose proof W as (T & Nm & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & A & _).
@@ -8224,16 +8225,16 @@ Proof.
   assert (Hu : In u (tasks m)) by (eapply nth_error_In; eassumption).
   assert (Fu : found m (group_of u)) by (apply (tasks_in m u W Hu)).
   assert (Nu : group_of u <> []) by (apply X; exact Hu).
-  rewrite (step_decide improve final cells_of rule declare m j u Nm) in S1.
+  rewrite (step_decide improve final cells_of shape_of rule declare m j u Nm) in S1.
   destruct (decide m j u) as [e |] eqn:D; [| discriminate]. simpl in S1. injection S1 as E. subst m1.
   pose proof (task_in_plan m g h p u W Hg Nh Pl Hu Ou) as Hu2. apply In_nth_error in Hu2 as [j2 Hj2].
   destruct (task_after_plan m g h p j u e j2 R R2 Hg Nh Pl Hj St Ou Hj2 D) as [D2 Rs2].
-  assert (E4 : does improve final whole cells_of rule declare (do_plan m g p) (do_edit (do_plan m g p) j2 (resolve m u e))).
-  { apply (step_from improve final whole cells_of rule declare (do_plan m g p) j2 u e); [apply (gctx _ R2) | exact Hj2 | exact D2 | exact Rs2]. }
+  assert (E4 : does improve final whole cells_of shape_of rule declare (do_plan m g p) (do_edit (do_plan m g p) j2 (resolve m u e))).
+  { apply (step_from improve final whole cells_of shape_of rule declare (do_plan m g p) j2 u e); [apply (gctx _ R2) | exact Hj2 | exact D2 | exact Rs2]. }
   destruct (resolve m u e) as [ts gn k ng nw ni | c why | c b r | c r pp v] eqn:Re.
   - (* a simple step *)
     unfold meet, at_most_one.
-    pose proof (resolve_simple improve final cells_of rule declare laws m j u e ts gn k ng nw ni P X Hj D Re ltac:(apply (gctx _ R1))) as Sf.
+    pose proof (resolve_simple improve final cells_of shape_of rule declare laws m j u e ts gn k ng nw ni P X Hj D Re ltac:(apply (gctx _ R1))) as Sf.
     assert (K : kept_for m (do_edit m j (Simple ts gn k ng nw ni)) g)
       by (apply (kept_simple m j u ts gn k ng nw ni g W ltac:(apply (gctx _ R1)) Sb Tr ltac:(apply (gctx _ R1)) Rt Hj St Sf Fg Ou)).
     destruct (group_after m _ g h p R R1 K Hg Nh Sg Pl) as (p1 & Lk & E3).
@@ -8248,7 +8249,7 @@ Proof.
     + (* the drop absorbs the group's step *)
       exists (do_edit m j (Drop (attempt_of m (group_of u)) why)), (do_edit (do_plan m g p) j2 (Drop (attempt_of m (group_of u)) why)).
       split; [left; reflexivity | split; [right; exact E4 |]].
-      apply (proj1 (proj2 (alike_equiv whole cells_of rule declare))). simpl.
+      apply (proj1 (proj2 (alike_equiv whole cells_of shape_of rule declare))). simpl.
       apply (drop_absorbs_plan m g h p _ (Some why) (Refused taken_back) R R2 (proj1 (proj2 (proj1 (gctx _ R1)))) (proj1 (proj2 (proj1 (gctx _ (reached_next _ _ R2 E4))))) Hg Nh Pl FD ND Wg).
       intro E. rewrite <- E in WD. congruence.
     + assert (ODg : within m (attempt_of m (group_of u)) g = false).
@@ -8265,11 +8266,11 @@ Proof.
   - (* a block's question leaves *)
     unfold meet, at_most_one.
     destruct (resolve_leave improve declare m u e c b r Re) as [Ee Ec]. subst c e.
-    destruct (decide_leave improve final cells_of rule declare m j u b r D) as (rest & Es & Ba).
+    destruct (decide_leave improve final cells_of shape_of rule declare m j u b r D) as (rest & Es & Ba).
     pose proof (leave_ok_of improve m j u b rest W P X Hj Es Ba) as Lo.
     pose proof Lo as (_ & _ & _ & _ & _ & _ & _ & Ngu & Fgu & Ugu & Bu).
     assert (Ogu : within m g (group_of u) = false).
-    { apply (block_alone_iff whole cells_of rule declare) in Bu as (_ & B2 & _). pose proof (B2 h Hh) as S. fold g in S. unfold strictly in S.
+    { apply (block_alone_iff whole cells_of shape_of rule declare) in Bu as (_ & B2 & _). pose proof (B2 h Hh) as S. fold g in S. unfold strictly in S.
       destruct (within m g (group_of u)) eqn:E; [| reflexivity]. destruct (same_path g (group_of u)) eqn:Es'; [| discriminate].
       apply same_path_true in Es'. rewrite Es', within_refl in Ou. discriminate. }
     pose proof (kept_leave m j u b r g R R1 Lo Fg Nh Ou Ogu) as K.
@@ -8277,7 +8278,7 @@ Proof.
     exists (do_plan (do_edit m j (Leave (group_of u) b r)) g p1), (do_edit (do_plan m g p) j2 (Leave (group_of u) b r)).
     split; [right; exact E3 | split; [right; exact E4 |]].
     assert (Lo2 : leave_ok (do_plan m g p) j2 u).
-    { destruct (gctx _ R2) as (W2 & P2 & X2 & _). destruct (decide_leave improve final cells_of rule declare _ j2 u b r D2) as (rest2 & Es2 & Ba2).
+    { destruct (gctx _ R2) as (W2 & P2 & X2 & _). destruct (decide_leave improve final cells_of shape_of rule declare _ j2 u b r D2) as (rest2 & Es2 & Ba2).
       apply (leave_ok_of improve _ j2 u b rest2 W2 P2 X2 Hj2 Es2 Ba2). }
     apply (leave_plan_alike m g h p j u b r p1 j2 R R1 R2 (reached_next _ _ R1 E3) (reached_next _ _ R2 E4) Hg Nh Pl Lo St Ou Ogu Lk Hj2 Lo2).
   - (* a round kept by its rule's answer *)
@@ -8291,8 +8292,8 @@ Theorem diamond_groups m h hk m1 m2 :
   group_step m (gid h) = Some m1 -> group_step m (gid hk) = Some m2 -> meet m1 m2.
 Proof.
   intros R Ne Hh Hk Nh Nk G1 G2.
-  pose proof (does_group improve final whole cells_of rule declare m h m1 Hh Nh G1) as E1.
-  pose proof (does_group improve final whole cells_of rule declare m hk m2 Hk Nk G2) as E2.
+  pose proof (does_group improve final whole cells_of shape_of rule declare m h m1 Hh Nh G1) as E1.
+  pose proof (does_group improve final whole cells_of shape_of rule declare m hk m2 Hk Nk G2) as E2.
   pose proof (reached_next m m1 R E1) as R1. pose proof (reached_next m m2 R E2) as R2.
   destruct (gctx m R) as (W & P & _ & _ & _ & _ & Rt & _). destruct (gctx_rounds m R) as (Sb & _ & _).
   assert (S1 : group_step m (gid h) <> None) by (rewrite G1; discriminate).

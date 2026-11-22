@@ -24,27 +24,28 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation step_task := (step_task improve final cells_of rule declare).
-Local Abbreviation group_step := (group_step improve final whole cells_of rule declare).
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation does := (does improve final whole cells_of rule declare).
-Local Abbreviation settled := (settled improve final cells_of rule declare).
-Local Abbreviation stable := (stable improve final cells_of rule declare).
-Local Abbreviation stable_in := (stable_in improve final cells_of rule declare).
-Local Abbreviation can_step := (can_step improve final cells_of rule declare).
-Local Abbreviation deferring := (deferring improve final cells_of rule declare).
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
-Local Abbreviation meet := (meet improve final whole cells_of rule declare).
-Local Abbreviation keep := (keep improve).
+Local Abbreviation step_task := (step_task improve final cells_of shape_of rule declare).
+Local Abbreviation group_step := (group_step improve final whole cells_of shape_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation does := (does improve final whole cells_of shape_of rule declare).
+Local Abbreviation settled := (settled improve final cells_of shape_of rule declare).
+Local Abbreviation stable := (stable improve final cells_of shape_of rule declare).
+Local Abbreviation stable_in := (stable_in improve final cells_of shape_of rule declare).
+Local Abbreviation can_step := (can_step improve final cells_of shape_of rule declare).
+Local Abbreviation deferring := (deferring improve final cells_of shape_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
+Local Abbreviation meet := (meet improve final whole cells_of shape_of rule declare).
+Local Abbreviation keep := (keep improve shape_of).
 Local Abbreviation held := (held improve).
 Local Abbreviation held_whole := (held_whole improve whole).
 Local Abbreviation held_whole_eq := (DiamondGroups.held_whole_eq improve whole).
-Local Abbreviation decide := (decide improve final cells_of rule declare).
+Local Abbreviation decide := (decide improve final cells_of shape_of rule declare).
 Local Abbreviation resolve := (resolve improve declare).
 Local Abbreviation sees := (sees improve).
 Local Abbreviation do_edit := (do_edit improve).
@@ -57,77 +58,77 @@ Local Abbreviation joins := (joins improve).
 Local Abbreviation keepable := (keepable improve).
 Local Abbreviation told_decision := (told_decision improve).
 Local Abbreviation merged := (merged improve).
-Local Abbreviation plan_of := (plan_of improve final whole cells_of rule declare).
+Local Abbreviation plan_of := (plan_of improve final whole cells_of shape_of rule declare).
 Local Abbreviation do_plan := (do_plan improve whole).
-Local Abbreviation ctx := (ctx improve final whole cells_of rule declare).
-Local Abbreviation step_from := (step_from improve final whole cells_of rule declare).
-Local Abbreviation meet_from := (meet_from improve final whole cells_of rule declare).
-Local Abbreviation reached_edit := (reached_edit improve final whole cells_of rule declare).
+Local Abbreviation ctx := (ctx improve final whole cells_of shape_of rule declare).
+Local Abbreviation step_from := (step_from improve final whole cells_of shape_of rule declare).
+Local Abbreviation meet_from := (meet_from improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached_edit := (reached_edit improve final whole cells_of shape_of rule declare).
 Local Abbreviation leave_ok_of := (leave_ok_of improve).
-Local Abbreviation decide_leave := (decide_leave improve final cells_of rule declare).
+Local Abbreviation decide_leave := (decide_leave improve final cells_of shape_of rule declare).
 Local Abbreviation resolve_leave := (resolve_leave improve declare).
-Local Abbreviation in_leave_tasks := (in_leave_tasks improve final whole cells_of rule declare).
-Local Abbreviation leave_obs := (leave_obs improve final whole cells_of rule declare).
-Local Abbreviation find_leave := (find_leave improve final whole cells_of rule declare).
-Local Abbreviation chain_leave := (chain_leave improve final whole cells_of rule declare).
-Local Abbreviation block_alone_iff := (block_alone_iff whole cells_of rule declare).
-Local Abbreviation alike_sym' := (alike_sym' whole cells_of rule declare).
-Local Abbreviation alike_trans' := (alike_trans' whole cells_of rule declare).
-Local Abbreviation block_alone_drop := (block_alone_drop improve whole cells_of rule declare).
-Local Abbreviation leave_drop_alike := (leave_drop_alike improve final whole cells_of rule declare).
-Local Abbreviation keep_within_joined := (keep_within_joined improve final whole cells_of rule declare).
+Local Abbreviation in_leave_tasks := (in_leave_tasks improve final whole cells_of shape_of rule declare).
+Local Abbreviation leave_obs := (leave_obs improve final whole cells_of shape_of rule declare).
+Local Abbreviation find_leave := (find_leave improve final whole cells_of shape_of rule declare).
+Local Abbreviation chain_leave := (chain_leave improve final whole cells_of shape_of rule declare).
+Local Abbreviation block_alone_iff := (block_alone_iff whole cells_of shape_of rule declare).
+Local Abbreviation alike_sym' := (alike_sym' whole cells_of shape_of rule declare).
+Local Abbreviation alike_trans' := (alike_trans' whole cells_of shape_of rule declare).
+Local Abbreviation block_alone_drop := (block_alone_drop improve whole cells_of shape_of rule declare).
+Local Abbreviation leave_drop_alike := (leave_drop_alike improve final whole cells_of shape_of rule declare).
+Local Abbreviation keep_within_joined := (keep_within_joined improve final whole cells_of shape_of rule declare).
 Local Abbreviation attempt_of_props := (attempt_of_props improve).
-Local Abbreviation machines_alike_refl := (machines_alike_refl whole cells_of rule declare).
-Local Abbreviation reached_layers_home := (reached_layers_home improve final whole cells_of rule declare).
-Local Abbreviation reached_tries := (reached_tries improve final whole cells_of rule declare).
-Local Abbreviation reached_gives_back_inside := (reached_gives_back_inside improve final whole cells_of rule declare).
+Local Abbreviation machines_alike_refl := (machines_alike_refl whole cells_of shape_of rule declare).
+Local Abbreviation reached_layers_home := (reached_layers_home improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached_tries := (reached_tries improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached_gives_back_inside := (reached_gives_back_inside improve final whole cells_of shape_of rule declare).
 Local Abbreviation layers_apart := (layers_apart improve).
 Local Abbreviation frame_not_root := (frame_not_root improve).
 Local Abbreviation sees_under := (sees_under improve).
 Local Abbreviation sees_root := (sees_root improve).
 Local Abbreviation wf_keepable := (wf_keepable improve).
-Local Abbreviation root_after_alike := (root_after_alike whole cells_of rule declare).
-Local Abbreviation keep_outside_joined := (keep_outside_joined improve final whole cells_of rule declare).
+Local Abbreviation root_after_alike := (root_after_alike whole cells_of shape_of rule declare).
+Local Abbreviation keep_outside_joined := (keep_outside_joined improve final whole cells_of shape_of rule declare).
 Local Abbreviation tasks_in := (tasks_in improve).
 Local Abbreviation below := (Design.up improve).
 Local Abbreviation kept_as := (DiamondGroups.kept_as improve).
 Local Abbreviation merged_comm := (DiamondGroups.merged_comm improve laws).
-Local Abbreviation kept_kept_as := (DiamondGroups.kept_kept_as improve whole cells_of rule declare laws).
+Local Abbreviation kept_kept_as := (DiamondGroups.kept_kept_as improve whole cells_of shape_of rule declare laws).
 Local Abbreviation kept_as_found := (DiamondGroups.kept_as_found improve).
-Local Abbreviation leave_kept_as := (DiamondGroups.leave_kept_as improve final whole cells_of rule declare).
+Local Abbreviation leave_kept_as := (DiamondGroups.leave_kept_as improve final whole cells_of shape_of rule declare).
 Local Abbreviation grown_kept_as := (DiamondGroups.grown_kept_as improve laws).
 Local Abbreviation simple_kept_as := (DiamondGroups.simple_kept_as improve).
-Local Abbreviation kept_at_name_alike := (DiamondGroups.kept_at_name_alike improve whole cells_of rule declare).
+Local Abbreviation kept_at_name_alike := (DiamondGroups.kept_at_name_alike improve whole cells_of shape_of rule declare).
 Local Abbreviation ended_absorbs_kept_as := (DiamondGroups.ended_absorbs_kept_as improve).
-Local Abbreviation ended_kept_as := (DiamondGroups.ended_kept_as improve whole cells_of rule declare).
+Local Abbreviation ended_kept_as := (DiamondGroups.ended_kept_as improve whole cells_of shape_of rule declare).
 Local Abbreviation back_not_apart := (DiamondGroups.back_not_apart improve).
 Local Abbreviation back_not_holder := (DiamondGroups.back_not_holder improve).
-Local Abbreviation open_kept_as := (DiamondGroups.open_kept_as improve whole cells_of rule declare).
-Local Abbreviation again_kept_as := (DiamondGroups.again_kept_as improve whole cells_of rule declare).
-Local Abbreviation choose_kept_as := (DiamondGroups.choose_kept_as improve whole cells_of rule declare).
+Local Abbreviation open_kept_as := (DiamondGroups.open_kept_as improve whole cells_of shape_of rule declare).
+Local Abbreviation again_kept_as := (DiamondGroups.again_kept_as improve whole cells_of shape_of rule declare).
+Local Abbreviation choose_kept_as := (DiamondGroups.choose_kept_as improve whole cells_of shape_of rule declare).
 Local Abbreviation keep_joins_layers := (DiamondGroups.keep_joins_layers improve laws).
 Local Abbreviation woken_kept_as := (DiamondGroups.woken_kept_as improve).
-Local Abbreviation task_off_line := (task_off_line improve final whole cells_of rule declare).
+Local Abbreviation task_off_line := (task_off_line improve final whole cells_of shape_of rule declare).
 Local Abbreviation made_inside_kept := (made_inside_kept improve).
 Local Abbreviation kept_ended := (kept_ended improve).
-Local Abbreviation gctx := (gctx improve final whole cells_of rule declare).
-Local Abbreviation group_after := (group_after improve final whole cells_of rule declare laws kept).
-Local Abbreviation task_after_plan := (task_after_plan improve final whole cells_of rule declare laws kept).
-Local Abbreviation drop_absorbs_plan := (drop_absorbs_plan improve final whole cells_of rule declare laws).
-Local Abbreviation drop_plan_alike := (drop_plan_alike improve final whole cells_of rule declare laws kept).
-Local Abbreviation task_in_plan := (task_in_plan improve final whole cells_of rule declare laws).
+Local Abbreviation gctx := (gctx improve final whole cells_of shape_of rule declare).
+Local Abbreviation group_after := (group_after improve final whole cells_of shape_of rule declare laws kept).
+Local Abbreviation task_after_plan := (task_after_plan improve final whole cells_of shape_of rule declare laws kept).
+Local Abbreviation drop_absorbs_plan := (drop_absorbs_plan improve final whole cells_of shape_of rule declare laws).
+Local Abbreviation drop_plan_alike := (drop_plan_alike improve final whole cells_of shape_of rule declare laws kept).
+Local Abbreviation task_in_plan := (task_in_plan improve final whole cells_of shape_of rule declare laws).
 Local Abbreviation grown_drop := (grown_drop improve laws).
 Local Abbreviation drop_absorbs_drop := (drop_absorbs_drop improve).
 Local Abbreviation drop_drop_alike := (drop_drop_alike improve).
-Local Abbreviation decide_grown := (decide_grown improve final whole cells_of rule declare laws kept).
+Local Abbreviation decide_grown := (decide_grown improve final whole cells_of shape_of rule declare laws kept).
 Local Abbreviation resolve_drop_grown := (resolve_drop_grown improve declare laws).
 Local Abbreviation attempt_of_grown := (attempt_of_grown improve).
 Local Abbreviation sees_reads := (sees_reads improve).
 Local Abbreviation sees_makers := (sees_makers improve).
-Local Abbreviation reached_shaped := (reached_shaped improve final whole cells_of rule declare).
+Local Abbreviation reached_shaped := (reached_shaped improve final whole cells_of shape_of rule declare).
 Local Abbreviation resolve_same := (resolve_same improve declare).
 Local Abbreviation told_decision_same := (told_decision_same improve).
-Local Abbreviation resolve_simple := (resolve_simple improve final cells_of rule declare laws).
+Local Abbreviation resolve_simple := (resolve_simple improve final cells_of shape_of rule declare laws).
 Local Abbreviation drop_absorbs_simple := (drop_absorbs_simple improve).
 Local Abbreviation drop_simple_alike := (drop_simple_alike improve).
 Local Abbreviation find_group_simple_old := (find_group_simple_old improve).
@@ -160,7 +161,7 @@ Proof.
   { intro y. unfold layer_of. rewrite Fg. destruct (same_path y u) eqn:E; [| reflexivity].
     apply same_path_true in E. subst. rewrite Hu. simpl. rewrite Fl, Nfx. reflexivity. }
   assert (Hold : find (layer_of m0 u) f = find (layer hu) f) by (rewrite Lf; unfold layer_of; rewrite Hu; reflexivity).
-  simpl in J. destruct (told_in improve m0 u f v) as [m2 |] eqn:Et; [| discriminate].
+  simpl in J. destruct (told_in improve shape_of m0 u f v) as [m2 |] eqn:Et; [| discriminate].
   rewrite told_in_decision in Et. unfold told_decision in Et.
   rewrite (chain_ups m m0 u Al U), (upto_round_kinds m m0 _ K), (held_in_layers improve m m0 _ f (fun y _ => Lf y)), Hold in Et.
   split.
@@ -251,7 +252,7 @@ Proof.
   unfold round_kept, with_main in Rk. cbn [kind main] in Rk.
   destruct (kind h) as [| | | | | q key x s] eqn:Kh; try discriminate.
   destruct (join_of (declare q) x v0') as [y |] eqn:J; [| discriminate]. apply Nat.eqb_eq in Rk. subst y.
-  pose proof (decide_main_group improve final cells_of rule declare m j u g (Ok v0') p D) as Gu.
+  pose proof (decide_main_group improve final cells_of shape_of rule declare m j u g (Ok v0') p D) as Gu.
   exists h, q, key, x, s. repeat split; assumption.
 Qed.
 
@@ -277,8 +278,8 @@ Proof.
   assert (HuA : find_group mA (up h) = Some hu).
   { unfold mA. rewrite find_group_answered, Hu. cbn. unfold at_name. apply find_group_some in Hu as [_ Gu]. rewrite Gu.
     destruct (same_path (up h) g) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
-  unfold Machine.keep. rewrite Ug, Lg. change (join_into improve mA (up h) (layer h)) with (joins mA (up h) (rev (view_layer (layer h)))).
-  destruct (view_layer_spec improve final whole cells_of rule declare (layer h)) as [Nv Mv]. unfold keys in Nv.
+  unfold Machine.keep. rewrite Ug, Lg. change (join_into improve shape_of mA (up h) (layer h)) with (joins mA (up h) (rev (view_layer (layer h)))).
+  destruct (view_layer_spec improve final whole cells_of shape_of rule declare (layer h)) as [Nv Mv]. unfold keys in Nv.
   assert (Nx : NoDup (map fst (rev (view_layer (layer h))))) by (rewrite map_rev; apply NoDup_rev; assumption).
   destruct (joins mA (up h) (rev (view_layer (layer h)))) as [m1 | [f w]] eqn:J.
   - right. intros f w Hw. apply (joins_inl_well mA (up h) hu _ m1 HuA Nx J). apply -> in_rev. apply Mv. exact Hw.
@@ -341,7 +342,7 @@ Proof.
   assert (HuA : find_group mA (up h) = Some hu).
   { unfold mA. rewrite find_group_answered, Hu. cbn. unfold at_name. apply find_group_some in Hu as [_ Gu]. rewrite Gu.
     destruct (same_path (up h) g) eqn:E; [apply same_path_true in E; contradiction | reflexivity]. }
-  destruct (keep_fields_joined improve final whole cells_of rule declare mA g v (with_main r p h) hu (keepable_answered m j g r p Kp) J HgA Ng HuA)
+  destruct (keep_fields_joined improve final whole cells_of shape_of rule declare mA g v (with_main r p h) hu (keepable_answered m j g r p Kp) J HgA Ng HuA)
     as (Kt & Kw & Ki & Kx & Kv & L & FL & Kf).
   cbn [up with_main layer made kind] in *.
   assert (Ka : keep_at (with_main r p h) = None) by (unfold keep_at; cbn; rewrite Kh; reflexivity).
@@ -360,7 +361,7 @@ Ltac split_matches H :=
 (* A body that answers its group decides so whatever else the machine holds. *)
 Lemma decide_main_after m m' j j' u g r p : decide m j u = Some (eMain g r p) -> decide m' j' u = Some (eMain g r p).
 Proof.
-  intro H. destruct (decide_main improve final cells_of rule declare m j u g r p H) as [rest Es].
+  intro H. destruct (decide_main improve final cells_of shape_of rule declare m j u g r p H) as [rest Es].
   unfold decide in *. rewrite Es in *. unfold tell_effect, ruled_effect in H. cbv zeta in H.
   destruct (prog_of u); try (split_matches H; discriminate). exact H.
 Qed.
@@ -1150,7 +1151,7 @@ Qed.
    facts matters there (`layer_irrelevant`). *)
 Lemma kept_kept_for m j u c v pp h hu q key x s g :
   let K := do_edit m j (Kept c (Ok v) pp v) in
-  wf improve m -> wf improve K -> still_beside_trials improve final whole cells_of rule declare m -> tries m -> tries K ->
+  wf improve m -> wf improve K -> still_beside_trials improve final whole cells_of shape_of rule declare m -> tries m -> tries K ->
   layers_on_way m -> owned_in_try m -> (forall e, In e (items m) -> fst (fst e) = group_of (snd e)) ->
   nth_error (tasks m) j = Some u -> step_task m j u <> None -> group_of u = c ->
   find_group m c = Some h -> kind h = Round q key x s -> c <> [] -> find_group m (up h) = Some hu ->
@@ -1395,10 +1396,10 @@ Proof.
      intros x0 Hx; apply (tasks_in m x0 W); eapply in_without_in; exact Hx | exact PA | exact NL | exact NR].
 Qed.
 
-Local Abbreviation keep_fields := (DiamondGroups.keep_fields improve final whole cells_of rule declare laws).
-Local Abbreviation woken_keep := (DiamondGroups.woken_keep improve final whole cells_of rule declare laws).
-Local Abbreviation saved_kept := (DiamondGroups.saved_kept improve final whole cells_of rule declare laws kept).
-Local Abbreviation kept_for_inside := (DiamondGroups.kept_for_inside improve final whole cells_of rule declare laws kept).
+Local Abbreviation keep_fields := (DiamondGroups.keep_fields improve final whole cells_of shape_of rule declare laws).
+Local Abbreviation woken_keep := (DiamondGroups.woken_keep improve final whole cells_of shape_of rule declare laws).
+Local Abbreviation saved_kept := (DiamondGroups.saved_kept improve final whole cells_of shape_of rule declare laws kept).
+Local Abbreviation kept_for_inside := (DiamondGroups.kept_for_inside improve final whole cells_of shape_of rule declare laws kept).
 
 (* A trial opened beside a round kept as its rule answers, the round not
    inside the trial's group. *)
@@ -1549,7 +1550,7 @@ Lemma joins_after_keep m g v hg hu c j j' r p f w u0 huc hb :
 Proof.
   intros Kp U Hg Ng Hu TK Fu Ou Huc Hb Ef. pose proof Kp as (T & _). rewrite !joins_well_answered.
   destruct (keep_fields m g v hg hu Kp U Hg Ng Hu) as (_ & _ & _ & _ & _ & L & FL & Kf).
-  destruct (DiamondGroups.keep_outside improve final whole cells_of rule declare laws m g v hg hu Kp U TK Hg Ng Hu) as (_ & Ch & Kd).
+  destruct (DiamondGroups.keep_outside improve final whole cells_of shape_of rule declare laws m g v hg hu Kp U TK Hg Ng Hu) as (_ & Ch & Kd).
   assert (Lay : forall y, found m y -> within m y g = false -> find (layer_of (keep m g v) y) f = find (layer_of m y) f).
   { intros y Fy Oy. assert (Nyg : y <> g) by (intro E; rewrite E, within_refl in Oy; discriminate).
     unfold layer_of. rewrite Kf, (same_path_ne y g Nyg). destruct (same_path y (up hg)) eqn:E.
@@ -1570,7 +1571,7 @@ Qed.
 Lemma tell_in_said m s g f x : tell_in (with_said m s) g f x = with_said (tell_in m g f x) s.
 Proof. unfold tell_in. change (find_group (with_said m s) g) with (find_group m g). destruct (find_group m g); reflexivity. Qed.
 
-Lemma told_in_said m s g f v : told_in improve (with_said m s) g f v = option_map (fun y => with_said y s) (told_in improve m g f v).
+Lemma told_in_said m s g f v : told_in improve shape_of (with_said m s) g f v = option_map (fun y => with_said y s) (told_in improve shape_of m g f v).
 Proof.
   assert (Eh : held_in improve (with_said m s) (upto_round (with_said m s) (chain (with_said m s) g)) f =
                held_in improve m (upto_round m (chain m g)) f).
@@ -1582,15 +1583,15 @@ Proof.
 Qed.
 
 Lemma join_into_said m s u l :
-  join_into improve (with_said m s) u l = match join_into improve m u l with inl y => inl (with_said y s) | inr e => inr e end.
+  join_into improve shape_of (with_said m s) u l = match join_into improve shape_of m u l with inl y => inl (with_said y s) | inr e => inr e end.
 Proof.
   unfold Machine.join_into. induction (rev (view_layer l)) as [| [f v] xs IH]; cbn; [reflexivity |].
   rewrite IH. destruct (fold_right _ (inl m) xs) as [y | e]; [| reflexivity].
-  rewrite told_in_said. destruct (told_in improve y u f v); reflexivity.
+  rewrite told_in_said. destruct (told_in improve shape_of y u f v); reflexivity.
 Qed.
 
 Lemma kept_said y s0 j g r p v :
-  (exists y1, join_into improve (answered y j g r p) (up_of y g) (layer_of y g) = inl y1) ->
+  (exists y1, join_into improve shape_of (answered y j g r p) (up_of y g) (layer_of y g) = inl y1) ->
   do_edit (with_said y s0) j (Kept g r p v) = with_said (do_edit y j (Kept g r p v)) s0.
 Proof.
   intros (y1 & J). rewrite !kept_answered.
@@ -1608,9 +1609,9 @@ Proof.
   destruct (find_group y1 (up_of y g)) as [h |]; unfold resume; cbn; destruct (List.find _ _) as [[[a0 k0] t0] |]; reflexivity.
 Qed.
 
-Local Abbreviation gctx_rounds := (gctx_rounds improve final whole cells_of rule declare).
-Local Abbreviation plan_facts := (DiamondGroups.plan_facts improve final whole cells_of rule declare).
-Local Abbreviation keep_outside := (DiamondGroups.keep_outside improve final whole cells_of rule declare laws).
+Local Abbreviation gctx_rounds := (gctx_rounds improve final whole cells_of shape_of rule declare).
+Local Abbreviation plan_facts := (DiamondGroups.plan_facts improve final whole cells_of shape_of rule declare).
+Local Abbreviation keep_outside := (DiamondGroups.keep_outside improve final whole cells_of shape_of rule declare laws).
 
 (* A step that changes neither a round nor any group on its way out, nor
    that way: the round is found as it was, its keep joins as it did, and
@@ -1653,7 +1654,7 @@ Lemma planned_round m g h p c hc hu :
 Proof.
   intros P R R2 Hg Ng Pl Hc Nc Hu Ocg Hk.
   destruct (gctx m R) as (W & Ps & X & L & Tr & I & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & Lw).
-  pose proof (reached_owned_in_try improve final whole cells_of rule declare m R) as Ot.
+  pose proof (reached_owned_in_try improve final whole cells_of shape_of rule declare m R) as Ot.
   destruct (gctx P R2) as (W2 & _). pose proof W as (T & Nm & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & A & _).
   pose proof W2 as (T2 & Nm2 & _).
   assert (Fg : found m g) by (unfold found; rewrite Hg; discriminate).
@@ -2749,7 +2750,7 @@ Qed.
 (* ------------------------------------------------------------ a group's step inside a round kept *)
 
 Local Abbreviation reads_kept := (DiamondGroups.reads_kept improve).
-Local Abbreviation group_after_reads := (DiamondGroups.group_after_reads improve final whole cells_of rule declare laws kept).
+Local Abbreviation group_after_reads := (DiamondGroups.group_after_reads improve final whole cells_of shape_of rule declare laws kept).
 
 (* A read takes only the layers that hold the fact. *)
 Lemma held_in_holding n l f :
@@ -2802,7 +2803,7 @@ Lemma kept_reads_inside m j u c v pp hc hu q key x s g :
 Proof.
   intros K R RK Hj St Gu Hc Kh Nc Hu AW Fg Ocg Ogc.
   destruct (gctx m R) as (W & Ps & _ & Lh & Tr & _ & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & Lw).
-  pose proof (reached_owned_in_try improve final whole cells_of rule declare m R) as Ot.
+  pose proof (reached_owned_in_try improve final whole cells_of shape_of rule declare m R) as Ot.
   destruct (gctx K RK) as (WK & _). pose proof WK as (TK & NmK & _).
   pose proof W as (T & Nm & One & _ & _ & Wp & _ & Wl & _ & G & _).
   pose proof (wf_keepable m W) as Kp.
@@ -3056,7 +3057,7 @@ Proof.
   destruct (kept_facts m j u e c (Ok v) pp v R Hj D Re) as (hc' & q & key & x & s & _ & Gu & _ & Hc' & Kh & _).
   rewrite Hc in Hc'. injection Hc' as <-.
   destruct (gctx m R) as (W & _ & X & _). pose proof W as (_ & Nm & _).
-  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of rule declare m j u Nm), D; cbn; discriminate).
+  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of shape_of rule declare m j u Nm), D; cbn; discriminate).
   assert (R1 : reached (do_edit m j (Kept c (Ok v) pp v))) by (apply (reached_edit m j u e); assumption).
   assert (Nc : c <> []) by (rewrite <- Gu; apply X; eapply nth_error_In; exact Hj).
   assert (Fg : found m g) by (unfold found; rewrite Hg; discriminate).
@@ -3780,9 +3781,9 @@ Proof.
   pose proof X as (X1 & _).
   pose proof (reached_shaped m R) as (Rt & Sh & Bu).
   pose proof (reached_gives_back_inside m R) as I.
-  pose proof (reached_layers_on_way improve final whole cells_of rule declare m R) as Lw.
-  pose proof (reached_owned_in_try improve final whole cells_of rule declare m R) as Ot.
-  pose proof (reached_root_cells_home improve final whole cells_of rule declare m R) as Rc.
+  pose proof (reached_layers_on_way improve final whole cells_of shape_of rule declare m R) as Lw.
+  pose proof (reached_owned_in_try improve final whole cells_of shape_of rule declare m R) as Ot.
+  pose proof (reached_root_cells_home improve final whole cells_of shape_of rule declare m R) as Rc.
   pose proof (wf_keepable m W) as Kp.
   assert (Ht_in : In t (tasks m)) by (eapply nth_error_In; eassumption).
   assert (Hu_in : In u (tasks m)) by (eapply nth_error_In; eassumption).
@@ -4122,11 +4123,11 @@ Proof.
   (* the group's step, and the round's body after it *)
   set (P0 := keep m g w).
   assert (G2 : group_step m g = Some P0) by (rewrite group_step_plan, Sg, Hg, Pl; reflexivity).
-  assert (E2 : does m P0) by (apply (does_group improve final whole cells_of rule declare m h P0 Hin); rewrite Gh; assumption).
-  pose proof (DiamondGroups.reached_next improve final whole cells_of rule declare m P0 R E2) as R2.
+  assert (E2 : does m P0) by (apply (does_group improve final whole cells_of shape_of rule declare m h P0 Hin); rewrite Gh; assumption).
+  pose proof (DiamondGroups.reached_next improve final whole cells_of shape_of rule declare m P0 R E2) as R2.
   set (K := do_edit m j (Kept c (Ok v) pp v)).
   assert (R1 : reached K) by (apply (reached_edit m j u e); assumption).
-  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of rule declare m j u Nm), D; cbn; discriminate).
+  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of shape_of rule declare m j u Nm), D; cbn; discriminate).
   pose proof (task_in_plan m g h (pKeep w) u W Hg Ng Pl Hu_in Ou0') as Hu2. apply In_nth_error in Hu2 as [j2 Hj2].
   destruct (task_after_plan m g h (pKeep w) j u e j2 R R2 Hg Ng Pl Hj St Ou0' Hj2 D) as [D2 Rs2]. rewrite Re in Rs2.
   change (do_plan m g (pKeep w)) with P0 in Hj2, D2, Rs2.
@@ -4148,7 +4149,7 @@ Proof.
     intros y Hy. rewrite (LyP y (upto_round_within m _ y Hy)). reflexivity. }
   assert (ArP : attempt_of P0 u0 = Ar) by (apply attempt_of_same; [exact ChP | exact KdP]).
   assert (WcRP : within P0 c Ar = true).
-  { pose proof (DiamondGroups.keep_within improve final whole cells_of rule declare laws m g w h hh Ar Kp Uh T2 Hg Ng Hhh FR (fun E => NgR (eq_sym E)) c Fc (fun E => Ngc (eq_sym E))) as E.
+  { pose proof (DiamondGroups.keep_within improve final whole cells_of shape_of rule declare laws m g w h hh Ar Kp Uh T2 Hg Ng Hhh FR (fun E => NgR (eq_sym E)) c Fc (fun E => Ngc (eq_sym E))) as E.
     fold P0 in E. rewrite E. exact WcR. }
   assert (JL : forall f o a, find (layer hh) f = Some o -> find (layer h) f = Some a -> improve f o a <> None)
     by (intros f o a; apply (keep_joins_layers m g h hh f o a Kp Uh Hg Ng Hhh)).
@@ -4186,7 +4187,7 @@ Proof.
   - (* the round joins: the group's step after it is the same keep, and it joins *)
     destruct (group_after_kept_inside m j u e c v pp g h (pKeep w) hc hu R Hj D Re Hc Hu AW Hg Ng Sg Pl Ou0' Ogu') as (p1 & Lk & E3).
     destruct p1 as [| | | w1 | |]; cbn in Lk; try contradiction. subst w1. fold K in E3. cbn [do_plan] in E3.
-    pose proof (DiamondGroups.reached_next improve final whole cells_of rule declare K _ R1 E3) as RA.
+    pose proof (DiamondGroups.reached_next improve final whole cells_of shape_of rule declare K _ R1 E3) as RA.
     destruct (gctx _ RA) as (WA & _). pose proof WA as (TA & NA & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & CA).
     pose proof (wf_keepable K W1) as Kp1. pose proof (wf_keepable P0 W2) as Kp2.
     pose proof (kept_fields m j c (Ok v) pp v hc hu q key x s Kp Hc Kh Nc Hu AW) as KA2. fold K u0 in KA2.
@@ -4388,7 +4389,7 @@ Proof.
   rewrite Gu in Etu.
   destruct (ctx m R) as (W & P & X). pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _ & _ & _ & C).
   pose proof (reached_shaped m R) as (Rt & Sh & Bu).
-  pose proof (reached_bodies improve final whole cells_of rule declare m R) as (_ & _ & _ & B1).
+  pose proof (reached_bodies improve final whole cells_of shape_of rule declare m R) as (_ & _ & _ & B1).
   assert (Hu_in : In u (tasks m)) by (eapply nth_error_In; eassumption).
   assert (Ht_in : In t (tasks m)) by (eapply nth_error_In; eassumption).
   assert (Fg2 : found m g2) by (unfold found; rewrite Hg; discriminate).
@@ -4413,10 +4414,10 @@ Proof.
   pose proof (simple_fresh m t ts gn k ng nw ni Sf) as Fr.
   pose proof Sf as (_ & Sng & _ & Sk & _ & _ & Smain & _).
   (* the body of the round is [u]: [t] answers no body *)
-  destruct (decide_main improve final cells_of rule declare m j u g2 (Ok v2) p2 ltac:(rewrite <- Ee2; exact D2)) as [ru Su].
+  destruct (decide_main improve final cells_of shape_of rule declare m j u g2 (Ok v2) p2 ltac:(rewrite <- Ee2; exact D2)) as [ru Su].
   assert (NoMain : forall g0 r0 p0, e1 <> eMain g0 r0 p0).
-  { intros g0 r0 p0 E. rewrite E in D1. destruct (decide_main improve final cells_of rule declare m i t g0 r0 p0 D1) as [rt St].
-    rewrite <- (decide_main_group improve final cells_of rule declare m i t g0 r0 p0 D1), Etu in St. exact (B1 i j t u g2 rt ru Ne Hi Hj St Su). }
+  { intros g0 r0 p0 E. rewrite E in D1. destruct (decide_main improve final cells_of shape_of rule declare m i t g0 r0 p0 D1) as [rt St].
+    rewrite <- (decide_main_group improve final cells_of shape_of rule declare m i t g0 r0 p0 D1), Etu in St. exact (B1 i j t u g2 rt ru Ne Hi Hj St Su). }
   assert (NoGMain : forall r0 p0, k <> gMain r0 p0).
   { intros r0 p0 E. destruct (Smain r0 p0 E) as [rt St]. rewrite Etu in St. exact (B1 i j t u g2 rt ru Ne Hi Hj St Su). }
   assert (FX : forall y, found m y -> find_group mX y = option_map (at_name gn k) (find_group m y))
@@ -4807,7 +4808,7 @@ Proof.
       { rewrite <- R1. apply resolve_same.
         - apply (attempt_of_grown m K gt Gr).
         - intros g0 r0 p0 E. pose proof Gr as (_ & _ & _ & _ & Ck & _). rewrite E in D1.
-          rewrite <- (decide_main_group improve final cells_of rule declare m i t g0 r0 p0 D1). apply (proj2 (Ck gt (chain_head m gt))).
+          rewrite <- (decide_main_group improve final cells_of shape_of rule declare m i t g0 r0 p0 D1). apply (proj2 (Ck gt (chain_head m gt))).
         - intros c0 v0 ts' E. apply told_decision_same.
           + apply (grown_chain improve m K gt Gr).
           + intros y Hy. pose proof Gr as (_ & _ & _ & _ & Ck & _). apply (proj2 (Ck y Hy)).
@@ -4860,11 +4861,11 @@ Proof.
         rewrite <- R1. apply resolve_same.
         + pose proof (attempt_kept_inside m j g2 (Ok v2) p2 v2 h hu q key x s gt Kp Rt Hg Kh Ng2 Hu AW TK Ft Tin) as Ea. fold u0 K in Ea. rewrite Igt in Ea. exact Ea.
         + intros g0 r0 p0 E. rewrite E in D1.
-          rewrite <- (decide_main_group improve final cells_of rule declare m i t g0 r0 p0 D1).
+          rewrite <- (decide_main_group improve final cells_of shape_of rule declare m i t g0 r0 p0 D1).
           apply (kind_kept m j g2 (Ok v2) p2 v2 h hu q key x s gt Kp Hg Kh Ng2 Hu AW Ngt2).
-        + intros c0 v0 ts' E. rewrite E in D1. destruct (decide_tell improve final cells_of rule declare m i t c0 v0 ts' D1) as [Mh _].
-          apply (told_kept_inside m j g2 (Ok v2) p2 v2 h hu q key x s gt u c0 v0 W (reached_layers_on_way improve final whole cells_of rule declare m R)
-                                  (reached_owned_in_try improve final whole cells_of rule declare m R) (reached_root_cells_home improve final whole cells_of rule declare m R) Hu_in Gu Hg Kh Ng2 Hu AW TK Ft Tin Ngt2 Mh).
+        + intros c0 v0 ts' E. rewrite E in D1. destruct (decide_tell improve final cells_of shape_of rule declare m i t c0 v0 ts' D1) as [Mh _].
+          apply (told_kept_inside m j g2 (Ok v2) p2 v2 h hu q key x s gt u c0 v0 W (reached_layers_on_way improve final whole cells_of shape_of rule declare m R)
+                                  (reached_owned_in_try improve final whole cells_of shape_of rule declare m R) (reached_root_cells_home improve final whole cells_of shape_of rule declare m R) Hu_in Gu Hg Kh Ng2 Hu AW TK Ft Tin Ngt2 Mh).
       - (* outside it: what it reads only grew *)
         assert (Gr : grown m K gt)
           by (apply (grown_kept m j g2 (Ok v2) p2 v2 h hu q key x s gt W (reached_tries m R) (sees_makers m P) (sees_reads m P) (sees_reads K PK)
@@ -4874,7 +4875,7 @@ Proof.
                        resolve K t e1 = Simple ts gn k ng nw ni).
         { intro Td. rewrite <- R1. apply resolve_same; [apply (attempt_of_grown m K gt Gr) | | exact Td].
           intros g0 r0 p0 E. rewrite E in D1.
-          rewrite <- (decide_main_group improve final cells_of rule declare m i t g0 r0 p0 D1). apply Kd; [exact Ft | exact Tin]. }
+          rewrite <- (decide_main_group improve final cells_of shape_of rule declare m i t g0 r0 p0 D1). apply Kd; [exact Ft | exact Tin]. }
         split; [exact D12 |].
         { destruct e1 as [ts1 | n ts1 | c v ts1 | g0 r0 p0 | body k0 kd | why | b r0 | it ts1 | st rg w0];
             try (left; split; [apply Same; intros c0 v0 ts' E; discriminate | intros c0 v0 ts' E; discriminate]).
@@ -5723,10 +5724,10 @@ Proof.
     destruct (kept_facts m j u e2 g2 r2 p2 v2 R Hj D2 R2) as (h2 & _ & _ & _ & _ & Ee2 & _ & _ & _ & _).
     (* two rounds, since a group has one body *)
     assert (N12 : g1 <> g2).
-    { intro E. subst g2. pose proof (reached_bodies improve final whole cells_of rule declare m R) as (_ & _ & _ & B1).
+    { intro E. subst g2. pose proof (reached_bodies improve final whole cells_of shape_of rule declare m R) as (_ & _ & _ & B1).
       rewrite Ee1 in D1. rewrite Ee2 in D2.
-      destruct (decide_main improve final cells_of rule declare m i t g1 r1 p1 D1) as [rt St].
-      destruct (decide_main improve final cells_of rule declare m j u g1 r2 p2 D2) as [ru Su].
+      destruct (decide_main improve final cells_of shape_of rule declare m i t g1 r1 p1 D1) as [rt St].
+      destruct (decide_main improve final cells_of shape_of rule declare m j u g1 r2 p2 D2) as [ru Su].
       exact (B1 i j t u g1 rt ru Nij Hi Hj St Su). }
     destruct (list_eq_dec Nat.eq_dec (up h1) g2) as [U | U].
     - apply (meet_kept_kept_under m i t j u e1 e2 g1 r1 p1 v1 g2 r2 p2 v2 h1); assumption.
@@ -5887,14 +5888,14 @@ Proof.
     + intros hb f w E H. change (find_group K1 u2 = Some hb) in E. rewrite Hu2' in E. injection E as <-. apply AW21, H.
 Qed.
 
-Local Abbreviation reached_next := (DiamondGroups.reached_next improve final whole cells_of rule declare).
+Local Abbreviation reached_next := (DiamondGroups.reached_next improve final whole cells_of shape_of rule declare).
 Local Abbreviation joins_spec := (DiamondGroups.joins_spec improve).
 
 (* Where a round's layer joins whole, its join goes through. *)
 Lemma kept_join_inl y j g r p h hu :
   find_group y g = Some h -> find_group y (up h) = Some hu -> g <> [] -> tree y ->
   (forall f w, find (layer h) f = Some w -> joins_well (answered y j g r p) (up h) hu f w) ->
-  exists y1, join_into improve (answered y j g r p) (up_of y g) (layer_of y g) = inl y1.
+  exists y1, join_into improve shape_of (answered y j g r p) (up_of y g) (layer_of y g) = inl y1.
 Proof.
   intros Hg Hu Ng T AW.
   assert (Eu : up_of y g = up h) by (unfold up_of; rewrite Hg; reflexivity).
@@ -5906,7 +5907,7 @@ Proof.
   assert (HuA : find_group (answered y j g r p) (up h) = Some hu).
   { rewrite find_group_answered, Hu. cbn. unfold at_name. apply find_group_some in Hu as [_ Gu]. rewrite Gu.
     rewrite (same_path_ne _ _ Nug). reflexivity. }
-  destruct (view_layer_spec improve final whole cells_of rule declare (layer h)) as [Nv Mv]. unfold keys in Nv.
+  destruct (view_layer_spec improve final whole cells_of shape_of rule declare (layer h)) as [Nv Mv]. unfold keys in Nv.
   assert (Nx : NoDup (map fst (rev (view_layer (layer h))))) by (rewrite map_rev; apply NoDup_rev; assumption).
   destruct (joins_spec (answered y j g r p) (up h) hu (rev (view_layer (layer h))) HuA Nx) as (y1 & L & J & _).
   { intros f w Hin. rewrite <- in_rev in Hin. apply Mv in Hin. apply AW, Hin. }
@@ -5990,17 +5991,17 @@ Proof.
   destruct (kept_facts m j u e c r pp v R Hj D Re) as (hc & q & key & x & s & Ee & Gu & Er & Hc & Kh & _).
   subst r. rewrite Gu in Ou, IK.
   destruct (gctx m R) as (W & Ps & X & L & Tr & I & Rt & Sh). destruct (gctx_rounds m R) as (Sb & _ & Lw).
-  pose proof (reached_owned_in_try improve final whole cells_of rule declare m R) as Ot.
+  pose proof (reached_owned_in_try improve final whole cells_of shape_of rule declare m R) as Ot.
   pose proof W as (T & Nm & _ & _ & _ & Wp & _ & Wl & _ & G & _ & Al & A & _).
   pose proof Hg as Hg'. apply find_group_some in Hg' as [Hin Gh].
   assert (Fg : found m g) by (unfold found; rewrite Hg; discriminate).
   set (P0 := do_plan m g p).
   assert (G2 : group_step m g = Some P0) by (rewrite group_step_plan, Sg, Hg, Pl; reflexivity).
-  assert (E2 : does m P0) by (apply (does_group improve final whole cells_of rule declare m h P0 Hin); rewrite Gh; assumption).
+  assert (E2 : does m P0) by (apply (does_group improve final whole cells_of shape_of rule declare m h P0 Hin); rewrite Gh; assumption).
   pose proof (reached_next m P0 R E2) as R2.
   set (K := do_edit m j (Kept c (Ok v) pp v)).
   assert (R1 : reached K) by (apply (reached_edit m j u e); assumption).
-  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of rule declare m j u Nm), D; cbn; discriminate).
+  assert (St : step_task m j u <> None) by (rewrite (step_decide improve final cells_of shape_of rule declare m j u Nm), D; cbn; discriminate).
   assert (Hu_in : In u (tasks m)) by (eapply nth_error_In; eassumption).
   pose proof (task_in_plan m g h p u W Hg Nh Pl Hu_in ltac:(rewrite Gu; exact Ou)) as Hu2. apply In_nth_error in Hu2 as [j2 Hj2].
   destruct (task_after_plan m g h p j u e j2 R R2 Hg Nh Pl Hj St ltac:(rewrite Gu; exact Ou) Hj2 D) as [D2 Rs2]. rewrite Re in Rs2.
@@ -6144,7 +6145,7 @@ Proof.
       assert (HdK : held_whole K g cf = held_whole m g cf).
       { destruct (within m g c) eqn:Ogu.
         - apply held_whole_eq, (reads_held improve m K g (kept_reads_inside m j u c v pp hc hu q key x s g R R1 Hj St Gu Hc Kh Nc Hu AW Fg Ou Ogu) g cf Fg (within_refl m g) Rel).
-        - apply held_whole_eq, (frame_held improve final whole cells_of rule declare laws kept m K g W W1 Rt Fg
+        - apply held_whole_eq, (frame_held improve final whole cells_of shape_of rule declare laws kept m K g W W1 Rt Fg
                    (kept_kept_for m j u c v pp hc hu q key x s g W W1 Sb Tr Tr1 Lw Ot Sh Hj St Gu Hc Kh Nc Hu AW Fg Ou Ogu) g cf Fg (within_refl m g) Rel). }
       assert (Nug : u0 <> g) by (intro E; rewrite <- E, Wcu in Ou; discriminate).
       assert (Ehb : hb = hu) by (fold u0 in HbP; rewrite (freeze_other improve whole m g cf u0 Nug), Hu in HbP; injection HbP as <-; reflexivity).

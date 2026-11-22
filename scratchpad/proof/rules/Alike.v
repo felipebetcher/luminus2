@@ -12,13 +12,14 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
 Local Abbreviation alike := Independence.alike.
 
 (* A list related to another moved along a permutation of the other. *)

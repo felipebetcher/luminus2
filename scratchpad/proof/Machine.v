@@ -555,6 +555,9 @@ Fixpoint unify (fuel : nat) (local : nat -> bool) (s : list (nat * bound)) (eqs 
       end
   end.
 Definition unify_fuel := 4096.
+(* A proof reads what unification gives through its theorems, never by
+   running it. *)
+Global Opaque unify_fuel unify.
 
 (* An equation told of hole [x]. *)
 Definition equation (x v : nat) : side * side := (Of_hole x, Of_value v).

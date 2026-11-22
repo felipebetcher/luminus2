@@ -30,28 +30,29 @@ Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.
 Variable cells_of : nat -> list nat.
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 Hypothesis laws : join_laws improve.
 Hypothesis kept : final_is_kept improve final.
 
-Local Abbreviation enabled := (enabled improve final whole cells_of rule declare).
-Local Abbreviation reached := (reached improve final whole cells_of rule declare).
-Local Abbreviation does := (does improve final whole cells_of rule declare).
-Local Abbreviation meet := (meet improve final whole cells_of rule declare).
+Local Abbreviation enabled := (enabled improve final whole cells_of shape_of rule declare).
+Local Abbreviation reached := (reached improve final whole cells_of shape_of rule declare).
+Local Abbreviation does := (does improve final whole cells_of shape_of rule declare).
+Local Abbreviation meet := (meet improve final whole cells_of shape_of rule declare).
 
 (* A step of the machine other than the fault. *)
 Definition goes (m m1 : machine) := moved_frozen improve whole m = None /\ In m1 (enabled m).
 
 Lemma goes_does m m1 : goes m m1 -> does m m1.
-Proof. intros [M E]. apply (enabled_does improve final whole cells_of rule declare m m1 M), E. Qed.
+Proof. intros [M E]. apply (enabled_does improve final whole cells_of shape_of rule declare m m1 M), E. Qed.
 
 (* A machine with no step enabled has none of `does`. *)
 Lemma ended_does m : enabled m = [] -> forall m1, ~ does m m1.
 Proof.
   intros E m1 D. destruct (moved_frozen improve whole m) as [[[y f] x] |] eqn:M.
   - unfold Machine.enabled in E. rewrite M in E. discriminate.
-  - apply (enabled_does improve final whole cells_of rule declare m m1 M) in D. rewrite E in D. exact D.
+  - apply (enabled_does improve final whole cells_of shape_of rule declare m m1 M) in D. rewrite E in D. exact D.
 Qed.
 
 (* Alike machines do alike. *)
@@ -64,17 +65,17 @@ Proof.
   destruct D as [i t m1 Hi St | h m1 Hin Hr Gs].
   - assert (Ht : In t (tasks m')) by (apply Permutation.Permutation_in with (tasks m); [apply up_to_eq, H | eapply nth_error_In; eassumption]).
     apply In_nth_error in Ht as [i' Hi'].
-    pose proof (step_task_alike improve final whole cells_of rule declare m m' i i' t Hm R Hi Hi') as S. rewrite St in S.
-    destruct (step_task improve final cells_of rule declare m' i' t) as [m1' |] eqn:St'; [| contradiction].
-    exists m1'. split; [apply (does_task improve final whole cells_of rule declare m' i' t); assumption | assumption].
-  - pose proof (group_step_alike improve final whole cells_of rule declare m m' (gid h) Hm R Op It) as S. rewrite Gs in S.
-    destruct (group_step improve final whole cells_of rule declare m' (gid h)) as [m1' |] eqn:Gs'; [| contradiction].
+    pose proof (step_task_alike improve final whole cells_of shape_of rule declare m m' i i' t Hm R Hi Hi') as S. rewrite St in S.
+    destruct (step_task improve final cells_of shape_of rule declare m' i' t) as [m1' |] eqn:St'; [| contradiction].
+    exists m1'. split; [apply (does_task improve final whole cells_of shape_of rule declare m' i' t); assumption | assumption].
+  - pose proof (group_step_alike improve final whole cells_of shape_of rule declare m m' (gid h) Hm R Op It) as S. rewrite Gs in S.
+    destruct (group_step improve final whole cells_of shape_of rule declare m' (gid h)) as [m1' |] eqn:Gs'; [| contradiction].
     pose proof (find_group_alike m m' (gid h) Hm) as F.
     assert (Fh : find_group m (gid h) <> None).
     { unfold find_group. intro E0. pose proof (find_none _ _ E0 h Hin) as C. simpl in C. rewrite same_path_refl in C. discriminate. }
     destruct (find_group m (gid h)) as [x |], (find_group m' (gid h)) as [x' |] eqn:Ex'; simpl in F; try contradiction.
     apply find_group_some in Ex' as [Hin' Hg']. destruct F as (Hg & _).
-    exists m1'. split; [| assumption]. apply (does_group improve final whole cells_of rule declare m' x'); [assumption | congruence | rewrite Hg'; assumption].
+    exists m1'. split; [| assumption]. apply (does_group improve final whole cells_of shape_of rule declare m' x'); [assumption | congruence | rewrite Hg'; assumption].
 Qed.
 
 (* Local confluence from its cases, the cases with a round kept given by
@@ -97,11 +98,11 @@ Lemma ends_from_confluence :
   (forall x, ~ does m1 x) -> (forall x, ~ does m2 x) -> alike m1 m2.
 Proof.
   intros LC m m1 m2 R R1 R2 E1 E2.
-  destruct (alike_equiv whole cells_of rule declare) as (Rf & Sy & Tr).
-  apply (ends_alike_tiled machine does alike reached Rf Sy Tr (reached_does improve final whole cells_of rule declare)) with (a := m);
+  destruct (alike_equiv whole cells_of shape_of rule declare) as (Rf & Sy & Tr).
+  apply (ends_alike_tiled machine does alike reached Rf Sy Tr (reached_does improve final whole cells_of shape_of rule declare)) with (a := m);
     try assumption.
   intros a a' b Ha Ha' H Eb.
-  apply (alike_does a a' b); try assumption; apply (reached_invariants improve final whole cells_of rule declare); assumption.
+  apply (alike_does a a' b); try assumption; apply (reached_invariants improve final whole cells_of shape_of rule declare); assumption.
 Qed.
 
 (* A run that never takes the fault, and ends: a run of `does` that ends. *)
@@ -135,11 +136,11 @@ Hypothesis unassumed : forall q, assumed (declare q) = None.
 
 (* Where no question assumes anything of itself, no round is kept. *)
 Lemma no_kept m j u e g r p v :
-  reached m -> nth_error (tasks m) j = Some u -> decide improve final cells_of rule declare m j u = Some e ->
+  reached m -> nth_error (tasks m) j = Some u -> decide improve final cells_of shape_of rule declare m j u = Some e ->
   resolve improve declare m u e = Kept g r p v -> False.
 Proof.
-  intros R Hj D Rs. destruct (kept_facts improve final whole cells_of rule declare m j u e g r p v R Hj D Rs) as (h & q & key & x & s & _ & _ & _ & Hg & Kh & _).
-  destruct (reached_unrounded improve final whole cells_of rule declare unassumed m R) as [U _].
+  intros R Hj D Rs. destruct (kept_facts improve final whole cells_of shape_of rule declare m j u e g r p v R Hj D Rs) as (h & q & key & x & s & _ & _ & _ & Hg & Kh & _).
+  destruct (reached_unrounded improve final whole cells_of shape_of rule declare unassumed m R) as [U _].
   apply find_group_some in Hg as [Hin _]. pose proof (U h Hin) as N. rewrite Kh in N. exact N.
 Qed.
 
