@@ -96,14 +96,40 @@ impl World<'_> {
 
     /// The scope of a hole made where `asked` stands.
     pub fn scope_at(&self, asked: Asked) -> Scope {
+        self.scope_where(asked.context, asked.clock, asked.member)
+    }
+
+    /// The scope of a hole made at `context`, at `clock`, by a question of
+    /// `member`.
+    pub(crate) fn scope_where(
+        &self,
+        context: crate::world::Context,
+        clock: crate::world::Clock,
+        member: luminus_terms::Member,
+    ) -> Scope {
         let under = ReadUnder {
             subject: (),
-            clock: asked.clock,
-            refinements: self.refinements(asked.context),
-            context: asked.context,
-            depth: self.depth(asked.context),
+            clock,
+            refinements: self.refinements(context),
+            context,
+            depth: self.depth(context),
         };
-        Scope(self.scopes.intern((under, asked.member)))
+        Scope(self.scopes.intern((under, member)))
+    }
+
+    /// The scope `scope` is, at `context` in place of its own: where a
+    /// hole is made under binders.
+    pub fn scope_under(&self, scope: Scope, context: crate::world::Context) -> Scope {
+        let (under, member) = self.scope_parts(scope);
+        self.scope_where(context, under.clock, member)
+    }
+
+    pub(crate) fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
+        *self.scopes.get(scope.0)
+    }
+
+    pub(crate) fn scope_of(&self, under: ReadUnder<()>, member: luminus_terms::Member) -> Scope {
+        Scope(self.scopes.intern((under, member)))
     }
 
     /// The question of `term`, a term of the store that grows, where a hole

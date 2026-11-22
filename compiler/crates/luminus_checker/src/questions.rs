@@ -82,12 +82,22 @@ impl Question for Check {
 }
 
 impl World<'_> {
-    pub(crate) fn infer(&self, asked: Asked) -> Infer {
+    pub fn infer(&self, asked: Asked) -> Infer {
         Infer(self.asked.intern(asked), self.tag(asked.source, asked.term))
     }
 
-    pub(crate) fn check(&self, asked: Asked) -> Check {
+    pub fn check(&self, asked: Asked) -> Check {
         Check(self.asked.intern(asked), self.tag(asked.source, asked.term))
+    }
+
+    /// What `Infer` asks.
+    pub fn inferring(&self, question: Infer) -> Asked {
+        self.asked(question.0)
+    }
+
+    /// What `Check` asks.
+    pub fn checking(&self, question: Check) -> Asked {
+        self.asked(question.0)
     }
 
     pub(crate) fn asked(&self, id: Handle<Asked>) -> Asked {

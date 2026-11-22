@@ -188,11 +188,16 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn renamed(self, value: Value, inversion: Inversion<'w>, inner: u32) -> Result<Renamed, Wrong> {
         let written = self.renamed_as_it_stands(value, inversion, inner).await?;
-        if let Err(Unrenamed::Escapes(_) | Unrenamed::Occurs) = written {
-            let opened = self.weak_head_where(value, Holes::Require).await?;
-            if opened != value {
-                return self.renamed(opened, inversion, inner).await;
-            }
+        let holes = match written {
+            Err(Unrenamed::Escapes(_) | Unrenamed::Occurs) => Holes::Require,
+            // A hole whose scope holds a value that is no variable: what
+            // it is told is read, once it is told.
+            Err(Unrenamed::Waits(_)) => Holes::Wait,
+            _ => return Ok(written),
+        };
+        let opened = self.weak_head_where(value, holes).await?;
+        if opened != value {
+            return self.renamed(opened, inversion, inner).await;
         }
         Ok(written)
     }
@@ -581,6 +586,147 @@ impl<'w, 'b> Reader<'w, 'b> {
     }
 }
 
+/// The scope of the hole `prune` makes, and its type: the variables of
+/// the pruned hole's scope it keeps, then those of the binders of its
+/// type's spine it keeps, each of the type of the variable it keeps
+/// renamed over the variables kept before it; its type the result of the
+/// pruned hole's type, `type_`, written at the pruned hole's scope,
+/// renamed over all it keeps. None where a type kept names a variable not
+/// kept: no hole can be made over those variables. What the branches
+/// around knew of the variables is not kept with it. Time: O(the
+/// variables kept, each an inversion and a rename of its type).
+#[luminus_rules::rule]
+pub fn pruned_scope<'w, 'b>(
+    prune: Prune,
+    (scope, type_): (crate::holes::Scope, Option<Term>),
+    world: &'w crate::World<'b>,
+) -> Result<Option<(crate::holes::Scope, Option<Term>)>, luminus_rules::Refusal> {
+    let (under, member) = world.scope_parts(scope);
+    let reader = Reader::of(world, under);
+    let step = move |root: luminus_rules::Root<'_, 'w>| {
+        let region = root.region();
+        root.begin(reader.in_run(region).pruned_of(prune, type_))
+    };
+    let (_, pruned) =
+        crate::waiting::waited(None, crate::waiting::Budget::new(), step, world).await?;
+    let pruned = pruned.map_err(|wrong| world.member_fault(member, wrong))?;
+    Ok(pruned.map(|(context, type_)| {
+        let under = crate::values::ReadUnder {
+            subject: (),
+            clock: under.clock,
+            refinements: crate::values::Refinements::NONE,
+            context,
+            depth: world.depth(context),
+        };
+        (world.scope_of(under, member), type_)
+    }))
+}
+
+impl<'w, 'b> Reader<'w, 'b> {
+    #[waits]
+    fn pruned_of(
+        self,
+        prune: Prune,
+        type_: Option<Term>,
+    ) -> Result<Option<(crate::world::Context, Option<Term>)>, Wrong> {
+        let world = self.world;
+        let store = self.store();
+        let pruning: &'w Pruning = world.pruning(prune);
+        let written = world.source(crate::values::Source::Written);
+        // The pruned hole's context, with a variable for each binder of
+        // its type's spine, and the result of its type there.
+        let mut context = self.context;
+        let mut result = type_;
+        if !pruning.spine.is_empty() {
+            let Some(Form::FunctionType {
+                binders,
+                result: inside,
+                ..
+            }) = type_.map(|type_| written.form(type_))
+            else {
+                return Err(Wrong::Malformed);
+            };
+            if binders.len() != pruning.spine.len() {
+                return Err(Wrong::Malformed);
+            }
+            for position in 0..binders.len() {
+                let binder = binders.get(position);
+                let value = self
+                    .evaluate(
+                        crate::values::Source::Written,
+                        crate::values::Instance::OWN,
+                        world.environment(context),
+                        binder.type_,
+                    )
+                    .await?;
+                context = world.bind(context, value, None);
+            }
+            result = Some(inside);
+        }
+        let around = world.depth(context);
+        let result = match result {
+            Some(result) => Some(
+                self.evaluate(
+                    crate::values::Source::Written,
+                    crate::values::Instance::OWN,
+                    world.environment(context),
+                    result,
+                )
+                .await?,
+            ),
+            None => None,
+        };
+        let kept = {
+            let kept: Vec<Value> = pruning
+                .scope
+                .iter()
+                .chain(pruning.spine.iter())
+                .enumerate()
+                .filter(|&(_, &kept)| kept)
+                .map(|(level, _)| store.variable(level as u32))
+                .collect();
+            self.region.freeze(&kept)
+        };
+        let mut pruned = crate::world::Context::EMPTY;
+        for place in 0..kept.len() {
+            let Some(level) = variable_level(store.node(kept[place])) else {
+                return Err(Wrong::Malformed);
+            };
+            let type_ = world
+                .type_of(context, around - 1 - level)
+                .ok_or(Wrong::Malformed)?;
+            let before = self
+                .invert(&kept[..place], around, pruning.hole)
+                .ok_or(Wrong::Malformed)?;
+            let Ok(term) = self.rename(type_, before).await? else {
+                return Ok(None);
+            };
+            let value = self
+                .evaluate(
+                    crate::values::Source::Written,
+                    crate::values::Instance::OWN,
+                    world.environment(pruned),
+                    term,
+                )
+                .await?;
+            pruned = world.bind(pruned, value, None);
+        }
+        let type_ = match result {
+            Some(result) => {
+                let all = self
+                    .invert(kept, around, pruning.hole)
+                    .ok_or(Wrong::Malformed)?;
+                match self.rename(result, all).await? {
+                    Ok(term) => Some(term),
+                    Err(_) => return Ok(None),
+                }
+            }
+            None => None,
+        };
+        Ok(Some((pruned, type_)))
+    }
+}
+
 /// What the rule for `Unify` is to do with its pair, as the two sides read
 /// at their weak heads, no hole read, say (`scratchpad/kernel-on-machine/design.md`,
 /// The rule for `Unify`).
@@ -588,15 +734,12 @@ impl<'w, 'b> Reader<'w, 'b> {
 pub enum Unification {
     /// The two sides are one value.
     Same,
-    /// Tell `hole` a function over `binders`, the types of the binders
-    /// its spine applies, each written under the hole's scope and the
-    /// binders before it, whose body is `body`, written under the scope
-    /// and all of them; with no binder, `body` alone.
-    Solve {
-        hole: Cell,
-        binders: Array<Term>,
-        body: Term,
-    },
+    /// Tell `hole` a function over the `spine` binders its spine applies,
+    /// whose body is `body`, written under the hole's scope and those
+    /// binders; with no binder, `body` alone. A pair is read at the depth
+    /// its comparison reached, where the context lacks the variables the
+    /// comparison bound: the binders' types are those of the hole's type.
+    Solve { hole: Cell, spine: u32, body: Term },
     /// Tell `hole`, which a function type's kind waits on, `kind`.
     Kind { hole: Cell, kind: Kind },
     /// One hole met with two spines was pruned where they differ: read
@@ -604,7 +747,9 @@ pub enum Unification {
     Again,
     /// Both sides have a head: compare them again (`unify_rigid`).
     Rigid,
-    /// Wait on each of these holes, in order, then read the pair again.
+    /// Wait on each of these holes, in order, then read the pair again:
+    /// the hole solved, where nothing its scope and spine are told makes
+    /// it a pattern; a hole of its scope or spine is waited on in place.
     Waits(Array<Cell>),
     /// `hole` has no solution: a variable escapes, it occurs in what it
     /// would be, or what it would be is no term the store writes.
@@ -720,22 +865,27 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn solve(self, side: Flexible, value: Value) -> Result<Unification, Wrong> {
         let store = self.store();
-        let Some((values, scope)) = self
+        let Some((raw, scope)) = self
             .spine_values(side)
             .map(|(values, scope)| (self.region.freeze(&values), scope))
         else {
             return Ok(Unification::Waits(Array::new().with(side.cell, self.world)));
         };
+        // A value of the scope or the spine that is no variable is read at
+        // its weak head, waiting on the hole at its head until it is told.
+        let mut opened = Array::new();
+        for &value in raw {
+            let value = match variable_level(store.node(value)) {
+                Some(_) => value,
+                None => self.weak_head_where(value, Holes::Wait).await?,
+            };
+            opened = opened.with(value, self.world);
+        }
+        let values: &'w [Value] = opened.read(self.world);
         let Some(inversion) = self.invert(values, self.depth, side.cell) else {
-            // What blocks the pattern: each hole at the head of a value
-            // that is no variable, then the hole solved.
-            let mut blocking = Array::new();
-            for &value in values {
-                if let Some(hole) = flexible(store.node(value)) {
-                    blocking = blocking.with(hole.cell, self.world);
-                }
-            }
-            return Ok(Unification::Waits(blocking.with(side.cell, self.world)));
+            // No pattern, whatever its parts are told: the hole solved
+            // waits for another rule to tell it.
+            return Ok(Unification::Waits(Array::new().with(side.cell, self.world)));
         };
         let body = match self.rename(value, inversion).await? {
             Ok(body) => body,
@@ -747,32 +897,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 return Ok(Unification::Conflict { hole: side.cell });
             }
         };
-        // The type of each binder of the spine, from the context, under
-        // the scope and the binders before it.
-        let mut binders = Array::new();
-        for place in scope..values.len() {
-            let Some(level) = variable_level(store.node(values[place])) else {
-                return Err(Wrong::Malformed);
-            };
-            let type_ = self
-                .world
-                .type_of(self.context, self.depth - 1 - level)
-                .ok_or(Wrong::Malformed)?;
-            let before = self
-                .invert(&values[..place], self.depth, side.cell)
-                .ok_or(Wrong::Malformed)?;
-            match self.rename(type_, before).await? {
-                Ok(type_) => binders = binders.with(type_, self.world),
-                Err(Unrenamed::Waits(hole)) => {
-                    let blocking = Array::new().with(hole, self.world);
-                    return Ok(Unification::Waits(blocking.with(side.cell, self.world)));
-                }
-                Err(_) => return Ok(Unification::Conflict { hole: side.cell }),
-            }
-        }
         Ok(Unification::Solve {
             hole: side.cell,
-            binders,
+            spine: (values.len() - scope) as u32,
             body,
         })
     }
@@ -1078,11 +1205,12 @@ mod tests {
             renamed(&world, (waiting(other, &[x0, x2]), &[x0, x1], 3)),
             None
         );
-        // A value of its scope that is no variable: it waits on the hole.
+        // A value of its scope that is no variable: it waits in place for
+        // what the hole is told.
         let pair = store.value(Node::Tuple(store.values(&[x0, x1])));
         assert_eq!(
             renamed(&world, (waiting(other, &[pair]), &[x0, x1], 3)),
-            Some(Said::Waits(other))
+            None
         );
     }
 

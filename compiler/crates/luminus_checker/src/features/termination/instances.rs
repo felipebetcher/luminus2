@@ -30,7 +30,7 @@
 use luminus_rules::Refusal;
 use luminus_rules::{InRun, waits};
 use luminus_structures::{Map, strongly_connected};
-use luminus_terms::{Form, Kind, Kinded, Member, Read, Term};
+use luminus_terms::{Form, Kind, Kinded, Member, Term};
 
 use crate::World;
 use crate::compile_time::chosen_type;
@@ -128,8 +128,12 @@ fn key(world: &World<'_>, closure: Closure, index: usize) -> bool {
 
 /// Refuses an instance binder of a definition that runs that grows
 /// around a cycle of the block: `bodies` are the definitions, each with
-/// its body and the body's answer, in the order of the block.
-pub(crate) fn grows(world: &World<'_>, bodies: &[(Member, Term, Typed)]) -> Result<(), Refusal> {
+/// its body, in the source its terms are in, and the body's answer, in
+/// the order of the block.
+pub(crate) fn grows(
+    world: &World<'_>,
+    bodies: &[(Member, (crate::values::Source, Term), Typed)],
+) -> Result<(), Refusal> {
     let mut binders: Map<(Member, u32), usize> = Map::default();
     let mut node = |binder: (Member, u32)| {
         let count = binders.len();
@@ -138,12 +142,12 @@ pub(crate) fn grows(world: &World<'_>, bodies: &[(Member, Term, Typed)]) -> Resu
     // Each edge, with whether it grows and the definition whose call
     // makes it.
     let mut edges: Vec<(usize, usize, bool, Member)> = Vec::new();
-    for &(caller, body, typed) in bodies {
+    for &(caller, (source, body), typed) in bodies {
         let Form::Function {
             kind: Kinded::Is(Kind::Runs),
             binders: parameters,
             ..
-        } = world.block.form(body)
+        } = world.source(source).form(body)
         else {
             continue;
         };

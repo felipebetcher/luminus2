@@ -1,0 +1,106 @@
+//! The elaborator's core (`scratchpad/kernel-on-machine/design.md`, The
+//! elaborator's core): the checker's language, run over a world that holds
+//! the checker's and what the elaborator keeps, with the rules of the
+//! questions about holes, the rule for `Unify` and the language's equation
+//! added to it. It writes nothing a rule of the checker writes.
+//!
+//! - **The world** (`Elaborating`): the checker's `World`, the statements
+//!   of the block, and the entry of each hole (`holes.rs`), in a store
+//!   that only grows. The checker's rules are listed lifted, each given
+//!   the checker's part.
+//! - **A hole** has an entry, written by the rule that makes it: what it
+//!   stands for, its scope and its type, a hole made with it. A term
+//!   mentions it as `Form::Unknown`; the questions the checker asks of
+//!   such a term are answered here (`holes.rs`).
+//! - **Unification** is the rule for `Unify` and the equation `Equate`
+//!   (`unify.rs`): the checker reads what a pair needs
+//!   (`luminus_checker::unification`), and the rule tells holes, makes the
+//!   holes a prune asks for, and waits.
+//! - **A block** is the question `ElaborateBlock` (`block.rs`): a type
+//!   hole and a body hole for each member, each member declared then
+//!   defined in an attempt of its own, a member that fails run again in
+//!   the order of the source, which names its fault.
+
+#![feature(coroutines, coroutine_clone, coroutine_trait)]
+
+mod block;
+mod holes;
+mod unify;
+
+use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
+use luminus_rules::{Cell, Kept, Rules};
+use luminus_structures::Filled;
+use luminus_syntax::Statement;
+
+pub use crate::block::block_question;
+pub use crate::holes::{Hole, NodeTerm, Stands, Written};
+pub use crate::unify::Equate;
+
+/// What the elaborator's rules share: the checker's world, the syntax of
+/// the block, and the entry of each hole.
+pub struct Elaborating<'b> {
+    world: World<'b>,
+    syntax: Syntax<'b>,
+    holes: Filled<Cell, Hole>,
+}
+
+/// The statements of the block in work: the statements of its file, and
+/// the index of each of the block's among them, one for each member, in
+/// the order of the text.
+#[derive(Clone, Copy)]
+pub struct Syntax<'b> {
+    pub statements: &'b [Statement<'b>],
+    pub members: &'b [u32],
+}
+
+impl<'b> Elaborating<'b> {
+    /// The world of a block whose terms the elaborator writes as its try
+    /// runs: `world` is made by `World::in_work`.
+    pub fn new(world: World<'b>, syntax: Syntax<'b>) -> Elaborating<'b> {
+        Elaborating {
+            world,
+            syntax,
+            holes: Filled::new(),
+        }
+    }
+
+    pub fn world(&self) -> &World<'b> {
+        &self.world
+    }
+
+    /// The entry of `hole`, written where it was made.
+    pub fn hole(&self, hole: Cell) -> Option<Hole> {
+        self.holes.get(&hole)
+    }
+}
+
+impl<'b> AsRef<World<'b>> for Elaborating<'b> {
+    fn as_ref(&self) -> &World<'b> {
+        &self.world
+    }
+}
+
+impl AsRef<Kept> for Elaborating<'_> {
+    fn as_ref(&self) -> &Kept {
+        self.world.as_ref()
+    }
+}
+
+/// The checker's language, lifted, then the elaborator's own rules: the
+/// questions of a term that is a hole, `Unify`, `Prune`, the block, and the
+/// equation of two values of one hole.
+pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
+    let elaborating = luminus_checker::language()
+        .lifted::<Elaborating<'b>>()
+        .feature::<Typing, _>(|typing| {
+            typing
+                .rule_for::<UnknownForm, _, _, _>(holes::infer_hole)
+                .rule_for::<UnknownForm, _, _, _>(holes::check_hole)
+        })
+        .feature::<Conversion, _>(|conversion| conversion.rule(unify::unify).rule(unify::prune))
+        .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
+    elaborating.equation::<Equate>().rule(unify::equate)
+}
+
+#[cfg(test)]
+mod tests;

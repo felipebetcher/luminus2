@@ -51,6 +51,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "luminus_elaboration"
+version = "0.0.0"
+dependencies = [
+ "luminus_checker",
+ "luminus_machine",
+ "luminus_rules",
+ "luminus_structures",
+ "luminus_syntax",
+ "luminus_terms",
+]
+
+[[package]]
 name = "luminus_elaborator"
 version = "0.0.0"
 dependencies = [

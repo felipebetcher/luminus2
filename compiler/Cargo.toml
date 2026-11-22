@@ -23,6 +23,7 @@ luminus_rule = { path = "crates/luminus_rule" }
 luminus_rules = { path = "crates/luminus_rules" }
 luminus_machine = { path = "crates/luminus_machine" }
 luminus_checker = { path = "crates/luminus_checker" }
+luminus_elaboration = { path = "crates/luminus_elaboration" }
 # The macros read and write Rust syntax with these, at compile time only
 # (`luminus_rule`).
 proc-macro2 = "1"

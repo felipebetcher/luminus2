@@ -45,8 +45,12 @@ pub struct World<'b> {
     pub(crate) typed: Interned<TypedNode>,
     /// The members a block's ends are asked over (`features/block.rs`).
     pub(crate) stood: Interned<Box<[Member]>>,
+    /// The members with the declarations their questions check
+    /// (`features/block.rs`, `Declare` and `Define`).
+    pub(crate) declarings: Interned<crate::features::block::Declaring>,
     /// What the elaborator's blocks answer (`features/block.rs`).
-    pub(crate) elaborations: Interned<(Box<[Option<Refusal>]>, Handle<crate::table::Table>)>,
+    pub(crate) elaborations: Interned<(crate::features::block::Said, Handle<crate::table::Table>)>,
+    pub(crate) members_said: Interned<Box<[Option<Refusal>]>>,
     /// What answers carry of the cycles around them
     /// (`features/termination/`).
     pub(crate) reached: Interned<ReachedNode>,
@@ -128,7 +132,9 @@ impl<'b> World<'b> {
             prunings: Interned::new(),
             typed: Interned::new(),
             stood: Interned::new(),
+            declarings: Interned::new(),
             elaborations: Interned::new(),
+            members_said: Interned::new(),
             reached: Interned::new(),
             held: Interned::new(),
             uses: Interned::new(),
@@ -177,6 +183,17 @@ impl<'b> World<'b> {
         self.elaborating
     }
 
+    /// The store of terms that grows, where the terms that may mention a
+    /// hole are written (`Source::Written`).
+    pub fn growing(&self) -> &luminus_terms::GrowingTerms<luminus_rules::Cell> {
+        &self.store.written
+    }
+
+    /// How many variables `context` binds.
+    pub fn depth_of(&self, context: Context) -> u32 {
+        self.depth(context)
+    }
+
     /// The question of the block in work.
     pub(crate) fn admitting(&self) -> crate::features::block::AdmitBlock {
         crate::features::block::AdmitBlock(self.order)
@@ -191,6 +208,12 @@ impl<'b> World<'b> {
     /// otherwise, which is no variable of the program and holds nothing.
     pub(crate) fn bind(&self, context: Context, type_: Value, value: Option<Value>) -> Context {
         self.bind_variable(context, (type_, value), Variable::CLOSED)
+    }
+
+    /// The context with one more variable, of `type_`, which no binding
+    /// gives a value: where a hole is made under a binder.
+    pub fn bound(&self, context: Context, type_: Value) -> Context {
+        self.bind(context, type_, None)
     }
 
     /// The context with one more variable, as `bind`, which is to the
@@ -327,7 +350,7 @@ impl<'b> World<'b> {
     }
 
     /// A refusal for a fault of `term`.
-    pub(crate) fn fault(&self, at: Asked, wrong: Wrong) -> Refusal {
+    pub fn fault(&self, at: Asked, wrong: Wrong) -> Refusal {
         match wrong {
             // An answer the rule's computation read was refused: the rule
             // is refused with it.
@@ -355,8 +378,13 @@ impl<'b> World<'b> {
         self.member_fault(at.member, wrong)
     }
 
-    pub(crate) fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
+    pub fn member_fault(&self, member: Member, wrong: Wrong) -> Refusal {
         self.block_fault(Some(member), wrong)
+    }
+
+    /// A refusal for a fault of the whole block.
+    pub fn block_refusal(&self, wrong: Wrong) -> Refusal {
+        self.block_fault(None, wrong)
     }
 
     /// A refusal for a fault of a member, or of the whole block.
@@ -369,7 +397,7 @@ impl<'b> World<'b> {
     }
 
     /// The fault a refusal carries.
-    pub(crate) fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
+    pub fn fault_of(&self, refusal: Refusal) -> Option<Fault> {
         match refusal {
             Refusal::Data(id) => Option::of(id).map(|id| *self.faults.get(id)),
             Refusal::Reason(_) => None,

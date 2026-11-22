@@ -108,7 +108,11 @@ impl Question for ElaborateBlock {
 /// What the elaborator's block says of each member, in the order of the
 /// text: that it stands, or its refusal; and the table of its levels.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Elaborated(Handle<(Box<[Option<Refusal>]>, Handle<Table>)>);
+pub struct Elaborated(Handle<(Said, Handle<Table>)>);
+
+/// Each member's refusal, where it has one, in the order of the text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Said(Handle<Box<[Option<Refusal>]>>);
 
 impl Value for Elaborated {
     fn id(self) -> ValueId {
@@ -120,15 +124,22 @@ impl Value for Elaborated {
 }
 
 impl World<'_> {
+    /// Each member's refusal, where it has one, kept for the answer of
+    /// the elaborator's block.
+    pub fn elaborations_said(&self, members: &[Option<Refusal>]) -> Said {
+        Said(self.members_said.intern(members.into()))
+    }
+
     /// What the elaborator's block answers: each member's refusal, where
     /// it has one, and its levels.
-    pub fn elaborated(&self, members: &[Option<Refusal>], levels: Settled) -> Elaborated {
-        Elaborated(self.elaborations.intern((members.into(), levels.0)))
+    pub fn elaborated(&self, said: Said, levels: Settled) -> Elaborated {
+        Elaborated(self.elaborations.intern((said, levels.0)))
     }
 
     /// Each member's refusal, where it has one, in the order of the text.
     pub fn members_said(&self, elaborated: Elaborated) -> &[Option<Refusal>] {
-        &self.elaborations.get(elaborated.0).0
+        self.members_said
+            .get(self.elaborations.get(elaborated.0).0.0)
     }
 }
 
@@ -145,34 +156,58 @@ impl Value for Settled {
     }
 }
 
-/// Whether a member's declared type is a type.
+/// Whether a member's declared type is a type, the member with its
+/// declaration and the source its terms are in: a question names what it
+/// checks, so the elaborator, whose terms are new at each run of a member,
+/// asks it of each.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Declare(pub Member);
+pub struct Declare(Handle<Declaring>);
 
 /// Whether a member's body has its declared type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Define(pub Member);
+pub struct Define(Handle<Declaring>);
+
+/// A member, its declaration, and the source its terms are in.
+pub(crate) type Declaring = (Member, Declaration, Source);
 
 impl Value for Declare {
     fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> Declare {
-        Declare(member(id))
+        Declare(Handle::of(id))
     }
 }
 
 impl Value for Define {
     fn id(self) -> ValueId {
-        (self.0.index() as u64).id()
+        self.0.id()
     }
     fn of(id: ValueId) -> Define {
-        Define(member(id))
+        Define(Handle::of(id))
     }
 }
 
-fn member(id: ValueId) -> Member {
-    Member::of_index(u64::of(id) as usize)
+impl World<'_> {
+    /// Whether `member`'s declared type, of `declaration` in `source`, is a
+    /// type.
+    pub fn declare_question(
+        &self,
+        member: Member,
+        (declaration, source): (Declaration, Source),
+    ) -> Declare {
+        Declare(self.declarings.intern((member, declaration, source)))
+    }
+
+    /// Whether `member`'s body, of `declaration` in `source`, has its
+    /// declared type.
+    pub fn define_question(
+        &self,
+        member: Member,
+        (declaration, source): (Declaration, Source),
+    ) -> Define {
+        Define(self.declarings.intern((member, declaration, source)))
+    }
 }
 
 impl Question for Declare {
@@ -199,10 +234,12 @@ pub(crate) fn admit_block<'w, 'b>(_: AdmitBlock, world: &'w World<'b>) -> Result
     }
     let count = world.block.members().count();
     for index in indices(0..count) {
-        ask(Declare(Member::of_index(index))).await?;
+        let member = Member::of_index(index);
+        ask(world.declare_question(member, declared(member, world)?)).await?;
     }
     for index in indices(0..count) {
-        ask(Define(Member::of_index(index))).await?;
+        let member = Member::of_index(index);
+        ask(world.define_question(member, declared(member, world)?)).await?;
     }
     let ends = world.block_ends(&world.block.members().collect::<Vec<_>>());
     ask(ends).await?;
@@ -251,9 +288,9 @@ pub(crate) fn block_ends<'w, 'b>(question: BlockEnds, world: &'w World<'b>) -> R
     let mut bodies = Array::new();
     for index in indices(0..count) {
         let member = member_at(index);
-        if let Some(body) = body_asked(member, world).await? {
+        if let Some(body) = body_asked(member, declared(member, world)?, world).await? {
             let typed = ask(world.check(body)).await?;
-            bodies = bodies.with((member, body.term, typed), world);
+            bodies = bodies.with((member, (body.source, body.term), typed), world);
         }
     }
     termination::instances::grows(world, bodies.read(world))?;
@@ -308,6 +345,25 @@ pub fn levels_settled<'b>(world: &World<'b>) -> Result<Settled, Refusal> {
     settle(world, told)
 }
 
+impl World<'_> {
+    /// Where the declared type of `member` is read, or its body where
+    /// `defined`: the scope of a hole made for one, with no variable.
+    pub fn member_scope(&self, member: Member, defined: bool) -> Option<crate::holes::Scope> {
+        let written = self.block.written(member)?;
+        let clock = match defined {
+            false => Clock {
+                declared: member.index() as u32,
+                position: written.declared,
+            },
+            true => Clock {
+                declared: self.block.members().count() as u32,
+                position: written.defined,
+            },
+        };
+        Some(self.scope_where(Context::EMPTY, clock, member))
+    }
+}
+
 /// The declaration of `member`, with the source its terms are in.
 fn declared(member: Member, world: &World<'_>) -> Result<(Declaration, Source), Refusal> {
     world
@@ -330,12 +386,11 @@ fn asked(member: Member, (term, source): (luminus_terms::Term, Source), clock: C
 
 #[rule]
 pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result<(), Refusal> {
-    let member = question.0;
+    let (member, declaration, source) = *world.declarings.get(question.0);
     let written = world
         .block
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
-    let (declaration, source) = declared(member, world)?;
     let clock = Clock {
         declared: member.index() as u32,
         position: written.declared,
@@ -367,12 +422,16 @@ pub(crate) fn declare<'w, 'b>(question: Declare, world: &'w World<'b>) -> Result
 /// declared type, at the clock of its definition; none for a member that
 /// is no definition.
 #[rule]
-fn body_asked<'w, 'b>(member: Member, world: &'w World<'b>) -> Result<Option<Asked>, Refusal> {
+fn body_asked<'w, 'b>(
+    member: Member,
+    (declaration, source): (Declaration, Source),
+    world: &'w World<'b>,
+) -> Result<Option<Asked>, Refusal> {
     let written = world
         .block
         .written(member)
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;
-    let (Declaration::Definition { type_, body }, source) = declared(member, world)? else {
+    let Declaration::Definition { type_, body } = declaration else {
         return Ok(None);
     };
     let clock = Clock {
@@ -419,8 +478,8 @@ fn body_asked<'w, 'b>(member: Member, world: &'w World<'b>) -> Result<Option<Ask
 
 #[rule]
 pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(), Refusal> {
-    let member = question.0;
-    let Some(body_asked) = body_asked(member, world).await? else {
+    let (member, declaration, source) = *world.declarings.get(question.0);
+    let Some(body_asked) = body_asked(member, (declaration, source), world).await? else {
         return Ok(());
     };
     let body_typed = ask(world.check(body_asked)).await?;
@@ -434,7 +493,6 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         computed(body_asked, Budget::new(), step, world).await?;
     }
     let body = body_asked.term;
-    let (declaration, source) = declared(member, world)?;
     let type_ = declaration.type_();
     let written = world
         .block
@@ -450,7 +508,12 @@ pub(crate) fn define<'w, 'b>(question: Define, world: &'w World<'b>) -> Result<(
         },
     );
     let declared_typed = ask(world.infer(declared)).await?;
-    termination::member_ends(world, member, (type_, declared_typed), (body, body_typed))?;
+    termination::member_ends(
+        world,
+        (member, source),
+        (type_, declared_typed),
+        (body, body_typed),
+    )?;
     let type_value = body_asked
         .expected
         .ok_or_else(|| world.member_fault(member, Wrong::Malformed))?;

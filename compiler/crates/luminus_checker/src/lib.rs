@@ -83,10 +83,11 @@ pub use crate::features::conversion::{Conversion, Unify, unify_rigid};
 pub use crate::features::typing::{same_at, same_solutions, typed_alone, value_at};
 pub use crate::holes::{Scope, Solution, Solved};
 pub use crate::questions::{Check, Infer, Typing, UnknownForm};
-pub use crate::rename::{Prune, Pruning, Unification, unification};
+pub use crate::rename::{Prune, Pruning, Unification, pruned_scope, unification};
 pub use crate::table::Table;
-pub use crate::values::{Source, Value};
+pub use crate::values::{Expected, Source, Value};
 pub use crate::world::{Asked, Context, Fault, Typed, World, Wrong};
+pub use luminus_terms::GrowingTerms;
 
 /// What the checker says of a block.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

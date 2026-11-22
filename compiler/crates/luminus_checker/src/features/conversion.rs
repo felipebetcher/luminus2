@@ -117,9 +117,14 @@ impl World<'_> {
         self.unifies.get(question.0).0
     }
 
+    /// The two values a `Unify` asks to be one.
+    pub fn unified_sides(&self, question: Unify) -> (Valued, Valued) {
+        self.unifies.get(question.0).0.subject
+    }
+
     /// The member whose question compared the two values: a fact of the
     /// levels the pair needs names it.
-    pub(crate) fn unify_member(&self, question: Unify) -> Member {
+    pub fn unify_member(&self, question: Unify) -> Member {
         self.unifies.get(question.0).1
     }
 }

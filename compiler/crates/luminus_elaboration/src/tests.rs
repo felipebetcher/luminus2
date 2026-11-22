@@ -1,0 +1,377 @@
+//! The core on terms written by hand into the store that grows. Each test
+//! of unification is a block question whose try makes holes, requires two
+//! values to be one and reads what the holes were told; the test of a
+//! block runs `ElaborateBlock` with a rule of the test's for `NodeTerm`.
+
+use luminus_checker::{Context, Scope, Solution, Solved, Source, Value, same_at, value_at};
+use luminus_machine::{Ending, Machine};
+use luminus_rules::{
+    Cell, FactRef, Feature, Order, Question, Refusal, Rules, Value as RuleValue, ValueId, asked,
+    fill, final_value, require_that, rule, symbol,
+};
+use luminus_terms::{Binder, Class, Default, Form, Kind, Member, Term, TermBuilder};
+
+use crate::holes::{NodeTerm, Stands, TypeOfHole, Written, made};
+use crate::{Elaborating, Syntax, block_question, language};
+
+struct Testing;
+impl Feature for Testing {}
+
+/// What each test of unification does, as the try of a block.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Scenario {
+    /// `?f(x) = x`: `?f` told `function (x: Type) => x`.
+    Pattern,
+    /// `?a[x0] = (?c[x0, x1], x0)`: `?c` pruned to a hole over `x0`.
+    Prune,
+    /// `?a[x0] = ?b[x0, x1]`: the deeper, `?b`, told `?a[x0]`.
+    Deeper,
+    /// `?a[x0] = ?b[x0]`: one scope, `?a` told the hole `?b`.
+    OneScope,
+    /// `?f(?g[x0]) = x0`: no pattern until `?g` is told `x0`, where
+    /// `told`.
+    Waits { told: bool },
+    /// `?a[x0] = x1`: `x1` escapes.
+    Escapes,
+    /// `?a[x0] = (?a[x0], x0)`: `?a` occurs in what it would be.
+    Occurs,
+    /// `?a` told `Type` and `(function (x: Type) => x)(Type)`, or `()`
+    /// where `apart`.
+    Equate { apart: bool },
+}
+
+impl RuleValue for Scenario {
+    fn id(self) -> ValueId {
+        let word: u32 = match self {
+            Scenario::Pattern => 0,
+            Scenario::Prune => 1,
+            Scenario::Deeper => 2,
+            Scenario::OneScope => 3,
+            Scenario::Waits { told } => 4 + u32::from(told),
+            Scenario::Escapes => 6,
+            Scenario::Occurs => 7,
+            Scenario::Equate { apart } => 8 + u32::from(apart),
+        };
+        word.id()
+    }
+    fn of(id: ValueId) -> Scenario {
+        match u32::of(id) {
+            0 => Scenario::Pattern,
+            1 => Scenario::Prune,
+            2 => Scenario::Deeper,
+            3 => Scenario::OneScope,
+            4 => Scenario::Waits { told: false },
+            5 => Scenario::Waits { told: true },
+            6 => Scenario::Escapes,
+            7 => Scenario::Occurs,
+            8 => Scenario::Equate { apart: false },
+            _ => Scenario::Equate { apart: true },
+        }
+    }
+}
+
+impl Question for Scenario {
+    type Answer = u32;
+    type Owner = Testing;
+    const BLOCK: bool = true;
+    fn join(self, first: u32, second: u32) -> Option<u32> {
+        (first == second).then_some(first)
+    }
+}
+
+fn binder(type_: Term) -> Binder {
+    Binder {
+        type_,
+        name: None,
+        mark: None,
+        constant: false,
+        default: Default::Written,
+    }
+}
+
+/// The scopes the tests make holes at: no variable, then `x0: Type`, then
+/// `x0, x1: Type`.
+#[derive(Clone, Copy)]
+struct Scopes {
+    closed: Scope,
+    one: Scope,
+    two: Scope,
+}
+
+#[rule]
+fn scopes<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Scopes, Refusal> {
+    let checker = world.world();
+    let closed = checker
+        .member_scope(Member::of_index(0), false)
+        .expect("the block declares a member");
+    let sort = checker.growing().sort(None, None);
+    let type_ = value_at(checker.asked_at(closed, sort), sort, checker).await?;
+    let one = checker.bound(Context::EMPTY, type_);
+    let two = checker.bound(one, type_);
+    Ok(Scopes {
+        closed,
+        one: checker.scope_under(closed, one),
+        two: checker.scope_under(closed, two),
+    })
+}
+
+/// A hole of `scope` no node gives, of the type `type_` where one is.
+#[rule]
+fn test_hole<'w, 'b>(
+    (scope, type_): (Scope, Option<Term>),
+    world: &'w Elaborating<'b>,
+) -> Result<Cell, Refusal> {
+    let origin = symbol().await;
+    let typed = match type_ {
+        Some(_) => TypeOfHole::Made,
+        None => TypeOfHole::None,
+    };
+    let cell = made(Stands::PrunedFrom(origin), (scope, typed), world).await?;
+    if let (Some(type_), Some(entry)) = (type_, world.hole(cell)) {
+        let type_hole = entry.type_.expect("a hole made with its type");
+        fill(
+            type_hole,
+            world.world().solved(Solution::Scoped(type_, scope)),
+        )
+        .await;
+    }
+    Ok(cell)
+}
+
+/// That `left` and `right`, written at `scope`, are one.
+#[rule]
+fn same<'w, 'b>(
+    scope: Scope,
+    (left, right): (Term, Term),
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
+    let checker = world.world();
+    let at = checker.asked_at(scope, left);
+    let left: Value = value_at(at, left, checker).await?;
+    let right: Value = value_at(at.of_term(right, Source::Written), right, checker).await?;
+    require_that(same_at(checker, at, (left, right))).await;
+    Ok(())
+}
+
+/// What `hole` is told, at the end of its bindings.
+#[rule]
+fn told<'w, 'b>(hole: Cell, world: &'w Elaborating<'b>) -> Result<Solution, Refusal> {
+    let solved: Solved = final_value(FactRef::Made(hole)).await;
+    Ok(world.world().solution(solved))
+}
+
+#[rule]
+fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Result<u32, Refusal> {
+    let checker = world.world();
+    let written = checker.growing();
+    let sort = written.sort(None, None);
+    let arrow = written.function_type(Kind::Runs, &[binder(sort)], sort);
+    let variable = |depth, index| written.variable(depth, index).expect("under its binders");
+    let mention = |depth, hole, renaming: &[u32]| {
+        written
+            .unknown(depth, hole, renaming)
+            .expect("under its binders")
+    };
+    let Scopes { closed, one, two } = scopes(world).await?;
+    match question {
+        Scenario::Pattern => {
+            let f = test_hole((closed, Some(arrow)), world).await?;
+            let applied = written.application(mention(1, f, &[]), &[variable(1, 0)]);
+            same(one, (applied, variable(1, 0)), world).await?;
+            let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
+            assert_eq!(told(f, world).await?, Solution::Scoped(function, closed));
+        }
+        Scenario::Prune => {
+            let a = test_hole((one, None), world).await?;
+            let c = test_hole((two, Some(sort)), world).await?;
+            let pair = written.tuple(&[mention(2, c, &[1, 0]), variable(2, 1)]);
+            same(two, (mention(2, a, &[1]), pair), world).await?;
+            let Solution::Scoped(pruned, _) = told(c, world).await? else {
+                panic!("the pruned hole is told a term");
+            };
+            let Form::Unknown { unknown: new, .. } = written.form(pruned) else {
+                panic!("the pruned hole is told the hole it is pruned to");
+            };
+            assert_eq!(
+                world.hole(new).map(|entry| entry.stands),
+                Some(Stands::PrunedFrom(c))
+            );
+            assert_eq!(pruned, mention(2, new, &[1]));
+            let expected = written.tuple(&[mention(1, new, &[0]), variable(1, 0)]);
+            assert_eq!(told(a, world).await?, Solution::Scoped(expected, one));
+        }
+        Scenario::Deeper => {
+            let a = test_hole((one, None), world).await?;
+            let b = test_hole((two, None), world).await?;
+            same(two, (mention(2, a, &[1]), mention(2, b, &[1, 0])), world).await?;
+            assert_eq!(
+                told(b, world).await?,
+                Solution::Scoped(mention(2, a, &[1]), two)
+            );
+        }
+        Scenario::OneScope => {
+            let a = test_hole((one, None), world).await?;
+            let b = test_hole((one, None), world).await?;
+            same(one, (mention(1, a, &[0]), mention(1, b, &[0])), world).await?;
+            // `?a` is `?b`: what `?b` is told, `?a` reads.
+            fill(b, checker.solved(Solution::Scoped(sort, one))).await;
+            assert_eq!(told(a, world).await?, Solution::Scoped(sort, one));
+        }
+        Scenario::Waits { told: telling } => {
+            let f = test_hole((closed, Some(arrow)), world).await?;
+            let g = test_hole((one, None), world).await?;
+            let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
+            same(one, (applied, variable(1, 0)), world).await?;
+            if telling {
+                fill(g, checker.solved(Solution::Scoped(variable(1, 0), one))).await;
+                let function = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
+                assert_eq!(told(f, world).await?, Solution::Scoped(function, closed));
+            }
+        }
+        Scenario::Escapes => {
+            let a = test_hole((one, None), world).await?;
+            same(two, (mention(2, a, &[1]), variable(2, 0)), world).await?;
+        }
+        Scenario::Occurs => {
+            let a = test_hole((one, None), world).await?;
+            let pair = written.tuple(&[mention(1, a, &[0]), variable(1, 0)]);
+            same(one, (mention(1, a, &[0]), pair), world).await?;
+        }
+        Scenario::Equate { apart } => {
+            let a = test_hole((closed, None), world).await?;
+            fill(a, checker.solved(Solution::Scoped(sort, closed))).await;
+            let other = match apart {
+                false => {
+                    let identity = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
+                    written.application(identity, &[sort])
+                }
+                true => written.tuple_type(&[]),
+            };
+            fill(a, checker.solved(Solution::Scoped(other, closed))).await;
+        }
+    }
+    Ok(0)
+}
+
+/// A block of definitions, as many as `count`, of `()` at `Type`: the
+/// members, sites, clocks and termination of the block in work, whose
+/// terms the elaborator writes again.
+fn frame(count: usize) -> luminus_terms::Block {
+    let mut builder = TermBuilder::new();
+    let members: Vec<_> = (0..count).map(|_| builder.reserve()).collect();
+    for member in members {
+        let sort = builder.sort(Some(Class::Free), None);
+        let unit = builder.tuple_type(&[]);
+        builder.define(member, sort, unit);
+    }
+    builder.freeze().expect("a block of definitions")
+}
+
+/// What `question` is answered in `world`, by the elaborator's language
+/// and `test`'s rules.
+fn run<'w, 'b: 'w, Q: Question, R: Rules<'w, Elaborating<'b>>>(
+    language: R,
+    world: &'w Elaborating<'b>,
+    question: Q,
+) -> Option<Result<Q::Answer, Refusal>> {
+    let mut machine = Machine::conduct(language, world, &[asked(question)]);
+    let ending = machine.run(1 << 22);
+    assert!(!matches!(ending, Ending::Faulted), "{:?}", machine.fault());
+    machine
+        .verdict(asked(question))
+        .map(|answer| answer.map(Q::Answer::of))
+}
+
+fn unified(scenario: Scenario) -> Option<Result<u32, Refusal>> {
+    let block = frame(1);
+    let world = Elaborating::new(
+        luminus_checker::World::in_work(&block, Order::Any),
+        Syntax {
+            statements: &[],
+            members: &[],
+        },
+    );
+    let language = language().feature::<Testing, _>(|feature| feature.block(scenario_try));
+    run(language, &world, scenario)
+}
+
+#[test]
+fn a_pattern_is_solved() {
+    assert_eq!(unified(Scenario::Pattern), Some(Ok(0)));
+}
+
+#[test]
+fn a_hole_whose_scope_holds_a_variable_not_kept_is_pruned() {
+    assert_eq!(unified(Scenario::Prune), Some(Ok(0)));
+}
+
+#[test]
+fn of_two_holes_the_deeper_is_solved_or_one_is_the_other() {
+    assert_eq!(unified(Scenario::Deeper), Some(Ok(0)));
+    assert_eq!(unified(Scenario::OneScope), Some(Ok(0)));
+}
+
+#[test]
+fn what_is_no_pattern_waits_until_its_hole_is_told() {
+    assert_eq!(unified(Scenario::Waits { told: true }), Some(Ok(0)));
+    assert!(!matches!(
+        unified(Scenario::Waits { told: false }),
+        Some(Ok(_))
+    ));
+}
+
+#[test]
+fn a_variable_that_escapes_or_a_hole_that_occurs_refuses() {
+    assert!(matches!(unified(Scenario::Escapes), Some(Err(_))));
+    assert!(matches!(unified(Scenario::Occurs), Some(Err(_))));
+}
+
+#[test]
+fn two_values_of_one_hole_are_equated() {
+    assert_eq!(unified(Scenario::Equate { apart: false }), Some(Ok(0)));
+    assert!(matches!(
+        unified(Scenario::Equate { apart: true }),
+        Some(Err(_))
+    ));
+}
+
+/// The test's term for each node: `Type` for a member's type, `()` for
+/// the body of the member of the second statement, which is no type,
+/// and the type `()` for every other body.
+#[rule]
+fn node_term<'w, 'b>(question: NodeTerm, world: &'w Elaborating<'b>) -> Result<Written, Refusal> {
+    let written = world.world().growing();
+    let Some(Stands::Node { statement, .. }) = world.hole(question.hole).map(|hole| hole.stands)
+    else {
+        panic!("a member's hole stands for its statement");
+    };
+    Ok(Written(match (question.expected, statement) {
+        (None, _) => written.sort(None, None),
+        (Some(_), 1) => written.tuple(&[]),
+        (Some(_), _) => written.tuple_type(&[]),
+    }))
+}
+
+#[test]
+fn a_member_that_fails_is_named_and_the_others_stand() {
+    let tree = luminus_syntax::parse("a = 1;\nb = 2;\nc = 3;\n".to_owned()).expect("a short text");
+    let statements: Vec<_> = tree.statements().collect();
+    let block = frame(3);
+    let world = Elaborating::new(
+        luminus_checker::World::in_work(&block, Order::Any),
+        Syntax {
+            statements: &statements,
+            members: &[0, 1, 2],
+        },
+    );
+    let question = block_question(Order::Any);
+    let Some(Ok(elaborated)) = run(language().rule(node_term), &world, question) else {
+        panic!("the block's try ends");
+    };
+    let said = world.world().members_said(elaborated);
+    assert!(said[0].is_none() && said[2].is_none(), "{said:?}");
+    let fault = said[1]
+        .and_then(|refused| world.world().fault_of(refused))
+        .expect("the second member's fault");
+    assert_eq!(fault.member, Some(Member::of_index(1)));
+}

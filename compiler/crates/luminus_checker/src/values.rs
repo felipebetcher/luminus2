@@ -69,6 +69,29 @@ pub struct Noted<T> {
     mentions_hole: bool,
 }
 
+/// A type asked, or none where a term is inferred, as a value of the
+/// engine.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Expected(pub Option<Value>);
+
+impl luminus_rules::Value for Expected {
+    fn id(self) -> luminus_rules::ValueId {
+        self.0.map(|value| value.0).id()
+    }
+    fn of(id: luminus_rules::ValueId) -> Expected {
+        Expected(Option::of(id).map(Value))
+    }
+}
+
+impl luminus_rules::Value for Value {
+    fn id(self) -> luminus_rules::ValueId {
+        self.0.id()
+    }
+    fn of(id: luminus_rules::ValueId) -> Value {
+        Value(Handle::of(id))
+    }
+}
+
 /// Where the terms a value reads are: the block in work, one it
 /// imports, at any depth, or the store of terms that grows, whose terms
 /// name the members of the block in work (`sources.rs`).

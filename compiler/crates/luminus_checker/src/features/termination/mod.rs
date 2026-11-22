@@ -823,11 +823,11 @@ fn written_binders(world: &World<'_>, (source, term): (Source, Term)) -> u32 {
 }
 
 /// Checks what the declared type and the body of `member`, a definition
-/// of the block in work, reached against what the block states of how it
-/// ends.
+/// of the block in work whose terms are in `source`, reached against what
+/// the block states of how it ends.
 pub(crate) fn member_ends(
     world: &World<'_>,
-    member: Member,
+    (member, source): (Member, Source),
     declared: (Term, Typed),
     body: (Term, Typed),
 ) -> Result<(), Refusal> {
@@ -843,7 +843,7 @@ pub(crate) fn member_ends(
         return Err(refuse(Wrong::Position));
     }
     for (term, typed) in [declared, body] {
-        let parameters = written_binders(world, (Source::Work, term));
+        let parameters = written_binders(world, (source, term));
         world
             .each_call(
                 world.answer(typed).ends.reached,
