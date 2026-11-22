@@ -219,12 +219,15 @@ Definition wf (m : machine) :=
 Theorem reached_invariants m : reached m -> wf m.
 Admitted.
 
-(* Every fact in a group's layer, Root's aside, was made inside the
-   group's frame: a tell stands only on a fact made in the frame, and a
-   kept group brings its cells with its layer. So two groups apart hold
-   facts apart. The search checks it on every state reached. *)
+(* Every block's fact in a group's layer, Root's aside, was made inside
+   the group's frame: a tell of it stands only on a fact made in the
+   frame, and a kept group brings its facts with its layer. So two groups
+   apart hold block's facts apart. An equation of the holes stands in the
+   teller's group whichever holes it names (`equations_around` says
+   where they are made). The search checks it on every state reached. *)
 Definition layers_home (m : machine) :=
-  forall h f v, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> made_inside m (frame_of m (gid h)) f = true.
+  forall h f v b n, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> fact_of_code f = Owned b n ->
+  made_inside m (frame_of m (gid h)) f = true.
 
 Theorem reached_layers_home m : reached m -> layers_home m.
 Admitted.
@@ -245,10 +248,10 @@ Definition makes (x : group) (f : nat) : bool :=
   | Owned b _ => match kind x with Try b' => Nat.eqb b b' | Block q => Nat.eqb b (key_of q []) | _ => false end
   end.
 
-(* Stronger than layers_home: every fact in a group's layer, Root's
-   aside, was made on the group's own way up to its frame. *)
+(* Stronger than layers_home: every block's fact in a group's layer,
+   Root's aside, was made on the group's own way up to its frame. *)
 Definition layers_on_way (m : machine) :=
-  forall h f v, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v ->
+  forall h f v b n, In h (groups m) -> gid h <> [] -> find (layer h) f = Some v -> fact_of_code f = Owned b n ->
   existsb (fun x => match find_group m x with Some y => makes y f | None => false end) (to_frame m (gid h)) = true.
 
 Theorem reached_shaped m : reached m -> shaped m.

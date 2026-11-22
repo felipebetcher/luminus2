@@ -443,13 +443,13 @@ condition hold by itself or a scan cost the size of a space:
   it is taken. Machine.v's `replays` holds with freezing in, but a
   freeze is a group's step, not a step of the run's task.
 
-`machine/quick.sh` checks it in about a minute: every case of the
-catalogue against `Design.v` (143 alike; 17 where `Design.v` waits and
-the machine refuses the block and names what it waited on; 2
+`machine/quick.sh` checks it in about a minute and a half: every case
+of the catalogue against `Design.v` (143 alike; 17 where `Design.v`
+waits and the machine refuses the block and names what it waited on; 2
 explained), every counterexample found so far in every order, about
 4,000 systems of the search's families and a random search, each in
 every order, comparing verdicts with `Design.v` and checking every
-invariant below on each state, about 900 thousand, and on every machine
+invariant below on each state, about a million, and on every machine
 a set-aside trial gives back. Seven programs read a fact whole, each in
 every order: a total after three writers, a write after the freeze that
 changes nothing, two that move the total (both fault in every order),
@@ -464,17 +464,16 @@ The theorems of this table are of Machine.v as it was at `f141ee57`,
 where a hole was a cell filled once. Since the holes became a store of
 equations, `rules/check.sh` builds to `rules/Alike.v`, with `alike`
 restated over the store: a layer's owned facts by their latest value,
-its equations and its obligations as multisets. `rules/Respect.v` stops
-at `layer_of_alike`, the first lemma that reads a layer whole. What
-the store gives is proved in `rules/StoreOutcomes.v`, and its fuel is
+its equations as a multiset. `rules/Respect.v` stops at
+`layer_of_alike`, the first lemma that reads a layer whole. What the
+store gives is proved in `rules/StoreOutcomes.v`, and its fuel is
 enough for every unification (`unify_fuel_enough`). The search checks
-on every state it reaches that alike machines step alike
-(`search/README.md`, "The holes' store"). They do not: in program 11 a
-read inside a round sees what an enclosing round told of a hole made
-outside it, and the verdict follows the order of the equations, so
-`alike_step` and `ends_alike` are false of Machine.v as it stands.
-`rules/README.md`, "The holes' store", says what would have to change
-and what is left.
+on every state it reaches that alike machines step alike, that the
+layers of every chain agree as a step ends, and local confluence, on
+every program of the holes' store by hand and at random, with
+attempts, trials and rounds nested (`search/README.md`, "The holes'
+store"); nothing fails. `rules/README.md`, "The holes' store", says
+what is left.
 
 | What | Theorem (file) | Rests on |
 |---|---|---|

@@ -124,8 +124,8 @@ way on a "no".
 | A record taken where it holds is the run done again: from where the run's first task stands, the run's steps reach what taking the record leaves (its tells told in turn, its answer given), up to the order of the tasks; or the same conflict | `replays` (Memory.v) | nothing |
 | Taken where each read answers as it did and no tell would wait, all checked before telling anything (what the Rust record checks), the record is the run done again: each tell only grows what the reads after it see | `takes` (Grows.v) | `reached_invariants` and `reached_reads_join` (Invariants.v): assumed, checked by the search and `Machine::audit` |
 | Rules where no question assumes anything of itself reach no round | `reached_unrounded` (Unrounded.v) | nothing |
-| What the holes' store gives, a clash, the head a hole leads to, entailment, whether layers and obligations agree, the store of layers that agree, depends on the equations read as a set and only grows with them; what a read of entailment waits on, up to the classes of the store | `unify_order_free`, `unify_grows`, `hole_head_grows`, `hole_entails_grows`, `agree_order_free`, `agree_grows`, `store_of_order_free`, `hole_waits_up_to_class` (StoreOutcomes.v) | terms of finite size; for the machine's store, the reads of what finished (`store_of_made`, `named_in`) |
-| Machine.v's fuel finishes every unification and every walk, so no store, read, tell, script or check of what is owed is cut short | `unify_steps`, `unify_fuel_enough`, `walk_fuel_enough`, `store_of_finishes` (StoreOutcomes.v) | a term is made after its parts: their codes are smaller |
+| What the holes' store gives, a clash, the head a hole leads to, entailment, the store of layers that agree, depends on the equations read as a set and only grows with them; what a read of entailment waits on, up to the classes of the store | `unify_order_free`, `unify_grows`, `hole_head_grows`, `hole_entails_grows`, `store_of_order_free`, `hole_waits_up_to_class` (StoreOutcomes.v) | terms of finite size; for the machine's store, the reads of what finished (`store_of_made`, `named_in`) |
+| Machine.v's fuel finishes every unification and every walk, so no store, read, tell or script is cut short | `unify_steps`, `unify_fuel_enough`, `walk_fuel_enough`, `store_of_finishes` (StoreOutcomes.v) | a term is made after its parts: their codes are smaller |
 | Two task steps from a reached machine meet again, two groups' steps, and a task's and a group's, a round started again among them | `diamond_tasks` (DiamondTasks.v), `diamond_groups`, `diamond_task_group` (DiamondGroups.v) | the invariants of a reached machine (Invariants.v), checked by the search; the cases where a round is kept as its rule answers, taken as given here and proved in DiamondRounds.v |
 
 ## Not proved
@@ -168,49 +168,36 @@ files build to `Alike.v`, and `Respect.v` stops at `layer_of_alike`.
 
 What stands:
 - `alike` (Independence.v) compares a layer's owned facts by their
-  latest value, its equations as a multiset, and its obligations as a
-  multiset, each with its equations and holes as multisets. The search
-  merges only machines that are the same but for the order of lists and
-  of an owned fact's values, and checks the rest: two machines reached
-  that are alike step to alike machines and end alike (`alike_steps`),
-  the log left out as `alike` leaves it.
+  latest value and its equations as a multiset. The search merges only
+  machines that are the same but for the order of lists and of an owned
+  fact's values, and checks the rest: two machines reached that are
+  alike step to alike machines and end alike (`alike_steps`), the log
+  left out as `alike` leaves it.
 - The invariants of the holes, stated in Invariants.v and checked by the
   search on every state: `consistent` and `reads_join` are of owned
   facts; `equations_around`, each equation of a layer names only holes
   made around it (a tell waits until they are); `layers_agree`, the
-  layers from a group out to the innermost round have a unifier as a
-  step ends (a group whose layer the store around refutes fails then).
+  layers of every group's chain have a unifier as a step ends (a group
+  whose script the store around refutes fails then, a round with the
+  attempt around it).
 - What the store gives (StoreOutcomes.v), for terms of finite size: a
   finished unification is right (`unify_correct`), so a clash, the head
-  a hole leads to, entailment and whether layers and obligations agree
-  depend on the equations read as a set and only grow with them. The
-  store of layers is the same in every order where the layers agree;
-  where they disagree it follows their order. What a read of entailment
-  waits on is the same up to the classes of the store
-  (`hole_waits_up_to_class`), not as a set (`waits_follow_order`).
+  a hole leads to and entailment depend on the equations read as a set
+  and only grow with them. The store of layers is the same in every
+  order where the layers agree; where they disagree it follows their
+  order, which `layers_agree` rules out where a read or a tell is made.
+  What a read of entailment waits on is the same up to the classes of
+  the store (`hole_waits_up_to_class`), not as a set
+  (`waits_follow_order`).
 - The fuel only refuses. A unification or walk cut short answers
-  nothing (`store_of`, `named`, `agree` give None, and their readers
-  block or refuse), and the fuel Machine.v derives from what a
-  unification reads is enough for every one, where a term is made after
-  its parts (`unify_steps`, `unify_fuel_enough`, `walk_fuel_enough`,
+  nothing (`store_of` and `named` give None, and their readers block or
+  refuse), and the fuel Machine.v derives from what a unification reads
+  is enough for every one, where a term is made after its parts
+  (`unify_steps`, `unify_fuel_enough`, `walk_fuel_enough`,
   `store_of_finishes`). The search and the catalogue run with a
   constant in its place.
 
 What is left:
-- A defect of the design, which comes before any port. A read of a
-  hole made inside a round joins the layers past the round
-  (`read_store`), so it sees what an enclosing round that is not linked
-  told of a hole made outside it. No group answers for that against
-  the store the read joins: `layers_agree` reaches only out to the
-  innermost round, and `owing_refuted` passes a linked group over where
-  the store around it already disagrees. Program 11 of the holes'
-  search (`../search/README.md`, "The holes' store") ends refused in some orders
-  and answered in others; 11b, an attempt in place of the inner round,
-  ends alike, but machines alike in it step apart. So `alike_step` and
-  `ends_alike` are false of `../Machine.v` as it stands. Either a read
-  must leave out every equation no group answers for against what the
-  read joins, or every group whose equations a read reaches past a
-  round must answer for them against that store.
 - `Respect.v` over the restated `alike`: every read of the store from
   alike machines answers alike, by `unify_order_free`,
   `store_of_order_free` and `head_grows` with the derived fuel, given
@@ -224,13 +211,20 @@ What is left:
 - The failures at the end of a step are bounded by the groups the
   machine holds, those set aside included (`all_groups`): each failure
   takes one away for good. Not yet proved.
+- `equations_around` and `layers_agree` are stated, and checked by the
+  search, but have no `reached_` theorem. `layers_agree` holds where a
+  step has ended, not between a tell and the failures that end it, so
+  a proof over the machine reads the store only of a machine a step
+  ended in. Preserved.v proves its invariants through the steps of
+  tasks and groups; a failure at the end of a step is no such step, so
+  `step_ends` needs a lemma of its own.
 - The case analyses by fact of `DiamondTasks.v`, `DiamondGroups.v` and
   `DiamondRounds.v` redone over the store, with the new cases: a tell
-  of an equation; a script entailed or refuted, now of every attempt and
-  trial for its own layer; the failure of refuted groups at the end of a
-  step, innermost first; a run cleared, which leaves its obligation in
-  the round (named by the round's group and what the run assumed); and
-  a group kept, which moves what it owes into the group around.
+  of an equation; a script entailed or refuted, now of every group for
+  its own layer, rounds included; the failure of refuted groups at the
+  end of a step, the earliest in the text first; a round cleared only
+  once its script is entailed; and a round kept, which joins its
+  equations into its frame.
 
 ## Facts read whole
 
