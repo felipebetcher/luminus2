@@ -361,8 +361,9 @@ top of the module.
   `Kept` is not `Send` today, so the tests take a pause up at another
   height of the stacks, and not on another thread.
 
-**The cost of a call** (**measured**, release, a recursion of 2^21
-calls that end at once, by `thread_counts`): a plain call 10
+**The cost of a call** (**measured** before the changes of "The cost
+of a call, part by part", release, a recursion of 2^21 calls that end
+at once, by `thread_counts`): a plain call 10
 instructions, a waiting call 116, a read of the state 33 more, a waiting
 call run as a nested run from plain code 388.
 
@@ -735,6 +736,40 @@ engine's counts unchanged at each.
   which wrote it to the stack and read it back. Under Miri, which runs
   no assembly, it is still the address of a local. −1.2G.
 
+In all, 18.5G less, about 83 instructions for each of the 223M calls:
+the lookups about 41, the one stack and its mark about 29, the typed
+owned values and the stack pointer about 12 together.
+
+**The state's type, not built.** `Run::state::<S>` checks at run time
+that the run's state is an `S` (`TypeId`), and that it is not lent.
+Checking the type when the program is compiled needs the state's type
+in the type of the run, `Run<'run, 'frame, S>`, and that changes what a
+writer writes:
+
+- Every `#[waits]` function's plain function takes `Entry<'run, 'call,
+  S, L>`, and its coroutine resumes with `Run<'run, '_, S>`. The macro
+  cannot make the function generic over `S`: a body that calls a plain
+  helper taking the checker's `Run` fixes `S`, and a generic parameter
+  cannot be fixed. So the macro must be told `S`: by a path every crate
+  defines (`crate::RunState`), or by the attribute (`#[waits(state =
+  S)]`), which the executor's tests need, as they drive runs of several
+  states.
+- The 11 plain helpers of the checker that name `Run<'_, '_>` (`step`,
+  `charge`, `read_mark`, ...) name it through an alias of the crate,
+  `type Run<'run, 'frame> = luminus_rules::Run<'run, 'frame,
+  Computing>`, so their text stays and their imports change.
+- `Waitable<'run>` becomes `Waitable<'run, S>`; a request of the engine
+  is `Waitable` for every `S`. `drive` takes a call of its `S`.
+- A run nested in another, of another state, must not be reached by a
+  `Run` of the outer one: `Run` is then `!HoldsNoValues`, so no call
+  handed to `drive` holds one.
+- The loan flag stays: a closure lent the state holds `run`, and could
+  ask for the state again.
+
+What it would save is the comparison of the type, a few instructions of
+each read of the state; the lookup of the state's thread-local, which
+was most of the read, went with the first change.
+
 ## How it fits the engine
 
 What the engine is today (read from `luminus_machine`, `luminus_rules`):
@@ -962,10 +997,11 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
 
 ## Risks, and what stays open
 
-- **The cost of a call.** A waiting call that ends at once costs about
-  106 instructions over a plain call (**measured**). Its parts: the
-  thread-local lookup of the stacks, the mark, the reserve, the native
-  stack check, the run in place, the free of its lists. Whether calls
+- **The cost of a call.** A waiting call that ends at once cost about
+  106 instructions over a plain call (**measured** at step 3), and about
+  83 fewer on average since (the cost of a call, part by part). Its
+  parts now: the mark, read in a register, the reserve, the native stack
+  check, the run in place, and one comparison to free what it made. Whether calls
   that end at once can be made cheaper with rustc still checking every
   borrow (by the executor, or by rustc inlining a coroutine begun and
   resumed at once) stays open.
@@ -1015,6 +1051,7 @@ was plain, a stop on it fell back to replay; after step 8 no path is.
   alike.
 - The one computation no rule drives is the words of a fault
   (`for_words`), which writes `?` where its run would wait.
-- Release costs 5.4% more than replay did on the programs net. Steps 9
+- Release is 222.22G on the programs net, under the 228.41G of the
+  base with replay (the cost of a call, part by part). Steps 9
   (`GrowingStack` and `deeper` out of the computations) and 10 (rules'
   bodies on the frame stack) are not built.
