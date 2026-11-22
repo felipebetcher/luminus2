@@ -191,7 +191,13 @@ fn said_of<'w, R: luminus_rules::Rules<'w, Elaborating<'w>>>(
             .find(|fault| member.is_none() || fault.member == member)
     });
     let Some(fault) = fault else {
-        return CoreSaid::Stopped(format!("{refusal:?}"));
+        let failures: Vec<String> = machine
+            .failures()
+            .iter()
+            .take(3)
+            .map(|(_, failure)| format!("{failure:?}"))
+            .collect();
+        return CoreSaid::Stopped(format!("{refusal:?} {}", failures.join("; ")));
     };
     if let Wrong::Unwritten(form) = fault.wrong {
         return CoreSaid::Apart(form);

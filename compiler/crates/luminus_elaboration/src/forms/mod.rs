@@ -233,8 +233,7 @@ pub(crate) fn unwritten<'w, 'b>(
     question: NodeTerm,
     world: &'w Elaborating<'b>,
 ) -> Result<Written, Refusal> {
-    let (hole, _) = world.node_asked(question);
-    Err(world.node_fault(hole, Wrong::Unwritten(question.form.name())))
+    Err(world.node_fault(Wrong::Unwritten(question.form.name())))
 }
 
 /// What a rule for a node reads of the hole it writes: the statement, the
@@ -328,6 +327,66 @@ pub(crate) fn part<'w, 'b>(
         .world
         .growing()
         .unknown(depth, cell, &renaming)
-        .map_err(|_| world.node_fault(cell, Wrong::Malformed))?;
+        .map_err(|_| world.node_fault(Wrong::Malformed))?;
     Ok((cell, mention))
+}
+
+/// The binders written by the `Binder` nodes `nodes` of `at`'s statement,
+/// at `scope` with the names `locals`: a type hole for each, under the
+/// binders before it. The binders, and the scope and the names under all
+/// of them.
+#[rule]
+pub(crate) fn binders<'w, 'b>(
+    at: At<'b>,
+    nodes: luminus_rules::Array<Node>,
+    (scope, locals): (Scope, Locals),
+    world: &'w Elaborating<'b>,
+) -> Result<(luminus_rules::Array<luminus_terms::Binder>, Scope, Locals), Refusal> {
+    let checker = &world.world;
+    let mut written = luminus_rules::Array::new();
+    let (mut scope, mut locals) = (scope, locals);
+    for index in luminus_rules::indices(0..nodes.len()) {
+        let node = nodes.read(world)[index];
+        let luminus_syntax::BinderForm::Binder {
+            name,
+            declared_type,
+            default: None,
+        } = at.statement.binder(node)
+        else {
+            return Err(world.node_fault(Wrong::Unwritten(
+                "a binder with a default, given back or variadic",
+            )));
+        };
+        let (_, type_) = part(
+            at,
+            (declared_type, Reading::Value),
+            (scope, locals, TypeOfHole::None),
+            world,
+        )
+        .await?;
+        let value =
+            luminus_checker::value_at(checker.asked_at(scope, type_), type_, checker).await?;
+        let text = at.statement.token_text(name);
+        written = written.with(
+            luminus_terms::Binder {
+                type_,
+                name: Some(checker.growing().name(text)),
+                mark: None,
+                constant: false,
+                default: luminus_terms::Default::Written,
+            },
+            world,
+        );
+        scope = checker.scope_bound(scope, value);
+        locals = world.locals_with(locals, &[Some(name)]);
+    }
+    Ok((written, scope, locals))
+}
+
+/// A kind hole: the kind of a function or a function type that writes no
+/// mark, which the checker's rule finds.
+#[rule]
+pub(crate) fn kind_hole<'w, 'b>(world: &'w Elaborating<'b>) -> Result<Cell, Refusal> {
+    let _ = world;
+    Ok(luminus_rules::hole().await)
 }

@@ -99,11 +99,7 @@ impl<'b> Elaborating<'b> {
 
     /// A refusal of a rule for a node: placed at the node of the
     /// innermost hole whose question sees it (`holes.rs`).
-    pub(crate) fn node_fault(
-        &self,
-        _hole: Cell,
-        wrong: luminus_checker::Wrong,
-    ) -> luminus_rules::Refusal {
+    pub(crate) fn node_fault(&self, wrong: luminus_checker::Wrong) -> luminus_rules::Refusal {
         self.world.block_refusal(wrong)
     }
 

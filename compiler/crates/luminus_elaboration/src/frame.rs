@@ -18,7 +18,8 @@
 //!   bodies make, which the syntax does not say.
 //!
 //! The terms the frame holds are placeholders that nothing reads: each
-//! declaration is told by the try.
+//! declaration is told by the try. A term kept beside them mentions each
+//! import, so the frozen frame keeps them all in the order of `imported`.
 //!
 //! Time: O(the tokens of the block's statements), and a lookup of the
 //! names for each name token.
@@ -191,8 +192,27 @@ impl Frame {
                 builder.close_cycle(&cycle);
             }
         }
+        // A block keeps only the imports its terms reach, numbered by first
+        // appearance: a term kept beside the members mentions each, in
+        // the order the targets were given.
+        let targets: Vec<_> = imported_in_order
+            .iter()
+            .map(|(block, member)| builder.import(block, *member))
+            .collect();
+        let mut kept = Vec::new();
+        if let Some((&first, rest)) = targets.split_first() {
+            let head = builder.mention(first, None);
+            let arguments: Vec<_> = rest
+                .iter()
+                .map(|&target| builder.mention(target, None))
+                .collect();
+            kept.push(builder.application(head, &arguments));
+        }
+        let (block, _) = builder
+            .freeze_keeping(&kept)
+            .expect("a frame of placeholders");
         Frame {
-            block: builder.freeze().expect("a frame of placeholders"),
+            block,
             members,
             imports,
             imported: imported_in_order,

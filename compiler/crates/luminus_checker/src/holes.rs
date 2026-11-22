@@ -124,6 +124,13 @@ impl World<'_> {
         self.scope_where(context, under.clock, member)
     }
 
+    /// The scope under one more variable, of the type `type_`, which no
+    /// binding gives a value.
+    pub fn scope_bound(&self, scope: Scope, type_: crate::values::Value) -> Scope {
+        let (under, member) = self.scope_parts(scope);
+        self.scope_where(self.bound(under.context, type_), under.clock, member)
+    }
+
     pub(crate) fn scope_parts(&self, scope: Scope) -> (ReadUnder<()>, luminus_terms::Member) {
         *self.scopes.get(scope.0)
     }
