@@ -257,17 +257,21 @@ the call turns around.
   it waits. The shortcut that compares two calls of one definition as
   written applies only where neither mentions a hole, so it never
   decides one.
-- **What requiring costs.** Measured on `explore/fits-required`: every
-  caller of the conversion and of the class-fit question requires in
-  place of asking. On the programs net the checker goes from 220.2G to
-  235.8G instructions (+7.1%), for 1,275,738 requirements, about 12.2k
-  instructions each. 95.3% of them never wait. So the engine runs a
-  requirement in place, as a question on the requirer's task, and moves
-  it to a task of its own only where it waits, which costs a copy of its
-  frames. The same run shows a conflict losing its message: the
-  engine's requirement keeps only `Failure::Unmet(question, told)` and
-  drops the refusal's data (8,404 mutants of the oracle net refused with
-  no fault). A conflict from a requirement keeps the refusal it gave.
+- **What requiring costs.** Every caller of the conversion and of the
+  class-fit question requires (`explore/required-in-place`). The engine
+  runs a requirement in place, on the requirer's task, and moves it to a
+  task of its own only where it cannot go on. A conflict keeps in the
+  log what the question gave, so every fault of the oracle net is what it
+  was. On the programs net the checker goes from 220.35G to 226.3G
+  instructions (+2.7%), for about 1.28M requirements. Running in place
+  took back little of the cost. What remains is that each comparison is
+  a question of its own: interning it and its key, opening it, recording
+  it in the memory and starting its frame cost about 4k instructions
+  each.
+- **A requirement of a computation** would take that back: the engine
+  would run a body in place, as it runs a requirement now, with a
+  refusal of it a conflict. The comparison would stay a call, with
+  nothing interned or recorded, and still could not be caught. Not built.
 - **Only unification tells a hole.** Every other rule says what it
   found of one by requiring `same`: the term the elaborator wrote for a
   node, an instance, a default, the moves of the token search. The
