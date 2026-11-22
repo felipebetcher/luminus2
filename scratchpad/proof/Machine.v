@@ -26,6 +26,12 @@
    - A block given as having left is not asked.
    - A `Final` read of a fact declared read whole is answered by the
      group that freezes the fact; Design.v waits for a final answer.
+   - The holes are one store of equations joined by unification ("the
+     holes", below), where Design.v fills each hole once with a value. A
+     value that refers to a hole is that hole; `Final` of a hole reads
+     its rigid head, and `AtLeast` of a hole whether the store entails
+     it. A tell of a hole made outside the frame stands in the frame, and
+     the frame is kept once the store around entails it.
 
    - A task is a program running, with the frames it returns to. A task
      whose read cannot answer has no step: it is blocked, and it steps
@@ -68,15 +74,14 @@
      joined into the group around fact by fact, by each fact's join, and
      where a join refuses the group around fails (Oz's merge); failed, it
      is dropped. So no read sees less after a step than before.
-   - A tell stands on a fact made in the frame (C1): a hole made in it,
-     or, in a block's try, the block's facts. A name is never told.
-     A tell of a hole made around the frame, or of the block's own fact
-     inside an attempt, is an ask: it steps where the fact holds the
-     value already, fails where the join refuses, and is blocked
-     otherwise. A tell of a hole made nowhere around the task waits until
-     it is: a hole made around a frame never moves into it, so whether a
-     tell is a tell or an ask does not follow the order. Another block's
-     fact has one teller: a tell of it fails.
+   - A tell of a block's fact stands on a fact made in the frame (C1):
+     in a block's try, the block's facts. A name is never told. A tell of
+     the block's own fact inside an attempt is an ask: it steps where the
+     fact holds the value already, fails where the join refuses, and is
+     blocked otherwise. Another block's fact has one teller: a tell of it
+     fails. A tell of a hole is an equation, told in the teller's group
+     whichever holes it names; a tell of a hole made nowhere around the
+     task waits until it is.
    - A conflict is permanent the moment it is met, whether a tell, a
      check or the join of a kept group meets it (`conflict`): the attempt
      it is in fails at once, dropped with what is inside it, and gets one
@@ -257,14 +262,17 @@ Record machine := Machine {
   steps : nat;
 }.
 
+(* A value, as the holes' store reads it: a reference to a hole, or a
+   rigid head over arguments. An atom is a head with none. *)
+Inductive shape := Refers (hole : nat) | Rigid (head : nat) (args : list nat).
+
 Section Machine.
 Variable improve : nat -> nat -> nat -> option nat.
 Variable final : nat -> nat -> bool.
 Variable whole : nat -> option nat.       (* each fact read whole, with the value it starts from *)
 Variable cells_of : nat -> list nat.
-(* A value's rigid head and its arguments, as the terms give them; None
-   where it has no parts: a hole, a name, or an atom, its own head. *)
-Variable parts : nat -> option (nat * list nat).
+(* A value as the terms give it: a hole, or a rigid head over arguments. *)
+Variable shape_of : nat -> shape.
 Variable rule : nat -> prog.
 Variable declare : nat -> declared.
 
@@ -449,100 +457,129 @@ Definition view_layer (l : list (nat * nat)) : list (nat * nat) :=
    efficient unification algorithm", TOPLAS 1982): two rigid heads apart,
    or a hole that would hold a term that holds it, is a conflict. It is
    concurrent constraint programming's Herbrand system (Saraswat, 1993),
-   as Oz runs it. A layer holds what was bound in it, each hole at most
-   once on a chain, to a value that may name other holes: a handle,
-   nothing copied. What a group sees is the unifier of the layers of its
-   chain, from the innermost out, so that where two layers disagree (a
-   round's and its frame's) the inner one is seen, as a join that refuses
-   keeps the inner value.
+   as Oz runs it, with a space for each group. A layer holds the
+   equations told in it, every one, as told: a multiset, the same in
+   every order, whose meaning is their unifier. A value is a handle: an
+   equation names it, and nothing is copied. What a group sees is the
+   unifier of the layers of its chain, from the innermost out, so that
+   where two layers disagree (a round's and its frame's) the inner one is
+   seen, as a join that refuses keeps the inner value.
 
-   A tell of an equation is a tell where every binding it adds is of a
-   hole made in the frame (C1); one that binds a hole made outside is an
-   ask, entailment in CCP: it steps where the store entails it already,
-   fails where it clashes, and waits otherwise (Oz's spaces test
-   entailment so: bind the local variable first, and see whether a
-   global one was bound). Of two holes, the one made in the frame is the
-   one bound.
+   A tell of an equation stands in the teller's group, whichever holes it
+   binds: a conflict with what the group sees is a conflict there. What a
+   frame says of the holes made outside it, its script, is entailed or
+   refused by the store around it only where the frame is kept: until the
+   store around entails it, the frame waits on a hole its script binds
+   (it is not stable); where the store around refuses it, the frame
+   fails. This is how Oz decides a space (Schulte, "Programming
+   Constraint Services", 2002): bind the local variable first, and see
+   whether a global one was bound.
 
    A hole is read by what no raise changes: its rigid head (`Final`),
    once it has one, and whether the store entails it equal to a value
    (`AtLeast`). Its parts are read through holes of the reader's own: a
-   tell of the head over fresh holes, entailed once the head is read,
-   binds them to the arguments. The model's fuel is a limit that only
-   blocks: a unification it cuts short has no step. *)
-Definition rigid (v : nat) : nat * list nat := match parts v with Some p => p | None => (v, []) end.
+   tell of the head over fresh holes binds them to the arguments. The
+   model's fuel is a limit that only blocks: a unification it cuts short
+   has no step. *)
 Definition hole_key (x : nat) : nat := fact_code (Made x).
 
-Fixpoint walk (fuel : nat) (s : list (nat * nat)) (v : nat) : nat :=
+(* The unifier: each hole bound to a value, or to another hole. It is
+   made from the equations where it is read, and no step keeps it. *)
+Inductive bound := To_value (v : nat) | To_hole (c : nat).
+(* Where a hole or a value leads: an unbound hole, or a value with a
+   rigid head. *)
+Inductive lead := At_hole (c : nat) | At_term (v head : nat) (args : list nat).
+(* One side of an equation: a hole named, or a value. *)
+Inductive side := Of_hole (c : nat) | Of_value (v : nat).
+
+Fixpoint walk (fuel : nat) (s : list (nat * bound)) (c : nat) : lead :=
   match fuel with
-  | 0 => v
-  | S n => if is_hole v then match find s (hole_key v) with Some w => walk n s w | None => v end else v
+  | 0 => At_hole c
+  | S n => match find s c with
+           | None => At_hole c
+           | Some (To_hole c') => walk n s c'
+           | Some (To_value w) => match shape_of w with Refers c' => walk n s c' | Rigid h a => At_term w h a end
+           end
   end.
 (* No chain of bindings is longer than the store: the occurs check keeps
    it free of cycles. *)
-Definition resolve (s : list (nat * nat)) (v : nat) := walk (S (length s)) s v.
+Definition resolve (s : list (nat * bound)) (x : side) : lead :=
+  match x with
+  | Of_hole c => walk (S (length s)) s c
+  | Of_value v => match shape_of v with Refers c => walk (S (length s)) s c | Rigid h a => At_term v h a end
+  end.
 
 (* Whether hole [x] occurs in [v] under [s]; None where the fuel ran out. *)
-Fixpoint occurs (fuel : nat) (s : list (nat * nat)) (x v : nat) : option bool :=
+Fixpoint occurs (fuel : nat) (s : list (nat * bound)) (x : nat) (v : side) : option bool :=
   match fuel with
   | 0 => None
   | S n =>
-      let w := resolve s v in
-      if is_hole w then Some (Nat.eqb w x) else
-      fold_right (fun a acc => match acc with
-                               | Some true => Some true
-                               | Some false => occurs n s x a
-                               | None => match occurs n s x a with Some true => Some true | _ => None end
-                               end) (Some false) (snd (rigid w))
+      match resolve s v with
+      | At_hole c => Some (Nat.eqb c x)
+      | At_term _ _ args =>
+          fold_right (fun a acc => match acc with
+                                   | Some true => Some true
+                                   | Some false => occurs n s x (Of_value a)
+                                   | None => match occurs n s x (Of_value a) with Some true => Some true | _ => None end
+                                   end) (Some false) args
+      end
   end.
 
-Inductive unified := Solved (s : list (nat * nat)) | Clashes | Spent.
+Inductive unified := Solved (s : list (nat * bound)) | Clashes | Spent.
 
 (* [s] with the equations [eqs] solved into it; a binding is added at the
-   head, so what an equation adds is a prefix. *)
-Fixpoint unify (fuel : nat) (local : nat -> bool) (s : list (nat * nat)) (eqs : list (nat * nat)) : unified :=
+   head, so what equations add is a prefix. Of two holes, a [local] one is
+   bound. *)
+Fixpoint unify (fuel : nat) (local : nat -> bool) (s : list (nat * bound)) (eqs : list (side * side)) : unified :=
   match fuel with
   | 0 => Spent
   | S n =>
       match eqs with
       | [] => Solved s
       | (a, b) :: rest =>
-          let a' := resolve s a in
-          let b' := resolve s b in
-          let bind x t := match occurs n s x t with
-                          | Some false => unify n local ((hole_key x, t) :: s) rest
-                          | Some true => Clashes
-                          | None => Spent
-                          end in
-          if Nat.eqb a' b' then unify n local s rest
-          else if is_hole a' && (local a' || negb (is_hole b')) then bind a' b'
-          else if is_hole b' then bind b' a'
-          else let (h, xs) := rigid a' in
-               let (k, ys) := rigid b' in
-               if Nat.eqb h k && Nat.eqb (length xs) (length ys) then unify n local s (combine xs ys ++ rest)
-               else Clashes
+          let bind x to := match occurs n s x (match to with To_hole c => Of_hole c | To_value v => Of_value v end) with
+                           | Some false => unify n local ((x, to) :: s) rest
+                           | Some true => Clashes
+                           | None => Spent
+                           end in
+          match resolve s a, resolve s b with
+          | At_hole x, At_hole y => if Nat.eqb x y then unify n local s rest
+                                   else if local x || negb (local y) then bind x (To_hole y) else bind y (To_hole x)
+          | At_hole x, At_term v _ _ => bind x (To_value v)
+          | At_term v _ _, At_hole y => bind y (To_value v)
+          | At_term _ h xs, At_term _ k ys =>
+              if Nat.eqb h k && Nat.eqb (length xs) (length ys)
+              then unify n local s (map (fun e => (Of_value (fst e), Of_value (snd e))) (combine xs ys) ++ rest)
+              else Clashes
+          end
       end
   end.
 Definition unify_fuel := 4096.
 
-(* The bindings [x = v] adds to [s]. *)
-Definition added (local : nat -> bool) (s : list (nat * nat)) (x v : nat) : unified :=
-  match unify unify_fuel local s [(x, v)] with
+(* An equation told of hole [x]. *)
+Definition equation (x v : nat) : side * side := (Of_hole x, Of_value v).
+
+(* The bindings equations add to [s]. *)
+Definition added (local : nat -> bool) (s : list (nat * bound)) (eqs : list (nat * nat)) : unified :=
+  match unify unify_fuel local s (map (fun e => equation (fst e) (snd e)) eqs) with
   | Solved s' => Solved (firstn (length s' - length s) s')
   | u => u
   end.
 
-(* The holes' bindings a layer holds, as equations, the earliest first. *)
-Definition bindings (l : list (nat * nat)) : list (nat * nat) :=
-  flat_map (fun e => match fact_of_code (fst e) with Made x => [(x, snd e)] | Owned _ _ => [] end) (rev (view_layer l)).
+(* The equations a layer holds, the earliest first; and what it holds of
+   the other facts. *)
+Definition equations (l : list (nat * nat)) : list (nat * nat) :=
+  flat_map (fun e => match fact_of_code (fst e) with Made x => [(x, snd e)] | Owned _ _ => [] end) (rev l).
+Definition owned_part (l : list (nat * nat)) : list (nat * nat) :=
+  filter (fun e => match fact_of_code (fst e) with Made _ => false | Owned _ _ => true end) l.
 
 (* The unifier of the layers of [gs], innermost first; an equation the
    layers inside it refuse is passed over. *)
-Definition store_of (m : machine) (local : nat -> bool) (gs : list (list nat)) : list (nat * nat) :=
-  fold_left (fun s g => fold_left (fun s e => match unify unify_fuel local s [e] with Solved s' => s' | _ => s end)
-                                  (bindings (layer_of m g)) s) gs [].
+Definition store_of (m : machine) (local : nat -> bool) (gs : list (list nat)) : list (nat * bound) :=
+  fold_left (fun s g => fold_left (fun s e => match unify unify_fuel local s [equation (fst e) (snd e)] with Solved s' => s' | _ => s end)
+                                  (equations (layer_of m g)) s) gs [].
 
-(* Made in the frame of [g]: the holes a tell there may bind. *)
+(* Made in the frame of [g]. *)
 Definition local_of (m : machine) g (y : nat) : bool := made_here m g (hole_key y).
 (* What a tell in [g] is judged against: out to the innermost round. *)
 Definition tell_store (m : machine) g := store_of m (local_of m g) (upto_round m (chain m g)).
@@ -551,25 +588,48 @@ Definition read_store (m : machine) g (x : nat) :=
   store_of m (local_of m g)
     (filter (fun h => match round_around m h with Some r => made_inside m r (hole_key x) | None => true end) (chain m g)).
 
-(* Bindings recorded in [g]'s layer. *)
-Definition bound_in (m : machine) g (d : list (nat * nat)) : machine :=
-  fold_right (fun e m' => tell_in m' g (fst e) (snd e)) m d.
-
 (* The rigid head of hole [x], once it has one. *)
 Definition hole_head (m : machine) g (x : nat) : option nat :=
   if negb (is_hole x) then None else
-  let w := resolve (read_store m g x) x in
-  if is_hole w then None else Some (fst (rigid w)).
+  match walk (S (length (read_store m g x))) (read_store m g x) x with At_term _ h _ => Some h | At_hole _ => None end.
 (* Whether the store entails [x = v]. *)
 Definition hole_entails (m : machine) g (x v : nat) : bool :=
-  is_hole x && match added (local_of m g) (read_store m g x) x v with Solved [] => true | _ => false end.
-(* What a read or an ask of [x = v] waits on: a hole it would bind, made
-   outside the frame where one is, else the first. *)
+  is_hole x && match added (local_of m g) (read_store m g x) [(x, v)] with Solved [] => true | _ => false end.
+(* What a read of [x] waits on: the hole it would bind first. *)
 Definition hole_waits (m : machine) g (x v : nat) : nat :=
-  match added (local_of m g) (read_store m g x) x v with
-  | Solved d => match filter (fun e => negb (made_here m g (fst e))) d ++ rev d with e :: _ => fst e | [] => hole_key x end
+  match added (local_of m g) (read_store m g x) [(x, v)] with
+  | Solved d => match rev d with e :: _ => hole_key (fst e) | [] => hole_key x end
   | _ => hole_key x
   end.
+
+(* A frame's script against the store around it: entailed, refused with
+   an equation, or waiting on a hole made outside the frame that it would
+   bind. It is what the frame's work told: in the frame and in the trials
+   seen through into it. A round's tells are not its frame's until the
+   round is kept, and a round run again leaves none. A trial and a round
+   have no script of their own: their work is their frame's. *)
+Inductive script := Entailed | Refuses (x v : nat) | Pending (f : nat).
+Definition script_of (m : machine) g : script :=
+  match kind_of m g with
+  | Trial | Round _ _ _ _ | Root => Entailed
+  | _ =>
+      let in_round h := existsb (fun x => is_round m x && strictly m x g) (chain m (gid h)) in
+      let ours h := within m (gid h) g && same_path (frame_of m (gid h)) g && negb (in_round h) in
+      let inside y := existsb (fun h => ours h && existsb (Nat.eqb y) (made h)) (groups m) in
+      let eqs := flat_map (fun h => if ours h then equations (layer h) else []) (groups m) in
+      match added inside (tell_store m (up_of m g)) eqs with
+      | Solved d => match filter (fun e => negb (inside (fst e))) d with
+                    | e :: _ => Pending (hole_key (fst e))
+                    | [] => Entailed
+                    end
+      | Clashes => match eqs with (x, v) :: _ => Refuses x v | [] => Entailed end
+      | Spent => Pending 0
+      end
+  end.
+(* The hole a group waits on before it can be stable: one its script
+   binds, made outside it. *)
+Definition script_waits (m : machine) (h : group) : option nat :=
+  match script_of m (gid h) with Pending f => Some f | _ => None end.
 
 (* [v] told of [f] in [g]: refused where it conflicts with what the
    groups it is judged against hold of [f]; else [g]'s layer holds the
@@ -577,7 +637,7 @@ Definition hole_waits (m : machine) g (x v : nat) : nat :=
    tells and the groups around came in. *)
 Definition told_in (m : machine) g (f v : nat) : option machine :=
   match fact_of_code f with
-  | Made x => match added (local_of m g) (tell_store m g) x v with Solved d => Some (bound_in m g d) | _ => None end
+  | Made x => match unify unify_fuel (local_of m g) (tell_store m g) [equation x v] with Solved _ => Some (tell_in m g f v) | _ => None end
   | Owned _ _ =>
   let fits := match held_in m (upto_round m (chain m g)) f with
               | Some w => match improve f w v with Some _ => true | None => false end
@@ -665,7 +725,7 @@ Definition join_into (m : machine) u (l : list (nat * nat)) : machine + (nat * n
                 match acc with
                 | inr x => inr x
                 | inl m' => let '(f, v) := e in match told_in m' u f v with Some m'' => inl m'' | None => inr (f, v) end
-                end) (inl m) (rev (view_layer l)).
+                end) (inl m) (rev (view_layer (owned_part l)) ++ map (fun e => (hole_key (fst e), snd e)) (equations l)).
 
 (* A group kept: its layer is joined into the group around, its cells and
    what is still inside it go there, and a trial's frame forgets what was
@@ -877,21 +937,15 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
       Some (replace m1 i [goes_on t (k (Ok n))])
   | Ask q k => Some (replace m i [stays t (k (reading t q))])
   | Tell (Made x) v k =>
-      (* an equation: a tell where it binds only holes made in the frame,
-         else an ask of it; a name is never told *)
+      (* an equation, told in the teller's group; a name is never told,
+         and a hole made nowhere around the task is waited for *)
       let fails := Some (conflict m g (Clash (hole_key x) v)) in
-      if negb (is_hole x) then fails else
-      match added (local_of m g) (tell_store m g) x v with
-      | Clashes => fails
-      | Spent => None
-      | Solved d =>
-          if forallb (fun e => made_here m g (fst e)) d then Some (replace (bound_in m g d) i [stays t k])
-          else match added (local_of m g) (read_store m g x) x v with
-               | Solved [] => Some (replace m i [stays t k])
-               | Clashes => fails
-               | _ => None
-               end
-      end
+      if negb (is_hole x) then fails
+      else if negb (made_around m g (hole_key x)) then None
+      else match told_in m g (hole_key x) v with
+           | Some m1 => Some (replace m1 i [stays t k])
+           | None => match unify unify_fuel (local_of m g) (tell_store m g) [equation x v] with Spent => None | _ => fails end
+           end
   | Tell f v k =>
       let c := fact_code f in
       let fails := Some (conflict m g (Clash c v)) in
@@ -944,8 +998,11 @@ Definition step_task (m : machine) (i : nat) (t : task) : option machine :=
 (* What a blocked task waits on. *)
 Definition waits_on (m : machine) (t : task) : nat :=
   match prog_of t with
-  | Ask (AtLeast (Made x) v) _ | Tell (Made x) v _ => hole_waits m (group_of t) x v
-  | Ask (Final (Made x)) _ => if is_hole x then hole_key (resolve (read_store m (group_of t) x) x) else hole_key x
+  | Ask (AtLeast (Made x) v) _ => hole_waits m (group_of t) x v
+  | Ask (Final (Made x)) _ =>
+      if is_hole x then match walk (S (length (read_store m (group_of t) x))) (read_store m (group_of t) x) x with
+                        | At_hole c => hole_key c | At_term _ _ _ => hole_key x end
+      else hole_key x
   | Ask (AtLeast f _) _ | Ask (Final f) _ => fact_code f
   | Tell f _ _ => fact_code f
   | _ => 0
@@ -964,7 +1021,10 @@ Definition stable_in (m : machine) g home : bool :=
                     negb (within m (group_of t) g) ||
                     (negb (can_step m i t) &&
                      (opener t || answering t || untold (waits_on m t) || made_inside m home (waits_on m t) || has_left m (waits_on m t))))
-          (indexed (tasks m)).
+          (indexed (tasks m)) &&
+  (* a frame inside whose script waits, on a hole made inside [home] *)
+  forallb (fun h => negb (within m (gid h) g) ||
+                    match script_waits m h with Some f => made_inside m home f | None => true end) (groups m).
 (* Stable against its frame: nothing outside the frame can move it. *)
 Definition stable (m : machine) g : bool := stable_in m g (frame_of m g).
 
@@ -1020,7 +1080,11 @@ Definition stuck_inside (m : machine) g : list (list nat) :=
 
 (* What the tasks of a group refused as stuck waited on. *)
 Definition waited (m : machine) g : list (nat * met) :=
-  map (fun t => (block_of t, Waited (waits_on m t))) (filter (fun t => within m (group_of t) g) (tasks m)).
+  map (fun t => (block_of t, Waited (waits_on m t))) (filter (fun t => within m (group_of t) g) (tasks m)) ++
+  flat_map (fun h => match script_waits m h, kind_of m g with
+                     | Some f, Try b => [(b, Waited f)]
+                     | Some f, Block q => [(key_of q [], Waited f)]
+                     | _, _ => [] end) (filter (fun h => within m (gid h) g) (groups m)).
 
 (* The fact read whole that [t], inside [g], waits to read, where [g] can
    freeze it: it is told on [g]'s line to its frame. *)
@@ -1107,7 +1171,12 @@ Definition group_step (m : machine) g : option machine :=
              chooses its items, and its question answers once none is left *)
           | None, Block _ => or_else choose refuse
           | Some (Ok v), _ =>
-              or_else choose (if negb (blocked || open) then Some (keep m g v) else refuse)
+              or_else choose (if negb (blocked || open) then
+                                match script_of m g with
+                                | Refuses x w => Some (conflict m g (Clash (hole_key x) w))
+                                | _ => Some (keep m g v)
+                                end
+                              else refuse)
           | _, _ => refuse
           end
       end
@@ -1117,11 +1186,29 @@ Definition group_step (m : machine) g : option machine :=
 
 (* Every step enabled: each task that can step, then each group that has a
    step; or, where a write has moved a fact a group froze, only the fault. *)
+(* Every frame whose script the store around refuses fails, as the step
+   that made the store refuse it ends: a tell outside it, or a group kept
+   into a group around it, refutes what the frame said of the holes made
+   outside it (Oz fails a space so, as its parent's store grows). *)
+Fixpoint refuted (fuel : nat) (m : machine) : machine :=
+  match fuel with
+  | 0 => m
+  | S n => match List.find (fun h => match script_of m (gid h) with Refuses _ _ => true | _ => false end) (groups m) with
+           | Some h => match script_of m (gid h) with
+                       | Refuses x w => refuted n (conflict m (gid h) (Clash (hole_key x) w))
+                       | _ => m
+                       end
+           | None => m
+           end
+  end.
+Definition step_ends (m : machine) := refuted (length (groups m)) m.
+
 Definition enabled (m : machine) : list machine :=
   match moved_frozen m with Some (y, f, x) => [faulted m (FedBack f y x)] | None =>
+  map step_ends (
   flat_map (fun e => match step_task m (fst e) (snd e) with Some m' => [m'] | None => [] end) (indexed (tasks m)) ++
   flat_map (fun h => if same_path (gid h) [] then [] else
-                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m)
+                     match group_step m (gid h) with Some m' => [m'] | None => [] end) (groups m))
   end.
 
 Definition tick (m : machine) :=

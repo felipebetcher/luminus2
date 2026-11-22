@@ -42,7 +42,10 @@ let block_key i = key_of (block_kind i) []
 let rec value env = function
   | Lit n -> n | Var i -> (try List.nth env i with _ -> 0)
   | Term (h, args) -> Codes.make h (List.map (value env) args)
-let parts = Codes.parts
+(* A value as the holes' store reads it: a term, a hole, or an atom. *)
+let shape_of v =
+  if v >= Codes.term_base then (match Codes.parts v with Some (h, a) -> Rigid (h, a) | None -> Rigid (v, []))
+  else if Engine.is_hole v then Refers v else Rigid (v, [])
 (* The cells a value mentions: a cell's name, or those of a term's
    arguments. *)
 let rec cells_of v =

@@ -7,7 +7,9 @@
 
    ./wide SWEEP [count]                      every system of a sweep (below)
    ./wide named                              the programs written by hand
-       below, on A and on M in every order *)
+       below, on A and on M in every order
+   ./wide holes                              the programs of the holes'
+       store, by hand and DRAWS at random, on M in every order *)
 open Engine
 open Lang
 open Designs
@@ -122,7 +124,11 @@ let ending_of blocks (m : machine) =
 let fingerprint ?(log = true) (m : machine) =
   let s x = Marshal.to_string x [Marshal.Closures; Marshal.No_sharing] in
   let sorted f l = List.sort compare (List.map (fun x -> s (f x)) l) in
-  let group g = { g with layer = latest g.layer; made = List.sort compare g.made } in
+  (* a layer: the latest value of each fact a block owns, and every
+     equation of the holes, as a multiset *)
+  let layer l = latest (List.filter (fun (f, _) -> match fact_of_code f with Owned _ -> true | Made _ -> false) l)
+                @ List.sort compare (List.filter (fun (f, _) -> match fact_of_code f with Made _ -> true | Owned _ -> false) l) in
+  let group g = { g with layer = layer g.layer; made = List.sort compare g.made } in
   Digest.string (s (sorted Fun.id m.tasks, sorted group m.groups, sorted Fun.id m.awaiting, sorted Fun.id m.items,
                     sorted Fun.id m.aside, List.sort compare m.verdicts,
                     if log then sorted Fun.id m.said else []))
@@ -133,8 +139,8 @@ let fingerprint ?(log = true) (m : machine) =
    failed. *)
 let stays = ref (0, 0, None) and dropped_around = ref 0
 let check_settled l sys (m : machine) =
-  let settled m g = Engine.settled0 l.improve l.final cells_of parts l.rule l.declare m g in
-  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of parts l.rule l.declare m g in
+  let settled m g = Engine.settled0 l.improve l.final cells_of shape_of l.rule l.declare m g in
+  let group_step m g = Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare m g in
   let gs = List.filter (fun g -> g.gid <> []) m.groups in
   List.iter (fun g ->
       let g = g.gid in
@@ -147,7 +153,7 @@ let check_settled l sys (m : machine) =
           stays := (runs + 1, (if ok then fails else fails + 1), (if ok || first <> None then first else Some (show_sys sys))) in
         List.iteri (fun i t ->
             if not (Engine.within m t.group_of g) then
-              match Engine.step_task l.improve l.final cells_of parts l.rule l.declare m i t with Some m' -> after m' | None -> ())
+              match Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare m i t with Some m' -> after m' | None -> ())
           m.tasks;
         List.iter (fun h ->
             let h = h.gid in
@@ -195,10 +201,10 @@ let group_step_kind (m : machine) (h : group) (m' : machine) =
     | _ -> "refuse a stuck group"
 let labelled l (m : machine) =
   let ts = List.concat (List.mapi (fun i t ->
-      match Engine.step_task l.improve l.final cells_of parts l.rule l.declare m i t with
+      match Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare m i t with
       | Some m' -> [ (task_step m t m', t.group_of, m') ] | None -> []) m.tasks) in
   let gs = List.concat_map (fun h -> if h.gid = [] then [] else
-      match Engine.group_step l.improve l.final l.whole cells_of parts l.rule l.declare m h.gid with
+      match Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare m h.gid with
       | Some m' -> [ ("group: " ^ group_step_kind m h m', h.gid, m') ] | None -> []) m.groups in
   ts @ gs
 
@@ -208,7 +214,7 @@ let labelled l (m : machine) =
 let classes : (string * string * string, (int array * string option array)) Hashtbl.t = Hashtbl.create 64
 let classify l sys (m : machine) =
   let steps = labelled l m in
-  let next m' = Engine.enabled l.improve l.final l.whole cells_of parts l.rule l.declare m' in
+  let next m' = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m' in
   let fp = fingerprint ~log:false in
   let here = List.map (fun (_, _, m') -> (fp m', List.map fp (next m'))) steps in
   let arr = Array.of_list (List.combine steps here) in
@@ -231,7 +237,7 @@ let farther = Array.make 14 0
 let faulted_pairs = ref 0
 let check_confluence l sys m es =
   if Sys.getenv_opt "CLASSES" <> None then classify l sys m;
-  let next m = Engine.enabled l.improve l.final l.whole cells_of parts l.rule l.declare m in
+  let next m = Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m in
   let reach m' = fingerprint ~log:false m' :: List.map (fingerprint ~log:false) (next m') in
   let reached = List.map reach es in
   (* every machine within [k] steps of [m'], by fingerprint *)
@@ -449,6 +455,13 @@ let rec checks_of ?l (m : machine) =
        && not (List.exists (fun ((g, _), _) -> g = h.up) m.items))) m.groups in
   let openers = List.filter_map (fun t -> match t.prog_of with Attempt _ when t.stage_of > 0 -> Some (t.group_of, t.place_of) | _ -> None) m.tasks in
   let item_places = List.map (fun ((_, st), t) -> (st, t.place_of)) m.items in
+  (* The holes' equations are a store whose meaning is their unifier:
+     inside a frame it may name holes made around it, and a chain of
+     layers may disagree until the frame whose script the store around
+     refuses fails. The four invariants of layers below are of the facts a
+     block owns; of the holes, each layer's equations name only holes made
+     around it ("equations around"). *)
+  let owned_fact f = match fact_of_code f with Owned _ -> true | Made _ -> false in
   (* what the layers from a group out to the innermost round hold of a
      fact joins (rules/Invariants.v, consistent) *)
   let consistent = match l with
@@ -461,7 +474,7 @@ let rec checks_of ?l (m : machine) =
             | Some h -> (match h.kind with Round _ -> [h] | _ -> if g = [] then [h] else h :: stretch h.up (n - 1)) in
         List.for_all (fun g ->
             let hs = stretch g.gid (List.length ids + 1) in
-            let facts = List.sort_uniq compare (List.concat_map (fun h -> List.map fst h.layer) hs) in
+            let facts = List.filter owned_fact (List.sort_uniq compare (List.concat_map (fun h -> List.map fst h.layer) hs)) in
             List.for_all (fun f ->
                 let vs = List.filter_map (fun h -> latest h.layer f) hs in
                 let rec join acc = function
@@ -477,7 +490,7 @@ let rec checks_of ?l (m : machine) =
     | Some l ->
         List.for_all (fun g ->
             let hs = Engine.chain m g.gid in
-            let facts = List.sort_uniq compare (List.concat_map (fun h -> List.map fst (Engine.layer_of m h)) hs) in
+            let facts = List.filter owned_fact (List.sort_uniq compare (List.concat_map (fun h -> List.map fst (Engine.layer_of m h)) hs)) in
             List.for_all (fun f ->
                 let seen = List.filter (fun h -> match Engine.round_around m h with
                     | Some r -> Engine.made_inside0 m r f | None -> true) hs in
@@ -498,7 +511,13 @@ let rec checks_of ?l (m : machine) =
     | Owned (b, _) -> List.exists (fun x -> within_ x.gid home n_ &&
         (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false)) m.groups in
   let layers_home = List.for_all (fun h -> h.gid = [] ||
-      List.for_all (fun (f, _) -> made_inside_ (frame_of_ h.gid n_) f) h.layer) m.groups in
+      List.for_all (fun (f, _) -> not (owned_fact f) || made_inside_ (frame_of_ h.gid n_) f) h.layer) m.groups in
+  let rec chain_ g n = if n > 0 && g <> [] then g :: chain_ (up_of g) (n - 1) else [ g ] in
+  let equations_around = List.for_all (fun h ->
+      List.for_all (fun (f, _) -> match fact_of_code f with
+          | Owned _ -> true
+          | Made c -> List.exists (fun g -> match find g with Some x -> List.mem c x.made | None -> false) (chain_ h.gid n_)) h.layer)
+      m.groups in
   (* shape facts (rules/Invariants.v, root_kind, items_home, blocks_top)
      and the stronger layers_on_way: a layer's facts were made on its way
      up to its frame *)
@@ -510,7 +529,7 @@ let rec checks_of ?l (m : machine) =
     | Made c -> List.mem c x.made
     | Owned (b, _) -> (match x.kind with Try b' -> b' = b | Block q -> key_of q [] = b | _ -> false) in
   let layers_on_way = List.for_all (fun h -> h.gid = [] ||
-      List.for_all (fun (f, _) -> List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
+      List.for_all (fun (f, _) -> not (owned_fact f) || List.exists (fun g -> match find g with Some x -> makes x f | None -> false)
                                     (to_frame_ h.gid n_)) h.layer) m.groups in
   (* while a block's try is open, every layer holding a fact the block
      owns is inside the try (rules/Invariants.v, owned_in_try) *)
@@ -637,9 +656,9 @@ let rec checks_of ?l (m : machine) =
           (let f = Engine.frame_of m h.gid in
            let beside g = within_ g f n_ && not (within_ g h.up n_) in
            List.for_all (fun x -> x) (List.mapi (fun i (t : task0) ->
-               not (beside t.group_of) || Engine.step_task l.improve l.final cells_of parts l.rule l.declare m i t = None) m.tasks)
+               not (beside t.group_of) || Engine.step_task l.improve l.final cells_of shape_of l.rule l.declare m i t = None) m.tasks)
            && List.for_all (fun x -> not (beside x.gid) || x.gid = [] ||
-                Engine.group_step l.improve l.final l.whole cells_of parts l.rule l.declare m x.gid = None) m.groups)) m.groups in
+                Engine.group_step l.improve l.final l.whole cells_of shape_of l.rule l.declare m x.gid = None) m.groups)) m.groups in
   let rounds_throw = match l with
     | None -> true
     | Some l ->
@@ -662,7 +681,7 @@ let rec checks_of ?l (m : machine) =
     ("root kind", root_kind); ("items home", items_home); ("blocks top", blocks_top);
     ("layers on way", layers_on_way); ("only blocks under Root", under_root); ("inner makers on the way", inner_makers);
     ("owned facts in their try", owned_in_try); ("Root's cells its own", root_cells_home);
-    ("layers home", layers_home);
+    ("layers home", layers_home); ("equations around", equations_around);
     ("consistent", consistent); ("reads join", reads_join);
     ("names once", distinct ids); ("holes one maker", distinct holes);
     ("no try after leaving", not (List.exists (fun b -> List.mem b left_) open_tries));
@@ -787,7 +806,7 @@ and explore_with l name sys blocks order start =
       if not (Hashtbl.mem seen k) then begin
         Hashtbl.add seen k ();
         check_invariants ~l name m;
-        match Engine.enabled l.improve l.final l.whole cells_of parts l.rule l.declare m with
+        match Engine.enabled l.improve l.final l.whole cells_of shape_of l.rule l.declare m with
         | [] -> let e = ending_of blocks m in if not (List.mem e !ends) then ends := e :: !ends;
                 let d = dump_ending blocks m in if not (List.mem d !dumped) then dumped := d :: !dumped
         | es ->
@@ -802,7 +821,7 @@ and explore_with l name sys blocks order start =
 let run_m sys blocks order start =
   let l = lang sys in
   let m0 = Engine.conductor (List.map block_kind order) start (answered start) in
-  ending_of blocks (Engine.run l.improve l.final l.whole cells_of parts l.rule l.declare 100000 (fun _ -> 0) m0)
+  ending_of blocks (Engine.run l.improve l.final l.whole cells_of shape_of l.rule l.declare 100000 (fun _ -> 0) m0)
 
 (* ------------------------------------------------------------ the criteria *)
 
@@ -1228,6 +1247,9 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
     [ (10, try_ (giving 3 [ 22; 20; 21 ] (fun hs -> head (List.nth hs 2) ret)));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat)));
       (22, on (fun _ u r -> head u (fun h -> tell r h (ret 0)))) ], Answers nat;
+    "1c. the same, the reader of ?a: its head, List",
+    [ (10, try_ (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 0) ret)));
+      (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a (lst nat))) ], Answers list_;
     "2. a clash, ?a = List(?U) and ?a = Nat: refused",
     [ (10, try_ (giving 2 [ 20; 21 ] (fun hs -> head (List.nth hs 1) ret)));
       (20, eq (fun a u _ -> tell a (lst u))); (21, eq (fun a _ _ -> tell a nat)) ], Refuses;
@@ -1317,7 +1339,70 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
       (20, eq (fun u _ _ -> tell u bool)); (23, eq (fun l u _ -> tell l u)) ], Answers 99;
   ]
 
-let check_holes (name, rules, expected) =
+(* Random programs of the holes' store: three holes, two or three
+   producers beside each other, each telling one or two equations of
+   atoms, List, Pair and the holes; the try reads the head of one hole.
+   The verdict expected is an independent unifier's (below), over all
+   the equations at once: a clash or a cycle refuses, a hole left unbound
+   is refused as stuck. With an attempt, a fourth hole is made in it,
+   producers inside it tell equations of all four, and its body reads a
+   head: no verdict is expected but the same in every order. *)
+type spec = Hole_ of int | Atom of int | List_ of spec | Pair_ of spec * spec
+let rec build hs = function
+  | Hole_ i -> List.nth hs i | Atom n -> n
+  | List_ s -> t list_ [ build hs s ] | Pair_ (a, b) -> t pair [ build hs a; build hs b ]
+let rec show_spec = function
+  | Hole_ i -> "?" ^ String.make 1 (Char.chr (97 + i)) | Atom n -> if n = nat then "Nat" else "Bool"
+  | List_ s -> "List(" ^ show_spec s ^ ")" | Pair_ (a, b) -> "Pair(" ^ show_spec a ^ "," ^ show_spec b ^ ")"
+let rec random_spec st holes depth =
+  match Random.State.int st (if depth = 0 then 2 else 4) with
+  | 0 -> Hole_ (Random.State.int st holes)
+  | 1 -> Atom (if Random.State.bool st then nat else bool)
+  | 2 -> List_ (random_spec st holes (depth - 1))
+  | _ -> Pair_ (random_spec st holes (depth - 1), random_spec st holes (depth - 1))
+(* The unifier the verdict is checked against: a substitution of hole
+   indices, built one equation at a time, with the occurs check. *)
+let reference_head eqs target =
+  let s = Hashtbl.create 8 in
+  let rec walk = function Hole_ i -> (match Hashtbl.find_opt s i with Some x -> walk x | None -> Hole_ i) | x -> x in
+  let rec occurs i x = match walk x with Hole_ j -> i = j | Atom _ -> false | List_ a -> occurs i a | Pair_ (a, b) -> occurs i a || occurs i b in
+  let rec unify a b = match walk a, walk b with
+    | Hole_ i, Hole_ j when i = j -> true
+    | Hole_ i, y | y, Hole_ i -> if occurs i y then false else (Hashtbl.replace s i y; true)
+    | Atom m, Atom n -> m = n
+    | List_ x, List_ y -> unify x y
+    | Pair_ (x1, x2), Pair_ (y1, y2) -> unify x1 y1 && unify x2 y2
+    | _ -> false in
+  if not (List.for_all (fun (i, x) -> unify (Hole_ i) x) eqs) then Refuses
+  else match walk (Hole_ target) with Hole_ _ -> Refuses | Atom n -> Answers n | List_ _ -> Answers list_ | Pair_ _ -> Answers pair
+let random_holes st inner =
+  let outer = 3 and all = if inner then 4 else 3 in
+  let eqs_of n = List.init (1 + Random.State.int st 2) (fun _ -> (Random.State.int st n, random_spec st n 2)) in
+  let producers n = List.init 2 (fun _ -> eqs_of n) in
+  let tells hs eqs = List.fold_right (fun (i, x) k -> tell (List.nth hs i) (build hs x) k) eqs (ret 0) in
+  let rule eqs = given (fun hs -> tells hs eqs) in
+  let out = producers outer in
+  let rules = List.mapi (fun i eqs -> (20 + i, rule eqs)) out in
+  let show ps = String.concat " | " (List.map (fun eqs -> String.concat ", " (List.map (fun (i, x) -> show_spec (Hole_ i) ^ " = " ^ show_spec x) eqs)) ps) in
+  if not inner then begin
+    let target = Random.State.int st outer in
+    let name = Printf.sprintf "beside: %s; read %s" (show out) (show_spec (Hole_ target)) in
+    (name, (10, try_ (giving outer (List.map fst rules) (fun hs -> head (List.nth hs target) ret))) :: rules,
+     Some (reference_head (List.concat out) target))
+  end else begin
+    let ins = producers all in
+    let inner_rules = List.mapi (fun i eqs -> (30 + i, rule eqs)) ins in
+    let target = Random.State.int st all in
+    let name = Printf.sprintf "outside: %s; in an attempt: %s; read %s" (show out) (show ins) (show_spec (Hole_ target)) in
+    let body hs = Attempt (holes 1 (fun ls -> let hs' = hs @ ls in
+        Put (Define (0, t holds hs'), List.fold_right (fun (q, _) k -> Check (q, [ 1 ], 0, k)) inner_rules (head (List.nth hs' target) ret),
+             fun r -> Ret r)),
+      fun r -> match r with Ok h -> ret h | Refused _ -> ret 99) in
+    (name, (10, try_ (giving outer (List.map fst rules) body)) :: rules @ inner_rules, None)
+  end
+
+let rec check_holes (name, rules, expected) = check_holes_opt (name, rules, Some expected)
+and check_holes_opt (name, rules, expected) =
   let l = holes_lang rules in
   let ends, was_cut, n = explore_with l (lazy name) [] [0] [0] [] in
   states := !states + n; if was_cut then incr cut;
@@ -1326,9 +1411,18 @@ let check_holes (name, rules, expected) =
   note c3 (match ends with e :: rest -> List.for_all (fun e' -> e'.verdicts = e.verdicts) rest | [] -> false) all;
   note c5 (List.for_all (fun e -> List.for_all (fun (_, v) -> v <> Open) e.verdicts) ends) all;
   note ch (ends <> [] && List.for_all (fun e -> match expected, List.assoc 0 e.verdicts with
-      | Answers h, Answer v -> v = h
-      | Refuses, Refusal -> e.waited = []
+      | None, _ -> true
+      | Some (Answers h), Answer v -> v = h
+      | Some Refuses, Refusal -> true
       | _ -> false) ends) all
+let random_holes_part seed count =
+  let st = Random.State.make [| seed |] in
+  let saved = !cap and cuts = !cut in
+  cap := 5_000;
+  for i = 1 to count do check_holes_opt (random_holes st (i mod 2 = 0)) done;
+  Printf.printf "  %d cut short at %d states\n" (!cut - cuts) !cap;
+  cut := cuts; cap := saved;
+  count
 
 let check_freezing (name, l, expected) =
   let ends, was_cut, n = explore_with l (lazy name) [] [0] [0] [] in
@@ -1600,6 +1694,7 @@ let quick () =
       List.length reach + List.length witnesses);
   part "facts read whole" (fun () -> List.iter check_freezing freezing; List.length freezing);
   part "holes as a store of equations" (fun () -> List.iter check_holes holes_programs; List.length holes_programs);
+  part "holes, random" (fun () -> random_holes_part 7 60);
   List.iter (fun (name, confluent, roles) ->
       checking := confluent;
       part ("family " ^ name) (fun () -> let systems = product (defaults (roles ())) in List.iter check_system systems; List.length systems))
@@ -1620,9 +1715,17 @@ let () =
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "named" then run_named ()
   else if Array.length Sys.argv > 1 && Sys.argv.(1) = "holes" then begin
     checking := true;
+    let draws = try int_of_string (Sys.getenv "DRAWS") with _ -> 400 in
+    let (_, f0, _) = !confluence in let c0 = c3.fails + ch.fails in
+    ignore (random_holes_part 7 draws);
+    let (_, f1, _) = !confluence in
+    Printf.printf "  random: %d programs, %d pairs apart, %d failures of verdict\n" draws (f1 - f0) (c3.fails + ch.fails - c0);
     List.iter (fun ((name, _, _) as h) -> let (_, f0, _) = !confluence in check_holes h;
                 let (_, f1, _) = !confluence in if f1 > f0 then Printf.printf "  %d pairs apart in: %s\n" (f1 - f0) name) holes_programs;
     Array.iteri (fun k n -> if n > 0 then Printf.printf "  %d pairs meet within %d steps each\n" n k) farther;
+    Hashtbl.iter (fun k v -> Printf.printf "  broken: %s, first in %s\n" k v) broken_why;
+    Hashtbl.iter (fun (k1, k2, rel) (counts, _) -> if counts.(3) > 0 then
+                    Printf.printf "  apart: %s / %s (%s): %d\n" k1 k2 rel counts.(3)) classes;
     report_holes () end
   else begin
     let name = if Array.length Sys.argv > 1 then Sys.argv.(1) else "verbs" in
