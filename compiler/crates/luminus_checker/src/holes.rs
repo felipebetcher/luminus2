@@ -7,8 +7,9 @@
 //!   where it is mentioned is that term read under the values of its
 //!   scope there.
 //! - **A mention evaluates** to a value that waits on the hole
-//!   (`Head::Hole`), with the values of its scope where it stands: the
-//!   environment there, less the binders opened since the scope.
+//!   (`Head::Hole`), with the values of its scope where it stands: for
+//!   each variable of the scope, the value of the variable the mention's
+//!   renaming gives it.
 //! - **Its head is read** through the hole's `Final`, which waits in
 //!   place until the hole is told (`Wanted::Hole`, `waiting.rs`). A value
 //!   kept for every rule is never one that read a hole, nor one that
@@ -24,13 +25,14 @@
 //!   neither mentions a hole (`mentions_hole`), so that shortcut never
 //!   decides one.
 //!
-//! Time: O(the values of a hole's scope) to read one where it is
-//! mentioned; `mentions_hole` O(the parts of a value) once for each
+//! Time: O(the values of a hole's scope and the variables between the
+//! outermost one its mention names and the mention) to read one where it
+//! is mentioned; `mentions_hole` O(the parts of a value) once for each
 //! value, kept. Space: one entry for each value asked.
 
 use luminus_rules::{Cell, Value as RuleValue, ValueId, waits};
 use luminus_structures::Filled;
-use luminus_terms::{Form, GrowingTerms, Term};
+use luminus_terms::{Form, GrowingTerms, Renaming, Term};
 
 use crate::World;
 use crate::evaluate::Reader;
@@ -85,16 +87,28 @@ pub(crate) struct Mentions {
 }
 
 impl<'w, 'b> Reader<'w, 'b> {
-    /// The value of a mention of the hole `cell`, `under` binders past
-    /// its scope, in `environment`.
+    /// The value of a mention of the hole `cell` with `renaming`, in
+    /// `environment`.
     pub(crate) fn hole(
         self,
         cell: Cell,
-        under: u32,
+        renaming: Renaming<'_>,
         environment: Environment,
     ) -> Result<Value, Wrong> {
         let store = self.store();
-        let scope = store.outside(environment, under).ok_or(Wrong::Malformed)?;
+        // The values of the variables out to the outermost one named,
+        // innermost first.
+        let reach = renaming.iter().max().map_or(0, |index| index + 1);
+        let mut around = Vec::with_capacity(reach as usize);
+        let mut at = environment;
+        for _ in 0..reach {
+            let value = store.lookup(at, 0).ok_or(Wrong::Malformed)?;
+            around.push(value);
+            at = store.outside(at, 1).ok_or(Wrong::Malformed)?;
+        }
+        let scope = renaming.iter().fold(Environment::EMPTY, |scope, index| {
+            store.push(scope, around[index as usize])
+        });
         Ok(store.value(Node::Waits {
             head: Head::Hole { cell, scope },
             spine: Spine::NONE,
@@ -501,7 +515,7 @@ mod tests {
             Scenario::Opens { told: telling } => {
                 // `(function (x: Type) => ?h)(Type)`, `?h` of the scope of
                 // `x`, told `x`.
-                let mention = written.unknown(cell, 1, 0);
+                let mention = written.unknown(1, cell, &[0]).expect("under its binder");
                 let function = written.function(Kind::Runs, &[binder(sort)], mention);
                 let applied = written.application(function, &[sort]);
                 let value = evaluated(applied, world).await?;
@@ -516,12 +530,17 @@ mod tests {
                 assert_eq!(world.store.environment_values(scope), [type_]);
                 require(HeadOf(Valued(value)), &[], Valued(type_)).await;
                 if telling {
-                    fill(cell, HoleTerm(written.variable(0))).await;
+                    fill(
+                        cell,
+                        HoleTerm(written.variable(1, 0).expect("under its binder")),
+                    )
+                    .await;
                 }
                 Ok(0)
             }
             Scenario::Unifies => {
-                let value = evaluated(written.unknown(cell, 0, 0), world).await?;
+                let value =
+                    evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 let at = placed(world);
                 require_that(world.same_as(at, (Context::EMPTY, value, type_))).await;
@@ -529,7 +548,8 @@ mod tests {
                 Ok(0)
             }
             Scenario::Waits { told: telling } => {
-                let value = evaluated(written.unknown(cell, 0, 0), world).await?;
+                let value =
+                    evaluated(written.unknown(0, cell, &[]).expect("closed"), world).await?;
                 let type_ = evaluated(sort, world).await?;
                 require(Converts(Valued(value), Valued(type_)), &[], true).await;
                 if telling {
@@ -540,8 +560,8 @@ mod tests {
             Scenario::Freezes => {
                 // `function (A: Type, x: A) -> ?h`, `?h` of the scope of
                 // `A`, read under `x`, told `A`.
-                let a = written.variable(0);
-                let mention = written.unknown(cell, 1, 1);
+                let a = written.variable(1, 0).expect("under its binder");
+                let mention = written.unknown(2, cell, &[1]).expect("under its binders");
                 let type_ = written.function_type(Kind::Runs, &[binder(sort), binder(a)], mention);
                 fill(cell, HoleTerm(a)).await;
                 let HoleTerm(stands) =
@@ -639,7 +659,7 @@ mod tests {
         let Form::Unknown { unknown: cell, .. } = written.form(result) else {
             panic!("a hole");
         };
-        let a = written.variable(0);
+        let a = written.variable(1, 0).expect("under its binder");
         let freeze = |type_: Term, mut builder: TermBuilder| {
             let member = builder.reserve();
             builder.external(member, type_);

@@ -313,7 +313,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 head: Head::Moved(closure),
                 spine: Spine::NONE,
             }),
-            Form::Unknown { unknown, under } => self.hole(unknown, under, environment)?,
+            Form::Unknown { unknown, renaming } => self.hole(unknown, renaming, environment)?,
         })
     }
 

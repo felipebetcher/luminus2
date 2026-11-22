@@ -16,11 +16,11 @@ pub use form::{
     Acts, AtDeclared, Binder, Binders, Branch, BranchForm, BranchNames, Branches, Class,
     Declaration, Default, Ending, Ends, Form, FractionLaw, FractionLawKind, Holds, Import,
     Instruction, Judgment, Kind, Kinded, Known, KnownKind, Measure, Member, MemoryFormer, Never,
-    NumberOf, OfSite, Operation, Polarities, Polarity, Read, RepWord, Role, SequenceStatement,
-    Site, Stated, StatementCursor, Statements, Stating, Table, Target, Term, Termination, Terms,
-    Unknown, Written,
+    NumberOf, OfSite, Operation, Polarities, Polarity, Read, Renaming, RepWord, Role,
+    SequenceStatement, Site, Stated, StatementCursor, Statements, Stating, Table, Target, Term,
+    Termination, Terms, Unknown, Written,
 };
-pub use growing::{GrowingTerms, WriteError};
+pub use growing::{GrowingTerms, Unwritten, WriteError};
 pub use levels::{Atom, Edge, Levels, Link, One, OneKind, Place, Variance};
 pub use luminus_structures::Name;
 pub use store::Tag;

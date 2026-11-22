@@ -48,9 +48,10 @@ impl<'s, R: Run<'s>> Extension<'s, R> for Atoms {
         // An unknown that has its solution is that term, read outside
         // the binders the unknown stands under.
         .evaluates(Tag::Unknown, "an unknown", |state, run, closure| {
-            let Form::Unknown { unknown, under } = state.form_at(run, closure) else {
+            let Form::Unknown { unknown, renaming } = state.form_at(run, closure) else {
                 return Err(Wrong::Malformed);
             };
+            let under = renaming.under().ok_or(Wrong::Malformed)?;
             let environment = state.outside(closure.environment, under)?;
             Ok(match run.solution(unknown) {
                 Some(solution) => Control::Enter(ClosureNode {

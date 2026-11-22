@@ -10,34 +10,40 @@
 //! as a builder does.
 //!
 //! An unknown is a `U` of whoever writes the terms, kept once, its
-//! node naming it by its handle: `unknown` writes it read under its
-//! scope, of `scope` binders, `under` binders opened since. The store
-//! states every kind: a function type and a function are written with
-//! the kind they are.
+//! node naming it by its handle: `unknown` writes a mention of it with
+//! a variable where it stands for each variable of its scope (`Renaming`).
+//! The store states every kind: a function type and a function are
+//! written with the kind they are.
+//!
+//! A write that names a variable, a variable or a mention of an
+//! unknown, takes the depth it writes at, and refuses a variable past
+//! it, or a depth past what a node holds (`Unwritten`): every other
+//! write stands under what its parts stand under, so none goes past.
 //!
 //! The terms are read through `form`, as a block's are, and leave the
 //! store through `write_into`: written again into a `TermBuilder`, every
-//! unknown read through by the term it stands for.
+//! mention of an unknown read through by the term it stands for, written
+//! in its place with the variables its renaming gives.
 //!
 //! The terms of the store name members and sites of the block they are
 //! written for: what a mention names, and what a site states, is read
 //! there.
 //!
 //! Time: O(the words of a node) expected to write one, O(1) to read one.
-//! `write_into`: O(the nodes written again, the unknowns read through
-//! counted at each mention). Space: each distinct node once.
+//! `write_into`: O(the nodes written again, the terms of the unknowns
+//! read through counted at each mention). Space: each distinct node once.
 
-use luminus_structures::{
-    GrowingStack, Handle, Id, Interned, Map, Name, Shareable, Stacks, deeper,
-};
+use luminus_structures::{GrowingStack, Handle, Id, Interned, Name, Shareable, Stacks, deeper};
 
 use crate::builder::{Bound, JoinEnds, TermBuilder, Variable};
 use crate::encode::{Encoded, Encoder, Ranges};
 use crate::form::{
     Binder, Binders, Branch, BranchForm, Class, Default, Ends, Form, Kind, Kinded, Offsets,
-    SequenceStatement, Site, Target, Term, Unknown,
+    Renaming, SequenceStatement, Site, Target, Term,
 };
-use crate::store::{Node, Tag, decode, decode_branch, pack_class, pack_target, range_of};
+use crate::store::{
+    FIELD_LIMIT, Node, Tag, decode, decode_branch, pack_class, pack_target, range_of,
+};
 
 /// The store of terms that grows, whose unknowns are `U`.
 pub struct GrowingTerms<U> {
@@ -122,7 +128,7 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         if node.tag() == Tag::Unknown {
             return Form::Unknown {
                 unknown: *self.unknowns.get(handle_of(node.payload)),
-                under: words[HEAD],
+                renaming: Renaming::listed(&words[HEAD..]),
             };
         }
         decode(node, &words[HEAD..], Offsets::NONE, node.payload, |_| {
@@ -148,9 +154,16 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
 
     // The writes: each gives the term of its form, made where none is.
 
-    /// The binder `index` binders out, counted from the innermost.
-    pub fn variable(&self, index: u32) -> Term {
-        self.small(Tag::Variable, index + 1, index)
+    /// The binder `index` binders out, counted from the innermost,
+    /// written under `depth` binders.
+    ///
+    /// # Errors
+    ///
+    /// Where no binder is `index` binders out, or `depth` is past what a
+    /// node holds.
+    pub fn variable(&self, depth: u32, index: u32) -> Result<Term, Unwritten> {
+        within(depth, index)?;
+        Ok(self.small(Tag::Variable, index + 1, index))
     }
 
     pub fn mention(&self, target: Target, site: Option<Site>) -> Term {
@@ -169,14 +182,25 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         )
     }
 
-    /// `unknown`, of a scope of `scope` binders, read `under` binders
-    /// past it.
-    pub fn unknown(&self, unknown: U, scope: u32, under: u32) -> Term {
+    /// A mention of `unknown` written under `depth` binders, with the
+    /// index of a variable there for each variable of its scope,
+    /// outermost first.
+    ///
+    /// # Errors
+    ///
+    /// Where an index names no binder, or `depth` is past what a node
+    /// holds.
+    pub fn unknown(&self, depth: u32, unknown: U, renaming: &[u32]) -> Result<Term, Unwritten> {
+        let mut range = 0;
+        for &index in renaming {
+            within(depth, index)?;
+            range = range.max(index + 1);
+        }
         let handle = word_of(self.unknowns.intern(unknown));
-        Term(
-            self.keep(new_node(Tag::Unknown, scope + under, handle), &[under]),
+        Ok(Term(
+            self.keep(new_node(Tag::Unknown, range, handle), renaming),
             0,
-        )
+        ))
     }
 
     pub fn application(&self, function: Term, arguments: &[Term]) -> Term {
@@ -297,11 +321,11 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         self.term(|encoder| encoder.match_(scrutinee, motive, branches, default, respects))
     }
 
-    /// `term` written again into `builder` at its depth, every unknown read
-    /// through: `holes` gives the term each stands for, under its scope,
-    /// and each is written as an unknown of the builder solved to that
-    /// term, which the builder's freeze writes where it stood. Each level
-    /// of the walk runs on a stack that grows (`deeper`).
+    /// `term` written again into `builder` at its depth, every mention of
+    /// an unknown read through: `holes` gives the term each stands for,
+    /// under its scope, and it is written in the mention's place, each
+    /// variable of the scope as the variable the renaming gives. Each
+    /// level of the walk runs on a stack that grows (`deeper`).
     ///
     /// # Errors
     ///
@@ -317,7 +341,10 @@ impl<U: Copy + Eq + std::hash::Hash + Shareable> GrowingTerms<U> {
         WritingInto {
             from: self,
             holes,
-            unknowns: Map::default(),
+            scope: Scope {
+                outer: builder.depth(),
+                levels: Vec::new(),
+            },
             stack: GrowingStack::new(stacks.first, stacks),
         }
         .term(builder, term)
@@ -362,6 +389,26 @@ fn new_node(tag: Tag, field: u32, payload: u32) -> Node {
         .expect("a term of the store stands under fewer binders than a node holds")
 }
 
+/// Why a variable was not written (`GrowingTerms::variable`, `unknown`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unwritten {
+    /// A variable past the binders the write stands under.
+    OutsideBinders,
+    /// A depth past the binders a node holds.
+    TooDeep,
+}
+
+/// Refuses a variable `index` binders out under `depth` binders.
+fn within(depth: u32, index: u32) -> Result<(), Unwritten> {
+    if depth > FIELD_LIMIT {
+        return Err(Unwritten::TooDeep);
+    }
+    if index >= depth {
+        return Err(Unwritten::OutsideBinders);
+    }
+    Ok(())
+}
+
 /// Binders written again, each with the variable it binds, and what
 /// stands inside them.
 type WrittenBinders = (Vec<(Variable, Binder)>, Option<Term>);
@@ -375,13 +422,35 @@ pub enum WriteError<U> {
     TooDeep,
 }
 
-/// A walk of `write_into`: the unknown of the builder each unknown of
-/// the store was written as, and the stacks of the walk.
+/// A walk of `write_into`: the level of the builder each variable of
+/// the term in work stands for, and the stacks of the walk.
 struct WritingInto<'g, U, H> {
     from: &'g GrowingTerms<U>,
     holes: &'g mut H,
-    unknowns: Map<U, Unknown>,
+    scope: Scope,
     stack: GrowingStack,
+}
+
+/// The level of the builder each variable of a term stands for, by its
+/// level: the `outer` first are the builder's own, then `levels`.
+struct Scope {
+    outer: u32,
+    levels: Vec<u32>,
+}
+
+impl Scope {
+    fn depth(&self) -> u32 {
+        self.outer + self.levels.len() as u32
+    }
+
+    /// The level of the builder of the variable `index` binders out.
+    fn level(&self, index: u32) -> u32 {
+        let level = self.depth() - 1 - index;
+        match level.checked_sub(self.outer) {
+            Some(inner) => self.levels[inner as usize],
+            None => level,
+        }
+    }
 }
 
 impl<U, H> WritingInto<'_, U, H>
@@ -393,25 +462,30 @@ where
         name.map(|name| builder.name(self.from.text(name)))
     }
 
-    /// The unknown of the builder `unknown` is written as, made at its
-    /// scope and solved where it is first met.
+    /// The term `unknown` stands for, written in the place of a mention
+    /// of it, each variable of its scope as the one `renaming` gives.
     fn unknown(
         &mut self,
         builder: &mut TermBuilder,
         unknown: U,
-        scope: u32,
-    ) -> Result<Unknown, WriteError<U>> {
-        if let Some(&made) = self.unknowns.get(&unknown) {
-            return Ok(made);
-        }
+        renaming: Renaming<'_>,
+    ) -> Result<Term, WriteError<U>> {
         let solution = (self.holes)(unknown).ok_or(WriteError::Untold(unknown))?;
-        let detached = builder.detach(scope);
-        let (made, _) = builder.unknown();
-        self.unknowns.insert(unknown, made);
+        let levels = renaming
+            .iter()
+            .map(|index| self.scope.level(index))
+            .collect();
+        let around = std::mem::replace(&mut self.scope, Scope { outer: 0, levels });
         let written = self.term(builder, solution);
-        builder.attach(detached);
-        builder.solve(made, written?);
-        Ok(made)
+        self.scope = around;
+        written
+    }
+
+    /// Opens a binder in the builder for the next variable of the term.
+    fn bind(&mut self, builder: &mut TermBuilder) -> Variable {
+        let variable = builder.bind();
+        self.scope.levels.push(builder.depth() - 1);
+        variable
     }
 
     fn terms(
@@ -439,7 +513,7 @@ where
             };
             let name = self.name(builder, binder.name);
             written.push((
-                builder.bind(),
+                self.bind(builder),
                 Binder {
                     type_,
                     name,
@@ -472,7 +546,7 @@ where
                 stated.push(self.term(builder, hypotheses.get(index - fields))?);
             }
             let name = self.name(builder, names.get(index));
-            bound.push((builder.bind(), name));
+            bound.push((self.bind(builder), name));
         }
         let body = self.term(builder, body)?;
         Ok(builder.branch_with(&bound, &stated, body))
@@ -483,20 +557,23 @@ where
         deeper(
             &mut (self, builder),
             |(walk, _)| &mut walk.stack,
-            |(walk, builder)| walk.level(builder, term),
+            |(walk, builder)| {
+                // The binders a term opens close with it.
+                let open = walk.scope.levels.len();
+                let written = walk.level(builder, term);
+                walk.scope.levels.truncate(open);
+                written
+            },
         )
         .unwrap_or(Err(WriteError::TooDeep))
     }
 
     fn level(&mut self, builder: &mut TermBuilder, term: Term) -> Result<Term, WriteError<U>> {
         Ok(match self.from.form(term) {
-            Form::Variable(index) => builder.at(builder.depth() - 1 - index),
+            Form::Variable(index) => builder.at(self.scope.level(index)),
             Form::Mention(target, site) => builder.mention(target, site),
             Form::Sort(class, site) => builder.sort(class, site),
-            Form::Unknown { unknown, under } => {
-                let made = self.unknown(builder, unknown, builder.depth() - under)?;
-                builder.unknown_mention(made)
-            }
+            Form::Unknown { unknown, renaming } => self.unknown(builder, unknown, renaming)?,
             Form::FunctionType {
                 kind,
                 binders,
@@ -685,7 +762,7 @@ where
                 let type_ = self.term(builder, type_)?;
                 let value = self.term(builder, value)?;
                 let name = self.name(builder, name);
-                bound.push((builder.bind(), name));
+                bound.push((self.bind(builder), name));
                 Bound::Bind {
                     type_,
                     mark,
@@ -697,7 +774,7 @@ where
                 let value = self.term(builder, value)?;
                 for index in 0..names.len() {
                     let name = self.name(builder, names.get(index));
-                    bound.push((builder.bind(), name));
+                    bound.push((self.bind(builder), name));
                 }
                 Bound::Open {
                     value,
@@ -729,7 +806,7 @@ where
                         stated.push(self.term(builder, hypotheses.get(index - fields))?);
                     }
                     let name = self.name(builder, names.get(index));
-                    bound.push((builder.bind(), name));
+                    bound.push((self.bind(builder), name));
                 }
                 Bound::Take {
                     value,
@@ -749,7 +826,7 @@ where
             } => {
                 let type_ = self.term(builder, type_)?;
                 let name = self.name(builder, name);
-                bound.push((builder.bind(), name));
+                bound.push((self.bind(builder), name));
                 let value = self.term(builder, value)?;
                 let ends = match ends {
                     Ends::Order(order) => JoinEnds::Order(order.to_vec()),
@@ -757,7 +834,7 @@ where
                     Ends::Rest(parameters) => {
                         for index in 0..parameters.len() {
                             let name = self.name(builder, parameters.get(index));
-                            bound.push((builder.bind(), name));
+                            bound.push((self.bind(builder), name));
                         }
                         JoinEnds::Rest(parameters.len() as u32)
                     }
