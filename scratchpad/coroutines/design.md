@@ -708,6 +708,7 @@ engine's counts unchanged at each.
 |---|---|
 | Base (step 8) | 240.76G |
 | `Run` carries the address of the thread's stacks | 231.50G |
+| One stack for lists and owned values, one mark | 225.00G |
 
 - **`Run` carries the address.** The thread's stacks and its state are
   one thread-local, looked up once by the driver (`drive`, `take_up`)
@@ -715,6 +716,11 @@ engine's counts unchanged at each.
   the run, as its other operations did, and a loop over a list keeps
   the address in its `Items`. −9.3G, about the 8G the lookups were
   measured at.
+- **One stack, one mark.** A value a run owns is an entry of the value
+  stack, among the lists, so a call's mark is one number, the stack's
+  entries, in a register. A call that ends at once and made nothing
+  frees with one comparison, inline; the walk of the entries it made is
+  out of line. −6.5G.
 
 ## How it fits the engine
 

@@ -111,10 +111,9 @@ use crate::verbs::{Reply, Verb};
 mod lists;
 mod owned;
 
-use lists::{Block, Saved, ValueStack};
 pub use lists::{HoldsNoValues, Items, Values};
+use lists::{SavedStack, ValueStack};
 pub use owned::Owned;
-use owned::OwnedStack;
 
 /// How many frames may run in place, nested on the native stack, before
 /// a call waits for the driver: where frames run, never what they give.
@@ -207,9 +206,7 @@ impl Run<'_, '_> {
         // SAFETY: no other borrow of the stacks is alive (`stacks`).
         let stacks = unsafe { &*self.stacks().as_ptr() };
         Mark {
-            frames: stacks.frames.len() - stacks.floor,
-            lists: stacks.values.mark(),
-            owned: stacks.owned.mark(),
+            entries: stacks.values.mark(),
         }
     }
 }
@@ -335,9 +332,9 @@ fn state_now<S: Copy + 'static>(thread: NonNull<Thread>) -> S {
 /// it.
 #[derive(Clone, Copy, Debug)]
 pub struct Mark {
-    frames: usize,
-    lists: u32,
-    owned: u32,
+    /// The entries of the value stack: the lists and the owned values
+    /// made since are the call's.
+    entries: u32,
 }
 
 /// How a call went: it ended, with its value; or its frame waits on the
@@ -382,8 +379,7 @@ pub trait Waitable<'run>: Sized {
             // SAFETY: no other borrow of the stacks is alive (`stacks`):
             // the call has ended.
             let stacks = unsafe { &mut *place.as_ptr() };
-            stacks.values.free(mark.lists);
-            stacks.owned.free(mark.owned);
+            stacks.values.free(mark.entries);
         }
         started
     }
@@ -470,7 +466,7 @@ where
                 let stacks = unsafe { &mut *run.stacks().as_ptr() };
                 debug_assert!(stacks.waits.is_none(), "one verb waits at a time");
                 stacks.waits = Some(verb);
-                let at = stacks.reserve::<Request<C>>(mark);
+                let at = stacks.reserve::<Request<C>>();
                 // SAFETY: `reserve` made the frame for this type.
                 let serial =
                     unsafe { stacks.seal(at, mark, Request::<C>::resume_frame, Request(self)) };
@@ -539,7 +535,7 @@ where
     let place = run.stacks();
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *place.as_ptr() };
-    let at = stacks.reserve::<C>(mark);
+    let at = stacks.reserve::<C>();
     if stacks.nested >= DEPTH || here() <= stacks.native_floor {
         // SAFETY: `reserve` made the frame for this type.
         let serial = unsafe { stacks.seal(at, mark, resume_frame::<'run, 'frame, C>, make()) };
@@ -606,14 +602,14 @@ pub fn lists_alive() -> usize {
     unsafe { &*stacks_of(thread()).as_ptr() }.values.alive()
 }
 
-/// `operation` on the owned stack `run` is on, which it borrows alone: it
-/// runs no frame.
+/// `operation` on the value stack `run` is on, which it borrows alone:
+/// it runs no frame.
 #[inline]
-fn owned_stack<R>(run: Run<'_, '_>, operation: impl FnOnce(&mut OwnedStack) -> R) -> R {
+fn value_stack<R>(run: Run<'_, '_>, operation: impl FnOnce(&mut ValueStack) -> R) -> R {
     // SAFETY: no other borrow of the stacks is alive (`stacks`), and
     // `operation` runs no frame.
-    let owned = unsafe { &mut (*run.stacks().as_ptr()).owned };
-    operation(owned)
+    let values = unsafe { &mut (*run.stacks().as_ptr()).values };
+    operation(values)
 }
 
 /// How many values runs own on this thread: the tests count that a call
@@ -622,7 +618,9 @@ fn owned_stack<R>(run: Run<'_, '_>, operation: impl FnOnce(&mut OwnedStack) -> R
 #[must_use]
 pub fn owned_alive() -> usize {
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
-    unsafe { &*stacks_of(thread()).as_ptr() }.owned.alive()
+    unsafe { &*stacks_of(thread()).as_ptr() }
+        .values
+        .owned_alive()
 }
 
 /// After the bytes of each frame.
@@ -636,8 +634,7 @@ struct Header {
     serial: u64,
     /// Where the lists and the owned values of its call start, from the
     /// floor of the run: they are freed when it ends.
-    lists: u32,
-    owned: u32,
+    entries: u32,
 }
 
 /// The stacks the runs of a thread work on: the frame stack, and what a
@@ -664,10 +661,8 @@ pub(crate) struct RunStacks {
     result_of: Option<u64>,
     /// The next serial of a frame.
     serial: u64,
-    /// The lists of the runs.
+    /// The lists of the runs and the values they own.
     values: ValueStack,
-    /// The values the runs own.
-    owned: OwnedStack,
 }
 
 /// What a driven run came to: its value and its state, or the verb it
@@ -690,9 +685,7 @@ impl<T: Copy, S: Copy> Copy for Driven<'_, T, S> {}
 /// `Kept`, and its state. A copy is taken up on its own.
 pub struct Paused<'run, T, S = ()> {
     frames: Array<MaybeUninit<u8>>,
-    lists: Array<Saved>,
-    items: Array<Block>,
-    owned: owned::Saved,
+    values: SavedStack,
     serial: u64,
     root: Waiting<T>,
     state: S,
@@ -754,8 +747,7 @@ pub fn take_up<'run, T, S: Copy + 'static>(
     // SAFETY: no other borrow of the stacks is alive (`stacks`).
     let stacks = unsafe { &mut *stacks_of(opened.thread).as_ptr() };
     stacks.frames.extend_from_slice(paused.frames.read(kept));
-    stacks.values.restore(kept, paused.lists, paused.items);
-    stacks.owned.restore(kept, paused.owned);
+    stacks.values.restore(kept, paused.values);
     stacks.serial = stacks.serial.max(paused.serial);
     stacks.reply = Some(reply);
     go_on(opened.thread, kept, paused.root)
@@ -768,7 +760,6 @@ struct Opened {
     thread: NonNull<Thread>,
     floor: usize,
     lists: usize,
-    owned: usize,
     nested: u32,
     /// The state of the run under it.
     state: State,
@@ -788,13 +779,11 @@ impl Opened {
             thread,
             floor: stacks.floor,
             lists: stacks.values.floor,
-            owned: stacks.owned.floor,
             nested: stacks.nested,
             state,
         };
         stacks.floor = stacks.frames.len();
         stacks.values.floor += stacks.values.mark() as usize;
-        stacks.owned.floor += stacks.owned.mark() as usize;
         stacks.nested = 0;
         opened
     }
@@ -806,10 +795,8 @@ impl Drop for Opened {
         let stacks = unsafe { &mut *stacks_of(self.thread).as_ptr() };
         stacks.frames.truncate(stacks.floor);
         stacks.values.free(0);
-        stacks.owned.free(0);
         stacks.floor = self.floor;
         stacks.values.floor = self.lists;
-        stacks.owned.floor = self.owned;
         stacks.nested = self.nested;
         stacks.waits = None;
         stacks.reply = None;
@@ -830,17 +817,15 @@ impl RunStacks {
             result_of: None,
             serial: 0,
             values: ValueStack::new(),
-            owned: OwnedStack::new(),
         }
     }
 
-    /// Room for a frame of a coroutine of type `C`, on top, where the
-    /// call that began at `mark` begins it: where its bytes go. Its bytes
-    /// and its header are written only where it yields (`seal`).
+    /// Room for a frame of a coroutine of type `C`, on top: where its
+    /// bytes go. Its bytes and its header are written only where it
+    /// yields (`seal`).
     #[inline]
-    fn reserve<C>(&mut self, mark: Mark) -> usize {
+    fn reserve<C>(&mut self) -> usize {
         let at = self.frames.len();
-        debug_assert_eq!(at, self.floor + mark.frames, "a call begins on top");
         let needed = size_of::<C>() + size_of::<Header>();
         self.frames.reserve(needed);
         // SAFETY: the bytes are `MaybeUninit`, so they need no value, and
@@ -874,8 +859,7 @@ impl RunStacks {
                 resume,
                 size,
                 serial,
-                lists: mark.lists,
-                owned: mark.owned,
+                entries: mark.entries,
             });
         }
         serial
@@ -962,8 +946,7 @@ where
                 "a frame that ends has no frame above it"
             );
             stacks.frames.truncate(at);
-            stacks.values.free(header.lists);
-            stacks.owned.free(header.owned);
+            stacks.values.free(header.entries);
             stacks.put(header.serial, value);
             true
         }
@@ -982,12 +965,9 @@ fn go_on<'run, T, S: Copy + 'static>(
         // SAFETY: no other borrow of the stacks is alive between resumes.
         let state = unsafe { &mut *stacks.as_ptr() };
         if let Some(verb) = state.waits.take() {
-            let (lists, items) = state.values.save(kept);
             let paused = Paused {
                 frames: Array::of(state.frames[state.floor..].iter().copied(), kept),
-                lists,
-                items,
-                owned: state.owned.save(kept),
+                values: state.values.save(kept),
                 serial: state.serial,
                 root,
                 state: state_now(thread),
