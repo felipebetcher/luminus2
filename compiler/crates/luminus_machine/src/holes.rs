@@ -22,17 +22,20 @@
 //!
 //! As a step ends, a space whose view holds a cycle that the view around
 //! it does not fails, the earliest in the text first (`refute_cycles`).
-//! The cycles are Machine.v's `cycle_in`: a binding to a value with a head
-//! that reaches its own hole, every binding on the chain counted, an inner
-//! one's shadowed one too.
+//! The cycles are Machine.v's `cycle_in`: a binding the view sees, to a
+//! value with a head that reaches its own hole through the bindings the
+//! view sees. A cycle a step closes passes through the last binding it
+//! made, so each binding searches for the views it closes one in
+//! (`cycles_closed`, ALGORITHM.md "The holes").
 //!
 //! Time: a lead crosses O(d) layers for each link it follows; a binding is
 //! O(1) and an equation task for each holder of the hole inside the binder;
-//! a read of entailment visits each pair of values once (Huet). The check
-//! for cycles, after a step that bound a hole, scans the views of the
-//! spaces inside each binder: O(those spaces · the bindings each sees · a
-//! search), which ALGORITHM.md's search bounds tighter but misses a cycle
-//! through a shadowed binding.
+//! a read of entailment visits each pair of values once (Huet). The search
+//! for cycles at a binding is O(the holes reached · the layers that bind
+//! each), each at O(d) for the binding a view sees. A view it ends in is
+//! checked by one search of that view, and a space that fails by a cycle
+//! is named with the binding Machine.v logs, by a scan of the bindings its
+//! view and the view around see.
 
 use luminus_rules::{Cell, Reason, Refusal, Rules, Shape, Shareable, ValueId};
 use luminus_structures::Set;
@@ -259,7 +262,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         );
         self.space_mut(space).layer.set(fact, value);
         self.holders.entry(fact).or_default().push(space);
-        self.binders.push(space);
+        let closed = self.cycles_closed(space, hole, value);
+        self.cycles.extend(closed);
         if unbound_around && !self.made_inside(space, fact) {
             self.space_mut(space).script.push(hole);
             self.recount_script(space);
@@ -451,10 +455,52 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
         false
     }
 
-    /// A binding of `space`'s view to a value with a head that reaches its
-    /// own hole (Machine.v `cycle_in`): the layers from `space` out, each
-    /// latest first.
-    fn cycle_in(&self, space: SpaceId) -> Option<(Cell, ValueId)> {
+    /// The views in which `hole`, just bound to `value` in `binder`, closes
+    /// a cycle (ALGORITHM.md "The holes"). The search goes from `value`
+    /// through the bindings of the binder's view and, where it meets a hole
+    /// that a space inside binds too, through that space's binding in its
+    /// view; each value is marked once in each view. A view that sees
+    /// `hole` bound in `binder` holds a cycle where `value` reaches `hole`
+    /// in it, and every such view is inside or is one the search ends in.
+    fn cycles_closed(&self, binder: SpaceId, hole: Cell, value: ValueId) -> Vec<SpaceId> {
+        let mut ends = Vec::new();
+        let mut seen = Set::new();
+        let mut pending = vec![(value, binder)];
+        let mut parts = Vec::new();
+        while let Some((at, view)) = pending.pop() {
+            if !seen.insert((at, view)) {
+                continue;
+            }
+            parts.clear();
+            match self.shape(at, &mut parts) {
+                Shape::Refers(reached) if reached == hole => ends.push(view),
+                Shape::Refers(reached) => {
+                    let fact = Fact::Made(reached);
+                    pending.extend(self.binding_seen(view, reached).map(|bound| (bound, view)));
+                    for inner in self.holders.get(&fact).into_iter().flatten() {
+                        if self.strictly(*inner, view) {
+                            let bound = self.space(*inner).layer.get(fact);
+                            pending.extend(bound.map(|bound| (bound, *inner)));
+                        }
+                    }
+                }
+                Shape::Rigid(_) => pending.extend(parts.iter().map(|part| (*part, view))),
+            }
+        }
+        let mut closed = Set::new();
+        ends.into_iter()
+            .filter(|view| {
+                closed.insert(*view)
+                    && self.innermost_holder(*view, Fact::Made(hole)) == Some(binder)
+                    && self.reaches(*view, value, hole)
+            })
+            .collect()
+    }
+
+    /// A binding `space`'s view sees, to a value with a head that reaches
+    /// its own hole (Machine.v `cycle_in`): the layers from `space` out,
+    /// each latest first.
+    pub(crate) fn cycle_in(&self, space: SpaceId) -> Option<(Cell, ValueId)> {
         self.chain(space).into_iter().find_map(|holder| {
             let layer = &self.space(holder).layer;
             layer
@@ -463,7 +509,8 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
                 .rev()
                 .find_map(|(fact, value)| match fact {
                     Fact::Made(hole)
-                        if matches!(self.shape(value, &mut Vec::new()), Shape::Rigid(_))
+                        if self.innermost_holder(space, fact) == Some(holder)
+                            && matches!(self.shape(value, &mut Vec::new()), Shape::Rigid(_))
                             && self.reaches(space, value, hole) =>
                     {
                         Some((hole, value))
@@ -475,25 +522,13 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
 
     /// As a step ends, every space whose view holds a cycle that the view
     /// around it does not fails, the earliest in the text first (Machine.v
-    /// `refuted`). Only the views inside a space that bound a hole in the
-    /// step can hold a new cycle.
+    /// `refuted`). A view that holds one is a view a binding of the step
+    /// closed one in, or is inside one, and fails with it.
     pub(crate) fn refute_cycles(&mut self) {
-        if self.binders.is_empty() {
+        if self.cycles.is_empty() {
             return;
         }
-        let binders = std::mem::take(&mut self.binders);
-        let mut views: Vec<SpaceId> = Vec::new();
-        let mut seen = Set::new();
-        for binder in binders {
-            if self.spaces.get(binder).is_none() {
-                continue;
-            }
-            for inner in self.subtree(binder) {
-                if seen.insert(inner) {
-                    views.push(inner);
-                }
-            }
-        }
+        let views = std::mem::take(&mut self.cycles);
         loop {
             let refuted = views
                 .iter()
@@ -519,6 +554,6 @@ impl<'w, W: Shareable + 'w, R: Rules<'w, W>> Machine<'w, W, R> {
             };
             self.conflict(space, Failure::Cycle(hole, value));
         }
-        self.binders.clear();
+        self.cycles.clear();
     }
 }
