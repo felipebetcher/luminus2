@@ -46,17 +46,14 @@
    outcome does not depend on the fuel (`unify_more`), and some fuel
    always finishes (`unify_finishes`), by Martelli and Montanari's
    measure: a binding takes one variable from those the equations name
-   resolved, and every other step shortens the equations resolved. So
-   every theorem speaks of the unifications that finish, at whatever
-   fuel. The measure needs terms of finite size: a value's parts are
-   smaller than it (`parts_smaller`), as they are where a term is made
-   after its parts. A fuel computed from that size would be exponential
-   in the number of values, since this unifier walks terms as trees, so
-   no fuel is derived for the machine here. Where the fuel runs out the
-   machine blocks a tell, a read and a script, but `agree` takes a
-   unification cut short as agreeing, `store_of` passes over its
-   equation, and `named` reads `free_holes`, which leaves out the holes
-   deeper than the fuel: those three read a limit as an answer. *)
+   resolved, and every other step shortens the equations resolved. The
+   measure needs terms of finite size: a value's parts are smaller than
+   it (`parts_smaller`), as they are where a term is made after its
+   parts. The machine reads nothing cut short as an answer: `store_of`,
+   `named` and `agree` give None there, and a walk that finished named
+   every hole (`free_holes_sound`), at any fuel. So every theorem here
+   speaks of what finished, at whatever fuel: the store `store_of` made
+   (`store_of_made`), the holes `named` gave. *)
 From Stdlib Require Import List Arith Bool Lia Permutation.
 From Proof Require Import Design Machine.
 Import ListNotations.
@@ -558,7 +555,7 @@ Proof.
   - exfalso. apply IHa; auto. intros; apply Each; right; auto.
 Qed.
 
-Lemma free_holes_spec s : wf s -> forall fuel y, tsize (rs s (dside y)) < fuel -> free_holes fuel s y = vars (rs s (dside y)).
+Lemma free_holes_spec s : wf s -> forall fuel y, tsize (rs s (dside y)) < fuel -> free_holes fuel s y = Some (vars (rs s (dside y))).
 Proof.
   intros W fuel. induction fuel as [|n IH]; intros y L; [lia|]. simpl.
   pose proof (resolve_spec s y W) as R.
@@ -566,12 +563,29 @@ Proof.
   - destruct R as [_ R]. rewrite R. reflexivity.
   - destruct R as [S R]. rewrite R, (rs_rigid s ctx v h args S) in *. simpl in *. rewrite flat_map_map.
     rewrite map_map in L.
-    assert (Each : forall a, In a args -> free_holes n s (Of_value ctx a) = vars (rs s (den ctx a))).
+    assert (Each : forall a, In a args -> free_holes n s (Of_value ctx a) = Some (vars (rs s (den ctx a)))).
     { intros a Ha. apply IH. simpl.
       assert (tsize (rs s (den ctx a)) <= list_sum (map (fun e => tsize (rs s (den ctx e))) args)).
       { apply list_sum_in. apply in_map_iff. eauto. }
       lia. }
-    clear L R S. induction args as [|a args IHa]; simpl; auto. rewrite Each by (left; auto). f_equal. apply IHa. intros; apply Each; right; auto.
+    clear L R S. induction args as [|a args IHa]; simpl; auto. rewrite Each by (left; auto).
+    rewrite IHa by (intros; apply Each; right; auto). reflexivity.
+Qed.
+
+(* A walk that finished reached every hole: what it gives is the holes
+   of the term, at any fuel. *)
+Lemma free_holes_sound s : wf s -> forall fuel y l, free_holes fuel s y = Some l -> l = vars (rs s (dside y)).
+Proof.
+  intros W fuel. induction fuel as [|n IH]; intros y l F; [discriminate|]. simpl in F.
+  pose proof (resolve_spec s y W) as R.
+  destruct (resolve s y) as [c|ctx v h args]; simpl in R.
+  - destruct R as [_ R]. rewrite R. injection F as <-. reflexivity.
+  - destruct R as [S R]. rewrite R, (rs_rigid s ctx v h args S). simpl. rewrite flat_map_map.
+    clear R S. revert l F. induction args as [|a args IHa]; intros l F; simpl in F.
+    + injection F as <-. reflexivity.
+    + destruct (free_holes n s (Of_value ctx a)) as [la|] eqn:Fa; [|discriminate].
+      destruct (all_of (map (fun a => free_holes n s (Of_value ctx a)) args)) as [lr|] eqn:Fr; [|discriminate].
+      injection F as <-. simpl. rewrite (IH _ _ Fa). f_equal. apply IHa. reflexivity.
 Qed.
 
 (* ------------------------------------------------------------ what unification gives *)
@@ -1057,6 +1071,28 @@ Definition step_store f d s (e : side * side) := match unify f d s [e] with Solv
 Definition fold_store f d s eqs := fold_left (step_store f d) eqs s.
 Fixpoint finishes f d s eqs : Prop :=
   match eqs with [] => True | e :: r => unify f d s [e] <> Spent /\ finishes f d (step_store f d s e) r end.
+(* The same, None where a step was cut short. *)
+Definition step_made f d (acc : option (list (var * bound))) (e : side * side) :=
+  match acc with
+  | None => None
+  | Some s => match unify f d s [e] with Solved s' => Some s' | Clashes => Some s | Spent => None end
+  end.
+Definition fold_made f d s eqs := fold_left (step_made f d) eqs (Some s).
+
+Lemma fold_made_none f d eqs : fold_left (step_made f d) eqs None = None.
+Proof. induction eqs as [|e r IH]; simpl; auto. Qed.
+
+(* A store made with no step cut short is the store made passing over
+   each refused equation, every step finishing. *)
+Lemma fold_made_some f d s eqs s' : fold_made f d s eqs = Some s' <-> finishes f d s eqs /\ s' = fold_store f d s eqs.
+Proof.
+  unfold fold_made, fold_store. revert s; induction eqs as [|e r IH]; intro s; simpl.
+  - split; [intro Q; injection Q as <-; auto|intros [_ ->]; reflexivity].
+  - unfold step_store. destruct (unify f d s [e]) as [a| |] eqn:U.
+    + rewrite IH. split; [intros [F ->]; split; [split; [discriminate|exact F]|reflexivity]|intros [[_ F] ->]; auto].
+    + rewrite IH. split; [intros [F ->]; split; [split; [discriminate|exact F]|reflexivity]|intros [[_ F] ->]; auto].
+    + rewrite fold_made_none. split; [discriminate|intros [[N _] _]; congruence].
+Qed.
 
 Lemma step_store_ok f d s e : wf s -> wf (step_store f d s e) /\ (exists a, step_store f d s e = a ++ s) /\
   (forall th, models th s -> sat th [e] -> models th (step_store f d s e)).
@@ -1158,21 +1194,11 @@ Proof. intro E. revert c; induction l as [|b l IH]; intro c; simpl; auto. rewrit
 Lemma fold_left_map' {A B C} (f : C -> B -> C) (g : A -> B) l c : fold_left f (map g l) c = fold_left (fun c a => f c (g a)) l c.
 Proof. revert c; induction l as [|a l IH]; intro c; simpl; auto. Qed.
 
-Lemma step_store_is d s e : step_store shape_of nowhere unify_fuel d s e =
-  match unify shape_of nowhere unify_fuel d s [e] with Solved s' => s' | _ => s end.
-Proof. reflexivity. Qed.
-
-Lemma store_of_fold m gs : store_of shape_of m gs = fold_store shape_of nowhere unify_fuel (var_depth m) [] (layered m gs).
+Lemma store_of_fold m gs : store_of shape_of m gs = fold_made shape_of nowhere unify_fuel (var_depth m) [] (layered m gs).
 Proof.
-  unfold fold_store, layered. rewrite fold_left_map'. unfold store_of.
-  generalize (@nil (var * bound)) as s. induction gs as [|g gs IH]; intro s; [reflexivity|].
-  cbn [flat_map]. rewrite fold_left_app. cbn [fold_left]. rewrite <- IH.
-  pose proof (fold_left_pointwise (fun c a => step_store shape_of nowhere unify_fuel (var_depth m) c (equation (fst a) (snd a)))
-             (fun s e => match unify shape_of nowhere unify_fuel (var_depth m) s [equation (fst e) (snd e)] with Solved s' => s' | _ => s end)
-             (equations (layer_of m g)) s (fun c a => step_store_is (var_depth m) c (equation (fst a) (snd a)))) as E.
-  exact (f_equal (fun x => fold_left (fun (s : list (var * bound)) (g : list nat) => fold_left
-      (fun s0 e => match unify shape_of nowhere unify_fuel (var_depth m) s0 [equation (fst e) (snd e)] with Solved s' => s' | _ => s0 end)
-      (equations (layer_of m g)) s) gs x) (eq_sym E)).
+  unfold fold_made, layered. rewrite fold_left_map'. unfold store_of.
+  generalize (Some (@nil (var * bound))) as acc. induction gs as [|g gs IH]; intro acc; [reflexivity|].
+  cbn [flat_map]. rewrite fold_left_app. cbn [fold_left]. rewrite <- IH. reflexivity.
 Qed.
 
 Lemma fold_store_wf f d s eqs : wf0 s -> wf0 (fold_store shape_of nowhere f d s eqs).
@@ -1181,34 +1207,39 @@ Proof.
   apply IH. apply (step_store_ok shape_of size parts_smaller nowhere f d s e W).
 Qed.
 
-Lemma store_of_wf m gs : wf0 (store_of shape_of m gs).
-Proof. rewrite store_of_fold. apply fold_store_wf. constructor. Qed.
+(* What `store_of` makes, where nothing was cut short, is the store made
+   from the layers' equations, every step finishing. *)
+Lemma store_of_made m gs s : store_of shape_of m gs = Some s ->
+  finishes shape_of nowhere unify_fuel (var_depth m) [] (layered m gs) /\ s = fold_store shape_of nowhere unify_fuel (var_depth m) [] (layered m gs).
+Proof. rewrite store_of_fold. apply fold_made_some. Qed.
+
+Lemma store_of_wf m gs s : store_of shape_of m gs = Some s -> wf0 s.
+Proof. intro E. destruct (store_of_made m gs s E) as [_ ->]. apply fold_store_wf. constructor. Qed.
 
 Lemma sat_members th e1 e2 : (forall e, In e e1 <-> In e e2) -> (sat0 th e1 <-> sat0 th e2).
 Proof. intro E. unfold sat. rewrite !Forall_forall. split; intros H e He; apply H, E, He. Qed.
 
 (* The store of layers that agree is the same in every order: its
    unifiers are those of the equations the layers hold, read as a set. *)
-Theorem store_of_order_free m1 m2 gs1 gs2 :
+Theorem store_of_order_free m1 m2 gs1 gs2 s1 s2 :
   (forall e, In e (layered m1 gs1) <-> In e (layered m2 gs2)) -> (exists th, sat0 th (layered m1 gs1)) ->
-  finishes shape_of nowhere unify_fuel (var_depth m1) [] (layered m1 gs1) ->
-  finishes shape_of nowhere unify_fuel (var_depth m2) [] (layered m2 gs2) ->
-  forall th, models0 th (store_of shape_of m1 gs1) <-> models0 th (store_of shape_of m2 gs2).
+  store_of shape_of m1 gs1 = Some s1 -> store_of shape_of m2 gs2 = Some s2 ->
+  forall th, models0 th s1 <-> models0 th s2.
 Proof.
-  intros E [th0 S0] F1 F2. rewrite !store_of_fold. apply fold_store_order_free; auto.
+  intros E [th0 S0] M1 M2. apply store_of_made in M1 as [F1 ->]. apply store_of_made in M2 as [F2 ->].
+  apply fold_store_order_free; auto.
   - constructor.
   - intro th. apply sat_members. exact E.
   - exists th0. split; auto. constructor.
 Qed.
 
 (* And it only grows with the layers, while they agree. *)
-Theorem store_of_grows m1 m2 gs1 gs2 :
+Theorem store_of_grows m1 m2 gs1 gs2 s1 s2 :
   incl (layered m1 gs1) (layered m2 gs2) -> (exists th, sat0 th (layered m2 gs2)) ->
-  finishes shape_of nowhere unify_fuel (var_depth m1) [] (layered m1 gs1) ->
-  finishes shape_of nowhere unify_fuel (var_depth m2) [] (layered m2 gs2) ->
-  forall th, models0 th (store_of shape_of m2 gs2) -> models0 th (store_of shape_of m1 gs1).
+  store_of shape_of m1 gs1 = Some s1 -> store_of shape_of m2 gs2 = Some s2 ->
+  forall th, models0 th s2 -> models0 th s1.
 Proof.
-  intros I [th0 S0] F1 F2 th M. rewrite store_of_fold in *.
+  intros I [th0 S0] M1 M2 th M. apply store_of_made in M1 as [F1 ->]. apply store_of_made in M2 as [F2 ->].
   assert (S1 : sat0 th0 (layered m1 gs1)) by (apply (sat_incl shape_of size nowhere) with (e2 := layered m2 gs2); auto).
   apply (proj2 (fold_store_exact shape_of size parts_smaller nowhere _ _ _ _ (wf_nil _ _ _) F2 (ex_intro _ th0 (conj (Forall_nil _) S0)))) in M as [_ M].
   apply (proj2 (fold_store_exact shape_of size parts_smaller nowhere _ _ _ _ (wf_nil _ _ _) F1 (ex_intro _ th0 (conj (Forall_nil _) S1)))).
@@ -1216,17 +1247,19 @@ Proof.
 Qed.
 
 Lemma hole_head_is m g x : hole_head shape_of m g x =
-  if negb (is_hole x) then None else head_of shape_of nowhere (read_store shape_of m g x) (live x).
+  if negb (is_hole x) then None else
+  match read_store shape_of m g x with Some s => head_of shape_of nowhere s (live x) | None => None end.
 Proof. reflexivity. Qed.
 
 (* `Final` of a hole: a head once had is kept as the store grows, and is
    the same whatever order made it. *)
-Theorem hole_head_grows m1 g1 m2 g2 x h :
-  (forall th, models0 th (read_store shape_of m2 g2 x) -> models0 th (read_store shape_of m1 g1 x)) ->
+Theorem hole_head_grows m1 g1 m2 g2 x h s1 s2 :
+  read_store shape_of m1 g1 x = Some s1 -> read_store shape_of m2 g2 x = Some s2 ->
+  (forall th, models0 th s2 -> models0 th s1) ->
   hole_head shape_of m1 g1 x = Some h -> hole_head shape_of m2 g2 x = Some h.
 Proof.
-  rewrite !hole_head_is. destruct (is_hole x); simpl; [|discriminate]. intro M.
-  apply (head_grows shape_of size parts_smaller nowhere (read_store shape_of m1 g1 x)); auto; apply store_of_wf.
+  intros R1 R2. rewrite !hole_head_is, R1, R2. destruct (is_hole x); simpl; [|discriminate]. intro M.
+  apply (head_grows shape_of size parts_smaller nowhere s1); auto; eapply store_of_wf; eassumption.
 Qed.
 
 Lemma added_is d s eqs : added shape_of d s eqs =
@@ -1236,17 +1269,17 @@ Proof. reflexivity. Qed.
 
 (* `AtLeast` of a hole: entailed stays entailed as the store grows, and
    is the same whatever order made it. *)
-Theorem hole_entails_grows m1 g1 m2 g2 x v :
-  (forall th, models0 th (read_store shape_of m2 g2 x) -> models0 th (read_store shape_of m1 g1 x)) ->
-  unify shape_of nowhere unify_fuel (var_depth m2) (read_store shape_of m2 g2 x) [equation x v] <> Spent ->
+Theorem hole_entails_grows m1 g1 m2 g2 x v s1 s2 :
+  read_store shape_of m1 g1 x = Some s1 -> read_store shape_of m2 g2 x = Some s2 ->
+  (forall th, models0 th s2 -> models0 th s1) ->
+  unify shape_of nowhere unify_fuel (var_depth m2) s2 [equation x v] <> Spent ->
   hole_entails shape_of m1 g1 x v = true -> hole_entails shape_of m2 g2 x v = true.
 Proof.
-  intros M N. unfold hole_entails. rewrite !added_is. cbn [map fst snd]. destruct (is_hole x); cbn [andb]; [|discriminate].
-  destruct (unify shape_of nowhere unify_fuel (var_depth m1) (read_store shape_of m1 g1 x) [equation x v]) as [s1'| |] eqn:U1;
-    try discriminate.
-  destruct (added_to (read_store shape_of m1 g1 x) s1') eqn:A; [|discriminate]. intros _.
+  intros R1 R2 M N. unfold hole_entails, hole_needs. rewrite R1, R2, !added_is. cbn [map fst snd]. destruct (is_hole x); cbn [andb]; [|discriminate].
+  destruct (unify shape_of nowhere unify_fuel (var_depth m1) s1 [equation x v]) as [s1'| |] eqn:U1; try discriminate.
+  destruct (added_to s1 s1') eqn:A; [|discriminate]. intros _.
   destruct (entailed_grows shape_of size parts_smaller nowhere unify_fuel unify_fuel (var_depth m1) (var_depth m2)
-              (read_store shape_of m1 g1 x) (read_store shape_of m2 g2 x) [equation x v] s1' (store_of_wf _ _) (store_of_wf _ _) M U1 A N)
+              s1 s2 [equation x v] s1' (store_of_wf _ _ _ R1) (store_of_wf _ _ _ R2) M U1 A N)
     as [s2' [U2 A2]].
   rewrite U2, A2. reflexivity.
 Qed.
@@ -1268,44 +1301,54 @@ Proof.
   specialize (G S N). simpl in G. rewrite G. reflexivity.
 Qed.
 
-Lemma named_in s d n :
-  wf0 (d ++ s) -> (forall e, In e d -> tsize (rs0 (d ++ s) (dbound0 (snd e))) < unify_fuel) ->
-  In n (named shape_of s d) <-> exists y, In y (named_vars shape_of size nowhere s d) /\ snd y = n.
+(* What `named` gives, where no walk was cut short: the holes of the
+   bindings, by their names. *)
+Lemma all_of_holes (S : list (var * bound)) (L : list (var * bound)) l : wf0 S ->
+  all_of (map (fun e => option_map (fun hs => snd (fst e) :: map snd hs) (free_holes shape_of nowhere unify_fuel S (side_of (snd e)))) L) = Some l ->
+  l = map snd (flat_map (fun e => fst e :: vars (rs0 S (dbound0 (snd e)))) L).
 Proof.
-  intros W A. unfold named, named_vars. rewrite nodup_In, !in_flat_map. split.
-  - intros [e [He [Q|Q]]].
-    + exists (fst e). split; auto. apply in_flat_map. exists e. split; auto. left. reflexivity.
-    + rewrite (free_holes_spec shape_of size parts_smaller nowhere (d ++ s) W unify_fuel (side_of (snd e)) (A e He)) in Q.
-      apply in_map_iff in Q as [y [<- Hy]]. exists y. split; auto. apply in_flat_map. exists e. split; auto. right. exact Hy.
-  - intros [y [Hy <-]]. apply in_flat_map in Hy as [e [He Hy]]. exists e. split; auto. destruct Hy as [<-|Hy]; [left; auto|right].
-    pose proof (free_holes_spec shape_of size parts_smaller nowhere (d ++ s) W unify_fuel (side_of (snd e)) (A e He)) as Fh.
-    unfold dbound in Hy. change (side_of (@snd (prod runs nat) bound e)) with (side_of (@snd var bound e)). rewrite Fh. apply in_map. exact Hy.
+  intros W. revert l. induction L as [|e L IH]; intros l A; cbn [map] in A.
+  - cbn [all_of] in A. injection A as <-. reflexivity.
+  - cbn [all_of] in A.
+    destruct (free_holes shape_of nowhere unify_fuel S (side_of (@snd (prod runs nat) bound e))) as [he|] eqn:F; cbn [option_map] in A; [|discriminate].
+    destruct (all_of (map (fun e : runs * nat * bound => option_map (fun hs : list (runs * nat) => snd (fst e) :: map snd hs)
+                                  (free_holes shape_of nowhere unify_fuel S (side_of (snd e)))) L)) as [lr|] eqn:R; [|discriminate].
+    injection A as <-.
+    rewrite (IH lr eq_refl). rewrite (free_holes_sound shape_of size parts_smaller nowhere S W unify_fuel _ he F).
+    simpl. rewrite map_app. reflexivity.
 Qed.
 
+Lemma named_in s d ns n :
+  wf0 (d ++ s) -> named shape_of s d = Some ns ->
+  In n ns <-> exists y, In y (named_vars shape_of size nowhere s d) /\ snd y = n.
+Proof.
+  intros W E. unfold named in E.
+  destruct (all_of _) as [l|] eqn:A; [|discriminate]. injection E as <-.
+  rewrite (all_of_holes (d ++ s) d l W A). rewrite nodup_In, in_map_iff. unfold named_vars.
+  split; intros [y [P Q]]; exists y; split; auto.
+Qed.
 Lemma added_to_app (d s : list (var * bound)) : added_to s (d ++ s) = d.
 Proof. unfold added_to. rewrite length_app, Nat.add_sub, firstn_app, Nat.sub_diag, firstn_O, app_nil_r. apply firstn_all. Qed.
 
 (* What a read of entailment waits on, where the store does not entail it:
    the holes its missing bindings name, the same in every order up to the
    classes of the store with the read's equation. *)
-Theorem hole_waits_up_to_class d1 d2 s1 s2 x v s1' s2' n :
+Theorem hole_waits_up_to_class d1 d2 s1 s2 x v s1' s2' ns1 ns2 n :
   wf0 s1 -> wf0 s2 -> (forall th, models0 th s1 <-> models0 th s2) ->
   unify shape_of nowhere unify_fuel d1 s1 [equation x v] = Solved s1' ->
   unify shape_of nowhere unify_fuel d2 s2 [equation x v] = Solved s2' ->
-  (forall e, In e (added_to s1 s1') -> tsize (rs0 s1' (dbound0 (snd e))) < unify_fuel) ->
-  (forall e, In e (added_to s2 s2') -> tsize (rs0 s2' (dbound0 (snd e))) < unify_fuel) ->
-  In n (named shape_of s1 (added_to s1 s1')) ->
-  exists y1 y2, snd y1 = n /\ In (snd y2) (named shape_of s2 (added_to s2 s2')) /\ res0 s2' y1 = res0 s2' y2.
+  named shape_of s1 (added_to s1 s1') = Some ns1 -> named shape_of s2 (added_to s2 s2') = Some ns2 ->
+  In n ns1 -> exists y1 y2, snd y1 = n /\ In (snd y2) ns2 /\ res0 s2' y1 = res0 s2' y2.
 Proof.
-  intros W1 W2 M U1 U2 A1 A2 Hn.
+  intros W1 W2 M U1 U2 N1 N2 Hn.
   pose proof (unify_correct shape_of size parts_smaller nowhere unify_fuel d1 s1 [equation x v] W1) as C1.
   pose proof (unify_correct shape_of size parts_smaller nowhere unify_fuel d2 s2 [equation x v] W2) as C2.
   rewrite U1 in C1. rewrite U2 in C2. destruct C1 as [W1' [[a1 ->] M1]], C2 as [W2' [[a2 ->] M2]].
   rewrite added_to_app in *.
-  apply named_in in Hn as [y1 [Hy1 <-]]; auto.
+  apply (named_in s1 a1 ns1 n W1' N1) in Hn as [y1 [Hy1 <-]].
   destruct (named_up_to_class shape_of size parts_smaller nowhere s1 s2 a1 a2 y1 W1' W2' M) as [y2 [Hy2 E]]; auto.
   { intro th. rewrite M1, M2, M. reflexivity. }
-  exists y1, y2. split; auto. split; auto. apply named_in; auto. exists y2. auto.
+  exists y1, y2. split; auto. split; auto. apply (named_in s2 a2 ns2 _ W2' N2). exists y2. auto.
 Qed.
 
 (* Whether layers and obligations have a unifier. *)
@@ -1314,7 +1357,8 @@ Definition agree_equations (gs : list group) (os : list owed) : list (side * sid
   flat_map (fun o => map (fun e => (Of_hole (binder_of os (owed_run o) (fst e), fst e), Of_value (owed_run o) (snd e))) (owed_eqs o)) os.
 
 Lemma agree_is m gs os : agree shape_of m gs os =
-  match unify shape_of (binder_of os) unify_fuel (var_depth m) [] (agree_equations gs os) with Clashes => false | _ => true end.
+  match unify shape_of (binder_of os) unify_fuel (var_depth m) [] (agree_equations gs os) with
+  | Solved _ => Some true | Clashes => Some false | Spent => None end.
 Proof. reflexivity. Qed.
 
 Lemma existsb_members {A} (f : A -> bool) l1 l2 : (forall x, In x l1 <-> In x l2) -> existsb f l1 = existsb f l2.
@@ -1377,7 +1421,7 @@ Theorem agree_grows m1 m2 gs1 gs2 os1 os2 :
   (forall p c, binder_of os1 p c = binder_of os2 p c) ->
   incl (agree_equations gs1 os1) (agree_equations gs2 os2) ->
   unify shape_of (binder_of os2) unify_fuel (var_depth m2) [] (agree_equations gs2 os2) <> Spent ->
-  agree shape_of m1 gs1 os1 = false -> agree shape_of m2 gs2 os2 = false.
+  agree shape_of m1 gs1 os1 = Some false -> agree shape_of m2 gs2 os2 = Some false.
 Proof.
   intros B I N. rewrite !agree_is. rewrite <- (unify_binders shape_of _ _ B) in *.
   pose proof (unify_grows shape_of size parts_smaller (binder_of os1) unify_fuel unify_fuel (var_depth m1) (var_depth m2)
@@ -1415,7 +1459,7 @@ Example waits_follow_order :
   let s1 := fold_store example_shape nowhere unify_fuel one_depth [] [equation 2 103; equation 3 102] in
   let s2 := fold_store example_shape nowhere unify_fuel one_depth [] [equation 3 102; equation 2 103] in
   match added example_shape one_depth s1 [(1, 102)], added example_shape one_depth s2 [(1, 102)] with
-  | Solved d1, Solved d2 => named example_shape s1 d1 = [1; 3] /\ named example_shape s2 d2 = [1; 2]
+  | Solved d1, Solved d2 => named example_shape s1 d1 = Some [1; 3] /\ named example_shape s2 d2 = Some [1; 2]
   | _, _ => False
   end.
 Proof. cbv. auto. Qed.

@@ -1296,7 +1296,8 @@ let giving n qs last = holes n (fun hs ->
 let try_ body = Attempt (body, fun r -> match r with Ok v -> Ret (Ok (v + 1)) | Refused _ -> Ret (Ok 0))
 let on k = given (fun hs -> k (List.nth hs 0) (List.nth hs (min 1 (List.length hs - 1))) (List.nth hs (min 2 (List.length hs - 1))))
 (* q25 asks itself, assuming 0. *)
-let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun q -> if q = 25 then decl ~assumed:0 0 else decl 0);
+(* q30 is of stage 1: a rule of it opens trials. *)
+let holes_lang rules = { improve; final; whole = (fun _ -> None); declare = (fun q -> if q = 25 then decl ~assumed:0 0 else if q = 30 then decl 1 else decl 0);
                          rule = (fun q -> match List.assoc_opt q rules with Some p -> p | None -> ret 0) }
 type holes_expect = Answers of int | Refuses
 let holes_programs : (string * (int * prog) list * holes_expect) list =
@@ -1423,6 +1424,12 @@ let holes_programs : (string * (int * prog) list * holes_expect) list =
              Attempt (head y ret, fun r -> match r with Ok h -> ret h | Refused _ -> ret 99))), fun r -> Ret r)),
            fun r -> match r with Ok h -> ret h | Refused _ -> ret 98)), fun r -> Ret r)))));
       (21, on (fun y _ z -> tell y z (ret 0))); (22, on (fun y w _ -> tell y w (ret 0))); (23, on (fun _ w _ -> tell w nat (ret 0))) ], Answers nat;
+    "10. a trial tells ?a = List(Bool) of a hole made outside its frame, ?a = Nat beside the frame: the trial fails, the frame is kept",
+    [ (10, try_ (giving 1 [ 20 ] (fun hs -> let a = List.nth hs 0 in
+       Attempt (Put (Define (0, t holds [ a ]), Check (30, [ 0 ], 0, ret 5), fun r -> Ret r),
+                fun r -> match r with Ok v -> ret v | Refused _ -> ret 99))));
+      (20, eq (fun a _ _ -> tell a nat));
+      (30, on (fun a _ _ -> Attempt (tell a (lst bool) (ret 0), fun _ -> ret 0))) ], Answers 5;
     (* A question that asks itself (q25) runs in a round, which tells
        ?y = Bool of a hole made outside it and reads, through ?x = ?u, a
        hole of its own; its frame tells of ?u beside it. *)
