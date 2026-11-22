@@ -29,7 +29,7 @@ mod unify;
 
 use luminus_checker::{Blocks, Conversion, Typing, UnknownForm, World};
 use luminus_rules::{Cell, Kept, Rules};
-use luminus_structures::Filled;
+use luminus_structures::{Filled, Interned};
 use luminus_syntax::Statement;
 
 pub use crate::block::block_question;
@@ -42,6 +42,8 @@ pub struct Elaborating<'b> {
     world: World<'b>,
     syntax: Syntax<'b>,
     holes: Filled<Cell, Hole>,
+    /// What each `Again` reads again.
+    agains: Interned<(luminus_checker::Unify, Cell, Box<[Cell]>)>,
 }
 
 /// The statements of the block in work: the statements of its file, and
@@ -61,6 +63,7 @@ impl<'b> Elaborating<'b> {
             world,
             syntax,
             holes: Filled::new(),
+            agains: Interned::new(),
         }
     }
 
@@ -98,6 +101,7 @@ pub fn language<'w, 'b: 'w>() -> impl Rules<'w, Elaborating<'b>> {
                 .rule_for::<UnknownForm, _, _, _>(holes::check_hole)
         })
         .feature::<Conversion, _>(|conversion| conversion.rule(unify::unify).rule(unify::prune))
+        .rule(unify::again)
         .feature::<Blocks, _>(|blocks| blocks.block(block::elaborate_block));
     elaborating.equation::<Equate>().rule(unify::equate)
 }

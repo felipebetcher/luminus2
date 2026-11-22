@@ -9,8 +9,13 @@
 //!   hole, and is the one rule that tells a hole a term: a solution that
 //!   is another hole of the solved hole's scope is told as that hole. A
 //!   solution with a spine is a function over the spine's binders, of the
-//!   kind of the solved hole's type, read with `Final`. What blocks a
-//!   pattern is waited on with `Final`, in order, and the pair read again.
+//!   kind of the solved hole's type, read with `Final`.
+//! - **What waits.** A pair no rule fits names each hole that may
+//!   unblock it. It requires `Again` once for each: a requirement that
+//!   waits on its hole with `Final` and reads the pair again with that
+//!   hole, and every hole waited on before it, read through. What the
+//!   later ones tell the store already holds, and a pair told again
+//!   changes nothing. The engine needs nothing more.
 //! - **`Prune`.** A hole met with variables the inversion lacks: a hole
 //!   is made over the variables it keeps, of the pruned hole's type
 //!   renamed over them (`luminus_checker::pruned_scope`), and the pruned
@@ -21,7 +26,8 @@
 //!   its one scope, are the same value (`luminus_checker::same_solutions`).
 //!
 //! Time: each `Unify` O(the nodes written, and the values read to write
-//! them), once more each time a hole it waits on is told; each `Prune`
+//! them), once more for each hole it waits on that is told, and so on
+//! for what that reading waits on; each `Prune`
 //! O(the variables kept, each an inversion and a rename of its type).
 
 use luminus_checker::{
@@ -30,8 +36,9 @@ use luminus_checker::{
 };
 use luminus_rules::{
     Cell, Equation, FactRef, Question, Refusal, Shape, Value as RuleValue, ValueId, fill,
-    final_value, indices, rule,
+    final_value, indices, require, rule,
 };
+use luminus_structures::Handle;
 use luminus_terms::{Binder, Form, Term};
 
 use crate::Elaborating;
@@ -75,11 +82,51 @@ pub(crate) fn equate<'w, 'b>(question: Equate, world: &'w Elaborating<'b>) -> Re
     same_solutions((question.0, question.1), &world.world).await
 }
 
+/// That the pair of a `Unify` is one, read again once `waits_on` is told,
+/// with the holes `told` read through, `waits_on` among them: what a pair
+/// no rule fits requires, once for each hole that may unblock it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Again(Handle<(Unify, Cell, Box<[Cell]>)>);
+
+impl RuleValue for Again {
+    fn id(self) -> ValueId {
+        self.0.id()
+    }
+    fn of(id: ValueId) -> Again {
+        Again(Handle::of(id))
+    }
+}
+
+impl Question for Again {
+    type Answer = ();
+    const REQUIRED: bool = true;
+    fn join(self, (): (), (): ()) -> Option<()> {
+        Some(())
+    }
+}
+
 #[rule]
 pub(crate) fn unify<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
+    unified(question, &[], world).await
+}
+
+#[rule]
+pub(crate) fn again<'w, 'b>(question: Again, world: &'w Elaborating<'b>) -> Result<(), Refusal> {
+    let (unify, waits_on, told) = world.agains.get(question.0);
+    final_value::<Solved>(FactRef::Made(*waits_on)).await;
+    unified(*unify, told, world).await
+}
+
+/// The rule for `Unify` on `question`, the holes `told` read through.
+#[rule]
+fn unified<'w, 'b>(
+    question: Unify,
+    told: &'w [Cell],
+    world: &'w Elaborating<'b>,
+) -> Result<(), Refusal> {
     let checker = &world.world;
     loop {
-        match unification(question, checker).await? {
+        match unification(question, told, checker).await? {
             Unification::Same => return Ok(()),
             Unification::Again => {}
             Unification::Rigid => return unify_rigid(question, checker).await,
@@ -100,9 +147,17 @@ pub(crate) fn unify<'w, 'b>(question: Unify, world: &'w Elaborating<'b>) -> Resu
             }
             Unification::Waits(holes) => {
                 for index in indices(0..holes.read(checker).len()) {
-                    let hole = holes.read(checker)[index];
-                    final_value::<Solved>(FactRef::Made(hole)).await;
+                    let waits_on = holes.read(checker)[index];
+                    let again = {
+                        let mut more = told.to_vec();
+                        if !more.contains(&waits_on) {
+                            more.push(waits_on);
+                        }
+                        Again(world.agains.intern((question, waits_on, more.into())))
+                    };
+                    require(again, &[], ()).await;
                 }
+                return Ok(());
             }
             Unification::Conflict { .. } => return Err(conflict(question, world)),
         }

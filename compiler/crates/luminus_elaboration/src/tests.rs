@@ -31,6 +31,13 @@ enum Scenario {
     /// `?f(?g[x0]) = x0`: no pattern until `?g` is told `x0`, where
     /// `told`.
     Waits { told: bool },
+    /// `?f(?g[x0]) = x0`, then `?f` told `function (y: Type) => y` by
+    /// another rule while `?g` stays open: `?g` told `x0`.
+    FlexibleTold,
+    /// `?f(?g[x0, x1], ?h[x0, x1]) = x0`, then `?g` told `x0` and `?h`
+    /// `x1`: neither alone makes a pattern, and `?f` is told
+    /// `function (a: Type, b: Type) => a`.
+    SpineTold,
     /// `?a[x0] = x1`: `x1` escapes.
     Escapes,
     /// `?a[x0] = (?a[x0], x0)`: `?a` occurs in what it would be.
@@ -51,6 +58,8 @@ impl RuleValue for Scenario {
             Scenario::Escapes => 6,
             Scenario::Occurs => 7,
             Scenario::Equate { apart } => 8 + u32::from(apart),
+            Scenario::FlexibleTold => 10,
+            Scenario::SpineTold => 11,
         };
         word.id()
     }
@@ -65,7 +74,9 @@ impl RuleValue for Scenario {
             6 => Scenario::Escapes,
             7 => Scenario::Occurs,
             8 => Scenario::Equate { apart: false },
-            _ => Scenario::Equate { apart: true },
+            9 => Scenario::Equate { apart: true },
+            10 => Scenario::FlexibleTold,
+            _ => Scenario::SpineTold,
         }
     }
 }
@@ -228,6 +239,30 @@ fn scenario_try<'w, 'b>(question: Scenario, world: &'w Elaborating<'b>) -> Resul
                 assert_eq!(told(f, world).await?, Solution::Scoped(function, closed));
             }
         }
+        Scenario::FlexibleTold => {
+            let f = test_hole((closed, Some(arrow)), world).await?;
+            let g = test_hole((one, None), world).await?;
+            let applied = written.application(mention(1, f, &[]), &[mention(1, g, &[0])]);
+            same(one, (applied, variable(1, 0)), world).await?;
+            let identity = written.function(Kind::Runs, &[binder(sort)], variable(1, 0));
+            fill(f, checker.solved(Solution::Scoped(identity, closed))).await;
+            assert_eq!(told(g, world).await?, Solution::Scoped(variable(1, 0), one));
+        }
+        Scenario::SpineTold => {
+            let pair = written.function_type(Kind::Runs, &[binder(sort), binder(sort)], sort);
+            let f = test_hole((closed, Some(pair)), world).await?;
+            let g = test_hole((two, None), world).await?;
+            let h = test_hole((two, None), world).await?;
+            let applied = written.application(
+                mention(2, f, &[]),
+                &[mention(2, g, &[1, 0]), mention(2, h, &[1, 0])],
+            );
+            same(two, (applied, variable(2, 1)), world).await?;
+            fill(g, checker.solved(Solution::Scoped(variable(2, 1), two))).await;
+            fill(h, checker.solved(Solution::Scoped(variable(2, 0), two))).await;
+            let first = written.function(Kind::Runs, &[binder(sort), binder(sort)], variable(2, 1));
+            assert_eq!(told(f, world).await?, Solution::Scoped(first, closed));
+        }
         Scenario::Escapes => {
             let a = test_hole((one, None), world).await?;
             same(two, (mention(2, a, &[1]), variable(2, 0)), world).await?;
@@ -318,6 +353,16 @@ fn what_is_no_pattern_waits_until_its_hole_is_told() {
         unified(Scenario::Waits { told: false }),
         Some(Ok(_))
     ));
+}
+
+#[test]
+fn what_is_no_pattern_is_read_again_once_its_flexible_hole_is_told() {
+    assert_eq!(unified(Scenario::FlexibleTold), Some(Ok(0)));
+}
+
+#[test]
+fn what_is_no_pattern_reads_through_every_hole_it_waited_on() {
+    assert_eq!(unified(Scenario::SpineTold), Some(Ok(0)));
 }
 
 #[test]
