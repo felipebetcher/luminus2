@@ -99,36 +99,63 @@ section), and is **built** in `luminus_rule/src/waits.rs`.
 
 ### What a waiting function becomes
 
-`#[waits] fn f(PARAMETERS) -> R { BODY }` becomes (**built**):
+`#[waits] fn f(RECEIVER, PARAMETERS, LISTS) -> R { BODY }` becomes two
+functions (**built**, `luminus_rule/src/call.rs`):
 
 ```rust
-fn f<'run>(PARAMETERS) -> Call<impl FnOnce(Run<'run>, Mark) -> Start<R>> {
-    Call::new(move |run, mark| { START FORM OF BODY })
+fn f<'run, ..>(RECEIVER, PARAMETERS, LISTS)
+    -> Call<for<'call, 'given..> fn(S, Entry<'run, 'call, L>, A, Mark) -> Start<R>, S, A, L>
+{
+    Call::new(plain_f, RECEIVER, (PARAMETERS,), (LISTS,))
+}
+
+fn plain_f<'run, 'call, 'given.., ..>(RECEIVER, entry: Entry<'run, 'call, L>, arguments: A, mark: Mark)
+    -> Start<R>
+{
+    let (run, (LISTS,)) = entry.open();
+    let (PARAMETERS,) = arguments;
+    START FORM OF BODY
 }
 ```
 
-- **A call is a value.** `f(args)` captures the arguments and runs
-  nothing. `.await` runs it.
-- **`Call<F>` implements `Waitable`.** Its methods are
-  `fn start(self, run: Run) -> Start<R>` and `start_at(self, run, mark)`,
-  which runs it as part of the call that began at `mark` (a forward). A
-  request of the engine (`ask(question)` and every other verb) is
-  `Waitable` too.
+- **A call is a value.** `f(args)` keeps the arguments and runs nothing.
+  `.await` runs it.
+- **The plain part is a function, not a closure.** A closure would make
+  the call an opaque type, and a recursive call inside its own defining
+  scope that hands down a list of another lifetime is refused by rustc
+  ("concrete type differs from previous defining opaque type use",
+  tried). A function pointer names every type, so a recursive call is a
+  call like any other. The plain function is a sibling of `f` where `f`
+  has a receiver or names `Self`, and an item inside `f` otherwise.
+- **`Call` implements `Waitable`.** Its methods are `start(self, run)`
+  and `start_at(self, run, mark)`, which runs it as part of the call that
+  began at `mark` (a forward). A request of the engine (`ask(question)`
+  and every other verb) is `Waitable` too.
 - **One meaning of `.await`.** Inside a coroutine, `EXPRESSION.await`
   starts the expression, goes on with its value where it ended, and
   where it waits yields, then reads its value (`taken`). It means the same
-  for a call and for a request: a request that hands the engine a verb
-  makes the run wait on it.
-- **`Run<'run>`** is a token with the run's lifetime and no address
-  (**built**; see "What building step 1 changed" for why). The macro
-  adds it as the parameter `run`, which the writer may name.
+  for a call and for a request.
+- **`Run<'run, 'call>`** is a token with no address (**built**). `'run`
+  is the run's, the same for every call of it. `'call` is the call's own:
+  the plain function is a function for every `'call`, and rustc infers
+  `'run: 'call` from `Run`'s fields. The macro binds it as `run`, which
+  the writer may name.
   - What the prototype's `Work` carried for the run (the replies, the
     step budget, the reads a kept value records) is not in it yet: it
     comes with its first user, in step 3.
-- **The parameters' lifetimes.** Each named lifetime and type parameter
-  of `f` gets the bound `: 'run`: a frame may keep it. A parameter with an
-  elided lifetime may borrow a local of the caller, and is read only
-  where no frame keeps it (**built**).
+- **The parameters' lifetimes.**
+  - Each named lifetime and type parameter of `f` outlives `'run`: a
+    frame may keep it.
+  - A lifetime elided in a parameter is named `'lent_` and the
+    parameter's name, with no bound: a frame cannot keep it, and the
+    error says so by that name.
+  - LISTS are the parameters whose type names `Values`. Their lifetimes
+    are the plain function's own (`'given_` and the parameter's name),
+    and `Entry` says they outlive `'call` (`L: 'call`, inferred from its
+    fields): a frame may keep them, and the call cannot store its own
+    lists in them.
+  - `elided_lifetimes_in_paths` is denied on `f`: a lifetime hidden in a
+    path cannot be named in the type of the call.
 
 ### The start form
 
@@ -178,6 +205,13 @@ statement that awaits is taken apart where its shape allows:
    its statement evaluates first (`x + E.await` where `E` names `x`), a
    loop that awaits, a labeled block, a `let` with no value that a later
    await follows, a macro whose arguments hold `.await`.
+   - Where a coroutine of the form would keep a borrow the plain part
+     made (a `let` that takes a reference or makes a closure naming a
+     local, a `ref` binding, the bindings of a branch on a reference),
+     the whole body is one coroutine, which keeps the borrow and its local
+     together as the plain body does (**built**). A borrow by a method's
+     autoref is not seen.
+   - A branch that never ends takes no copy of the rest.
 5. **Two awaits in turn.** Only the last await of a block keeps the rest
    plain where it ends. A body with two awaits in turn begins a frame
    even where both end at once: keeping a plain copy of the rest after
@@ -206,16 +240,19 @@ plain part, which the tests compare the start form with.
 Each is **built** and tested by a program of
 `luminus_rules/tests/refused/` that must be refused with the text quoted.
 
-- **No borrow of a caller's local crosses a wait.** `begin` takes
-  coroutines `C: 'run`, and `'run` is invariant.
-  - A frame that keeps a parameter with an elided lifetime:
-    "error[E0621]: explicit lifetime required in the type of `item`",
-    "lifetime `'run` required", at the writer's `.await` that makes the
-    frame, with the help "add explicit lifetime `'run` to the type of
-    `item`".
+- **No borrow of a local crosses a wait.** `begin` takes coroutines
+  `C: 'call`, the call's own lifetime, which outlives no local.
+  - A frame that keeps a parameter with an elided lifetime: "lifetime may
+    not live long enough", "lifetime `'lent_item` defined here" at the
+    parameter, and at the writer's `.await` that makes the frame:
+    "function was supposed to return data with lifetime `'call` but it is
+    returning data with lifetime `'lent_item`".
   - A borrow of a local lent to a call whose frame keeps it:
     "error[E0597]: `local` does not live long enough", "argument
     requires that `local` is borrowed for `'run`", at the borrow.
+  - A frame that keeps a borrow of a local of its own plain part:
+    "error[E0597]: `local` does not live long enough … returning this
+    value requires that `local` is borrowed for `'call`".
   - References into the world (a named lifetime, which outlives `'run`)
     pass.
 - **No owner crosses an `.await`.** `begin` requires `C: Frame`, a trait
@@ -240,14 +277,42 @@ Each is **built** and tested by a program of
 - **A borrow of a frame's own local across a wait** is refused by rustc
   (E0626, "borrow may still be in use when coroutine yields"): a frame
   moves, so it cannot point into itself.
-- **Lists across an `.await` are `Values<T>`** (not built; step 2). The
-  design gave a `Values` the lifetime of the frame that made it, so that
-  returning one is refused. That cannot stand with `C: 'run`: a lifetime
-  of a frame is shorter than `'run`, so a frame could not keep a `Values`
-  across an await, which is what it is for. And `Run` is a `Copy` token
-  (below), so a `&[T]` read from a list borrows no handle that a push
-  would need. Step 2 needs another mechanism; what building step 1
-  suggests is in "What building step 1 changed".
+- **Lists across an `.await` are `Values<'call, T>`** (**built**,
+  `luminus_rules/src/runs/lists.rs`). One type: a `Copy` handle, the
+  index of an entry of the value stack counted from the run's floor.
+  - Its API: `Values::new(run)`, `Values::of(run, slice)`, `.push(run,
+    item)`, `.get(i)`, `.len()`, `.read(&run) -> &[T]`, and a loop over it
+    whose body waits (`loop_over`).
+  - It is freed when the call that made it ends: in its plain part
+    (`Waitable::start`) or as a frame (`resume_frame`). A callee may grow
+    its caller's list: a push that copies a list to the top leaves a
+    `Moved` entry, and the list is copied down when the callee ends.
+  - A call cannot return a list it made: no return type can name
+    `'call`. A return type that names `Values` is refused by the macro:
+    "a waiting function returns no list: a list is freed when the call
+    that made it ends. Take a list from the caller and push into it, or
+    return the items".
+  - A call cannot store its own list where its caller keeps one: in a
+    list its caller gave it, or through a borrow its caller lent:
+    "lifetime may not live long enough … argument requires that `'call`
+    must outlive `'given_lists1`", with "lifetime `'given_lists1` defined
+    here" at the writer's parameter. The error's first line points at
+    `#[waits]`: rustc blames the signature of the plain function.
+  - `Values` is invariant in `T`: a list is shared by every copy of its
+    handle, so a handle that let `T` shorten would let a callee push its
+    own list into a list of its caller's lists (tried: covariant, it was
+    accepted).
+  - A list cannot be handed to a nested run (`drive`), which counts its
+    lists from its own floor: "a list cannot be handed to a nested run:
+    `Values<'_, u32>` holds a `Values`" (`HoldsNoValues`, an auto trait).
+  - A slice read from it borrows the run's token, so it lives between two
+    `.await`s and is never returned. Items live in chunks that never move,
+    and no write reaches the items a slice sees.
+  - Miri, Stacked Borrows and Tree Borrows, passes the tests of the lists
+    and of the run, one at a time.
+- **Iterators across an `.await`.** A loop whose body waits goes over
+  `loop_over(E)`: a range, a slice, `indices` or a `Values` (**built**).
+  Other iterators are refused, with the remedy named.
 
 ## The other half: conversion, measured
 
@@ -572,9 +637,11 @@ the verdicts unchanged).
    it begins counted; compile-fail tests with the errors' texts. No user
    yet. **Built**, with `Run` (a token) and the plain entry (`drive`)
    from step 2, which the tests need.
-2. **`Values`** and the value stack. What `Run` carries for the checker
-   (replies, budget, reads) comes with step 3, its first user. `Work`
-   stays beside it for the plain code.
+2. **`Values`** and the value stack (**built**, with a call that names
+   no opaque type, the lifetime of the call, and the start form's
+   fallback where a coroutine would keep a borrow of the plain part).
+   What `Run` carries for the checker (replies, budget, reads) comes with
+   step 3, its first user. `Work` stays beside it for the plain code.
 3. **`evaluate.rs`** in `#[waits]` (prototyped by hand). The rules whose
    step is evaluation alone wait in place (`waited`).
 4. **`convert.rs`** (prototyped), and the rule of conversion waits in
@@ -685,3 +752,36 @@ the verdicts unchanged).
   closure that runs no call, so no slice is alive across a push; a list
   grows in place only where it is on top. To be designed with step 2.
 
+## What building step 2 changed
+
+- **The call is a function pointer, not a closure.** With the call's own
+  lifetime higher-ranked, a recursive call that hands down a list it
+  made instantiates the call's opaque type with another lifetime inside
+  its own defining scope, which rustc refuses. Precise capturing
+  (`use<..>`) cannot help a method: it cannot name the lifetimes of its
+  `impl`. So the plain part is a function, and `Call` holds a
+  higher-ranked function pointer to it with the receiver, the other
+  arguments and the lists: every type is named, and a recursion is a
+  call like any other. An optimizing build sees the pointer's target
+  where the call is made; not measured.
+- **`'run` is the run's, and `'call` the call's own**, higher-ranked.
+  The lists a call is given come through `Entry`, apart from its other
+  arguments, with lifetimes of the plain function's own that `Entry`
+  says outlive `'call`.
+- **`Values` is invariant in its items.** Covariant, a callee could push
+  its own list into a list of its caller's lists (tried, accepted).
+- **The split that refuses** a borrow of the plain part is detected: a
+  `let` that takes a reference or makes a closure that names a local, a
+  `ref` binding, or the bindings of a branch on a reference, named by a
+  coroutine of the form, make the whole body one coroutine. A borrow made
+  by a method's autoref is not seen; the program `split_autoref` shows
+  its error: "`local` does not live long enough … `local` is borrowed for
+  `'call`".
+- **A branch that never ends** takes no copy of the rest: it returns, so
+  nothing follows it in its coroutine.
+- **Two names a writer meets in errors**: `'lent_` and `'given_` with the
+  parameter's name, `'call` for the call's own lifetime, each declared at
+  the writer's code.
+- **`syn` 3** is the stable major: a match arm's guard is part of its
+  pattern, a receiver's form is `ReceiverKind`, and `TypeBareFn` is
+  `TypeFnPtr`.
