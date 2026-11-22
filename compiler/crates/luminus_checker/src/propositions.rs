@@ -118,7 +118,9 @@ impl Reader<'_, '_> {
                 }
                 Elimination::Take(_) => return Ok(None),
             };
-            at = self.eliminate(at, Values::of(run, &[elimination])).await?;
+            at = self
+                .eliminate_values(at, Values::of(run, &[elimination]))
+                .await?;
         }
         Ok(Some(type_))
     }
@@ -133,7 +135,7 @@ impl Reader<'_, '_> {
         let type_ = reader.read_type(type_).await?;
         match self.store().node(type_) {
             Node::FunctionType { closure, .. } if self.binders(closure) == arguments.len(run) => {
-                self.result(closure, arguments).await.map(Some)
+                self.result_values(closure, arguments).await.map(Some)
             }
             _ => Ok(None),
         }
@@ -186,7 +188,7 @@ impl Reader<'_, '_> {
         for index in 0..field {
             before.push(run, self.project(whole, index).await?);
         }
-        self.binder_type(closure, before).await.map(Some)
+        self.binder_type_values(closure, before).await.map(Some)
     }
 
     /// Whether a type is known to be a proposition: a function type to
@@ -212,7 +214,7 @@ impl Reader<'_, '_> {
             Node::FunctionType { closure, .. } => {
                 let variables = Values::new(run);
                 let inside = self.under_each_binder(closure, variables).await?;
-                let result = inside.result(closure, variables).await?;
+                let result = inside.result_values(closure, variables).await?;
                 inside.is_proposition(result).await
             }
             // A tuple type of no field has one value, as a proposition
@@ -222,7 +224,7 @@ impl Reader<'_, '_> {
                 let mut reader = self;
                 let variables = Values::new(run);
                 for _ in 0..count {
-                    let field = reader.binder_type(closure, variables).await?;
+                    let field = reader.binder_type_values(closure, variables).await?;
                     if !reader.is_proposition(field).await? {
                         return Ok(false);
                     }
@@ -265,7 +267,7 @@ impl Reader<'_, '_> {
         let count = self.binders(closure);
         let mut reader = self;
         for _ in 0..count {
-            let type_ = reader.binder_type(closure, variables).await?;
+            let type_ = reader.binder_type_values(closure, variables).await?;
             let (inner, variable) = reader.bound(type_);
             reader = inner;
             variables.push(run, variable);
@@ -371,7 +373,7 @@ impl Reader<'_, '_> {
             return Ok(false);
         }
         for variable in variables {
-            types.push(run, self.binder_type(closure, values).await?);
+            types.push(run, self.binder_type_values(closure, values).await?);
             values.push(run, variable);
         }
         Ok(true)
@@ -414,7 +416,7 @@ impl Reader<'_, '_> {
         while let Node::FunctionType { closure, .. } = reader.store().node(type_) {
             let variables = Values::new(run);
             reader = reader.under_each_binder(closure, variables).await?;
-            let result = reader.result(closure, variables).await?;
+            let result = reader.result_values(closure, variables).await?;
             type_ = reader.weak_head(result).await?;
         }
         Ok((reader, type_))

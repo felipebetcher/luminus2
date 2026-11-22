@@ -91,7 +91,7 @@ impl Telescope {
     #[waits]
     fn binder<'w, 'b>(self, reader: Reader<'w, 'b>, before: Values<Value>) -> Result<Value, Wrong> {
         let (_, closure) = self.closure.ok_or(Wrong::Malformed)?;
-        reader.binder_type(closure, before).await
+        reader.binder_type_values(closure, before).await
     }
 
     /// The result, every binder given.
@@ -102,7 +102,7 @@ impl Telescope {
         binders: Values<Value>,
     ) -> Result<Value, Wrong> {
         match self.closure {
-            Some((_, closure)) => reader.result(closure, binders).await,
+            Some((_, closure)) => reader.result_values(closure, binders).await,
             None => Ok(self.whole),
         }
     }

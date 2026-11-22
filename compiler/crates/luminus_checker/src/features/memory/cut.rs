@@ -186,7 +186,7 @@ fn shell_needed<'w, 'b>(
     let refuse = move |wrong| here.refuse(wrong);
     let shell = here
         .reader_in(context)
-        .binder_type_slice(closure, values.read(world))
+        .binder_type(closure, values.read(world))
         .await
         .map_err(refuse)?;
     shell_stands(here, context, shell, accessed, named.read(world)).await
@@ -205,7 +205,7 @@ fn piece_needed<'w, 'b>(
     let refuse = move |wrong| here.refuse(wrong);
     let binder = here
         .reader_in(context)
-        .binder_type_slice(closure, values.read(world))
+        .binder_type(closure, values.read(world))
         .await
         .map_err(refuse)?;
     Ok((
@@ -977,7 +977,7 @@ fn part_position<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<Option<
     let count = reader.binders(closure).min(arguments.len(run));
     for at in 0..count {
         let binder = reader
-            .binder_type(closure, Values::of(run, &arguments.read(&run)[..at]))
+            .binder_type_values(closure, Values::of(run, &arguments.read(&run)[..at]))
             .await?;
         let binder = reader.weak_head(binder).await?;
         if let Some((global, _, _)) = reader.applied(binder)
@@ -1035,7 +1035,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
         let given = Values::of(run, &arguments.read(&run)[..count.min(arguments.len(run))]);
         for at in 0..given.len(run) {
             let binder = reader
-                .binder_type(closure, Values::of(run, &given.read(&run)[..at]))
+                .binder_type_values(closure, Values::of(run, &given.read(&run)[..at]))
                 .await?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
@@ -1048,7 +1048,7 @@ fn token_former<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<bool, Wr
         if given.len(run) != count {
             return Ok(false);
         }
-        head = reader.result(closure, given).await?;
+        head = reader.result_values(closure, given).await?;
         head = reader.weak_head(head).await?;
     }
     Ok(matches!(

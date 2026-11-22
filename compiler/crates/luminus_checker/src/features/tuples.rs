@@ -156,7 +156,7 @@ pub(crate) fn check_tuple<'w, 'b>(question: Check, world: &'w World<'b>) -> Resu
             root.begin(
                 reader
                     .in_run(region)
-                    .binder_type_slice(closure, values.read(world)),
+                    .binder_type(closure, values.read(world)),
             )
         };
         let type_;
@@ -357,6 +357,6 @@ fn field_type<'w, 'b>(
         before.push(run, reader.project(whole, index).await?);
     }
     reader
-        .binder_type(closure, Values::of(run, before.read(&run)))
+        .binder_type_values(closure, Values::of(run, before.read(&run)))
         .await
 }

@@ -36,9 +36,9 @@ pub use requests::{
     variable_value,
 };
 pub use runs::{
-    Begun, Call, Driven, Entry, Frame, HoldsNoValues, Items, Mark, Owned, Paused, Pushed, Region,
-    RegionMeasure, Root, Run, Spent, Start, Values, Waitable, Waiting, begin, drive, lists_alive,
-    owned_alive, region_measure, take_up, taken,
+    Begun, Call, Driven, Entry, Frame, HoldsNoValues, InRun, Items, Mark, Owned, Paused, Pushed,
+    Region, RegionMeasure, Root, Run, Spent, Start, Values, Waitable, Waiting, begin, drive,
+    lists_alive, owned_alive, region_measure, take_up, taken,
 };
 pub use values::{Answer, Cell, CellKind, Reason, Refusal, Value, ValueId};
 pub use verbs::{Asked, Asking, FactRef, Reply, Rule, ScopeChange, Uses, Verb};

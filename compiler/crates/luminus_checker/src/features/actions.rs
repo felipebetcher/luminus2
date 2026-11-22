@@ -463,7 +463,7 @@ pub(crate) fn takes_or_gives<'w, 'b>(
             root.begin(
                 reader
                     .in_run(region)
-                    .binder_type_slice(closure, values.read(world)),
+                    .binder_type(closure, values.read(world)),
             )
         };
         let binder;
@@ -476,11 +476,7 @@ pub(crate) fn takes_or_gives<'w, 'b>(
     }
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(
-            reader
-                .in_run(region)
-                .result_slice(closure, values.read(world)),
-        )
+        root.begin(reader.in_run(region).result(closure, values.read(world)))
     };
     let (_, result) = computed(asked, budget, step, world).await?;
     used_once(asked, (result, inner, None), world).await

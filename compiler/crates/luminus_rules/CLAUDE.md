@@ -57,17 +57,24 @@ What a feature is written against, and all it sees of the engine:
   the frame stack of its thread; a request of the engine awaited in a run
   pauses it, and `drive` gives its verb with the run saved as bytes in a
   `Kept` (`Paused`), which `take_up` resumes with the reply, as often as
-  it is copied. A frame is `Copy` and lives for its call (`Frame`,
-  `Run<'run, 'frame>`), so it holds no owner and no borrow of a local; a
-  list it keeps across an `.await` is a `Values` (`runs/lists.rs`),
-  freed when the call that made it ends, which the types forbid to return
-  or to store past it. A value that is not `Copy` and is kept across an
-  `.await` is owned by the run (`Owned`, `runs/owned.rs`), changed in
-  place by a closure that cannot wait, dropped with the call that made
-  it, moved into the `Kept` where the run pauses and cloned for each copy
-  taken up. A loop whose body waits goes over `loop_over`, a
-  `Copy` iterator (`indices.rs`). A run carries one `Copy` value of its
-  driver's, its state (`Run::state`), saved with it where it waits.
+  it is copied. `drive` hands its `begin` the run's `Root` for every
+  lifetime `'run`, so a run's lifetime is fresh and no caller chooses
+  it; the root gives the run's `Region` and begins its call. A frame is
+  `Copy` and `Shareable` and lives for its call (`Frame`, `Run<'run,
+  'frame>`), so it holds no owner, no cell and no borrow of a local.
+  Between two `.await`s a body is plain Rust; what it keeps across one
+  that is neither `Copy` nor a reference outliving the run is frozen in
+  the run's region (`runs/region.rs`, `InRun`: `freeze`, `with`,
+  `without`, `joined`), as `&'run [T]`, which no type outside the run can
+  name. A region is dropped where its run ends, and moves into the
+  `Kept` where it pauses. A list a call grows and its callee pushes to
+  is a `Values` (`runs/lists.rs`), and a value that is not `Copy` that
+  it changes in place is owned by the run (`Owned`, `runs/owned.rs`),
+  each freed when the call that made it ends. A loop whose body waits
+  goes over `loop_over`, a `Copy` iterator (`indices.rs`). A run carries
+  one `Copy` value of its driver's, its state (`Run::state`), saved with
+  it where it waits, and its fuel, one for each waiting call it begins:
+  past it the run is ended (`Driven::Spent`), whatever its frames do.
 
 What is refused when a language is compiled, each with a `compile_fail`
 doctest: a feature that gives a rule to another's question, names

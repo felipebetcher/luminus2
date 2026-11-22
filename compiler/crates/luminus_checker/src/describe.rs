@@ -107,7 +107,7 @@ impl World<'_> {
                     let before = &variables;
                     let type_ = for_words(|root| {
                         let reader = reader.in_run(root.region());
-                        root.begin(reader.binder_type_slice(closure, before))
+                        root.begin(reader.binder_type(closure, before))
                     });
                     let Some(type_) = type_ else {
                         return "fn(?)".to_owned();
@@ -121,7 +121,7 @@ impl World<'_> {
                 }
                 let result = for_words(|root| {
                     let reader = reader.in_run(root.region());
-                    root.begin(reader.result_slice(closure, &variables))
+                    root.begin(reader.result(closure, &variables))
                 })
                 .map_or("?".to_owned(), |result| {
                     self.written(result, depth + count as u32, fuel - 1)

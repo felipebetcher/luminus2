@@ -42,7 +42,7 @@ pub(crate) fn chosen_type<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Resul
             for index in 0..reader.binders(closure) as u32 {
                 variables.push(run, store.variable(reader.depth + index));
             }
-            let result = reader.result(closure, variables).await?;
+            let result = reader.result_values(closure, variables).await?;
             let result = reader.weak_head(result).await?;
             Ok(matches!(store.node(result), Node::Sort { .. }))
         }

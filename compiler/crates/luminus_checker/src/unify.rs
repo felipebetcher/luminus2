@@ -24,17 +24,17 @@
 //! is searched or undone.
 //!
 //! Each function that may read an answer waits in place for it
-//! (`#[waits]`). The equations in work are a list of the run that only
-//! grows: a step that splits one pushes the new equations after the
-//! others, and one dropped is marked, so the order is that of a list
-//! whose equations are removed.
+//! (`#[waits]`). What one keeps across a wait is frozen in the region of
+//! its run (`InRun`): the equations in work, the variables whose types
+//! were read, the arguments of a constructor.
 //!
 //! Time: each step one comparison, or one walk of the side a variable is
 //! solved as and of the types of the variables bound after it that it
 //! meets; a solution starts the list again, so O(solutions × equations)
-//! steps. Space: the equations.
+//! steps. Each step that changes the equations freezes them again:
+//! O(equations) bytes of the region. Space: the equations.
 
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, waits};
 use luminus_terms::{Declaration, Read as _};
 
 use crate::World;
@@ -54,15 +54,15 @@ pub struct Equation {
 
 /// What one rule does with one equation.
 #[derive(Clone, Copy)]
-enum Step {
+enum Step<'w> {
     /// No rule fits it now.
     Waits,
     Dropped,
     /// Dropped, with a variable solved as these refinements say: an
     /// equation that waited may fit a rule now.
     Solved(Refinements),
-    /// Replaced by the equations pushed after the others.
-    Split,
+    /// Replaced by these equations, after the others.
+    Split(&'w [Equation]),
     Never,
 }
 
@@ -82,6 +82,12 @@ enum Occurs {
 pub struct Unifying<'w, 'b> {
     pub reader: Reader<'w, 'b>,
     pub context: Context,
+}
+
+impl<'w> InRun<'w> for Unifying<'w, '_> {
+    fn region(self) -> luminus_rules::Region<'w> {
+        self.reader.region
+    }
 }
 
 impl<'w, 'b> Unifying<'w, 'b> {
@@ -106,58 +112,36 @@ impl<'w, 'b> Unifying<'w, 'b> {
         self.reader.refinements
     }
 
-    /// The unification that solved `equations`, where they have a unifier,
-    /// with the equations no rule fits; none where they have none.
-    #[waits]
-    pub fn unified<'a>(
-        self,
-        equations: &'a [Equation],
-    ) -> Result<Option<(Unifying<'w, 'b>, Vec<Equation>)>, Wrong> {
-        let given = Values::of(run, equations);
-        let left = Values::new(run);
-        let unified = self.unify(given, left).await?;
-        Ok(unified.map(|unifying| (unifying, left.read(&run).to_vec())))
-    }
-
     /// The unification that solved `equations`, where they have a
-    /// unifier, the equations no rule fits pushed to `left`; none where
-    /// they have none.
+    /// unifier, with the equations no rule fits; none where they have
+    /// none.
     #[waits]
     pub fn unify(
         self,
-        equations: Values<Equation>,
-        left: Values<Equation>,
-    ) -> Result<Option<Unifying<'w, 'b>>, Wrong> {
-        let all = Values::of(run, equations.read(&run));
-        // The indices of the equations dropped.
-        let dropped: Values<usize> = Values::new(run);
+        equations: &'w [Equation],
+    ) -> Result<Option<(Unifying<'w, 'b>, &'w [Equation])>, Wrong> {
         let mut unifying = self;
+        let mut equations = equations;
         let mut at = 0;
-        while at < all.len(run) {
-            if dropped.read(&run).contains(&at) {
-                at += 1;
-                continue;
-            }
-            match unifying.step(all.get(run, at), all).await? {
+        while at < equations.len() {
+            match unifying.step(equations[at]).await? {
                 Step::Waits => at += 1,
-                Step::Dropped | Step::Split => {
-                    dropped.push(run, at);
-                    at += 1;
-                }
+                Step::Dropped => equations = self.without(equations, at),
                 Step::Solved(refinements) => {
                     unifying.reader.refinements = refinements;
-                    dropped.push(run, at);
+                    equations = self.without(equations, at);
                     at = 0;
+                }
+                Step::Split(more) => {
+                    let mut split = equations.to_vec();
+                    split.remove(at);
+                    split.extend_from_slice(more);
+                    equations = self.freeze(&split);
                 }
                 Step::Never => return Ok(None),
             }
         }
-        for index in 0..all.len(run) {
-            if !dropped.read(&run).contains(&index) {
-                left.push(run, all.get(run, index));
-            }
-        }
-        Ok(Some(unifying))
+        Ok(Some((unifying, equations)))
     }
 
     /// Whether two values are one, under what is solved. Two values
@@ -177,10 +161,9 @@ impl<'w, 'b> Unifying<'w, 'b> {
         }
     }
 
-    /// What one rule does with `equation`; equations it is split into
-    /// are pushed to `more`.
+    /// What one rule does with `equation`.
     #[waits]
-    fn step(self, equation: Equation, more: Values<Equation>) -> Result<Step, Wrong> {
+    fn step(self, equation: Equation) -> Result<Step<'w>, Wrong> {
         if !self.same(equation.left_type, equation.right_type).await? {
             return Ok(Step::Waits);
         }
@@ -190,7 +173,7 @@ impl<'w, 'b> Unifying<'w, 'b> {
         let left = self.reader.weak_head(equation.left).await?;
         let right = self.reader.weak_head(equation.right).await?;
         let store = self.reader.store();
-        let variable = move |value: Value| match store.node(value) {
+        let variable = |value: Value| match store.node(value) {
             Node::Waits {
                 head: Head::Variable(level),
                 spine,
@@ -199,24 +182,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
         };
         // Of two variables the one bound later is solved first: a
         // variable is bound after those its type mentions.
-        let sides: Values<(u32, Value)> = Values::new(run);
-        match (variable(left), variable(right)) {
-            (Some(one), Some(other)) if other > one => {
-                sides.push(run, (other, left));
-                sides.push(run, (one, right));
-            }
-            (Some(one), Some(other)) => {
-                sides.push(run, (one, right));
-                sides.push(run, (other, left));
-            }
-            (Some(one), None) => sides.push(run, (one, right)),
-            (None, Some(other)) => sides.push(run, (other, left)),
-            (None, None) => {}
-        }
-        if !sides.is_empty(run) {
-            for (level, value) in sides {
-                let seen = Values::new(run);
-                match self.occurs(level, value, true, seen).await? {
+        let sides = self.freeze(&match (variable(left), variable(right)) {
+            (Some(one), Some(other)) if other > one => vec![(other, left), (one, right)],
+            (Some(one), Some(other)) => vec![(one, right), (other, left)],
+            (Some(one), None) => vec![(one, right)],
+            (None, Some(other)) => vec![(other, left)],
+            (None, None) => Vec::new(),
+        });
+        if !sides.is_empty() {
+            for &(level, value) in sides {
+                match self.occurs(level, value, true, &[]).await?.0 {
                     Occurs::No => {
                         return Ok(Step::Solved(store.refine(
                             self.reader.refinements,
@@ -230,12 +205,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
             return Ok(Step::Waits);
         }
-        let rigid = move |value: Value| {
+        let rigid = |value: Value| {
             self.reader
                 .rigid_parts(value)
-                .map(|(global, instance, arguments)| {
-                    (global, instance, Values::of(run, &arguments))
-                })
+                .map(|(global, instance, arguments)| (global, instance, self.freeze(&arguments)))
         };
         match (rigid(left), rigid(right)) {
             (
@@ -268,16 +241,16 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     .await?;
                 let (Some(left_closure), Some(right_closure)) = (left_closure, right_closure)
                 else {
-                    return Ok(Step::Split);
+                    return Ok(Step::Split(&[]));
                 };
-                self.pairs(
-                    (left_closure, right_closure),
-                    parameters,
-                    (one_arguments, other_arguments),
-                    more,
-                )
-                .await?;
-                Ok(Step::Split)
+                Ok(Step::Split(
+                    self.pairs(
+                        (left_closure, right_closure),
+                        parameters,
+                        (one_arguments, other_arguments),
+                    )
+                    .await?,
+                ))
             }
             _ => match (store.node(left), store.node(right)) {
                 (Node::Tuple(one), Node::Tuple(other)) => {
@@ -286,11 +259,10 @@ impl<'w, 'b> Unifying<'w, 'b> {
                     else {
                         return Ok(Step::Waits);
                     };
-                    let one = Values::of(run, store.list(one));
-                    let other = Values::of(run, store.list(other));
-                    self.pairs((closure, closure), 0, (one, other), more)
-                        .await?;
-                    Ok(Step::Split)
+                    Ok(Step::Split(
+                        self.pairs((closure, closure), 0, (store.list(one), store.list(other)))
+                            .await?,
+                    ))
                 }
                 _ => Ok(Step::Waits),
             },
@@ -332,39 +304,40 @@ impl<'w, 'b> Unifying<'w, 'b> {
 
     /// An equation for each pair of arguments past the first
     /// `parameters`, each at the type its binder has under the arguments
-    /// before it, on its own side, pushed to `equations`.
+    /// before it, on its own side.
     #[waits]
     fn pairs(
         self,
         (left_closure, right_closure): (Closure, Closure),
         parameters: usize,
-        (one, other): (Values<Value>, Values<Value>),
-        equations: Values<Equation>,
-    ) -> Result<(), Wrong> {
-        if one.len(run) != other.len(run) || one.len(run) > self.reader.binders(left_closure) {
+        (one, other): (&'w [Value], &'w [Value]),
+    ) -> Result<&'w [Equation], Wrong> {
+        if one.len() != other.len() || one.len() > self.reader.binders(left_closure) {
             return Err(Wrong::Malformed);
         }
-        for position in parameters..one.len(run) {
-            let before = Values::of(run, &one.read(&run)[..position]);
-            let left_type = self.reader.binder_type(left_closure, before).await?;
-            let before = Values::of(run, &other.read(&run)[..position]);
-            let right_type = self.reader.binder_type(right_closure, before).await?;
-            equations.push(
-                run,
-                Equation {
-                    left: one.get(run, position),
-                    right: other.get(run, position),
-                    left_type,
-                    right_type,
-                },
-            );
+        let mut equations: &'w [Equation] = &[];
+        for position in parameters..one.len() {
+            let equation = Equation {
+                left: one[position],
+                right: other[position],
+                left_type: self
+                    .reader
+                    .binder_type(left_closure, &one[..position])
+                    .await?,
+                right_type: self
+                    .reader
+                    .binder_type(right_closure, &other[..position])
+                    .await?,
+            };
+            equations = self.with(equations, equation);
         }
-        Ok(())
+        Ok(equations)
     }
 
     /// Where the variable at `level` stands in `value`, read at its weak
-    /// heads: a variable bound after it that the value mentions is read
-    /// in its type too, once (`seen`). `constructors` says that only
+    /// heads, and the variables whose types were read: a variable bound
+    /// after it that the value mentions is read in its type too, once
+    /// (`seen`, those read before). `constructors` says that only
     /// constructors stand above.
     #[waits]
     fn occurs(
@@ -372,42 +345,52 @@ impl<'w, 'b> Unifying<'w, 'b> {
         level: u32,
         value: Value,
         constructors: bool,
-        seen: Values<u32>,
-    ) -> Result<Occurs, Wrong> {
+        seen: &'w [u32],
+    ) -> Result<(Occurs, &'w [u32]), Wrong> {
         let store = self.reader.store();
         let value = self.reader.weak_head(value).await?;
+        let mut seen = seen;
         let mut found = Occurs::No;
         match store.node(value) {
             Node::Sort { .. } => {}
             Node::FunctionType { closure, .. }
             | Node::Function { closure, .. }
             | Node::TupleType(closure) => {
-                found = found.max(self.occurs_in_closure(level, closure, seen).await?);
+                let met;
+                (met, seen) = self.occurs_in_closure(level, closure, seen).await?;
+                found = found.max(met);
             }
             Node::Tuple(fields) => {
-                for field in store.list(fields) {
-                    found = found.max(self.occurs(level, *field, constructors, seen).await?);
+                for &field in store.list(fields) {
+                    let met;
+                    (met, seen) = self.occurs(level, field, constructors, seen).await?;
+                    found = found.max(met);
                 }
             }
             Node::Rigid {
                 global, arguments, ..
             } => {
                 let under = constructors && self.former_of(global).is_some();
-                for argument in store.list(arguments) {
-                    found = found.max(self.occurs(level, *argument, under, seen).await?);
+                for &argument in store.list(arguments) {
+                    let met;
+                    (met, seen) = self.occurs(level, argument, under, seen).await?;
+                    found = found.max(met);
                 }
             }
             Node::Proof { proposition } => {
-                found = found.max(self.occurs(level, proposition, false, seen).await?);
+                let met;
+                (met, seen) = self.occurs(level, proposition, false, seen).await?;
+                found = found.max(met);
             }
             Node::Ap {
                 family,
                 left,
                 right,
             } => {
-                for index in 0..3 {
-                    let part = [family, left, right][index];
-                    found = found.max(self.occurs(level, part, false, seen).await?);
+                for part in [family, left, right] {
+                    let met;
+                    (met, seen) = self.occurs(level, part, false, seen).await?;
+                    found = found.max(met);
                 }
             }
             // A function no term writes stands only in the rows a type
@@ -415,61 +398,79 @@ impl<'w, 'b> Unifying<'w, 'b> {
             Node::Family(_) => found = Occurs::Somewhere,
             Node::Natural { .. } => {}
             Node::Offset { rest, .. } => {
-                found = found.max(self.occurs(level, rest, constructors, seen).await?);
+                let met;
+                (met, seen) = self.occurs(level, rest, constructors, seen).await?;
+                found = found.max(met);
             }
             Node::Word { type_, .. } => {
-                found = found.max(self.occurs(level, type_, false, seen).await?);
+                let met;
+                (met, seen) = self.occurs(level, type_, false, seen).await?;
+                found = found.max(met);
             }
             Node::Allocated { call, .. } => {
-                found = found.max(self.occurs(level, call, false, seen).await?);
+                let met;
+                (met, seen) = self.occurs(level, call, false, seen).await?;
+                found = found.max(met);
             }
             Node::Waits { head, spine } => {
-                let eliminations = Values::of(run, &store.eliminations(spine));
+                let eliminations = self.freeze(&store.eliminations(spine));
                 if let Head::Variable(other) = head {
                     if other == level {
-                        return Ok(if constructors && eliminations.is_empty(run) {
+                        let at = if constructors && eliminations.is_empty() {
                             Occurs::UnderConstructors
                         } else {
                             Occurs::Somewhere
-                        });
+                        };
+                        return Ok((at, seen));
                     }
-                    if other > level && !seen.read(&run).contains(&other) {
-                        seen.push(run, other);
+                    if other > level && !seen.contains(&other) {
+                        seen = self.with(seen, other);
                         let depth = self.world().depth(self.context);
                         let index = depth.checked_sub(other + 1).ok_or(Wrong::Malformed)?;
                         let type_ = self
                             .world()
                             .type_of(self.context, index)
                             .ok_or(Wrong::Malformed)?;
-                        if self.occurs(level, type_, false, seen).await? != Occurs::No {
+                        let met;
+                        (met, seen) = self.occurs(level, type_, false, seen).await?;
+                        if met != Occurs::No {
                             found = Occurs::Somewhere;
                         }
                     }
                 }
                 if let Head::Join(statement) = head {
-                    found = found.max(self.occurs_in_statement(level, statement, seen).await?);
+                    let met;
+                    (met, seen) = self.occurs_in_statement(level, statement, seen).await?;
+                    found = found.max(met);
                 }
                 if let Head::Cast(cast) = head {
-                    for index in 0..3 {
-                        let part = [cast.from, cast.to, cast.value][index];
-                        found = found.max(self.occurs(level, part, false, seen).await?);
+                    for part in [cast.from, cast.to, cast.value] {
+                        let met;
+                        (met, seen) = self.occurs(level, part, false, seen).await?;
+                        found = found.max(met);
                     }
                 }
-                for elimination in eliminations {
+                for &elimination in eliminations {
                     let met = match elimination {
                         Elimination::Apply(arguments) => {
                             let mut met = Occurs::No;
-                            for argument in store.list(arguments) {
-                                met = met.max(self.occurs(level, *argument, false, seen).await?);
+                            for &argument in store.list(arguments) {
+                                let at;
+                                (at, seen) = self.occurs(level, argument, false, seen).await?;
+                                met = met.max(at);
                             }
                             met
                         }
                         Elimination::Project(_) | Elimination::Field { .. } => Occurs::No,
                         Elimination::Match(closure) => {
-                            self.occurs_in_closure(level, closure, seen).await?
+                            let met;
+                            (met, seen) = self.occurs_in_closure(level, closure, seen).await?;
+                            met
                         }
                         Elimination::Take(statement) => {
-                            self.occurs_in_statement(level, statement, seen).await?
+                            let met;
+                            (met, seen) = self.occurs_in_statement(level, statement, seen).await?;
+                            met
                         }
                     };
                     found = found.max(met);
@@ -477,68 +478,76 @@ impl<'w, 'b> Unifying<'w, 'b> {
             }
         }
         // A variable under something that computes is no part of it.
-        Ok(match found {
+        let found = match found {
             Occurs::UnderConstructors if !constructors => Occurs::Somewhere,
             found => found,
-        })
+        };
+        Ok((found, seen))
     }
 
     /// Where the variable stands in what a statement of a sequence can
     /// see of its environment: the sequence's scope and the names before
-    /// it.
+    /// it; and the variables whose types were read.
     #[waits]
     fn occurs_in_statement(
         self,
         level: u32,
         statement: Statement,
-        seen: Values<u32>,
-    ) -> Result<Occurs, Wrong> {
+        seen: &'w [u32],
+    ) -> Result<(Occurs, &'w [u32]), Wrong> {
         let store = self.reader.store();
         let statement = store.statement_closure(statement);
         let closure = statement.closure;
         let range = self.world().source(closure.source).free_range(closure.term) + statement.before;
+        let mut seen = seen;
         let mut found = Occurs::No;
         for index in 0..range {
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            if self.occurs(level, value, false, seen).await? != Occurs::No {
+            let met;
+            (met, seen) = self.occurs(level, value, false, seen).await?;
+            if met != Occurs::No {
                 found = Occurs::Somewhere;
             }
         }
-        Ok(found)
+        Ok((found, seen))
     }
 
     /// Where the variable stands in what a closure's term names of its
-    /// environment.
+    /// environment; and the variables whose types were read.
     #[waits]
     fn occurs_in_closure(
         self,
         level: u32,
         closure: Closure,
-        seen: Values<u32>,
-    ) -> Result<Occurs, Wrong> {
+        seen: &'w [u32],
+    ) -> Result<(Occurs, &'w [u32]), Wrong> {
         let store = self.reader.store();
         let block = self.world().source(closure.source);
         let range = block.free_range(closure.term);
         // Only the variables the term names: one bound after them is in
         // its range and no part of it.
-        let named = Values::of(
-            run,
-            &crate::computation::parameters_named(block, closure.term, range),
-        );
+        let named = self.freeze(&crate::computation::parameters_named(
+            block,
+            closure.term,
+            range,
+        ));
+        let mut seen = seen;
         let mut found = Occurs::No;
         for index in 0..range {
-            if !named.get(run, (range - index - 1) as usize) {
+            if !named[(range - index - 1) as usize] {
                 continue;
             }
             let value = store
                 .lookup(closure.environment, index)
                 .ok_or(Wrong::Malformed)?;
-            if self.occurs(level, value, false, seen).await? != Occurs::No {
+            let met;
+            (met, seen) = self.occurs(level, value, false, seen).await?;
+            if met != Occurs::No {
                 found = Occurs::Somewhere;
             }
         }
-        Ok(found)
+        Ok((found, seen))
     }
 }

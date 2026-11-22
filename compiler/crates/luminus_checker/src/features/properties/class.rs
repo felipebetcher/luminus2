@@ -40,7 +40,7 @@ use crate::values::{Global, Instance, Node, Value};
 use crate::waiting::Wanted;
 use crate::world::{Context, Wrong};
 use luminus_rules::Value as _;
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, Values, waits};
 
 /// One answer of a class.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -343,11 +343,11 @@ impl Walk<'_, '_> {
                 let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, values).await?;
+                    let binder = self.reader.binder_type_values(closure, values).await?;
                     values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, values).await?;
+                let result = self.reader.result_values(closure, values).await?;
                 let result = self.reader.weak_head(result).await?;
                 if let Node::Rigid { .. } = self.store().node(result) {
                     TypeClass {
@@ -430,17 +430,17 @@ impl Walk<'_, '_> {
                 Node::FunctionType { closure, .. } => {
                     let values = Values::new(run);
                     for _ in 0..self.reader.binders(closure) {
-                        let binder = self.reader.binder_type(closure, values).await?;
+                        let binder = self.reader.binder_type_values(closure, values).await?;
                         values.push(run, self.store().variable(self.world.depth(context)));
                         context = self.world.bind(context, binder, None);
                     }
-                    type_ = self.reader.result(closure, values).await?;
+                    type_ = self.reader.result_values(closure, values).await?;
                 }
                 // A tuple of propositions is one.
                 Node::TupleType(closure) => {
                     let values = Values::new(run);
                     for _ in 0..self.reader.binders(closure) {
-                        let field = self.reader.binder_type(closure, values).await?;
+                        let field = self.reader.binder_type_values(closure, values).await?;
                         if !self.known_proposition(field, context).await? {
                             return Ok(false);
                         }
@@ -509,7 +509,7 @@ impl Walk<'_, '_> {
         let mut context = Context::EMPTY;
         let variables = Values::new(run);
         for _ in 0..parameters {
-            let binder = self.reader.binder_type(closure, variables).await?;
+            let binder = self.reader.binder_type_values(closure, variables).await?;
             variables.push(run, self.store().variable(self.world.depth(context)));
             context = self.world.bind(context, binder, None);
         }
@@ -536,7 +536,8 @@ impl Walk<'_, '_> {
                 )
                 .await?;
                 let unifying = Unifying::new(self.reader, context);
-                if unifying.unify(equations, Values::new(run)).await?.is_some() {
+                let equations = unifying.freeze(equations.read(&run));
+                if unifying.unify(equations).await?.is_some() {
                     return Ok(true);
                 }
             }
@@ -562,7 +563,7 @@ impl Walk<'_, '_> {
         for at in 0..fields {
             values.push(run, self.store().variable(depth - fields + at));
         }
-        self.reader.result(closure, values).await
+        self.reader.result_values(closure, values).await
     }
 
     /// The equations of the arguments of two applications of a `type`,
@@ -584,14 +585,8 @@ impl Walk<'_, '_> {
             _ => return Err(Wrong::Malformed),
         };
         for position in 0..left.len().min(right.len()) {
-            let left_type = self
-                .reader
-                .binder_type_slice(closure, &left[..position])
-                .await?;
-            let right_type = self
-                .reader
-                .binder_type_slice(closure, &right[..position])
-                .await?;
+            let left_type = self.reader.binder_type(closure, &left[..position]).await?;
+            let right_type = self.reader.binder_type(closure, &right[..position]).await?;
             equations.push(
                 run,
                 Equation {

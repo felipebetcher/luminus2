@@ -1175,7 +1175,7 @@ fn has_shape<'w, 'b, 'a>(
             variables = bound;
         }
         let at = inside
-            .apply(function, Values::of(run, variables.read(&run)))
+            .apply_values(function, Values::of(run, variables.read(&run)))
             .await?;
         if !matches(inside, companions, member, at, pattern).await? {
             return Ok(false);
@@ -1279,7 +1279,7 @@ fn matches<'w, 'b, 'a>(
             let variables = Values::new(run);
             for index in 0..count {
                 let type_ = inside
-                    .binder_type(closure, Values::of(run, variables.read(&run)))
+                    .binder_type_values(closure, Values::of(run, variables.read(&run)))
                     .await?;
                 if let Some(binder) = binders.get(index)
                     && !matches(inside, companions, itself, type_, binder).await?
@@ -1291,7 +1291,7 @@ fn matches<'w, 'b, 'a>(
                 variables.push(run, variable);
             }
             let returned = inside
-                .result(closure, Values::of(run, variables.read(&run)))
+                .result_values(closure, Values::of(run, variables.read(&run)))
                 .await?;
             matches(inside, companions, itself, returned, result).await?
         }
@@ -1307,7 +1307,7 @@ fn matches<'w, 'b, 'a>(
             let mut found = 0;
             for _ in 0..*count {
                 let type_ = inside
-                    .binder_type(closure, Values::of(run, variables.read(&run)))
+                    .binder_type_values(closure, Values::of(run, variables.read(&run)))
                     .await?;
                 if matches(inside, companions, itself, type_, of).await? {
                     found += 1;
@@ -1317,7 +1317,7 @@ fn matches<'w, 'b, 'a>(
                 variables.push(run, variable);
             }
             let returned = inside
-                .result(closure, Values::of(run, variables.read(&run)))
+                .result_values(closure, Values::of(run, variables.read(&run)))
                 .await?;
             found == 1 && matches(inside, companions, itself, returned, result).await?
         }
@@ -1338,7 +1338,7 @@ fn matches<'w, 'b, 'a>(
             let variables = Values::new(run);
             for index in 0..count {
                 let type_ = inside
-                    .binder_type(closure, Values::of(run, variables.read(&run)))
+                    .binder_type_values(closure, Values::of(run, variables.read(&run)))
                     .await?;
                 if index >= before
                     && !matches(inside, companions, itself, type_, &last[index - before]).await?
@@ -1388,7 +1388,7 @@ fn matches<'w, 'b, 'a>(
             for level in given {
                 before.push(run, store.variable(*level));
             }
-            let asked = reader.binder_type(closure, before).await?;
+            let asked = reader.binder_type_values(closure, before).await?;
             same(reader, value, asked).await?
         }
         Pattern::Over { companion, result } => {
@@ -1413,10 +1413,10 @@ fn matches<'w, 'b, 'a>(
             let variables = Values::new(run);
             for _ in 0..count {
                 let type_ = inside
-                    .binder_type(ours, Values::of(run, variables.read(&run)))
+                    .binder_type_values(ours, Values::of(run, variables.read(&run)))
                     .await?;
                 let asked = inside
-                    .binder_type(theirs, Values::of(run, variables.read(&run)))
+                    .binder_type_values(theirs, Values::of(run, variables.read(&run)))
                     .await?;
                 if !same(inside, type_, asked).await? {
                     return Ok(false);
@@ -1426,7 +1426,7 @@ fn matches<'w, 'b, 'a>(
                 variables.push(run, variable);
             }
             let returned = inside
-                .result(ours, Values::of(run, variables.read(&run)))
+                .result_values(ours, Values::of(run, variables.read(&run)))
                 .await?;
             matches(inside, companions, itself, returned, result).await?
         }

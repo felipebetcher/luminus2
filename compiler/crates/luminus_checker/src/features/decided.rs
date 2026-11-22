@@ -164,7 +164,7 @@ fn opened<'w, 'b>(reader: Reader<'w, 'b>, goal: Value, locals: u32) -> Result<Op
     let hypotheses = luminus_rules::Values::new(run);
     let mut context = reader.context;
     for place in 0..count {
-        let type_ = reader.binder_type(closure, values).await?;
+        let type_ = reader.binder_type_values(closure, values).await?;
         if place >= locals as usize {
             hypotheses.push(run, type_);
         }
@@ -172,7 +172,7 @@ fn opened<'w, 'b>(reader: Reader<'w, 'b>, goal: Value, locals: u32) -> Result<Op
         context = world.bind(context, type_, None);
     }
     let hypotheses = store.values(hypotheses.read(&run));
-    let proved = reader.result(closure, values).await?;
+    let proved = reader.result_values(closure, values).await?;
     Ok(Opened {
         context,
         hypotheses,

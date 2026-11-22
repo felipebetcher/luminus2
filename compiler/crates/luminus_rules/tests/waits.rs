@@ -366,7 +366,7 @@ fn deep(number: u32, waits: bool) -> u32 {
 
 /// A generic function, a method, and a borrow of the world a frame keeps.
 #[waits]
-fn generic<T: Copy + Into<u32>>(number: T, waits: bool) -> u32 {
+fn generic<T: Copy + luminus_rules::Shareable + Into<u32>>(number: T, waits: bool) -> u32 {
     let asked = tenfold(number.into(), waits).await;
     asked + 1
 }
@@ -975,8 +975,14 @@ impl<'run> Reading<'run> {
         list = self.region.without(list, 1);
         let asked = ask(Tenfold(list[1])).await.unwrap_or(0);
         list = self.region.joined(list, &[asked]);
+        let grown = self.region.with(list, 5);
         let again = self.squares(count).await;
-        list.iter().sum::<u32>() + again
+        let grown_again = self.region.with(grown, 6);
+        assert_eq!(
+            (list.len(), grown, grown_again[..3] == *list),
+            (3, &[1, 3, asked, 5][..], true)
+        );
+        grown_again.iter().sum::<u32>() - 11 + again
     }
 }
 

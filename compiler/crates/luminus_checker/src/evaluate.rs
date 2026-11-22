@@ -12,7 +12,11 @@
 //! Each function that may read an answer is a waiting function
 //! (`#[waits]`): a step that reads the answer of a question its rule
 //! holds no reply to (a layout, a property of a type: `waiting.rs`) waits
-//! there in place for it, and goes on with it.
+//! there in place for it, and goes on with it. What one keeps across a
+//! wait that is no `Copy` value (the arguments of an application, the
+//! eliminations of a spine) is frozen in the region of its run, through
+//! the reader (`InRun`): a function takes a slice, of the world or of
+//! the region.
 //!
 //! What evaluating a closure gives, and what opening a value to its weak
 //! head gives, is kept in the store by all it read (`values.rs`,
@@ -26,9 +30,10 @@
 //! Time: O(the steps of the computation), each bounded by the budget the
 //! rule gives, and expected O(1) for each closure or value kept. Space:
 //! the values made, in the store, and one entry for each kept; the frames
-//! and lists of the calls in progress, on the run's stacks.
+//! of the calls in progress, on the run's stacks, and what they froze, in
+//! the run's region.
 
-use luminus_rules::{Region, Values, waits};
+use luminus_rules::{InRun, Region, Values, waits};
 use luminus_terms::{Declaration, Ends, Form, Known, Read, SequenceStatement, Target, Term};
 
 use crate::World;
@@ -36,7 +41,7 @@ use crate::values::{
     Closure, Elimination, Environment, Global, Head, Instance, Kept, Node, ReadUnder, Refinements,
     Source, Spine, Statement, StatementClosure, Store, Value,
 };
-use crate::waiting::{caught, read_mark, read_since};
+use crate::waiting::caught;
 use crate::world::{Clock, Context, Wrong};
 
 /// Where a computation reads: the world, the clock of the block in
@@ -75,6 +80,53 @@ impl<'w, 'b> Reader<'w, 'b, ()> {
             context: read.context,
             depth: read.depth,
         }
+    }
+}
+
+impl<'w> InRun<'w> for Reader<'w, '_> {
+    fn region(self) -> Region<'w> {
+        self.region
+    }
+}
+
+/// Entries for the callers that keep their arguments in a list of the
+/// run (`Values`): each freezes the list and calls the function that
+/// reads a slice.
+impl<'w, 'b> Reader<'w, 'b> {
+    /// `apply`, with `arguments` a list of the run.
+    #[waits]
+    pub fn apply_values(self, function: Value, arguments: Values<Value>) -> Result<Value, Wrong> {
+        let arguments = self.freeze(arguments.read(&run));
+        self.apply(function, arguments).await
+    }
+
+    /// `binder_type`, with `before` a list of the run.
+    #[waits]
+    pub fn binder_type_values(
+        self,
+        closure: Closure,
+        before: Values<Value>,
+    ) -> Result<Value, Wrong> {
+        let before = self.freeze(before.read(&run));
+        self.binder_type(closure, before).await
+    }
+
+    /// `result`, with `binders` a list of the run.
+    #[waits]
+    pub fn result_values(self, closure: Closure, binders: Values<Value>) -> Result<Value, Wrong> {
+        let binders = self.freeze(binders.read(&run));
+        self.result(closure, binders).await
+    }
+
+    /// `eliminate`, with `eliminations` a list of the run.
+    #[waits]
+    pub fn eliminate_values(
+        self,
+        value: Value,
+        eliminations: Values<Elimination>,
+    ) -> Result<Value, Wrong> {
+        let eliminations = self.freeze(eliminations.read(&run));
+        self.eliminate(value, eliminations).await
     }
 }
 
@@ -137,13 +189,13 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.reread(kept.reads).await?;
             return Ok(kept.value);
         }
-        let mark = read_mark(run);
+        let mark = self.read_mark();
         let value = self.evaluate_form(closure).await?;
         store.evaluations.fill(
             key,
             Kept {
                 value,
-                reads: read_since(run, store, mark),
+                reads: self.read_since(mark),
             },
         );
         Ok(value)
@@ -221,28 +273,25 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let function = self
                     .evaluate(source, instance, environment, function)
                     .await?;
-                let values: Values<Value> = Values::new(run);
+                let mut values: &[Value] = &[];
                 for index in 0..arguments.len() {
                     let argument = arguments.get(index);
-                    values.push(
-                        run,
-                        self.evaluate(source, instance, environment, argument)
-                            .await?,
-                    );
+                    let value = self
+                        .evaluate(source, instance, environment, argument)
+                        .await?;
+                    values = self.with(values, value);
                 }
                 self.apply(function, values).await?
             }
             Form::TupleType { .. } => store.value(Node::TupleType(closure)),
             Form::Tuple { fields } => {
-                let values: Values<Value> = Values::new(run);
+                let mut values: &[Value] = &[];
                 for index in 0..fields.len() {
                     let field = fields.get(index);
-                    values.push(
-                        run,
-                        self.evaluate(source, instance, environment, field).await?,
-                    );
+                    let value = self.evaluate(source, instance, environment, field).await?;
+                    values = self.with(values, value);
                 }
-                store.value(Node::Tuple(store.values(values.read(&run))))
+                store.value(Node::Tuple(store.values(values)))
             }
             Form::Projection { value, field } => {
                 let value = self.evaluate(source, instance, environment, value).await?;
@@ -349,7 +398,7 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// `function` given `arguments`.
     #[waits]
-    pub fn apply(self, function: Value, arguments: Values<Value>) -> Result<Value, Wrong> {
+    pub fn apply<'a>(self, function: Value, arguments: &'a [Value]) -> Result<Value, Wrong> {
         let store = self.store();
         Ok(match store.node(function) {
             Node::Function { closure, .. } => {
@@ -357,10 +406,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Form::Function { binders, body, .. } = block.form(closure.term) else {
                     return Err(Wrong::Malformed);
                 };
-                if binders.len() != arguments.len(run) {
+                if binders.len() != arguments.len() {
                     return Err(Wrong::Malformed);
                 }
-                let environment = self.extended(closure.environment, arguments.read(&run));
+                let environment = self.extended(closure.environment, arguments);
                 self.evaluate(closure.source, closure.instance, environment, body)
                     .await?
             }
@@ -370,15 +419,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                 arguments: given,
             } => {
                 let mut all = store.list(given).to_vec();
-                all.extend_from_slice(arguments.read(&run));
+                all.extend_from_slice(arguments);
                 self.constructed(global, instance, &all)
             }
             Node::Waits { head, spine } => store.value(Node::Waits {
                 head,
-                spine: store.extend(
-                    spine,
-                    Elimination::Apply(store.values(arguments.read(&run))),
-                ),
+                spine: store.extend(spine, Elimination::Apply(store.values(arguments))),
             }),
             // A proof of a function type given its binders is a proof of
             // its result there.
@@ -387,7 +433,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let Node::FunctionType { closure, .. } = store.node(proposition) else {
                     return Err(Wrong::Malformed);
                 };
-                if self.binders(closure) != arguments.len(run) {
+                if self.binders(closure) != arguments.len() {
                     return Err(Wrong::Malformed);
                 }
                 let proposition = self.result(closure, arguments).await?;
@@ -399,13 +445,6 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
             _ => return Err(Wrong::Malformed),
         })
-    }
-
-    /// `function` given `arguments`, a slice its caller holds.
-    #[waits]
-    pub fn apply_slice<'a>(self, function: Value, arguments: &'a [Value]) -> Result<Value, Wrong> {
-        let list = Values::of(run, arguments);
-        self.apply(function, list).await
     }
 
     /// The field `field` of `value`.
@@ -496,7 +535,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let scrutinee = self.weak_head(scrutinee).await?;
         let parts = self
             .rigid_parts(scrutinee)
-            .map(|(global, _, arguments)| (global, Values::of(run, &arguments)));
+            .map(|(global, _, arguments)| (global, self.freeze(&arguments)));
         if let Some((global, arguments)) = parts {
             let block = self.world.source(global.source);
             let Some(Declaration::Constructor { number, .. }) = block.declaration(global.member)
@@ -507,11 +546,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         // A proof the checker is not shown takes the branch its type
         // takes; a value that waits is read so where its head is.
-        if let Node::Proof { .. } = store.node(scrutinee) {
-            let arguments: Values<Value> = Values::new(run);
-            if self.taken_by_type(scrutinee, arguments).await? {
-                return self.branch_value(closure, 0, arguments).await;
-            }
+        if let Node::Proof { .. } = store.node(scrutinee)
+            && let Some(arguments) = self.taken_by_type(scrutinee).await?
+        {
+            return self.branch_value(closure, 0, arguments).await;
         }
         match store.node(scrutinee) {
             Node::Waits { head, spine } => Ok(store.value(Node::Waits {
@@ -537,21 +575,15 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
     }
 
-    /// Whether the type of `scrutinee` takes one constructor
-    /// (`equality.rs`, `taken_by_its_type`), its arguments pushed onto
-    /// `arguments` where it does: not where it takes none, or its type is
-    /// not found.
+    /// The arguments of the one constructor the type of `scrutinee` takes
+    /// (`equality.rs`, `taken_by_its_type`); none where it takes none, or
+    /// its type is not found.
     #[waits]
-    fn taken_by_type(self, scrutinee: Value, arguments: Values<Value>) -> Result<bool, Wrong> {
+    fn taken_by_type(self, scrutinee: Value) -> Result<Option<&'w [Value]>, Wrong> {
         let taken = self.taken_by_its_type(scrutinee).await;
         Ok(match caught(taken)? {
-            Ok(Some(taken)) => {
-                for argument in taken {
-                    arguments.push(run, argument);
-                }
-                true
-            }
-            Ok(None) | Err(_) => false,
+            Ok(Some(taken)) => Some(self.freeze(&taken)),
+            Ok(None) | Err(_) => None,
         })
     }
 
@@ -562,7 +594,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         closure: Closure,
         number: u32,
-        arguments: Values<Value>,
+        arguments: &'w [Value],
     ) -> Result<Value, Wrong> {
         let block = self.world.source(closure.source);
         let Form::Match {
@@ -583,11 +615,11 @@ impl<'w, 'b> Reader<'w, 'b> {
         self,
         closure: Closure,
         branch: luminus_terms::Branch,
-        arguments: Values<Value>,
+        arguments: &'w [Value],
     ) -> Result<Value, Wrong> {
         let block = self.world.source(closure.source);
         let form = block.branch_form(branch);
-        let environment = self.with_fields(closure, arguments.read(&run), form.fields())?;
+        let environment = self.with_fields(closure, arguments, form.fields())?;
         let environment = self.proofs(closure, environment, form.hypotheses).await?;
         self.evaluate(closure.source, closure.instance, environment, form.body)
             .await
@@ -711,12 +743,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                     // a `match` takes it: by its type where that takes one
                     // constructor, and otherwise to a proof of the motive.
                     let by_type = match store.node(scrutinee) {
-                        Node::Proof { .. } => {
-                            let arguments: Values<Value> = Values::new(run);
-                            self.taken_by_type(scrutinee, arguments)
-                                .await?
-                                .then_some((0, arguments))
-                        }
+                        Node::Proof { .. } => self
+                            .taken_by_type(scrutinee)
+                            .await?
+                            .map(|arguments| (0, arguments)),
                         _ => None,
                     };
                     let parts = match by_type {
@@ -728,7 +758,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                                 else {
                                     return Err(Wrong::Malformed);
                                 };
-                                Some((number, Values::of(run, &arguments)))
+                                Some((number, self.freeze(&arguments)))
                             }
                             None => None,
                         },
@@ -744,7 +774,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                                 .len()
                                 .checked_sub(hypotheses.len())
                                 .ok_or(Wrong::Malformed)?;
-                            environment = self.with_fields(here, arguments.read(&run), fields)?;
+                            environment = self.with_fields(here, arguments, fields)?;
                             environment = self.proofs(here, environment, hypotheses).await?;
                         }
                         (None, Node::Waits { head, spine }) => {
@@ -787,10 +817,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         else {
             return Err(Wrong::Malformed);
         };
-        let eliminations: Values<Elimination> = Values::of(run, &store.eliminations(spine));
-        let Some(Elimination::Apply(arguments)) =
-            (!eliminations.is_empty(run)).then(|| eliminations.get(run, 0))
-        else {
+        let eliminations = self.freeze(&store.eliminations(spine));
+        let Some(&Elimination::Apply(arguments)) = eliminations.first() else {
             return Ok(None);
         };
         let name = store.value(Node::Waits {
@@ -804,7 +832,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let function = self
                     .evaluate(closure.source, closure.instance, environment, value)
                     .await?;
-                self.apply_slice(function, store.list(arguments)).await?
+                self.apply(function, store.list(arguments)).await?
             }
             Ends::Rest(parameters) => {
                 if parameters.len() != store.list(arguments).len() {
@@ -822,8 +850,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             }
         };
         let mut rest = Spine::NONE;
-        for index in 1..eliminations.len(run) {
-            rest = store.extend(rest, eliminations.get(run, index));
+        for &elimination in &eliminations[1..] {
+            rest = store.extend(rest, elimination);
         }
         self.eliminated(called, rest).await.map(Some)
     }
@@ -842,18 +870,17 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.reread(kept.reads).await?;
             return Ok(kept.value);
         }
-        let mark = read_mark(run);
-        let opened: Values<(Value, usize)> = Values::of(run, &[(value, mark)]);
+        let mark = self.read_mark();
+        let mut opened = self.freeze(&[(value, mark)]);
         let mut at = value;
         while let Some(next) = self.open(at).await? {
             at = next;
-            opened.push(run, (at, read_mark(run)));
+            opened = self.with(opened, (at, self.read_mark()));
         }
-        for index in 1..opened.len(run) {
-            let (each, from) = opened.get(run, index);
+        for &(each, from) in &opened[1..] {
             let key = self.under(each);
             if store.heads.get(&key).is_none() {
-                let reads = read_since(run, store, from);
+                let reads = self.read_since(from);
                 store.heads.fill(key, Kept { value: at, reads });
             }
         }
@@ -861,7 +888,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.under(value),
             Kept {
                 value: at,
-                reads: read_since(run, store, mark),
+                reads: self.read_since(mark),
             },
         );
         Ok(at)
@@ -906,55 +933,49 @@ impl<'w, 'b> Reader<'w, 'b> {
     #[waits]
     fn match_by_type(self, head: Head, spine: Spine) -> Result<Option<Value>, Wrong> {
         let store = self.store();
-        let eliminations: Values<Elimination> = Values::of(run, &store.eliminations(spine));
+        let eliminations = self.freeze(&store.eliminations(spine));
         let Some(at) = eliminations
-            .read(&run)
             .iter()
             .position(|elimination| matches!(elimination, Elimination::Match(_)))
         else {
             return Ok(None);
         };
-        let Elimination::Match(closure) = eliminations.get(run, at) else {
+        let Elimination::Match(closure) = eliminations[at] else {
             return Ok(None);
         };
         let mut before = Spine::NONE;
-        for index in 0..at {
-            before = store.extend(before, eliminations.get(run, index));
+        for &elimination in &eliminations[..at] {
+            before = store.extend(before, elimination);
         }
         let scrutinee = store.value(Node::Waits {
             head,
             spine: before,
         });
         // A type not found takes no branch by its type.
-        let arguments: Values<Value> = Values::new(run);
-        if !self.taken_by_type(scrutinee, arguments).await? {
+        let Some(arguments) = self.taken_by_type(scrutinee).await? else {
             return Ok(None);
-        }
+        };
         let taken = self.branch_value(closure, 0, arguments).await?;
-        let after: Values<Elimination> = Values::of(run, &eliminations.read(&run)[at + 1..]);
-        self.eliminate(taken, after).await.map(Some)
+        self.eliminate(taken, &eliminations[at + 1..])
+            .await
+            .map(Some)
     }
 
     /// `value` given the eliminations of `spine`, outermost first.
     #[waits]
     pub fn eliminated(self, value: Value, spine: Spine) -> Result<Value, Wrong> {
-        let eliminations: Values<Elimination> = Values::of(run, &self.store().eliminations(spine));
+        let eliminations = self.freeze(&self.store().eliminations(spine));
         self.eliminate(value, eliminations).await
     }
 
     /// `value` given `eliminations`, in order.
     #[waits]
-    pub fn eliminate(
-        self,
-        value: Value,
-        eliminations: Values<Elimination>,
-    ) -> Result<Value, Wrong> {
+    pub fn eliminate(self, value: Value, eliminations: &'w [Elimination]) -> Result<Value, Wrong> {
         let mut value = value;
-        for index in 0..eliminations.len(run) {
-            value = match eliminations.get(run, index) {
+        for &elimination in eliminations {
+            value = match elimination {
                 Elimination::Apply(arguments) => {
-                    self.apply_slice(value, self.store().list(arguments))
-                        .await?
+                    self.apply(value, self.store().list(arguments)).await?
                 }
                 Elimination::Project(field) => self.project(value, field).await?,
                 Elimination::Field { type_, field } => {
@@ -978,7 +999,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// The type of binder `index` of a function type or a tuple type, with
     /// `before` the values of the binders before it.
     #[waits]
-    pub fn binder_type(self, closure: Closure, before: Values<Value>) -> Result<Value, Wrong> {
+    pub fn binder_type<'a>(self, closure: Closure, before: &'a [Value]) -> Result<Value, Wrong> {
         let block = self.world.source(closure.source);
         let binders = match block.form(closure.term) {
             Form::FunctionType { binders, .. }
@@ -986,40 +1007,22 @@ impl<'w, 'b> Reader<'w, 'b> {
             | Form::TupleType { binders } => binders,
             _ => return Err(Wrong::Malformed),
         };
-        let binder = binders.get(before.len(run));
-        let environment = self.extended(closure.environment, before.read(&run));
+        let binder = binders.get(before.len());
+        let environment = self.extended(closure.environment, before);
         self.evaluate(closure.source, closure.instance, environment, binder.type_)
             .await
     }
 
-    /// `binder_type`, with `before` a slice its caller holds.
-    #[waits]
-    pub fn binder_type_slice<'a>(
-        self,
-        closure: Closure,
-        before: &'a [Value],
-    ) -> Result<Value, Wrong> {
-        let list = Values::of(run, before);
-        self.binder_type(closure, list).await
-    }
-
     /// The result of a function type, given the value of every binder.
     #[waits]
-    pub fn result(self, closure: Closure, binders: Values<Value>) -> Result<Value, Wrong> {
+    pub fn result<'a>(self, closure: Closure, binders: &'a [Value]) -> Result<Value, Wrong> {
         let block = self.world.source(closure.source);
         let Form::FunctionType { result, .. } = block.form(closure.term) else {
             return Err(Wrong::Malformed);
         };
-        let environment = self.extended(closure.environment, binders.read(&run));
+        let environment = self.extended(closure.environment, binders);
         self.evaluate(closure.source, closure.instance, environment, result)
             .await
-    }
-
-    /// `result`, with `binders` a slice its caller holds.
-    #[waits]
-    pub fn result_slice<'a>(self, closure: Closure, binders: &'a [Value]) -> Result<Value, Wrong> {
-        let list = Values::of(run, binders);
-        self.result(closure, list).await
     }
 }
 

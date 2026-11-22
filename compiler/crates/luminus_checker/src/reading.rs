@@ -507,7 +507,7 @@ impl<'w, 'b> Hole<'w, 'b> {
                 Node::FunctionType { closure, .. } => {
                     let values = Values::new(run);
                     self.opened(state, closure, (binders, values)).await?;
-                    return Ok(Some(self.reader.result(closure, values).await?));
+                    return Ok(Some(self.reader.result_values(closure, values).await?));
                 }
                 Node::Waits { .. } => match self.reader.open(value).await? {
                     Some(next) => value = next,
@@ -530,7 +530,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     ) -> Result<(), Wrong> {
         let count = self.reader.binders(closure);
         for _ in 0..count {
-            let type_ = self.reader.binder_type(closure, values).await?;
+            let type_ = self.reader.binder_type_values(closure, values).await?;
             types.push(run, type_);
             values.push(run, self.variable(run, state, type_));
         }
@@ -686,7 +686,7 @@ impl<'w, 'b> Hole<'w, 'b> {
     ) -> Result<Said, Wrong> {
         let each = Owned::new(run, Vec::<Said>::new());
         for _ in values.len(run)..self.reader.binders(closure) {
-            let field = self.reader.binder_type(closure, values).await?;
+            let field = self.reader.binder_type_values(closure, values).await?;
             let said = self.proposition(state, field).await?;
             each.with(run, |each| each.push(said));
             values.push(run, self.variable(run, state, field));
@@ -741,7 +741,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         );
         let values = Values::new(run);
         for _ in 0..self.reader.binders(closure) {
-            let binder = self.reader.binder_type(closure, values).await?;
+            let binder = self.reader.binder_type_values(closure, values).await?;
             let said = crossed(facts_of(self.proposition(state, binder).await?));
             let fact = parts.with(run, |(guards, strict, differences)| {
                 match said {
@@ -757,7 +757,7 @@ impl<'w, 'b> Hole<'w, 'b> {
             }
             values.push(run, self.variable(run, state, binder));
         }
-        let result = self.reader.result(closure, values).await?;
+        let result = self.reader.result_values(closure, values).await?;
         let said = self.proposition(state, result).await?;
         let parts = parts.with(run, std::mem::take);
         Ok(state.with(run, |state| state.guarded(parts, said)))
@@ -1007,7 +1007,7 @@ impl<'w, 'b> Hole<'w, 'b> {
         if let Node::FunctionType { closure, .. } = store.node(declared) {
             for position in parameters..arguments.len(run) {
                 let before = Values::of(run, &arguments.read(&run)[..position]);
-                let field_type = reader.binder_type(closure, before).await?;
+                let field_type = reader.binder_type_values(closure, before).await?;
                 let part = self
                     .read_number(
                         state,

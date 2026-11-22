@@ -122,14 +122,14 @@ impl Walk<'_, '_> {
                 let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, values).await?;
+                    let binder = self.reader.binder_type_values(closure, values).await?;
                     next.with(run, |next| {
                         next.ask(self.part(Property::Depth, binder, context), 0, None)
                     });
                     values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, values).await?;
+                let result = self.reader.result_values(closure, values).await?;
                 next.with(run, |next| {
                     next.ask(self.part(Property::Depth, result, context), 0, None)
                 });
@@ -181,10 +181,7 @@ impl Walk<'_, '_> {
             else {
                 return Err(Wrong::Malformed);
             };
-            let binder = self
-                .reader
-                .binder_type_slice(closure, &list[..position])
-                .await?;
+            let binder = self.reader.binder_type(closure, &list[..position]).await?;
             let binder = self.reader.weak_head(binder).await?;
             let natural = self
                 .reader

@@ -187,14 +187,20 @@ pub(crate) fn cell_stands<'w, 'b>(
         if written.get(index).mark != Some(Class::Ghost) {
             return Err(mismatch());
         }
-        let stated = reader.binder_type(closure, values).await.map_err(refuse)?;
+        let stated = reader
+            .binder_type_values(closure, values)
+            .await
+            .map_err(refuse)?;
         needed.push(run, (context, named.type_, stated));
         values.push(run, named.variable);
     }
     if written.get(mentioned.len(run)).mark != binder.mark {
         return Err(mismatch());
     }
-    let stated = reader.binder_type(closure, values).await.map_err(refuse)?;
+    let stated = reader
+        .binder_type_values(closure, values)
+        .await
+        .map_err(refuse)?;
     needed.push(run, (context, binder.type_, stated));
     Ok(needed.read(&run).to_vec())
 }
@@ -410,7 +416,7 @@ fn cells_proved<'w, 'b>(
         return Err(refuse(Wrong::Malformed));
     }
     reader
-        .result(
+        .result_values(
             closure,
             luminus_rules::Values::of(run, &[held, count, list]),
         )

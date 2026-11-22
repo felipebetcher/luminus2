@@ -255,7 +255,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             _ => None,
         };
         match called {
-            Some(value) => self.eliminate(value, rest).await.map(Some),
+            Some(value) => self.eliminate_values(value, rest).await.map(Some),
             None => Ok(None),
         }
     }

@@ -417,7 +417,7 @@ impl Hole<'_, '_> {
         );
         for index in parameters..count {
             let field = arguments.get(run, index);
-            let field_type = reader.binder_type(closure, values).await?;
+            let field_type = reader.binder_type_values(closure, values).await?;
             values.push(run, field);
             let field_type = reader.weak_head(field_type).await?;
             let Node::Rigid { global, .. } = self.store().node(field_type) else {
@@ -559,7 +559,7 @@ pub(crate) fn stated_law<'w, 'b>(
     );
     let (types, values) = (Values::new(run), Values::new(run));
     hole.opened(state, closure, (types, values)).await?;
-    let result = reader.result(closure, values).await?;
+    let result = reader.result_values(closure, values).await?;
     let depth = state.with(run, |state| state.depth);
     Ok(match stated {
         FractionLaw::BottomPositive | FractionLaw::TopPositive => {
@@ -609,7 +609,9 @@ pub(crate) fn stated_law<'w, 'b>(
                 }
             }
             let function = reader.mention(fraction, Instance::OWN)?;
-            let made = reader.apply(function, Values::of(run, &[t, b])).await?;
+            let made = reader
+                .apply_values(function, Values::of(run, &[t, b]))
+                .await?;
             let top_made = member_called(reader, top, made).await?;
             let top_made = Owned::new(run, hole.read_number(state, top_made, number).await?);
             let expected = {
@@ -740,7 +742,9 @@ fn member_called<'w, 'b>(
     value: Value,
 ) -> Result<Value, Wrong> {
     let function = reader.mention(member, instance)?;
-    reader.apply(function, Values::of(run, &[value])).await
+    reader
+        .apply_values(function, Values::of(run, &[value]))
+        .await
 }
 
 /// How many operands a function of a fraction type takes: a quotient of a

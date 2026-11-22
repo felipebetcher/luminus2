@@ -1422,7 +1422,7 @@ fn fields_of<'w, 'b>(
     let fields = Values::new(run);
     for field in 0..count {
         let type_ = reader
-            .binder_type(closure, values)
+            .binder_type_values(closure, values)
             .await
             .map_err(|wrong| here.refuse(wrong))?;
         let value = reader

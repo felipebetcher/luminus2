@@ -41,8 +41,8 @@
 use std::cell::RefCell;
 
 use luminus_rules::{
-    Begun, Driven, HoldsNoValues, Reason, Refusal, Root, Run, Value as _, ValueId, ask, drive,
-    handed, rule, take_up, waits,
+    Begun, Driven, HoldsNoValues, Reason, Refusal, Root, Value as _, ValueId, ask, drive, handed,
+    rule, take_up, waits,
 };
 use luminus_structures::{Array, Dictionary, Handle, Kept, Tally};
 
@@ -144,18 +144,6 @@ fn reads_now() -> usize {
     READS.with(|reads| reads.borrow().len())
 }
 
-/// Where the answers `run` reads from here on start, counted from its
-/// own first.
-pub(crate) fn read_mark(run: Run<'_, '_>) -> usize {
-    reads_now() - run.state(|computing: &mut Computing| computing.reads)
-}
-
-/// The answers `run` read since `mark`, each once, in the order read.
-pub(crate) fn read_since(run: Run<'_, '_>, store: &crate::values::Store, mark: usize) -> Reads {
-    let floor = run.state(|computing: &mut Computing| computing.reads);
-    READS.with(|reads| first_reads(store, &reads.borrow()[floor + mark..]))
-}
-
 /// `result`, its fault given to the caller to read, and what keeps a
 /// computation from ending passed on: the budget spent, or an answer
 /// refused. A caller that reads a fault as "no" reads it through this.
@@ -167,6 +155,24 @@ pub(crate) fn caught<T>(result: Result<T, Wrong>) -> Result<Result<T, Wrong>, Wr
 }
 
 impl Reader<'_, '_> {
+    /// Where the answers the run reads from here on start, counted from
+    /// its own first.
+    pub(crate) fn read_mark(self) -> usize {
+        reads_now()
+            - self
+                .region
+                .state(|computing: &mut Computing| computing.reads)
+    }
+
+    /// The answers the run read since `mark`, each once, in the order
+    /// read.
+    pub(crate) fn read_since(self, mark: usize) -> Reads {
+        let floor = self
+            .region
+            .state(|computing: &mut Computing| computing.reads);
+        READS.with(|reads| first_reads(&self.world.store, &reads.borrow()[floor + mark..]))
+    }
+
     /// The answer of `wanted`, in a run: as the rule received it, or, where
     /// it holds no reply to it, asked, and waited for in place. A refusal
     /// of it is the rule's (`Wrong::Refused`).

@@ -365,7 +365,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                                 root.begin(
                                     reader
                                         .in_run(region)
-                                        .binder_type_slice(closure, variables.read(world)),
+                                        .binder_type(closure, variables.read(world)),
                                 )
                             };
                             let type_;
@@ -398,11 +398,7 @@ fn sequence<'w, 'b>(asked: Asked, world: &'w World<'b>) -> Result<Typed, Refusal
                             .await?;
                         let step = move |root: Root<'_, 'w>| {
                             let region = root.region();
-                            root.begin(
-                                reader
-                                    .in_run(region)
-                                    .result_slice(closure, variables.read(world)),
-                            )
+                            root.begin(reader.in_run(region).result(closure, variables.read(world)))
                         };
                         let rest;
                         (budget, rest) = computed(inside.asked, budget, step, world).await?;
@@ -786,7 +782,10 @@ fn opened<'w, 'b>(
     let values = parameters;
     let first = values.len(run);
     for field in 0..names as u32 {
-        let field_type = reader.binder_type(closure, values).await.map_err(refuse)?;
+        let field_type = reader
+            .binder_type_values(closure, values)
+            .await
+            .map_err(refuse)?;
         let value = match fresh {
             true => store.variable(world.depth(context)),
             false => reader.project(whole, field).await.map_err(refuse)?,

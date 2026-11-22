@@ -58,7 +58,7 @@
 
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::marker::PhantomData;
-use std::mem::{align_of, size_of};
+use std::mem::{align_of, size_of, size_of_val};
 use std::ptr::NonNull;
 
 use luminus_structures::{Boxed, Kept, Shareable};
@@ -128,6 +128,37 @@ impl<'run> Region<'run> {
         self.freeze(&left)
     }
 
+    /// The items of `items`, then `item`, frozen. Where `items` is the
+    /// last the run froze, `item` is written in place after it: so a list
+    /// that grows across waits, with nothing frozen between, costs O(1)
+    /// for each item, and O(the list) where something was.
+    #[inline]
+    pub fn with<T: Copy + Shareable>(self, items: &'run [T], item: T) -> &'run [T] {
+        // SAFETY: the region of the run in work is reached alone, and
+        // this runs no frame.
+        let region = unsafe { &mut *region_of(thread()) };
+        if let Some(start) =
+            region.after_top(items.as_ptr().cast(), size_of_val(items), size_of::<T>())
+        {
+            let start = start.cast::<T>();
+            // SAFETY: `after_top` made room for one more `T` right after
+            // the items, which no slice reached, and gives their start
+            // from the chunk's own pointer, which reaches the room.
+            return unsafe {
+                start.add(items.len()).write(item);
+                std::slice::from_raw_parts(start.as_ptr(), items.len() + 1)
+            };
+        }
+        let place = self.room::<T>(items.len() + 1);
+        // SAFETY: `room` gives room for `items.len() + 1` values of `T`,
+        // aligned, that no other slice reaches.
+        unsafe {
+            std::ptr::copy_nonoverlapping(items.as_ptr(), place.as_ptr(), items.len());
+            place.add(items.len()).write(item);
+            std::slice::from_raw_parts(place.as_ptr(), items.len() + 1)
+        }
+    }
+
     /// The items of `first`, then those of `second`, frozen.
     pub fn joined<T: Copy + Shareable>(self, first: &[T], second: &[T]) -> &'run [T] {
         self.freeze(&[first, second].concat())
@@ -190,6 +221,47 @@ impl<'run> Region<'run> {
         // no frame.
         let region = unsafe { &mut *region_of(thread()) };
         region.room(bytes, align_of::<T>()).cast()
+    }
+}
+
+/// What reads in a run, carrying the run's region: through it a waiting
+/// function freezes what it keeps across an `.await`, as
+/// `self.freeze(&items)`. The checker's reader, and what holds one.
+pub trait InRun<'run>: Copy {
+    /// The region of the run.
+    fn region(self) -> Region<'run>;
+
+    /// `items`, frozen for the rest of the run (`Region::freeze`).
+    fn freeze<T: Copy + Shareable>(self, items: &[T]) -> &'run [T] {
+        self.region().freeze(items)
+    }
+
+    /// `value`, frozen for the rest of the run (`Region::keep`).
+    fn keep<T: Copy + Shareable>(self, value: T) -> &'run T {
+        self.region().keep(value)
+    }
+
+    /// The items of `items` but the one at `at`, frozen
+    /// (`Region::without`).
+    fn without<T: Copy + Shareable>(self, items: &[T], at: usize) -> &'run [T] {
+        self.region().without(items, at)
+    }
+
+    /// The items of `first`, then those of `second`, frozen
+    /// (`Region::joined`).
+    fn joined<T: Copy + Shareable>(self, first: &[T], second: &[T]) -> &'run [T] {
+        self.region().joined(first, second)
+    }
+
+    /// The items of `items`, then `item`, frozen (`Region::with`).
+    fn with<T: Copy + Shareable>(self, items: &'run [T], item: T) -> &'run [T] {
+        self.region().with(items, item)
+    }
+}
+
+impl<'run> InRun<'run> for Region<'run> {
+    fn region(self) -> Region<'run> {
+        self
     }
 }
 
@@ -290,6 +362,28 @@ impl Regions {
         // SAFETY: `at` is within the last chunk, whose start is aligned to
         // `ALIGNMENT`, and `top` and `end` count from it.
         unsafe { self.chunks.last().expect("a chunk").start.add(at) }
+    }
+
+    /// Where items of `bytes` bytes at `end - bytes` end at the top of
+    /// the last chunk, and it has `more` bytes past them: the top moved
+    /// past those, and the start of the items from the chunk's pointer.
+    /// None for any other items, and for none (`bytes` 0): items that
+    /// end at the top of a chunk with something below the top are in it.
+    #[inline]
+    fn after_top(&mut self, start: *const u8, bytes: usize, more: usize) -> Option<NonNull<u8>> {
+        let chunk = self.chunks.last()?;
+        if bytes == 0 || more == 0 || self.top + more > self.end {
+            return None;
+        }
+        let base = chunk.start.as_ptr() as usize;
+        if start as usize + bytes != base + self.top || (start as usize) < base {
+            return None;
+        }
+        let offset = start as usize - base;
+        self.top += more;
+        self.used += more;
+        // SAFETY: `offset` is within the chunk: the items are in it.
+        Some(unsafe { chunk.start.add(offset) })
     }
 
     #[cold]

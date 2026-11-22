@@ -194,7 +194,7 @@ impl Walk<'_, '_> {
                 let mut context = self.asked.context;
                 let fields = Values::new(run);
                 for _ in 0..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type(closure, values).await?;
+                    let type_ = self.reader.binder_type_values(closure, values).await?;
                     fields.push(
                         run,
                         Held {
@@ -229,7 +229,7 @@ impl Walk<'_, '_> {
         let mut context = self.asked.context;
         let fields = Values::new(run);
         for _ in values.len(run)..self.reader.binders(closure) {
-            let type_ = self.reader.binder_type(closure, values).await?;
+            let type_ = self.reader.binder_type_values(closure, values).await?;
             let names = Owned::new(
                 run,
                 Visitor::Names {
@@ -246,7 +246,7 @@ impl Walk<'_, '_> {
             values.push(run, variable);
             context = self.world.bind(context, type_, None);
         }
-        let result = self.reader.result(closure, values).await?;
+        let result = self.reader.result_values(closure, values).await?;
         let indices = match store.node(self.reader.weak_head(result).await?) {
             Node::Rigid { arguments, .. } => Values::of(
                 run,

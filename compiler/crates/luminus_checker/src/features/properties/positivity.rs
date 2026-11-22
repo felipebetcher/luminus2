@@ -47,14 +47,14 @@ impl Walk<'_, '_> {
                 let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, values).await?;
+                    let binder = self.reader.binder_type_values(closure, values).await?;
                     if self.mentions_declared(binder).await? {
                         return Ok(Next::Answer(0));
                     }
                     values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, values).await?;
+                let result = self.reader.result_values(closure, values).await?;
                 let mut next = Parts::new(vec![1]);
                 next.ask(self.part(Property::Positive, result, context), 0, None);
                 Ok(next.then(false, super::Ending::Nothing))
@@ -373,7 +373,7 @@ fn fields_of<'w, 'b>(
     let fields = Values::new(run);
     for index in 0..binders.len() {
         let binder = binders.get(index);
-        let field_type = reader.binder_type(closure, values).await?;
+        let field_type = reader.binder_type_values(closure, values).await?;
         let variable = world.store.variable(world.depth(context));
         fields.push(
             run,
@@ -388,7 +388,7 @@ fn fields_of<'w, 'b>(
         values.push(run, variable);
         context = world.bind(context, field_type, None);
     }
-    let result = reader.result(closure, values).await?;
+    let result = reader.result_values(closure, values).await?;
     Ok((fields.read(&run).to_vec(), result))
 }
 
@@ -412,7 +412,7 @@ fn stated_sort<'w, 'b>(
                 for level in depth..depth + count {
                     variables.push(run, world.store.variable(level));
                 }
-                sort = reader.result(closure, variables).await?;
+                sort = reader.result_values(closure, variables).await?;
                 depth += count;
             }
             Node::Sort { class, .. } => return Ok(class),

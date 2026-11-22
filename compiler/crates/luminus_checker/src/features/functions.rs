@@ -309,7 +309,7 @@ pub(crate) fn check_function<'w, 'b>(
             root.begin(
                 reader
                     .in_run(region)
-                    .binder_type_slice(closure, variables.read(world)),
+                    .binder_type(closure, variables.read(world)),
             )
         };
         let asked_type;
@@ -366,11 +366,7 @@ pub(crate) fn check_function<'w, 'b>(
     }
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(
-            reader
-                .in_run(region)
-                .result_slice(closure, variables.read(world)),
-        )
+        root.begin(reader.in_run(region).result(closure, variables.read(world)))
     };
     let result;
     (_, result) = computed(asked, budget, step, world).await?;
@@ -706,7 +702,7 @@ fn argument_binder<'w, 'b>(
     (read, mark): (bool, Option<Class>),
 ) -> Result<(Value, bool), Wrong> {
     let type_ = reader
-        .binder_type(closure, Values::of(run, values.read(here.world)))
+        .binder_type_values(closure, Values::of(run, values.read(here.world)))
         .await?;
     let erased = read && erased_binder(here.reader(), mark, type_).await?;
     Ok((type_, erased))
@@ -732,7 +728,7 @@ fn call_result<'w, 'b>(
         .await?;
     let result = match outer {
         Some(_) => None,
-        None => Some(reader.result_slice(closure, given).await?),
+        None => Some(reader.result(closure, given).await?),
     };
     Ok((value, outer, result))
 }

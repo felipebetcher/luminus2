@@ -3258,6 +3258,64 @@ fn the_rules_hold_no_global_state_but_where_it_is_listed() {
     );
 }
 
+/// What in `text` keeps a value alive past its owner without the
+/// region of a run: a leak (`Box::leak`, `Vec::leak`, `String::leak`), a
+/// value forgotten, or a drop withheld. A `&'static` made so is `Copy`
+/// and crosses an `.await` beside the region; the rules write none.
+fn kept_past_its_owner(text: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    for (word, what) in [
+        ("leak", "a leak"),
+        ("forget", "a value forgotten"),
+        ("ManuallyDrop", "a drop withheld"),
+    ] {
+        let bytes = text.as_bytes();
+        let mut from = 0;
+        while let Some(at) = text[from..].find(word).map(|at| at + from) {
+            let end = at + word.len();
+            let alone = (at == 0 || !is_word(bytes[at - 1]))
+                && (end == bytes.len() || !is_word(bytes[end]));
+            if alone && !found.contains(&what) {
+                found.push(what);
+            }
+            from = end;
+        }
+    }
+    found
+}
+
+#[test]
+fn the_rules_keep_nothing_past_its_owner() {
+    let mut found = Vec::new();
+    for file in sources() {
+        let name = name_of(&file);
+        if !RULE_CRATES
+            .iter()
+            .any(|crate_| name.starts_with(&format!("{crate_}/")))
+        {
+            continue;
+        }
+        let text = strip(&std::fs::read_to_string(&file).expect("a source is read"));
+        let what = kept_past_its_owner(&text);
+        if !what.is_empty() {
+            found.push((name, what));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "values kept past their owner in the rules: {found:#?}"
+    );
+    assert_eq!(
+        kept_past_its_owner("let all: &'static [u32] = Box::leak(items.into_boxed_slice());"),
+        vec!["a leak"]
+    );
+    assert_eq!(
+        kept_past_its_owner("std::mem::forget(items);"),
+        vec!["a value forgotten"]
+    );
+    assert!(kept_past_its_owner("let leaky = leakage;").is_empty());
+}
+
 #[test]
 fn global_state_is_told_by_its_name() {
     for (text, what) in [

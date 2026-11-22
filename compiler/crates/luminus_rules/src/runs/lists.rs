@@ -80,7 +80,7 @@ use std::marker::PhantomData;
 use std::mem::{MaybeUninit, align_of, size_of};
 use std::ptr::NonNull;
 
-use luminus_structures::{Array, Boxed, Kept};
+use luminus_structures::{Array, Boxed, Kept, Shareable};
 
 use super::owned::{Frozen, Kind};
 use super::{Run, Thread};
@@ -240,6 +240,10 @@ pub struct Items<'frame, T> {
     thread: NonNull<Thread>,
     next: usize,
 }
+
+// SAFETY: as `Run`'s: the address reaches the stacks of the run in
+// work, which no copy of a paused run shares with another.
+unsafe impl<T: Shareable> Shareable for Items<'_, T> {}
 
 impl<T> Clone for Items<'_, T> {
     fn clone(&self) -> Self {

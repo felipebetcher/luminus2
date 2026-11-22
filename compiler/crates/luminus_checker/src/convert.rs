@@ -579,8 +579,8 @@ impl<'w, 'b> Comparing<'w, 'b> {
                 if !binders {
                     return Ok(false);
                 }
-                let left_result = inside.result(left_closure, variables).await?;
-                let right_result = inside.result(right_closure, variables).await?;
+                let left_result = inside.result_values(left_closure, variables).await?;
+                let right_result = inside.result_values(right_closure, variables).await?;
                 self.reading(inside)
                     .same(
                         needs,
@@ -830,8 +830,8 @@ impl<'w, 'b> Comparing<'w, 'b> {
         }
         let mut reader = self.reader;
         for index in 0..count {
-            let left_type = reader.binder_type(left, variables).await?;
-            let right_type = reader.binder_type(right, variables).await?;
+            let left_type = reader.binder_type_values(left, variables).await?;
+            let right_type = reader.binder_type_values(right, variables).await?;
             let at = depth + index as u32;
             let same = self
                 .reading(reader)
@@ -885,8 +885,8 @@ impl<'w, 'b> Comparing<'w, 'b> {
             inside
         };
         let count = variables.len(run) as u32;
-        let applied = inside.apply(function, variables).await?;
-        let other = inside.apply(other, variables).await?;
+        let applied = inside.apply_values(function, variables).await?;
+        let other = inside.apply_values(other, variables).await?;
         let pair = if swapped {
             (other, applied)
         } else {

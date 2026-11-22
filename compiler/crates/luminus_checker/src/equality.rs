@@ -61,7 +61,7 @@ use crate::values::{
     Values as ValueList,
 };
 use crate::world::Wrong;
-use luminus_rules::{Owned, Values, waits};
+use luminus_rules::{InRun, Owned, Values, waits};
 
 /// An `Equal` taken apart: its former, the type of its two sides, and
 /// the two sides.
@@ -328,8 +328,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let variables = Values::new(run);
         let mut answer = Some(false);
         for index in 0..last + 1 {
-            let one_type = self.binder_type(one, variables).await?;
-            let other_type = self.binder_type(other, variables).await?;
+            let one_type = self.binder_type_values(one, variables).await?;
+            let other_type = self.binder_type_values(other, variables).await?;
             let (one_mark, other_mark) = marks(index);
             if one_mark != other_mark {
                 let one_class = one_reader.class_at_depth(one_type).await?;
@@ -399,7 +399,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let side = [equality.left, equality.right][index];
             let given = Values::of(run, &arguments.read(&run)[skipped..]);
             given.push(run, side);
-            numbers.push(run, self.apply(function, given).await?);
+            numbers.push(run, self.apply_values(function, given).await?);
         }
         let (left, right) = (numbers.get(run, 0), numbers.get(run, 1));
         Ok(Some(self.equal_at(equality.former, system, left, right)))
@@ -439,8 +439,8 @@ impl<'w, 'b> Reader<'w, 'b> {
             else {
                 return Ok(None);
             };
-            type_ = self.result(closure, arguments).await?;
-            view = self.apply(view, arguments).await?;
+            type_ = self.result_values(closure, arguments).await?;
+            view = self.apply_values(view, arguments).await?;
         }
         let type_ = self.weak_head(type_).await?;
         let Some(system) = self
@@ -460,10 +460,10 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let number = self.project(view, 0).await?;
         let left = self
-            .apply(number, Values::of(run, &[equality.left]))
+            .apply_values(number, Values::of(run, &[equality.left]))
             .await?;
         let right = self
-            .apply(number, Values::of(run, &[equality.right]))
+            .apply_values(number, Values::of(run, &[equality.right]))
             .await?;
         Ok(Some(self.equal_at(equality.former, system, left, right)))
     }
@@ -501,7 +501,7 @@ impl<'w, 'b> Reader<'w, 'b> {
     fn binder_family(self, closure: Closure, given: ValueList, index: u32) -> Result<Value, Wrong> {
         let store = self.store();
         if index as usize == store.list(given).len() {
-            return self.binder_type_slice(closure, store.list(given)).await;
+            return self.binder_type(closure, store.list(given)).await;
         }
         Ok(store.family(Family::Binder {
             closure,
@@ -512,10 +512,10 @@ impl<'w, 'b> Reader<'w, 'b> {
 
     /// A function no term writes, applied.
     #[waits]
-    pub(crate) fn family_applied(
+    pub(crate) fn family_applied<'a>(
         self,
         family: Family,
-        arguments: Values<Value>,
+        arguments: &'a [Value],
     ) -> Result<Value, Wrong> {
         let store = self.store();
         match family {
@@ -524,11 +524,8 @@ impl<'w, 'b> Reader<'w, 'b> {
                 given,
                 index,
             } => {
-                let before = Values::of(run, store.list(given));
-                for argument in arguments.read(&run) {
-                    before.push(run, *argument);
-                }
-                if before.len(run) != index as usize {
+                let before = self.joined(store.list(given), arguments);
+                if before.len() != index as usize {
                     return Err(Wrong::Malformed);
                 }
                 self.binder_type(closure, before).await
@@ -561,23 +558,23 @@ impl<'w, 'b> Reader<'w, 'b> {
     /// `arguments` as its binders before it and the right one at them
     /// cast, each binder from its own type to the other's.
     #[waits]
-    fn parts_at(
+    fn parts_at<'a>(
         self,
         (left, left_given): (Closure, ValueList),
         (right, right_given): (Closure, ValueList),
-        arguments: Values<Value>,
+        arguments: &'a [Value],
         index: u32,
     ) -> Result<(Value, Value), Wrong> {
         let store = self.store();
-        let ones = Values::of(run, store.list(left_given));
-        let others = Values::of(run, store.list(right_given));
-        for argument in arguments {
+        let mut ones = store.list(left_given);
+        let mut others = store.list(right_given);
+        for &argument in arguments {
             let from = self.binder_type(left, ones).await?;
             let to = self.binder_type(right, others).await?;
-            ones.push(run, argument);
-            others.push(run, self.cast(from, to, argument));
+            ones = self.with(ones, argument);
+            others = self.with(others, self.cast(from, to, argument));
         }
-        if ones.len(run) != index as usize {
+        if ones.len() != index as usize {
             return Err(Wrong::Malformed);
         }
         if index as usize == self.binders(left) {
@@ -701,12 +698,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             for index in start..end {
                 if index == first {
                     let (one, other) = self
-                        .parts_at(
-                            (left, left_given),
-                            (right, right_given),
-                            Values::new(run),
-                            index,
-                        )
+                        .parts_at((left, left_given), (right, right_given), &[], index)
                         .await?;
                     parts.push(run, self.equal_at(equality.former, equality.of, one, other));
                     continue;
@@ -860,8 +852,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         for field in 0..count {
             let one = self.project(left, field).await?;
             let other = self.project(right, field).await?;
-            let before = self.binder_type(closure, ones).await?;
-            let after = self.binder_type(closure, others).await?;
+            let before = self.binder_type_values(closure, ones).await?;
+            let after = self.binder_type_values(closure, others).await?;
             let seen = if before == after {
                 one
             } else {
@@ -914,7 +906,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let function = self
             .evaluate(source, Instance::OWN, Environment::EMPTY, row.term)
             .await?;
-        self.apply(function, values).await
+        self.apply_values(function, values).await
     }
 
     /// A value of `from` seen at `to`, as its rules open it where the
@@ -973,7 +965,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         match opened {
             Some(value) => {
                 let rest = Values::of(run, &eliminations.read(&run)[used..]);
-                self.eliminate(value, rest).await.map(Some)
+                self.eliminate_values(value, rest).await.map(Some)
             }
             None => Ok(None),
         }
@@ -990,8 +982,8 @@ impl<'w, 'b> Reader<'w, 'b> {
         let ones = Values::new(run);
         let others = Values::new(run);
         for field in 0..count {
-            let source = self.binder_type(from, ones).await?;
-            let target = self.binder_type(to, others).await?;
+            let source = self.binder_type_values(from, ones).await?;
+            let target = self.binder_type_values(to, others).await?;
             let projected = self.project(value, field as u32).await?;
             ones.push(run, projected);
             others.push(run, self.cast(source, target, projected));
@@ -1017,13 +1009,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         let back = Values::new(run);
         for position in 0..arguments.len() {
-            let source = self.binder_type(from, back).await?;
-            let target = self.binder_type_slice(to, &arguments[..position]).await?;
+            let source = self.binder_type_values(from, back).await?;
+            let target = self.binder_type(to, &arguments[..position]).await?;
             back.push(run, self.cast(target, source, arguments[position]));
         }
-        let source = self.result(from, back).await?;
-        let target = self.result_slice(to, arguments).await?;
-        let called = self.apply(value, back).await?;
+        let source = self.result_values(from, back).await?;
+        let target = self.result(to, arguments).await?;
+        let called = self.apply_values(value, back).await?;
         Ok(Some(self.cast(source, target, called)))
     }
 
@@ -1123,12 +1115,12 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Err(Wrong::Malformed);
                 }
                 for field in fields {
-                    let source = self.binder_type(one, ones).await?;
-                    let target = self.binder_type(other, others).await?;
+                    let source = self.binder_type_values(one, ones).await?;
+                    let target = self.binder_type_values(other, others).await?;
                     ones.push(run, field);
                     others.push(run, self.cast(source, target, field));
                 }
-                self.result(other, others).await?
+                self.result_values(other, others).await?
             }
             _ => to_declared,
         };
@@ -1196,10 +1188,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 }
                 for _ in parameters..count {
-                    let field = self.binder_type(closure, given).await?;
+                    let field = self.binder_type_values(closure, given).await?;
                     given.push(run, store.value(Node::Proof { proposition: field }));
                 }
-                self.result(closure, given).await?
+                self.result_values(closure, given).await?
             }
             _ => declared,
         };

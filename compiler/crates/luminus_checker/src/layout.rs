@@ -687,7 +687,7 @@ fn built_at<'w, 'b>(
             root.begin(
                 inner
                     .in_run(region)
-                    .binder_type_slice(closure, values.read(world)),
+                    .binder_type(closure, values.read(world)),
             )
         };
         let type_;
@@ -872,11 +872,11 @@ fn field_types<'w, 'b>(
 ) -> Result<(Value, Value), Wrong> {
     let world = inner.world;
     let type_ = inner
-        .binder_type(closure, Values::of(run, values.read(world)))
+        .binder_type_values(closure, Values::of(run, values.read(world)))
         .await?;
     let class_type = match declared {
         Some((at, at_values)) => {
-            at.binder_type(closure, Values::of(run, at_values.read(world)))
+            at.binder_type_values(closure, Values::of(run, at_values.read(world)))
                 .await?
         }
         None => type_,
@@ -1099,7 +1099,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let types = Values::new(run);
         for index in 0..self.binders(closure) {
             let before = Values::of(run, &vec![unnamed; index]);
-            let type_ = self.binder_type(closure, before).await?;
+            let type_ = self.binder_type_values(closure, before).await?;
             types.push(run, self.weak_head(type_).await?);
         }
         Ok(Some(types.read(&run).to_vec()))
@@ -1115,7 +1115,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         arguments: &'a [Value],
     ) -> Result<Found, Wrong> {
         let type_ = self
-            .apply_slice(self.mention(global, instance)?, arguments)
+            .apply(self.mention(global, instance)?, arguments)
             .await?;
         Ok(match self.number_type(type_).await? {
             NumberType::Fixed { signed, bits } => Ok(self.scalar(
@@ -1188,7 +1188,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         {
             for _ in 0..parameters {
                 let type_ = declared_reader
-                    .binder_type(former_closure, declared_values)
+                    .binder_type_values(former_closure, declared_values)
                     .await?;
                 let (inside, variable) = declared_reader.bound(type_);
                 declared_reader = inside;
@@ -1303,7 +1303,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let mut inner = reader;
                 let values = Values::new(run);
                 for _ in 0..reader.binders(closure) {
-                    let field = inner.binder_type(closure, values).await?;
+                    let field = inner.binder_type_values(closure, values).await?;
                     stack.with(run, |stack| stack.push((inner.under(()), field)));
                     let (inside, variable) = inner.bound(field);
                     inner = inside;
@@ -1476,9 +1476,13 @@ impl<'w, 'b> Reader<'w, 'b> {
         let fact = self.weak_head(fact).await?;
         let (equal, equation) = match store.node(fact) {
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let binder = self.binder_type(closure, Values::of(run, &[])).await?;
+                let binder = self
+                    .binder_type_values(closure, Values::of(run, &[]))
+                    .await?;
                 let (inside, variable) = self.bound(binder);
-                let result = inside.result(closure, Values::of(run, &[variable])).await?;
+                let result = inside
+                    .result_values(closure, Values::of(run, &[variable]))
+                    .await?;
                 let result = inside.weak_head(result).await?;
                 match store.node(result) {
                     Node::Rigid { global, .. }
@@ -1698,7 +1702,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let mut held = Some(Held::Ghost);
         for index in given.len(run)..marks.len(run) {
             let mark = marks.get(run, index);
-            let type_ = reader.binder_type(closure, values).await?;
+            let type_ = reader.binder_type_values(closure, values).await?;
             let field = match mark {
                 Some(Class::Ghost | Class::Proposition) => Some(Held::Ghost),
                 Some(Class::Tracked) => Some(Held::Token),

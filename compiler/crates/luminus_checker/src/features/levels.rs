@@ -138,7 +138,7 @@ fn ending_level<'w, 'b>(reader: Reader<'w, 'b>, former_type: Term) -> Result<Lev
                     variables.push(run, store.variable(level));
                 }
                 sort = reader
-                    .result(closure, Values::of(run, variables.read(&run)))
+                    .result_values(closure, Values::of(run, variables.read(&run)))
                     .await?;
                 depth += count;
             }

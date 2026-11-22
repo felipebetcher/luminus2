@@ -894,7 +894,7 @@ impl<'w, 'b> Walk<'w, 'b> {
             } else {
                 None
             };
-            let type_ = self.reader.binder_type(closure, values).await?;
+            let type_ = self.reader.binder_type_values(closure, values).await?;
             next.with(run, |next| {
                 self.field(
                     next,
@@ -1016,7 +1016,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         for position in 0..count {
             let binder = self
                 .reader
-                .binder_type_slice(closure, &arguments[..position])
+                .binder_type(closure, &arguments[..position])
                 .await?;
             let binder = self.reader.weak_head(binder).await?;
             sorts.push(run, matches!(self.store().node(binder), Node::Sort { .. }));
@@ -1039,7 +1039,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         if let Node::FunctionType { closure, .. } =
             self.store().node(self.reader.weak_head(sort).await?)
         {
-            sort = self.reader.result_slice(closure, arguments).await?;
+            sort = self.reader.result(closure, arguments).await?;
         } else if !arguments.is_empty() {
             return Err(Wrong::Malformed);
         }
@@ -1127,7 +1127,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 }
                 None => (
                     self.reader
-                        .eliminate(value, Values::of(run, &[Elimination::Match(closure)]))
+                        .eliminate_values(value, Values::of(run, &[Elimination::Match(closure)]))
                         .await?,
                     context,
                 ),
@@ -1248,7 +1248,7 @@ impl<'w, 'b> Walk<'w, 'b> {
         let mut context = context;
         if let Some(closure) = self.constructor_closure(constructor, instance).await? {
             for _ in parameters.len(run)..self.reader.binders(closure) {
-                let type_ = self.reader.binder_type(closure, arguments).await?;
+                let type_ = self.reader.binder_type_values(closure, arguments).await?;
                 arguments.push(run, self.store().variable(self.world.depth(context)));
                 context = self.world.bind(context, type_, None);
             }
@@ -1635,7 +1635,7 @@ impl<'w, 'b> Walk<'w, 'b> {
                 let values = Values::of(run, parameters);
                 let mut context = self.asked.context;
                 for index in parameters.len()..self.reader.binders(closure) {
-                    let type_ = self.reader.binder_type(closure, values).await?;
+                    let type_ = self.reader.binder_type_values(closure, values).await?;
                     let mark = if index < marks.len(run) {
                         marks.get(run, index)
                     } else {

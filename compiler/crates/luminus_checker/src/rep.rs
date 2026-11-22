@@ -73,7 +73,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let result = self
-            .result(closure, Values::of(run, &[type_, value]))
+            .result_values(closure, Values::of(run, &[type_, value]))
             .await?;
         let type_ = self.weak_head(type_).await?;
         let applied = self
@@ -165,7 +165,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     return Ok(None);
                 };
                 let unpacked = self
-                    .apply(
+                    .apply_values(
                         self.mention(unpack, instance)?,
                         Values::of(run, &[inner, value]),
                     )
@@ -259,7 +259,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                     chain = rest;
                 }
                 Next::Field(rest) => {
-                    let field_type = self.binder_type(closure, given).await?;
+                    let field_type = self.binder_type_values(closure, given).await?;
                     let field = self.project(value, position).await?;
                     given.push(run, field);
                     let head = self.rep_at(rep, field_type, field);
@@ -272,7 +272,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                     if self.binders(pair) != 2 {
                         return Ok(None);
                     }
-                    result = self.binder_type(pair, Values::of(run, &[head])).await?;
+                    result = self
+                        .binder_type_values(pair, Values::of(run, &[head]))
+                        .await?;
                     position += 1;
                     chain = rest;
                 }
@@ -426,7 +428,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(closure) != arguments.len(run) {
             return Ok(None);
         }
-        let gives = self.result(closure, arguments).await?;
+        let gives = self.result_values(closure, arguments).await?;
         // The shape, not the levels: the word is read at the levels of the
         // mention the block states, whatever `rep` is called at.
         if !self
@@ -435,7 +437,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         {
             return Ok(None);
         }
-        self.apply(self.mention(read, instance)?, arguments)
+        self.apply_values(self.mention(read, instance)?, arguments)
             .await
             .map(Some)
     }

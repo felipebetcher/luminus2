@@ -27,7 +27,7 @@
 
 use luminus_rules::Root;
 use luminus_rules::{Array, Refusal, ask, indices, rule};
-use luminus_rules::{Values, waits};
+use luminus_rules::{InRun, Values, waits};
 use luminus_terms::Term;
 use luminus_terms::{Branch, Branches, Declaration, Form, Known, MemoryFormer, Read, Terms};
 
@@ -511,14 +511,17 @@ fn constructed<'w, 'b, 'a>(
             }
             for _ in taken.parameters..count {
                 let field_type = reader
-                    .binder_type(closure, arguments)
+                    .binder_type_values(closure, arguments)
                     .await
                     .map_err(refuse)?;
                 arguments.push(run, store.variable(world.depth(context)));
                 fields.push(run, field_type);
                 context = world.bind_variable(context, (field_type, None), taken.fields);
             }
-            reader.result(closure, arguments).await.map_err(refuse)?
+            reader
+                .result_values(closure, arguments)
+                .await
+                .map_err(refuse)?
         }
         None if taken.parameters == 0 => {
             let declaration = world
@@ -581,11 +584,11 @@ fn index_equations<'w, 'b, 'a>(
     let equations = Values::new(run);
     for position in taken.parameters..other.len() {
         let left_type = reader
-            .binder_type_slice(closure, &taken.arguments(world)[..position])
+            .binder_type(closure, &taken.arguments(world)[..position])
             .await
             .map_err(refuse)?;
         let right_type = reader
-            .binder_type_slice(closure, &other[..position])
+            .binder_type(closure, &other[..position])
             .await
             .map_err(refuse)?;
         equations.push(
@@ -629,17 +632,17 @@ pub(crate) fn enter<'w, 'b, 'a>(
         right_type: type_,
     };
     let unifying = Unifying::new(here.reader(), inner);
-    let left = Values::new(run);
-    let fitted = match unifying.unify(indices, left).await.map_err(refuse)? {
-        Some(unifying) if left.is_empty(run) => {
-            let after = Values::new(run);
-            unifying
-                .unify(Values::of(run, &[whole]), after)
-                .await
-                .map_err(refuse)?
-                .map(|unifying| (unifying, after, value))
-        }
-        Some(unifying) => Some((unifying, left, scrutinee)),
+    let fitted = match unifying
+        .unify(unifying.freeze(indices.read(&run)))
+        .await
+        .map_err(refuse)?
+    {
+        Some((unifying, left)) if left.is_empty() => unifying
+            .unify(unifying.freeze(&[whole]))
+            .await
+            .map_err(refuse)?
+            .map(|(unifying, after)| (unifying, Values::of(run, after), value)),
+        Some((unifying, left)) => Some((unifying, Values::of(run, left), scrutinee)),
         None => None,
     };
     let Some((unifying, left, at)) = fitted else {
@@ -805,7 +808,7 @@ fn states_exclusion<'w, 'b, 'a>(
     }
     for index in 0..field_types.len(run) {
         let binder = reader
-            .binder_type(closure, Values::of(run, &variables.read(&run)[..index]))
+            .binder_type_values(closure, Values::of(run, &variables.read(&run)[..index]))
             .await
             .map_err(refuse)?;
         if !same(
@@ -821,10 +824,13 @@ fn states_exclusion<'w, 'b, 'a>(
         }
     }
     let equation = reader
-        .binder_type(closure, Values::of(run, &variables.read(&run)[..fields]))
+        .binder_type_values(closure, Values::of(run, &variables.read(&run)[..fields]))
         .await
         .map_err(refuse)?;
-    let result = reader.result(closure, variables).await.map_err(refuse)?;
+    let result = reader
+        .result_values(closure, variables)
+        .await
+        .map_err(refuse)?;
     let inside = depth + fields as u32 + 1;
     let result = here
         .weak_head(result)
@@ -879,9 +885,12 @@ fn states_exclusion<'w, 'b, 'a>(
     let of_former = Values::of(run, &taken.arguments(world)[..taken.parameters]);
     for index in 0..indices {
         let at = inside + index as u32;
-        let binder = reader.binder_type(tuple, bound).await.map_err(refuse)?;
+        let binder = reader
+            .binder_type_values(tuple, bound)
+            .await
+            .map_err(refuse)?;
         let own = reader
-            .binder_type(former_closure, of_former)
+            .binder_type_values(former_closure, of_former)
             .await
             .map_err(refuse)?;
         if !same(here, context, at, (binder, own))
@@ -894,7 +903,10 @@ fn states_exclusion<'w, 'b, 'a>(
         bound.push(run, variable);
         of_former.push(run, variable);
     }
-    let last = reader.binder_type(tuple, bound).await.map_err(refuse)?;
+    let last = reader
+        .binder_type_values(tuple, bound)
+        .await
+        .map_err(refuse)?;
     let family = store.value(Node::Rigid {
         global: taken.former,
         instance: taken.instance,
@@ -970,7 +982,7 @@ pub(crate) fn respected<'w, 'b, 'a>(
     let depth = world.depth(context);
     let (one, other) = (store.variable(depth), store.variable(depth + 1));
     let relation = reader
-        .apply(*related, Values::of(run, &[one, other]))
+        .apply_values(*related, Values::of(run, &[one, other]))
         .await
         .map_err(refuse)?;
     let inside = world.bind(
@@ -1165,7 +1177,7 @@ fn constructor_fits<'w, 'b>(
     let indices = Values::of(run, &index_equations(here, taken, type_).await?);
     let unifying = Unifying::new(here.reader(), context);
     let fits = unifying
-        .unify(indices, Values::new(run))
+        .unify(unifying.freeze(indices.read(&run)))
         .await
         .map_err(|wrong| here.refuse(wrong))?;
     let constructed = Constructed {

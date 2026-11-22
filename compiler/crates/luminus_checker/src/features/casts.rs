@@ -187,7 +187,7 @@ fn family_binder<'w, 'b>(
     }
     Ok((
         closure,
-        reader.binder_type(closure, Values::new(run)).await?,
+        reader.binder_type_values(closure, Values::new(run)).await?,
     ))
 }
 
@@ -201,7 +201,7 @@ fn family_sort<'w, 'b>(
     left_side: Value,
 ) -> Result<Value, Wrong> {
     let sort = reader
-        .result(closure, Values::of(run, &[left_side]))
+        .result_values(closure, Values::of(run, &[left_side]))
         .await?;
     here.sort_level(sort).await?;
     Ok(sort)
@@ -222,8 +222,12 @@ fn family_at_sides<'w, 'b>(
         Err(refusal) => return Ok(Err(refusal)),
     };
     let function = here.evaluate(context, family).await?;
-    let one = reader.apply(function, Values::of(run, &[both.0])).await?;
-    let other = reader.apply(function, Values::of(run, &[both.1])).await?;
+    let one = reader
+        .apply_values(function, Values::of(run, &[both.0]))
+        .await?;
+    let other = reader
+        .apply_values(function, Values::of(run, &[both.1]))
+        .await?;
     Ok(Ok((equality, one, other)))
 }
 

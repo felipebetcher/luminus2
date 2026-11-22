@@ -37,11 +37,11 @@ impl Walk<'_, '_> {
                 let values = Values::new(run);
                 let mut context = self.asked.context;
                 for _ in 0..self.reader.binders(closure) {
-                    let binder = self.reader.binder_type(closure, values).await?;
+                    let binder = self.reader.binder_type_values(closure, values).await?;
                     values.push(run, self.store().variable(self.world.depth(context)));
                     context = self.world.bind(context, binder, None);
                 }
-                let result = self.reader.result(closure, values).await?;
+                let result = self.reader.result_values(closure, values).await?;
                 return Ok(Next::Ask(
                     vec![self.part(Property::OneValue, result, context)],
                     Then::Same,
@@ -106,7 +106,7 @@ impl Walk<'_, '_> {
         let mut reader = self.reader;
         let values = Values::new(run);
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type(closure, values).await?;
+            let binder = reader.binder_type_values(closure, values).await?;
             if let Node::Sort {
                 class: Some(Class::Tracked),
                 ..

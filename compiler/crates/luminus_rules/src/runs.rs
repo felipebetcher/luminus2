@@ -104,7 +104,7 @@ use std::ops::{Coroutine, CoroutineState};
 use std::pin::Pin;
 use std::ptr::NonNull;
 
-use luminus_structures::{Array, Kept};
+use luminus_structures::{Array, Kept, Shareable};
 
 use crate::verbs::{Reply, Verb};
 
@@ -116,7 +116,7 @@ pub use lists::{HoldsNoValues, Items, Values};
 use lists::{SavedStack, ValueStack};
 pub use owned::Owned;
 use region::Regions;
-pub use region::{Region, RegionMeasure, Spent, region_measure};
+pub use region::{InRun, Region, RegionMeasure, Spent, region_measure};
 
 /// How many frames may run in place, nested on the native stack, before
 /// a call waits for the driver: where frames run, never what they give.
@@ -127,11 +127,13 @@ const DEPTH: u32 = 48;
 pub struct Pushed;
 
 /// A coroutine that may be kept in a frame: `Copy`, so it holds no owner
-/// (a `Vec`, a `Box`) and no `Run`. A list kept across an `.await` is a
-/// `Values`, on the run's value stack.
-pub trait Frame: Copy {}
+/// (a `Vec`, a `Box`); and `Shareable`, so it reaches no cell, and the
+/// copies of a paused run cannot see each other's changes. What it keeps
+/// across an `.await` that is neither is frozen in the run's region
+/// (`Region`), or is a list or a value of the run (`Values`, `Owned`).
+pub trait Frame: Copy + Shareable {}
 
-impl<T: Copy> Frame for T {}
+impl<T: Copy + Shareable> Frame for T {}
 
 /// What a call holds of its run, passed to every call by the macro
 /// (`run`): the address of the stacks and the state of its thread. It is
@@ -155,6 +157,12 @@ pub struct Run<'run, 'frame> {
     /// What gives `'run: 'frame`.
     within: PhantomData<&'frame &'run ()>,
 }
+
+// SAFETY: a `Run` reaches the stacks and the state of the run in work on
+// its thread, which no two runs share: a paused run's copies are each
+// taken up onto the stacks with lists and values of their own
+// (`take_up`), so no copy sees another's changes through a `Run`.
+unsafe impl Shareable for Run<'_, '_> {}
 
 impl Run<'_, '_> {
     #[inline]

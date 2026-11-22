@@ -137,9 +137,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             self.mention(global, instance)
         };
         let content = self
-            .apply(mention(content)?, Values::of(run, &[held]))
+            .apply_values(mention(content)?, Values::of(run, &[held]))
             .await?;
-        self.apply(mention(list)?, Values::of(run, &[content]))
+        self.apply_values(mention(list)?, Values::of(run, &[content]))
             .await
             .map(Some)
     }
@@ -351,7 +351,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         return Ok(None);
                     };
                     let unpacked = self
-                        .apply(self.mention(unpack, at)?, Values::of(run, &[inner, value]))
+                        .apply_values(self.mention(unpack, at)?, Values::of(run, &[inner, value]))
                         .await?;
                     let read = Values::new(run);
                     match self.frame_into(inner, Some(unpacked), read).await? {
@@ -368,11 +368,13 @@ impl<'w, 'b> Reader<'w, 'b> {
                         };
                         let pack = self.mention(pack, at)?;
                         binder.variable = self
-                            .apply(pack, Values::of(run, &[binder.type_, binder.variable]))
+                            .apply_values(pack, Values::of(run, &[binder.type_, binder.variable]))
                             .await?;
                     }
                     let former = self.mention(unaligned, instance)?;
-                    binder.type_ = self.apply(former, Values::of(run, &[binder.type_])).await?;
+                    binder.type_ = self
+                        .apply_values(former, Values::of(run, &[binder.type_]))
+                        .await?;
                 }
                 binders.push(run, binder);
             }
@@ -402,7 +404,7 @@ impl<'w, 'b> Reader<'w, 'b> {
                         .push_binder(closure, (values, kept), marks.get(run, index), given)
                         .await?;
                 }
-                let inner = reader.binder_type(closure, values).await?;
+                let inner = reader.binder_type_values(closure, values).await?;
                 let inner = reader.weak_head(inner).await?;
                 let inner_value = match value {
                     Some(value) => Some(self.project(value, (count - 1) as u32).await?),
@@ -459,7 +461,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         mark: Option<Class>,
         given: Option<Value>,
     ) -> Result<Reader<'w, 'b>, Wrong> {
-        let type_ = self.binder_type(closure, values).await?;
+        let type_ = self.binder_type_values(closure, values).await?;
         let (reader, variable) = match given {
             Some(given) => (self, given),
             None => self.bound(type_),

@@ -106,7 +106,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(closure) != arguments.len(run) {
             return Ok(None);
         }
-        let result = self.result(closure, arguments).await?;
+        let result = self.result_values(closure, arguments).await?;
         let result = self.weak_head(result).await?;
         match self.store().node(result) {
             Node::TupleType(fields) => self.named_by_equation(fields).await,
@@ -126,14 +126,18 @@ impl<'w, 'b> Reader<'w, 'b> {
         if self.binders(fields) != 2 {
             return Ok(None);
         }
-        let word_type = self.binder_type(fields, Values::of(run, &[])).await?;
+        let word_type = self
+            .binder_type_values(fields, Values::of(run, &[]))
+            .await?;
         let word_type = self.weak_head(word_type).await?;
         let NumberType::Fixed { signed, bits } = self.number_type(word_type).await? else {
             return self.float_by_equation(fields, word_type).await;
         };
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(fields, Values::of(run, &[named])).await?;
+        let equation = self
+            .binder_type_values(fields, Values::of(run, &[named]))
+            .await?;
         let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
         };
@@ -175,7 +179,9 @@ impl<'w, 'b> Reader<'w, 'b> {
                 magnitude: store.magnitude(&magnitude),
             })
         };
-        let proposition = self.binder_type(fields, Values::of(run, &[word])).await?;
+        let proposition = self
+            .binder_type_values(fields, Values::of(run, &[word]))
+            .await?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(store.value(Node::Tuple(store.values(&[word, proof])))))
     }
@@ -192,7 +198,9 @@ impl<'w, 'b> Reader<'w, 'b> {
         }
         // A variable no context holds: the value the equation is read at.
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(fields, Values::of(run, &[named])).await?;
+        let equation = self
+            .binder_type_values(fields, Values::of(run, &[named]))
+            .await?;
         let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
         };
@@ -223,7 +231,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         };
         let values = Values::of(run, &[field]);
         for _ in 1..count {
-            let proposition = self.binder_type(fields, values).await?;
+            let proposition = self.binder_type_values(fields, values).await?;
             values.push(run, store.value(Node::Proof { proposition }));
         }
         Ok(Some(
@@ -266,7 +274,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         let Node::FunctionType { closure, .. } = store.node(self.weak_head(declared).await?) else {
             return Ok(None);
         };
-        let result = self.result(closure, arguments).await?;
+        let result = self.result_values(closure, arguments).await?;
         let Node::TupleType(fields) = store.node(self.weak_head(result).await?) else {
             return Ok(None);
         };
@@ -284,7 +292,7 @@ impl<'w, 'b> Reader<'w, 'b> {
         for _ in 1..count {
             values.push(run, made(&mut part));
         }
-        let last = self.binder_type(fields, values).await?;
+        let last = self.binder_type_values(fields, values).await?;
         let last = self.weak_head(last).await?;
         let Some((former, former_instance, parameters)) = self
             .rigid_parts(last)
@@ -341,7 +349,9 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         };
         let named = store.variable(u32::MAX);
-        let equation = self.binder_type(fields, Values::of(run, &[named])).await?;
+        let equation = self
+            .binder_type_values(fields, Values::of(run, &[named]))
+            .await?;
         let Some([_, left, right]) = self.equality(equation).await? else {
             return Ok(None);
         };
@@ -385,7 +395,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             return Ok(None);
         }
         let word_type = self
-            .binder_type(closure, Values::of(run, &[precision]))
+            .binder_type_values(closure, Values::of(run, &[precision]))
             .await?;
         let word_type = self.weak_head(word_type).await?;
         let NumberType::Fixed {
@@ -404,16 +414,16 @@ impl<'w, 'b> Reader<'w, 'b> {
             magnitude,
         });
         let call = self
-            .apply(
+            .apply_values(
                 self.mention(from_bits, instance)?,
                 Values::of(run, &[precision, word]),
             )
             .await?;
         let literal = self
-            .eliminate(call, Values::of(run, &[Elimination::Project(0)]))
+            .eliminate_values(call, Values::of(run, &[Elimination::Project(0)]))
             .await?;
         let proposition = self
-            .binder_type(fields, Values::of(run, &[literal]))
+            .binder_type_values(fields, Values::of(run, &[literal]))
             .await?;
         let proof = store.value(Node::Proof { proposition });
         Ok(Some(
@@ -578,7 +588,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             if self.binders(closure) != parameters.len(run) + 1 {
                 return Ok(None);
             }
-            let field = self.binder_type(closure, parameters).await?;
+            let field = self.binder_type_values(closure, parameters).await?;
             let head = self.weak_head(field).await?;
             let named = match self.store().node(head) {
                 Node::TupleType(fields) => self.named_by_equation(fields).await?,
@@ -649,7 +659,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             Node::TupleType(closure) => {
                 let proofs = Values::new(run);
                 for _ in 0..self.binders(closure) {
-                    let field = self.binder_type(closure, proofs).await?;
+                    let field = self.binder_type_values(closure, proofs).await?;
                     let field_holds = self.holds_closed(field, true).await?;
                     if wanted && !field_holds {
                         return Ok(false);
@@ -664,11 +674,15 @@ impl<'w, 'b> Reader<'w, 'b> {
             // `P -> Q`: it holds where `P` fails or `Q` holds, and fails
             // where `P` holds and `Q` fails; `Not(P)` is `P -> Empty`.
             Node::FunctionType { closure, .. } if self.binders(closure) == 1 => {
-                let premise = self.binder_type(closure, Values::of(run, &[])).await?;
+                let premise = self
+                    .binder_type_values(closure, Values::of(run, &[]))
+                    .await?;
                 let proof = store.value(Node::Proof {
                     proposition: premise,
                 });
-                let conclusion = self.result(closure, Values::of(run, &[proof])).await?;
+                let conclusion = self
+                    .result_values(closure, Values::of(run, &[proof]))
+                    .await?;
                 let premise_settles = self.holds_closed(premise, !wanted).await?;
                 if wanted && premise_settles {
                     return Ok(true);

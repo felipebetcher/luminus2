@@ -311,7 +311,7 @@ impl Reading {
                 let type_ = match closure {
                     Some(closure) if variables.len(run) < reader.binders(closure) => Some(
                         here.reader_in(inner)
-                            .binder_type(closure, Values::of(run, variables.read(&run)))
+                            .binder_type_values(closure, Values::of(run, variables.read(&run)))
                             .await?,
                     ),
                     _ => None,
@@ -421,7 +421,7 @@ fn argument_chosen<'w, 'b>(
 ) -> Result<(Value, bool), Wrong> {
     let before = before.read(here.world);
     let type_ = reader
-        .binder_type(closure, Values::of(run, &before[..index]))
+        .binder_type_values(closure, Values::of(run, &before[..index]))
         .await?;
     let chosen = key || chosen_type(reader, type_).await?;
     if chosen && !own {
@@ -457,11 +457,11 @@ fn binder_as_declared<'w, 'b>(
 ) -> Result<(Value, Value), Wrong> {
     let world = here.world;
     let at_copy = reader
-        .binder_type(closure, Values::of(run, at.read(world)))
+        .binder_type_values(closure, Values::of(run, at.read(world)))
         .await?;
     let declared_type = here
         .reader_in(as_declared)
-        .binder_type(closure, Values::of(run, before.read(world)))
+        .binder_type_values(closure, Values::of(run, before.read(world)))
         .await?;
     Ok((at_copy, declared_type))
 }

@@ -38,7 +38,7 @@ impl Walk<'_, '_> {
         let values = Values::new(run);
         let mut reader = self.reader;
         for _ in 0..self.reader.binders(closure) {
-            let binder = reader.binder_type(closure, values).await?;
+            let binder = reader.binder_type_values(closure, values).await?;
             if chosen_type(reader, binder).await? {
                 return Ok(Next::Answer(1));
             }

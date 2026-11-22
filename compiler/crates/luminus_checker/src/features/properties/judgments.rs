@@ -222,7 +222,7 @@ impl Walk<'_, '_> {
         let mut start = Judged::HOLDS;
         let asks = Values::new(run);
         for _ in values.len(run)..count {
-            let premise = self.reader.binder_type(closure, values).await?;
+            let premise = self.reader.binder_type_values(closure, values).await?;
             match judgment_goal(self.reader, premise).await? {
                 Some((premise_judgment, part)) => asks.push(
                     run,

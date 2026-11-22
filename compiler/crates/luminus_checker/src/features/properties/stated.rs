@@ -198,7 +198,7 @@ fn passes_no_opened<'w, 'b>(
             root.begin(
                 reader
                     .in_run(region)
-                    .binder_type_slice(closure, variables.read(world)),
+                    .binder_type(closure, variables.read(world)),
             )
         };
         let type_;
@@ -231,11 +231,7 @@ fn passes_no_opened<'w, 'b>(
     };
     let step = move |root: Root<'_, 'w>| {
         let region = root.region();
-        root.begin(
-            reader
-                .in_run(region)
-                .result_slice(closure, variables.read(world)),
-        )
+        root.begin(reader.in_run(region).result(closure, variables.read(world)))
     };
     let (_, result) = driven(Some(at), budget, step, world).await?;
     let result = result.map_err(refuse)?;
@@ -273,7 +269,7 @@ fn ends_in<'w, 'b>(reader: Reader<'w, 'b>, type_: Value) -> Result<(Value, Value
             variables.push(run, world.store.variable(level));
         }
         let under = reader
-            .result(closure, Values::of(run, variables.read(&run)))
+            .result_values(closure, Values::of(run, variables.read(&run)))
             .await?;
         result = reader.weak_head(under).await?;
     }

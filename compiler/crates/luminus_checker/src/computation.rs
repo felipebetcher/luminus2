@@ -165,7 +165,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             let value = self
                 .evaluate(global.source, instance, Environment::EMPTY, body)
                 .await?;
-            return self.eliminate(value, eliminations).await.map(Some);
+            return self.eliminate_values(value, eliminations).await.map(Some);
         };
         let rest = Values::of(run, &eliminations.read(&run)[1..]);
         let unfolded = match body {
@@ -173,10 +173,10 @@ impl<'w, 'b> Reader<'w, 'b> {
                 let function = self
                     .evaluate(global.source, instance, Environment::EMPTY, body)
                     .await?;
-                let value = self.apply(function, arguments).await?;
+                let value = self.apply_values(function, arguments).await?;
                 let head = self.weak_head(value).await?;
                 if !matches!(store.node(head), Node::Waits { .. }) {
-                    return self.eliminate(head, rest).await.map(Some);
+                    return self.eliminate_values(head, rest).await.map(Some);
                 }
                 Some(head)
             }
@@ -187,7 +187,7 @@ impl<'w, 'b> Reader<'w, 'b> {
             None => unfolded,
         };
         match read {
-            Some(value) => self.eliminate(value, rest).await.map(Some),
+            Some(value) => self.eliminate_values(value, rest).await.map(Some),
             None => Ok(None),
         }
     }
