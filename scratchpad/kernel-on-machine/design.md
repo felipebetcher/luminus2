@@ -868,17 +868,20 @@ kernel of today:
       `luminus_elaborator`:
       - **8.4k go**: what the engine and the checker now do (waiting,
         unknowns, the stage driver, undo logs, the count of uses).
-      - **7.3k move as they are**: names, resolution, roles,
-        attributes, printing.
-      - **18.9k keep their algorithm**: the deciders (9.4k), the token
-        search (3.8k), measures and termination (2.2k), meetings
-        (1.1k), the table of instances (1k), and the decision tree of
-        rows. Each is written against the kernel of today (`Check`,
-        `Typed`, `Value<Unknown>`, `Goal`), synchronously. The interface
-        they use is written once, over the checker and the engine, as
-        waiting functions, and each module moves onto it. The changes
-        that are mechanical are made by script, as the checker's
-        computations were made coroutines.
+      - **Kept as they are, where they touch neither the kernel nor an
+        unknown**: `luminus_decide` (a problem and a budget in, an
+        answer out), the resolution of names over the syntax, the
+        printing of terms. What turns out to lean on the kernel of
+        today when it is used is written again too.
+      - **18.9k searches and deciders are written again for the engine**:
+        the deciders and the congruence closure (9.4k), the token search
+        (3.8k), measures and termination (2.2k), meetings (1.1k), the
+        table of instances (1k), the decision tree of rows. They are
+        written against the kernel of today, synchronously, with
+        unknowns of their own, and the reads of what is open now are in
+        them. Each is read for what it found, its cases and its tests,
+        and written as rules that wait, as the checker was written from
+        the kernel.
       - **18.2k are translation, written again**, and smaller, since a
         rule writes one layer and computes no type. Of 41 forms of the
         syntax, 19 are core and 17 are sugar that needs the type
@@ -904,10 +907,10 @@ kernel of today:
       - **Order by the measure.** The measure counts apart each
         definition stopped by a form no rule reads yet. The next
         mechanism is the one whose forms stop the most.
-      - **Who does which.** The mechanisms and the interface go to Opus
-        sessions; the moves of modules onto the interface, and the
-        modules moved as they are, go to Sonnet sessions. Two run at a
-        time, in files of their own.
+      - **Who does which.** What needs judgment (the mechanisms, the
+        searches and deciders) goes to Opus sessions; what is mechanical
+        once designed goes to Sonnet. Two run at a time, in files of
+        their own.
    5. **The switch turned.** The new elaborator and the checker are the
       compiler. The tests the two decisions of the language change are
       brought to them (When the stages run, Faults). `luminus_kernel`
