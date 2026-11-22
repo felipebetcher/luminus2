@@ -40,10 +40,12 @@ dot.
 
 Every syntax error of every file. A file with a
 syntax error is not checked further, and neither is a module that reaches it.
-Each top-level definition gives at most one error. A definition that failed
-keeps its declared type, so what mentions it is still checked, and a `type`
-that failed after its parameters keeps the type they give, with no
-constructor; one that failed with no type binds its name to nothing.
+Each top-level definition gives at most one error: the first its check meets
+taking the definition's steps in the order of the source, so the error does
+not follow how the check ran. A definition that failed keeps its declared
+type, so what mentions it is still checked, and a `type` that failed after
+its parameters keeps the type they give, with no constructor; one that
+failed with no type binds its name to nothing.
 
 The errors of the files the paths name are all reported. Of a file the run
 reaches only through a root, an error is reported where a definition of those

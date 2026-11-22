@@ -410,6 +410,38 @@ Two places read the budget as an answer today, and go:
 | the budget shared by a goal's search | how much earlier probes spent | a bound on one run |
 | iterating a `Map` or `Set` | insertion order, which is a run order where several rules insert | no decision iterates one |
 
+### When the stages run
+
+Every decision of a later stage is made at the end of the definition:
+once nothing else in it can move, by stage, then by place. That covers:
+- a hypothesis for a type that holds a hole;
+- a token request that waits;
+- the table of instances;
+- the defaults.
+
+Until now `language/` put the first two and the defaults at the end of
+their statement, and the literals, the table and the last unification at
+the end of the definition. It now says the end of the definition for all
+(`syntax.md`, What is left out and Defaults; `tokens.md`).
+- **One time for every decision, in place of two.** The language already
+  decided literals and its last unification at the end of the definition.
+- **Fewer parts in the engine.** Ending each statement in order would
+  need the statements of a definition to reach their stages one at a
+  time. It would also need a kind of group that settles while the next
+  statement can still tell its holes, which is an engine part for one
+  rule. The attempt of the definition settling serves as it is.
+- **It is what other compilers do.** Lean applies default instances only
+  once every other pending problem is stuck, when it ends the
+  elaboration of a term (`synthesizeSyntheticMVars`). Rust applies its
+  fallback of integer types at the end of checking a body (recalled, not
+  read again).
+- **What it changes.** A later statement may fix a binder before its
+  default does. A program where a later statement contradicted the
+  default is now accepted, with the later statement's value.
+- **What it keeps.** The signature of a function written with its body,
+  and the written type of a binding, end before the body or the value,
+  as a definition does, so what others read is fixed by itself.
+
 ### Faults
 
 A fault names a place of the source, with the data its message names.
@@ -418,25 +450,28 @@ conflict on a hole is reported at that node. Each member is asked in an
 attempt of its own, so one fault does not hide the faults of the members
 after it.
 
-### Two questions of the language
-
-1. **When a default is put in.** `language/syntax.md` says a default is
-   put in "where nothing in the call's statement fixes the binder", and
-   "a later statement never changes what a call took". In the engine a
-   later-stage item is chosen once the whole attempt has settled, so a
-   later statement's unification comes first. To keep the language's
-   rule, the statements of a definition must reach their stages one at a
-   time, in order. The other way is to change the rule: a default goes
-   where nothing in the definition fixes the binder, as Lean's default
-   instances and Rust's fallback of integer types do. A program where a
-   later statement contradicts the default the rule of today put in is
-   then accepted, with the later statement's value.
-2. **Which fault a member reports.** An attempt fails at the first
-   conflict it meets, and the engine meets them in the order it runs. A
-   block runs on one worker, so that order is the same in every run, but
-   it is not the text's. The other way is to report the conflict at the
-   earliest place, which needs the attempt to go on past its first
-   conflict to find the others.
+The fault a definition reports is the first its check meets when it
+takes the definition's steps in the order of the source
+(`language/errors.md`, What a run reports).
+- **Why.** The spec gives one error per definition, and the same bytes
+  for the same source. `tests/CLAUDE.md` says no answer depends on how a
+  check runs, and the tunings test it. The first conflict the engine
+  meets follows the order it runs in, and that order moves with any
+  change to how it schedules. The engine already breaks every tie by
+  place: items, stuck groups, refuted scripts.
+- **How.** The engine runs a definition in any order. Where its attempt
+  fails, it runs it again with `pick` (`Machine.v`'s choice of the next
+  step) taking the step of the earliest place, and reports the first
+  conflict of that run. The verdict is the same in every order, so the
+  second run fails too. Only a definition that fails pays, about twice
+  its check.
+- **Not taken: collecting every conflict and sorting them**, as GHC
+  reports every insoluble constraint. After a conflict, which of two
+  conflicting restrictions stays follows the order, so the later
+  conflicts do too.
+- **Not taken: always running in the order of places.** It costs a heap
+  operation at every step, and it ties every change of the engine's
+  schedule to the messages.
 
 ## The measure
 

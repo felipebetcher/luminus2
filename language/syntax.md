@@ -422,10 +422,10 @@ Left out and left open by unification, it is answered:
   erased variable, a field of a record or tuple in scope at any depth, or a
   proof a statement left with no name ([Blocks](#blocks)). Any proof says the
   same, so the innermost is taken, and finding it uses nothing;
-- where its type holds an unknown, at the end of its statement, after the
+- where its type holds an unknown, at the end of the definition, after the
   tokens: the hypotheses that unify with it answer in order, the innermost
   first, and the one taken fixes the unknown. Where a later proposition of the
-  same statement is then left with no answer, the next is tried. Every choice
+  definition is then left with no answer, the next is tried. Every choice
   is a variable in scope, erased, so none changes what runs.
 
 **Defaults.** A default `= e` or `= _` goes only on a binder that does not run,
@@ -436,15 +436,16 @@ against the binder's type under the binders before it (LUS2001 there), and
 each call that leaves the binder out reads it at the arguments of the call:
 `ArrayList` declares `A: Allocator = memory.malloc, instance: A.Instance =
 A.home(.())`, and the default of `instance` is read at the `A` of the call. A
-default is put in where nothing in the call's statement fixes the binder, once
-the tokens and hypotheses of the statement are found, and a later statement
-never changes what a call took: with `mk = function (n: Natural = 0) -> Is(n)`,
-`w = mk();` has the type `Is(0)`. The written type of a binding, and the
-signature of a function written with its body, are each a statement of their
-own that ends before the value or the body is read, as when the function is
-declared ahead: what they leave out is found from them and from the type
-expected of the function, and only a `_` no stage fills is left for what
-follows. A recursive call takes defaults as any call does
+default is put in at the end of the definition, where nothing in it fixes
+the binder, after every other way of finding it, and the default of the
+earliest call first: with `mk = function (n: Natural = 0) -> Is(n)`, `w =
+mk();` has the type `Is(0)` where nothing else in the definition fixes `n`,
+and `Is(5)` where a later statement gives `w` where an `Is(5)` is asked. The
+written type of a binding, and the signature of a function written with its
+body, each end as a definition does, before the value or the body is read,
+as when the function is declared ahead: what they leave out is found from
+them and from the type expected of the function, and only a `_` no stage
+fills is left for what follows. A recursive call takes defaults as any call does
 ([Termination](#termination)). The same holds for constructor fields, tuple
 fields, lambda binders and the invariants of a loop.
 
@@ -500,8 +501,8 @@ It lists the binders its type writes, and binds an implicit one by name when it
 needs it, at its place, `function (y = pair, smaller) { ... }`; the others are in scope with
 no name. So a lambda for a tracked function type whose binders are all implicit
 is `function () { ... }`. A lambda given as an entry whose type names an
-unknown of its statement, one a token found at the end of the statement
-fixes included, waits for it, as any step waits on an unknown, and is
+unknown, one a token found at the end of the definition fixes included,
+waits for it, as any step waits on an unknown, and is
 checked once it is fixed, so its patterns may take apart a type only a token
 of the statement fixes.
 
@@ -547,8 +548,8 @@ of one declared former are unified argument by argument
 defined by `match` whose branches give distinct constructor heads is
 inverted: an application of it with an unknown argument, against a
 constructor, takes that branch ([Decided equality](proofs.md#decided-equality)). An equation
-still waiting when the definition ends is LUS2002 for the oldest unknown
-left.
+still waiting when the definition ends is LUS2002 for the unknown left that
+stands first in the source.
 
 **Holes.** `_` in place of an expression is a hole, found as a binder left out
 is, and LUS2002 where nothing fills it. It stands in an erased position only;

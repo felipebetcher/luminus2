@@ -117,13 +117,14 @@ that leaves those open is answered by both (LUS4020).
 with the hypotheses in scope there, so its goals of
 [Decided arithmetic](proofs.md#decided-arithmetic) and
 [Decided equality](proofs.md#decided-equality) are decided there. A request
-that mentions an unknown that is no open argument of its call waits for the end
-of its statement. There it is answered where exactly one token, as it stands,
-answers it, and that answer fixes the unknown; where none or several do, it is
-LUS2002. A call bound in front of its statement is a statement of its own
-([Blocks](syntax.md#blocks)). In one call a request that exactly one candidate
-answers is taken first, and this repeats until no request is left that one
-candidate answers; the rest are then answered as above. Among the requests
+that mentions an unknown that is no open argument of its call waits for it.
+Where the unknown is still open at the end of the definition, the request is
+answered where exactly one token, as it stands, answers it, and that answer
+fixes the unknown; where none or several do, it is LUS2002. A call bound in
+front of its statement is a statement of its own ([Blocks](syntax.md#blocks)).
+In one call a request that exactly one candidate answers is taken first, and
+this repeats until no request is left that one candidate answers; the rest
+are then answered as above. Among the requests
 taken, a request of a fixed part takes its part before a request of the call
 at a field or a cell of the same token cuts it.
 
@@ -389,9 +390,8 @@ whose type is that trait at a type whose head is that former, left out, takes
 that instance, and the walk of a type reads the instance of a judgment at the
 former it meets. Finding it is
 one lookup by the head of the type, with no search and no backtracking. The
-lookup runs after unification and before a default; where the head is still
-open, at the end of the definition. A binder given by the call takes what is
-given. An instance that is a function, `function (T: Type, measured:
+lookup waits for the head of the type, and comes before a default. A binder
+given by the call takes what is given. An instance that is a function, `function (T: Type, measured:
 Measured(T)) -> Measured(Pair(T))`, is applied with each binder left out:
 its result type fixes the binders it mentions, and each other is a premise
 the table fills in turn. Each slot has one instance, so the premises are one
